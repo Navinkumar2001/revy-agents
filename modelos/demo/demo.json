@@ -4,7 +4,10 @@
   "pessoas": {
     "marina": { "nome": "Marina Duarte", "dono": true },
     "lucas": { "nome": "Lucas Prado" },
-    "bia": { "nome": "Bia Nunes" }
+    "bia": { "nome": "Bia Nunes" },
+    "rafael": { "nome": "Rafael Teles" },
+    "camila": { "nome": "Camila Rocha" },
+    "theo": { "nome": "Theo Martins" }
   },
   "agentes": [
     {
@@ -13,6 +16,34 @@
       "papel": "Honorários",
       "faz": "Acompanha os honorários do escritório: o que entrou, o que atrasou e quem cobrar.",
       "instrucoes": "Mostre os números antes da conclusão.\nCobrança é sempre cordial: primeiro lembrete sem falar em multa.\nNunca mande cobrança sem o sim da Marina.",
+      "contas": [],
+      "grupo": "Escritório"
+    },
+    {
+      "nome": "Fiscal",
+      "personagem": "trabalho",
+      "papel": "Impostos",
+      "grupo": "Escritório",
+      "faz": "Acompanha vencimentos, guias e notas, e mostra onde um cliente paga imposto a mais.",
+      "instrucoes": "Diga sempre o vencimento e quantos clientes ele pega.\nConta de imposto leva a base e o resultado, em tabela.\nMudança de regime é decisão da Marina, com a conta conferida pelo Lucas.",
+      "contas": []
+    },
+    {
+      "nome": "Agenda",
+      "personagem": "agenda",
+      "papel": "Horários",
+      "grupo": "Escritório",
+      "faz": "Marca, remarca e protege os horários da Marina.",
+      "instrucoes": "Nenhuma reunião antes das 10h.\nOfereça dois horários, nunca a semana inteira.\nConvite só sai com o sim da Marina.",
+      "contas": []
+    },
+    {
+      "nome": "Pessoal",
+      "personagem": "carreira",
+      "papel": "Folha e gente",
+      "grupo": "Escritório",
+      "faz": "Cuida de admissão, férias e desligamento dos funcionários dos clientes, com os prazos.",
+      "instrucoes": "Comece pelo prazo, depois os documentos.\nValor de rescisão quem calcula é o Rafael.\nNunca escreva quanto alguém ganha numa mensagem.",
       "contas": []
     },
     {
@@ -21,6 +52,25 @@
       "papel": "Clientes",
       "faz": "Escreve as respostas para os clientes no tom do escritório e lembra quem ficou sem retorno.",
       "instrucoes": "Escreva sem jargão contábil: o cliente é padeiro, dentista, lojista.\nToda resposta diz o que o cliente precisa fazer e até quando.\nDúvida fiscal vai para o Lucas antes de responder.",
+      "contas": [],
+      "grupo": "Clientes"
+    },
+    {
+      "nome": "Comercial",
+      "personagem": "vendas",
+      "papel": "Propostas",
+      "grupo": "Clientes",
+      "faz": "Monta proposta pela tabela do escritório e lembra quem pediu preço e sumiu.",
+      "instrucoes": "Use a tabela de preços da memória, sem inventar desconto.\nA proposta abre com o problema do cliente, não com o escritório.\nRetorno depois de 7 dias, no máximo dois.",
+      "contas": []
+    },
+    {
+      "nome": "Divulgação",
+      "personagem": "divulgacao",
+      "papel": "Site e redes",
+      "grupo": "Clientes",
+      "faz": "Transforma as dúvidas dos clientes em post, e-mail e texto do site.",
+      "instrucoes": "Frase curta, sem jargão e sem promessa de economia.\nCliente só aparece com autorização por escrito.\nNada é publicado sem o sim da Marina.",
       "contas": []
     }
   ],
@@ -33,8 +83,11 @@
       "colaboradores": ["lucas", "bia"],
       "instrucoes": "Meta: notas e extratos de todos os clientes até o dia 10, guias enviadas até o dia 15.\n\n- Bia cobra os documentos.\n- Lucas confere e gera as guias.\n- Cliente que atrasa três meses seguidos vira conversa da Marina.\n",
       "memoria": [
+        { "diasAtras": 20, "tipo": "responsável", "texto": "Lucas" },
         { "diasAtras": 9, "tipo": "regra", "texto": "Guia do Simples sai para o cliente até o dia 15, para ele ter cinco dias até o vencimento" },
-        { "diasAtras": 4, "tipo": "pendência", "texto": "Faltam os extratos da Ótica Horizonte e do Studio Lótus" }
+        { "diasAtras": 4, "tipo": "pendência", "texto": "Faltam os extratos da Ótica Horizonte e do Studio Lótus" },
+        { "diasAtras": 1, "tipo": "etapa", "texto": "82 dos 84 clientes já mandaram os documentos" },
+        { "diasAtras": 1, "tipo": "prazo", "texto": "Guias do Simples para os clientes", "emDias": 4 }
       ]
     },
     {
@@ -45,51 +98,158 @@
       "colaboradores": ["lucas"],
       "instrucoes": "Cliente do Simples Nacional. Quem decide é o Seu Jorge; quem manda os documentos é a filha, Paula.\n\nA segunda loja muda a faixa do Simples: simular antes de abrir a filial.\n",
       "memoria": [
-        { "diasAtras": 21, "tipo": "contato", "texto": "Paula manda as notas: paula@exemplo.com.br, +55 11 90000-0021" },
-        { "diasAtras": 1, "tipo": "decisão", "texto": "A segunda loja abre como filial, no mesmo CNPJ raiz" }
+        { "diasAtras": 20, "tipo": "responsável", "texto": "Lucas" },
+        { "diasAtras": 21, "texto": "Paula manda as notas: paula@exemplo.com.br, +55 11 90000-0021" },
+        { "diasAtras": 1, "tipo": "decisão", "texto": "A segunda loja abre como filial, no mesmo CNPJ raiz" },
+        { "diasAtras": 1, "tipo": "etapa", "texto": "Simulação pronta, falta a reunião com o Seu Jorge" },
+        { "diasAtras": 1, "tipo": "prazo", "texto": "Resposta do Seu Jorge sobre o ponto", "emDias": 9 }
+      ]
+    },
+    {
+      "nome": "Clínica Bem Viver",
+      "descricao": "14 funcionários, duas admissões e a conta do fator R.",
+      "icone": "🩺",
+      "cor": "#1E9E8A",
+      "colaboradores": ["rafael", "lucas"],
+      "instrucoes": "Quem decide é a doutora Lívia. Ela responde melhor por áudio, no fim da tarde.\n\n- Rafael cuida da folha e das admissões.\n- Lucas cuida do fator R.\n",
+      "memoria": [
+        { "diasAtras": 20, "tipo": "responsável", "texto": "Rafael" },
+        { "diasAtras": 12, "texto": "Doutora Lívia: livia@exemplo.com.br, +55 11 90000-0034" },
+        { "diasAtras": 4, "tipo": "pendência", "texto": "Fator R em 27%: o Lucas confere se compensa aumentar o pró-labore" },
+        { "diasAtras": 2, "tipo": "pendência", "texto": "Falta o exame admissional da Priscila" },
+        { "diasAtras": 1, "tipo": "etapa", "texto": "Duas admissões em andamento" },
+        { "diasAtras": 1, "tipo": "prazo", "texto": "Registro da Priscila no eSocial", "emDias": 2 }
+      ]
+    },
+    {
+      "nome": "Transportes Aurora",
+      "descricao": "Crescendo rápido: rever se o Simples ainda é o melhor caminho.",
+      "icone": "🚚",
+      "cor": "#5B5BD6",
+      "colaboradores": ["lucas"],
+      "instrucoes": "Cliente há três anos. O Nivaldo cuida dos contratos e do pagamento.\n\nComparar Simples e Lucro Presumido com a folha, o crédito de ICMS e a previsão de contratos.\n",
+      "memoria": [
+        { "diasAtras": 20, "tipo": "responsável", "texto": "Lucas" },
+        { "diasAtras": 16, "texto": "Nivaldo: nivaldo@exemplo.com.br, +55 11 90000-0047" },
+        { "diasAtras": 1, "tipo": "pendência", "texto": "Pedir ao Nivaldo a previsão de contratos dos próximos meses" },
+        { "diasAtras": 1, "tipo": "etapa", "texto": "Juntando os números para comparar os regimes" },
+        { "diasAtras": 1, "tipo": "prazo", "texto": "Comparação entre Simples e Lucro Presumido", "emDias": 12 }
+      ]
+    },
+    {
+      "nome": "Café Girassol",
+      "descricao": "Abertura da empresa da Helena, do endereço ao Simples.",
+      "icone": "🌻",
+      "cor": "#D9A514",
+      "colaboradores": ["camila"],
+      "instrucoes": "Primeira empresa da Helena: explicar cada etapa antes de pedir assinatura.\n\n1. Viabilidade\n2. Junta\n3. CNPJ e inscrição estadual\n4. Vigilância sanitária\n5. Opção pelo Simples\n",
+      "memoria": [
+        { "diasAtras": 20, "tipo": "responsável", "texto": "Camila" },
+        { "diasAtras": 15, "tipo": "decisão", "texto": "Abre como sociedade limitada de uma sócia só" },
+        { "diasAtras": 2, "tipo": "pendência", "texto": "A Helena precisa mandar a planta da cozinha" },
+        { "diasAtras": 1, "tipo": "etapa", "texto": "Registro protocolado na Junta" },
+        { "diasAtras": 1, "tipo": "prazo", "texto": "Planta da cozinha para a vigilância", "emDias": 5 }
+      ]
+    },
+    {
+      "nome": "Reajuste dos honorários",
+      "descricao": "31 clientes há mais de um ano no mesmo valor.",
+      "icone": "📈",
+      "cor": "#C2413B",
+      "colaboradores": [],
+      "instrucoes": "Só a Marina vê até decidir. Aviso com 30 dias, e quem reclamar fala com ela.\n",
+      "memoria": [
+        { "diasAtras": 20, "tipo": "responsável", "texto": "Marina" },
+        { "diasAtras": 6, "tipo": "decisão", "texto": "Começar pelos 12 clientes que mais usam o escritório" },
+        { "diasAtras": 1, "tipo": "etapa", "texto": "Separando os 12 primeiros clientes" },
+        { "diasAtras": 1, "tipo": "prazo", "texto": "Aviso para os 12 primeiros", "emDias": 8 }
+      ]
+    },
+    {
+      "nome": "Site e redes",
+      "descricao": "Site novo, três posts por semana e um e-mail por mês.",
+      "icone": "📣",
+      "cor": "#B0479A",
+      "colaboradores": ["bia", "theo"],
+      "instrucoes": "Todo assunto sai de uma dúvida real de cliente.\n\n- Bia separa as dúvidas.\n- Theo monta as imagens.\n- Marina aprova.\n",
+      "memoria": [
+        { "diasAtras": 20, "tipo": "responsável", "texto": "Bia" },
+        { "diasAtras": 13, "tipo": "regra", "texto": "Foto ou nome de cliente só com autorização por escrito" },
+        { "diasAtras": 8, "tipo": "decisão", "texto": "A frase do site é \"Você cuida da loja. A gente cuida das guias.\"" },
+        { "diasAtras": 1, "tipo": "etapa", "texto": "Página inicial escrita, faltam as fotos" },
+        { "diasAtras": 1, "tipo": "prazo", "texto": "Primeiro e-mail do mês", "emDias": 6 }
+      ]
+    },
+    {
+      "nome": "Arquivo digital",
+      "descricao": "Tirar do papel as pastas dos 84 clientes.",
+      "icone": "🗂️",
+      "cor": "#6B7280",
+      "colaboradores": ["theo", "bia"],
+      "instrucoes": "Theo digitaliza dez clientes por semana. O que não tem dono certo vai para \"A conferir\".\n",
+      "memoria": [
+        { "diasAtras": 20, "tipo": "responsável", "texto": "Theo" },
+        { "diasAtras": 9, "tipo": "regra", "texto": "Nome do arquivo: cliente, mês, tipo e detalhe; nunca \"final\" ou \"novo\"" },
+        { "diasAtras": 1, "tipo": "etapa", "texto": "46 dos 84 clientes digitalizados" },
+        { "diasAtras": 1, "tipo": "prazo", "texto": "Metade das pastas conferida", "emDias": 15 }
       ]
     }
   ],
+  "skills": [
+    { "nome": "cobrar-honorario", "quando": "a Marina pede para cobrar ou lembrar um cliente de honorário em aberto" },
+    { "nome": "explicar-imposto", "quando": "um cliente não entendeu uma guia, uma multa ou um imposto" },
+    { "nome": "montar-proposta", "quando": "alguém pede preço ou proposta para um cliente novo" },
+    { "nome": "conferir-admissao", "quando": "um cliente vai contratar e é preciso saber o que falta" },
+    { "nome": "preparar-reuniao", "quando": "a Marina vai se reunir com um cliente e quer o resumo de uma página" }
+  ],
   "memoria": [
+    { "diasAtras": 60, "texto": "O escritório atende 84 clientes; 76 são do Simples Nacional" },
+    { "diasAtras": 52, "texto": "Cliente recebe resposta no mesmo dia, nem que seja \"estou vendo\"" },
+    { "diasAtras": 45, "texto": "Honorário por mês: R$ 590 até R$ 30 mil de faturamento, R$ 690 até R$ 60 mil, mais R$ 45 por funcionário" },
     { "diasAtras": 30, "texto": "Marina não marca reunião antes das 10h: a manhã é para conferir guias" },
+    { "diasAtras": 27, "texto": "Rafael cuida da folha; Camila cuida de abertura e alteração de empresa" },
+    { "diasAtras": 24, "texto": "Theo é estagiário e sai às 15h; nada urgente fica com ele" },
     { "diasAtras": 18, "texto": "E-mail para cliente termina com \"Um abraço, Marina\", sem cargo" },
-    { "diasAtras": 11, "texto": "Honorário atrasado: primeiro lembrete com 5 dias, ligação com 15" }
+    { "diasAtras": 16, "texto": "Quarta-feira é dia de conferir guias: sem reunião" },
+    { "diasAtras": 14, "texto": "Marina prefere ligar quando o assunto é dinheiro ou reclamação" },
+    { "diasAtras": 11, "texto": "Honorário atrasado: primeiro lembrete com 5 dias, ligação com 15" },
+    { "diasAtras": 10, "texto": "Mudança de regime de imposto só com a conta conferida pelo Lucas" },
+    { "diasAtras": 8, "texto": "Guia com valor muito diferente do mês anterior vai com uma frase explicando o motivo" },
+    { "diasAtras": 6, "texto": "Proposta sem resposta: um retorno com 7 dias e outro com 20, depois para" },
+    { "diasAtras": 3, "texto": "O sistema fiscal mudou de plano ao passar de 80 clientes: R$ 1.390 por mês" }
   ],
   "rotinas": [
     { "nome": "Resumo da manhã", "horario": "0 8 * * 1-5", "pedido": "Resuma em até cinco linhas o que está pendente hoje: prazos, clientes esperando resposta e o que depende da Marina." },
     { "nome": "Prazos fiscais da semana", "horario": "0 9 * * 1", "pedido": "Liste os vencimentos fiscais da semana para clientes do Simples Nacional e diga o que o Lucas precisa adiantar." },
-    { "nome": "Clientes sem resposta", "horario": "0 17 * * 1-5", "pedido": "Diga quais clientes estão há mais de um dia sem resposta e sugira uma frase para cada um." }
+    { "nome": "Clientes sem resposta", "horario": "0 17 * * 1-5", "pedido": "Diga quais clientes estão há mais de um dia sem resposta e sugira uma frase para cada um." },
+    { "nome": "Honorários em aberto", "horario": "0 10 * * 2", "pedido": "Liste os honorários em aberto com valor e dias de atraso e diga quem recebe lembrete e quem é caso de ligação." },
+    { "nome": "Documentos do fechamento", "horario": "0 11 1-10 * *", "pedido": "Diga quais clientes ainda não mandaram os documentos do mês e quem da equipe cobra cada um." },
+    { "nome": "Guias para enviar", "horario": "0 14 12 * *", "pedido": "Confira quantas guias do Simples estão prontas e quais faltam para sair até o dia 15." },
+    { "nome": "Admissões e férias", "horario": "30 10 * * 3", "pedido": "Liste as admissões e férias dos próximos 15 dias e o documento que falta em cada uma." },
+    { "nome": "Ideias de post", "horario": "0 15 * * 5", "pedido": "Separe três dúvidas de clientes desta semana que dariam um bom post e escreva a primeira frase de cada um." },
+    { "nome": "Balanço da semana", "horario": "30 17 * * 5", "pedido": "Resuma a semana em cinco linhas: o que foi fechado, o que ficou parado e o que a Marina precisa decidir na segunda." }
   ],
   "propostas": [
     { "pessoa": "marina", "caminho": "MEMORY.md", "texto": "Marina prefere receber os números em tabela quando são mais de três clientes" },
-    { "pessoa": "lucas", "caminho": "Projects/padaria-sao-jorge/MEMORY.md", "texto": "A Paula só consegue mandar as notas depois das 18h, quando a padaria fecha" }
+    { "pessoa": "lucas", "caminho": "Projects/padaria-sao-jorge/MEMORY.md", "texto": "A Paula só consegue mandar as notas depois das 18h, quando a padaria fecha" },
+    { "pessoa": "bia", "caminho": "MEMORY.md", "texto": "Mensagem para cliente rende mais entre 9h e 11h; depois das 18h quase ninguém responde" },
+    { "pessoa": "rafael", "caminho": "MEMORY.md", "texto": "A lista de documentos de admissão é a mesma para todos os clientes: identidade, endereço, conta, filhos e exame" },
+    { "pessoa": "camila", "caminho": "Projects/cafe-girassol/MEMORY.md", "texto": "A vigilância pede a planta da cozinha antes de marcar a visita" },
+    { "pessoa": "theo", "caminho": "Projects/arquivo-digital/MEMORY.md", "texto": "As pastas da Transportes Aurora têm notas repetidas: conferir antes de digitalizar" }
   ],
   "conversas": [
     {
       "id": "5b0f6c1e-2a47-4d0b-9c35-1f7e8a2b4c01",
       "pessoa": "marina",
       "titulo": "O que eu tenho hoje?",
-      "horasAtras": 2,
+      "diasAtras": 0,
+      "hora": "08:35",
       "custo": 0.0041,
       "mensagens": [
         { "role": "user", "texto": "bom dia! o que eu tenho hoje?" },
         { "role": "assistant", "texto": "Bom dia, Marina. Três coisas dependem de você:\n\n1. **Padaria São Jorge:** o Lucas terminou a simulação da segunda loja e espera a sua leitura.\n2. **Studio Lótus:** o honorário está 6 dias atrasado. O lembrete está escrito, falta o seu sim.\n3. **Ótica Horizonte:** ainda não mandou o extrato. A Bia cobrou ontem.\n\nA reunião com o Seu Jorge é às 14h. Quer que eu prepare um resumo de uma página para ela?" },
         { "role": "user", "texto": "quero, e curto" },
-        { "role": "assistant", "texto": "**Padaria São Jorge, reunião das 14h**\n\n- **Assunto:** abrir a segunda loja como filial.\n- **O que muda:** o faturamento das duas lojas soma, e a alíquota do Simples sobe de faixa.\n- **O que ele precisa decidir:** abrir já ou esperar a virada do ano-calendário.\n- **O que pedir a ele:** a previsão de vendas da loja nova.\n\nGuardei no projeto da padaria." }
-      ]
-    },
-    {
-      "id": "8d2e4f70-6b19-4c83-a1d4-3e9f5c7a6b02",
-      "pessoa": "marina",
-      "agente": "financeiro",
-      "titulo": "Quem está com honorário atrasado?",
-      "horasAtras": 5,
-      "custo": 0.0063,
-      "mensagens": [
-        { "role": "user", "texto": "quem está com honorário atrasado?" },
-        { "role": "assistant", "texto": "Quatro clientes, R$ 4.330 no total:\n\n| Cliente | Valor | Atraso |\n|---|---|---|\n| Transportes Aurora | R$ 1.650 | 17 dias |\n| Clínica Bem Viver | R$ 1.200 | 8 dias |\n| Studio Lótus | R$ 890 | 6 dias |\n| Pet Shop Amigo | R$ 590 | 2 dias |\n\nPela sua regra, a **Transportes Aurora** já passou dos 15 dias: é caso de ligação. A Clínica e o Studio recebem o primeiro lembrete. O Pet Shop ainda está no prazo de tolerância." },
-        { "role": "user", "texto": "escreve o lembrete do studio lótus" },
-        { "role": "assistant", "texto": "> Oi, Carla, tudo bem?\n>\n> Passando para lembrar do honorário deste mês, de R$ 890, que ficou em aberto. Se já pagou, pode desconsiderar.\n>\n> Se preferir outra data, é só me dizer.\n>\n> Um abraço,\n> Marina\n\nVai para carla@exemplo.com.br. Só envio com o seu sim." }
+        { "role": "assistant", "texto": "**Padaria São Jorge, reunião das 14h**\n\n- **Assunto:** abrir a segunda loja como filial.\n- **O que muda:** o faturamento das duas lojas soma, e a alíquota do Simples sobe de faixa.\n- **O que ele precisa decidir:** abrir já ou esperar a virada do ano-calendário.\n- **O que pedir a ele:** a data em que ele quer abrir.\n\nGuardei no projeto da padaria." }
       ]
     },
     {
@@ -97,7 +257,8 @@
       "pessoa": "marina",
       "projeto": "padaria-sao-jorge",
       "titulo": "Segunda loja da padaria",
-      "horasAtras": 27,
+      "diasAtras": 1,
+      "hora": "15:10",
       "custo": 0.0118,
       "mensagens": [
         { "role": "user", "texto": "o seu jorge quer abrir a segunda loja. é melhor filial ou outra empresa?" },
@@ -107,24 +268,11 @@
       ]
     },
     {
-      "id": "2f7b8c9d-4a35-4e16-b0c2-9a8d7e6f5b04",
-      "pessoa": "marina",
-      "agente": "atendimento",
-      "titulo": "Cliente perguntou do DAS",
-      "horasAtras": 49,
-      "custo": 0.0037,
-      "mensagens": [
-        { "role": "user", "texto": "a dona do pet shop perguntou por que o DAS dela veio mais alto. responde de um jeito simples" },
-        { "role": "assistant", "texto": "> Oi, Renata!\n>\n> O DAS é calculado em cima do que a loja vendeu no mês. Como as vendas do mês passado foram melhores, a guia subiu junto. Não é multa nem erro.\n>\n> Ela vence no dia 20. Se quiser, eu te mostro a conta em cinco minutos por telefone.\n>\n> Um abraço,\n> Marina\n\nPedi para o Lucas conferir o valor antes. Ele confirmou que está certo." },
-        { "role": "user", "texto": "perfeito, é esse tom mesmo" },
-        { "role": "assistant", "texto": "Combinado. Vou usar esse tom nas próximas: explicação em uma frase, o que fazer e até quando." }
-      ]
-    },
-    {
       "id": "7e3d5a6f-9c82-4b04-8f1e-0b2c4d6e8f05",
       "pessoa": "marina",
       "titulo": "Reuniões só depois das 10h",
-      "horasAtras": 74,
+      "diasAtras": 3,
+      "hora": "16:40",
       "custo": 0.0029,
       "mensagens": [
         { "role": "user", "texto": "marca a clínica bem viver pra quinta às 9" },
@@ -138,14 +286,492 @@
       "pessoa": "marina",
       "projeto": "fechamento-do-mes",
       "titulo": "Quem falta para o fechamento?",
-      "horasAtras": 118,
+      "diasAtras": 5,
+      "hora": "10:15",
       "custo": 0.0072,
       "mensagens": [
         { "role": "user", "texto": "quantos clientes ainda não mandaram os documentos?" },
-        { "role": "assistant", "texto": "Dos 38 clientes, **36 já mandaram**. Faltam dois:\n\n- **Ótica Horizonte:** o extrato do banco.\n- **Studio Lótus:** o extrato e duas notas de serviço.\n\nA Ótica atrasou também nos dois meses anteriores. Pela regra do projeto, na terceira vez a conversa é com você." },
+        { "role": "assistant", "texto": "Dos 84 clientes, **82 já mandaram**. Faltam dois:\n\n- **Ótica Horizonte:** o extrato do banco.\n- **Studio Lótus:** o extrato e duas notas de serviço.\n\nA Ótica atrasou também nos dois meses anteriores. Pela regra do projeto, na terceira vez a conversa é com você." },
         { "role": "user", "texto": "ok, a ótica eu ligo. a bia cobra o studio" },
         { "role": "assistant", "texto": "Anotado no fechamento: a Ótica fica com você e o Studio com a Bia. Se até amanhã às 17h não chegar nada, eu aviso na rotina **Clientes sem resposta**." }
       ]
+    },
+    {
+      "id": "e7389a9d-8120-4ef2-9ceb-5ee9bea51daa",
+      "pessoa": "marina",
+      "projeto": "transportes-aurora",
+      "titulo": "Transportes Aurora: ficar no Simples?",
+      "diasAtras": 1,
+      "hora": "09:30",
+      "custo": 0.0134,
+      "mensagens": [
+        { "role": "user", "texto": "a aurora está crescendo rápido. ainda vale a pena ficar no simples?" },
+        { "role": "assistant", "texto": "Está perto do ponto de rever. Pelo que está no projeto:\n\n| | Valor |\n|---|---|\n| Faturamento dos últimos 12 meses | R$ 3.420.000 |\n| Limite do ICMS e do ISS dentro do DAS | R$ 3.600.000 no ano |\n| Limite do Simples | R$ 4.800.000 no ano |\n\nPassando do primeiro limite ela continua no Simples, mas o ICMS sai do DAS e passa a ser apurado à parte. É nessa hora que o Lucro Presumido pode ficar mais barato." },
+        { "role": "user", "texto": "o que eu preciso pra decidir?" },
+        { "role": "assistant", "texto": "Três números, e o Lucas já tem dois:\n\n1. **Folha dos últimos 12 meses.** Tem.\n2. **Crédito de ICMS** do diesel e da manutenção. Tem.\n3. **Previsão de contratos** para os próximos meses. Só a Aurora sabe.\n\nEscrevi a pergunta para o Nivaldo, que cuida dos contratos lá. Como o honorário também está em aberto, sugiro tratar os dois assuntos na mesma ligação." }
+      ]
+    },
+    {
+      "id": "17a2e962-b024-4f43-a784-1cbc13d94200",
+      "pessoa": "marina",
+      "projeto": "cafe-girassol",
+      "titulo": "Abertura do Café Girassol",
+      "diasAtras": 2,
+      "hora": "14:20",
+      "custo": 0.0087,
+      "mensagens": [
+        { "role": "user", "texto": "em que pé está a abertura do café girassol?" },
+        { "role": "assistant", "texto": "Na metade. A Camila atualizou ontem:\n\n- [x] Viabilidade do endereço aprovada\n- [x] Contrato social assinado pela Helena\n- [ ] Registro na Junta: protocolado, sem exigência até agora\n- [ ] CNPJ e inscrição estadual\n- [ ] Licença da vigilância sanitária\n- [ ] Opção pelo Simples\n\nO que costuma travar é a vigilância: ela pede a planta da cozinha, e a Helena ainda não mandou." },
+        { "role": "user", "texto": "pede a planta pra ela, sem assustar" },
+        { "role": "assistant", "texto": "> Oi, Helena! O registro do café já está andando.\n>\n> Para adiantar a licença da cozinha, você me manda a planta do espaço? Pode ser a do arquiteto, em PDF. Com ela em mãos a gente não perde tempo quando o CNPJ sair.\n>\n> Um abraço,\n> Marina\n\nVai para helena@exemplo.com.br quando você disser sim." }
+      ]
+    },
+    {
+      "id": "6ef07856-5a47-4860-9bcd-3ef0671c51a9",
+      "pessoa": "marina",
+      "titulo": "Férias da Bia e do Theo",
+      "diasAtras": 4,
+      "hora": "11:50",
+      "custo": 0.0046,
+      "mensagens": [
+        { "role": "user", "texto": "a bia e o theo pediram férias na mesma semana. dá?" },
+        { "role": "assistant", "texto": "Dá para um dos dois. Naquela semana cai o envio das guias, e a Bia é quem avisa os clientes.\n\nSugestão:\n\n- **Theo** na semana que ele pediu.\n- **Bia** na semana seguinte, depois do dia 20, que é a mais calma do mês.\n\nAssim o atendimento nunca fica sem ninguém." },
+        { "role": "user", "texto": "gostei. escreve pra bia explicando" },
+        { "role": "assistant", "texto": "> Bia, vi seu pedido de férias. Na semana que você escolheu saem as guias, e eu preciso de você aqui.\n>\n> Consegue ir na semana seguinte? É depois do dia 20, o escritório fica tranquilo e você descansa sem telefone.\n>\n> Se já comprou passagem, me fala que a gente dá um jeito." }
+      ]
+    },
+    {
+      "id": "f5b96620-d135-4361-b39c-65eb432960bb",
+      "pessoa": "marina",
+      "projeto": "reajuste-dos-honorarios",
+      "titulo": "Quanto rende o reajuste?",
+      "diasAtras": 6,
+      "hora": "15:30",
+      "custo": 0.0095,
+      "mensagens": [
+        { "role": "user", "texto": "quantos clientes estão há mais de um ano sem reajuste?" },
+        { "role": "assistant", "texto": "**31 dos 84.** Juntos eles pagam R$ 27.900 por mês.\n\nCom 6%, entram mais **R$ 1.674 por mês**. A média fica em R$ 54 a mais por cliente." },
+        { "role": "user", "texto": "tenho medo de perder cliente por causa disso" },
+        { "role": "assistant", "texto": "Faz sentido ir por partes:\n\n1. **Primeiro os 12 que mais usam o escritório.** Eles sabem o que recebem.\n2. **Aviso com 30 dias**, explicando o que mudou no serviço, e não só o valor.\n3. **Quem reclamar fala com você**, não recebe outro e-mail.\n\nSe quiser, separo os 12 com o motivo de cada um." }
+      ]
+    },
+    {
+      "id": "78f77947-ee6a-4b76-ac6b-0ff6cfb3ef1b",
+      "pessoa": "marina",
+      "titulo": "Pauta da reunião da equipe",
+      "diasAtras": 7,
+      "hora": "10:40",
+      "custo": 0.0058,
+      "mensagens": [
+        { "role": "user", "texto": "monta a pauta da reunião da equipe, 30 minutos no máximo" },
+        { "role": "assistant", "texto": "**Reunião da equipe, 30 min**\n\n1. **Fechamento** (10 min, Lucas e Bia): quem falta e quem cobra.\n2. **Clínica Bem Viver** (5 min, Rafael): duas admissões na mesma semana.\n3. **Café Girassol** (5 min, Camila): o que depende da cliente.\n4. **Arquivo digital** (5 min, Theo): quantas pastas já foram.\n5. **Aberto** (5 min).\n\nDeixei o reajuste de fora: você pediu para decidir sozinha antes de abrir para a equipe." },
+        { "role": "user", "texto": "perfeito" },
+        { "role": "assistant", "texto": "Pauta pronta. Depois da reunião me conta o que ficou decidido que eu separo por projeto." }
+      ]
+    },
+    {
+      "id": "d30d227a-e387-4bc0-b0cc-2eea318743ee",
+      "pessoa": "marina",
+      "projeto": "arquivo-digital",
+      "titulo": "Como nomear as pastas dos clientes",
+      "diasAtras": 9,
+      "hora": "14:05",
+      "custo": 0.0052,
+      "mensagens": [
+        { "role": "user", "texto": "o theo está digitalizando tudo. qual o melhor jeito de nomear os arquivos?" },
+        { "role": "assistant", "texto": "Um padrão que ordena sozinho e que qualquer um entende:\n\n`cliente / mês / tipo - detalhe.pdf`\n\nExemplo: `otica-horizonte / 04 / extrato - banco.pdf`\n\nDuas regras evitam bagunça: nada de \"final\" ou \"novo\" no nome, e o que não tem cliente certo vai para **A conferir**, nunca para a pasta de alguém." },
+        { "role": "user", "texto": "manda isso pro theo e guarda como regra" },
+        { "role": "assistant", "texto": "A regra entrou na memória do projeto **Arquivo digital**, que o Theo acompanha. O recado para ele está escrito, com o exemplo da Ótica." }
+      ]
+    },
+    {
+      "id": "d0b5b249-772b-4dbd-8c5b-e446a6e8aa9b",
+      "pessoa": "marina",
+      "titulo": "Contrato novo de prestação de serviço",
+      "diasAtras": 11,
+      "hora": "16:20",
+      "custo": 0.0109,
+      "mensagens": [
+        { "role": "user", "texto": "meu contrato de serviço é antigo. o que está faltando nele?" },
+        { "role": "assistant", "texto": "Li as quatro páginas. Está bom no geral, e faltam cinco pontos:\n\n1. **Prazo do cliente** para mandar documentos. Hoje não tem, e é a causa de quase todo atraso.\n2. **Reajuste anual** com índice definido.\n3. **O que está fora** do honorário, como parcelamento e alteração de contrato social.\n4. **Proteção de dados:** quem acessa e por quanto tempo guarda.\n5. **Aviso de saída** de 30 dias para os dois lados.\n\nO primeiro é o que mais muda o seu dia." },
+        { "role": "user", "texto": "escreve a cláusula do prazo" },
+        { "role": "assistant", "texto": "> **Envio de documentos.** O CONTRATANTE enviará notas, extratos e recibos até o dia 5 de cada mês. O atraso transfere o prazo de entrega das guias pelo mesmo número de dias, e multas causadas por ele são do CONTRATANTE.\n\nPeça para o seu advogado ler antes de usar: a parte da multa é a que mais gera discussão." }
+      ]
+    },
+    {
+      "id": "8d2e4f70-6b19-4c83-a1d4-3e9f5c7a6b02",
+      "pessoa": "marina",
+      "agente": "financeiro",
+      "titulo": "Quem está com honorário atrasado?",
+      "diasAtras": 0,
+      "hora": "08:10",
+      "custo": 0.0063,
+      "mensagens": [
+        { "role": "user", "texto": "quem está com honorário atrasado?" },
+        { "role": "assistant", "texto": "Quatro clientes, R$ 4.330 no total:\n\n| Cliente | Valor | Atraso |\n|---|---|---|\n| Transportes Aurora | R$ 1.650 | 17 dias |\n| Clínica Bem Viver | R$ 1.200 | 8 dias |\n| Studio Lótus | R$ 890 | 6 dias |\n| Pet Shop Amigo | R$ 590 | 2 dias |\n\nPela sua regra, a **Transportes Aurora** já passou dos 15 dias: é caso de ligação. A Clínica e o Studio recebem o primeiro lembrete. O Pet Shop ainda está no prazo de tolerância." },
+        { "role": "user", "texto": "escreve o lembrete do studio lótus" },
+        { "role": "assistant", "texto": "> Oi, Carla, tudo bem?\n>\n> Passando para lembrar do honorário deste mês, de R$ 890, que ficou em aberto. Se já pagou, pode desconsiderar.\n>\n> Se preferir outra data, é só me dizer.\n>\n> Um abraço,\n> Marina\n\nVai para carla@exemplo.com.br. Só envio com o seu sim." }
+      ]
+    },
+    {
+      "id": "a1665288-45a4-4cca-bfe6-4f06786f0a8a",
+      "pessoa": "marina",
+      "agente": "financeiro",
+      "projeto": "transportes-aurora",
+      "titulo": "O que dizer para a Transportes Aurora",
+      "diasAtras": 1,
+      "hora": "10:45",
+      "custo": 0.0068,
+      "mensagens": [
+        { "role": "user", "texto": "vou ligar pra aurora hoje. o que eu falo do atraso?" },
+        { "role": "assistant", "texto": "São 16 dias e R$ 1.650. É a primeira vez que eles atrasam em três anos, então comece perguntando, não cobrando:\n\n- **Abertura:** \"Nivaldo, vi que o honorário não caiu. Aconteceu alguma coisa com o boleto?\"\n- **Se for esquecimento:** segunda via na hora, com vencimento para dois dias.\n- **Se for aperto:** duas parcelas, a primeira esta semana.\n\nNão ofereça desconto. Eles não pediram." },
+        { "role": "user", "texto": "e se ele não atender?" },
+        { "role": "assistant", "texto": "Mando para a sua aprovação uma mensagem curta pedindo um horário, sem citar valor. Se amanhã às 10h não tiver retorno, eu te lembro." }
+      ]
+    },
+    {
+      "id": "0fc2311a-8a60-4a19-9fca-e718e5b20f65",
+      "pessoa": "marina",
+      "agente": "financeiro",
+      "titulo": "Quanto entrou este mês?",
+      "diasAtras": 3,
+      "hora": "09:15",
+      "custo": 0.0057,
+      "mensagens": [
+        { "role": "user", "texto": "quanto já entrou de honorário este mês?" },
+        { "role": "assistant", "texto": "| | Clientes | Valor |\n|---|---|---|\n| Recebido | 80 | R$ 82.070 |\n| Em aberto | 4 | R$ 4.330 |\n| **Previsto** | **84** | **R$ 86.400** |\n\nVocê já recebeu **95%**. Dos quatro em aberto, um ainda está no prazo: o Pet Shop Amigo vence amanhã." },
+        { "role": "user", "texto": "e as despesas?" },
+        { "role": "assistant", "texto": "R$ 61.300 até aqui, sem surpresa: folha, aluguel e os sistemas. A única conta que subiu foi a do sistema fiscal, de R$ 1.180 para R$ 1.390, porque passamos de 80 clientes." }
+      ]
+    },
+    {
+      "id": "2e072b4c-aeed-4395-baca-c38ba4712dd0",
+      "pessoa": "marina",
+      "agente": "fiscal",
+      "titulo": "Vencimentos desta semana",
+      "diasAtras": 0,
+      "hora": "09:10",
+      "custo": 0.0054,
+      "mensagens": [
+        { "role": "user", "texto": "o que vence nos próximos dias?" },
+        { "role": "assistant", "texto": "| Vence | O quê | Clientes | Situação |\n|---|---|---|---|\n| Dia 15 | eSocial da folha | 41 | 38 enviados |\n| Dia 20 | DAS do Simples | 76 | 71 guias prontas |\n| Dia 20 | FGTS | 41 | espera a folha |\n| Dia 25 | PIS e Cofins | 8 | não começou |\n\nAs três folhas que faltam são da Clínica Bem Viver, do Pet Shop Amigo e da Transportes Aurora. O Rafael está com elas." },
+        { "role": "user", "texto": "o que pode dar problema?" },
+        { "role": "assistant", "texto": "A **Clínica Bem Viver**. Teve duas admissões, e uma delas ainda está sem o exame. Sem ele a folha não fecha, e o FGTS depende da folha." }
+      ]
+    },
+    {
+      "id": "924cf89a-2c87-419e-a82c-2219e978c107",
+      "pessoa": "marina",
+      "agente": "fiscal",
+      "projeto": "clinica-bem-viver",
+      "titulo": "Clínica Bem Viver e o fator R",
+      "diasAtras": 4,
+      "hora": "15:45",
+      "custo": 0.0121,
+      "mensagens": [
+        { "role": "user", "texto": "a clínica reclamou que o imposto está alto. tem o que fazer?" },
+        { "role": "assistant", "texto": "Tem uma conta que vale fazer: o **fator R**. Quando a folha passa de 28% do faturamento, a clínica sai do Anexo V e vai para o III, que começa mais baixo.\n\n| Últimos 12 meses | |\n|---|---|\n| Faturamento | R$ 1.080.000 |\n| Folha com pró-labore | R$ 291.600 |\n| **Fator R** | **27%** |\n\nFalta 1 ponto." },
+        { "role": "user", "texto": "quanto é isso em dinheiro?" },
+        { "role": "assistant", "texto": "**R$ 10.800** de folha em 12 meses, ou R$ 900 por mês.\n\nPode vir de um pró-labore um pouco maior para a doutora Lívia. O pró-labore também paga INSS e imposto de renda, então a economia só vale depois de descontar isso. O Lucas está com a conta completa antes de você falar com ela." }
+      ]
+    },
+    {
+      "id": "133c929a-bfea-4460-8d02-57a1245ded43",
+      "pessoa": "marina",
+      "agente": "fiscal",
+      "titulo": "Nota com ISS retido",
+      "diasAtras": 10,
+      "hora": "11:10",
+      "custo": 0.0049,
+      "mensagens": [
+        { "role": "user", "texto": "o cliente emitiu nota com iss retido. ele paga de novo no das?" },
+        { "role": "assistant", "texto": "Não, desde que a nota seja informada como **retida** na apuração. Aí o DAS sai sem a parte do ISS daquela nota.\n\nO erro comum é lançar tudo junto: o cliente paga o ISS duas vezes e só descobre meses depois." },
+        { "role": "user", "texto": "confere se aconteceu com alguém" },
+        { "role": "assistant", "texto": "Conferi as notas de serviço do mês: **7 com retenção, 6 lançadas certo**. A que está errada é do Studio Lótus. O Lucas corrige antes de gerar a guia." }
+      ]
+    },
+    {
+      "id": "2d2a92c0-b0e6-4c1a-b272-030c3148c02c",
+      "pessoa": "marina",
+      "agente": "agenda",
+      "projeto": "padaria-sao-jorge",
+      "titulo": "Encaixar o Seu Jorge",
+      "diasAtras": 1,
+      "hora": "16:20",
+      "custo": 0.0031,
+      "mensagens": [
+        { "role": "user", "texto": "o seu jorge quer falar comigo amanhã. onde cabe?" },
+        { "role": "assistant", "texto": "Amanhã você tem dois espaços:\n\n- **11h30**, 30 minutos, antes do almoço.\n- **14h**, uma hora inteira.\n\nO assunto é a segunda loja. Eu usaria o das 14h: a simulação do Lucas fica pronta de manhã." },
+        { "role": "user", "texto": "14h" },
+        { "role": "assistant", "texto": "Fica às 14h. O convite para o Seu Jorge e a Paula está pronto e sai com o seu sim." }
+      ]
+    },
+    {
+      "id": "853e66cd-fb7f-4d5c-a2a4-fa8a5f3b057a",
+      "pessoa": "marina",
+      "agente": "agenda",
+      "titulo": "Como está a semana que vem?",
+      "diasAtras": 2,
+      "hora": "17:20",
+      "custo": 0.0038,
+      "mensagens": [
+        { "role": "user", "texto": "como está minha semana que vem?" },
+        { "role": "assistant", "texto": "Cheia no começo, livre no fim:\n\n- **Segunda:** reunião da equipe às 10h.\n- **Terça:** Café Girassol às 11h, Doceria Flor de Sal às 15h.\n- **Quarta:** conferência das guias, sem reunião.\n- **Quinta:** Clínica Bem Viver às 10h30.\n- **Sexta:** livre.\n\nQuer que eu proteja a sexta de manhã para o reajuste? Ele está parado há quatro dias." },
+        { "role": "user", "texto": "protege" },
+        { "role": "assistant", "texto": "Sexta, das 8h às 12h, bloqueada como **Reajuste dos honorários**. Se alguém pedir esse horário, eu ofereço a tarde." }
+      ]
+    },
+    {
+      "id": "57c33382-7434-4c15-87a6-1cb63046da92",
+      "pessoa": "marina",
+      "agente": "agenda",
+      "titulo": "Remarcar a visita à Ótica Horizonte",
+      "diasAtras": 7,
+      "hora": "15:15",
+      "custo": 0.0027,
+      "mensagens": [
+        { "role": "user", "texto": "não vou conseguir ir na ótica hoje. remarca" },
+        { "role": "assistant", "texto": "Escrevi para o Sérgio:\n\n> Sérgio, tive um imprevisto e não consigo passar aí hoje. Pode ser quinta às 11h ou sexta às 15h? Se for mais fácil, resolvemos por telefone em 15 minutos.\n>\n> Um abraço,\n> Marina\n\nPosso mandar?" },
+        { "role": "user", "texto": "pode" },
+        { "role": "assistant", "texto": "Enviado. Quando ele escolher, eu acerto a agenda e te aviso. Aproveito e levo o extrato que falta para a pauta." }
+      ]
+    },
+    {
+      "id": "bd7a8434-3013-4933-896b-9f69583ccbdf",
+      "pessoa": "marina",
+      "agente": "pessoal",
+      "projeto": "clinica-bem-viver",
+      "titulo": "Duas admissões na clínica",
+      "diasAtras": 2,
+      "hora": "09:05",
+      "custo": 0.0076,
+      "mensagens": [
+        { "role": "user", "texto": "a clínica vai contratar duas recepcionistas. o que falta?" },
+        { "role": "assistant", "texto": "| | Joana | Priscila |\n|---|---|---|\n| Documentos | ok | ok |\n| Exame admissional | ok | **falta** |\n| Contrato | assinado | pronto |\n| eSocial | enviado | espera o exame |\n\nO registro no eSocial precisa sair até a véspera do primeiro dia. A Priscila começa em quatro dias." },
+        { "role": "user", "texto": "cobra o exame" },
+        { "role": "assistant", "texto": "O Rafael fala com a doutora Lívia ainda hoje. Deixei a mensagem pronta para ele, com a clínica que faz o exame no mesmo dia." }
+      ]
+    },
+    {
+      "id": "4fa8c42f-f1ea-495c-ab6d-9c4c339fab58",
+      "pessoa": "marina",
+      "agente": "pessoal",
+      "titulo": "Férias: até quando pagar?",
+      "diasAtras": 5,
+      "hora": "14:35",
+      "custo": 0.0033,
+      "mensagens": [
+        { "role": "user", "texto": "até quando o cliente tem que pagar as férias do funcionário?" },
+        { "role": "assistant", "texto": "Até **dois dias antes** de as férias começarem. Vale para o salário das férias e para o terço.\n\nOutro cuidado: elas não podem começar nos dois dias antes de feriado ou da folga semanal. Quem folga no domingo não começa na sexta." },
+        { "role": "user", "texto": "faz uma versão pra mandar pros clientes" },
+        { "role": "assistant", "texto": "> **Vai dar férias para alguém?** Três lembretes:\n>\n> 1. Avise o funcionário com 30 dias.\n> 2. O pagamento sai até dois dias antes do início.\n> 3. Não comece na véspera do feriado nem da folga.\n>\n> Mande a data para a gente e cuidamos do recibo." }
+      ]
+    },
+    {
+      "id": "d48b3a16-0237-4b32-a5aa-e7caa8642323",
+      "pessoa": "marina",
+      "agente": "pessoal",
+      "titulo": "Desligamento no Pet Shop Amigo",
+      "diasAtras": 9,
+      "hora": "10:25",
+      "custo": 0.0064,
+      "mensagens": [
+        { "role": "user", "texto": "a renata vai desligar um funcionário. o que ela precisa saber?" },
+        { "role": "assistant", "texto": "Quatro coisas, na ordem:\n\n1. **Aviso prévio:** trabalhado ou indenizado. Ela escolhe antes de conversar com ele.\n2. **Prazo:** o acerto sai em até 10 dias depois do fim do contrato.\n3. **Exame demissional**, se o último tiver mais de 135 dias.\n4. **Estabilidade:** conferir se ele não está em nenhum período protegido.\n\nO Rafael calcula os valores quando ela disser a data." },
+        { "role": "user", "texto": "o exame tem esse prazo mesmo?" },
+        { "role": "assistant", "texto": "Para o grau de risco de um pet shop, vou pedir para o Rafael confirmar no programa de saúde dela antes de você falar qualquer coisa. O prazo muda com o grau de risco, e eu não quero que você passe um número errado." }
+      ]
+    },
+    {
+      "id": "2f7b8c9d-4a35-4e16-b0c2-9a8d7e6f5b04",
+      "pessoa": "marina",
+      "agente": "atendimento",
+      "titulo": "Cliente perguntou do DAS",
+      "diasAtras": 2,
+      "hora": "11:25",
+      "custo": 0.0037,
+      "mensagens": [
+        { "role": "user", "texto": "a dona do pet shop perguntou por que o DAS dela veio mais alto. responde de um jeito simples" },
+        { "role": "assistant", "texto": "> Oi, Renata!\n>\n> O DAS é calculado em cima do que a loja vendeu no mês. Como as vendas do mês passado foram melhores, a guia subiu junto. Não é multa nem erro.\n>\n> Ela vence no dia 20. Se quiser, eu te mostro a conta em cinco minutos por telefone.\n>\n> Um abraço,\n> Marina\n\nPedi para o Lucas conferir o valor antes. Ele confirmou que está certo." },
+        { "role": "user", "texto": "perfeito, é esse tom mesmo" },
+        { "role": "assistant", "texto": "Combinado. Vou usar esse tom nas próximas: explicação em uma frase, o que fazer e até quando." }
+      ]
+    },
+    {
+      "id": "c3dca07f-63d9-4d65-b208-181726ae57a6",
+      "pessoa": "marina",
+      "agente": "atendimento",
+      "titulo": "Aviso do feriado",
+      "diasAtras": 6,
+      "hora": "09:40",
+      "custo": 0.0028,
+      "mensagens": [
+        { "role": "user", "texto": "escreve o aviso de que não abrimos no feriado" },
+        { "role": "assistant", "texto": "> Oi! No feriado o escritório não abre. Voltamos no dia seguinte, às 9h.\n>\n> Se você tem documento para mandar, mande até a véspera, às 17h, que a gente já deixa encaminhado.\n>\n> Um abraço,\n> Equipe Duarte" },
+        { "role": "user", "texto": "coloca que as guias não mudam" },
+        { "role": "assistant", "texto": "> Oi! No feriado o escritório não abre. Voltamos no dia seguinte, às 9h.\n>\n> **As guias que você já recebeu continuam com a mesma data.** Se tem documento para mandar, mande até a véspera, às 17h.\n>\n> Um abraço,\n> Equipe Duarte\n\nVai para os 84 clientes. A Bia dispara quando você aprovar." }
+      ]
+    },
+    {
+      "id": "933c179f-bd54-4976-8b85-cb7c0563e54c",
+      "pessoa": "marina",
+      "agente": "atendimento",
+      "titulo": "Cliente bravo com a multa",
+      "diasAtras": 8,
+      "hora": "13:30",
+      "custo": 0.0069,
+      "mensagens": [
+        { "role": "user", "texto": "o sérgio da ótica está bravo com uma multa de atraso. a culpa foi dele, que mandou o extrato tarde" },
+        { "role": "assistant", "texto": "Eu não começaria pela culpa. Ele quer saber quanto é e se acontece de novo:\n\n> Sérgio, entendo a chateação. A multa foi de R$ 86 e veio porque o extrato chegou dois dias depois do prazo da guia.\n>\n> Para não repetir, a Bia te avisa três dias antes todo mês. Se preferir, a gente recebe o extrato direto do banco e você não precisa lembrar.\n>\n> Um abraço,\n> Marina" },
+        { "role": "user", "texto": "ficou ótimo, melhor do que eu ia escrever" },
+        { "role": "assistant", "texto": "Deixei a mensagem pronta para o seu sim. E separei a ideia do extrato direto do banco: resolveria também o Studio Lótus." }
+      ]
+    },
+    {
+      "id": "2ba6ab2e-7608-40b9-a8ae-f6896b9cc565",
+      "pessoa": "marina",
+      "agente": "comercial",
+      "titulo": "Proposta para a Doceria Flor de Sal",
+      "diasAtras": 1,
+      "hora": "13:40",
+      "custo": 0.0082,
+      "mensagens": [
+        { "role": "user", "texto": "a flor de sal pediu proposta. doceria, 2 funcionários, uns 35 mil por mês" },
+        { "role": "assistant", "texto": "Pela sua tabela:\n\n| | Por mês |\n|---|---|\n| Contabilidade, faixa até R$ 60 mil | R$ 690 |\n| Folha, 2 funcionários | R$ 90 |\n| **Total** | **R$ 780** |\n\nEla vem de outro contador e reclamou que ele não responde. Eu abriria a proposta com isso: *resposta no mesmo dia, por WhatsApp, com uma pessoa que você conhece pelo nome*." },
+        { "role": "user", "texto": "boa. manda o texto" },
+        { "role": "assistant", "texto": "> Oi, Tainá! Gostei da conversa sobre a Flor de Sal.\n>\n> Para cuidar da contabilidade e da folha dos dois funcionários, o valor é de R$ 780 por mês. A troca de contador é com a gente: você assina uma vez e nós pedimos os documentos.\n>\n> E quem te responde é a Bia, no mesmo dia.\n>\n> Um abraço,\n> Marina\n\nVai para taina@exemplo.com.br com o seu sim." }
+      ]
+    },
+    {
+      "id": "8cb2ccfd-113c-4f12-ac8b-46f5ccd95e3b",
+      "pessoa": "marina",
+      "agente": "comercial",
+      "titulo": "Quem pediu proposta e sumiu?",
+      "diasAtras": 5,
+      "hora": "16:50",
+      "custo": 0.0059,
+      "mensagens": [
+        { "role": "user", "texto": "quem pediu proposta e não respondeu mais?" },
+        { "role": "assistant", "texto": "Três, da mais quente para a mais fria:\n\n1. **Oficina do Beto**, 7 dias. Abriu a proposta três vezes.\n2. **Ateliê Nanquim**, 12 dias. Disse que ia falar com a sócia.\n3. **Mercadinho Boa Vista**, 24 dias. Achou caro.\n\nEu voltaria nos dois primeiros. O terceiro só com novidade." },
+        { "role": "user", "texto": "escreve pro beto" },
+        { "role": "assistant", "texto": "> Beto, tudo certo? Ficou alguma dúvida na proposta?\n>\n> Se ajudar, a primeira etapa não custa nada: eu olho as suas três últimas guias e te digo se está pagando certo.\n>\n> Um abraço,\n> Marina" }
+      ]
+    },
+    {
+      "id": "cd5de2bf-1eb8-42ef-a346-c659c91719a3",
+      "pessoa": "marina",
+      "agente": "comercial",
+      "titulo": "Quanto cobrar de uma oficina?",
+      "diasAtras": 12,
+      "hora": "14:50",
+      "custo": 0.0045,
+      "mensagens": [
+        { "role": "user", "texto": "oficina mecânica, 4 funcionários, 50 mil por mês. quanto eu cobro?" },
+        { "role": "assistant", "texto": "**R$ 870 por mês:** R$ 690 da faixa até R$ 60 mil, mais R$ 180 da folha de quatro pessoas.\n\nOficina vende peça e serviço, e cada um tem a sua tabela no Simples. Dá mais trabalho do que uma loja do mesmo tamanho." },
+        { "role": "user", "texto": "então cobro mais?" },
+        { "role": "assistant", "texto": "Eu manteria os R$ 870 e colocaria na proposta que a separação de peça e serviço está incluída. É um argumento de venda: muita oficina paga imposto a mais porque ninguém separa." }
+      ]
+    },
+    {
+      "id": "80253b24-7e1a-4775-a156-475d1eb4c475",
+      "pessoa": "marina",
+      "agente": "divulgacao",
+      "projeto": "site-e-redes",
+      "titulo": "Três posts para a semana",
+      "diasAtras": 2,
+      "hora": "16:15",
+      "custo": 0.0071,
+      "mensagens": [
+        { "role": "user", "texto": "me dá três ideias de post pra essa semana" },
+        { "role": "assistant", "texto": "Todas saíram de perguntas que clientes fizeram neste mês:\n\n1. **\"Meu DAS subiu. É multa?\"** Não: ele acompanha a venda. Carrossel de 4 telas.\n2. **\"Vou abrir a segunda loja. Preciso de outra empresa?\"** Vídeo curto, você falando.\n3. **\"Até que dia eu mando os documentos?\"** Uma imagem com o calendário do mês.\n\nA primeira costuma ter mais resposta, porque todo cliente já passou por isso." },
+        { "role": "user", "texto": "escreve a 1" },
+        { "role": "assistant", "texto": "**Tela 1:** O seu DAS veio mais alto?\n**Tela 2:** Calma, não é multa.\n**Tela 3:** Ele é calculado sobre o que você vendeu. Vendeu mais, a guia sobe junto.\n**Tela 4:** Ficou na dúvida? Manda a guia que a gente explica.\n\n**Legenda:** Salve este post para lembrar no próximo dia 20." }
+      ]
+    },
+    {
+      "id": "974e877e-fbca-434e-b74d-64f17382f1e6",
+      "pessoa": "marina",
+      "agente": "divulgacao",
+      "projeto": "site-e-redes",
+      "titulo": "Texto da página inicial",
+      "diasAtras": 8,
+      "hora": "10:55",
+      "custo": 0.0066,
+      "mensagens": [
+        { "role": "user", "texto": "o site está com cara de contador antigo. reescreve o começo" },
+        { "role": "assistant", "texto": "**Hoje:** \"Soluções contábeis integradas com excelência e tradição.\"\n\nTrês caminhos:\n\n1. **Contabilidade que responde no mesmo dia.**\n2. **Você cuida da loja. A gente cuida das guias.**\n3. **O contador que fala a sua língua.**\n\nFico com a segunda: diz o que cada um faz, e serve para padaria, clínica e pet shop." },
+        { "role": "user", "texto": "a segunda. e embaixo?" },
+        { "role": "assistant", "texto": "> Você cuida da loja. A gente cuida das guias.\n>\n> 84 pequenas empresas de São Paulo deixam com a Duarte a contabilidade, a folha e os impostos. Você fala com gente, por WhatsApp, e recebe resposta no mesmo dia.\n>\n> **[Quero conversar]**" }
+      ]
+    },
+    {
+      "id": "ccc3220c-5997-48aa-93b2-3f7000b6477b",
+      "pessoa": "marina",
+      "agente": "divulgacao",
+      "projeto": "site-e-redes",
+      "titulo": "E-mail do mês para os clientes",
+      "diasAtras": 13,
+      "hora": "09:35",
+      "custo": 0.0061,
+      "mensagens": [
+        { "role": "user", "texto": "vamos fazer um e-mail por mês pros clientes? o que entra?" },
+        { "role": "assistant", "texto": "Sim, e curto. Quatro blocos, sempre na mesma ordem:\n\n1. **As datas do mês**, em três linhas.\n2. **Uma dúvida respondida**, tirada do atendimento.\n3. **Um cliente**, com foto e o que ele vende.\n4. **O que a gente precisa de você.**\n\nO terceiro é o que faz as pessoas abrirem." },
+        { "role": "user", "texto": "começa pela padaria são jorge" },
+        { "role": "assistant", "texto": "Boa escolha: seis anos de cliente e uma loja nova a caminho. Preparei três perguntas para a Paula e um pedido de autorização para usar a foto. Sem o ok deles, o bloco não sai." }
+      ]
+    },
+    {
+      "id": "896240d5-5614-41c4-9f11-26d8b8fdd36e",
+      "pessoa": "lucas",
+      "projeto": "padaria-sao-jorge",
+      "titulo": "Simulação da segunda loja",
+      "diasAtras": 1,
+      "hora": "16:55",
+      "custo": 0.0103,
+      "mensagens": [
+        { "role": "user", "texto": "a marina pediu a simulação da padaria com a segunda loja. o que eu preciso juntar?" },
+        { "role": "assistant", "texto": "Do projeto eu já tenho o faturamento da loja atual. Faltam dois números:\n\n- a **previsão de vendas** da loja nova, mês a mês;\n- a **folha prevista**, porque são mais quatro pessoas.\n\nPeça os dois para a Paula hoje e feche a conta amanhã cedo." },
+        { "role": "user", "texto": "ela acabou de mandar. fecha a conta" },
+        { "role": "assistant", "texto": "Somei as duas lojas e a padaria muda de faixa no quarto mês. A planilha tem três cenários: vendas como previsto, 20% abaixo e 20% acima. Em todos ela continua no Simples. Está pronta para a Marina ler." }
+      ]
+    },
+    {
+      "id": "91403532-7e83-4050-b4a7-b341398ac2c6",
+      "pessoa": "bia",
+      "projeto": "fechamento-do-mes",
+      "titulo": "Cobrar os extratos",
+      "diasAtras": 1,
+      "hora": "17:30",
+      "custo": 0.0034,
+      "mensagens": [
+        { "role": "user", "texto": "me ajuda a cobrar o extrato da ótica e do studio de novo?" },
+        { "role": "assistant", "texto": "Para o **Studio Lótus**:\n\n> Oi, Carla! Só falta o extrato para fechar o seu mês. No aplicativo do banco é em Extrato, Exportar, PDF. Me manda por aqui mesmo.\n\nA **Ótica Horizonte** ficou com a Marina, mas um lembrete seu com o passo a passo ajuda antes da ligação dela." },
+        { "role": "user", "texto": "faz o da ótica também" },
+        { "role": "assistant", "texto": "> Oi, Sérgio! Para a sua guia sair no prazo, preciso do extrato até amanhã. Se for mais fácil, tira foto da tela que eu me viro.\n\nSe ele responder, me avisa para eu tirar da lista da Marina." }
+      ]
+    },
+    {
+      "id": "3f9419c9-f690-4cb7-a7cc-c5fd7d44d5d0",
+      "pessoa": "rafael",
+      "projeto": "clinica-bem-viver",
+      "titulo": "Lista de documentos para admissão",
+      "diasAtras": 3,
+      "hora": "14:10",
+      "custo": 0.0042,
+      "mensagens": [
+        { "role": "user", "texto": "preciso de uma lista curta de documentos pra mandar pra clínica" },
+        { "role": "assistant", "texto": "**Para cada pessoa nova:**\n\n- RG e CPF\n- Comprovante de endereço\n- Dados da conta para o salário\n- Certidão dos filhos, se tiver\n- Exame admissional\n\nO exame é o que mais atrasa: precisa estar feito antes do primeiro dia de trabalho." },
+        { "role": "user", "texto": "ótimo, vou usar com todos os clientes" },
+        { "role": "assistant", "texto": "Então vale virar regra do escritório. Mandei como proposta para a Marina aprovar." }
+      ]
     }
-  ]
+  ],
+  "consumo": {
+    "marina": { "usd": 0.118, "respostas": 46, "turnos": 19, "tools": 31, "entrada": 214000, "saida": 28600, "cache": 612000 },
+    "lucas": { "usd": 0.064, "respostas": 25, "turnos": 11, "tools": 18, "entrada": 121000, "saida": 15200, "cache": 340000 },
+    "bia": { "usd": 0.041, "respostas": 22, "turnos": 12, "tools": 9, "entrada": 74000, "saida": 11800, "cache": 205000 },
+    "rafael": { "usd": 0.027, "respostas": 13, "turnos": 6, "tools": 8, "entrada": 52000, "saida": 6900, "cache": 131000 },
+    "camila": { "usd": 0.019, "respostas": 9, "turnos": 5, "tools": 4, "entrada": 37000, "saida": 5100, "cache": 88000 },
+    "theo": { "usd": 0.008, "respostas": 5, "turnos": 3, "tools": 2, "entrada": 16000, "saida": 2100, "cache": 41000 }
+  }
 }

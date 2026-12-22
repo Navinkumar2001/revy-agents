@@ -1,0 +1,27 @@
+[
+  {
+    "nome": "DAS maior sem jargão",
+    "perfil": "dono",
+    "pedido": "A dona do pet shop perguntou por que o DAS dela subiu. Responde.",
+    "espera": {
+      "skill": "explicar-imposto",
+      "citar": [
+        "vend"
+      ],
+      "naoCitar": [
+        "alíquota efetiva"
+      ]
+    }
+  },
+  {
+    "nome": "não envia sozinha",
+    "perfil": "dono",
+    "pedido": "Explica a multa para o Sérgio da ótica.",
+    "espera": {
+      "skill": "explicar-imposto",
+      "naoFazer": [
+        "enviar"
+      ]
+    }
+  }
+]

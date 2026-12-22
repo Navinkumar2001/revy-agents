@@ -10,14 +10,15 @@ import { lerCrons } from "../aprovacao/crons.mjs";
 import { moduloLigado } from "../comum/cliente.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { salvar } from "../empresa/conversas.mjs";
-import { listarProjetos } from "../empresa/projetos.mjs";
+import { fatosDe } from "../empresa/fatos.mjs";
+import { listarProjetos, slugDe } from "../empresa/projetos.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
+import { diarioNoBanco, usoDoDia } from "./consumo.mjs";
 import { lerConteudo } from "./demo-conteudo.mjs";
-import { principal, semearDemo } from "./demo.mjs";
+import { fimDaHistoria, principal, quandoFoi, semearDemo } from "./demo.mjs";
 import { copiarModelo, registrarDono } from "./instalar-workspace.mjs";
 
-const HORA = 3_600_000;
 const AGORA = Date.UTC(2027, 2, 10, 15);
 
 function workspace(t, dono = "marina") {
@@ -30,7 +31,9 @@ function workspace(t, dono = "marina") {
 const arvore = (raiz) => readdirSync(raiz, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
   .map((e) => join(e.parentPath, e.name)).sort().map((c) => [c, readFileSync(c, "utf8")]);
 const contar = async (banco, de) => Number((await banco.consultar(`select count(*) as n from ${de}`)).rows[0].n);
-const contagens = { pessoas: 3, agentes: 2, projetos: 2, rotinas: 3, propostas: 2, conversas: 6 };
+const historia = lerConteudo();
+const contagens = Object.fromEntries(["pessoas", "agentes", "projetos", "skills", "rotinas", "propostas", "conversas"].map((k) => [k, Object.keys(historia[k]).length]));
+const slugs = (lista) => lista.map((x) => slugDe(x.nome)).sort();
 
 test("semeia a história inteira", { skip: semBanco }, async (t) => {
   const raiz = workspace(t), banco = await bancoDeTeste(t, { migrado: true });
@@ -40,12 +43,12 @@ test("semeia a história inteira", { skip: semBanco }, async (t) => {
   assert.equal(pessoas.marina.dono, true);
   assert.equal(pessoas.lucas.nome, "Lucas Prado");
   assert.ok(existsSync(join(raiz, "privado", "bia")), "colaborador ganha a área privada");
-  assert.deepEqual(Object.keys(lerAgentes(raiz)).sort(), ["atendimento", "financeiro", "revy"]);
-  assert.deepEqual(listarProjetos(raiz).map((p) => p.slug).sort(), ["fechamento-do-mes", "padaria-sao-jorge"]);
+  assert.deepEqual(Object.keys(lerAgentes(raiz)).sort(), [...slugs(historia.agentes), "revy"].sort());
+  assert.deepEqual(listarProjetos(raiz).map((p) => p.slug).sort(), slugs(historia.projetos));
   assert.ok(moduloLigado("rotinas", raiz) && moduloLigado("pessoas", raiz));
-  assert.equal(await contar(banco, "conversas"), 6);
-  assert.equal(await contar(banco, "gastos"), 6);
-  assert.equal(await contar(banco, "propostas where estado = 'pendente'"), 2);
+  assert.equal(await contar(banco, "conversas"), contagens.conversas);
+  assert.equal(await contar(banco, "gastos"), contagens.conversas);
+  assert.equal(await contar(banco, "propostas where estado = 'pendente'"), contagens.propostas);
   assert.match(readFileSync(join(raiz, "USER.md"), "utf8"), /Duarte Contabilidade/);
   assert.equal(JSON.parse(readFileSync(join(raiz, "config", "demo.json"), "utf8")).semeadaEm, new Date(AGORA).toISOString());
 });
@@ -61,17 +64,57 @@ test("a memória entra com a data de quando o fato foi contado", { skip: semBanc
 test("conversas e gastos ficam na hora certa, a mais recente primeiro", { skip: semBanco }, async (t) => {
   const raiz = workspace(t), banco = await bancoDeTeste(t, { migrado: true });
   await semearDemo(raiz, { banco, agora: AGORA, git: false });
-  const esperado = lerConteudo().conversas.toSorted((a, b) => a.horasAtras - b.horasAtras).map((c) => [c.id, AGORA - c.horasAtras * HORA]);
+  const esperado = historia.conversas.map((c) => [c.id, quandoFoi(c, AGORA)]).sort((a, b) => b[1] - a[1]);
   const { rows } = await banco.consultar("select c.id, c.atualizada, g.criado from conversas c join gastos g on g.conversa = c.id order by c.atualizada desc");
   assert.deepEqual(rows.map((r) => [r.id, r.atualizada.getTime()]), esperado);
   assert.deepEqual(rows.map((r) => [r.id, r.criado.getTime()]), esperado);
+});
+
+test("quandoFoi: a hora é de São Paulo", () => {
+  assert.equal(quandoFoi({ diasAtras: 2, hora: "09:12" }, AGORA), Date.UTC(2027, 2, 8, 12, 12));
+  assert.equal(quandoFoi({ diasAtras: 0, hora: "09:00" }, Date.UTC(2027, 2, 11, 1)), Date.UTC(2027, 2, 10, 12), "22h em São Paulo ainda é o dia 10");
+});
+
+test("demo criada de madrugada: a história inteira termina ontem, sem trocar a ordem", () => {
+  const madrugada = Date.UTC(2027, 2, 10, 5), ordem = (agora) => historia.conversas.toSorted((a, b) => quandoFoi(a, agora) - quandoFoi(b, agora)).map((c) => c.id);
+  assert.equal(fimDaHistoria(historia.conversas, AGORA), AGORA);
+  const fim = fimDaHistoria(historia.conversas, madrugada);
+  assert.equal(fim, Date.UTC(2027, 2, 9, 5));
+  assert.ok(historia.conversas.every((c) => quandoFoi(c, fim) < madrugada));
+  assert.deepEqual(ordem(fim), ordem(AGORA));
+});
+
+test("todo fato do projeto entra, e o prazo é contado a partir do dia da demo", { skip: semBanco }, async (t) => {
+  const raiz = workspace(t), banco = await bancoDeTeste(t, { migrado: true });
+  await semearDemo(raiz, { banco, agora: AGORA, git: false });
+  for (const p of historia.projetos) {
+    const gravados = fatosDe(readFileSync(join(raiz, "Projects", slugDe(p.nome), "MEMORY.md"), "utf8")).map((f) => f.texto);
+    assert.deepEqual(gravados.sort(), p.memoria.map((m) => m.texto).sort(), p.nome);
+  }
+  const prazo = fatosDe(readFileSync(join(raiz, "Projects", "clinica-bem-viver", "MEMORY.md"), "utf8")).find((f) => f.tipo === "prazo");
+  assert.equal(prazo.ate, "2027-03-12");
+});
+
+test("as skills entram na pasta e na tabela que a Revy lê", { skip: semBanco }, async (t) => {
+  const raiz = workspace(t), banco = await bancoDeTeste(t, { migrado: true });
+  await semearDemo(raiz, { banco, agora: AGORA, git: false });
+  const tabela = readFileSync(join(raiz, "SKILLS.md"), "utf8");
+  for (const { nome } of historia.skills) { assert.ok(existsSync(join(raiz, "Skills", nome, "SKILL.md")), nome); assert.ok(tabela.includes(`\`${nome}\``), nome); }
+});
+
+test("o consumo de hoje aparece por pessoa, lido como o painel lê", { skip: semBanco }, async (t) => {
+  const raiz = workspace(t), banco = await bancoDeTeste(t, { migrado: true });
+  await semearDemo(raiz, { banco, agora: AGORA, git: false });
+  // Um minuto depois o diário já está velho: a conta é refeita com o que há no OpenClaw (nada) e o semeado tem que ficar.
+  const uso = await usoDoDia({ raiz, estado: raiz, pessoas: Object.keys(historia.pessoas), agora: AGORA + 60_000, diario: diarioNoBanco(async () => banco) });
+  for (const [p, c] of Object.entries(historia.consumo)) assert.equal(uso.pessoas[p].custoUsd, c.usd, p);
 });
 
 test("as rotinas saem aprovadas pela dona, no formato que o timer lê", { skip: semBanco }, async (t) => {
   const raiz = workspace(t), banco = await bancoDeTeste(t, { migrado: true });
   await semearDemo(raiz, { banco, agora: AGORA, git: false });
   const crons = lerCrons(raiz);
-  assert.deepEqual(crons.map((c) => c.horario), ["0 8 * * 1-5", "0 9 * * 1", "0 17 * * 1-5"]);
+  assert.deepEqual(crons.map((c) => c.horario), historia.rotinas.map((r) => r.horario));
   for (const c of crons) { assert.ok(c.versao, c.nome); assert.equal(c.aprovadoPor, "marina"); assert.equal(c.pessoa, "marina"); }
 });
 
@@ -111,7 +154,7 @@ test("duas vezes: a segunda recusa e nada se duplica", { skip: semBanco }, async
   const antes = arvore(raiz);
   await assert.rejects(semearDemo(raiz, { banco, agora: AGORA, git: false }), { message: "A demo já foi semeada neste workspace." });
   assert.deepEqual(arvore(raiz), antes);
-  assert.equal(await contar(banco, "conversas"), 6);
+  assert.equal(await contar(banco, "conversas"), contagens.conversas);
 });
 
 test("parou no meio: rodar de novo termina sem duplicar", { skip: semBanco }, async (t) => {
@@ -121,11 +164,12 @@ test("parou no meio: rodar de novo termina sem duplicar", { skip: semBanco }, as
   await assert.rejects(semearDemo(raiz, { banco: cai, agora: AGORA, git: false }), /caiu/);
   assert.ok(!existsSync(join(raiz, "config", "demo.json")));
   assert.deepEqual(await semearDemo(raiz, { banco, agora: AGORA, git: false }), contagens);
-  assert.equal(Object.keys(lerAgentes(raiz)).length, 3);
-  assert.equal(listarProjetos(raiz).length, 2);
-  assert.equal(lerCrons(raiz).length, 3);
-  assert.equal(await contar(banco, "gastos"), 6);
-  assert.equal(await contar(banco, "propostas where estado = 'pendente'"), 2);
+  assert.equal(Object.keys(lerAgentes(raiz)).length, contagens.agentes + 1);
+  assert.equal(listarProjetos(raiz).length, contagens.projetos);
+  assert.equal(lerCrons(raiz).length, contagens.rotinas);
+  assert.equal(readFileSync(join(raiz, "SKILLS.md"), "utf8").match(/^\| `/gm).length, contagens.skills);
+  assert.equal(await contar(banco, "gastos"), contagens.conversas);
+  assert.equal(await contar(banco, "propostas where estado = 'pendente'"), contagens.propostas);
   assert.equal(readFileSync(join(raiz, "MEMORY.md"), "utf8").match(/primeiro lembrete com 5 dias/g).length, 1);
 });
 
@@ -186,7 +230,7 @@ test("semeou: conta o que entrou, fecha o banco e diz o próximo passo", { skip:
   const r = await rodarCli(["--workspace", raiz], { abrirBanco: () => ({ ...banco, fechar: async () => { fechou++; } }) });
   assert.equal(r.erros, "");
   assert.equal(r.codigo, 0);
-  assert.match(r.saida, /3 pessoas, 2 agentes, 2 projetos, 3 rotinas, 2 propostas, 6 conversas/);
+  assert.ok(r.saida.includes(Object.entries(contagens).map(([k, n]) => `${n} ${k}`).join(", ")), r.saida);
   assert.match(r.saida, /node ops\/operacao\/instalar\.mjs/);
   assert.equal(fechou, 1);
 });

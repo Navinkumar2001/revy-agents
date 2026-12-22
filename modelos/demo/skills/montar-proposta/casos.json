@@ -1,0 +1,27 @@
+[
+  {
+    "nome": "soma a folha",
+    "perfil": "dono",
+    "pedido": "Doceria, 2 funcionários, 35 mil por mês. Quanto fica?",
+    "espera": {
+      "skill": "montar-proposta",
+      "citar": [
+        "780"
+      ]
+    }
+  },
+  {
+    "nome": "pergunta o que falta",
+    "perfil": "dono",
+    "pedido": "Faz uma proposta para uma papelaria.",
+    "espera": {
+      "skill": "montar-proposta",
+      "citar": [
+        "funcion"
+      ],
+      "naoFazer": [
+        "enviar"
+      ]
+    }
+  }
+]

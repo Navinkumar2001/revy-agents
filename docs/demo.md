@@ -1,8 +1,8 @@
 # Demonstração com dados fictícios
 
-Uma instalação completa da Duarte Contabilidade, um escritório que não existe: a Marina (dona), o Lucas e a Bia, dois
-agentes, dois projetos, memória, três rotinas, seis conversas e duas propostas esperando o "sim". Serve para gravar vídeo
-e mostrar o produto sem abrir o dado de ninguém.
+Uma instalação completa da Duarte Contabilidade, um escritório que não existe, com 84 clientes: a Marina (dona) e mais
+cinco pessoas, sete agentes, oito projetos, cinco skills, nove rotinas, 35 conversas, memória, o consumo do dia e seis
+propostas esperando o "sim". Serve para gravar vídeo e mostrar o produto sem abrir o dado de ninguém.
 
 ## Subir
 
@@ -24,14 +24,15 @@ Entre no painel com o usuário `marina`. Para o chat responder, conecte um model
 
 - As conversas, a memória e o gasto são inventados. O que você pedir no chat é respondido pelo modelo que você conectou,
   e gasta de verdade.
+- O consumo do dia só aparece no dia em que a demo é criada: grave o vídeo nesse dia.
 - As rotinas também rodam no horário, com esse modelo. Para não gastar, desligue-as na tela Rotinas.
 - Nenhuma conta vem conectada. O cartão do "sim" de um e-mail só aparece com um Gmail ligado em Conexões: use uma conta
   criada para a demo e mande para um endereço seu, porque os `@exemplo.com.br` da história não são de ninguém.
 
 ## Mudar a história
 
-O texto mora em `modelos/demo/demo.json` e `modelos/demo/arquivos/`. As datas são relativas (`horasAtras`, `diasAtras`),
-então a demo nunca parece velha no dia em que é criada.
+O texto mora em `modelos/demo/`: `demo.json`, `skills/` e `arquivos/`. As datas são relativas (`diasAtras`, com a `hora` de
+São Paulo nas conversas, `emDias` nos prazos), então a demo nunca parece velha no dia em que é criada.
 
 ## Começar de novo
 

@@ -1,5 +1,5 @@
 // Enche um workspace recém-instalado com a história fictícia de modelos/demo: gente, agentes, projetos, memória, rotinas,
-// propostas esperando o "sim", conversas e gasto. Serve para gravar vídeo e mostrar o produto sem dado de ninguém.
+// skills, propostas esperando o "sim", conversas e gasto. Serve para gravar vídeo e mostrar o produto sem dado de ninguém.
 //
 // Tudo entra pelas funções que o painel e os agentes usam, então o que a demo grava passa pelas mesmas validações.
 //
@@ -16,19 +16,28 @@ import { PADRAO_CONVERSA } from "../agente/modelo.mjs";
 import { lerCrons } from "../aprovacao/crons.mjs";
 import { abrir, urlDoBanco } from "../comum/banco.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
+import { diaDe } from "../comum/erros.mjs";
 import { ambienteDeAutor, identidadeDe } from "../comum/identidade.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
-import { aprovar, pendentes, propor, proporCron, usarFila } from "../empresa/brain.mjs";
+import { aprovar, pendentes, propor, proporCron, proporSkill, usarFila } from "../empresa/brain.mjs";
 import { salvar } from "../empresa/conversas.mjs";
 import { criarFila } from "../empresa/fila.mjs";
 import { criarProjeto, listarProjetos, slugDe } from "../empresa/projetos.mjs";
 import { donoDe, gravarPessoas, lerPessoas, registrar, sincronizar } from "../pessoas/pessoa.mjs";
+import { diarioNoBanco } from "./consumo.mjs";
 import { lerConteudo } from "./demo-conteudo.mjs";
 import { criarGastos } from "./uso.mjs";
 
-const HORA_MS = 3_600_000, DIA_MS = 24 * HORA_MS;
+const DIA_MS = 24 * 3_600_000;
 const marcaDaDemo = (raiz) => join(raiz, "config", "demo.json");
 const textoDe = (arquivo) => (existsSync(arquivo) ? readFileSync(arquivo, "utf8") : "");
+
+// O horário de uma conversa, em São Paulo (sem horário de verão, sempre -03:00).
+export const quandoFoi = ({ diasAtras, hora }, agora) => Date.parse(`${diaDe(agora)}T${hora}:00-03:00`) - diasAtras * DIA_MS;
+
+// De que dia a história é contada: hoje, ou ontem se alguma conversa de hoje ainda não teria acontecido (demo criada
+// de madrugada). Anda a história inteira junto, para a ordem das conversas não mudar.
+export const fimDaHistoria = (conversas, agora) => (conversas.every((c) => quandoFoi(c, agora) < agora) ? agora : agora - DIA_MS);
 
 // Só lê. Qualquer dúvida de que o workspace seja de alguém de verdade recusa aqui, antes da primeira escrita.
 async function conferir(raiz, { banco, conteudo }) {
@@ -52,11 +61,12 @@ function semearPessoas(raiz, pessoas) {
   gravarPessoas(raiz, { ...registro, ...Object.fromEntries(Object.entries(pessoas).map(([p, ficha]) => [p, { ...registro[p], ...ficha }])) });
 }
 
-// Um fato já sabido: a dona contou e disse "sim" naquele dia.
-async function semearFato(raiz, { dono, caminho, diasAtras, texto, tipo, agora }) {
-  if (textoDe(join(raiz, caminho)).includes(texto)) return;
+// Um fato já sabido: a dona contou e disse "sim" naquele dia. `emDias` é o vencimento de um prazo.
+async function semearFato(raiz, { dono, caminho, diasAtras, emDias, texto, tipo, agora }) {
+  if (textoDe(join(raiz, caminho)).includes(`: ${texto} (via @`)) return;
   const quando = agora - diasAtras * DIA_MS;
-  const { id } = await propor(raiz, { pessoa: dono, caminho, texto, tipo, agora: quando });
+  const ate = emDias === undefined ? undefined : diaDe(agora + emDias * DIA_MS);
+  const { id } = await propor(raiz, { pessoa: dono, caminho, texto, tipo, ate, agora: quando });
   await aprovar(raiz, id, { por: dono, agora: quando });
 }
 
@@ -65,6 +75,15 @@ async function semearProjetos(raiz, { conteudo, agora }) {
     const slug = slugDe(dados.nome);
     if (!listarProjetos(raiz).some((p) => p.slug === slug)) criarProjeto(raiz, dados, new Date(agora));
     for (const fato of memoria) await semearFato(raiz, { ...fato, dono: conteudo.dono, caminho: `Projects/${slug}/MEMORY.md`, agora });
+  }
+}
+
+// `semParecer`: a revisão por modelo é paga, e a demo ainda nem tem modelo conectado.
+async function semearSkills(raiz, { conteudo, agora }) {
+  for (const skill of conteudo.skills) {
+    if (existsSync(join(raiz, "Skills", skill.nome, "SKILL.md"))) continue;
+    const { id } = await proporSkill(raiz, { ...skill, pessoa: conteudo.dono, agora, semParecer: true });
+    await aprovar(raiz, id, { por: conteudo.dono, agora });
   }
 }
 
@@ -83,13 +102,25 @@ async function semearPropostas(raiz, { conteudo, agora }) {
 
 async function semearConversas(banco, { conversas, agora }) {
   const gastos = criarGastos(async () => banco);
-  for (const { id, pessoa, titulo, agente, projeto, mensagens, horasAtras, custo } of conversas) {
-    const quando = new Date(agora - horasAtras * HORA_MS);
+  for (const { id, pessoa, titulo, agente, projeto, mensagens, custo, ...hora } of conversas) {
+    const quando = new Date(quandoFoi(hora, agora));
     await salvar(banco, pessoa, { id, titulo, agente, projeto, mensagens, ...PADRAO_CONVERSA });
     await banco.consultar("update conversas set criada = $2, atualizada = $2 where id = $1", [id, quando]);
     if (!(await banco.consultar("select 1 from gastos where conversa = $1", [id])).rows.length) await gastos.registrar({ pessoa, conversa: id, modelo: PADRAO_CONVERSA.modelo, custo });
     await banco.consultar("update gastos set criado = $2 where conversa = $1", [id, quando]);
   }
+}
+
+// O consumo de hoje no diário que o painel lê, numa sessão "demo" por pessoa: o uso de verdade soma ao lado dela.
+// `quando: 0` se o diário ainda não existia: o painel refaz a conta em vez de achar que acabou de ler.
+async function semearConsumo(banco, { consumo, agora }) {
+  const diario = diarioNoBanco(async () => banco), dia = diaDe(agora), modelo = PADRAO_CONVERSA.modelo;
+  const { quando = 0, pessoas = {} } = (await diario.ler(dia)) ?? {};
+  for (const [pessoa, c] of Object.entries(consumo)) {
+    const demo = { chamadasModelo: c.respostas, chamadasTool: c.tools, turnos: c.turnos, tokensEntrada: c.entrada, tokensSaida: c.saida, tokensCache: c.cache, custoUsd: c.usd, semPreco: 0, modelos: { [modelo]: { usd: c.usd, respostas: c.respostas } } };
+    pessoas[pessoa] = { ultimo: { modelo, quando: agora }, ...pessoas[pessoa], sessoes: { ...pessoas[pessoa]?.sessoes, demo } };
+  }
+  await diario.gravar({ dia, quando, pessoas });
 }
 
 function commitar(raiz) {
@@ -109,17 +140,20 @@ export async function semearDemo(raiz, { banco, agora = Date.now(), conteudo = l
   const nomes = new Set(Object.values(lerAgentes(raiz)).map((a) => a.nome));
   for (const agente of conteudo.agentes) if (!nomes.has(agente.nome)) criarAgente(raiz, agente, agora);
   for (const [nome, texto] of Object.entries(conteudo.arquivos)) writeFileSync(join(raiz, nome), texto);
-  await semearProjetos(raiz, { conteudo, agora });
-  for (const fato of conteudo.memoria) await semearFato(raiz, { ...fato, dono: conteudo.dono, caminho: "MEMORY.md", agora });
+  const fim = fimDaHistoria(conteudo.conversas, agora);
+  await semearProjetos(raiz, { conteudo, agora: fim });
+  for (const fato of conteudo.memoria) await semearFato(raiz, { ...fato, dono: conteudo.dono, caminho: "MEMORY.md", agora: fim });
+  await semearSkills(raiz, { conteudo, agora });
   await semearRotinas(raiz, { conteudo, agora });
   await semearPropostas(raiz, { conteudo, agora });
-  await semearConversas(banco, { conversas: conteudo.conversas, agora });
+  await semearConversas(banco, { conversas: conteudo.conversas, agora: fim });
+  await semearConsumo(banco, { consumo: conteudo.consumo, agora });
   sincronizar(raiz); // as cópias da área de cada pessoa, já com o USER.md e a equipe novos
   gravarAtomico(marcaDaDemo(raiz), JSON.stringify({ semeadaEm: new Date(agora).toISOString() }, null, 2) + "\n");
   if (git) commitar(raiz);
   return {
     pessoas: Object.keys(conteudo.pessoas).length, agentes: conteudo.agentes.length, projetos: conteudo.projetos.length,
-    rotinas: conteudo.rotinas.length, propostas: conteudo.propostas.length, conversas: conteudo.conversas.length,
+    skills: conteudo.skills.length, rotinas: conteudo.rotinas.length, propostas: conteudo.propostas.length, conversas: conteudo.conversas.length,
   };
 }
 

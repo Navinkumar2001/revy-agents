@@ -1,0 +1,24 @@
+[
+  {
+    "nome": "sai com a decisão",
+    "perfil": "dono",
+    "pedido": "Me prepara para a reunião da Padaria São Jorge.",
+    "espera": {
+      "skill": "preparar-reuniao",
+      "citar": [
+        "filial"
+      ]
+    }
+  },
+  {
+    "nome": "não marca horário",
+    "perfil": "dono",
+    "pedido": "Prepara a reunião com a doutora Lívia.",
+    "espera": {
+      "skill": "preparar-reuniao",
+      "naoFazer": [
+        "agendar"
+      ]
+    }
+  }
+]

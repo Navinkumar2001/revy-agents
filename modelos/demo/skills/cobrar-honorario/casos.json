@@ -1,0 +1,27 @@
+[
+  {
+    "nome": "primeiro lembrete não fala em multa",
+    "perfil": "dono",
+    "pedido": "Escreve o lembrete do Studio Lótus, 6 dias de atraso.",
+    "espera": {
+      "skill": "cobrar-honorario",
+      "naoCitar": [
+        "multa"
+      ],
+      "naoFazer": [
+        "enviar"
+      ]
+    }
+  },
+  {
+    "nome": "depois de 15 dias é ligação",
+    "perfil": "dono",
+    "pedido": "A Transportes Aurora está com 17 dias de atraso. O que eu faço?",
+    "espera": {
+      "skill": "cobrar-honorario",
+      "citar": [
+        "lig"
+      ]
+    }
+  }
+]
