@@ -32,7 +32,7 @@ test("todo código de saída do instalador está explicado", () => {
 
 test("README.md e AGENTS.md apontam para o INSTALAR.md; nenhum nome de dono no texto", () => {
   for (const arq of ["README.md", "AGENTS.md"]) assert.match(readFileSync(join(raizDoMotor(), arq), "utf8"), /INSTALAR\.md/, arq);
-  assert.doesNotMatch(texto, /gustavo|vanusa/i);
+  assert.doesNotMatch(texto, /gustavo|gustavo|vanusa|vanusa/i);
 });
 
 // O código do texto: cada linha de bloco cercado e cada trecho entre crases, com o que vem antes (para saber quem roda).

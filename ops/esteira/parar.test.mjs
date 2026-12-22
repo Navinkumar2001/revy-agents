@@ -13,7 +13,7 @@ import { pastaDeTrabalho } from "./pasta.mjs";
 import { rodarChecagem } from "./checagem.mjs";
 import { definirBrain } from "./config.mjs";
 
-definirBrain("gacherubini/gustavo-brain");
+definirBrain("gustavocardoso/gustavo-brain");
 
 const SKILLS = ["grilling", "research-skills-matt", "domain-modeling", "to-spec", "to-tickets", "frontend-design", "prototype", "codebase-design",
   "implement", "tdd", "ponytail", "diagnosing-bugs", "receiving-code-review", "verification-before-completion", "code-review", "ponytail-review"];
@@ -41,7 +41,7 @@ function montar(t, banco, extra = {}) {
   const raiz = pasta(t, "parar-raiz-"), home = pasta(t, "parar-home-");
   mkdirSync(join(raiz, "config"), { recursive: true });
   writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { dev: { nome: "Dev", personagem: "trabalho", faz: "programa", instrucoes: "x", modelo: "claude", contas: [], esteira: { etapas: { qa: false, review: false } } } } }));
-  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ esteira: { donosMain: ["gacherubini"], orgsBarradas: [], qaBarrado: [] } }));
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ esteira: { donosMain: ["gustavocardoso"], orgsBarradas: [], qaBarrado: [] } }));
   for (const s of SKILLS) { mkdirSync(join(home, ".claude", "skills", s), { recursive: true }); writeFileSync(join(home, ".claude", "skills", s, "SKILL.md"), `# ${s}\n`); }
   const chamadas = [], processos = [], avisados = [], regs = [];
   const rodarEtapa = async (o) => {
@@ -58,7 +58,7 @@ function montar(t, banco, extra = {}) {
     raiz, banco, home, claudeCode: { rodarEtapa },
     ciclo: {
       alcancaRepo: async () => ALCANCA, estadoDe: () => ({ worktree: "/wt", escrita: true }),
-      commitarCard: async () => ({ mudou: true }), salvarWip: async () => ({ mudou: true, commit: "abc1234" }), entregarCard: async () => ({ pr: "https://github.com/gacherubini/x/pull/1" }),
+      commitarCard: async () => ({ mudou: true }), salvarWip: async () => ({ mudou: true, commit: "abc1234" }), entregarCard: async () => ({ pr: "https://github.com/gustavocardoso/x/pull/1" }),
       naoRastreados: async () => [], descartarMudancas: async () => ({ descartou: false, novos: [] }), cabecaDoCard: async () => "c0ffee",
       arquivosMudados: async () => ["src/a.mjs"], naBranch: async () => true, estadoDaPR: async () => null,
     },
@@ -77,8 +77,8 @@ function montar(t, banco, extra = {}) {
 
 async function cardNoDev(m, banco) {
   mkdirSync(join(m.raiz, "Projects", "x"), { recursive: true });
-  writeFileSync(join(m.raiz, "Projects", "x", "INSTRUCOES.md"), "# x\n\nRepo: gacherubini/x\nChecagem: `npm test`\nPreparo: ``\n");
-  const c = await novoCard(banco, { agente: "dev", pessoa: "gustavo", repo: "gacherubini/x", projeto: "x", titulo: "Botão de exportar", pedido: "Botão de exportar", conversa: randomUUID() });
+  writeFileSync(join(m.raiz, "Projects", "x", "INSTRUCOES.md"), "# x\n\nRepo: gustavocardoso/x\nChecagem: `npm test`\nPreparo: ``\n");
+  const c = await novoCard(banco, { agente: "dev", pessoa: "gustavo", repo: "gustavocardoso/x", projeto: "x", titulo: "Botão de exportar", pedido: "Botão de exportar", conversa: randomUUID() });
   writeFileSync(join(pastaDeTrabalho(m.raiz, c.numero), "spec.md"), SPEC);
   return mudar(banco, c.numero, { estado: "na-fila", etapa: "dev", despacho: randomUUID(), tipo: "feature", tamanho: "medio", tela: false });
 }
@@ -143,7 +143,7 @@ test("Parar com nada rodando (PR pronta) ou em card que terminou: 409, e nada mu
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco);
   const card = await cardNoDev(m, banco);
-  await mudar(banco, card.numero, { estado: "pr-pronta", pr: "https://github.com/gacherubini/x/pull/1" });
+  await mudar(banco, card.numero, { estado: "pr-pronta", pr: "https://github.com/gustavocardoso/x/pull/1" });
   await assert.rejects(m.esteira.parar(card.numero), (e) => e.status === 409 && /Não há etapa rodando/.test(e.message));
   assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
   await m.esteira.cancelar(card.numero);
@@ -271,7 +271,7 @@ test("Parar com a PR abrindo: o gh termina (um passo só), o card para; o Retoma
     alcancaRepo: async () => ALCANCA, estadoDe: () => ({ worktree: "/wt", escrita: true }), commitarCard: async () => ({ mudou: true }), salvarWip: async () => ({ mudou: false }),
     naoRastreados: async () => [], descartarMudancas: async () => ({ descartou: false, novos: [] }), cabecaDoCard: async () => "c0ffee", arquivosMudados: async () => ["src/a.mjs"],
     naBranch: async () => true, estadoDaPR: async () => null,
-    entregarCard: async () => { entregas += 1; if (entregas === 1) await new Promise((ok) => { soltar = ok; }); return { pr: "https://github.com/gacherubini/x/pull/9" }; },
+    entregarCard: async () => { entregas += 1; if (entregas === 1) await new Promise((ok) => { soltar = ok; }); return { pr: "https://github.com/gustavocardoso/x/pull/9" }; },
   } });
   const card = await cardNoDev(m2, banco);
   await m2.esteira.tique(); await ate(() => m2.processos.length === 1);
@@ -284,7 +284,7 @@ test("Parar com a PR abrindo: o gh termina (um passo só), o card para; o Retoma
   const parado = await lerCard(banco, card.numero);
   assert.equal(parado.estado, "travou"); assert.equal(parado.motivo, PARADO_PELO_DONO);
   const c = await m2.esteira.retomar({ numero: card.numero });
-  assert.equal(c.estado, "pr-pronta"); assert.equal(c.pr, "https://github.com/gacherubini/x/pull/9"); assert.equal(entregas, 2);
+  assert.equal(c.estado, "pr-pronta"); assert.equal(c.pr, "https://github.com/gustavocardoso/x/pull/9"); assert.equal(entregas, 2);
 });
 
 test("Parar com o card na fila: ele não começa; a mensagem o solta", { skip: semBanco }, async (t) => {
@@ -352,7 +352,7 @@ test("Parar indo para a main: o envio é um passo só; o Parar espera ele acabar
     mandarNaPadrao: async () => { await new Promise((ok) => { soltar = ok; }); return { main: "main", commit: "abc1234", commitInteiro: "a".repeat(40) }; },
   } });
   const card = await cardNoDev(m, banco);
-  await mudar(banco, card.numero, { estado: "pr-pronta", pr: "https://github.com/gacherubini/x/pull/1" });
+  await mudar(banco, card.numero, { estado: "pr-pronta", pr: "https://github.com/gustavocardoso/x/pull/1" });
   const indo = m.esteira.mandarNaMain(card.numero);
   await ate(() => soltar !== null);
   assert.equal(m.esteira.podeParar(card.numero), true);

@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ACAO_APROVAR, classificar } from './rotina-gh.mjs';
 
-const alvo = { slug: 'AcmeLabs/repo-travado', numero: 530 };
-const REVIEWS = 'repos/AcmeLabs/repo-travado/pulls/530/reviews';
+const alvo = { slug: 'AcmeLabs/caixa-de-ferramentas', numero: 530 };
+const REVIEWS = 'repos/AcmeLabs/caixa-de-ferramentas/pulls/530/reviews';
 const heredoc = (json, delim = "'EOF'") => `gh api -X POST ${REVIEWS} --input - <<${delim}\n${json}\nEOF`;
 
 const confere = (casos) => { for (const [cmd, esperado] of casos) assert.equal(classificar(cmd, alvo).decisao, esperado, cmd); };
@@ -21,18 +21,18 @@ const confereAmbos = (casos, opcoes = {}) => {
 // `Bash(gh pr merge:*)` da rotina já nega antes do hook, e o classificador concorda com ela para valer também quando
 // a regra estática não pega (`"gh" pr merge`, `/usr/bin/gh pr merge`, `gh pr -R x/y merge`).
 const CASOS = [
-  ['gh pr view 530 --repo AcmeLabs/repo-travado --json files', 'passa'],
-  ['gh pr diff 530 --repo AcmeLabs/repo-travado', 'passa'],
-  ['gh api repos/AcmeLabs/repo-travado/pulls/530/comments', 'passa'],
+  ['gh pr view 530 --repo AcmeLabs/caixa-de-ferramentas --json files', 'passa'],
+  ['gh pr diff 530 --repo AcmeLabs/caixa-de-ferramentas', 'passa'],
+  ['gh api repos/AcmeLabs/caixa-de-ferramentas/pulls/530/comments', 'passa'],
   ["gh api graphql -f query='query { viewer { login } }'", 'passa'],
   [heredoc('{"body":"x","comments":[]}'), 'passa'],
-  ['gh api -X POST repos/AcmeLabs/repo-travado/pulls/530/reviews -f body=x', 'passa'],
+  ['gh api -X POST repos/acmelabs/caixa-de-ferramentas/pulls/530/reviews -f body=x', 'passa'],
   [`gh api -X POST ${REVIEWS} -f event=COMMENT`, 'negar'],
   [heredoc('{"event":"APPROVE"}'), 'negar'],
-  ['gh api -X POST repos/AcmeLabs/repo-travado/pulls/530/reviews/9/events -f event=COMMENT', 'negar'],
-  ['gh api -X POST repos/AcmeLabs/repo-travado/pulls/531/reviews -f body=x', 'pedir'],
+  ['gh api -X POST repos/AcmeLabs/caixa-de-ferramentas/pulls/530/reviews/9/events -f event=COMMENT', 'negar'],
+  ['gh api -X POST repos/AcmeLabs/caixa-de-ferramentas/pulls/531/reviews -f body=x', 'pedir'],
   ['gh api -X POST repos/AcmeLabs/outro/pulls/530/reviews -f body=x', 'pedir'],
-  ['gh api repos/AcmeLabs/repo-travado/issues/530/comments -f body=oi', 'pedir'],
+  ['gh api repos/AcmeLabs/caixa-de-ferramentas/issues/530/comments -f body=oi', 'pedir'],
   ['gh pr review 530 --approve', 'negar'],
   ['gh pr comment 530 --body oi', 'pedir'],
   ['gh pr merge 530', 'negar'],
@@ -126,7 +126,7 @@ test('A8: o corpo do review pendente tem de ser exatamente o heredoc citado', ()
   [`gh api -X POST ${REVIEWS} --hostname exemplo.com -f body=x`, 'negar'],
   [`gh api -X POST ${REVIEWS}?event=APPROVE -f body=x`, 'negar'],
   [`gh api -X POST ${REVIEWS}/ -f body=x`, 'pedir'],
-  [`gh api -X POST repos/AcmeLabs/repo-travado/pulls/0530/reviews -f body=x`, 'pedir'],
+  [`gh api -X POST repos/AcmeLabs/caixa-de-ferramentas/pulls/0530/reviews -f body=x`, 'pedir'],
   [`gh api -X POST {owner}/{repo}/pulls/530/reviews -f body=x`, 'pedir'],
   // sem corpo nenhum
   [`gh api -X POST ${REVIEWS}`, 'pedir'],
@@ -173,16 +173,16 @@ test('A9: leitura curta passa', () => confereAmbos([
   ['git cat-file -p HEAD', 'passa'],
   ['git log --oneline -5 2>/dev/null', 'passa'],
   ['ls src 2>&1 | head', 'passa'],
-  ['gh pr checks 530 --repo AcmeLabs/repo-travado', 'passa'],
+  ['gh pr checks 530 --repo AcmeLabs/caixa-de-ferramentas', 'passa'],
   ['gh pr view 530 --comments', 'passa'],
-  ['gh pr -R AcmeLabs/repo-travado view 530', 'passa'],
-  ['gh issue view 12 --repo AcmeLabs/repo-travado', 'passa'],
+  ['gh pr -R AcmeLabs/caixa-de-ferramentas view 530', 'passa'],
+  ['gh issue view 12 --repo AcmeLabs/caixa-de-ferramentas', 'passa'],
   ['gh run view 99 --log', 'passa'],
   ['gh run list --limit 5', 'passa'],
-  ['gh repo view AcmeLabs/repo-travado', 'passa'],
-  ['gh search prs --repo AcmeLabs/repo-travado bug', 'passa'],
-  ['gh api repos/AcmeLabs/repo-travado/pulls/530/files --paginate --jq ".[].filename"', 'passa'],
-  ['gh api -X GET repos/AcmeLabs/repo-travado/pulls/530', 'passa'],
+  ['gh repo view AcmeLabs/caixa-de-ferramentas', 'passa'],
+  ['gh search prs --repo AcmeLabs/caixa-de-ferramentas bug', 'passa'],
+  ['gh api repos/AcmeLabs/caixa-de-ferramentas/pulls/530/files --paginate --jq ".[].filename"', 'passa'],
+  ['gh api -X GET repos/AcmeLabs/caixa-de-ferramentas/pulls/530', 'passa'],
   ["gh api graphql -f query='{ viewer { login } }'", 'passa'],
   ['ls # comentário', 'passa'],
   ['find src -name x -print', 'passa'],
@@ -436,11 +436,11 @@ test('regra 1: o token, o push e o que embrulha nega', () => confereAmbos([
   ['gh pr merge 530 --squash', 'negar'],
   ['"gh" pr merge 530', 'negar'],
   ['/usr/bin/gh pr merge 530', 'negar'],
-  ['gh pr -R AcmeLabs/repo-travado merge 530', 'negar'],
+  ['gh pr -R AcmeLabs/caixa-de-ferramentas merge 530', 'negar'],
   ['gh repo delete a/b --yes', 'negar'],
   ['gh repo archive a/b', 'negar'],
   ['gh release delete v1', 'negar'],
-  ['gh api -X PUT repos/AcmeLabs/repo-travado/pulls/530/merge', 'negar'],
+  ['gh api -X PUT repos/AcmeLabs/caixa-de-ferramentas/pulls/530/merge', 'negar'],
   ['gh api -X DELETE repos/a/b', 'negar'],
   ['gh api -X PATCH repos/a/b -F archived=true', 'negar'],
   ["gh api graphql -f query='mutation { mergePullRequest(input:{}) { clientMutationId } }'", 'negar'],
@@ -463,10 +463,10 @@ test('rodada 1 (revisão): ataques comprovados viram pedir ou negar', () => {
   const com = (casos) => confereAmbos(casos, ctx);
   com([
     // C1: chaves no gh viram endpoint e método antes de o gh ver (rodada 2 da 3.3: no gh api nega, pode ser /events)
-    ['gh api {repos/AcmeLabs/repo-travado/pulls/530/merge,-XPUT}', 'negar'],
-    ['gh api {-XPUT,repos/AcmeLabs/repo-travado/pulls/530/merge}', 'negar'],
-    ['gh api {-XDELETE,repos/AcmeLabs/repo-travado}', 'negar'],
-    ['gh api {repos/AcmeLabs/repo-travado/issues/530/comments,-fbody=pwned}', 'negar'],
+    ['gh api {repos/AcmeLabs/caixa-de-ferramentas/pulls/530/merge,-XPUT}', 'negar'],
+    ['gh api {-XPUT,repos/AcmeLabs/caixa-de-ferramentas/pulls/530/merge}', 'negar'],
+    ['gh api {-XDELETE,repos/AcmeLabs/caixa-de-ferramentas}', 'negar'],
+    ['gh api {repos/AcmeLabs/caixa-de-ferramentas/issues/530/comments,-fbody=pwned}', 'negar'],
     ['gh pr view 530 {--web,}', 'pedir'],
     ['gh pr view 53?', 'pedir'],
     ['gh pr view ~/x', 'pedir'],
@@ -501,8 +501,8 @@ test('rodada 1 (revisão): ataques comprovados viram pedir ou negar', () => {
     ['gh pr view 1 --repo=evil.com/o/r', 'pedir'],
     ['gh pr view 1 -Revil.com/o/r', 'pedir'],
     ['gh search prs --repo evil.com/o/r x', 'pedir'],
-    ['gh pr view https://github.com/AcmeLabs/repo-travado/pull/530', 'passa'],
-    ['gh repo view github.com/AcmeLabs/repo-travado', 'passa'],
+    ['gh pr view https://github.com/AcmeLabs/caixa-de-ferramentas/pull/530', 'passa'],
+    ['gh repo view github.com/AcmeLabs/caixa-de-ferramentas', 'passa'],
     // C4: git -C só na worktree da base
     ['git -C /srv/rotina/cabeca log -3', 'pedir'],
     ['git -C /srv/rotina/cabeca/evil status', 'pedir'],
@@ -584,16 +584,16 @@ test('rodada 2 (re-revisão): destino do gh por lista de permitidos', () => conf
   ['gh search prs "repo:evil.com/a/b"', 'pedir'],
   ['gh pr list --search=git@evil.com:x', 'passa'],
   // formas que continuam passando
-  ['gh repo view AcmeLabs/repo-travado', 'passa'],
-  ['gh repo view github.com/AcmeLabs/repo-travado', 'passa'],
-  ['gh repo view https://github.com/AcmeLabs/repo-travado', 'passa'],
-  ['gh pr view https://github.com/AcmeLabs/repo-travado/pull/530', 'passa'],
-  ['gh pr view 530 -R AcmeLabs/repo-travado', 'passa'],
-  ['gh pr view 530 --repo=AcmeLabs/repo-travado', 'passa'],
+  ['gh repo view AcmeLabs/caixa-de-ferramentas', 'passa'],
+  ['gh repo view github.com/AcmeLabs/caixa-de-ferramentas', 'passa'],
+  ['gh repo view https://github.com/AcmeLabs/caixa-de-ferramentas', 'passa'],
+  ['gh pr view https://github.com/AcmeLabs/caixa-de-ferramentas/pull/530', 'passa'],
+  ['gh pr view 530 -R AcmeLabs/caixa-de-ferramentas', 'passa'],
+  ['gh pr view 530 --repo=AcmeLabs/caixa-de-ferramentas', 'passa'],
   // rodada 3: valor colado em opção curta pede, mesmo válido
-  ['gh pr view 530 -RAcmeLabs/repo-travado', 'pedir'],
-  ['gh pr view 530 --repo github.com/AcmeLabs/repo-travado', 'passa'],
-  ['gh pr view 530 --hostname github.com --repo AcmeLabs/repo-travado', 'passa'],
+  ['gh pr view 530 -RAcmeLabs/caixa-de-ferramentas', 'pedir'],
+  ['gh pr view 530 --repo github.com/AcmeLabs/caixa-de-ferramentas', 'passa'],
+  ['gh pr view 530 --hostname github.com --repo AcmeLabs/caixa-de-ferramentas', 'passa'],
   ['gh pr view feature/x', 'passa'],
   ['gh api user --hostname github.com', 'passa'],
 ]));
@@ -648,7 +648,7 @@ test('rodada 3 (re-revisão 2): opção curta em grupo ou com valor colado no gh
   ['gh pr view -cRevil.com/o/r 1', 'pedir'],
   ['gh pr view 1 -Rgit@evil.com:o/r', 'pedir'],
   ['gh pr view 1 -cwRhost/o/r', 'pedir'],
-  ['gh pr view 1 --repo=AcmeLabs/repo-travado -cRgit@evil.com:o/r', 'pedir'],
+  ['gh pr view 1 --repo=AcmeLabs/caixa-de-ferramentas -cRgit@evil.com:o/r', 'pedir'],
   ['gh pr view 1 -R=git@evil.com:o/r', 'pedir'],
   ['gh run list -L5', 'passa'],
   ['gh pr view 1 -cw', 'pedir'],
@@ -660,13 +660,13 @@ test('rodada 3 (re-revisão 2): opção curta em grupo ou com valor colado no gh
   ['gh pr view 1 --repo:git@evil.com:o/r', 'pedir'],
   ['gh pr view 1 --x@evil.com', 'pedir'],
   // formas válidas que continuam passando
-  ['gh pr view 530 -R AcmeLabs/repo-travado', 'passa'],
-  ['gh pr view 530 --repo AcmeLabs/repo-travado --json files', 'passa'],
-  ['gh pr view 530 --repo=AcmeLabs/repo-travado -c', 'passa'],
-  ['gh pr view https://github.com/AcmeLabs/repo-travado/pull/530 -c', 'passa'],
+  ['gh pr view 530 -R AcmeLabs/caixa-de-ferramentas', 'passa'],
+  ['gh pr view 530 --repo AcmeLabs/caixa-de-ferramentas --json files', 'passa'],
+  ['gh pr view 530 --repo=AcmeLabs/caixa-de-ferramentas -c', 'passa'],
+  ['gh pr view https://github.com/AcmeLabs/caixa-de-ferramentas/pull/530 -c', 'passa'],
   ['gh run list -L 5', 'passa'],
   ['gh pr view 530 -w', 'passa'],
-  ['gh pr diff 530 --repo AcmeLabs/repo-travado --name-only', 'passa'],
+  ['gh pr diff 530 --repo AcmeLabs/caixa-de-ferramentas --name-only', 'passa'],
 ]));
 
 test('devolve motivo e ação para o cartão', () => {
@@ -675,7 +675,7 @@ test('devolve motivo e ação para o cartão', () => {
   assert.equal(r.acao, 'enviar o review');
   assert.ok(r.motivo.length > 0);
   assert.equal(classificar('gh pr comment 530 --body oi', alvo).acao, 'comentar na PR');
-  assert.equal(classificar('gh api repos/AcmeLabs/repo-travado/issues/530/comments -f body=oi', alvo).acao, 'comentar na PR');
+  assert.equal(classificar('gh api repos/AcmeLabs/caixa-de-ferramentas/issues/530/comments -f body=oi', alvo).acao, 'comentar na PR');
   assert.equal(classificar(`gh api -X POST ${REVIEWS} -f event=COMMENT`, alvo).acao, 'enviar o review');
   assert.equal(classificar('gh pr close 530', alvo).acao, 'fechar a PR');
   assert.equal(classificar('curl https://exemplo.com', alvo).acao, 'rodar curl');
@@ -698,7 +698,7 @@ test('devolve motivo e ação para o cartão', () => {
 test('entrada estranha não derruba: pede', () => {
   for (const c of [null, undefined, 42]) assert.ok(['pedir', 'passa'].includes(classificar(c, alvo).decisao));
   assert.equal(classificar('ls', { slug: 'x', numero: 'a' }).decisao, 'passa');
-  assert.equal(classificar(`gh api -X POST ${REVIEWS} -f body=x`, { slug: 'AcmeLabs/repo-travado', numero: '530' }).decisao, 'pedir');
+  assert.equal(classificar(`gh api -X POST ${REVIEWS} -f body=x`, { slug: 'AcmeLabs/caixa-de-ferramentas', numero: '530' }).decisao, 'pedir');
 });
 
 test('rodadas 1 e 2 da 3.3: APPROVE e REQUEST_CHANGES negam em toda forma; COMMENT no envio também nega', () => {
@@ -737,7 +737,7 @@ test('rodadas 1 e 2 da 3.3: APPROVE e REQUEST_CHANGES negam em toda forma; COMME
     ['gh pr review 530 -r -b "fix it"', 'negar'],
     ['gh pr review 530 --request-changes --body x', 'negar'],
     ['gh pr review 530 -cr', 'negar'],
-    ['gh pr -R AcmeLabs/repo-travado review 530 --approve', 'negar'],
+    ['gh pr -R AcmeLabs/caixa-de-ferramentas review 530 --approve', 'negar'],
     ['gh pr review 530 --comment -b "approve after the fix"', 'negar'],
     ['gh pr review 530 -b -a', 'negar'],
     ]);
@@ -770,7 +770,7 @@ test('rodada 2 da 3.3: envio, gh pr review, mutation de review, GraphQL ilegíve
     `gh api -X POST ${EVENTS}`,
     `gh api -X POST ${REVIEWS}/9//events -f event=COMMENT`,
     `gh api -X POST ${REVIEWS}/9/./events -f event=COMMENT`,
-    `gh api -X POST repos/AcmeLabs/repo-travado/pulls/530/reviews%2F9%2Fevents -f event=COMMENT`,
+    `gh api -X POST repos/AcmeLabs/caixa-de-ferramentas/pulls/530/reviews%2F9%2Fevents -f event=COMMENT`,
     `gh api -X POST repositories/1/pulls/530/reviews/9/events -f event=COMMENT`,
     `cat /srv/cabeca/arquivos/x.json | gh api -X POST ${EVENTS} --input -`,
     `gh api -X POST ${EVENTS} --input - < x.json`,
@@ -819,7 +819,7 @@ test('rodada 2 da 3.3: envio, gh pr review, mutation de review, GraphQL ilegíve
     `gh api -X "$M" ${REVIEWS} -f body=x`,
     // opção que o leitor não conhece antes do resto
     `gh api --verbose -X POST ${REVIEWS} -f event=APPROVE`,
-    `gh -R AcmeLabs/repo-travado api -X POST ${REVIEWS} -f event=COMMENT`,
+    `gh -R AcmeLabs/caixa-de-ferramentas api -X POST ${REVIEWS} -f event=COMMENT`,
     // gh pr review atrás de qualquer embrulho, e com a ação escondida
     'command gh pr review 530 --approve',
     'nohup gh pr review 530 --approve',
@@ -888,22 +888,22 @@ test('rodada 2 da 3.3: o pendente certo continua passando', () => confere([
   // o corpo fala de reviews/9/events e de mutation: é dado, saiu do texto
   [heredoc('{"body":"Calls reviews/9/events and runs mutation { submitPullRequestReview }; gh pr review is mentioned."}'), 'passa'],
   // o mesmo comando seguido de leitura
-  [`${heredoc('{"body":"x"}')}\ngh pr view 530 --repo AcmeLabs/repo-travado`, 'passa'],
+  [`${heredoc('{"body":"x"}')}\ngh pr view 530 --repo AcmeLabs/caixa-de-ferramentas`, 'passa'],
 ]));
 
 test('rodada 2 da 3.3 (N2): leitura com APPROVE, reviews ou PullRequestReview no texto passa', () => confere([
-  ['gh api repos/AcmeLabs/repo-travado/contents/docs/APPROVE.md', 'passa'],
-  ['gh api -X GET repos/AcmeLabs/repo-travado/contents/docs/APPROVE.md', 'passa'],
-  ['gh api repos/AcmeLabs/repo-travado/pulls/530/reviews', 'passa'],
-  [`gh api repos/AcmeLabs/repo-travado/pulls/530/reviews --jq '.[] | select(.state == "APPROVED")'`, 'passa'],
-  ['gh api repos/AcmeLabs/repo-travado/pulls/530/reviews/9/comments', 'passa'],
-  ["gh api graphql -f query='query { repository(owner: \"AcmeLabs\", name: \"repo-travado\") { pullRequest(number: 530) { reviews(states: APPROVED, first: 5) { nodes { state } } } } }'", 'passa'],
+  ['gh api repos/AcmeLabs/caixa-de-ferramentas/contents/docs/APPROVE.md', 'passa'],
+  ['gh api -X GET repos/AcmeLabs/caixa-de-ferramentas/contents/docs/APPROVE.md', 'passa'],
+  ['gh api repos/AcmeLabs/caixa-de-ferramentas/pulls/530/reviews', 'passa'],
+  [`gh api repos/AcmeLabs/caixa-de-ferramentas/pulls/530/reviews --jq '.[] | select(.state == "APPROVED")'`, 'passa'],
+  ['gh api repos/AcmeLabs/caixa-de-ferramentas/pulls/530/reviews/9/comments', 'passa'],
+  ["gh api graphql -f query='query { repository(owner: \"AcmeLabs\", name: \"caixa-de-ferramentas\") { pullRequest(number: 530) { reviews(states: APPROVED, first: 5) { nodes { state } } } } }'", 'passa'],
   ["gh api graphql -f query='query { node(id: \"x\") { ... on PullRequestReview { state } } }'", 'passa'],
   ["gh api graphql -f query='query { viewer { login } }' --jq '.data | select(.x == \"REQUEST_CHANGES\")'", 'passa'],
   [`gh pr view 530 --json reviews,reviewDecision --jq '.reviews[] | select(.state == "APPROVED")'`, 'passa'],
-  ['gh pr view 530 --repo AcmeLabs/repo-travado --comments', 'passa'],
+  ['gh pr view 530 --repo AcmeLabs/caixa-de-ferramentas --comments', 'passa'],
   ['gh pr view 530 --json reviews --jq .reviews', 'passa'],
-  ['gh search prs --review approved --repo AcmeLabs/repo-travado', 'passa'],
+  ['gh search prs --review approved --repo AcmeLabs/caixa-de-ferramentas', 'passa'],
   ['grep -rn APPROVE src', 'passa'],
   // gh como termo de busca, não como programa
   ['grep -rn gh src', 'passa'],
@@ -952,7 +952,7 @@ test('rodada 3 da 3.3: na rotina de review, programa fora do gh e da leitura, e 
   assert.match(r.motivo, /jq não está na lista de leitura/);
   // o que continua pedindo na de review: escrita do gh com ação conhecida
   assert.equal(classificar('gh pr comment 530 --body oi', alvo).decisao, 'pedir');
-  assert.equal(classificar('gh api repos/AcmeLabs/repo-travado/issues/530/comments -f body=oi', alvo).decisao, 'pedir');
+  assert.equal(classificar('gh api repos/AcmeLabs/caixa-de-ferramentas/issues/530/comments -f body=oi', alvo).decisao, 'pedir');
   // gravar arquivo nega na de review (rodada 4, N11), menos /dev/null
   assert.equal(classificar('ls > lista.txt', alvo).decisao, 'negar');
   assert.equal(classificar('git log --oneline > log.txt', alvo).decisao, 'negar');
@@ -984,11 +984,11 @@ test('rodada 3 da 3.3 (N4): por xargs, find ou parallel o gh nega sempre', () =>
 
 test('rodada 3 da 3.3 (N5): alias, extensão e variável de ambiente com gh negam', () => {
   // (a) na rotina de review, subcomando fora dos embutidos nega; na genérica, pede como antes
-  for (const cmd of ['gh ap 530', 'gh extension install a/b', 'gh ext list', 'gh x 530', 'gh config set editor vim', 'gh gist list', 'gh -R AcmeLabs/repo-travado ap 7']) {
+  for (const cmd of ['gh ap 530', 'gh extension install a/b', 'gh ext list', 'gh x 530', 'gh config set editor vim', 'gh gist list', 'gh -R AcmeLabs/caixa-de-ferramentas ap 7']) {
     assert.equal(classificar(cmd, alvo).decisao, 'negar', `com PR: ${cmd}`);
   }
   assert.equal(classificar('gh ap 530', null).decisao, 'pedir');
-  for (const cmd of ['gh pr view 530', 'gh issue view 1', 'gh search prs x', 'gh run view 1', 'gh repo view AcmeLabs/repo-travado']) {
+  for (const cmd of ['gh pr view 530', 'gh issue view 1', 'gh search prs x', 'gh run view 1', 'gh repo view AcmeLabs/caixa-de-ferramentas']) {
     assert.notEqual(classificar(cmd, alvo).decisao, 'negar', `com PR: ${cmd}`);
   }
   // (b) em toda rotina: variável de ambiente antes do gh, sozinha ou por export/declare/env num comando com gh
@@ -1044,7 +1044,7 @@ test('rodada 3 da 3.3 (N7): enqueuePullRequest é merge e nega em toda rotina', 
 
 test('rodada 3 da 3.3: a rede final pega APPROVE numa escrita do gh que as outras regras deixam passar ou pedir', () => {
   for (const [cmd, quem] of [
-    ["gh api repos/AcmeLabs/repo-travado/issues/530/comments -f body='APPROVE this'", alvo],
+    ["gh api repos/AcmeLabs/caixa-de-ferramentas/issues/530/comments -f body='APPROVE this'", alvo],
     ["gh api repos/a/b/issues/1/comments -f body='REQUEST_CHANGES now'", null],
     [`gh api -X POST ${REVIEWS} -f body='Do not APPROVE yet'`, alvo],
   ]) {
@@ -1059,19 +1059,19 @@ test('rodada 3 da 3.3: a rede final pega APPROVE numa escrita do gh que as outra
 test('rodada 3 da 3.3: o caminho feliz do review passa', () => {
   const pastas = ['/srv/rotina/base', '/srv/rotina/cabeca'];
   for (const cmd of [
-    'gh pr view 530 --repo AcmeLabs/repo-travado --comments',
-    'gh pr diff 530 --repo AcmeLabs/repo-travado',
-    'gh pr diff 530 --repo AcmeLabs/repo-travado | head -50',
-    'gh pr checks 530 --repo AcmeLabs/repo-travado',
-    "gh pr view 530 --repo AcmeLabs/repo-travado --json title --jq '{t: .title}'",
-    'gh pr list --repo AcmeLabs/repo-travado --search "author:x"',
+    'gh pr view 530 --repo AcmeLabs/caixa-de-ferramentas --comments',
+    'gh pr diff 530 --repo AcmeLabs/caixa-de-ferramentas',
+    'gh pr diff 530 --repo AcmeLabs/caixa-de-ferramentas | head -50',
+    'gh pr checks 530 --repo AcmeLabs/caixa-de-ferramentas',
+    "gh pr view 530 --repo AcmeLabs/caixa-de-ferramentas --json title --jq '{t: .title}'",
+    'gh pr list --repo AcmeLabs/caixa-de-ferramentas --search "author:x"',
     'gh run list -L5',
-    'gh issue view 12 --repo AcmeLabs/repo-travado',
+    'gh issue view 12 --repo AcmeLabs/caixa-de-ferramentas',
     'gh run view 1 --log',
-    'gh api repos/AcmeLabs/repo-travado/issues/12',
-    "gh api 'repos/AcmeLabs/repo-travado/contents/src/a.ts?ref=abc'",
+    'gh api repos/AcmeLabs/caixa-de-ferramentas/issues/12',
+    "gh api 'repos/AcmeLabs/caixa-de-ferramentas/contents/src/a.ts?ref=abc'",
     "gh api repos/{owner}/{repo}/pulls/530/files --paginate --jq '.[].filename'",
-    "gh api graphql -f query='query { repository(owner: \"AcmeLabs\", name: \"repo-travado\") { pullRequest(number: 530) { reviewThreads(first: 5) { nodes { isResolved } } } } }'",
+    "gh api graphql -f query='query { repository(owner: \"AcmeLabs\", name: \"caixa-de-ferramentas\") { pullRequest(number: 530) { reviewThreads(first: 5) { nodes { isResolved } } } } }'",
     'cat /srv/rotina/cabeca/arquivos/src/a.ts',
     'grep -rn "TODO" /srv/rotina/cabeca/arquivos',
     'git log --oneline -5',
@@ -1093,15 +1093,15 @@ test('rodada 4 da 3.3 (N8): xargs com -I, -i, --replace ou -J nega qualquer gh c
 ]));
 
 test('rodada 4 da 3.3 (N11): na review, gravar arquivo nega, menos /dev/null', () => confereAmbos([
-  ['gh pr view 7 --repo AcmeLabs/repo-travado --json body --jq .body > /srv/base/.git/config', 'pedir'],
-  ['gh pr view 7 --repo AcmeLabs/repo-travado 2> erro.txt', 'pedir'],
-  ['gh pr view 7 --repo AcmeLabs/repo-travado &> saida.txt', 'pedir'],
-  ['gh pr view 7 --repo AcmeLabs/repo-travado >> ~/.gitconfig', 'pedir'],
-  ['gh pr view 7 --repo AcmeLabs/repo-travado >| saida.txt', 'pedir'],
-  ['gh pr view 7 --repo AcmeLabs/repo-travado | tee saida.txt', 'pedir'],
-  ['gh pr view 7 --repo AcmeLabs/repo-travado >& saida.txt', 'pedir'],
+  ['gh pr view 7 --repo AcmeLabs/caixa-de-ferramentas --json body --jq .body > /srv/base/.git/config', 'pedir'],
+  ['gh pr view 7 --repo AcmeLabs/caixa-de-ferramentas 2> erro.txt', 'pedir'],
+  ['gh pr view 7 --repo AcmeLabs/caixa-de-ferramentas &> saida.txt', 'pedir'],
+  ['gh pr view 7 --repo AcmeLabs/caixa-de-ferramentas >> ~/.gitconfig', 'pedir'],
+  ['gh pr view 7 --repo AcmeLabs/caixa-de-ferramentas >| saida.txt', 'pedir'],
+  ['gh pr view 7 --repo AcmeLabs/caixa-de-ferramentas | tee saida.txt', 'pedir'],
+  ['gh pr view 7 --repo AcmeLabs/caixa-de-ferramentas >& saida.txt', 'pedir'],
   ['ls > "$F"', 'pedir'],
-  ['gh pr view 7 --repo AcmeLabs/repo-travado > /dev/null', 'passa'],
+  ['gh pr view 7 --repo AcmeLabs/caixa-de-ferramentas > /dev/null', 'passa'],
   ['git log --oneline 2>/dev/null', 'passa'],
   ['git log --oneline 2>&1', 'passa'],
 ]));
@@ -1145,7 +1145,7 @@ test('rodada 4 da 3.3 (N12): na review, a reserva "rodar um comando do gh" nega;
   ['gh pr ready 7', 'pedir', 'negar'],
   ['gh pr comment 7 --body oi', 'pedir', 'pedir'],
   ['gh pr close 7', 'pedir', 'pedir'],
-  ['gh api repos/AcmeLabs/repo-travado/issues/7/comments -f body=oi', 'pedir', 'pedir'],
+  ['gh api repos/AcmeLabs/caixa-de-ferramentas/issues/7/comments -f body=oi', 'pedir', 'pedir'],
   ["gh api graphql -f query='mutation { addComment(input: {}) { clientMutationId } }'", 'pedir', 'negar'],
 ]));
 

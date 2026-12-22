@@ -18,10 +18,10 @@ const PS = `1024000 /home/brain/.local/bin/claude --print --output-format stream
 `;
 
 const PS_FINO = `100000 claude
-200000 /home/dono/.local/bin/claude -p oi
+200000 /home/gustavo/.local/bin/claude -p oi
 300000 node /x/node_modules/@anthropic-ai/claude-code/cli.js -p
  50000 node --test ops/claude-code/execucao.test.mjs
- 60000 node /home/dono/motor/site/servidor/server.mjs
+ 60000 node /home/gustavo/motor/site/servidor/server.mjs
  70000 tail /var/log/claude/x
 `;
 

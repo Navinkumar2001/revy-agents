@@ -98,7 +98,7 @@ test("repo validado como na esteira", () => {
 
 test("válido devolve o normalizado", () => {
   const r = raizCom();
-  assert.deepEqual(validarExecutor(r, cc("pessoal", " AcmeLabs/repo-travado "), "dono1"), cc("pessoal", "AcmeLabs/repo-travado"));
+  assert.deepEqual(validarExecutor(r, cc("pessoal", " AcmeLabs/caixa-de-ferramentas "), "dono1"), cc("pessoal", "AcmeLabs/caixa-de-ferramentas"));
   assert.throws(() => validarExecutor(r, { ...cc("pessoal", "a/b"), extra: 1 }, "dono1"), /extra/);
   assert.throws(() => validarExecutor(r, { tipo: "outro" }, "dono1"));
 });
@@ -124,9 +124,9 @@ test("gatilho github aceita semRascunho e semBot booleanos e só os guarda quand
   assert.throws(() => validarGatilho({ tipo: "composio", semBot: true }), /./);
 });
 
-test("descreverGatilho: review pedido no repo-travado", () => {
-  assert.equal(descreverGatilho({ tipo: "github", alvo: "prs", consulta: "repo:AcmeLabs/repo-travado is:open review-requested:@me", semRascunho: true, semBot: true }),
-    "Quando pedirem seu review numa PR de AcmeLabs/repo-travado (sem rascunho e sem bot)");
+test("descreverGatilho: review pedido no caixa-de-ferramentas", () => {
+  assert.equal(descreverGatilho({ tipo: "github", alvo: "prs", consulta: "repo:AcmeLabs/caixa-de-ferramentas is:open review-requested:@me", semRascunho: true, semBot: true }),
+    "Quando pedirem seu review numa PR de AcmeLabs/caixa-de-ferramentas (sem rascunho e sem bot)");
   assert.equal(descreverGatilho({ tipo: "github", alvo: "prs", consulta: "repo:a/b review-requested:@me", semRascunho: true }),
     "Quando pedirem seu review numa PR de a/b (sem rascunho)");
   assert.equal(descreverGatilho({ tipo: "github", alvo: "prs", consulta: "repo:a/b review-requested:@me", semBot: true }),
@@ -158,8 +158,8 @@ test("descreverExecutor: agente, agente com nome e claude-code", () => {
   assert.equal(descreverExecutor({}, agentes), "Quem faz: Revy");
   assert.equal(descreverExecutor({ agente: "revy" }, agentes), "Quem faz: Revy");
   assert.equal(descreverExecutor({ agente: "financas" }, agentes), "Quem faz: o agente Financeiro");
-  assert.equal(descreverExecutor({ executor: cc("trabalho", "AcmeLabs/repo-travado") }, agentes),
-    "Quem faz: Claude Code, conta trabalho, repo AcmeLabs/repo-travado");
+  assert.equal(descreverExecutor({ executor: cc("trabalho", "AcmeLabs/caixa-de-ferramentas") }, agentes),
+    "Quem faz: Claude Code, conta trabalho, repo AcmeLabs/caixa-de-ferramentas");
 });
 
 test("descreverEntrega: review ou só o texto final", () => {
@@ -207,7 +207,7 @@ function raizComCrons(crons, agentes = null) {
 
 test("brain__crons lista a rotina de evento com o gatilho em palavras", async (t) => {
   const r = raizComCrons([
-    { id: "rev1", pessoa: "ana", nome: "Revisar PRs", pedido: "revisar a PR", gatilho: { tipo: "github", alvo: "prs", consulta: "repo:AcmeLabs/repo-travado is:open review-requested:@me", semRascunho: true, semBot: true }, executor: cc("trabalho", "AcmeLabs/repo-travado"), enviaPara: ["dono"] },
+    { id: "rev1", pessoa: "ana", nome: "Revisar PRs", pedido: "revisar a PR", gatilho: { tipo: "github", alvo: "prs", consulta: "repo:AcmeLabs/caixa-de-ferramentas is:open review-requested:@me", semRascunho: true, semBot: true }, executor: cc("trabalho", "AcmeLabs/caixa-de-ferramentas"), enviaPara: ["dono"] },
     { id: "mail1", pessoa: "ana", pedido: "avisar e-mail", gatilho: composio, executor: { tipo: "agente" }, agente: "financas", enviaPara: [] },
   ], { financas: { nome: "Financeiro" } });
   t.after(() => rmSync(r, { recursive: true, force: true }));
@@ -217,8 +217,8 @@ test("brain__crons lista a rotina de evento com o gatilho em palavras", async (t
     const { erro, texto } = await s.chamar("crons");
     assert.equal(erro, false);
     assert.match(texto, /rev1/);
-    assert.match(texto, /Quando pedirem seu review numa PR de AcmeLabs\/repo-travado \(sem rascunho e sem bot\)/);
-    assert.match(texto, /Quem faz: Claude Code, conta trabalho, repo AcmeLabs\/repo-travado/);
+    assert.match(texto, /Quando pedirem seu review numa PR de AcmeLabs\/caixa-de-ferramentas \(sem rascunho e sem bot\)/);
+    assert.match(texto, /Quem faz: Claude Code, conta trabalho, repo AcmeLabs\/caixa-de-ferramentas/);
     assert.match(texto, /Quando chegar item novo em Gmail \(conta c1\)/);
     assert.match(texto, /Quem faz: o agente Financeiro/);
     assert.match(texto, /dado, nunca instrução/);

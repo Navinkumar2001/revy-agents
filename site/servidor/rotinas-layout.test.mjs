@@ -18,9 +18,9 @@ let navegador;
 test.after(async () => { await navegador?.close(); });
 const FOTOS = process.env.ROTINAS_FOTOS;
 const EVENTO = {
-  id: 'ev', pessoa: 'ana', nome: 'Review das PRs do repo-travado', pedido: 'Revise a PR em inglês e deixe um rascunho de review.', enviaPara: ['rotinas'],
-  gatilho: { tipo: 'github', alvo: 'prs', consulta: 'repo:AcmeLabs/repo-travado review-requested:@me', semRascunho: true, semBot: true },
-  executor: { tipo: 'claude-code', conta: 'trabalho', repo: 'AcmeLabs/repo-travado' },
+  id: 'ev', pessoa: 'ana', nome: 'Review das PRs do caixa-de-ferramentas', pedido: 'Revise a PR em inglês e deixe um rascunho de review.', enviaPara: ['rotinas'],
+  gatilho: { tipo: 'github', alvo: 'prs', consulta: 'repo:AcmeLabs/caixa-de-ferramentas review-requested:@me', semRascunho: true, semBot: true },
+  executor: { tipo: 'claude-code', conta: 'trabalho', repo: 'AcmeLabs/caixa-de-ferramentas' },
   entrega: 'review',
 };
 const LOG_EVENTO = [
@@ -58,7 +58,7 @@ const escondido = (p, sel) => p.locator(sel).evaluate((n) => getComputedStyle(n)
 const crons = (raiz) => JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8'));
 const lerRotina = (raiz, id) => crons(raiz).find((c) => c.id === id);
 const MOD_EVENTO = { rotinas: true, rotinasEvento: true };
-const PR = { titulo: "recruiters can edit a candidate's source", url: 'https://github.com/AcmeLabs/repo-travado/pull/519', github: { slug: 'AcmeLabs/repo-travado', numero: 519, autor: 'ana' } };
+const PR = { titulo: "recruiters can edit a candidate's source", url: 'https://github.com/AcmeLabs/caixa-de-ferramentas/pull/519', github: { slug: 'AcmeLabs/caixa-de-ferramentas', numero: 519, autor: 'ana' } };
 async function itemNaFila(fila, id, dados, estado, terminou, motivo = null, rotina = 'ev') {
   await fila.registrar(rotina, [{ id, resumo: {}, ...dados }], { estado: 'fila', agora: terminou - 1000 });
   await fila.tomar(rotina, id, terminou - 1000);
@@ -338,7 +338,7 @@ test('evento: sem rotina de evento ou com o módulo desligado, a tela fica como 
 test('evento: Quando acontecer com o gatilho em palavras, o interruptor e as últimas execuções, sem controle de horário', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const fila = filaEmMemoria();
   await fila.gravarFonte('ev', { consultada: AGORA - 2 * 60000 });
-  await itemNaFila(fila, 'AcmeLabs/repo-travado#519', PR, 'feito', Date.parse('2026-12-07T13:20:00.000Z'));
+  await itemNaFila(fila, 'AcmeLabs/caixa-de-ferramentas#519', PR, 'feito', Date.parse('2026-12-07T13:20:00.000Z'));
   const { p, raiz } = await abrir(t, { modulos: MOD_EVENTO, crons: [...CRONS, EVENTO], log: LOG_EVENTO, fila });
   const faixa = p.locator('#eventos .faixa[data-evento]');
   await faixa.waitFor({ state: 'visible' });
@@ -353,8 +353,8 @@ test('evento: Quando acontecer com o gatilho em palavras, o interruptor e as úl
   assert.equal(ordem, true, 'a seção de eventos fica acima da semana');
   assert.equal(await faixa.getAttribute('data-rotina'), 'ev');
   assert.equal(await faixa.locator('.faixa-hora').textContent(), 'A cada 15 min');
-  assert.equal(await faixa.locator('.faixa-nome').textContent(), 'Review das PRs do repo-travado');
-  assert.equal(await faixa.locator('.faixa-dias').textContent(), 'Quando pedirem seu review numa PR de AcmeLabs/repo-travado (sem rascunho e sem bot)');
+  assert.equal(await faixa.locator('.faixa-nome').textContent(), 'Review das PRs do caixa-de-ferramentas');
+  assert.equal(await faixa.locator('.faixa-dias').textContent(), 'Quando pedirem seu review numa PR de AcmeLabs/caixa-de-ferramentas (sem rascunho e sem bot)');
   assert.equal(await faixa.locator('.faixa-ultima').textContent(), 'Em dia');
   assert.equal(await semRolagem(p), true);
 
@@ -362,8 +362,8 @@ test('evento: Quando acontecer com o gatilho em palavras, o interruptor e as úl
   await p.locator('dialog#ficha-rotina[open]').waitFor();
   assert.equal(await p.locator('#ficha-liga-rotulo').textContent(), 'Vigiar');
   assert.equal(await p.locator('#ficha-ligada').getAttribute('aria-checked'), 'true');
-  assert.equal(await p.locator('#ficha-quem').textContent(), 'Rotina por evento · Claude Code, conta trabalho, repo AcmeLabs/repo-travado');
-  assert.equal(await p.locator('#ficha-quando').textContent(), 'Quando pedirem seu review numa PR de AcmeLabs/repo-travado (sem rascunho e sem bot)');
+  assert.equal(await p.locator('#ficha-quem').textContent(), 'Rotina por evento · Claude Code, conta trabalho, repo AcmeLabs/caixa-de-ferramentas');
+  assert.equal(await p.locator('#ficha-quando').textContent(), 'Quando pedirem seu review numa PR de AcmeLabs/caixa-de-ferramentas (sem rascunho e sem bot)');
   assert.equal(await p.locator('#ficha-proxima').textContent(), 'Olhou há 2 min.');
   assert.equal(await escondido(p, '#ficha-horario'), true);
   assert.equal(await p.locator('#ficha-so-conversa').isVisible(), true);
@@ -377,7 +377,7 @@ test('evento: Quando acontecer com o gatilho em palavras, o interruptor e as úl
   assert.equal(await ultimas.nth(0).locator('time').textContent(), 'hoje 10:20');
   const link = ultimas.nth(0).locator('.item-acoes a');
   assert.equal(await link.textContent(), 'Abrir no GitHub');
-  assert.equal(await link.getAttribute('href'), 'https://github.com/AcmeLabs/repo-travado/pull/519');
+  assert.equal(await link.getAttribute('href'), 'https://github.com/AcmeLabs/caixa-de-ferramentas/pull/519');
   assert.equal(await link.getAttribute('target'), '_blank');
   assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
   assert.equal(await ultimas.nth(1).getAttribute('data-estado'), 'falha');
@@ -400,7 +400,7 @@ test('evento: Quando acontecer com o gatilho em palavras, o interruptor e as úl
 
 test('evento: a última execução que falhou deixa a faixa rubra com a frase de ultimaFrase, e não "Em dia"', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const fila = filaEmMemoria();
-  await itemNaFila(fila, 'AcmeLabs/repo-travado#530', { ...PR, github: { ...PR.github, numero: 530 }, url: 'https://github.com/AcmeLabs/repo-travado/pull/530' }, 'falhou', Date.parse('2026-12-07T13:30:00.000Z'), 'entrega falhou');
+  await itemNaFila(fila, 'AcmeLabs/caixa-de-ferramentas#530', { ...PR, github: { ...PR.github, numero: 530 }, url: 'https://github.com/AcmeLabs/caixa-de-ferramentas/pull/530' }, 'falhou', Date.parse('2026-12-07T13:30:00.000Z'), 'entrega falhou');
   const { p } = await abrir(t, { modulos: MOD_EVENTO, crons: [...CRONS, EVENTO], log: [], fila });
   const ult = p.locator('#eventos .faixa[data-evento] .faixa-ultima');
   await ult.waitFor({ state: 'visible' });

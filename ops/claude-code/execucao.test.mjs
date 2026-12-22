@@ -40,7 +40,7 @@ test('argumentos: sempre sem terminal e sem cartão; primeira mensagem cria a se
   assert.ok(!b.includes('--session-id') && !b.includes('--effort'));
 });
 
-test('argumentos: toda sessão é --restricted, sem MCP, com tools nomeadas; repo-travado só lê (sem Bash, Edit nem Write)', () => {
+test('argumentos: toda sessão é --restricted, sem MCP, com tools nomeadas; caixa-de-ferramentas só lê (sem Bash, Edit nem Write)', () => {
   const normal = argumentos({ sessao: SESSAO, primeira: true, settings: {} });
   assert.ok(normal.includes('--restricted') && normal.includes('--strict-mcp-config'));
   assert.equal(normal[normal.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch');

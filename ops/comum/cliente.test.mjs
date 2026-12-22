@@ -128,7 +128,7 @@ test("esteira: sem o campo vale o padrão; válido é lido; inválido cai no pad
   const padrao = { donosMain: [], orgsBarradas: [], qaBarrado: [] };
   assert.deepEqual(lerCliente(pastaVazia()).esteira, padrao);
   assert.deepEqual(lerCliente(pastaCom({ esteira: { donosMain: ["a"], orgsBarradas: [] } })).esteira, { donosMain: ["a"], orgsBarradas: [], qaBarrado: [] });
-  const doDono = { donosMain: ["gacherubini"], orgsBarradas: ["AcmeLabs"], qaBarrado: ["AcmeLabs/repo-travado"] };
+  const doDono = { donosMain: ["gustavocardoso"], orgsBarradas: ["AcmeLabs"], qaBarrado: ["AcmeLabs/caixa-de-ferramentas"] };
   assert.deepEqual(lerCliente(pastaCom({ esteira: doDono })).esteira, doDono);
   const erros = [];
   const c = lerCliente(pastaCom({ esteira: { donosMain: "x", orgsBarradas: [] } }), { registrar: (_, e) => erros.push(e) });
@@ -143,7 +143,7 @@ test("esteira.qaBarrado: opcional (sem ele vale o padrão e o resto do arquivo f
   assert.equal(avisos.length, 0, "sem o campo não é erro");
   assert.deepEqual(lerCliente(pastaCom({ esteira: { donosMain: ["a"], orgsBarradas: [], qaBarrado: ["dono/repo"] } })).esteira.qaBarrado, ["dono/repo"]);
   assert.deepEqual(lerCliente(pastaCom({ esteira: { donosMain: ["a"], orgsBarradas: [], qaBarrado: [] } })).esteira.qaBarrado, []);
-  for (const ruim of ["AcmeLabs/repo-travado", [""], [1], null]) {
+  for (const ruim of ["AcmeLabs/caixa-de-ferramentas", [""], [1], null]) {
     const erros = [];
     const c = lerCliente(pastaCom({ esteira: { donosMain: ["a"], orgsBarradas: [], qaBarrado: ruim } }), { registrar: (_, e) => erros.push(e) });
     assert.deepEqual(c.esteira, { donosMain: [], orgsBarradas: [], qaBarrado: [] }, JSON.stringify(ruim));
@@ -184,11 +184,11 @@ test("perfilDoOpenClaw: BRAIN_PERFIL vence; senão o do cliente.json; senão vaz
 
 test("repos: sem o campo, listas vazias; válido é lido; slug ou dono torto derruba o bloco para o padrão", () => {
   assert.deepEqual(lerCliente(pastaVazia()).repos, { soLeitura: [], donos: [] });
-  const doDono = { donos: ["gacherubini"], soLeitura: ["AcmeLabs/repo-travado"] };
-  assert.deepEqual(lerCliente(pastaCom({ repos: doDono })).repos, { soLeitura: ["AcmeLabs/repo-travado"], donos: ["gacherubini"] });
+  const doDono = { donos: ["gustavocardoso"], soLeitura: ["AcmeLabs/caixa-de-ferramentas"] };
+  assert.deepEqual(lerCliente(pastaCom({ repos: doDono })).repos, { soLeitura: ["AcmeLabs/caixa-de-ferramentas"], donos: ["gustavocardoso"] });
   assert.deepEqual(lerCliente(pastaCom({ repos: { donos: ["acme"] } })).repos, { soLeitura: [], donos: ["acme"] });
   assert.deepEqual(lerCliente(pastaCom({ repos: {} })).repos, { soLeitura: [], donos: [] });
-  for (const ruim of [{ soLeitura: ["../x"] }, { soLeitura: ["a/b/c"] }, { soLeitura: "AcmeLabs/repo-travado" }, { donos: ["a/b"] }, { donos: [""] }, { donos: ["-x"] }, [], null]) {
+  for (const ruim of [{ soLeitura: ["../x"] }, { soLeitura: ["a/b/c"] }, { soLeitura: "AcmeLabs/caixa-de-ferramentas" }, { donos: ["a/b"] }, { donos: [""] }, { donos: ["-x"] }, [], null]) {
     const erros = [];
     const c = lerCliente(pastaCom({ repos: ruim }), { registrar: (_, e) => erros.push(e) });
     assert.deepEqual(c.repos, { soLeitura: [], donos: [] }, JSON.stringify(ruim));

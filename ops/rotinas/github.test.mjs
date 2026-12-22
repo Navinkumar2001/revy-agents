@@ -262,7 +262,7 @@ test("enviarPendente posta o evento pedido só da lista fechada; qualquer outro 
 });
 
 test("termosDaConsulta: um termo por argumento; campo com frase entre aspas fica inteiro", () => {
-  assert.deepEqual(termosDaConsulta("repo:AcmeLabs/repo-travado is:open review-requested:@me"), ["repo:AcmeLabs/repo-travado", "is:open", "review-requested:@me"]);
+  assert.deepEqual(termosDaConsulta("repo:AcmeLabs/caixa-de-ferramentas is:open review-requested:@me"), ["repo:AcmeLabs/caixa-de-ferramentas", "is:open", "review-requested:@me"]);
   assert.deepEqual(termosDaConsulta('repo:a/b  label:"needs review" -author:x'), ["repo:a/b", 'label:"needs review"', "-author:x"]);
   assert.deepEqual(termosDaConsulta("   "), []);
 });

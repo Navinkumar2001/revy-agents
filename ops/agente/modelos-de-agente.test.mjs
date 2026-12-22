@@ -52,7 +52,7 @@ test("Planilha, quadro, agenda, arquivo e anúncio: ler é leitura; criar e muda
 });
 
 test("o texto dos modelos não cita o dono", () => {
-  assert.doesNotMatch(JSON.stringify(lerModelos()), /gustavo|Acme|@/i);
+  assert.doesNotMatch(JSON.stringify(lerModelos()), /gustavo|gustavo|Acme|acme|@/i);
 });
 
 test("JSON inválido ou modelo que não passa em validarAgente é ignorado com aviso", (t) => {

@@ -14,13 +14,13 @@ const CRU = JSON.stringify(CRONS, null, 2) + '\n';
 const lista = (raiz) => JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8'));
 const EVENTO = {
   id: 'ev', pessoa: 'ana', nome: 'Review das PRs', pedido: 'revisar a PR', enviaPara: ['rotinas'],
-  gatilho: { tipo: 'github', alvo: 'prs', consulta: 'repo:AcmeLabs/repo-travado review-requested:@me', semRascunho: true, semBot: true },
-  executor: { tipo: 'claude-code', conta: 'trabalho', repo: 'AcmeLabs/repo-travado' },
+  gatilho: { tipo: 'github', alvo: 'prs', consulta: 'repo:AcmeLabs/caixa-de-ferramentas review-requested:@me', semRascunho: true, semBot: true },
+  executor: { tipo: 'claude-code', conta: 'trabalho', repo: 'AcmeLabs/caixa-de-ferramentas' },
   entrega: 'review',
 };
 const MOD_EVENTO = { rotinas: true, rotinasEvento: true };
-const QUANDO_EVENTO = 'Quando pedirem seu review numa PR de AcmeLabs/repo-travado (sem rascunho e sem bot)';
-const QUEM_EVENTO = 'Quem faz: Claude Code, conta trabalho, repo AcmeLabs/repo-travado';
+const QUANDO_EVENTO = 'Quando pedirem seu review numa PR de AcmeLabs/caixa-de-ferramentas (sem rascunho e sem bot)';
+const QUEM_EVENTO = 'Quem faz: Claude Code, conta trabalho, repo AcmeLabs/caixa-de-ferramentas';
 
 test('rotinasLigado segue modulos.rotinas', (t) => {
   assert.equal(rotinasLigado(ws(t)), true);
@@ -372,11 +372,11 @@ test('estadoEventos: separa as de evento com gatilho e executor em palavras; olh
   const fila = filaEmMemoria();
   await fila.gravarFonte('ev', { consultada: AGORA - 2 * 60000 });
   await fila.registrar('ev', [
-    { id: 'AcmeLabs/repo-travado#519', titulo: "recruiters can edit a candidate's source", url: 'https://github.com/AcmeLabs/repo-travado/pull/519', resumo: {}, github: { slug: 'AcmeLabs/repo-travado', numero: 519, autor: 'ana' } },
+    { id: 'AcmeLabs/caixa-de-ferramentas#519', titulo: "recruiters can edit a candidate's source", url: 'https://github.com/AcmeLabs/caixa-de-ferramentas/pull/519', resumo: {}, github: { slug: 'AcmeLabs/caixa-de-ferramentas', numero: 519, autor: 'ana' } },
     { id: 'outra#1', titulo: 'Título perigoso <img src=x onerror=alert(1)>', url: 'https://evil.example/pr/1', resumo: {} },
   ], { estado: 'fila', agora: AGORA - 30 * 60000 });
-  await fila.tomar('ev', 'AcmeLabs/repo-travado#519', AGORA - 20 * 60000);
-  await fila.concluir('ev', 'AcmeLabs/repo-travado#519', { estado: 'feito', agora: Date.parse('2026-12-07T13:20:00.000Z') });
+  await fila.tomar('ev', 'AcmeLabs/caixa-de-ferramentas#519', AGORA - 20 * 60000);
+  await fila.concluir('ev', 'AcmeLabs/caixa-de-ferramentas#519', { estado: 'feito', agora: Date.parse('2026-12-07T13:20:00.000Z') });
   await fila.tomar('ev', 'outra#1', AGORA - 20 * 60000);
   await fila.concluir('ev', 'outra#1', { estado: 'falhou', motivo: 'x', agora: Date.parse('2026-12-07T13:10:00.000Z') });
   const e = estadoRotinas(raiz, { agora: AGORA });
@@ -387,7 +387,7 @@ test('estadoEventos: separa as de evento com gatilho e executor em palavras; olh
     id: 'ev', pessoa: 'ana', nome: 'Review das PRs', quando: QUANDO_EVENTO, quem: QUEM_EVENTO, ligada: true,
     olhou: new Date(AGORA - 2 * 60000).toISOString(),
     ultimas: [
-      { quando: '2026-12-07T13:20:00.000Z', resultado: 'entregue', texto: "#519 recruiters can edit a candidate's source: review enviado", url: 'https://github.com/AcmeLabs/repo-travado/pull/519' },
+      { quando: '2026-12-07T13:20:00.000Z', resultado: 'entregue', texto: "#519 recruiters can edit a candidate's source: review enviado", url: 'https://github.com/AcmeLabs/caixa-de-ferramentas/pull/519' },
       { quando: '2026-12-07T13:10:00.000Z', resultado: 'falha', texto: 'Título perigoso <img src=x onerror=alert(1)>: falhou' },
       { quando: '2026-12-07T13:00:00.000Z', resultado: 'falha', texto: 'Falhou: leitura da fonte falhou' },
     ],

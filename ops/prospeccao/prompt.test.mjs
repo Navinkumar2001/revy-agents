@@ -96,7 +96,7 @@ test("prompt das respostas: os textos padrão do motor existem, passam no sem-gu
   for (const f of readdirSync(pasta)) {
     const t = readFileSync(new URL(f, pasta), "utf8");
     assert.ok(t.trim().length > 100, f);
-    assert.doesNotMatch(t, /lacerda|gustavo|whatsapp/i, f);
+    assert.doesNotMatch(t, /lacerda|gustavo|gustavo|whatsapp/i, f);
   }
 });
 

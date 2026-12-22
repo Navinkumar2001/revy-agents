@@ -27,7 +27,7 @@ async function abrir(t, { largura = 1440, dono = true, vazio = false, rota = '/m
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'Casa Teste', modulos: {} }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ dono: { dono: true }, bia: { dono: true } }));
   if (!vazio) {
-    await writeFile(join(raiz, 'USER.md'), '# USER.md\n\n- Nome: Gustavo Abreu Lacerda. Dev, trabalha sozinho.\n- Trato: direto, comando e arquivo alterado, porquê em 1-2 linhas.\n- Faculdade: faculdade, Ciência da Computação.\n');
+    await writeFile(join(raiz, 'USER.md'), '# USER.md\n\n- Nome: Gustavo Abreu Cardoso. Dev, trabalha sozinho.\n- Trato: direto, comando e arquivo alterado, porquê em 1-2 linhas.\n- Faculdade: faculdade, Ciência da Computação.\n');
     await writeFile(join(raiz, 'MEMORY.md'), '# Memória\n\n- 2026-09-14: `company-brain` vende brains; `gustavo-brain` é o piloto pessoal e demo.\n- 2026-11-29: Telegram: bot próprio, só responde ao ID do Gustavo no privado. Rotinas e alertas vão ao grupo Brain.\n- 2026-12-01: Escrita no brain é direta e commita como o Gustavo.\n');
     await writeFile(join(raiz, 'Projects/revy/projeto.json'), JSON.stringify({ nome: 'Revy' }));
     await writeFile(join(raiz, 'Projects/revy/MEMORY.md'), '# Revy\n\n- 2026-10-02: O site fica na Vercel; o painel roda na VPS.\n- 2026-11-10: Cliente aprova por WhatsApp.\n');
