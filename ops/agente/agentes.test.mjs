@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ESTEIRA_PADRAO } from "../esteira/config.mjs";
 import { PROSPECCAO_PADRAO } from "../prospeccao/config.mjs";
+import { validar as validarConversa } from "../empresa/conversas.mjs";
 import { agenteDaEntrada, apagarAgente, botDoAgente, contaDoBot, criarAgente, definirAprende, definirBot, definirNumeroDoAgente, definirCor, reivindicarApresentacao, devolverApresentacao, concluirApresentacao, variavelDoBot, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, tipoDoAgente, validarAgente } from "./agentes.mjs";
 
 const ok = { nome: "Carreira", personagem: "carreira", faz: "cuida da carreira", instrucoes: "seja direto", contas: [] };
@@ -34,6 +35,16 @@ test("slugDoNome: acento, símbolos, vazio, repetição e começo", () => {
   assert.equal(slugDoNome("revy", ["revy"]), "revy-2");
   assert.equal(slugDoNome("2024 plano", []), "agente-2024-plano");
   assert.ok(!slugDoNome("a -- b", []).includes("--")); });
+test("slugDoNome: o id cabe no banco de conversas, com o prefixo de número e com o sufixo de repetição", () => {
+  const cabe = (agente) => validarConversa({ id: "11111111-2222-4333-8444-555555555555", agente, mensagens: [] }).agente;
+  const comNumero = slugDoNome("100 ideias de conteudo para redes socia", []);
+  assert.equal(cabe(comNumero), comNumero);
+  const cheio = slugDoNome("a".repeat(40), []);
+  const repetidos = [cheio];
+  for (let n = 0; n < 11; n++) repetidos.push(slugDoNome("a".repeat(40), repetidos));
+  assert.equal(new Set(repetidos).size, 12);
+  for (const id of repetidos) assert.equal(cabe(id), id);
+  assert.ok(idValido(slugDoNome(`1${" b".repeat(20)}`, []))); });
 test("a Revy não se apaga e não muda de id", () => { const r = tmp(); assert.throws(() => apagarAgente(r, "revy"), (e) => e.status === 400); });
 test("editar a Revy grava nome e instruções, e contas continua 'todas'", () => {
   const r = tmp(); salvarAgente(r, "revy", { ...ok, nome: "Jarvis", contas: ["github"] });
