@@ -419,6 +419,7 @@ export default {
   "O chip que você leu já atende {0}, e um chip só atende um agente. Desconectei daqui. Leia o código com outro chip, ou desconecte {1} antes.": "The SIM you scanned with already serves {0}, and a SIM only serves one agent. I disconnected it here. Scan the code with another SIM, or disconnect {1} first.",
   "Publicando agora, pedido do dono.": "Publishing now, requested by the owner.",
   "Falhou: {0}": "Failed: {0}",
+  "Você aprovou \"{0}\", mas a rotina não conseguiu continuar a tempo. Não foi feito.": "You approved \"{0}\", but the routine couldn't continue in time. It wasn't done.",
   "Falhou: parou no meio": "Failed: stopped halfway",
   "A rotina \"{0}\" parou no meio, porque o servidor reiniciou. Ela não rodou de novo: veja se o que ela ia fazer ficou pronto.": "The routine \"{0}\" stopped halfway because the server restarted. It did not run again: check whether what it was doing got done.",
   "Mensagem entregue": "Message delivered",
