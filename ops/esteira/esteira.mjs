@@ -22,7 +22,7 @@ import { erro, ehObjeto as objeto } from "../comum/util.mjs";
 import { comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, mudarComAntes, reposUsados } from "./cards.mjs";
 import { linkDoCard } from "./avisos.mjs";
 import { criarNoAr } from "./no-ar.mjs";
-import { arquivosQueFalharam, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
+import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, esforcosDoCard, nomeDoEsforco, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
@@ -147,6 +147,7 @@ export const SEM_TESTES = "O repo não tem testes (nem script test no package.js
 export const NADA_LIGADO = "Nenhum teste cobre o que esta volta mudou: a checagem não rodou nada. O último ticket roda os testes do card inteiro.";
 const LIMITE_PEDIDO = 20_000;
 const LIMITE_MENSAGEM = 4000;
+const TETO_DA_REPETICAO_MS = 5 * 60_000;
 // O gh da VPS roda o CI de novo (`gh run rerun --failed`, escopo workflow): conferido na VPS em 11 dez, portão da entrega 4.
 export const RODAR_CI_DE_NOVO = true;
 const SEM_RERUN = "O gh da VPS não tem permissão para rodar o CI de novo; a falha voltou direto ao Dev.";
@@ -1193,6 +1194,15 @@ export function criarEsteira({
     const r = await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem, sinal });
     return { comando: cmds.checagem, preparo: cmds.preparo, cwd, ...r };
   }
+  // Poucos testes caíram: roda só eles mais uma vez, no código do card. Devolve `{ falhas }` se passaram, senão null.
+  async function repetirNoCard(r, sinal) {
+    const de = comandoParaRepetir(r);
+    if (!de) return null;
+    try {
+      const x = await checagem.rodarChecagem({ cwd: r.cwd, preparo: null, checagem: de.comando, tempoMs: TETO_DA_REPETICAO_MS, sinal });
+      return passouNaRepeticao(x, de.nomes) ? { falhas: de.nomes } : null;
+    } catch { return null; }
+  }
   // A checagem do card falhou: roda em origin/main só os arquivos de teste que falharam (no `node --test`; senão o mesmo comando).
   // Devolve `{ falhas }` se a falha já existe lá, senão null.
   async function rodarNaBaseDoCard(r, sinal) {
@@ -1246,6 +1256,13 @@ export function criarEsteira({
     const desde = desdeDoCard(card, await eventos(banco, numero));
     const r = await naFase(numero, "testes", (sinal) => checar(card, juntos(entrada?.parar.signal, sinal), () => dizer(numero, "testes", LINHAS.testes), { desde }));
     if (r.travar) return travar(numero, r.travar, despacho);
+    // Teste que falha às vezes (22 dez 2026: três voltas do Dev, 25 min cada, por três testes instáveis diferentes): os que caíram
+    // rodam de novo, sozinhos. Passaram: segue como verde, com o aviso de quais foram.
+    let instaveis = null;
+    if (!r.ok && !ehOBrain(card.repo) && r.comando && r.cwd && !entrada?.parar.signal.aborted && !r.interrompida) {
+      instaveis = await naFase(numero, "testes", (sinal) => repetirNoCard(r, juntos(entrada?.parar.signal, sinal)));
+      if (instaveis) { r.ok = true; r.saida = ""; r.assinatura = ""; }
+    }
     // Falha que a main também tem não é do card: confere contra origin/main e, se for só isso, segue como verde.
     let daBase = null;
     // A base também é teste rodando (no 21 dez levou 20 min): fica na fase, e o Parar a corta.
@@ -1258,7 +1275,8 @@ export function criarEsteira({
     const mudou = houveMudanca;
     // O HEAD que passou na checagem: o QA e o Review não podem mudá-lo.
     const cabeca = r.ok ? ((await ciclo.cabecaDoCard?.({ conversa: card.conversa })) ?? null) : null;
-    await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou, ...(cabeca && { cabeca }), ...(r.semTestes && { semTestes: true }), ...(r.nadaLigado && { nadaLigado: true }), ...(daBase && { base: { falhas: daBase.falhas } }) });
+    await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou, ...(cabeca && { cabeca }), ...(r.semTestes && { semTestes: true }), ...(r.nadaLigado && { nadaLigado: true }), ...(daBase && { base: { falhas: daBase.falhas } }), ...(instaveis && { instaveis: instaveis.falhas }) });
+    if (instaveis) await avisarSoNoCard(numero, `Passou na segunda vez; segui. Teste que falha às vezes: ${instaveis.falhas.join("; ").slice(0, 300)}`, { interno: true });
     if (daBase) await avisarSoNoCard(numero, "Os testes que falharam já falham na main; segui.", { interno: true });
     if (r.semTestes) await avisarSoNoCard(numero, SEM_TESTES, { interno: true });
     if (r.nadaLigado) await avisarSoNoCard(numero, NADA_LIGADO, { interno: true });

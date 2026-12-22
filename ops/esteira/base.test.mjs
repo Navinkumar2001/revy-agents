@@ -4,11 +4,39 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { arquivosQueFalharam, falhaSoDaBase, falhasDaSaida, mesmoArquivo, rodarNaBase, testesQueFalharam } from "./base.mjs";
+import { rodarChecagem } from "./checagem.mjs";
+import { arquivosQueFalharam, comandoParaRepetir, falhaSoDaBase, falhasDaSaida, mesmoArquivo, passouNaRepeticao, rodarNaBase, testesQueFalharam } from "./base.mjs";
 
 test("testesQueFalharam lê TAP e spec, sem duplicata", () => {
   assert.deepEqual(testesQueFalharam("not ok 3 - salva o agente\n✖ abre a tela (12ms)"), ["salva o agente", "abre a tela"]);
   assert.deepEqual(testesQueFalharam("not ok 1 - a\nnot ok 2 - a"), ["a"]);
+});
+
+const CAIU = (nomes, extra = {}) => ({ ok: false, comando: "node --test a.test.mjs b.test.mjs", saida: "", linhasDeFalha: `${nomes.map((n) => `test at /wt/b.test.mjs:1:1\n✖ ${n} (3ms)`).join("\n")}\nℹ fail ${nomes.length}`, ...extra });
+test("comandoParaRepetir: só os testes que caíram, no arquivo deles, sem nada que o shell leia", () => {
+  assert.deepEqual(comandoParaRepetir(CAIU(['a "fila" $(x) `y`'])), { comando: 'node --test --test-name-pattern="^a .fila. ..x. .y.$" b.test.mjs', nomes: ['a "fila" $(x) `y`'] });
+  assert.equal(comandoParaRepetir(CAIU(["a", "b", "c"])).nomes.length, 3);
+  assert.equal(comandoParaRepetir(CAIU(["a", "b", "c", "d"])), null, "muitas falhas não são azar");
+  assert.equal(comandoParaRepetir(CAIU(["b.test.mjs"])), null, "o arquivo não carregou");
+  assert.equal(comandoParaRepetir(CAIU(["a"], { fase: "preparo" })), null);
+  assert.equal(comandoParaRepetir(CAIU(["a"], { comando: "npm test" })), null);
+  assert.equal(comandoParaRepetir(CAIU(["a"], { linhasDeFalha: "test at b.test.mjs:1:1\n✖ a (1ms)\nℹ fail 2" })), null, "falta falha na saída");
+  assert.equal(comandoParaRepetir({ ok: false, saida: "tempo esgotado", comando: "node --test b.test.mjs" }), null);
+});
+
+test("a repetição de verdade: o que falha às vezes passa na segunda, o que falha sempre não, e filtro vazio não vale", async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "repete-")); t.after(() => rmSync(cwd, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  writeFileSync(join(cwd, "b.test.mjs"), `import test from "node:test"; import { existsSync, writeFileSync } from "node:fs";
+test('na hora: ganha "Na fila" (390, $x)', () => { if (!existsSync("ja")) { writeFileSync("ja", ""); throw new Error("azar"); } });
+test("sempre", () => { if (process.env.QUEBRA) throw new Error("bug"); });`);
+  const rodar = (comando, ambiente) => rodarChecagem({ cwd, checagem: comando, ambiente });
+  const um = { comando: "node --test b.test.mjs", ...(await rodar("node --test b.test.mjs")) };
+  const de = comandoParaRepetir(um);
+  assert.deepEqual(de.nomes, ['na hora: ganha "Na fila" (390, $x)']);
+  assert.equal(passouNaRepeticao(await rodar(de.comando), de.nomes), true);
+  const dois = { comando: "node --test b.test.mjs", ...(await rodar("node --test b.test.mjs", { QUEBRA: "1" })) }, outro = comandoParaRepetir(dois);
+  assert.equal(passouNaRepeticao(await rodar(outro.comando, { QUEBRA: "1" }), outro.nomes), false);
+  assert.equal(passouNaRepeticao(await rodar('node --test --test-name-pattern="^nada$" b.test.mjs'), ["nada"]), false);
 });
 
 test("falhaSoDaBase", () => {
