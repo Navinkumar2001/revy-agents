@@ -32,7 +32,9 @@ const EN = {
   "senha trocada; vale no próximo login": "password changed; it applies from the next sign-in",
   "backup feito: {0}": "backup done: {0}",
   "Chave do backup: ": "Backup key: ",
-  "uso: revy [subir | senha | backup | chave | restaurar <arquivo.gbb> [--substituir]]": "usage: revy [subir (start) | senha (change password) | backup | chave (show the backup key) | restaurar <file.gbb> [--substituir] (restore, replacing)]",
+  "uso: revy registro <serviço>. Com registro aqui: {0}": "usage: revy registro <service>. With a log here: {0}",
+  "nenhum": "none",
+  "uso: revy [subir | senha | backup | chave | registro <serviço> | restaurar <arquivo.gbb> [--substituir]]": "usage: revy [subir (start) | senha (change password) | backup | chave (show the backup key) | registro <service> (show its log) | restaurar <file.gbb> [--substituir] (restore, replacing)]",
 };
 
 /** noIdioma(idioma, linha) com esta lista: o que não está nela sai como veio. O valor de um {0} também pode ser uma frase da lista. */
