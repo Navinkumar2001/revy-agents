@@ -1,0 +1,225 @@
+// O card que não pode ficar preso: banco que pisca, painel que cai, processo órfão, vaga que some, login vencido. Banco de teste e
+// `rodarEtapa` falso. Cada teste nasceu de um defeito provado na auditoria de 22 dez 2026.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
+import { criarCard as novoCard, evento, eventos, lerCard, listarCards, mudar } from "./cards.mjs";
+import { criarEsteira } from "./esteira.mjs";
+import { pastaDeTrabalho } from "./pasta.mjs";
+import { definirBrain } from "./config.mjs";
+
+definirBrain("gustavocardoso/gustavo-brain");
+
+const SKILLS = ["grilling", "research-skills-matt", "domain-modeling", "to-spec", "to-tickets", "frontend-design", "prototype", "codebase-design",
+  "implement", "tdd", "ponytail", "diagnosing-bugs", "receiving-code-review", "verification-before-completion", "code-review", "ponytail-review"];
+const SPEC = "# Spec\n\nExporta o relatório.\n\n## Critérios de aceite\n\n1. Exporta em CSV.\n   Como verificar: clicar em Exportar.\n";
+const PR = "https://github.com/gustavocardoso/x/pull/1";
+const DEV = { texto: "feito\nCommit: Add x", textos: ["feito\nCommit: Add x"], erro: null };
+const nunca = () => new Promise(() => {});
+const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true });
+
+function pasta(t, prefixo) {
+  const p = mkdtempSync(join(tmpdir(), prefixo));
+  t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  return p;
+}
+async function ate(cond, ms = 5000) {
+  const fim = Date.now() + ms;
+  while (!(await cond())) {
+    if (Date.now() > fim) throw new Error("a condição não chegou");
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+// `rodar(o, n)`: o papel do claude, em qualquer etapa. `relogio.ms`: a hora da esteira, que o teste adianta. `onde`: a raiz e a home de
+// outra montagem (o painel que subiu de novo no mesmo workspace).
+function montar(t, banco, { rodar = async () => DEV, ciclo = {}, etapas = { qa: false, review: false }, onde = null, ...extra } = {}) {
+  const raiz = onde?.raiz ?? pasta(t, "rob-raiz-"), home = onde?.home ?? pasta(t, "rob-home-");
+  if (!onde) {
+    mkdirSync(join(raiz, "config"), { recursive: true });
+    writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { dev: { nome: "Dev", personagem: "trabalho", faz: "programa", instrucoes: "x", modelo: "claude", contas: [], esteira: { etapas } } } }));
+    writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ esteira: { donosMain: ["gustavocardoso"], orgsBarradas: [], qaBarrado: [] } }));
+    for (const s of SKILLS) { mkdirSync(join(home, ".claude", "skills", s), { recursive: true }); writeFileSync(join(home, ".claude", "skills", s, "SKILL.md"), `# ${s}\n`); }
+  }
+  const chamadas = [], falas = [], relogio = { ms: Date.now() };
+  const rodarEtapa = async (o) => {
+    chamadas.push(o);
+    const abortou = new Promise((_, rej) => { const f = () => rej(cancelado()); if (o.sinal.aborted) f(); else o.sinal.addEventListener("abort", f, { once: true }); });
+    abortou.catch(() => {});
+    return Promise.race([Promise.resolve().then(() => rodar(o, chamadas.length)), abortou]);
+  };
+  const esteira = criarEsteira({
+    raiz, banco, home, claudeCode: { rodarEtapa }, agora: () => relogio.ms,
+    ciclo: {
+      alcancaRepo: async () => ({ ok: true, permissao: "ADMIN", arquivado: false, privado: true, dono: "gustavocardoso", slug: "gustavocardoso/x" }),
+      estadoDe: () => ({ worktree: "/wt", padrao: "main" }), commitarCard: async () => ({ mudou: true }), salvarWip: async () => ({ mudou: false }), entregarCard: async () => ({ pr: PR }),
+      naoRastreados: async () => [], descartarMudancas: async () => ({ descartou: false, novos: [] }), cabecaDoCard: async () => "c0ffee", arquivosMudados: async () => ["src/a.mjs"],
+      naBranch: async () => true, estadoDaPR: async () => null, mandarNaPadrao: async () => ({ main: "main", commit: "abc1234" }), ...ciclo,
+    },
+    checagem: { rodarChecagem: async () => ({ ok: true, saida: "ok", assinatura: "" }), checagemDoBrain: async () => ({ ok: true, saida: "ok", assinatura: "" }) },
+    base: { rodarNaBase: async () => null }, limites: { ler: () => ({}) }, sincronizar: async () => ({ status: "feito" }),
+    detectar: () => ({ checagem: "npm test", preparo: "" }),
+    conversas: { registrar: async (p, c) => { falas.push(...(c.mensagens ?? [])); return { id: c.id }; } }, registrarPasso: () => {},
+    temporizador: { definir: (fn, ms) => ({ fn, ms }), limpar: () => {} },
+    ...extra,
+  });
+  // Encerra o que ficou aberto antes de o banco de teste sair.
+  t.after(async () => { for (const c of await listarCards(banco).catch(() => [])) await esteira.cancelar(c.numero).catch(() => {}); });
+  return { raiz, home, esteira, chamadas, falas, relogio };
+}
+async function cardEm(m, banco, campos = {}) {
+  const c = await novoCard(banco, { agente: "dev", pessoa: "gustavo", repo: "gustavocardoso/x", titulo: "Botão", pedido: "Botão", conversa: randomUUID() });
+  writeFileSync(join(pastaDeTrabalho(m.raiz, c.numero), "spec.md"), SPEC);
+  return mudar(banco, c.numero, { estado: "na-fila", etapa: "dev", despacho: randomUUID(), tipo: "feature", tamanho: "medio", tela: false, ...campos });
+}
+// Um tique com o minuto do relógio do painel passado.
+const minuto = async (m) => { m.relogio.ms += 60_000; await m.esteira.tique(); await new Promise((r) => setTimeout(r, 30)); };
+const tipos = async (banco, numero, tipo) => (await eventos(banco, numero)).filter((e) => e.tipo === tipo);
+// O banco que cai: `queda.fora` recusa tudo, como o Postgres reiniciando.
+function comQueda(banco) {
+  const queda = { fora: false };
+  return { queda, banco: { ...banco, consultar: (...a) => (queda.fora ? Promise.reject(Object.assign(new Error("Banco fora do ar"), { status: 503 })) : banco.consultar(...a)) } };
+}
+
+test("banco que cai no fim da etapa: o card fica sem dono e o segundo tique o devolve à fila; ele chega à PR", { skip: semBanco }, async (t) => {
+  const real = await bancoDeTeste(t, { migrado: true }), { banco, queda } = comQueda(real);
+  const m = montar(t, banco, { rodar: async (_, n) => { if (n === 1) queda.fora = true; return DEV; } });
+  const c = await cardEm(m, real);
+  await m.esteira.tique(); await m.esteira.ocioso();
+  queda.fora = false;
+  assert.equal((await lerCard(real, c.numero)).estado, "fazendo");
+  await minuto(m); await m.esteira.ocioso();
+  assert.equal((await lerCard(real, c.numero)).estado, "fazendo", "um tique só não basta: pode ser uma troca de etapa");
+  await minuto(m); await m.esteira.ocioso();
+  assert.equal((await lerCard(real, c.numero)).estado, "pr-pronta");
+  assert.equal(m.chamadas[1].primeira, false, "segue na mesma sessão");
+});
+
+test("dois tiques em seguida, sem o tempo passar, não bastam para dar o card por perdido", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const c = await cardEm(m, banco, { estado: "fazendo" });
+  for (let i = 0; i < 4; i++) await m.esteira.tique();
+  assert.equal((await lerCard(banco, c.numero)).estado, "fazendo");
+});
+
+test("Grill sem dono: reabre na mesma sessão no segundo tique; com pergunta aberta ou sem repo, espera", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: nunca });
+  const despacho = randomUUID(), sessao = randomUUID();
+  const perdido = await cardEm(m, banco, { estado: "grill", etapa: "grill", despacho, sessao });
+  await evento(banco, perdido.numero, "etapa", { etapa: "grill", despacho, nova: true });
+  const comPergunta = await cardEm(m, banco, { estado: "grill", etapa: "grill" });
+  await evento(banco, comPergunta.numero, "etapa", { etapa: "grill", despacho: comPergunta.despacho, nova: true });
+  await evento(banco, comPergunta.numero, "pergunta", { id: "q1", perguntas: [] });
+  const semRepo = await cardEm(m, banco, { estado: "grill", etapa: "grill", repo: null });
+  await minuto(m); await minuto(m); await minuto(m); await minuto(m);
+  assert.deepEqual(m.chamadas.map((c) => [c.card.numero, c.sessao, c.primeira]), [[perdido.numero, sessao, false]]);
+  for (const c of [comPergunta, semRepo]) assert.equal((await lerCard(banco, c.numero)).despacho, c.despacho, "não mexeu");
+});
+
+test("card vivo nunca é dado por perdido: etapa rodando, checagem, PR abrindo, processo fechando, indo para a main e resposta que espera a vaga", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const quatro = async (m) => { for (let i = 0; i < 4; i++) await minuto(m); };
+  const intacto = async (m, c, nome, chamadas = 1) => {
+    const antes = await lerCard(banco, c.numero);
+    await quatro(m);
+    const depois = await lerCard(banco, c.numero);
+    assert.deepEqual([depois.estado, depois.despacho], [antes.estado, antes.despacho], nome);
+    assert.equal(m.chamadas.filter((x) => x.card.numero === c.numero).length, chamadas, nome);
+    assert.equal((await tipos(banco, c.numero, "recuperado")).length, 0, nome);
+    await m.esteira.cancelar(c.numero);
+  };
+  { // `vivas`: o claude do Dev e o do Grill.
+    const m = montar(t, banco, { rodar: nunca });
+    const c = await cardEm(m, banco); await m.esteira.tique(); await ate(() => m.chamadas.length === 1);
+    await intacto(m, c, "Dev rodando");
+    const g = await m.esteira.criarCard({ pessoa: "gustavo", agente: "dev", repo: "gustavocardoso/x", pedido: "Outro" });
+    await ate(() => m.chamadas.length === 2);
+    await intacto(m, g, "Grill rodando");
+  }
+  { // `vivas` sozinha: a rodada espera a vaga do computador e o claude ainda nem abriu.
+    const m = montar(t, banco, { vagas: { livres: () => 1, tentar: () => null, esperar: () => () => {} } });
+    const c = await cardEm(m, banco); await m.esteira.tique(); await ate(async () => (await lerCard(banco, c.numero)).sessao);
+    await intacto(m, c, "esperando a vaga do computador", 0);
+  }
+  { // Pergunta aberta com o processo vivo.
+    const m = montar(t, banco, { rodar: async (o) => { await o.aoPergunta({ id: "q", perguntas: [] }); return nunca(); } });
+    const g = await m.esteira.criarCard({ pessoa: "gustavo", agente: "dev", repo: "gustavocardoso/x", pedido: "Pergunta" });
+    await ate(() => m.esteira.perguntaAberta(g.numero).length === 1);
+    await intacto(m, g, "pergunta aberta");
+  }
+  { // `fases`: a checagem, e a PR do Retomar, que não tem rodada nenhuma.
+    let checando = false;
+    const m = montar(t, banco, { checagem: { rodarChecagem: () => { checando = true; return nunca(); } } });
+    const c = await cardEm(m, banco); await m.esteira.tique(); await ate(() => checando);
+    await intacto(m, c, "checagem");
+  }
+  {
+    let abrindo = false;
+    const m = montar(t, banco, { ciclo: { entregarCard: () => { abrindo = true; return nunca(); } } });
+    const c = await cardEm(m, banco, { estado: "travou", motivo: "gh fora" });
+    await evento(banco, c.numero, "etapa", { etapa: "dev", nova: true }); await evento(banco, c.numero, "checagem", { ok: true, saida: "" });
+    m.esteira.retomar({ numero: c.numero }).catch(() => {}); await ate(() => abrindo);
+    assert.equal(m.esteira.vivo(c.numero), false, "a PR do Retomar corre sem rodada");
+    await intacto(m, c, "PR do Retomar", 0);
+  }
+  { // `rodando`: a rodada saiu, o processo ainda fecha (o rodarEtapa não voltou).
+    let fechar;
+    const m = montar(t, banco, { claudeCode: { rodarEtapa: () => new Promise((ok) => { fechar = () => ok(DEV); }) } });
+    const c = await cardEm(m, banco); await m.esteira.tique(); await ate(() => fechar);
+    await m.esteira.parar(c.numero);
+    await mudar(banco, c.numero, { estado: "fazendo", motivo: null });
+    assert.equal(m.esteira.vivo(c.numero), false);
+    await intacto(m, c, "processo fechando", 0);
+    fechar();
+  }
+  { // `mandando`: o card muda de estado por fora enquanto o push corre.
+    let indo = false;
+    const m = montar(t, banco, { ciclo: { mandarNaPadrao: () => { indo = true; return nunca(); } } });
+    const c = await cardEm(m, banco, { estado: "pr-pronta", pr: PR });
+    m.esteira.mandarNaMain(c.numero).catch(() => {}); await ate(() => indo);
+    await mudar(banco, c.numero, { estado: "fazendo" });
+    await intacto(m, c, "indo para a main", 0);
+  }
+  { // `presos`: o dono respondeu, mas outro card está com ele. A resposta espera a vaga; ninguém abre por fora.
+    const m = montar(t, banco, { rodar: async (o) => { if (o.card.titulo === "Primeiro") await o.aoPergunta({ id: "qa", perguntas: [] }); return nunca(); } });
+    const a = await m.esteira.criarCard({ pessoa: "gustavo", agente: "dev", repo: "gustavocardoso/x", pedido: "Primeiro" });
+    await ate(() => m.esteira.perguntaAberta(a.numero).length === 1);
+    const b = await m.esteira.criarCard({ pessoa: "gustavo", agente: "dev", repo: "gustavocardoso/x", pedido: "Segundo" });
+    await ate(() => m.chamadas.length === 2);
+    assert.equal((await m.esteira.responder({ numero: a.numero, id: "qa", respostas: { x: "1" } })).guardada, true);
+    await intacto(m, a, "esperando a vaga");
+    await m.esteira.cancelar(b.numero);
+  }
+});
+
+test("Grill sem dono com outro card já com o dono: espera a vez, sem tirar ninguém da vaga, e abre quando ela libera", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: async (o) => { if (o.card.titulo === "Vivo") await o.aoPergunta({ id: "q", perguntas: [] }); return nunca(); } });
+  const vivo = await m.esteira.criarCard({ pessoa: "gustavo", agente: "dev", repo: "gustavocardoso/x", pedido: "Vivo" });
+  await ate(() => m.esteira.perguntaAberta(vivo.numero).length === 1);
+  const perdido = await cardEm(m, banco, { estado: "grill", etapa: "grill" });
+  for (let i = 0; i < 4; i++) await minuto(m);
+  assert.equal(m.esteira.vivo(vivo.numero), true, "o card parado na pergunta segue com o processo dele");
+  assert.equal(m.chamadas.length, 1);
+  await m.esteira.cancelar(vivo.numero);
+  await ate(() => m.chamadas.length === 2);
+  assert.equal(m.chamadas[1].card.numero, perdido.numero);
+});
+
+test("etapa que falha ao abrir depois de pegar o card: trava com o motivo, não fica em fazendo", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: { qa: true, review: false }, detectar: () => { throw new Error("não li o package.json"); } });
+  const c = await cardEm(m, banco, { etapa: "qa" });
+  await m.esteira.tique(); await m.esteira.ocioso();
+  const depois = await lerCard(banco, c.numero);
+  assert.equal(depois.estado, "travou");
+  assert.equal(depois.etapa, "qa");
+  assert.match(depois.motivo, /não li o package\.json/);
+  assert.equal(m.esteira.vivo(c.numero), false);
+});

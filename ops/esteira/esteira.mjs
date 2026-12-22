@@ -115,6 +115,9 @@ const MAX_CONTEXTOS = 200;
 const MAX_REABERTURAS = 2;
 // O despachante na hora espera isto antes de olhar a fila: o que mudou junto (o card na fila, a vaga solta) entra numa volta só.
 const ESPERA_DA_FILA = 50;
+// Card em `fazendo` ou `grill` que nada neste processo toca é dado por perdido no segundo tique em que aparece assim, e não antes
+// deste prazo: as rotas também chamam o tique, e dois seguidos cairiam no meio de uma troca de etapa.
+const PRAZO_DO_PERDIDO = 30_000;
 // A mensagem ao card na fila sem nada na frente não ganha linha: a etapa abre em segundos e a responde. Se ela não abrir neste
 // prazo (o computador ocupado com outras conversas, uma corrida rara), a mensagem é respondida como a de quem espera.
 export const PRAZO_DO_COMECO = 30_000;
@@ -944,6 +947,7 @@ export function criarEsteira({
     for (const outra of conferirVaga(numero, comDono, freiosDe(card.agente))) encerrar(outra, "preemptada");
     const entrada = { numero, etapa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null, ...ouvidos() };
     vivas.set(numero, entrada);
+    let pego = null; // o despacho desta etapa, depois de gravado no card
     try {
       await esperarResposta(numero);
       // O esforço vem do banco agora: o dono pode ter trocado no meio do card (trocarEsforco) e o `card` que chegou aqui ser de
@@ -1012,6 +1016,7 @@ export function criarEsteira({
       const gravado = await mudar(banco, numero, { despacho, sessao, retomar: false, etapa, estado: comDono ? "grill" : "fazendo", motivo: null, retomarEm: null }, { despacho: dono });
       if (!gravado && dono !== undefined) { soltar(entrada); return null; }
       if (!gravado) throw erro(404, "Card não encontrado.");
+      pego = despacho;
       await anotar(numero, "etapa", { etapa, despacho, nova: !retomar, ...(foto && { foto }), ...(arquivado && { arquivado: basename(arquivado) }) });
       if (conferencia && !retomar && !entrada.encerrada) await dizer(numero, etapa, LINHAS[etapa]);
       // O mesmo conflito pode levar mais de uma volta: a linha sai uma vez desde a última PR.
@@ -1058,6 +1063,8 @@ export function criarEsteira({
       return gravado;
     } catch (e) {
       soltar(entrada);
+      // O card já é desta etapa: quem chamou só tem o despacho de antes, e o `travar` dele não gravaria nada.
+      if (pego) { await travar(numero, `Não consegui abrir a etapa ${etapa}: ${e?.message ?? e}`, pego, { etapa }); return null; }
       throw e;
     }
   }
@@ -1985,6 +1992,7 @@ export function criarEsteira({
         await vigiarFechadas(t);
         await reabrirAgora();
         await noAr?.olhar();
+        await recuperarPerdidos();
         await despachar(t);
         // Por último: o card que o vigia devolve à fila espera o próximo tique.
         await vigiarPRs(t);
@@ -2000,36 +2008,73 @@ export function criarEsteira({
     const feito = { fila: [], esperando: [], reabertos: [], parados: [] };
     for (const card of await listarCards(banco, { estados: ["fazendo", "grill"] })) {
       if (!card.despacho || vivas.has(card.numero) || fechando(card.numero)) continue;
-      // O perfil do Chromium do QA que a etapa interrompida não apagou (S21).
-      try { apagarPerfilQueSobrou(raiz, card.numero); } catch (e) { console.error(`esteira: perfil do navegador do card ${card.numero} não saiu: ${e?.message ?? e}`); }
-      const { comecou, pergunta } = await situacao(card.numero, card.despacho);
-      // A sessão gravada só é a da etapa se ela começou com este despacho; senão vale o `retomar` que o card já tinha.
-      const retomar = comecou || card.retomar === true;
-      const novo = randomUUID();
-      const comDono = card.estado === "grill" && COM_O_DONO.includes(card.etapa);
-      if (!comDono) {
-        // Reinício do servidor no meio do Dev: o que ficou no worktree vira WIP antes de a rodada ser retomada.
-        await guardarWip(card, card.despacho);
-        const c = await mudar(banco, card.numero, { estado: "na-fila", despacho: novo, retomar }, { despacho: card.despacho });
-        if (c) { await anotar(card.numero, "recuperado", { etapa: card.etapa, retomar }); feito.fila.push(card.numero); }
-        continue;
-      }
-      const dono = await mudar(banco, card.numero, { despacho: novo, retomar }, { despacho: card.despacho });
-      if (!dono) continue;
-      await anotar(card.numero, "recuperado", { etapa: card.etapa, retomar, pergunta });
-      if (pergunta) { feito.esperando.push(card.numero); continue; }
-      // A resposta que esperava a vaga quando o painel caiu vai no texto que reabre a etapa.
-      const texto = (await respostasQueEsperam(card.numero))?.texto ?? null;
-      try {
-        if (await iniciar(dono, card.etapa, texto ? { retomar: true, texto, dono: novo } : { retomar, dono: novo })) feito.reabertos.push(card.numero);
-        else feito.parados.push(card.numero);
-      } catch (e) {
-        feito.parados.push(card.numero);
-        if (e?.status === 409) presos.add(card.numero);
-        else console.error(`esteira: não reabri o card ${card.numero}: ${e?.message ?? e}`);
-      }
+      await recuperarCard(card, feito);
     }
     return feito;
+  }
+
+  // `reserva`: a entrada que segura o card em `vivas` enquanto ele volta (recuperarPerdidos). Com outro card já com o dono, o Grill
+  // dele espera a vaga em `presos`, sem tirar ninguém dela.
+  async function recuperarCard(card, feito, reserva = null) {
+    // O perfil do Chromium do QA que a etapa interrompida não apagou (S21).
+    try { apagarPerfilQueSobrou(raiz, card.numero); } catch (e) { console.error(`esteira: perfil do navegador do card ${card.numero} não saiu: ${e?.message ?? e}`); }
+    const { comecou, pergunta } = await situacao(card.numero, card.despacho);
+    // A sessão gravada só é a da etapa se ela começou com este despacho; senão vale o `retomar` que o card já tinha.
+    const retomar = comecou || card.retomar === true;
+    const novo = randomUUID();
+    const comDono = card.estado === "grill" && COM_O_DONO.includes(card.etapa);
+    if (!comDono) {
+      // Reinício do servidor no meio do Dev: o que ficou no worktree vira WIP antes de a rodada ser retomada.
+      await guardarWip(card, card.despacho);
+      const c = await mudar(banco, card.numero, { estado: "na-fila", despacho: novo, retomar }, { despacho: card.despacho });
+      if (c) { await anotar(card.numero, "recuperado", { etapa: card.etapa, retomar }); feito.fila.push(card.numero); }
+      return;
+    }
+    const dono = await mudar(banco, card.numero, { despacho: novo, retomar }, { despacho: card.despacho });
+    if (!dono) return;
+    await anotar(card.numero, "recuperado", { etapa: card.etapa, retomar, pergunta });
+    if (pergunta) { feito.esperando.push(card.numero); return; }
+    if (reserva && [...vivas.values()].some((v) => v.comDono && v !== reserva)) { feito.parados.push(card.numero); presos.add(card.numero); return; }
+    // A resposta que esperava a vaga quando o painel caiu vai no texto que reabre a etapa.
+    const texto = (await respostasQueEsperam(card.numero))?.texto ?? null;
+    try {
+      if (await iniciar(dono, card.etapa, { ...(texto ? { retomar: true, texto } : { retomar }), dono: novo, substituir: reserva })) feito.reabertos.push(card.numero);
+      else feito.parados.push(card.numero);
+    } catch (e) {
+      feito.parados.push(card.numero);
+      if (e?.status === 409) presos.add(card.numero);
+      else console.error(`esteira: não reabri o card ${card.numero}: ${e?.message ?? e}`);
+    }
+  }
+
+  // Nada neste processo toca o card: nem rodada, processo fechando, fase do servidor, ida para a main, resposta, nem a espera da vaga.
+  const semDono = (numero) => !vivas.has(numero) && !fechando(numero) && !fases.has(numero) && !mandando.has(numero) && !presos.has(numero)
+    && !respondendoAgora.has(numero) && !respostasVivas.get(numero)?.size;
+  // O card que ficou em `fazendo` ou `grill` sem dono (o banco caiu no fim da etapa, o recuperar da subida falhou): sem isto só um
+  // reinício do painel o tirava dali. Volta pelo caminho do recuperar. A pergunta aberta espera a resposta, que reabre a etapa.
+  const perdidos = new Map(); // numero -> { despacho, desde }: a primeira vez que o tique o viu assim
+  async function recuperarPerdidos() {
+    const cards = await listarCards(banco, { estados: ["fazendo", "grill"] });
+    for (const n of perdidos.keys()) if (!cards.some((c) => c.numero === n)) perdidos.delete(n);
+    for (const card of cards) {
+      const numero = card.numero;
+      if (card.repo == null || !card.despacho || !semDono(numero)) { perdidos.delete(numero); continue; }
+      const visto = perdidos.get(numero);
+      if (visto?.despacho !== card.despacho) { perdidos.set(numero, { despacho: card.despacho, desde: agora() }); continue; }
+      if (agora() - visto.desde < PRAZO_DO_PERDIDO) continue;
+      const comDono = card.estado === "grill" && COM_O_DONO.includes(card.etapa);
+      if (comDono && (await situacao(numero, card.despacho)).pergunta) { perdidos.delete(numero); continue; }
+      perdidos.delete(numero);
+      // Sem await daqui até a reserva: a conferência vale, e quem chegar depois acha o card ocupado.
+      if (!semDono(numero)) continue;
+      const reserva = { numero, etapa: card.etapa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null, reserva: true };
+      vivas.set(numero, reserva);
+      try {
+        console.error(`esteira: o card ${numero} estava em ${card.estado} sem ninguém; voltou`);
+        await recuperarCard(card, { fila: [], esperando: [], reabertos: [], parados: [] }, reserva);
+      } catch (e) { console.error(`esteira: não recuperei o card ${numero}: ${e?.message ?? e}`); }
+      finally { soltar(reserva); }
+    }
   }
 
   // Card com a PR pronta, ou já concluído, volta ao Dev com o que o dono quer. Concluído, o que ele mudar vira uma PR nova. Os freios zeram: quem pediu foi ele. Se a última sessão do card é
