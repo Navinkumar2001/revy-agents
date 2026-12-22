@@ -313,6 +313,27 @@ test('socket (chat): turno que não acabou bem vira falha com a primeira linha d
   assert.equal(g.pedidos.some((p) => p.method === 'sessions.patch'), false);
 });
 
+test('socket (chat): `pending` do agent.wait não é o fim: logo depois de um Parar o turno espera o anterior fechar, e a resposta vem', async () => {
+  const fins = [{ status: 'pending' }, { status: 'timeout', pendingError: true }, { status: 'ok', terminalReply: { text: '42.' } }];
+  const g = gatewayDoChat(async (method, params) => (method === 'chat.send' ? { runId: params.idempotencyKey, status: 'started' } : method === 'agent.wait' ? fins.shift() : {}));
+  assert.equal((await perguntar(g)('ana', 'quanto é 6 vezes 7?', CONVERSA, undefined, {}, ENTRADA, { meio: {} })).texto, '42.');
+  const esperas = g.pedidos.filter((p) => p.method === 'agent.wait');
+  assert.equal(esperas.length, 3); assert.equal(new Set(esperas.map((p) => p.params.runId)).size, 1, 'sempre o mesmo turno');
+  assert.equal(g.pedidos.filter((p) => p.method === 'chat.send').length, 1, 'a pergunta não vai de novo');
+});
+
+test('socket (chat): parar com o turno ainda `pending` corta a espera', async () => {
+  const g = gatewayDoChat(async (method, params) => (method === 'chat.send' ? { runId: params.idempotencyKey, status: 'started' } : method === 'agent.wait' ? { status: 'pending' } : {}));
+  const parar = new AbortController();
+  const turno = perguntar(g)('ana', 'oi', CONVERSA, parar.signal, {}, ENTRADA, { meio: {} });
+  while (!g.pedidos.some((p) => p.method === 'agent.wait')) await esperar(1);
+  parar.abort();
+  await assert.rejects(turno);
+  const n = g.pedidos.filter((p) => p.method === 'agent.wait').length;
+  await esperar(600);
+  assert.equal(g.pedidos.filter((p) => p.method === 'agent.wait').length, n);
+});
+
 test('socket (chat): o turno rodando abre o controle; a do meio vai por chat.send steer na mesma chave, e retirar é o chat.abort dela', async () => {
   let acabar;
   const fim = new Promise((r) => { acabar = r; });

@@ -40,7 +40,7 @@ import { agentesDaPessoa, lerPessoas, pastaDaEntrada, pastaDoAgente } from '../.
 import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { resumoDoTurno, separarResumo } from '../../ops/claude-code/commit.mjs';
-import { partesDoTurno } from '../publico/partes-do-turno.mjs';
+import { partesDoTurno, semRespostaAoParar } from '../publico/partes-do-turno.mjs';
 import { criarMeioDoTurno, CONTINUE_O_TRABALHO, CUTUCADA, MAX_CONTINUACOES, OUVIU_NO_MEIO, paraContinuar, RESPONDA_O_MEIO, soNadaAFazer } from './meio-do-turno.mjs';
 import { ondeEstaASessao, rodar as rodarPadrao, SEM_CHAVE, TOOLS_LEITURA, TOOLS_ROTINA, toolsDoChat } from '../../ops/claude-code/execucao.mjs';
 import { ambienteDoFilho, somarConfigGit } from '../../ops/claude-code/ambiente.mjs';
@@ -495,6 +495,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     const meio = criarMeioDoTurno({ mensagens: () => entrada.meio, controle: () => (entrada.ouvindo ? entrada.controle : null), pode: () => entrada.fase === 'rodando' && !parar.signal.aborted });
     const leu = (idm) => {
       if (!meio.leu(idm)) return;
+      escrevendo = false;
       passo({ tipo: 'lida', id: idm });
       entrada.mudouMeio();
     };
@@ -503,7 +504,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     // `partes`: a troca na ordem do tempo, [{ fala } | { meio: id }], só quando alguma lida cortou o turno (server.mjs grava assim).
     // O Claude chegou a trabalhar neste turno? Então leu a nota do outro motor, mesmo que o turno falhe ou pare depois.
     let trabalhou = false;
+    let escrevendo = false; // texto saindo depois da última mensagem lida
     const comMeio = (r) => {
+      if (r.parado) { const voltam = semRespostaAoParar(cortesValidos(), escrevendo); for (const m of entrada.meio) if (voltam.has(m.id)) m.lida = false; }
       const noMeio = doMeio(true), naoLidas = doMeio(false);
       const partes = noMeio.length ? partesDoTurno(cortesValidos(), r.mensagem ?? '').map((x) => (x.tipo === 'meio' ? { meio: x.id } : { fala: mascarar(separarResumo(x.texto).resposta, segredos()) })) : [];
       if (partes.length) partes[partes.findLastIndex((x) => 'fala' in x)].fala = r.mensagem ?? '';
@@ -518,7 +521,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     ocupados.set(trava, entrada);
     falhas.limpar(pessoa, id);
     const { passo, aoEvento: gravarEvento } = passosDoTurno(id);
-    const aoEvento = (e) => { trabalhou ||= ehTrabalho(e); const antes = meio.evento(e); if (antes) gravarEvento(antes); gravarEvento(e); };
+    const aoEvento = (e) => { trabalhou ||= ehTrabalho(e); if ((e?.tipo === 'parcial' || e?.tipo === 'texto') && String(e.texto ?? '').trim()) escrevendo = true; const antes = meio.evento(e); if (antes) gravarEvento(antes); gravarEvento(e); };
     // Execução do agente de Prospecção (token do MCP): fecha logo que o claude acaba e, sem falta, no finally.
     let execProsp = null, notaDoCartao = null;
     const gasto = gastoDoTurno({ pessoa, conversa: id, modelo });

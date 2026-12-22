@@ -25,7 +25,7 @@ import { ambienteComRaizes, scriptDoMotor } from "../../ops/comum/raizes.mjs";
 import { lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { abrirGateway, urlDoGateway } from './voz.mjs';
 import { TEMPO_MAX_DO_TURNO_MS } from '../../ops/claude-code/tempo-do-turno.mjs';
-import { partesDoTurno, semRespostaNoMeio } from '../publico/partes-do-turno.mjs';
+import { partesDoTurno, semRespostaAoParar, semRespostaNoMeio } from '../publico/partes-do-turno.mjs';
 import { CONTINUE_O_TRABALHO, CUTUCADA, MAX_CONTINUACOES, OUVIU_NO_MEIO_GATEWAY, paraContinuar, PULOU_PARA_O_MEIO, RESPONDA_O_MEIO, soNadaAFazer } from './meio-do-turno.mjs';
 import { idiomaDaPessoa } from '../../ops/agente/idioma.mjs';
 import { cidadeDoFuso } from '../../ops/comum/fuso.mjs';
@@ -274,6 +274,7 @@ export function prepararConfigDoGateway(raiz, bash = acharBash() ?? 'bash', gera
   });
 }
 
+const ESPERA_DA_ENTREGA_MS = 5_000;
 const cancelado = () => Object.assign(new Error('cancelado'), { name: 'AbortError' });
 
 // A voz (talk.client.create) prende a chave da conversa a uma sessão com id próprio. Turno digitado com sessionId=<conversa>
@@ -304,6 +305,7 @@ export async function sessaoDaChave(gw, sessionKey, agentId) { return (await est
 // sim posta na fila do gateway. `controle.enviar(texto, id)` manda uma do meio (id = idempotencyKey; a transcrição a grava como
 // "<id>:user"); `controle.retirar(id)` tira da fila do gateway a que ele não chegou a pôr no turno (chat.abort com o runId dela).
 export const MAX_ESPERA_DO_CHAT_SEND_MS = 60_000;
+const ESPERA_DO_PENDENTE_MS = 250;
 async function rodarPeloChat({ gw, sessionKey, agentId, mensagem, escolha, runId, sinal, meio, custoAntes, teto, aoAceito }) {
   if (escolha?.modelo) await gw.pedir('sessions.patch', { key: sessionKey, model: escolha.modelo }, { timeoutMs: 10_000, sinal });
   let aberto = false, acabou = false;
@@ -328,7 +330,18 @@ async function rodarPeloChat({ gw, sessionKey, agentId, mensagem, escolha, runId
     const run = typeof a?.runId === 'string' && a.runId ? a.runId : runId;
     alvo = run;
     aoAceito({ runId: run, sessionKey });
-    const w = await gw.pedir('agent.wait', { runId: run, timeoutMs: teto + 30_000 }, { timeoutMs: teto + 60_000, sinal });
+    // `pending` não é fim: o turno espera outro da mesma sessão fechar (o que o Parar acabou de cortar). Pergunta de novo, como o
+    // cliente do próprio OpenClaw.
+    const ate = Date.now() + teto + 30_000;
+    let w;
+    for (;;) {
+      const falta = Math.max(1, ate - Date.now());
+      w = await gw.pedir('agent.wait', { runId: run, timeoutMs: falta }, { timeoutMs: falta + 30_000, sinal });
+      const emAberto = w?.status === 'pending' || (w?.status === 'timeout' && w.pendingError === true);
+      if (!emAberto || Date.now() >= ate) break;
+      await new Promise((ok) => setTimeout(ok, ESPERA_DO_PENDENTE_MS));
+      if (sinal?.aborted) throw cancelado();
+    }
     acabou = true;
     if (w?.status !== 'ok') throw new Error(String(w?.error ?? `o agente terminou com ${w?.status ?? 'erro'}`).split('\n')[0]);
     let s = null;
@@ -544,9 +557,14 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     const gravar = (e) => registrarPasso(estado, conversa, e, { segredos: segredos() });
     const lidas = () => new Map(t.meio.filter((m) => m.lida).map((m) => [m.id, m]));
     const itens = () => (Number.isInteger(pos) ? itensDoTurno(lerPassos(estado, conversa, pos).eventos, lidas()) : []);
-    const entregar = async (m) => {
-      try { m.entregue = (await t.controle.enviar(m.pedido, m.id)) === true; } catch { m.entregue = false; }
-      t.mudouMeio();
+    const emVoo = new Set();
+    const entregar = (m) => {
+      const ida = (async () => {
+        try { m.entregue = (await t.controle.enviar(m.pedido, m.id)) === true; } catch { m.entregue = false; }
+        t.mudouMeio();
+      })().finally(() => emVoo.delete(ida));
+      emVoo.add(ida);
+      return ida;
     };
     // `noFim`: o turno já acabou. A que aparece agora sem a marca de conduzida (steerTargetRunId) chegou ao gateway depois do
     // fim do turno e virou um turno à parte, cuja resposta o painel não recebe: ele é parado e ela volta como não lida, para ir
@@ -587,6 +605,8 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     const fecharUmaVez = async () => {
       parado = true; clearInterval(relogio);
       await ocupado;
+      // A que saiu na hora em que o turno acabava: sem esperar a entrega, ela rodaria sozinha no gateway, na frente da próxima.
+      if (emVoo.size) await Promise.race([Promise.allSettled([...emVoo]), new Promise((ok) => setTimeout(ok, ESPERA_DA_ENTREGA_MS).unref?.())]);
       try { await olhar({ lembrar: false, noFim: true }); } catch { /* fica como estava */ }
       const soltas = t.meio.filter((m) => m.entregue && !m.lida);
       if (soltas.length && t.controle) {
@@ -607,6 +627,11 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       // Mais uma rodada no gateway (a continuação): volta a ouvir, com o controle da rodada nova quando ela começar.
       reabrir() { if (!parado) return; t.controle = null; t.ouvindo = true; ligar(); },
       itens,
+      // Havia texto saindo depois da última leitura (só o parcial: ainda não virou passo).
+      escrevendo: () => {
+        const eventos = Number.isInteger(pos) ? lerPassos(estado, conversa, pos).eventos : [];
+        return eventos.slice(eventos.findLastIndex((e) => e?.tipo === 'lida') + 1).some((e) => (e?.tipo === 'parcial' || e?.tipo === 'texto') && String(e.texto ?? '').trim());
+      },
       caladas: () => { const doMeio = lidas(); return [...new Set(semRespostaNoMeio(itens()))].map((x) => doMeio.get(x)).filter((m) => m?.texto?.trim()); },
     };
   }
@@ -672,8 +697,13 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     const semVisto = (r) => {
       if (!t.ouvindo && !t.meio.length && !vigia) return r;
       const doMeio = (lida) => t.meio.filter((m) => m.lida === lida).map(({ id: idm, texto: tx, anexos: a, quando }) => ({ id: idm, texto: tx, ...(a.length && { anexos: a }), quando }));
+      let itens = itensFixos ?? vigia?.itens() ?? [];
+      if (r.parado) {
+        const voltam = semRespostaAoParar(itens, vigia?.escrevendo?.() === true);
+        for (const m of t.meio) if (voltam.has(m.id)) m.lida = false;
+        itens = itens.filter((i) => i.tipo !== 'lida' || !voltam.has(i.id));
+      }
       const noMeio = doMeio(true), naoLidas = doMeio(false);
-      const itens = itensFixos ?? vigia?.itens() ?? [];
       const partes = noMeio.length && itens.some((i) => i.tipo === 'lida') ? partesDoTurno(itens, r.mensagem ?? '').map((x) => (x.tipo === 'meio' ? { meio: x.id } : { fala: mascarar(x.texto, segredos()) })) : [];
       if (partes.length) partes[partes.findLastIndex((x) => 'fala' in x)].fala = r.mensagem ?? '';
       return { ...r, ...(noMeio.length && { noMeio }), ...(naoLidas.length && { naoLidas }), ...(partes.length > 1 && { partes }) };

@@ -572,3 +572,19 @@ test('no meio respondida e o turno acabou ali: a continuação (CONTINUE_O_TRABA
   assert.deepEqual(ev, ['passo', 'lida', 'texto', 'passo'], 'a resposta fica à vista logo depois da mensagem, e o trabalho segue embaixo');
   assert.equal(r.respostaAoMeio, undefined);
 });
+
+for (const [nome, extra, volta] of [['sem responder', [], true], ['com a resposta saindo', [{ escrever: L.delta('Foram 612') }], false]])
+  test(`Parar com a mensagem do meio já lida, ${nome}: ${volta ? 'volta em naoLidas' : 'fica como lida'}`, async (t) => {
+    const { raiz, cc } = ccComRoteiro(t, [{ esperarStdin: 'user' }, { escrever: L.ferramenta() }, { esperarStdin: 'user' }, { escrever: L.saida() }, { escrever: L.ferramenta('t2') }, { escrever: L.saida('t2') }, ...extra, { esperarStdin: 'control_request/nunca' }]);
+    const turno = cc.enviar({ texto: 'demora', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+    await noPasso(raiz);
+    const m = cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'era o tradicional' });
+    const ev = () => lerPassos(raiz, CONVERSA, 0).eventos;
+    for (let i = 0; i < 300 && !(ev().some((e) => e.tipo === 'lida') && (volta || ev().some((e) => e.tipo === 'parcial' && e.texto))); i++) await esperar(20);
+    assert.ok(ev().some((e) => e.tipo === 'lida'), 'leu');
+    assert.equal(cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }), true);
+    const r = await turno;
+    assert.equal(r.parado, true);
+    assert.deepEqual((r.naoLidas ?? []).map((x) => x.id), volta ? [m.id] : []);
+    assert.deepEqual((r.noMeio ?? []).map((x) => x.id), volta ? [] : [m.id]);
+  });
