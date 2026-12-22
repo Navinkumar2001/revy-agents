@@ -749,6 +749,7 @@ test("validarConfig com o gateway.sh de verdade: config gerada no perfil do work
   const { casa, ws, linhas, dep } = bancada(t);
   const motor = temporaria(t, "instalar-motor-ops-");
   cpSync(join(raizDoMotor(), "ops"), join(motor, "ops"), { recursive: true });
+  cpSync(join(raizDoMotor(), "site"), join(motor, "site"), { recursive: true });
   cpSync(join(raizDoMotor(), "package.json"), join(motor, "package.json"));
   // O config.mjs importa o pg sem abrir banco: um pacote vazio basta na cópia.
   mkdirSync(join(motor, "node_modules", "pg"), { recursive: true });

@@ -11,6 +11,7 @@ import { atualizar, desinstalar, exigirApagavel } from "./instalar-manutencao.mj
 import { principal } from "./instalar.mjs";
 import { pastaDoServico as pastaDoWhatsapp } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { CONJUNTO_LOCAL, estado as estadoDosServicos, parar as pararServicos, remover as removerServicos } from "./servico.mjs";
+import { noIdioma } from "./instalar-idioma.mjs";
 
 function temporaria(t, prefixo) {
   const pasta = mkdtempSync(join(tmpdir(), prefixo));
@@ -800,13 +801,16 @@ test("como retomar sai na tela antes de parar os serviços", async (t) => {
 test("o motor sem node_modules: --atualizar, --desinstalar e o instalar ainda abrem", (t) => {
   const copia = temporaria(t, "instalar-copia-");
   cpSync(join(raizDoMotor(), "ops"), join(copia, "ops"), { recursive: true, filter: (p) => !p.endsWith(".test.mjs") });
+  cpSync(join(raizDoMotor(), "site"), join(copia, "site"), { recursive: true, filter: (p) => !p.endsWith(".test.mjs") }); // os textos nos dois idiomas
+  cpSync(join(raizDoMotor(), "modelos", "workspace"), join(copia, "modelos", "workspace"), { recursive: true });
   cpSync(join(raizDoMotor(), "package.json"), join(copia, "package.json"));
   soTemporaria(copia);
   assert.equal(lerInstalacao({ motor: copia }), null); // sem instalação, nenhum dos dois passa da primeira conferência
-  const env = Object.fromEntries(Object.entries(process.env).filter(([nome]) => !/^(BRAIN|OPENCLAW)_/.test(nome)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([nome]) => !/^(BRAIN|OPENCLAW|REVY)_/.test(nome)));
+  Object.assign(env, { HOME: copia, USERPROFILE: copia }); // o ~/brain desta máquina não entra
   for (const args of [["--atualizar"], ["--desinstalar"], ["senha"]]) {
     const r = spawnSync(process.execPath, [join(copia, "ops", "operacao", "instalar.mjs"), ...args], { cwd: copia, env, encoding: "utf8" });
-    assert.equal(r.stderr.trim(), SEM_INSTALACAO);
+    assert.equal(r.stderr.trim(), noIdioma("en", SEM_INSTALACAO)); // primeira vez, sem REVY_IDIOMA: inglês
     assert.equal(r.status, SAIDA.erro);
   }
 });

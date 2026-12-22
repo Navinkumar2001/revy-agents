@@ -32,6 +32,7 @@ import { lerSenhas, pedirSenhaNova } from "../pessoas/senha.mjs";
 import { MAX_SAIDA, SAIDA, SEM_INSTALACAO, ambienteDaInstalacao, ateDarCerto, bancoDoWorkspace, dormirDeVerdade } from "./instalar-comum.mjs";
 import { donoDoBancoNoDocker, exigirBancoDaqui, exigirNomesDaqui, exigirNomesGravados, mesmaPasta, recusaDaPasta, USE_OUTROS_NOMES } from "./instalar-donos.mjs";
 import { atualizar, desinstalar } from "./instalar-manutencao.mjs";
+import { idiomaDoInstalador, terminalNoIdioma } from "./instalar-idioma.mjs";
 import { conferirRequisitos } from "./instalar-requisitos.mjs";
 import { descreverRuntime, instalarRuntime, pastaDoRuntime, runtimeEmDia, versaoFixa } from "./instalar-runtime.mjs";
 import {
@@ -77,12 +78,12 @@ export async function esperarSaude({ portaGateway, portaPainel, bancoOk, buscar 
 }
 
 // Workspace do modelo, git, dono, estado da instalação, .env e primeiro commit. Devolve o dono e as portas.
-async function prepararWorkspace(ws, { motor, modelo, git, terminal, livre, dono, log }) {
+async function prepararWorkspace(ws, { motor, modelo, git, terminal, perguntar, livre, dono, log }) {
   anotarPastaDeAntes(motor, ws);
   copiarModelo(ws, { modelo });
   garantirGit(ws, { git });
   log(`workspace: ${ws}`);
-  const identidade = await identidadeDoGit(ws, { git, terminal });
+  const identidade = await identidadeDoGit(ws, { git, terminal, perguntar });
   // Rodar de novo sem --dono fica no dono gravado. Ele é deste workspace: o exigirMesmoWorkspace já passou.
   const slug = registrarDono(ws, donoDaInstalacao({ dono: dono ?? lerInstalacao({ motor })?.dono, nomeGit: identidade.nome }));
   gravarInstalacao(motor, { workspace: ws, dono: slug });
@@ -117,7 +118,7 @@ function mesmasOpcoes({ ws, workspace, dono }) {
 
 // A instalação inteira. Devolve um código de SAIDA e nunca lança: o que falha vira uma linha sem segredo.
 export async function instalar({ workspace, dono } = {}, dep = {}) {
-  const { motor = raizDoMotor(), modelo, casa = homedir(), git, terminal = process.stdin.isTTY, executar = spawnSync, livre, log = console.log, erro = console.error } = dep;
+  const { motor = raizDoMotor(), modelo, casa = homedir(), git, terminal = process.stdin.isTTY, perguntar, executar = spawnSync, livre, log = console.log, erro = console.error } = dep;
   const {
     requisitos = () => conferirRequisitos({ executar }),
     runtime = (opcoes) => instalarRuntime({ motor, executar, ...opcoes }),
@@ -169,7 +170,7 @@ export async function instalar({ workspace, dono } = {}, dep = {}) {
       log(`OpenClaw ${versaoFixa(motor)}: ${feito === "instalado" ? `instalado em ${pastaDoRuntime(motor)}` : "em dia"}`);
     }
 
-    const { dono: slug, portas } = await prepararWorkspace(ws, { motor, modelo, git, terminal, livre, dono, log });
+    const { dono: slug, portas } = await prepararWorkspace(ws, { motor, modelo, git, terminal, perguntar, livre, dono, log });
 
     const banco = abrirDoWorkspace(ws);
     if (inacabada) {
@@ -285,4 +286,8 @@ export async function principal(argv, dep = {}) {
   return SAIDA.uso;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) process.exitCode = await principal(process.argv.slice(2));
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  // Só na linha de comando a saída muda de idioma.
+  const argv = process.argv.slice(2), ws = lerArgumentos(argv)?.workspace ?? lerInstalacao()?.workspace ?? join(homedir(), "brain");
+  process.exitCode = await principal(argv, terminalNoIdioma(idiomaDoInstalador(resolve(ws))));
+}

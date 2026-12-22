@@ -21,7 +21,7 @@ esac
 exit 0
 `;
 
-function cenario(t, { imagem = PUBLICADA, baixada = "nova", parada = "", falha = "", saude = "healthy" } = {}) {
+function cenario(t, { imagem = PUBLICADA, baixada = "nova", parada = "", falha = "", saude = "healthy", idioma = "pt" } = {}) {
   const base = mkdtempSync(join(tmpdir(), "atualizar-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const origem = join(base, "origem"), motor = join(base, "motor da pessoa"), bin = join(base, "bin"), anotado = join(base, "anotado");
@@ -35,6 +35,7 @@ function cenario(t, { imagem = PUBLICADA, baixada = "nova", parada = "", falha =
   writeFileSync(join(origem, "compose.yml"), "versao 1\n");
   git(origem, "init", "-q", "-b", "main"); git(origem, "add", "."); git(origem, "commit", "-qm", "um");
   git(base, "clone", "-q", origem, motor);
+  if (idioma) writeFileSync(join(motor, ".env"), `REVY_IDIOMA=${idioma}\n`);
   writeFileSync(join(origem, "compose.yml"), "versao 2\n");
   git(origem, "commit", "-qam", "dois");
   return {
@@ -48,6 +49,12 @@ function cenario(t, { imagem = PUBLICADA, baixada = "nova", parada = "", falha =
     },
   };
 }
+
+test("sem REVY_IDIOMA no .env o script fala inglês", (t) => {
+  assert.match(cenario(t, { idioma: null }).rodar().saida, /Revy updated/);
+  assert.match(cenario(t, { idioma: null, parada: "1" }).rodar().saida, /Revy is stopped; nothing was changed/);
+});
+
 const SOBE = "compose up -d --wait --wait-timeout 600", BACKUP = "compose exec -T revy revy backup";
 
 test("versão nova: traz o código e a imagem, guarda um backup, sobe e só então apaga a imagem velha", (t) => {
