@@ -9,7 +9,7 @@ import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 import { quemEntra } from "../pessoas/senha.mjs";
 import { PEDIDOS_DO_APP } from "../operacao/servico.mjs";
-import { ambienteDosServicos, atenderPedidos, criarSegredos, enderecoPublico, ESPERAS_DO_CLAUDE_MS, instalarClaude, ligarGitAoGithub, prepararWorkspace, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
+import { idiomaDaInstalacao, ambienteDosServicos, atenderPedidos, criarSegredos, enderecoPublico, ESPERAS_DO_CLAUDE_MS, instalarClaude, ligarGitAoGithub, prepararWorkspace, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
 
 function pasta(t) {
   const base = mkdtempSync(join(tmpdir(), "docker-"));
@@ -34,6 +34,15 @@ test("primeira subida: workspace pronto, dono com senha gerada, banco pela rede 
   assert.deepEqual([...cliente.ocultar], ["whatsapp"]);
   assert.equal(env.BRAIN_NAVEGADOR, "servico");
   assert.equal(execFileSync("git", ["status", "--porcelain"], { cwd: ws, encoding: "utf8" }), "");
+});
+
+test("o idioma: inglês sem pedido, o da REVY_IDIOMA na primeira subida, e depois o gravado", async (t) => {
+  const en = join(pasta(t), "brain"), pt = join(pasta(t), "brain");
+  await prepararWorkspace(en, { env: {}, senhaDoBanco: "abc123" });
+  await prepararWorkspace(pt, { env: { REVY_IDIOMA: "pt" }, senhaDoBanco: "abc123" });
+  assert.equal(lerCliente(en).idioma, "en");
+  assert.equal(lerCliente(pt).idioma, "pt");
+  assert.equal(idiomaDaInstalacao(pt, { REVY_IDIOMA: "en" }), "pt");
 });
 
 test("subir de novo não regenera nada; só a senha do banco acompanha a do volume", async (t) => {

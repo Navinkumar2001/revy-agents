@@ -1,5 +1,7 @@
 # WhatsApp pessoal: o que fica guardado
 
+*[In English](en/whatsapp-pessoal.md)*
+
 A conexão "WhatsApp" da tela Conexões liga o WhatsApp do próprio dono, pela conexão de aparelho (Baileys, não oficial).
 Não é o canal WhatsApp da Revy nem a prospecção. Por ora só o dono da instalação conecta, e só ele lê.
 

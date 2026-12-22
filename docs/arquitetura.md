@@ -1,5 +1,7 @@
 # Arquitetura: fluxo da mensagem e permissões
 
+*[In English](en/arquitetura.md)*
+
 Complementa o `AGENTS.md` da raiz. Caminhos conferidos contra o código; se mudar o código, mude aqui.
 
 ## Quem fala com o motor

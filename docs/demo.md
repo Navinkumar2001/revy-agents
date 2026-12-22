@@ -1,5 +1,7 @@
 # Demonstração com dados fictícios
 
+*[In English](en/demo.md)*
+
 Uma instalação completa da Duarte Contabilidade, um escritório que não existe, com 84 clientes: a Marina (dona) e mais
 cinco pessoas, sete agentes, oito projetos, cinco skills, nove rotinas, 35 conversas, memória, o consumo do dia e seis
 propostas esperando o "sim". Serve para gravar vídeo e mostrar o produto sem abrir o dado de ninguém.

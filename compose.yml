@@ -42,6 +42,7 @@ services:
       banco: { condition: service_healthy }
     environment:
       REVY_DONO: ${REVY_DONO:-}      # quem manda na instalação; só vale na primeira vez
+      REVY_IDIOMA: ${REVY_IDIOMA:-}  # en ou pt; vazio: en. Só vale na primeira vez
       REVY_EMAIL: ${REVY_EMAIL:-}    # vai nos commits do workspace; só vale na primeira vez
       REVY_SENHA: ${REVY_SENHA:-}    # senha do painel (10 ou mais); vazia: a Revy gera uma e mostra no log
       REVY_DEMO: ${REVY_DEMO:-}      # 1 sobe com uma empresa inventada (docs/docker.md)
