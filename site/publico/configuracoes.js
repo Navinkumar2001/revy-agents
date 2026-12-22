@@ -8,6 +8,7 @@ import { criarLigarApp } from '/ligar-app.mjs';
 import { criarWhatsappPessoal } from '/whatsapp-pessoal.mjs';
 import { separarConexoes } from '/contas-lista.mjs';
 import { montarTelegram, pareado } from '/telegram-conexao.mjs';
+import { nomeDoLogin } from '/claude-code.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import { esperarLoginDoClaude } from '/claude-login-espera.mjs';
 
@@ -71,11 +72,11 @@ const CORPO = {
       const logada = conta.estado === 'logado', gasto = usadoDe(conta.uso);
       const nome = st.renomeando === conta.nome
         ? txHtml`<span><input id="nome-${i}" value="${esc(conta.nome)}" maxlength="31" aria-label="Nome da conta"></span>${btn('nome-ok', tx('Salvar'), 'acao', ` data-v="${esc(conta.nome)}" data-i="${i}"`)}`
-        : `<b>${esc(conta.nome)}</b>${logada ? (conta.nome === 'pessoal' ? '<span></span>' : btn('renomear', tx('Renomear'), 'acao fantasma', ` data-v="${esc(conta.nome)}"`)) : btn('entrar', tx('Entrar'), 'acao', ` data-v="${esc(conta.nome)}"`)}`;
+        : `<b>${esc(nomeDoLogin(conta.nome))}</b>${logada ? (conta.nome === 'pessoal' ? '<span></span>' : btn('renomear', tx('Renomear'), 'acao fantasma', ` data-v="${esc(conta.nome)}"`)) : btn('entrar', tx('Entrar'), 'acao', ` data-v="${esc(conta.nome)}"`)}`;
       const uso = logada
         ? `<span class="cx-uso">${gasto === null ? txHtml('<span>Uso ainda não lido</span>') : txHtml`<span>${gasto}% usado nas 5 horas</span><span class="cx-barra" aria-hidden="true"><i data-p="${gasto}"></i></span>`}</span>`
         : txHtml('<span class="cx-uso"><span>Login expirou</span></span>');
-      const login = st.entrando === conta.nome ? `<div class="cx-sub cx-conta-login">${abrir(st.loginUrl, tx('Abrir o login do Claude'))}${lista([tx`Entre na conta "${esc(conta.nome)}" na página que abriu e autorize.`, tx('Se entrou direto, é só esperar: esta tela segue sozinha.')])}${espera(tx('Esperando o login do Claude…'))}${campo('codigo-conta', tx('Se o navegador mostrar um código, cole aqui'), tx('Cole o código'), 'text')}<div class="wpp-acoes">${btn('codigo-ok', tx('Confirmar'), 'primary-button passo-ligar', ` data-v="${esc(conta.nome)}"`)}${btn('entrar-x', tx('Cancelar'), 'acao fantasma')}</div>${erro()}</div>` : '';
+      const login = st.entrando === conta.nome ? `<div class="cx-sub cx-conta-login">${abrir(st.loginUrl, tx('Abrir o login do Claude'))}${lista([tx`Entre na conta "${esc(nomeDoLogin(conta.nome))}" na página que abriu e autorize.`, tx('Se entrou direto, é só esperar: esta tela segue sozinha.')])}${espera(tx('Esperando o login do Claude…'))}${campo('codigo-conta', tx('Se o navegador mostrar um código, cole aqui'), tx('Cole o código'), 'text')}<div class="wpp-acoes">${btn('codigo-ok', tx('Confirmar'), 'primary-button passo-ligar', ` data-v="${esc(conta.nome)}"`)}${btn('entrar-x', tx('Cancelar'), 'acao fantasma')}</div>${erro()}</div>` : '';
       return `<li class="cx-conta-li"><span class="ponto ${logada ? 'ok' : 'falta'}"></span>${nome}${uso}${login}</li>`;
     }).join('');
     let nova = `<div>${btn('nova', tx('+ Adicionar outra conta do Claude'), 'acao cx-mais')}</div>`;
@@ -154,7 +155,7 @@ function linhasDoResumo({ comId = false } = {}) {
     const conta = !OBRIGATORIOS.includes(k) || contaNoPlacar(k, st.cfg), p = pronto(k);
     const cor = p ? 'ok' : OBRIGATORIOS.includes(k) && conta ? 'falta' : 'nada';
     const contas = k === 'claude' ? (st.cfg.claude.contas ?? []).filter((c) => c.estado === 'logado') : [];
-    const sub = contas.length ? `<span class="cx-subcontas">${contas.map((c) => `<span><b>${esc(c.nome)}</b>${usadoDe(c.uso) === null ? '' : tx` · ${usadoDe(c.uso)}% usado`}</span>`).join('')}</span>` : '';
+    const sub = contas.length ? `<span class="cx-subcontas">${contas.map((c) => `<span><b>${esc(nomeDoLogin(c.nome))}</b>${usadoDe(c.uso) === null ? '' : tx` · ${usadoDe(c.uso)}% usado`}</span>`).join('')}</span>` : '';
     return `<li${comId ? ` id="l-${k}"` : ''}><span class="ponto ${cor}"></span><span><strong>${nome}</strong><small>${esc(estadoTxt(k, st.cfg, extra()))} · ${desc}</small></span>${btn('ir:' + k, p ? tx('Mudar') : tx('Configurar'), p ? 'acao' : 'acao pri')}${sub}</li>`;
   };
   return linha('claude', tx('Claude'), tx('Desenvolvedor e chat com o Claude')) + linha('deepseek', 'DeepSeek', tx('Revy, Telegram e rotinas'))
