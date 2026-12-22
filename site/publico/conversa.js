@@ -1863,7 +1863,8 @@ function esconderFalasDoBloco() {
 function blocosDaConversa() {
   // O começo do bloco vivo na hora do servidor (o `inicio` do turno), a mesma das horas da esteira; o `desde` é a do navegador,
   // e um relógio adiantado ou atrasado punha as linhas no bloco errado. Sem o começo ainda lido, o `desde` serve.
-  return [...$('conversa').querySelectorAll('.cv-cartao.bt')].filter(b => b._t).map(b => ({ b, inicio: Number.isFinite(b._inicio) ? b._inicio : b._t.fim ? NaN : Number.isFinite(b._t.inicio) ? b._t.inicio : b._t.desde }));
+  // O bloco do "pensando" de um card (sem etapa ainda) não é bloco de trabalho: o que a esteira disse não vai para dentro dele.
+  return [...$('conversa').querySelectorAll('.cv-cartao.bt')].filter(b => b._t && !b._soPensando).map(b => ({ b, inicio: Number.isFinite(b._inicio) ? b._inicio : b._t.fim ? NaN : Number.isFinite(b._t.inicio) ? b._t.inicio : b._t.desde }));
 }
 // Põe em cada bloco as linhas que são dele e devolve as que não acharam bloco (só quando a conversa ainda não tem nenhum). O bloco
 // só se repinta quando o que mostra muda; aberto, o conteúdo é remontado no lugar.
@@ -1966,7 +1967,8 @@ function trocaCortada(estado, final, doMeio, textos = null) {
 // pela releitura, logo depois da mensagem (partes-do-turno.mjs, soLidas).
 function acompanhar(pendente, id, { retomar = false, card: doCard = false } = {}) {
   const estado = novoPassos(), vivo = pendente.querySelector('.cv-vivo'), parcial = pendente.querySelector('.cv-parcial'), abertos = new Set(), fechados = new Set();
-  let pos = 0, parado = false, ocupado = false, card = null, relogioCartao = null, escrito = '';
+  // O "pensando" do card já traz o bloco (blocoPensando): ele segue o mesmo, atualizado no lugar.
+  let pos = 0, parado = false, ocupado = false, card = vivo?.querySelector(':scope > .cv-cartao') ?? null, relogioCartao = card ? setInterval(() => pintarTempo(card), 1000) : null, escrito = '';
   // Partes do turno já postas na conversa (cortadas por mensagens do meio): `postas[k]` é a fala do bloco k fechado; `inicioDaParte`,
   // a hora (desta página) em que o bloco vivo começou, para o tempo dele.
   const postas = [];
@@ -2641,7 +2643,12 @@ function desenharEsteira() {
   // Com a etapa na tela (emCurso), o cartão dela já mostra o trabalho.
   // Sem etapa do agente na tela, a fase do servidor (testes, PR, main) também é trabalho: o cartão dela ocupa o lugar do "Começando…".
   const espera = emCurso.has(conversa) ? null : esperaDoCard(card), fase = emCurso.has(conversa) || espera?.tipo === 'volta' ? null : faseViva(c.fase);
-  if (fase) ponta.append(falaDaFase(fase)); else if (espera) ponta.append(falaDeEspera(espera));
+  // O "pensando" da fala que o dono acabou de mandar já diz que o agente começou: o "Começando…" não entra junto. Quando o card
+  // diz outra coisa (a fase do servidor, a hora em que volta, uma pergunta), ela toma o lugar dele.
+  const pensando = pensandoDoCard.get(conversa)?.el;
+  if (pensando && (!pensando.isConnected || fase || espera?.tipo === 'volta' || temPerguntaAberta(conversa))) tirarPensandoDoCard(conversa);
+  const comPensando = pensandoDoCard.has(conversa);
+  if (fase) ponta.append(falaDaFase(fase)); else if (espera && !(comPensando && espera.tipo === 'trabalhando')) ponta.append(falaDeEspera(espera));
   // A pergunta já respondida fica onde as falas dela vão entrar (antes dos passos ao vivo, que seguem trabalhando), até elas
   // chegarem à conversa.
   const eco = respondida?.numero === card.numero ? respondida : null, aberta = temPerguntaAberta(conversa) && perguntaAberta.id !== eco?.aberta.id ? perguntaAberta : null;
@@ -2954,7 +2961,7 @@ async function agirNoCard(rota, extra = {}) {
 }
 async function atualizarCard(forcar = false) {
   const id = conversa;
-  if (!id || !esteiraDoAgente()) return;
+  if (!id || !esteiraDoAgente() || enviandoAoCard.has(id)) return;
   let r;
   if (!cardAtual && situacaoCard.get(id) !== 'nao') situacaoCard.set(id, 'carregando');
   try { r = await pedir(`/api/esteira/card?conversa=${encodeURIComponent(id)}`); } catch (e) {
@@ -3030,7 +3037,10 @@ function aplicarMensagens(id, novo) {
   if (mudou) renderHist();
 }
 function acrescentar(novas) {
-  const vivo = emCurso.get(conversa)?.pendente, perguntava = $('conversa').querySelector('.es-conversa, .es-eco') !== null;
+  // Chegou fala do agente: o "pensando" da fala do dono já respondeu. Fala do dono (de outro aparelho) entra antes dele.
+  if (novas.some(m => m.role === 'assistant')) tirarPensandoDoCard(conversa);
+  const pensando = pensandoDoCard.get(conversa)?.el;
+  const vivo = emCurso.get(conversa)?.pendente ?? (pensando?.isConnected ? pensando : null), perguntava = $('conversa').querySelector('.es-conversa, .es-eco') !== null;
   // As falas da pergunta respondida tomam o lugar do eco: ele sai antes, para a altura da conversa não mudar.
   trocandoEco = ecoChegou(novas);
   if (trocandoEco) { respondida = null; $('conversa').querySelector(':scope > .es-eco')?.remove(); }
@@ -3055,6 +3065,39 @@ function trocouConversa() {
   pintarEsteira();
   if (esteiraDoAgente() && conversa && hist.itens.some(e => e.id === conversa)) atualizarCard(true);
 }
+// O "pensando" da conversa de card sem etapa na tela: entra com a fala do dono (mensagem ao card ou pedido novo) e fica até a
+// etapa abrir (adotarEtapa o usa como o cartão dela, o mesmo elemento), uma fala do agente chegar, o card mostrar outra coisa
+// no lugar (fase, pergunta, a hora em que volta) ou o prazo passar, para nunca ficar girando sem ninguém trabalhando.
+const pensandoDoCard = new Map(); // conversa -> { el, prazo }
+const PENSANDO_PRAZO_MS = 180_000;
+function pensarNoCard(id, el = blocoPensando(digitando(false))) {
+  tirarPensandoDoCard(id);
+  pensandoDoCard.set(id, { el, prazo: setTimeout(() => tirarPensandoDoCard(id), PENSANDO_PRAZO_MS) });
+  return el;
+}
+// O mesmo bloco "Pensando…" (rosto respirando e o tempo correndo) que toda conversa mostra no começo do turno, antes do primeiro
+// passo. A etapa que abrir depois atualiza esse bloco no lugar (acompanhar o adota).
+function blocoPensando(el) {
+  const vivo = el.querySelector('.cv-vivo');
+  if (!vivo || vivo.querySelector(':scope > .cv-cartao')) return el;
+  const card = cartaoDoTurno({ passos: [], fim: false, desde: Number(el.dataset.desde) || Date.now() });
+  if (!card) return el;
+  card._soPensando = true; vivo.replaceChildren(card); el.classList.add('com-cartao');
+  el._relogio = setInterval(() => { if (card.isConnected) pintarTempo(card); }, 1000);
+  return el;
+}
+// `manter`: só deixa de ser o "pensando" do card (a etapa o adotou); sem ele, sai da tela.
+function tirarPensandoDoCard(id, { manter = false } = {}) {
+  const p = pensandoDoCard.get(id); if (!p) return null;
+  clearTimeout(p.prazo); pensandoDoCard.delete(id);
+  clearInterval(p.el._relogio); p.el._relogio = null;
+  const bloco = p.el.querySelector('.cv-cartao'); if (bloco) bloco._soPensando = false; // adotado, vira o bloco da etapa
+  if (!manter) p.el.remove();
+  return p.el;
+}
+// Envios ao card ainda sem resposta, por conversa: a releitura do card espera por eles, para a conversa gravada (ainda sem a
+// fala) não redesenhar a tela por cima da fala que acabou de entrar.
+const enviandoAoCard = new Map();
 // `daFila`: o item que esperava na fila desta conversa; não mexe no campo e, se falhar, volta para a fila.
 async function enviarAoCard(texto, agora = false, daFila = null) {
   const c = cardAtual, id = conversa; if (!c) return;
@@ -3062,13 +3105,29 @@ async function enviarAoCard(texto, agora = false, daFila = null) {
   const anexos = daFila ? anexosParaEnviar(daFila.anexos) : pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes }));
   // Com pergunta na tela, o que se escreve é a resposta dela.
   if (!daFila && temPerguntaAberta(id)) { $('pedido').value = ''; controles(); if (!(await responderPergunta(texto, { anexos })) && conversa === id && !$('pedido').value) $('pedido').value = texto; controles(); return; }
+  // A fala entra na hora, com o campo vazio e, sem etapa na tela, o "pensando" logo embaixo (o mesmo de toda conversa). O servidor
+  // só confirma: a resposta traz o id da mensagem, a marca "Na fila" e o "ele leu". Recusada, ela sai e volta ao campo (ou à fila).
+  const guardados = daFila ? [] : pend;
+  if (!daFila) { $('pedido').value = ''; pend = []; pintarAnexos(); }
+  const quando = Date.now(), m = { role: 'user', texto, quando, ...(anexos.length && { anexos }) };
+  atuais.push(m); inicio();
+  const fala = desenhar('user', texto, false, null, anexos); fala.dataset.quando = quando; fala.dataset.hora = String(quando);
+  const pensando = emCurso.has(id) ? null : pensarNoCard(id);
+  if (pensando) { fala.after(pensando); rolar(true); }
+  enviandoAoCard.set(id, (enviandoAoCard.get(id) ?? 0) + 1);
+  controles();
   let r;
   try { r = await pedir('/api/esteira/mensagem', { numero: c.card.numero, texto, ...(agora && { agora: true }), ...(anexos.length && { anexos: anexos.map(a => a.nome) }) }); }
-  catch (e) { if (daFila) devolverAFila(id, daFila); return erroDoChat(e.message); }
-  if (!daFila) { $('pedido').value = ''; if (anexos.length) limparAnexos(); }
-  const quando = Date.now();
-  atuais.push({ role: 'user', texto, quando, ...(anexos.length && { anexos }) }); inicio();
-  const fala = desenhar('user', texto, false, null, anexos); fala.dataset.quando = quando; fala.dataset.hora = String(quando); controles();
+  catch (e) {
+    if (pensando && pensandoDoCard.get(id)?.el === pensando) tirarPensandoDoCard(id);
+    fala.remove(); separarDepois(); const k = atuais.indexOf(m); if (k >= 0) atuais.splice(k, 1);
+    if (daFila) devolverAFila(id, daFila);
+    else if (conversa === id) voltarAoCampo(texto, guardados);
+    else falhas.set(id, { texto, skill: null, guardados, motivo: e.message });
+    if (conversa === id) { inicio(); controles(); erroDoChat(e.message); }
+    return;
+  } finally { const n = (enviandoAoCard.get(id) ?? 1) - 1; if (n > 0) enviandoAoCard.set(id, n); else enviandoAoCard.delete(id); }
+  for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa);
   // O id da mensagem (o mesmo do passo `lida` da etapa): lida, ela fica embaixo do que ele fez até ali, não do bloco inteiro.
   if (typeof r?.id === 'string') fala.dataset.meio = r.id;
   if (emCurso.has(id)) {
@@ -3341,23 +3400,44 @@ function cardIncerto() {
   return null;
 }
 // Conta e modelo vão na criação e ficam no card até o fim. O repo sai do texto do pedido ou da pergunta do repo.
+// O pedido entra na hora como fala do dono, com o "pensando" e o campo vazio; o card é criado por trás e o mesmo "pensando" segue
+// na conversa do card até a etapa abrir. Falhou: a fala sai, texto e anexos voltam ao campo e o motivo aparece.
+let criandoCard = false;
 async function criarPedido(pedido) {
-  const modelo = modeloAtual, esforco = esforcoAtual, anexos = pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes }));
-  $('chat-erro').hidden = true; $('enviar').disabled = true;
+  if (criandoCard) return;
+  const modelo = modeloAtual, esforco = esforcoAtual, anexos = pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes })), guardados = pend;
+  $('chat-erro').hidden = true; $('enviar').disabled = true; criandoCard = true;
+  $('pedido').value = ''; pend = []; pintarAnexos(); $('chat-inicio').hidden = true;
+  const fala = desenhar('user', pedido, false, null, anexos), pensando = blocoPensando(digitando(false));
+  fala.after(pensando); rolar(true);
+  let id = null;
   try {
     // O DeepSeek não usa conta: ela nem vai.
     const { card } = await pedir('/api/esteira/criar', { agente: agenteId, pedido, ...(usaConta(modelo) && { conta: contaAtual }), modelo, esforco, ...(anexos.length && { anexos: anexos.map(a => a.nome) }) });
     if (typeof card?.conversa !== 'string') throw new Error('O servidor não devolveu a conversa do card.');
-    const id = card.conversa.toLowerCase();
+    id = card.conversa.toLowerCase();
     const lista = (await lerHist(agenteId, true)).itens; if (lista.length) hist.itens = lista;
     if (!hist.itens.some(e => e.id === id)) hist.itens = [{ id, titulo: tituloDe([{ role: 'user', texto: pedido }]), quando: new Date().toISOString(), agente: agenteId, mensagens: [{ role: 'user', texto: pedido, ...(anexos.length && { anexos }) }] }, ...hist.itens];
-    cartoes.add(id); $('pedido').value = ''; limparAnexos(); escolhaDoPedido = { modelo: null, esforco: null }; retomar(id);
-  } catch (e) { erroDoChat(e.message); }
+    cartoes.add(id); for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa); escolhaDoPedido = { modelo: null, esforco: null };
+    pensarNoCard(id, pensando);
+    retomar(id);
+    // A conversa do card redesenha a mesma fala no mesmo lugar: ela não entra de novo.
+    fala.remove(); [...$('conversa').querySelectorAll(':scope > .cv-msg.user')].at(-1)?.classList.add('sem-entrada');
+  } catch (e) {
+    if (id && pensandoDoCard.get(id)?.el === pensando) tirarPensandoDoCard(id);
+    fala.remove(); pensando.remove(); clearInterval(pensando._relogio); separarDepois(); inicio();
+    voltarAoCampo(pedido, guardados);
+    erroDoChat(e.message);
+  } finally { criandoCard = false; }
   controles();
 }
 // Etapa rodando (andamento do servidor): os passos entram ao vivo na conversa do card, como os de uma conversa comum.
 function adotarEtapa(t) {
-  const id = t.conversa, pendente = digitando(false);
+  // O "pensando" que entrou com a fala do dono vira o cartão da etapa: o mesmo elemento, sem sair da tela e entrar de novo.
+  const ja = tirarPensandoDoCard(t.conversa, { manter: true }), adotado = ja?.isConnected === true;
+  if (ja && !adotado) ja.remove();
+  const id = t.conversa, pendente = adotado ? ja : digitando(false);
+  if (adotado) { pendente.dataset.desde = String(Date.now()); pendente.classList.add('sem-entrada'); }
   cartoes.add(id);
   emCurso.set(id, { abortar: null, pendente, passos: acompanhar(pendente, id, { retomar: true, card: true }), remoto: true, claudeCode: true, card: t.card });
   if (id === conversa) {
@@ -3383,6 +3463,28 @@ async function terminarEtapa(id, t) {
   t.pendente.remove();
   controles();
 }
+// A mensagem que não chegou a ir ao servidor (a tela falhou, ou a conferência da conta recusou): a fala e o "pensando" saem, e o
+// que foi escrito volta ao campo, com os anexos e a skill (ou o item volta à fila), com o motivo à vista. Fora da conversa
+// (a pessoa abriu outra no meio), o texto volta ao campo quando ela retomar esta.
+function desfazerEnvio({ id, pergunta, usuario, pendente, passos, daFila, texto, skill, guardados }, motivo) {
+  emCurso.delete(id); passos?.parar?.(); pendente?.remove(); usuario?.remove(); separarDepois(); // a hora da fala que saiu sai junto
+  const k = atuais.lastIndexOf(pergunta); if (k >= 0) atuais.splice(k, 1);
+  try {
+    if (daFila) devolverAFila(id, daFila);
+    else if (conversa === id) { voltarAoCampo(texto, guardados); if (skill) escolher(skill); }
+    else falhas.set(id, { texto, skill, guardados, motivo });
+    if (conversa === id) inicio();
+    controles();
+  } catch { /* o texto já voltou ao campo; o aviso abaixo é o que importa */ }
+  if (motivo && conversa === id) erroDoChat(motivo);
+}
+// Recusada antes de ir: o texto volta ao campo sem apagar o que a pessoa escreveu depois, e os anexos voltam na frente dos novos.
+function voltarAoCampo(texto, guardados = []) {
+  const campo = $('pedido');
+  campo.value = campo.value.trim() ? `${texto}\n${campo.value}` : texto;
+  if (guardados.length) { pend = [...guardados, ...pend]; pintarAnexos(); }
+  controles();
+}
 // Quantas vezes o item da fila de cada conversa voltou por "ainda está respondendo" (ver o catch do enviar).
 const tentativasOcupada = new Map();
 // `daFila`: {texto, skill} que estava esperando na fila; não mexe no campo, que pode ter outra mensagem sendo escrita.
@@ -3393,7 +3495,7 @@ async function enviar(evento, daFila) {
   if (aberturaFalhou && !daFila) return erroDoChat('A conversa não abriu direito, então a mensagem não foi enviada. Ela ficou no campo: recarregue a página e mande de novo.');
   if (!daFila && (cardAtual || modoNovoPedido())) {
     const escrito = $('pedido').value.trim();
-    if (!escrito || $('enviar').disabled) return;
+    if (!escrito || $('enviar').disabled || criandoCard) return;
     return cardAtual ? enviarAoCard(escrito) : criarPedido(escrito);
   }
   // Item da fila numa conversa de card vai para o card; card ainda incerto: nem rota comum nem fila andando.
@@ -3411,15 +3513,18 @@ async function enviar(evento, daFila) {
   if (ocupada() || !agente?.disponivel || (!texto && !(daFila ? daFila.anexos?.length : pend.length)) || (!daFila && $('enviar').disabled)) return;
   const criar = !daFila && criando ? criacao() : undefined;
   if (!daFila && criando && !criar) { $('criar-nome').focus(); return; }
-  // Sem login (ou sem binário) o servidor nem executa: a tela já diz o que fazer, sem perder o texto.
-  if (usaConta(modeloAtual) && !podeEnviar(estadoDaConta())) { await atualizarEstadoClaudeCode(); if (!podeEnviar(estadoDaConta())) { if (daFila) devolverAFila(conversa, daFila); return erroDoChat(bolinha(estadoDaConta()).dica); } }
+  // Sem login (ou sem binário) o servidor nem executa. A conta ainda sem leitura boa é conferida depois de a fala e o "pensando"
+  // estarem na tela (logo abaixo): a espera da conferência não segura a mensagem.
+  const conferirConta = usaConta(modeloAtual) && !podeEnviar(estadoDaConta());
   // A resposta volta para esta conversa mesmo que a pessoa abra outra no meio.
   const id = conversa, abortar = new AbortController();
   $('chat-erro').hidden = true; falhas.delete(id);
   if (!daFila) { soltarFila(id); edicaoDaFila = null; }
   const skill = daFila ? (daFila.skill ?? null) : skillEscolhida;
-  // A conta sai antes de o chip da skill sumir, e a conversa fica nela dali em diante (o Claude retoma a sessão dela).
-  const contaDoEnvio = usaConta(modeloAtual) && contasLigadas() ? contaPara(skill).conta : undefined;
+  // A conta sai antes de o chip da skill sumir, e a conversa fica nela dali em diante (o Claude retoma a sessão dela). Com a
+  // conta em conferência, ela sai depois da conferência.
+  const contaDaSkill = () => (usaConta(modeloAtual) && contasLigadas() ? contaPara(skill).conta : undefined);
+  let contaDoEnvio = conferirConta ? undefined : contaDaSkill();
   if (contaDoEnvio) contaFixa = contaDoEnvio;
   // Item da fila leva os anexos que estavam no campo quando ele entrou na fila (só a referência do que já subiu).
   const anexos = daFila ? anexosParaEnviar(daFila.anexos) : pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes })), guardados = daFila ? [] : pend;
@@ -3435,20 +3540,25 @@ async function enviar(evento, daFila) {
     $('conversa').querySelectorAll('.cv-continuar').forEach(n => n.remove());
     usuario = desenhar('user', texto, false, skill, anexos); pendente = digitando(); passos = acompanhar(pendente, id);
     turno = { abortar, pendente, passos, claudeCode: ehClaudeCode(modeloAtual), ouve: !ehClaudeCode(modeloAtual) };
-    emCurso.set(id, turno); controles(); persistir();
+    emCurso.set(id, turno); controles(); if (!conferirConta) persistir();
   } catch (e) {
     // A tela quebrou antes de a mensagem sair: nada foi ao servidor. Ela volta para o campo (ou para a fila), com o motivo
     // à vista, em vez de sumir (21 dez 2026: o envio apagava o campo e parava aqui).
     console.error(e);
-    emCurso.delete(id); passos?.parar?.(); pendente?.remove(); usuario?.remove();
-    const k = atuais.lastIndexOf(pergunta); if (k >= 0) atuais.splice(k, 1);
-    try {
-      if (daFila) devolverAFila(id, daFila);
-      else { $('pedido').value = texto; pend = guardados; pintarAnexos(); if (skill) escolher(skill); }
-      controles();
-    } catch { /* o texto já voltou ao campo; o aviso abaixo é o que importa */ }
-    erroDoChat('A mensagem não foi enviada: a tela falhou ao mostrá-la. Ela ficou no campo; tente de novo ou recarregue a página.');
+    desfazerEnvio({ id, pergunta, usuario, pendente, passos, daFila, texto, skill, guardados }, 'A mensagem não foi enviada: a tela falhou ao mostrá-la. Ela ficou no campo; tente de novo ou recarregue a página.');
     return;
+  }
+  if (conferirConta) {
+    await atualizarEstadoClaudeCode();
+    // Sem login, ou a pessoa trocou de conversa no meio da conferência (o modelo e o projeto já seriam os da outra): nada foi ao
+    // servidor. A fala sai e o texto volta ao campo (ou o item à fila), com o motivo.
+    if (conversa !== id || !podeEnviar(estadoDaConta())) {
+      desfazerEnvio({ id, pergunta, usuario, pendente, passos, daFila, texto, skill, guardados }, conversa === id ? bolinha(estadoDaConta()).dica : '');
+      return;
+    }
+    contaDoEnvio = contaDaSkill();
+    if (contaDoEnvio) contaFixa = contaDoEnvio;
+    persistir();
   }
   try {
     const doContinuar = daFila?.continuar === true ? { continuar: true } : {};
@@ -3990,6 +4100,9 @@ function mostrar(entrada) {
   // novo). Pôr de volta zera a rolagem da caixa de passos aberta: ao vivo, ela volta para o fim, como ao abrir.
   const vivo = emCurso.get(entrada.id)?.pendente;
   if (vivo) { $('conversa').insertBefore(vivo, $('esteira-ponta')); for (const d of vivo.querySelectorAll('.cv-cartao-dentro')) d.scrollTop = d.scrollHeight; }
+  // O "pensando" da fala do dono num card (ainda sem etapa) volta com ela; com a resposta já na conversa, ele sai.
+  const pensando = vivo ? null : pensandoDoCard.get(entrada.id)?.el;
+  if (pensando) { if (atuais.at(-1)?.role === 'user') { pensando.classList.add('sem-entrada'); $('conversa').insertBefore(pensando, $('esteira-ponta')); } else tirarPensandoDoCard(entrada.id); }
   // As do meio do turno em curso voltam com ele: as lidas e os blocos que elas fecharam antes do bloco vivo, na ordem em que
   // aconteceram (acompanhar, repor); as que esperam, depois dele.
   const repostas = vivo ? emCurso.get(entrada.id)?.passos?.repor?.(vivo) : false;
