@@ -110,3 +110,16 @@ test("algumaDas: passa adiante quando válido; vazio, repetido ou repetindo `con
   assert.equal("algumaDas" in m[1], false);
   assert.equal(avisos.length, 4);
 });
+
+test("todo modelo tem inglês, com o mesmo id, contas e horário; idioma sem arquivo sai em português", () => {
+  const pt = lerModelos(), en = lerModelos(undefined, "en");
+  const fixo = ({ id, personagem, contas, algumaDas, rotina }) => ({ id, personagem, contas, algumaDas, quando: rotina?.quando });
+  assert.deepEqual(en.map(fixo), pt.map(fixo));
+  for (const [i, m] of en.entries()) {
+    for (const campo of ["faz", "instrucoes"]) assert.notEqual(m[campo], pt[i][campo], m.id);
+    if (m.rotina) assert.notEqual(m.rotina.pedido, pt[i].rotina.pedido, m.id);
+    assert.doesNotMatch(JSON.stringify([m.nome, m.faz, m.instrucoes, m.rotina?.pedido]), /[ãõçáéíóú]|\bnão\b/i, m.id);
+  }
+  assert.deepEqual(lerModelos(undefined, "xx"), pt);
+  assert.equal(modeloPorId("secretaria", undefined, "en").rotina.pedido, "Morning summary");
+});
