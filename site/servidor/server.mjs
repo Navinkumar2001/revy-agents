@@ -1941,9 +1941,6 @@ function iniciar() {
     const porta = Number(process.env.PAINEL_PORT || 8787);
     if (!Number.isInteger(porta) || porta < 1 || porta > 65535) throw new Error();
     const raizDoPainel = raizDoWorkspace();
-    // Scope de `claude` sobrevive ao restart do painel: na subida todo que existir é órfão.
-    const { parados } = pararEscoposOrfaos({ prefixoUnits: lerCliente(raizDoPainel).prefixoUnits });
-    if (parados > 0) console.log(`Painel: ${parados} scope(s) de claude órfão(s) parado(s).`);
     // O banco é um só para o painel e para o chat do agente de Prospecção (que abre a execução do token do MCP); a porta é a real,
     // a que o MCP usa no loopback.
     const banco = bancoPreguicoso({ raiz: raizDoPainel, env: process.env });
@@ -1952,7 +1949,7 @@ function iniciar() {
     const historico = (pessoa, id, opcoes) => conversasDoBanco.historico(pessoa, id, opcoes);
     const claudeCode = criarClaudeCode({ raiz: raizDoPainel, env: process.env, estadoPassos: () => estadoDoOpenClaw(), vagas: criarVagas({ maximo: maximoDeProcessos(process.env) }), prospeccao: { banco: bancoDaProspeccao(banco), porta }, historico });
     let ocupacao = null;
-    try { ocupacao = criarOcupacao(arquivoDoMarcador(pastaDeEstado(raizDoPainel))); } catch { /* fora do git: sem deploy automático para segurar */ }
+    try { ocupacao = criarOcupacao(arquivoDoMarcador(pastaDeEstado(raizDoPainel)), { limparJa: false }); } catch { /* fora do git: sem deploy automático para segurar */ }
     const validador = criarValidador({ raiz: raizDoPainel });
     const servidor = criarServidor({
       raiz: raizDoPainel,
@@ -1973,7 +1970,7 @@ function iniciar() {
     // O trabalho de fundo é de um painel só por banco (ops/comum/painel-unico.mjs): a cópia que um card ou uma pessoa abrir com o
     // mesmo banco mostra as telas e não reabre card, rotina nem conversa. Começa quando o banco responde.
     let pararRespostas = null;
-    const soltarFundo = quandoForOPainel(() => {
+    const comecarFundo = () => quandoForOPainel(() => {
       // Turnos do chat comum que o reinício cortou (retomar-chat.mjs): depois do pararEscoposOrfaos, nenhum claude antigo mexe na
       // worktree enquanto a conversa roda de novo.
       servidor.retomarChat().catch((e) => console.error(`Painel: o chat não retomou: ${e?.message ?? e}`));
@@ -2027,10 +2024,21 @@ function iniciar() {
         });
       }
     }, { raiz: raizDoPainel });
-    servidor.on('close', soltarFundo);
-    servidor.on('error', () => {
-      console.error('Painel: não foi possível abrir a porta local.');
-      process.exitCode = 1;
+    // Nada que mexe no que já está rodando acontece antes de a porta ser deste processo: com a porta tomada, quem está nela é o
+    // painel de verdade, com as conversas e o marcador dele. `listening` vem antes de qualquer pedido.
+    let soltarFundo = null;
+    servidor.on('close', () => soltarFundo?.());
+    servidor.once('listening', () => {
+      // Scope de `claude` sobrevive ao restart do painel: na subida todo que existir é órfão.
+      const { parados } = pararEscoposOrfaos({ prefixoUnits: lerCliente(raizDoPainel).prefixoUnits });
+      if (parados > 0) console.log(`Painel: ${parados} scope(s) de claude órfão(s) parado(s).`);
+      try { ocupacao?.limpar(); } catch { /* sem apagar a sobra o deploy só espera à toa */ }
+      soltarFundo = comecarFundo();
+    });
+    servidor.on('error', (e) => {
+      if (servidor.listening) return console.error(`Painel: erro no servidor: ${e?.message ?? e}`);
+      console.error(`Painel: não foi possível abrir a porta local (${e?.code ?? 'erro'}).`);
+      process.exit(1);
     });
     // Deploy (systemd) manda SIGTERM: fecha as chamadas de voz antes de sair, para o Google não continuar a sessão.
     const encerrar = () => {
