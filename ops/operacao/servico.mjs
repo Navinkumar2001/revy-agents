@@ -415,7 +415,8 @@ export function comandosLaunchd(arquivos, { uid = process.getuid?.() ?? 501 } = 
 const UNIT_PREFIXO = (raiz) => lerCliente(raiz).prefixoUnits;
 const UNITS = {
   gateway: { sempre: true, descricao: "Gateway do OpenClaw no perfil do brain" },
-  painel: { sempre: true, descricao: "Painel do brain" },
+  // Sem isto o systemd derruba o painel inteiro quando o kernel mata um filho dele por memória (uma conversa, uma checagem).
+  painel: { sempre: true, semQueda: true, descricao: "Painel do brain" },
   tunel: { sempre: true, descricao: "Túnel da Cloudflare até o painel" },
   xvfb: { sempre: true, descricao: "Tela virtual (Xvfb :99) do navegador do brain" },
   novnc: { sempre: true, descricao: "noVNC na tela virtual, para ver o navegador do brain", depende: "xvfb" },
@@ -467,7 +468,7 @@ ${ambientePath}
 ${ambienteDasRaizes(motor, workspace)}
 WorkingDirectory=${paraUnit(barra(workspace))}
 ExecStart=${exec}
-${def.memoriaMax ? `MemoryMax=${def.memoriaMax}\n` : ""}${def.sobDemanda ? "Restart=on-failure\nRestartSec=10" : def.sempre ? "Restart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target" : `TimeoutStartSec=${def.limiteMin}min`}
+${def.semQueda ? "OOMPolicy=continue\n" : ""}${def.memoriaMax ? `MemoryMax=${def.memoriaMax}\n` : ""}${def.sobDemanda ? "Restart=on-failure\nRestartSec=10" : def.sempre ? "Restart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target" : `TimeoutStartSec=${def.limiteMin}min`}
 `;
   if (def.sempre) return { service, timer: null };
   const quando = def.cada ? `OnBootSec=1min\nOnUnitActiveSec=${def.cada}` : `OnCalendar=*-*-* ${def.diarioAs} ${fuso()}`;

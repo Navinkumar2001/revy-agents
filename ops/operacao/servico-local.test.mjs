@@ -558,7 +558,7 @@ test("fora do modo local, macOS e Linux continuam sem instalador", () => {
 // propósito em 21b7f92 (TimeoutStartSec de 30 para 70 min, rotina com 30 min no gateway).
 test("fora do modo local, as units do Linux saem idênticas às de antes", () => {
   const esperado = {
-    gateway: "afff22cb26f7628b", painel: "c1ea89da8a296037", tunel: "bf20cc611f3239f6", xvfb: "9adb1bb66803c4fa", novnc: "4fe4bde52af880de",
+    gateway: "afff22cb26f7628b", painel: "6ac5149158daff6e", tunel: "bf20cc611f3239f6", xvfb: "9adb1bb66803c4fa", novnc: "4fe4bde52af880de",
     navegador: "9c552fb2bbcd62f2", timer: "d95e9de7475cf5c8", "timer-lento": "74f4c9765acd4098", vigia: "34ceff87b7fd6f02",
     resumo: "790bafdfad570449", backup: "36379d462e87346c", deploy: "7cac20c22e613595",
   };
