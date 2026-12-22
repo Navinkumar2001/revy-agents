@@ -7,8 +7,9 @@ Follow the sections in order. Each step says what to run, what the output means 
 The easiest way to try Revy is Docker: see [docker.md](docker.md). This guide installs it straight on the machine.
 
 In the commands, `<motor>` is the folder of the clone (`brain-motor`) and `<workspace>` is the data folder (`~/brain`, if
-nobody chose another). Run everything from inside `<motor>`. The installer prints its messages in Portuguese: they are quoted
-here as they appear, with what they mean.
+nobody chose another). Run everything from inside `<motor>`. The installer prints in the installation's
+language, English unless `REVY_IDIOMA=pt`; the messages quoted here are the English ones. Commands and options keep their
+Portuguese names (`senha` is password, `atualizar` is update), and so does the output of `diagnostico.mjs`.
 
 ## Before you start: rules
 
@@ -181,7 +182,7 @@ node ops/operacao/instalar.mjs
 - New workspaces are created in English. For Portuguese, set the `REVY_IDIOMA` variable to `pt` before the first run (`$env:REVY_IDIOMA="pt"` in PowerShell, `export REVY_IDIOMA=pt` in bash). Each
   person can also pick their language in the dashboard, under My profile.
 - The folder must be empty, not exist yet, or already be this installation's workspace. With other things in it (a git
-  repository, notes), the installer exits with `2` and "Não mexi em nada" ("I didn't touch anything"); the same goes for the
+  repository, notes), the installer exits with `2` and "Nothing was changed"; the same goes for the
   engine, the home folder or a folder that contains one of them. Pick another folder with `--workspace`.
 - In PowerShell `~` means nothing to node: `--workspace "$HOME\my-brain"`. In bash: `--workspace ~/my-brain`.
 
@@ -190,21 +191,21 @@ The first time it stops at code `11`, the password: that's expected.
 
 | Code | It means | What you do |
 |---|---|---|
-| `0` | Installed. The last line is `pronto: painel em http://127.0.0.1:<port> (usuário <owner>)`. | Sections 6 and 7. |
+| `0` | Installed. The last line is `ready: dashboard at http://127.0.0.1:<port> (user <owner>)`. | Sections 6 and 7. |
 | `1` | Error. The message says what happened and, almost always, what to do. | See below the table. |
-| `2` | Wrong option (`uso: ...`), refused `--workspace` folder (`... Não mexi em nada. Escolha uma pasta vazia ...`) or no terminal (`sem terminal: ...`, on `senha` and `--desinstalar --apagar-dados`). | Check the command, pick another folder, or ask the person to run it in their terminal. |
-| `10` | A prerequisite is missing: one `falta <item>: <how>` line for each. | Section 2. Install with the person's go-ahead and run again. |
+| `2` | Wrong option (`usage: ...`), refused `--workspace` folder (`... Nothing was changed. Choose an empty folder ...`) or no terminal (`no terminal: ...`, on `senha` and `--desinstalar --apagar-dados`). | Check the command, pick another folder, or ask the person to run it in their terminal. |
+| `10` | A prerequisite is missing: one `missing <item>: <how>` line for each. | Section 2. Install with the person's go-ahead and run again. |
 | `11` | The dashboard password is missing. | **Stop.** Section 5. |
-| `12` | OpenClaw refused the gateway's configuration. Up to 20 lines of the error come out, with secrets removed. | `falta o OpenClaw da instalação em ...`: run the installer again. Anything else: run it once more; if it repeats, stop and give the person the lines. Don't edit the engine to get around it. |
-| `13` | The services were registered, but something didn't answer in 4 minutes: `não ficou de pé: <gateway, painel, banco>; veja <log>`. | See below the table. **Don't open the log**: it isn't masked. |
+| `12` | OpenClaw refused the gateway's configuration. Up to 20 lines of the error come out, with secrets removed. | `falta o OpenClaw da instalação em ...` (this one is always in Portuguese: OpenClaw is missing): run the installer again. Anything else: run it once more; if it repeats, stop and give the person the lines. Don't edit the engine to get around it. |
+| `13` | The services were registered, but something didn't answer in 4 minutes: `did not start: <gateway, painel, banco>; see <log>` (`painel` is the dashboard, `banco` the database). | See below the table. **Don't open the log**: it isn't masked. |
 | `14` | Git has no name and email, which go into the workspace's commits. | Ask the person for both. With their go-ahead, run `git config --global user.name "<name>"` and `git config --global user.email <email>`. Run the installer again with the options the message repeats. |
 
-**`aviso:` (warning) lines are normal.** They show on every run and the installer goes on; so do you. Tell the person in one
+**`warning:` lines are normal.** They show on every run and the installer goes on; so do you. Tell the person in one
 sentence and continue.
-- `aviso: confira que o Docker abre no login; ...`: the person opens Docker Desktop, Settings, and turns on "Start Docker
+- `warning: check that Docker opens at login; ...`: the person opens Docker Desktop, Settings, and turns on "Start Docker
   Desktop when you sign in". It always shows, even when that's on.
-- `aviso: sem o Claude Code (claude), o Claude no Chat do painel não aparece`: everything else works without it.
-- `modelo: nenhum conectado ainda` and the sentence `Conecte um modelo: ...`: that's section 6, after the password.
+- `warning: without Claude Code (claude), Claude does not show up in the dashboard's chat`: everything else works without it.
+- `model: none connected yet` and the sentence `Connect a model ...`: that's section 6, after the password.
 
 **Code `13`.** Wait a minute (on Windows the scheduler retries every minute) and run the installer again. If `banco` (the
 database) is on the list, check Docker. To see what is missing, these two, which don't print values:
@@ -224,13 +225,13 @@ If that isn't enough, stop. Ask the person to open the log named in the message 
 paste it in the chat: they tell you what they saw.
 
 **Code `1`.** Read the message. Three cases need a decision from the person:
-- `... é de outra instalação deste computador ...`, `... já existe e não é desta instalação ...` or another refusal because a
+- `... belongs to another installation on this computer ...`, `... already exists and is not from this installation ...` or another refusal because a
   name is taken: the default names already belong to another installation or another OpenClaw. See "Use your own names". Don't
   erase or rename the other folder.
-- `já existe um banco revy-banco, de uma instalação anterior, e este workspace não tem a senha dele` (there is a database from
+- `there is already a database revy-banco, from an earlier installation, and this workspace does not have its password` (from
   an earlier installation and this workspace doesn't have its password): stop. The person decides: either they put the old
   password in `.env` themselves, or erase the old data with the `docker` commands in the message. Erasing can't be undone.
-- `o OpenClaw deste motor está ... rode node ops/operacao/instalar.mjs --atualizar`: the services run another version. Tell the
+- `this engine's OpenClaw is ... run node ops/operacao/instalar.mjs --atualizar`: the services run another version. Tell the
   person and, with their go-ahead, follow section 8.
 
 Docker closed, network trouble or an antivirus holding the `runtime` folder: the message says so; fix it and run again. Any
@@ -278,15 +279,15 @@ At code `11`, stop. The person runs, in their terminal:
 node ops/operacao/instalar.mjs senha
 ```
 
-- It asks `Senha nova de <owner> (mínimo 10 caracteres):` (new password, at least 10 characters) and `De novo:` (again).
+- It asks `New password for <owner> (at least 10 characters):` and `Again:`.
   Nothing shows on the screen.
-- It worked: `senha de <owner> gravada; agora rode o instalar de novo`.
-- `as duas não batem; nada mudou` (they don't match), `a senha precisa de pelo menos 10 caracteres` (too short) or
-  `cancelado` (code 130): they run it again.
-- `sem terminal: ...` (code 2): it was run through `!` or a pipe. Nothing was saved.
+- It worked: `password for <owner> saved; now run the installer again`.
+- `the two don't match; nothing changed`, `the password needs at least 10 characters` or
+  `cancelled` (code 130): they run it again.
+- `no terminal: ...` (code 2): it was run through `!` or a pipe. Nothing was saved.
 
 When they tell you, run the installer again (`node ops/operacao/instalar.mjs`). Now it registers the services, waits for the
-gateway and ends with `pronto: painel em ...` and a "Conecte um modelo" line.
+gateway and ends with `ready: dashboard at ...` and a "Connect a model" line.
 
 ## 6. Connect a model
 
@@ -299,17 +300,17 @@ node ops/agente/modelos.mjs chave anthropic      # Claude through Anthropic's AP
 ```
 
 - It asks for the key, which doesn't show on the screen.
-- It worked: `chave gravada no .env (<VARIABLE>); modelo padrão: <model>; gateway e painel reiniciados`. The gateway takes up
+- It worked: `key saved in .env (<VARIABLE>); default model: <model>; gateway and dashboard restarted`. The gateway takes up
   to 30 seconds to answer after that line: don't restart it again; check with code `13`'s commands (section 4).
-- `a chave tem caracteres que não esperava; confira e cole de novo` (unexpected characters): they copy it again, with no spaces
+- `the key has unexpected characters; check it and paste it again`: they copy it again, with no spaces
   or quotes.
-- `a chave está salva, mas não reiniciou: <names>. Rode: ...` (saved, but these didn't restart): you run
+- `the key is saved, but these didn't restart: <names>. Run: ...`: you run
   `node ops/operacao/servico.mjs reiniciar <names> --raiz "<workspace>"`.
-- `sem terminal: ...` (code 2) or `cancelado` (code 130): as in section 5.
+- `no terminal: ...` (code 2) or `cancelled` (code 130): as in section 5.
 
 ## 7. Open the dashboard
 
-The line `pronto: painel em http://127.0.0.1:<port> (usuário <owner>)` has the address. The person opens it in the browser and
+The line `ready: dashboard at http://127.0.0.1:<port> (user <owner>)` has the address. The person opens it in the browser and
 signs in with that user and their password. You don't sign in for them. To check later: code `13`'s two commands.
 
 ## 8. Update
@@ -327,12 +328,12 @@ with 0 or 1.
 
 | Message | What to do |
 |---|---|
-| `não atualizei: offline` | No internet, or git without the sign-in: the person runs `gh auth setup-git` in their terminal. Run again. |
-| `não atualizei: sem-remoto` or `não atualizei: pausado` | Stop and tell the person. |
-| `não atualizei: espera-o-git-sync` | An engine file was edited. Run `git status` and show the person. Don't discard the change without them. |
-| `... a atualização parou: <reason>. ...` | Fix the reason and run `--atualizar` again. |
-| `... Rode: node ops/operacao/servico.mjs ...` | Run the command in the message with `--raiz "<workspace>"`. |
-| `esta instalação foi desinstalada ...` or `serviços: nenhum registrado, ...` | Run the installer (section 4). |
+| `not updated: offline` | No internet, or git without the sign-in: the person runs `gh auth setup-git` in their terminal. Run again. |
+| `not updated: sem-remoto` (no remote) or `not updated: pausado` (paused) | Stop and tell the person. |
+| `not updated: espera-o-git-sync` | An engine file was edited. Run `git status` and show the person. Don't discard the change without them. |
+| `... the update stopped: <reason>. ...` | Fix the reason and run `--atualizar` again. |
+| `... Run: node ops/operacao/servico.mjs ...` | Run the command in the message with `--raiz "<workspace>"`. |
+| `this installation was uninstalled ...` or `services: none registered, ...` | Run the installer (section 4). |
 
 **If the terminal closed halfway** (window closed, process killed, computer off): run
 `node ops/operacao/instalar.mjs --atualizar` again. It knows it stopped halfway, finishes the switch and turns the services

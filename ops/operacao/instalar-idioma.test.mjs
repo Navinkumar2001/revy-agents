@@ -44,3 +44,10 @@ test("o idioma: o do workspace que existe; na primeira vez REVY_IDIOMA, senão i
   mkdirSync(join(raiz, "config")); writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ idioma: "pt" }));
   assert.equal(idiomaDoInstalador(raiz, { REVY_IDIOMA: "en" }), "pt");
 });
+
+test("a chave do modelo pelo terminal: pedida e confirmada em inglês", () => {
+  const en = (t) => noIdioma("en", t);
+  assert.equal(en("Chave de DeepSeek (direto) (não aparece na tela): "), "DeepSeek (direct) key (it won't show on the screen): ");
+  assert.equal(en("chave gravada no .env (OPENCODE_API_KEY); modelo padrão: x/y; gateway e painel reiniciados"), "key saved in .env (OPENCODE_API_KEY); default model: x/y; gateway and dashboard restarted");
+  assert.equal(en("sem terminal: rode `node x chave deepseek` no seu terminal; a chave é pedida sem eco"), "no terminal: run `node x chave deepseek` in your terminal; the key is asked without showing it");
+});

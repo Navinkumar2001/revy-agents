@@ -36,7 +36,7 @@ Sign in to the dashboard as `marina`. For the chat to answer, connect a model in
 
 ## Change the story
 
-The text is in `modelos/demo-en/` (`modelos/demo/` for Portuguese): `demo.json`, `skills/` and `arquivos/`. Dates are relative (`diasAtras`, with the São Paulo
+The text is in `modelos/demo-en/` (`modelos/demo/` for Portuguese): `demo.json`, `skills/` and `arquivos/`. Dates are relative (`diasAtras`, with
 `hora` in chats, `emDias` in deadlines), so the demo never looks old on the day it is created.
 
 ## Start over
