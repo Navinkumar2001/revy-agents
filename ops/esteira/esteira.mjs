@@ -1689,6 +1689,8 @@ export function criarEsteira({
         if (mandando.has(lido.numero)) continue;
         const card = await comAPRDeHoje(lido);
         if (!card || card.estado === "cancelado") continue;
+        // O dono parou o card: nada responde sozinho. A mensagem que ficou vai junto na próxima dele, ou no Retomar.
+        if (card.estado === "travou" && card.motivo === PARADO_PELO_DONO) continue;
         const lidos = await eventos(banco, card.numero);
         if (!pendentes(lidos).length) continue;
         if (card.estado === "pr-pronta" || card.estado === "conferir" || card.estado === "feito") await reabrirParaResponder(card, lidos);

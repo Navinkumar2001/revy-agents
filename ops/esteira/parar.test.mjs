@@ -302,6 +302,28 @@ test("Parar com o card na fila: ele não começa; a mensagem o solta", { skip: s
   await m.esteira.cancelar(card.numero); await m.esteira.ocioso();
 });
 
+test("Parar a etapa que respondia a mensagem do dono: o tique não responde por conta própria; a próxima mensagem leva a que ficou", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const card = await cardNoDev(m, banco);
+  await m.esteira.tique(); await ate(() => m.processos.length === 1);
+  await m.esteira.parar(card.numero); await m.esteira.ocioso();
+  assert.equal((await m.esteira.mensagem({ numero: card.numero, texto: "me explique de novo" })).reaberta, true);
+  await m.esteira.tique(); await ate(() => m.processos.length === 2);
+  await m.esteira.parar(card.numero);
+  // Sem esperar o tique: um turno de resposta que abrisse aqui o seguraria.
+  const volta = m.esteira.tique(); await Promise.race([volta, new Promise((r) => setTimeout(r, 1500))]);
+  const etapas = m.chamadas.map((c) => c.etapa);
+  if (etapas.length > 2) await m.esteira.cancelar(card.numero);
+  assert.deepEqual(etapas, ["dev", "dev"], "nenhum turno de resposta depois do Parar");
+  await volta;
+  assert.equal((await lerCard(banco, card.numero)).motivo, PARADO_PELO_DONO);
+  assert.equal((await m.esteira.mensagem({ numero: card.numero, texto: "agora pode" })).reaberta, true);
+  await m.esteira.tique(); await ate(() => m.processos.length === 3);
+  assert.match(m.chamadas[2].texto, /me explique de novo/); assert.match(m.chamadas[2].texto, /agora pode/);
+  await m.esteira.cancelar(card.numero); await m.esteira.ocioso();
+});
+
 test("Parar com um turno só de resposta (card travado): o turno para, não vira linha nem resposta, e não volta sozinho", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco);
