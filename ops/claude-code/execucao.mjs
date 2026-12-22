@@ -100,11 +100,14 @@ const TEM_SYSTEMD_RUN = existsSync("/usr/bin/systemd-run") || existsSync("/bin/s
 // sem essa variável o `systemd-run --user` falha, e uma conversa sem teto vale mais que todas falhando.
 // Sonda única por processo do painel: se o systemd-run recusa o teto (delegação do controller de memória, MemorySwapMax, bus),
 // todo turno falharia antes do exec. Falhou: avisa uma vez e passa a rodar direto, sem teto.
+// Sem isto, um processo do scope morto por memória (o teste ou o Chrome que o claude abriu) faz o systemd parar o scope inteiro,
+// com o claude junto (código 143, card 24). Assim morre só o que estourou, e o claude vê o comando falhar.
+const OOM_SO_O_CULPADO = ["-p", "OOMPolicy=continue"];
 let sondaSystemd = null;
 export function reiniciarSondaSystemd() { sondaSystemd = null; }
 export function sondarSystemdReal({ teto, envPainel }) {
   try {
-    const r = spawnSync("systemd-run", ["--user", "--scope", "--quiet", "--collect", "-p", `MemoryMax=${teto}`, "-p", "MemorySwapMax=1G", "--", "true"], { env: envPainel, encoding: "utf8", timeout: 10_000 });
+    const r = spawnSync("systemd-run", ["--user", "--scope", "--quiet", "--collect", "-p", `MemoryMax=${teto}`, "-p", "MemorySwapMax=1G", ...OOM_SO_O_CULPADO, "--", "true"], { env: envPainel, encoding: "utf8", timeout: 10_000 });
     if (r && r.status === 0 && !r.error) return { ok: true };
     const motivo = (r?.error?.message || String(r?.stderr ?? "").trim().split("\n")[0] || `status ${r?.status}`);
     return { ok: false, motivo };
@@ -125,7 +128,7 @@ export function comandoDoClaude({ bin, binArgs = [], args = [], ambiente, teto, 
   for (const k of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]) if (envPainel[k] !== undefined) env[k] = envPainel[k];
   return {
     comando: "systemd-run",
-    args: ["--user", "--scope", "--quiet", "--collect", `--unit=${unidade}`, "--description=claude", "-p", `MemoryMax=${teto}`, "-p", "MemorySwapMax=1G", "choom", "-n", "1000", "--",
+    args: ["--user", "--scope", "--quiet", "--collect", `--unit=${unidade}`, "--description=claude", "-p", `MemoryMax=${teto}`, "-p", "MemorySwapMax=1G", ...OOM_SO_O_CULPADO, "choom", "-n", "1000", "--",
       ...(tinhaSystemd ? [] : ["env", "-u", "XDG_RUNTIME_DIR", "-u", "DBUS_SESSION_BUS_ADDRESS"]), bin, ...binArgs, ...args],
     env,
   };
@@ -190,6 +193,11 @@ export function ondeEstaASessao({ configDir, cwd, sessao }) {
   } catch (e) { return `não consegui procurar o transcript (${e?.message ?? e})`; }
 }
 
+// Morto de fora (SIGKILL ou SIGTERM que o painel não mandou): na prática, falta de memória. O código sozinho não diz nada ao dono.
+export const motivoDaSaida = (codigo) => (codigo === 137 || codigo === 143 || codigo === null
+  ? "O computador encerrou o Claude no meio do trabalho, provavelmente por falta de memória. Tente de novo."
+  : `o claude saiu com código ${codigo}`);
+
 const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true });
 
 // `binArgs` vai antes dos argumentos (os testes usam `node claude-falso.mjs`). O prompt vai pelo stdin: as flags
@@ -226,6 +234,9 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       : { ...(livre ? ambienteLivre(process.env) : ambienteDoFilho(process.env)), ...env };
     if (!restrito) {
       for (const k of SEM_CHAVE) delete ambiente[k];
+      // O card sobe cópias da app para testar, e a do próprio painel herdava o banco de verdade (card 25). Quem precisa dele (MCP e
+      // hook do brain) lê do .env do workspace.
+      if (esteira) delete ambiente.BRAIN_DB_URL;
       // Com a pasta de uma conta, o login é o dela: um token OAuth do painel ganharia da pasta e rodaria tudo numa conta só.
       if (env?.CLAUDE_CONFIG_DIR) delete ambiente.CLAUDE_CODE_OAUTH_TOKEN;
       if (provedor) {
@@ -362,7 +373,7 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       const r = fluxo.resultado();
       // Sem `result`, mas com o limite da assinatura recusado no fluxo: o erro leva o limite para o painel dizer quando volta.
       const comLimite = (e) => (r.limite ? Object.assign(e, { limite: r.limite, ...(r.janelas && { janelas: r.janelas }) }) : e);
-      if (!r.completo && codigo !== 0) return falha(comLimite(new Error(erros.trim().split("\n").pop() || `o claude saiu com código ${codigo}`)));
+      if (!r.completo && codigo !== 0) return falha(comLimite(new Error(erros.trim().split("\n").pop() || motivoDaSaida(codigo))));
       if (!r.completo) return falha(comLimite(new Error("o fluxo do Claude Code acabou sem resultado")));
       // Provedor sem usage por chamada no fluxo (DeepSeek): o contexto da última chamada vem do transcript, já fechado.
       if (r.uso && r.uso.contexto === null) {

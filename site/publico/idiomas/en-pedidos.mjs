@@ -28,7 +28,7 @@ export default {
   // O nome da ação sem os dados dela, como a rotina a descreve (fraseDaTool).
   ...Object.fromEntries(['responder o e-mail', 'encaminhar o e-mail', 'mandar um e-mail', 'criar um rascunho de e-mail', 'compartilhar o arquivo'].map((pt) => [`${pt} pelo {0}`, `${ACOES[pt]} through {0}`])),
   ...Object.fromEntries(Object.entries(VERBOS).map(([pt, en]) => [`${pt} no {0}`, `${en.replace(/ (to|of)$/, '')} in {0}`])),
-  'Clicar em "{0}"': 'Click "{0}"', 'Rodar código na página': 'Run code on the page', 'Enviar arquivo pela página': 'Upload a file through the page',
+  'Usar o navegador: {0}': 'Use the browser: {0}', 'Clicar em "{0}"': 'Click "{0}"', 'Rodar código na página': 'Run code on the page', 'Enviar arquivo pela página': 'Upload a file through the page',
   'Confirmar a caixa de diálogo da página': "Confirm the page's dialog box", 'Preencher formulário': 'Fill in a form',
   'fazer uma ação automática na página que abri': 'run an automatic action on the page I opened', 'clicar em {0}': 'click {0}', 'enviar um arquivo pelo site': 'upload a file through the site',
   'confirmar um aviso do site': 'confirm a notice on the site', 'preencher um formulário do site': 'fill in a form on the site',

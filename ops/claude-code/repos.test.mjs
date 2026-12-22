@@ -13,14 +13,14 @@ const atualizarRepoTravado = (o) => atualizarSoLeitura({ slug: UB, ...o });
 import { TRAVAS_GIT } from './git-seguro.mjs';
 import { join, resolve } from 'node:path';
 
-const apelidos = { 'caixa-de-ferramentas': { repo: 'AcmeLabs/caixa-de-ferramentas', apelidos: ['repo travado'] }, crm: { repo: 'gustavocardoso/crm-exemplo', apelidos: ['crm'] } };
-const local = ['loja-exemplo', 'site'];
+const apelidos = { 'caixa-de-ferramentas': { repo: 'AcmeLabs/caixa-de-ferramentas', apelidos: ['caixa'] }, crm: { repo: 'gustavocardoso/loja-virtual', apelidos: ['crm'] } };
+const local = ['agenda', 'site'];
 
 test('acha o repo citado: pasta local, apelido, dono/nome explícito, caixa-de-ferramentas', () => {
-  assert.deepEqual(acharRepo('no loja-exemplo, corrige o botão', { local, apelidos }), { nome: 'loja-exemplo', repo: null });
-  assert.deepEqual(acharRepo('No CRM, muda a mensagem', { local, apelidos }), { nome: 'crm', repo: 'gustavocardoso/crm-exemplo' });
+  assert.deepEqual(acharRepo('no agenda, corrige o botão', { local, apelidos }), { nome: 'agenda', repo: null });
+  assert.deepEqual(acharRepo('No CRM, muda a mensagem', { local, apelidos }), { nome: 'crm', repo: 'gustavocardoso/loja-virtual' });
   assert.deepEqual(acharRepo('olha o gustavocardoso/novo-app e lista os arquivos', { local, apelidos }), { nome: 'novo-app', repo: 'gustavocardoso/novo-app' });
-  assert.deepEqual(acharRepo('no repo travado, onde fica o login?', { local, apelidos }), { nome: 'caixa-de-ferramentas', repo: 'AcmeLabs/caixa-de-ferramentas' });
+  assert.deepEqual(acharRepo('na caixa, onde fica o login?', { local, apelidos }), { nome: 'caixa-de-ferramentas', repo: 'AcmeLabs/caixa-de-ferramentas' });
   assert.deepEqual(acharRepo('lê AcmeLabs/caixa-de-ferramentas', { local, apelidos }), { nome: 'caixa-de-ferramentas', repo: 'AcmeLabs/caixa-de-ferramentas' });
 });
 

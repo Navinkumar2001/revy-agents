@@ -49,7 +49,7 @@ import { criarAvisos } from '../../ops/esteira/avisos.mjs';
 import { criarLeitorDoDeploy } from '../../ops/operacao/estado-do-deploy.mjs';
 import { criarLeitorGitHub } from '../../ops/esteira/vigia.mjs';
 import { enviosDoMotor } from '../../ops/aprovacao/envios-do-motor.mjs';
-import { criarRotasEsteira, ligarDespachante, ROTAS_POST_ESTEIRA } from './esteira.mjs';
+import { criarRotasEsteira, ligarEsteira, ROTAS_POST_ESTEIRA } from './esteira.mjs';
 import { criarBuscas } from '../../ops/prospeccao/busca.mjs';
 import { ehLoopbackDireto } from './loopback.mjs';
 import { LIMITE_TOOL, ROTA_TOOL, bancoDaProspeccao, criarRotasProspeccao, ehRotaPostProspeccao } from './prospeccao.mjs';
@@ -71,6 +71,7 @@ import { memoriaProjetosLigada, coletaFontesLigada } from '../../ops/empresa/mem
 import { FONTES as FONTES_COLETA, coletaDisponivel, contaDaColeta, gravarChave, lerChaves } from '../../ops/conexoes/fontes-coleta.mjs';
 import { MAX_AUDIO_BYTES, audioLigado, transcrever } from './transcricao.mjs';
 import { bancoPreguicoso } from '../../ops/comum/banco.mjs';
+import { quandoForOPainel } from '../../ops/comum/painel-unico.mjs';
 import { avisarNoTelegram } from '../../ops/prospeccao/aviso-telegram.mjs';
 import { recuperarExecucoes } from '../../ops/prospeccao/rodadas.mjs';
 import { criarExecutor as criarExecutorDeRespostas } from '../../ops/prospeccao/executor.mjs';
@@ -1997,65 +1998,64 @@ function iniciar() {
       validador,
     });
     servidor.on('close', () => validador.parar());
-    // Turnos do chat comum que o reinício cortou (retomar-chat.mjs): depois do pararEscoposOrfaos, nenhum claude antigo mexe na
-    // worktree enquanto a conversa roda de novo.
-    servidor.retomarChat().catch((e) => console.error(`Painel: o chat não retomou: ${e?.message ?? e}`));
-    // Worktrees de conversa do Claude Code paradas há 7 dias saem (a branch fica).
-    claudeCode.limpar().catch(() => {});
-    setInterval(() => claudeCode.limpar().catch(() => {}), 6 * 3600_000).unref();
-    // Esteira (módulo desenvolvedor): os scopes órfãos já pararam acima; só então o recuperar reabre as etapas, e só depois
-    // o despachante começa (na hora, com o relógio de rede). O servidor ao fechar para os dois.
-    if (servidor.esteira) {
-      const esteira = servidor.esteira;
-      let desligar = null, fechado = false;
-      servidor.on('close', () => { fechado = true; desligar?.(); });
-      Promise.resolve().then(() => esteira.recuperar()).catch((e) => console.error(`Painel: a esteira não recuperou: ${e?.message ?? e}`)).then(() => {
-        if (fechado) return;
-        desligar = ligarDespachante(esteira, raizDoPainel);
-      });
-    }
-    // Prospecção: busca que o restart cortou vira interrompida e o container dela sai.
-    // E a execução do chat que ficou `rodando` morreu com o processo: fecha, senão o agente trava no 409 e o token seguiria vivo.
+    // O trabalho de fundo é de um painel só por banco (ops/comum/painel-unico.mjs): a cópia que um card ou uma pessoa abrir com o
+    // mesmo banco mostra as telas e não reabre card, rotina nem conversa. Começa quando o banco responde.
     let pararRespostas = null;
-    if (moduloLigado('prospeccao', raizDoPainel)) {
-      // Rodada de respostas: o serviço grava `na-fila` + NOTIFY e o executor roda o claude restrito aqui, na vaga do painel.
-      // Só depois de fechar o que ficou `rodando`: a que estava `na-fila` segue na fila.
-      const executorDeRespostas = criarExecutorDeRespostas({ raiz: raizDoPainel, banco: bancoDaProspeccao(banco), vagas: claudeCode.vagas, porta, rodar: rodarDoClaude, env: process.env, bin: BINARIO(process.env) });
-      pararRespostas = () => executorDeRespostas.parar().catch(() => {});
-      recuperarExecucoes(bancoDaProspeccao(banco)).catch((e) => console.error(`Painel: as execuções da prospecção não se recuperaram: ${e?.message ?? e}`)).then(() => executorDeRespostas.iniciar());
-    }
-    servidor.buscasDaProspeccao?.recuperar().catch((e) => console.error(`Painel: as buscas da prospecção não se recuperaram: ${e?.message ?? e}`));
-    // Rotina de horário de agente que conversa no Claude Code (o de esteira e o de Prospecção): o timer abre a conversa e
-    // põe o item na fila; aqui ela roda no Claude Code, nessa conversa, como uma mensagem do chat (ops/rotinas/no-chat.mjs).
-    // Um item por vez, a cada 30 s. Sem rotina desses agentes, o tique não consulta o banco.
-    {
-      const rotinasNoChat = criarRotinasNoChat({
-        raiz: raizDoPainel, fila: filaNoBanco(servidor.abrirBanco), conversas: criarConversas(banco), claudeCode,
-        enviar: entregaDoAmbiente(raizDoPainel, { ambiente: process.env }), durante: (fn) => (ocupacao ? ocupacao.durante(fn) : fn()), avisar: servidor.avisarAgente,
-      });
-      let relogioNoChat = null, noChatFechado = false;
-      servidor.on('close', () => { noChatFechado = true; clearInterval(relogioNoChat); });
-      Promise.resolve().then(() => rotinasNoChat.recuperar()).catch((e) => console.error(`Painel: as rotinas no chat não recuperaram: ${e?.message ?? e}`)).then(() => {
-        if (noChatFechado) return;
-        relogioNoChat = setInterval(() => { rotinasNoChat.tique().catch((e) => console.error(`Painel: rotina no chat falhou: ${e?.message ?? e}`)); }, 30_000);
-        relogioNoChat.unref();
-      });
-    }
-    // Rotinas por evento com executor claude-code: só com o módulo ligado na subida; desligado, nada é criado. O recuperar
-    // devolve à fila o que morreu com o processo anterior e só depois o relógio de 60 s começa. Um item por vez.
-    if (moduloLigado('rotinasEvento', raizDoPainel)) {
-      const executorRotinas = criarExecutorDeRotinas({
-        raiz: raizDoPainel, fila: filaNoBanco(servidor.abrirBanco), claudeCode, esteira: servidor.esteira, registro: servidor.aprovacoes, github: criarGitHub(),
-        enviarAoDono: (texto, opcoes) => enviosDoMotor(raizDoPainel, { ambiente: process.env }).enviarAoDono(texto, opcoes),
-      });
-      let relogioRotinas = null, rotinasFechadas = false;
-      servidor.on('close', () => { rotinasFechadas = true; clearInterval(relogioRotinas); });
-      Promise.resolve().then(() => executorRotinas.recuperar()).catch((e) => console.error(`Painel: as rotinas por evento não recuperaram: ${e?.message ?? e}`)).then(() => {
-        if (rotinasFechadas) return;
-        relogioRotinas = setInterval(() => { executorRotinas.tique().catch(() => {}); }, 60_000);
-        relogioRotinas.unref();
-      });
-    }
+    const soltarFundo = quandoForOPainel(() => {
+      // Turnos do chat comum que o reinício cortou (retomar-chat.mjs): depois do pararEscoposOrfaos, nenhum claude antigo mexe na
+      // worktree enquanto a conversa roda de novo.
+      servidor.retomarChat().catch((e) => console.error(`Painel: o chat não retomou: ${e?.message ?? e}`));
+      // Worktrees de conversa do Claude Code paradas há 7 dias saem (a branch fica).
+      claudeCode.limpar().catch(() => {});
+      setInterval(() => claudeCode.limpar().catch(() => {}), 6 * 3600_000).unref();
+      // Esteira (módulo desenvolvedor): os scopes órfãos já pararam acima; só então o recuperar reabre as etapas, e só depois
+      // o despachante começa (na hora, com o relógio de rede). O servidor ao fechar para os dois.
+      if (servidor.esteira) {
+        servidor.on('close', ligarEsteira(servidor.esteira, raizDoPainel));
+      }
+      // Prospecção: busca que o restart cortou vira interrompida e o container dela sai.
+      // E a execução do chat que ficou `rodando` morreu com o processo: fecha, senão o agente trava no 409 e o token seguiria vivo.
+      if (moduloLigado('prospeccao', raizDoPainel)) {
+        // Rodada de respostas: o serviço grava `na-fila` + NOTIFY e o executor roda o claude restrito aqui, na vaga do painel.
+        // Só depois de fechar o que ficou `rodando`: a que estava `na-fila` segue na fila.
+        const executorDeRespostas = criarExecutorDeRespostas({ raiz: raizDoPainel, banco: bancoDaProspeccao(banco), vagas: claudeCode.vagas, porta, rodar: rodarDoClaude, env: process.env, bin: BINARIO(process.env) });
+        pararRespostas = () => executorDeRespostas.parar().catch(() => {});
+        recuperarExecucoes(bancoDaProspeccao(banco)).catch((e) => console.error(`Painel: as execuções da prospecção não se recuperaram: ${e?.message ?? e}`)).then(() => executorDeRespostas.iniciar());
+      }
+      servidor.buscasDaProspeccao?.recuperar().catch((e) => console.error(`Painel: as buscas da prospecção não se recuperaram: ${e?.message ?? e}`));
+      // Rotina de horário de agente que conversa no Claude Code (o de esteira e o de Prospecção): o timer abre a conversa e
+      // põe o item na fila; aqui ela roda no Claude Code, nessa conversa, como uma mensagem do chat (ops/rotinas/no-chat.mjs).
+      // Um item por vez, a cada 30 s. Sem rotina desses agentes, o tique não consulta o banco.
+      {
+        const rotinasNoChat = criarRotinasNoChat({
+          raiz: raizDoPainel, fila: filaNoBanco(servidor.abrirBanco), conversas: criarConversas(banco), claudeCode,
+          enviar: entregaDoAmbiente(raizDoPainel, { ambiente: process.env }), durante: (fn) => (ocupacao ? ocupacao.durante(fn) : fn()), avisar: servidor.avisarAgente,
+        });
+        let relogioNoChat = null, noChatFechado = false;
+        servidor.on('close', () => { noChatFechado = true; clearInterval(relogioNoChat); });
+        Promise.resolve().then(() => rotinasNoChat.recuperar()).catch((e) => console.error(`Painel: as rotinas no chat não recuperaram: ${e?.message ?? e}`)).then(() => {
+          if (noChatFechado) return;
+          relogioNoChat = setInterval(() => { rotinasNoChat.tique().catch((e) => console.error(`Painel: rotina no chat falhou: ${e?.message ?? e}`)); }, 30_000);
+          relogioNoChat.unref();
+        });
+      }
+      // Rotinas por evento com executor claude-code: só com o módulo ligado na subida; desligado, nada é criado. O recuperar
+      // devolve à fila o que morreu com o processo anterior e só depois o relógio de 60 s começa. Um item por vez.
+      if (moduloLigado('rotinasEvento', raizDoPainel)) {
+        const executorRotinas = criarExecutorDeRotinas({
+          raiz: raizDoPainel, fila: filaNoBanco(servidor.abrirBanco), claudeCode, esteira: servidor.esteira, registro: servidor.aprovacoes, github: criarGitHub(),
+          enviarAoDono: (texto, opcoes) => enviosDoMotor(raizDoPainel, { ambiente: process.env }).enviarAoDono(texto, opcoes),
+        });
+        let relogioRotinas = null, rotinasFechadas = false;
+        servidor.on('close', () => { rotinasFechadas = true; clearInterval(relogioRotinas); });
+        Promise.resolve().then(() => executorRotinas.recuperar()).catch((e) => console.error(`Painel: as rotinas por evento não recuperaram: ${e?.message ?? e}`)).then(() => {
+          if (rotinasFechadas) return;
+          relogioRotinas = setInterval(() => { executorRotinas.tique().catch(() => {}); }, 60_000);
+          relogioRotinas.unref();
+        });
+      }
+    }, { raiz: raizDoPainel });
+    servidor.on('close', soltarFundo);
     servidor.on('error', () => {
       console.error('Painel: não foi possível abrir a porta local.');
       process.exitCode = 1;

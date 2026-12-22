@@ -69,10 +69,11 @@ export function juntar(estado, eventos, titulos = {}) {
       continue;
     }
     // O dono mandou uma mensagem no meio do turno e o Claude Code a leu (site/servidor/claude-code.mjs): o corte guarda quantos
-    // passos havia e o texto que ele tinha acabado de escrever. A tela corta o bloco ali (partes-do-turno.mjs).
+    // passos havia e o texto que ele tinha acabado de escrever (`texto`, inteiro, quando o servidor o tem; senão o que chegou ao
+    // vivo). A tela corta o bloco ali (partes-do-turno.mjs).
     if (e.tipo === 'lida') {
       if (typeof e.id === 'string' && !(estado.cortes ??= []).some(c => c.id === e.id)) {
-        estado.cortes.push({ id: e.id, n: estado.passos.length, parcial: estado.parcial });
+        estado.cortes.push({ id: e.id, n: estado.passos.length, parcial: typeof e.texto === 'string' && e.texto ? e.texto : estado.parcial });
         if (estado.parcial) { estado.parcialCortado = estado.parcial; estado.parcial = ''; }
       }
       continue;

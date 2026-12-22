@@ -338,6 +338,13 @@ test('passoParaGravar: o passo segurado guarda o id do pedido e se foi barrado; 
   assert.deepEqual(passoParaGravar({ rotulo: 'x', ms: 90, ok: false, sim: '../x', barrado: true }), { rotulo: 'x', ms: 90, ok: false });
 });
 
+test('juntar: a fala inteira que veio com a leitura vale mais que o texto ao vivo, que pode ter perdido o fim', () => {
+  const e = novoPassos();
+  juntar(e, [{ tipo: 'inicio' }, { tipo: 'parcial', texto: 'viajar e construir' }, { tipo: 'lida', id: 'm1', texto: 'viajar e construir melhor.' }]);
+  assert.deepEqual(e.cortes, [{ id: 'm1', n: 0, parcial: 'viajar e construir melhor.' }]);
+  assert.equal(e.parcial, '');
+});
+
 test('juntar: a mensagem do meio lida vira corte, com os passos até ali e o texto que ele tinha escrito; o parcial repetido não volta', () => {
   const e = juntar(novoPassos(), [
     { tipo: 'inicio', t: 1 }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo' }, { tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Lendo', ms: 5 },

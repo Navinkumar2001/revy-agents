@@ -526,7 +526,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     for (const e of lista) {
       if (e?.tipo === 'passo' && e.fase === 'inicio' && !puladas.has(e.id)) itens.push({ tipo: 'passo' });
       else if (e?.tipo === 'texto' && typeof e.texto === 'string' && e.texto.trim()) itens.push({ tipo: 'texto', texto: e.texto });
-      else if (e?.tipo === 'lida' && lidas.has(e.id)) itens.push({ tipo: 'lida', id: e.id, parcial: '' });
+      else if (e?.tipo === 'lida' && lidas.has(e.id)) itens.push({ tipo: 'lida', id: e.id, parcial: lidas.get(e.id).antes ?? e.texto ?? '' });
       else if (e?.tipo === 'cutucada' && Array.isArray(e.ids)) itens.push({ tipo: 'cutucada', ids: e.ids });
     }
     return itens;
@@ -554,7 +554,9 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
           if (!m || m.lida || !m.entregue) continue;
           if (noFim && !achada?.conduzida) { m.entregue = false; await t.controle?.retirar(id); continue; }
           m.lida = true;
-          gravar({ tipo: 'lida', id });
+          // O que ele tinha acabado de dizer, inteiro, fica no bloco de antes da mensagem (a continuação calada não aparece).
+          if (typeof achada?.antes === 'string' && !soNadaAFazer(achada.antes)) m.antes = achada.antes;
+          gravar({ tipo: 'lida', id, ...(m.antes && { texto: m.antes }) });
           t.mudouMeio();
         }
       }

@@ -205,7 +205,7 @@ test('destino: remoto trocado para o caixa-de-ferramentas (fetch ou push) é rec
 
 test('destino: o repo tem que ser o esperado da conversa (alias aponta para outro nome)', async (t) => {
   const c = tudo(t); repoNoGithub(c, 'crm', 'https://github.com/gustavocardoso/trocado.git');
-  const f = falsos(); const { r } = await mensagem(c, f, { slug: 'gustavocardoso/crm-exemplo' });
+  const f = falsos(); const { r } = await mensagem(c, f, { slug: 'gustavocardoso/loja-virtual' });
   assert.match(r.erro, /esperado/); assert.equal(f.empurrou(), false);
 });
 

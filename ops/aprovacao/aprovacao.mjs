@@ -179,6 +179,12 @@ export function fraseDaTool(nome) {
   return /\b(agenda|no|na|pelo|pela) /.test(acao) ? acao : `${acao} pelo ${onde}`;
 }
 
+// Ações do navegador que passam sem cartão (ou cujo cartão depende dos parâmetros, abaixo). Lista fechada: a tool que o Playwright
+// MCP renomear ou ganhar numa versão nova pede "sim" até alguém a classificar aqui. Foi assim que `run_code` virou
+// `run_code_unsafe`, que roda Node no processo do MCP, e passou direto.
+const NAVEGADOR_LIVRE = new Set(["navigate", "navigate_back", "navigate_forward", "reload", "snapshot", "find", "take_screenshot", "click", "hover", "type",
+  "press_key", "select_option", "check", "uncheck", "fill_form", "handle_dialog", "wait_for", "tabs", "close", "resize", "console_messages", "network_requests", "network_request"]);
+
 // null quando a tool passa direto; senão o que o cartão mostra: { titulo, onde, detalhes: [[rótulo, valor]] }.
 export function precisaDeSim(toolName, params = {}) {
   const nome = String(toolName ?? "");
@@ -189,10 +195,11 @@ export function precisaDeSim(toolName, params = {}) {
     const acao = nav[1], alvo = corta(String(p.element ?? "").replace(/["“”]/g, ""), 80), onde = "Navegador · seu Chrome";
     const doAlvo = alvo ? [["Elemento", alvo]] : [];
     if (acao === "click" && ARRISCADO.test(alvo)) return { titulo: `Clicar em "${alvo}"`, onde, detalhes: [] };
-    if (acao === "evaluate" || acao === "run_code") return { titulo: "Rodar código na página", onde, detalhes: [...doAlvo, ["Código", corta(p.function ?? p.code, 160)]] };
-    if (acao === "file_upload") return { titulo: "Enviar arquivo pela página", onde, detalhes: [["Arquivos", corta((Array.isArray(p.paths) ? p.paths : []).map((c) => String(c).split(/[\\/]/).pop()).join(", "), 160)]] };
+    if (acao === "evaluate" || acao.startsWith("run_code")) return { titulo: "Rodar código na página", onde, detalhes: [...doAlvo, ["Código", corta(p.function ?? p.code, 160)]] };
+    if (acao === "file_upload" || (acao === "drop" && Array.isArray(p.paths) && p.paths.length)) return { titulo: "Enviar arquivo pela página", onde, detalhes: [["Arquivos", corta((Array.isArray(p.paths) ? p.paths : []).map((c) => String(c).split(/[\\/]/).pop()).join(", "), 160)]] };
     if (acao === "handle_dialog" && p.accept === true) return { titulo: "Confirmar a caixa de diálogo da página", onde, detalhes: p.promptText ? [["Texto", corta(p.promptText, 160)]] : [] };
     if (acao === "fill_form" && Array.isArray(p.fields) && p.fields.some((f) => ARRISCADO.test(String(f?.name ?? "")))) return { titulo: "Preencher formulário", onde, detalhes: [] };
+    if (!NAVEGADOR_LIVRE.has(acao)) return { titulo: `Usar o navegador: ${corta(acao.replace(/_/g, " "), 60)}`, onde, detalhes: doAlvo };
     return null;
   }
   const mcp = /^(.+?)__(.+)$/.exec(nome);

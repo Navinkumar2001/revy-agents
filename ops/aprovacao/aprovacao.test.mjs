@@ -17,7 +17,10 @@ test("navegador: ler, navegar, digitar, Enter e tirar print passam; clique em En
     assert.deepEqual(precisaDeSim(nav("click"), { element, ref: "e9" }), { titulo: `Clicar em "${element}"`, onde: "Navegador · seu Chrome", detalhes: [] }, element);
   assert.equal(precisaDeSim(nav("click"), { element: 'botão "Enviar" do formulário', ref: "e2" }).titulo, 'Clicar em "botão Enviar do formulário"');
   assert.ok(precisaDeSim(nav("evaluate"), { function: "() => 1" }));
-  assert.ok(precisaDeSim(nav("run_code"), { code: "await page.click('x')" }));
+  for (const t of ["run_code", "run_code_unsafe"]) assert.equal(precisaDeSim(nav(t), { code: "await page.click('x')" }).titulo, "Rodar código na página", t);
+  assert.deepEqual(precisaDeSim(nav("drop"), { element: "área", paths: ["/a/.env"] }).detalhes, [["Arquivos", ".env"]]);
+  // Tool que o Playwright MCP ganhar ou renomear pede "sim" até ser classificada.
+  for (const t of ["cookie_get", "storage_state", "route", "run_script_novo"]) assert.ok(precisaDeSim(nav(t), {}), t);
   assert.deepEqual(precisaDeSim(nav("file_upload"), { paths: ["C:\\a\\b\\nota.pdf"] }).detalhes, [["Arquivos", "nota.pdf"]]);
   assert.ok(precisaDeSim(nav("handle_dialog"), { accept: true }));
 });

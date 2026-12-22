@@ -645,8 +645,12 @@ test('gateway: lerMeioNoGateway acha as do meio pelo idempotencyKey "<id>:user" 
   assert.equal(lerMeio(['m1']).size, 0, 'ainda não entrou');
   g.evento(3, desde + 3000, { role: 'user', content: 'quantos?', idempotencyKey: 'm1:user', __openclaw: { steerTargetRunId: 'principal' } });
   g.evento(4, desde + 4000, { role: 'user', content: 'e depois?', idempotencyKey: 'm2:user' });
-  assert.deepEqual([...lerMeio(['m1', 'm2', 'm3'])], [['m1', { conduzida: true }], ['m2', { conduzida: false }]]);
+  assert.deepEqual([...lerMeio(['m1', 'm2', 'm3'])], [['m1', { conduzida: true, antes: 'Vou ler.' }], ['m2', { conduzida: false }]]);
   assert.deepEqual([...lerMeio(['m2'])], [['m2', { conduzida: false }]], 'só as pedidas');
+  // A fala que chamou tool já é texto entre passos: não vem de novo como a de antes da mensagem.
+  g.evento(5, desde + 5000, { role: 'assistant', stopReason: 'toolUse', content: [{ type: 'text', text: 'Abrindo.' }] });
+  g.evento(6, desde + 6000, { role: 'user', content: 'e agora?', idempotencyKey: 'm3:user' });
+  assert.deepEqual([...lerMeio(['m3'])], [['m3', { conduzida: false }]]);
   assert.equal(lerMeioNoGateway({ estado, entrada: '../fora', conversa: CONVERSA, desde, ids: ['m1'], abrir: () => { throw new Error('não abre'); } }).size, 0);
   g.fechar();
 });

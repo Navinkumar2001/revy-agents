@@ -80,6 +80,23 @@ test('meio (gateway): a mensagem vai ao turno, a leitura grava `lida`, e a troca
   assert.deepEqual(troca.map((x) => [x.role, x.texto]), [['user', 'lê os sete'], ['assistant', ''], ['user', 'oq ta fazendo? quantos já leu?'], ['assistant', 'Li 2 de 7, sigo.'], ['assistant', 'Li os sete.']]);
 });
 
+test('meio (gateway): o texto que ele fechava quando a mensagem chegou é gravado inteiro, mesmo sem navegador e acima do teto dos passos', async (t) => {
+  const m = await montar(t), inteiro = `${'linha de chuva '.repeat(700)}e construir melhor.`;
+  m.usar({ rodar: async ({ passo, enviadas, consumidas, vez }) => {
+    if (vez > 1) return NADA_A_FAZER;
+    passo({ tipo: 'parcial', texto: inteiro.slice(0, -8) });
+    await ate(() => enviadas.length === 1);
+    consumidas.set(enviadas[0].id, { conduzida: true, antes: inteiro });
+    await ate(() => eventos(m.estado).some((e) => e.tipo === 'lida'));
+    return 'Já acabei.';
+  } });
+  const turno = m.ag.enviar({ texto: 'escreve', conversa: CONVERSA, ouvirNoMeio: true });
+  await ate(() => m.ag.andamento()[0]?.ouve === true);
+  const { id } = await m.ag.mensagemNoMeio({ conversa: CONVERSA, texto: 'quanto falta?' });
+  const r = await turno;
+  assert.deepEqual(r.partes, [{ fala: inteiro }, { meio: id }, { fala: 'Já acabei.' }]);
+});
+
 test('meio (gateway): leu e foi à próxima ferramenta calado: um lembrete na hora; calado até o fim, o turno curto responde', async (t) => {
   const m = await montar(t);
   m.usar({
