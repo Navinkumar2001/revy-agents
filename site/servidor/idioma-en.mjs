@@ -357,6 +357,8 @@ export default {
   "Enviei para a {0}, mas não consegui fechar a PR: {1}": "Sent to {0}, but the PR couldn't be closed: {1}",
   "Clicar em \"{0}\"": "Click \"{0}\"",
   "Rodar código na página": "Run code on the page",
+  "Usar o navegador: {0}": "Use the browser: {0}",
+  "O computador encerrou o Claude no meio do trabalho, provavelmente por falta de memória. Tente de novo.": "The computer stopped Claude mid-task, probably because it ran out of memory. Try again.",
   "Enviar arquivo pela página": "Upload a file through the page",
   "Confirmar a caixa de diálogo da página": "Confirm the page's dialog",
   "Preencher formulário": "Fill in a form",
