@@ -1797,7 +1797,7 @@ function botaoDoTrace(card, m) {
   const t = montarTrace(m);
   if (!t) return;
   const b = elemento('button', undefined, 'cv-cartao-trace'); b.type = 'button';
-  b.innerHTML = `${ICONE_TRACE}<span>Trace</span>`; b.setAttribute('aria-label', m.etapa ? tx`Abrir o Trace da etapa ${rotuloDoTurno(m)}` : tx('Abrir o Trace desta resposta'));
+  b.innerHTML = txHtml`${ICONE_TRACE}<span>Trace</span>`; b.setAttribute('aria-label', m.etapa ? tx`Abrir o Trace da etapa ${rotuloDoTurno(m)}` : tx('Abrir o Trace desta resposta'));
   b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); abrirTrace(t, { agente: agenteFixo?.nome ?? tx('Revy'), volta: b, titulo: m.etapa ? tx`Trace · ${rotuloDoTurno(m)}` : tx('Trace') }); });
   card.querySelector('.cv-cartao-tempo').after(b);
 }
@@ -1812,7 +1812,7 @@ const agoraDoServidor = (estado) => (estado.relogio ? estado.relogio.t + (Date.n
 function botaoDoTraceAoVivo(card, estado) {
   if (card.querySelector('.cv-cartao-trace') || !montarTrace(mensagemAoVivo(estado, agoraDoServidor(estado)))) return;
   const b = elemento('button', undefined, 'cv-cartao-trace'); b.type = 'button';
-  b.innerHTML = `${ICONE_TRACE}<span>Trace</span>`; b.setAttribute('aria-label', tx('Abrir o Trace deste turno, ao vivo'));
+  b.innerHTML = txHtml`${ICONE_TRACE}<span>Trace</span>`; b.setAttribute('aria-label', tx('Abrir o Trace deste turno, ao vivo'));
   b.addEventListener('click', e => {
     e.preventDefault(); e.stopPropagation();
     const m = () => { const x = mensagemAoVivo(estado, agoraDoServidor(estado)); return { ...x, aprovacoes: aprovacoesFrescas(x.aprovacoes) }; }, d = abrirTrace(montarTrace(m()), { agente: agenteFixo?.nome ?? tx('Revy'), volta: b, titulo: m().etapa ? tx`Trace · ${rotuloDoTurno(m())} · ao vivo` : tx('Trace · ao vivo') });

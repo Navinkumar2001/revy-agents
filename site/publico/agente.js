@@ -35,7 +35,7 @@ const csrf = csrfDaRede;
 
 function naoExiste(texto) {
   document.title = tx('Configurar agente · Revy');
-  raiz.innerHTML = `<div class="nao-existe vidro bloco"><p>${escapar(texto)}</p><a class="acao" href="/">Voltar para a Equipe</a></div>`;
+  raiz.innerHTML = txHtml`<div class="nao-existe vidro bloco"><p>${escapar(texto)}</p><a class="acao" href="/">Voltar para a Equipe</a></div>`;
 }
 const confere = (agentes, opcoes) => {
   if (!agentes.agentes?.[0] || !Array.isArray(opcoes.contas)) throw Object.assign(new Error(tx('O painel respondeu de um jeito inesperado.')), { status: 502 });
@@ -94,7 +94,7 @@ function montarPrincipal(d, { gradeAberta = false } = {}) {
   inicial = { ...agente, contas: agente.contas.filter((c) => idsDasOpcoes.has(c.id)).map((c) => c.id) };
   document.title = tx`Configurar ${agente.nome} · Revy`;
 
-  raiz.innerHTML = `<a class="acao fantasma voltar" href="/conversa?agente=${encodeURIComponent(id)}">← Voltar para a conversa</a>
+  raiz.innerHTML = txHtml`<a class="acao fantasma voltar" href="/conversa?agente=${encodeURIComponent(id)}">← Voltar para a conversa</a>
 <h1 id="t-config">Configurar ${escapar(agente.nome)}</h1>
 <div class="bloco vidro"><div class="retrato"><span data-re="retrato"></span><div><b>Personagem</b><button type="button" class="acao" id="trocar-p" aria-expanded="false">Trocar personagem</button></div></div></div>
 <div id="form"></div>

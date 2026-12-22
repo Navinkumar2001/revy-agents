@@ -194,7 +194,7 @@ function montarWhatsapp({ id, nomeAgente, aviso, esconder }) {
 export function montarCanais({ id, nomeAgente, aviso, comWhatsapp = false }) {
   const sec = document.createElement('section');
   sec.className = 'onde-falar'; sec.id = 'onde-falar'; sec.setAttribute('aria-labelledby', 'onde-falar-t');
-  sec.innerHTML = `<div class="canais-cab"><h2 id="onde-falar-t">Onde falar com ${escapar(nomeAgente)}</h2><p>${comWhatsapp ? tx('Ligue um canal ou os dois. Você escolhe por onde conversar.') : tx`Ligue o Telegram para conversar com ${escapar(nomeAgente)} pelo celular.`}</p></div><div class="canais-par"></div>`;
+  sec.innerHTML = txHtml`<div class="canais-cab"><h2 id="onde-falar-t">Onde falar com ${escapar(nomeAgente)}</h2><p>${comWhatsapp ? tx('Ligue um canal ou os dois. Você escolhe por onde conversar.') : tx`Ligue o Telegram para conversar com ${escapar(nomeAgente)} pelo celular.`}</p></div><div class="canais-par"></div>`;
   const par = sec.querySelector('.canais-par');
   const paineis = [];
   const escondidos = new Set();

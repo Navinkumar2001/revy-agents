@@ -111,7 +111,7 @@ export function montarFormulario({ raiz, opcoes, inicial, aoMudar }) {
   let estado = estadoInicial(inicial, opcoes);
   const revy = inicial?.id === 'revy';
   raiz.classList.add('agente-form');
-  raiz.innerHTML = `<div class="af-bloco vidro"><h2>Personagem</h2><div data-af="personagens"></div></div>
+  raiz.innerHTML = txHtml`<div class="af-bloco vidro"><h2>Personagem</h2><div data-af="personagens"></div></div>
 <div class="af-bloco vidro"><h2>Quem ele é</h2>
 ${inicial ? '' : txHtml`<div class="ideias-rapidas" role="group" aria-label="Começar de uma ideia">${ideiasHtml(opcoes)}</div>`}
 <label class="campo-m">Nome<input data-af="nome" maxlength="40" autocomplete="off" placeholder="Ex.: Atendimento"></label>

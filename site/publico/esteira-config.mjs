@@ -28,7 +28,7 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar }) {
   };
   const comSkills = ETAPAS.filter(([id]) => opcoes.skills?.[id]?.length);
   const detalhes = comSkills.length ? txHtml`<details class="es-detalhes"><summary>Detalhes</summary><dl>${comSkills.map(([id, nome]) => `<dt>${nome}</dt><dd class="es-skills-lista">${escapar(opcoes.skills[id].join(', '))}</dd>`).join('')}</dl></details>` : '';
-  raiz.innerHTML = `<div class="af-bloco vidro"><h2>Como ele trabalha</h2><p class="es-nota">Ele pode rodar qualquer comando no servidor, sem trava. Ligue só as etapas que você quer.</p><ul class="linhas">${ETAPAS.map(etapaHtml).join('')}</ul>${detalhes}</div>`;
+  raiz.innerHTML = txHtml`<div class="af-bloco vidro"><h2>Como ele trabalha</h2><p class="es-nota">Ele pode rodar qualquer comando no servidor, sem trava. Ligue só as etapas que você quer.</p><ul class="linhas">${ETAPAS.map(etapaHtml).join('')}</ul>${detalhes}</div>`;
 
   raiz.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-etapa]'); if (!b || b.disabled) return;

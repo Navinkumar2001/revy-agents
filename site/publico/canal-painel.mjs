@@ -19,7 +19,7 @@ export function confirmar({ titulo, texto, sim, fazer }) {
   if (!dialogo) {
     dialogo = document.createElement('dialog');
     dialogo.className = 'apagar vidro'; dialogo.setAttribute('aria-labelledby', 'cn-dlg-t'); dialogo.setAttribute('aria-describedby', 'cn-dlg-x');
-    dialogo.innerHTML = '<span class="apagar-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 15l6-6M10.5 6.5l1.8-1.8a4 4 0 0 1 5.7 5.7l-1.8 1.8M13.5 17.5l-1.8 1.8a4 4 0 0 1-5.7-5.7l1.8-1.8"/></svg></span><h2 id="cn-dlg-t"></h2><p id="cn-dlg-x"></p><p class="apagar-erro" role="alert" data-erro></p><div class="apagar-bts"><button type="button" class="acao fantasma" data-nao>Cancelar</button><button type="button" class="acao perigo cheio" data-sim></button></div>';
+    dialogo.innerHTML = txHtml('<span class="apagar-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 15l6-6M10.5 6.5l1.8-1.8a4 4 0 0 1 5.7 5.7l-1.8 1.8M13.5 17.5l-1.8 1.8a4 4 0 0 1-5.7-5.7l1.8-1.8"/></svg></span><h2 id="cn-dlg-t"></h2><p id="cn-dlg-x"></p><p class="apagar-erro" role="alert" data-erro></p><div class="apagar-bts"><button type="button" class="acao fantasma" data-nao>Cancelar</button><button type="button" class="acao perigo cheio" data-sim></button></div>');
     document.body.append(dialogo);
     dialogo.querySelector('[data-nao]').addEventListener('click', () => dialogo.close());
     dialogo.addEventListener('cancel', (ev) => { if (dialogo.querySelector('[data-sim]').disabled) ev.preventDefault(); });

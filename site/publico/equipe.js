@@ -128,7 +128,7 @@ function desenhar() {
     const q = document.createElement('div'); q.className = 'q';
     const frase = i.tipo === 'aprovar' && i.comTela === true ? tx('Aprovar spec e tela') : FRASE_CARD[i.tipo];
     const p = document.createElement('p'); p.textContent = `${frase}: ${i.titulo ?? ''}`;
-    const ir = document.createElement('span'); ir.className = 'ir'; ir.innerHTML = `Abrir conversa${SETA}`;
+    const ir = document.createElement('span'); ir.className = 'ir'; ir.innerHTML = tx`Abrir conversa${SETA}`;
     q.append(p, ir); a.append(q); return a;
   });
   espera.innerHTML = abertas.length ? abertas.map((p) => {
