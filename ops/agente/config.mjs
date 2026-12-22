@@ -102,6 +102,8 @@ const regrasDoWhatsapp = (p, tem, servidores) => ({
 function regrasDeConexao({ p, a, r, eDono, liberadas = [], externas, composio, navegar, servidoresTs, servidoresWa, timesheetAcoes, chamada = false }) {
   const allow = [], deny = [];
   (r.navegador && navegar && eDono && !chamada ? allow : deny).push("playwright__*");
+  // Roda Node no processo do MCP (lê o .env, abre processo): negada como no Claude Code (NAVEGADOR_NEGADO, permissoes.mjs).
+  if (r.navegador && navegar && eDono && !chamada) deny.push("playwright__browser_run_code_unsafe");
   for (const s of composio) (s === `composio_${idDaEntrada(p, a)}` ? allow : deny).push(`${s}__*`);
   for (const [nome, i] of Object.entries(externas)) {
     if (i.modo === "leitura") continue;
@@ -141,7 +143,8 @@ function entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende, ajudante,
   // Na Revy chamada também não: a rotina proposta ali rodaria na entrada da Revy (dono-da-rotina.mjs), que tem shell.
   if (!eDono || a === REVY) deny.push(`brain_${p}__propor_cron`);
   // Agente de prospecção não trabalha pelo OpenClaw: a entrada do Telegram só manda falar pelo painel (nota-do-canal.mjs), sem nenhuma tool.
-  if (tipo === "prospeccao") return { workspace, tools: { allow: [], deny: [...allow, ...deny], fs: { workspaceOnly: true }, codeMode: false } };
+  // Allow vazio no OpenClaw libera tudo: quem fecha a entrada é o "*" do deny.
+  if (tipo === "prospeccao") return { workspace, tools: { allow: [], deny: ["*", ...allow, ...deny], fs: { workspaceOnly: true }, codeMode: false } };
   return { workspace, tools: { allow, deny, fs: { workspaceOnly: true }, codeMode: false } };
 }
 

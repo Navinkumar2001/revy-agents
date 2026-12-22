@@ -1468,6 +1468,8 @@ test("agente de prospecção: a entrada do OpenClaw não tem tool, e as do dono 
   const c = montar({ agentes: { revy: REVY_DO_ARQUIVO, vendas: { nome: "Vendas", prospeccao: {} }, __donas: {}, __migrado: true } });
   const t = c.agents.entries["gustavo--vendas"].tools;
   assert.deepEqual(t.allow, []);
+  // Allow vazio no OpenClaw libera tudo: sem o "*" no deny a entrada via estas.
+  for (const tool of ["message", "cron", "gateway", "nodes", "sessions_send", "sessions_history", "apply_patch", "read", "brain_gustavo__ler"]) assert.equal(veNoOpenclaw(t, tool), false, tool);
   assert.ok(t.deny.includes("brain_gustavo__*"));
   assert.ok(t.deny.includes("exec"));
 });
