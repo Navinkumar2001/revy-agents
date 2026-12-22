@@ -170,7 +170,7 @@ it somewhere else, together with the key. Without the key, the backup can't be o
 ```sh
 docker compose exec revy revy chave          # keep it in a password manager
 docker compose exec revy revy backup         # one now, without waiting for today's
-docker compose cp revy:/backups ./backups    # copies them to this folder
+docker compose cp revy:/backups/. ./backups  # copies them to this folder
 ```
 
 ## Restore, or move to another computer

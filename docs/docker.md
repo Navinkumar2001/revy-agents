@@ -169,7 +169,7 @@ para outro lugar, junto com a chave. Sem a chave, o backup não abre.
 ```sh
 docker compose exec revy revy chave          # guarde num gerenciador de senhas
 docker compose exec revy revy backup         # um agora, sem esperar o do dia
-docker compose cp revy:/backups ./backups    # copia para esta pasta
+docker compose cp revy:/backups/. ./backups  # copia para esta pasta
 ```
 
 ## Restaurar, ou mudar de computador
