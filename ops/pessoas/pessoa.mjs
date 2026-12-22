@@ -324,6 +324,9 @@ export function sincronizar(raiz) {
 // e o que está fora de agentes/ não se mexe. Pessoa fora do registro nem entra aqui. O .gitignore da pasta
 // deixa tudo fora do git do workspace.
 export const pastaDoAgente = (raiz, pessoa, id) => join(raiz, "privado", pessoa, "agentes", id);
+// A pasta de uma entrada, uma só em qualquer motor: o workspace dela no OpenClaw (ops/agente/config.mjs) e onde o Claude Code
+// guarda e lê o que é do agente (site/servidor/claude-code.mjs). A Revy usa a da pessoa.
+export const pastaDaEntrada = (raiz, pessoa, id) => (id === REVY ? join(raiz, "privado", pessoa) : pastaDoAgente(raiz, pessoa, id));
 function sincronizarAgentes(raiz, pasta, pessoa, agentes, ids, ficha, dono) {
   const base = join(pasta, "agentes");
   const existentes = Object.keys(agentes).filter((id) => id !== REVY);

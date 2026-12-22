@@ -14,7 +14,7 @@ import { validarHorario } from '../../ops/aprovacao/crons.mjs';
 import { erro, validarTexto } from './skills.mjs';
 import { MAX_RESUMO, PEDIDO_DE_RESUMO, semCerca, conferirResumo, notaDaSkill, notaDoProjeto, notaDoResumo, projetoDaConversa, resumoDaResposta } from './contexto-da-conversa.mjs';
 import { notaDaTela } from './tela.mjs';
-import { MAX_ANEXOS, NOME_GERADO, notaDeAnexos } from './anexos.mjs';
+import { MAX_ANEXOS, NOME_GERADO, levarFotosAoAgente, notaDeAnexos } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
 import { criarFalhas } from './falhas.mjs';
 import { MAX_NOME_ROTINA, MAX_NOME_SKILL, SLUG_SKILL } from '../publico/criar.mjs';
@@ -562,10 +562,11 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     pedido = `${NOTA_PAINEL}\n${navegador ? `${NOTA_NAVEGADOR[navegador]}\n` : ''}${pedido}`;
     const trava = chave(atual.dono, conversa);
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
+    levarFotosAoAgente(raiz, atual.dono, entrada, nomes);
     const parar = new AbortController();
     if (sinal) sinal.addEventListener('abort', () => parar.abort(), { once: true });
     // Modelo, esforço e projeto vão junto para o andamento: a página recarregada no meio do turno reabre como estava.
-    const t = { dono: atual.dono, conversa: conversa.toLowerCase(), texto: semFormatoDoPainel(texto), skill: typeof skill === 'string' ? skill : null, anexos: nomes, desde: Date.now(), parar, pedidoParar: false, agente: typeof agente === 'string' && agente !== 'revy' ? agente : null,
+    const t = { dono: atual.dono, conversa: conversa.toLowerCase(), texto: semFormatoDoPainel(texto), skill: typeof skill === 'string' ? skill : null, anexos: nomes, desde: Date.now(), parar, pedidoParar: false, agente: typeof agente === 'string' && agente !== 'revy' ? agente : null, entrada,
       modelo: typeof escolha?.modelo === 'string' ? escolha.modelo : null, esforco: typeof escolha?.esforco === 'string' ? escolha.esforco : null, projeto: typeof projeto === 'string' ? projeto : null,
       // As do meio: `ouvindo` até o turno no gateway acabar; `controle`, o do turno rodando (null antes de ele começar: as que
       // chegam ficam em `espera`); `meio`, todas, na ordem, com `entregue` (está no gateway) e `lida` (está no turno).
@@ -750,6 +751,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     if (texto.trim()) try { validarTexto(texto); } catch (e) { throw erro(400, e.message); }
     const t = ocupados.get(chave(atual.dono, conversa));
     if (!t?.ouvindo || t.parar?.signal.aborted) return { entregue: false };
+    levarFotosAoAgente(raiz, atual.dono, t.entrada, nomes);
     const pedido = `${texto.trim() ? texto : '(sem texto)'}${nomes.length ? `\n\n${notaDeAnexos(nomes)}` : ''}\n\n${OUVIU_NO_MEIO_GATEWAY}`;
     const m = { id: randomUUID(), texto: semFormatoDoPainel(texto), anexos: nomes, quando: Date.now(), entregue: false, lida: false, pedido };
     t.meio.push(m);

@@ -27,7 +27,7 @@ export const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_A
 export const TOOLS = "Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch";
 export const TOOLS_LEITURA = "Read,Glob,Grep,Skill,ToolSearch";
 // Chat sem shell (app de desktop com `terminal: false` e `claudeSemTerminal`): as TOOLS menos o Bash. O --restricted prende
-// Read/Edit/Write à worktree da conversa; web e conexões vêm pelos MCPs da entrada. `null` = o cálculo de sempre (argumentos).
+// Read/Edit/Write à worktree da conversa e à pasta do agente; web e conexões vêm pelos MCPs da entrada. `null` = o cálculo de sempre (argumentos).
 export const TOOLS_SEM_SHELL = TOOLS.split(",").filter((t) => t !== "Bash").join(",");
 export const toolsDoChat = ({ semShell = false, leitura = false, ajudantes = false } = {}) =>
   semShell ? `${leitura ? TOOLS_LEITURA : TOOLS_SEM_SHELL}${ajudantes ? ",Agent" : ""}` : null;
