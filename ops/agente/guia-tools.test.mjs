@@ -89,9 +89,9 @@ function workspaceDoGustavo(modulos = {}) {
     linear: { url: "https://mcp.linear.app/mcp", login: "oauth", nome: "Linear", tools: ["list_issues"] },
   }));
   writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true } }));
-  const ids = ["github_azul-lago", "gmail_verde-mata", "outlook_musgo-ilha", "googledrive_rubi-monte", "googlecalendar_anil-porto", "googledocs_ambar-campo"];
+  const ids = ["github_conta-um", "gmail_conta-dois", "outlook_conta-doze", "googledrive_conta-dez", "googlecalendar_conta-oito", "googledocs_conta-nove"];
   writeFileSync(join(raiz, "config", "composio-contas.json"), JSON.stringify({ migrado: true, contas: Object.fromEntries(ids.map((id) => [id, { toolkit: id.split("_")[0], dona: "empresa", apelido: id }])) }));
-  const agente = { nome: "Correio", personagem: "financas", faz: "", instrucoes: "", contas: ["gmail_verde-mata"] };
+  const agente = { nome: "Correio", personagem: "financas", faz: "", instrucoes: "", contas: ["gmail_conta-dois"] };
   writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { correio: agente } }));
   const config = montarConfig(lerPessoas(raiz), lerIntegracoes(raiz), undefined, {}, 1, false, {}, [], { pessoas: true, ...modulos }, false, true, agentesParaConfig(raiz));
   writeFileSync(join(estado, "openclaw.json"), JSON.stringify(config));

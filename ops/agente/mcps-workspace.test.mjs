@@ -70,5 +70,5 @@ test("com o registrarErro de verdade, MCP inválido não lança e grava no log d
 });
 
 test("MCP do workspace não pede sim (as tools de leitura passam direto)", () => {
-  for (const t of ["fatura_Banco Exemplo", "investimentos_xp"]) assert.equal(precisaDeSim(`pluggy__${t}`, {}), null, t);
+  for (const t of ["fatura_cartao", "investimentos"]) assert.equal(precisaDeSim(`pluggy__${t}`, {}), null, t);
 });

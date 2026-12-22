@@ -739,8 +739,8 @@ test("colaboradora nunca vê adaptador de outra entrada", () => {
   assert.ok(!todos.includes("composio_ana") && !todos.includes("composio_bia"), "a Revy da colaboradora não ganha adaptador");
 });
 
-// Forma real da instalação do Gustavo (config/ do workspace em 11 dez 2026; ids das contas como no agentes.json).
-const IDS_GUSTAVO = ["github_azul-lago", "gmail_verde-mata", "gmail_cobre-vale", "gmail_jade-rio", "outlook_musgo-ilha", "gmail_ouro-serra", "gmail_prata-lua", "googledrive_rubi-monte", "googlecalendar_anil-porto", "googledocs_ambar-campo", "linkedin_giz-praia", "googlecalendar_coral-duna"];
+// Uma instalação com muitas contas do mesmo app (ids no formato do agentes.json).
+const IDS_GUSTAVO = ["github_conta-um", "gmail_conta-dois", "gmail_conta-quatro", "gmail_conta-seis", "outlook_conta-doze", "gmail_conta-cinco", "gmail_conta-tres", "googledrive_conta-dez", "googlecalendar_conta-oito", "googledocs_conta-nove", "linkedin_conta-onze", "googlecalendar_conta-sete"];
 const APPS_GUSTAVO = ["gmail", "googletasks", "outlook", "linkedin", "github", "googledocs", "googlecalendar"];
 
 test("instalação do Gustavo: nenhuma conta some na troca", () => {
@@ -749,12 +749,12 @@ test("instalação do Gustavo: nenhuma conta some na troca", () => {
     linear: { url: "https://mcp.linear.app/mcp", login: "oauth", nome: "Linear", tools: ["list_issues"] },
   };
   const donas = Object.fromEntries(IDS_GUSTAVO.map((id) => [id, { toolkit: id.split("_")[0], dona: "empresa", apelido: id }]));
-  const desenvolvedor = { ...financas, nome: "Desenvolvedor", contas: ["github_azul-lago", "navegador", ...IDS_GUSTAVO.slice(1), "github"] };
+  const desenvolvedor = { ...financas, nome: "Desenvolvedor", contas: ["github_conta-um", "navegador", ...IDS_GUSTAVO.slice(1), "github"] };
   const pessoas = { gustavo: { dono: true } };
   const registro = { revy: REVY_DO_ARQUIVO, desenvolvedor };
   const c = montar({ pessoas, integracoes, modulos: { pessoas: true }, agentes: { ...registro, __donas: donas, __migrado: true } });
   // Contas que a config de 923657f liberava (só as dos apps com tools na integração; googledrive não tinha).
-  const antes = ["github_azul-lago", "gmail_verde-mata", "gmail_prata-lua", "gmail_cobre-vale", "gmail_ouro-serra", "gmail_jade-rio", "googlecalendar_coral-duna", "googlecalendar_anil-porto", "googledocs_ambar-campo", "linkedin_giz-praia", "outlook_musgo-ilha"];
+  const antes = ["github_conta-um", "gmail_conta-dois", "gmail_conta-tres", "gmail_conta-quatro", "gmail_conta-cinco", "gmail_conta-seis", "googlecalendar_conta-sete", "googlecalendar_conta-oito", "googledocs_conta-nove", "linkedin_conta-onze", "outlook_conta-doze"];
   for (const [a, entrada] of [["revy", "gustavo"], ["desenvolvedor", "gustavo--desenvolvedor"]]) {
     const r = conexoesDaEntrada({ pessoas, agentes: registro, donas, diretas: ["linear"], migrado: true, p: "gustavo", a });
     for (const id of antes) assert.ok(r.composio.includes(id), `${entrada} perdeu ${id}`);
@@ -773,13 +773,13 @@ test("instalação do Gustavo: com GitHub na Composio com escrita, o desenvolved
   };
   const comEscritaGit = { composio: { ...integracoes.composio, toolkits: { ...integracoes.composio.toolkits, github: ["GITHUB_FETCH", "GITHUB_CREATE_ISSUE"] } } };
   const donas = Object.fromEntries(IDS_GUSTAVO.map((id) => [id, { toolkit: id.split("_")[0], dona: "empresa", apelido: id }]));
-  const desenvolvedor = { ...financas, nome: "Desenvolvedor", contas: ["github_azul-lago", "navegador", ...IDS_GUSTAVO.slice(1), "github"] };
+  const desenvolvedor = { ...financas, nome: "Desenvolvedor", contas: ["github_conta-um", "navegador", ...IDS_GUSTAVO.slice(1), "github"] };
   const agentes = { revy: REVY_DO_ARQUIVO, desenvolvedor, __donas: donas, __migrado: true };
   const c = montarConfig({ gustavo: { dono: true } }, comEscritaGit, undefined, {}, 1, false, {}, [], { pessoas: true }, false, true, agentes);
   const e = c.agents.entries["gustavo--desenvolvedor"];
   assert.ok(e.tools.allow.includes("composio_gustavo--desenvolvedo__*"), "o allow usa o nome cortado em 30, o que o OpenClaw dá ao servidor");
   const r = conexoesDaEntrada({ pessoas: { gustavo: { dono: true } }, agentes: { revy: REVY_DO_ARQUIVO, desenvolvedor }, donas, diretas: [], migrado: true, comEscrita: new Set(["github"]), p: "gustavo", a: "desenvolvedor" });
-  assert.ok(r.composio.includes("github_azul-lago"));
+  assert.ok(r.composio.includes("github_conta-um"));
 });
 
 test("Linear direto: o servidor linear só existe enquanto a Composio não tem conta linear", () => {
