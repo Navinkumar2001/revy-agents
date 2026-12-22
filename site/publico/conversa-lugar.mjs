@@ -42,7 +42,10 @@ export function reconciliar(pai, pecas, { chave, criar, atualizar = () => {}, at
   for (let k = lista.length - 1; k >= 0; k--) {
     const { el } = lista[k];
     if (fica.has(k)) { ref = el; continue; }
-    if (el.parentNode !== pai || el.nextSibling !== ref) pai.insertBefore(el, ref);
+    if (el.parentNode !== pai || el.nextSibling !== ref) {
+      if (lista[k].i >= 0) el.classList?.add('sem-entrada'); // já estava na tela: muda de lugar sem a animação de quem chega
+      pai.insertBefore(el, ref);
+    }
     ref = el;
   }
   return lista.map((x) => x.el);

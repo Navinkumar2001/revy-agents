@@ -109,6 +109,14 @@ test('card nos testes do servidor: o Parar aparece e para o card (sem etapa ao v
   assert.deepEqual(r.erros, []);
 });
 
+// O Esc valeu: a fala fica cheia, sem aviso nenhum, e o sinal vivo ("pensando", ou o cartão da fase) é o que vem logo embaixo dela.
+const cheiaComPensando = (p, fala) => p.waitForFunction((fala) => {
+  const x = [...document.querySelectorAll('#conversa > .cv-msg.user')].find((d) => d.textContent.includes(fala));
+  if (!x || x.classList.contains('na-fila') || x.querySelector('.cv-fila-card') || /Ele parou para te ouvir|Parando…/.test(x.parentElement.innerText)) return false;
+  let y = x.nextElementSibling; while (y && !y.matches('.cv-msg, #esteira-ponta')) y = y.nextElementSibling;
+  return Boolean((y?.matches('.digitando') ? y : y?.querySelector('.fase-viva'))?.getClientRects().length);
+}, fala, { timeout: 8000 });
+
 test('card nos testes do servidor: a mensagem fica cinza até a resposta; Esc para o que roda e a faz ser ouvida', sem, async (t) => {
   const estado = { card: NOS_TESTES() };
   const r = await abrir(t, DO_CARD, { preparar: esteiraFalsa(estado, {
@@ -129,7 +137,7 @@ test('card nos testes do servidor: a mensagem fica cinza até a resposta; Esc pa
   await foto(r.p, '2-mensagem-cinza-nos-testes.png');
   await r.p.keyboard.press('Escape');
   assert.deepEqual((await esperarPost(r, '/api/esteira/na-frente')).corpo, { numero: 7 });
-  await r.p.locator('.cv-msg.user.ouvindo', { hasText: 'Ele parou para te ouvir' }).waitFor();
+  await cheiaComPensando(r.p, 'vamos puxar');
   await foto(r.p, '3-esc-parou-para-ouvir.png');
   assert.equal(r.posts.filter((x) => x.url === '/api/esteira/mensagem').length, 1, 'o Esc não manda a mensagem de novo');
   assert.equal(r.posts.some((x) => x.url === '/api/esteira/parar'), false, 'o Esc com mensagem esperando é o na-frente, que para e reabre');
@@ -150,7 +158,7 @@ test('card: a etapa que a tela ainda mostra acabou de fechar; o servidor diz que
   assert.match(await cinza.innerText(), /Esc para rodar agora/);
   await r.p.keyboard.press('Escape');
   assert.deepEqual((await esperarPost(r, '/api/esteira/na-frente')).corpo, { numero: 7 });
-  await r.p.locator('.cv-msg.user.ouvindo', { hasText: 'Ele parou para te ouvir' }).waitFor();
+  await cheiaComPensando(r.p, 'para e me escuta');
   assert.equal(r.posts.some((x) => x.url === '/api/esteira/parar'), false);
   assert.deepEqual(r.erros, []);
 });
