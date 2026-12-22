@@ -49,12 +49,12 @@ test("salvar e listar: só as da pessoa, com os dados extras, a mais nova primei
   assert.equal(lista[0].canal, "painel");
 });
 
-test("a última gravação vence e conversa alheia não muda", { skip: semBanco }, async (t) => {
+test("a tela com menos mensagens não apaga as do banco e conversa alheia não muda", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const id = randomUUID();
   await salvar(banco, "gustavo", { id, titulo: "x", mensagens: msgs });
   await salvar(banco, "gustavo", { id, titulo: "x", mensagens: msgs.slice(0, 1) });
-  assert.equal((await listar(banco, "gustavo"))[0].mensagens.length, 1);
+  assert.deepEqual((await listar(banco, "gustavo"))[0].mensagens, msgs);
   await assert.rejects(salvar(banco, "vanusa", { id, titulo: "tomada", mensagens: [] }), (e) => e.status === 404);
   assert.equal((await listar(banco, "gustavo"))[0].titulo, "x");
 });
@@ -78,7 +78,7 @@ test("conversa do WhatsApp é só leitura no painel", { skip: semBanco }, async 
   assert.equal((await listar(banco, "gustavo"))[0].canal, "telegram");
 });
 
-test("registrar: o servidor grava a troca sem o navegador, e o salvar do painel depois vence", { skip: semBanco }, async (t) => {
+test("registrar: o servidor grava a troca sem o navegador, e o salvar do painel depois completa", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const id = randomUUID().toUpperCase();
   const troca = (pergunta, resposta) => [{ role: "user", texto: pergunta, skill: "anotar" }, { role: "assistant", texto: resposta, custo: 0.01, modelo: "deepseek/deepseek-chat" }];
@@ -90,15 +90,16 @@ test("registrar: o servidor grava a troca sem o navegador, e o salvar do painel 
   assert.equal(c.canal, "painel");
   assert.deepEqual(c.mensagens.map((m) => m.texto), ["procure um vídeo de gritaria e abra no máximo, por favor", "Abri.", "e o volume?", "No máximo."]);
   assert.equal(c.mensagens[1].custo, 0.01);
-  // O navegador que recebeu a resposta manda a versão com passos e prints: a dele vence.
-  await salvar(banco, "gustavo", { id, titulo: "meu título", mensagens: msgs });
-  assert.deepEqual((await listar(banco, "gustavo"))[0].mensagens, msgs);
+  // O navegador que recebeu a resposta manda a versão com passos e prints: ela completa a do servidor.
+  const passos = [{ rotulo: "abriu o vídeo", ok: true }];
+  await salvar(banco, "gustavo", { id, titulo: "meu título", mensagens: c.mensagens.map((m, i) => (i === 3 ? { ...m, passos } : m)) });
+  assert.deepEqual((await listar(banco, "gustavo"))[0].mensagens, [...c.mensagens.slice(0, 3), { ...c.mensagens[3], passos }]);
   // Escondida volta a aparecer quando chega mensagem nova.
   await ocultar(banco, "gustavo", [id]);
   await registrar(banco, "gustavo", { id, mensagens: troca("de novo", "Feito.") });
   const [volta] = await listar(banco, "gustavo");
   assert.equal(volta.titulo, "meu título");
-  assert.equal(volta.mensagens.length, 4);
+  assert.equal(volta.mensagens.length, 6);
 });
 
 test("registrar não toca conversa alheia nem do WhatsApp", { skip: semBanco }, async (t) => {
