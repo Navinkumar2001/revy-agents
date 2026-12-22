@@ -44,7 +44,7 @@ test('janelasDoClaude: janela que já renovou sai vencida, sem medida', () => {
 function resposta(corpo, status = 200) { return { ok: status < 300, status, json: async () => corpo }; }
 const corpoOk = { usage: { rolling: { status: 'ok', percent: 10, resetsAt: new Date(agora + h).toISOString() } } };
 
-test('ler: OpenCode com chave só no cabeçalho, cache de 3 min e atualizar depois de 30 s', async () => {
+test('ler: OpenCode com chave só no cabeçalho; pedir o uso devolve o guardado, e só atualizar relê (depois de 30 s)', async () => {
   let t = agora; const pedidos = [];
   const buscar = async (url, op) => { pedidos.push({ url, op }); return resposta(corpoOk); };
   const lim = criarLimitesProvedores({ raiz: 'x', env: { OPENCODE_API_KEY: ' sk-teste ' }, buscar, agora: () => t, lerLimites: () => ({}), lerContas: () => ({ padrao: 'pessoal', contas: [{ nome: 'pessoal' }] }) });
@@ -56,17 +56,43 @@ test('ler: OpenCode com chave só no cabeçalho, cache de 3 min e atualizar depo
   assert.equal(JSON.stringify(r).includes('sk-teste'), false);
   t += 10_000; await lim.ler({ atualizar: true }); assert.equal(pedidos.length, 1);
   t += 25_000; await lim.ler({ atualizar: true }); assert.equal(pedidos.length, 2);
-  t += 60_000; await lim.ler(); assert.equal(pedidos.length, 2);
-  t += 3 * 60_000; await lim.ler(); assert.equal(pedidos.length, 3);
+  // Uma aba aberta a noite toda repete a consulta: nenhuma leitura sai por causa dela.
+  for (let i = 0; i < 8 * 60; i++) { t += 60_000; await lim.ler(); }
+  assert.equal(pedidos.length, 2);
+  assert.equal(lim.opencode().lidoEm, agora + 35_000, 'a idade é a da última leitura de verdade');
 });
 
-test('ler: sem chave, com erro ou resposta torta, o OpenCode some', async () => {
-  const base = { raiz: 'x', agora: () => agora, lerLimites: () => ({}), lerContas: () => ({ contas: [] }) };
+test('OpenCode: leitura que falha mantém o número e a hora de antes; a janela que já renovou sai vencida, sem número velho', async () => {
+  let t = agora, fora = false;
+  const lim = criarLimitesProvedores({ raiz: 'x', env: { OPENCODE_API_KEY: 'k' }, agora: () => t, lerLimites: () => ({}), lerContas: () => ({ contas: [] }),
+    buscar: async () => (fora ? resposta({}, 503) : resposta(corpoOk)) });
+  assert.deepEqual(lim.opencode(), { lidoEm: null }, 'com a chave e ainda sem leitura');
+  await lim.ler();
+  fora = true; t += 10 * 60_000;
+  const [oc] = (await lim.ler({ atualizar: true })).provedores;
+  assert.deepEqual(oc.contas[0], { conta: null, janelas: [{ id: 'sessao', uso: 0.1, renovaEm: agora + h }], lidoEm: agora });
+  t += h;
+  assert.deepEqual((await lim.ler()).provedores[0].contas[0].janelas, [{ id: 'sessao', uso: null, renovaEm: agora + h, vencida: true }]);
+  assert.equal(criarLimitesProvedores({ raiz: 'x', env: {}, agora: () => t }).opencode(), null, 'sem a chave, não há OpenCode para ler');
+});
+
+test('ler: sem chave, o OpenCode fica de fora e nada é lido', async () => {
   let chamou = false;
-  assert.deepEqual((await criarLimitesProvedores({ ...base, env: {}, buscar: async () => { chamou = true; } }).ler()).provedores, []);
+  const lim = criarLimitesProvedores({ raiz: 'x', agora: () => agora, lerLimites: () => ({}), lerContas: () => ({ contas: [] }), env: {}, buscar: async () => { chamou = true; } });
+  assert.deepEqual((await lim.ler()).provedores, []);
   assert.equal(chamou, false);
-  for (const buscar of [async () => resposta({ type: 'error' }, 401), async () => resposta({ oi: 1 }), async () => { throw new Error('timeout'); }]) {
-    assert.deepEqual((await criarLimitesProvedores({ ...base, env: { OPENCODE_API_KEY: 'k' }, buscar }).ler()).provedores, []);
+});
+
+test('OpenCode: a primeira leitura depois de reiniciar falha e o item fica, sem leitura; a consulta da tela não relê, o atualizar sim', async () => {
+  for (const falha of [async () => resposta({ type: 'error' }, 401), async () => resposta({ oi: 1 }), async () => { throw new Error('timeout'); }]) {
+    let t = agora, fora = true, pedidos = 0;
+    const lim = criarLimitesProvedores({ raiz: 'x', agora: () => t, lerLimites: () => ({}), lerContas: () => ({ contas: [] }), env: { OPENCODE_API_KEY: 'k' }, buscar: async () => { pedidos++; return fora ? falha() : resposta(corpoOk); } });
+    const vazio = [{ id: 'opencode', nome: 'OpenCode Go', contas: [{ conta: null, janelas: [], lidoEm: null }] }];
+    assert.deepEqual((await lim.ler()).provedores, vazio);
+    fora = false; t += 60_000;
+    assert.deepEqual((await lim.ler()).provedores, vazio);
+    assert.equal(pedidos, 1, 'sem uso, a aba aberta não lê');
+    assert.deepEqual((await lim.ler({ atualizar: true })).provedores[0].contas, [{ conta: null, janelas: [{ id: 'sessao', uso: 0.1, renovaEm: agora + h }], lidoEm: t }]);
   }
 });
 

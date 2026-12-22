@@ -318,6 +318,24 @@ for (const largura of [1440, 390]) {
   });
 }
 
+test('limites: a primeira leitura do OpenCode falhou e o item fica na barra; abrir tenta de novo e diz que não deu; Atualizar traz o número', { skip: !CHROME, timeout: 90000 }, async (t) => {
+  const p = await subir(t), agora = Date.now();
+  let fora = true;
+  const conta = () => (fora ? { conta: null, janelas: [], lidoEm: null } : { conta: null, janelas: [{ id: 'sessao', uso: 0.24, renovaEm: agora + 3600e3 }], lidoEm: agora });
+  await p.route(/\/api\/limites(\?.*)?$/, (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ provedores: [{ id: 'opencode', nome: 'OpenCode Go', contas: [conta()] }], agora }) }));
+  await p.reload(); await p.waitForSelector('#limites .lim-botao');
+  assert.equal(await p.locator('#limites .lim-rotulo').textContent(), '–');
+  assert.match(await p.locator('#limites .lim-botao').getAttribute('aria-label'), /sem leitura recente/);
+  await p.locator('#limites .lim-botao').click();
+  await p.locator('#lim-cartao .lim-lido.erro').waitFor();
+  assert.match(await p.locator('#lim-cartao').innerText(), /Ainda sem leitura[\s\S]*Não consegui ler/);
+  fora = false;
+  await p.locator('#lim-cartao .lim-atualizar').click();
+  await p.waitForFunction(() => document.querySelector('#limites .lim-rotulo').textContent === '24%');
+  assert.match(await p.locator('#lim-cartao').innerText(), /24% usado[\s\S]*Lido/);
+  assert.equal(await p.locator('#lim-cartao .lim-lido.erro').count(), 0);
+});
+
 // O GitHub são dois acessos à mesma conta (o do Desenvolvedor e o dos agentes, pela Composio). Aqui o app mostra o mesmo
 // estado do passo GitHub de Configurações e leva até lá, em vez de abrir um segundo login.
 // As logos dos apps não existem no teste (sem rede): o 404 delas não conta como erro da tela.

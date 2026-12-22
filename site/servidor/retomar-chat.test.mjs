@@ -595,6 +595,26 @@ test('reinício de verdade, Claude Code: retoma a sessão com a nota; a mensagem
   assert.deepEqual(eventos.filter((e) => e.tipo === 'lida').map((e) => e.id), [turno.meio[0].id], 'a tela sobe a mensagem que entrou pela nota');
 });
 
+test('versão do Claude: a conversa a grava, e o painel que reinicia no meio da resposta segue nela', async (t) => {
+  const { raiz, estado } = raizDoTeste(t);
+  const turno = await cairNoMeio(t, raiz, estado, '/api/claude-code/mensagem', { texto: 'arruma o teste', conversa: CONVERSA, agente: AGENTE, modelo: 'claude-code:haiku' });
+  assert.equal(turno.modelo, 'claude-code:haiku');
+  const rodadas = [];
+  const claudeCode = criarClaudeCode({
+    raiz, estadoPassos: () => estado, login: async () => ({ estado: 'logado', dica: '' }), segredos: () => [],
+    ciclo: { estadoDe: () => null, preparar: async () => ({ cwd: raiz, branch: 'claude/x', ub: false, primeira: false }), iniciou: () => {}, parou: () => {}, consumirParado: () => false, guardar: async () => ({ guardou: false }), fechar: async () => ({ mudou: false }), limparParadas: async () => [], navegador: () => 'nenhum' },
+    rodar: async (o) => { rodadas.push(o); return { texto: 'Arrumei.', erro: null, sessao: o.sessao }; },
+  });
+  const { s, registros, sessao } = await subirDeNovo(t, raiz, estado, { claudeCode, agente: criarAgente({ raiz, perguntar: async () => 'x', env: {} }) });
+  await s.retomarChat();
+  assert.equal(rodadas[0].modelo, 'haiku');
+  assert.equal(registros.at(-1)[1].modelo, 'claude-code:haiku');
+  const r = await sessao.post('/api/claude-code/mensagem', { texto: 'e agora', conversa: CONVERSA, agente: AGENTE, modelo: 'claude-code:sonnet' });
+  assert.equal(r.status, 200);
+  assert.equal(rodadas[1].modelo, 'sonnet');
+  assert.equal(registros.at(-1)[1].modelo, 'claude-code:sonnet');
+});
+
 test('reinício de verdade: sem como retomar (agente apagado), a conversa fica com a pergunta e o aviso com Continuar', async (t) => {
   const { raiz, estado } = raizDoTeste(t);
   await cairNoMeio(t, raiz, estado, '/api/agente/mensagem', { texto: 'resume o relatório', conversa: CONVERSA, agente: AGENTE });

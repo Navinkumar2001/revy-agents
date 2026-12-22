@@ -215,7 +215,7 @@ test("a CLI liga o navegador quando o dono tem token no painel, e não o põe na
   const r = mkdtempSync(join(tmpdir(), "config-"));
   mkdirSync(pastaConexoes(r), { recursive: true }); mkdirSync(join(r, "config"), { recursive: true });
   writeFileSync(arquivoPessoas(r), JSON.stringify({ gustavo: { dono: true } }));
-  const env = { ...process.env }; delete env.PLAYWRIGHT_MCP_EXTENSION_TOKEN;
+  const env = { ...process.env }; delete env.PLAYWRIGHT_MCP_EXTENSION_TOKEN; delete env.BRAIN_NAVEGADOR;
   const rodar = () => JSON.parse(execFileSync("node", [join(import.meta.dirname, "config.mjs"), "--raiz", r], { encoding: "utf8", env }));
   assert.equal(rodar().mcp.servers.playwright, undefined);
   writeFileSync(arquivoConexao(r, "navegador"), JSON.stringify({ tokens: { gustavo: "SEGREDO-123456" } }));

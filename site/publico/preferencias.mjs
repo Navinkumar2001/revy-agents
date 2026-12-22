@@ -1,6 +1,8 @@
 // Preferências da pessoa que a tela lê: "Mostrar detalhes técnicos" (padrão desligado) e o último modelo e esforço
 // usados com cada agente. O servidor guarda em config/perfis/ (/api/perfil e /api/agente trazem); o navegador guarda a
 // última leitura só para a primeira pintura já sair certa.
+import { acharModelo } from './claude-code.mjs';
+
 const CHAVE = 'vb:tecnico';
 
 export function tecnicoLigado() {
@@ -22,9 +24,9 @@ definirTecnico(tecnicoLigado());
 // O esforço lembrado só vale se o modelo ainda o oferece.
 export function escolhaLembrada(escolhas, agente, disponiveis) {
   const e = escolhas?.[agente];
-  const m = e && Array.isArray(disponiveis) ? disponiveis.find((x) => x?.ref === e.modelo) : null;
+  const m = e && Array.isArray(disponiveis) ? acharModelo(disponiveis, e.modelo) : null;
   if (!m) return null;
-  return { modelo: m.ref, esforco: e.esforco && m.esforcos?.includes(e.esforco) ? e.esforco : null };
+  return { modelo: e.modelo, esforco: e.esforco && m.esforcos?.includes(e.esforco) ? e.esforco : null };
 }
 
 // Sem os detalhes técnicos a tela não mostra nome cru de ferramenta ("brain_gustavo__ler") nem o caminho do servidor
