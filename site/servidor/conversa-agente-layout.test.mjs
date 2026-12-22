@@ -4579,7 +4579,7 @@ test('seleção: arrastar o mouse sobre a bolha do dono e sobre a fala da Revy s
   assert.deepEqual(r.erros, []);
 });
 
-test('meio do turno (gateway, agente inventado): a mensagem vai a /api/agente/no-meio, sem Rodar agora, e fica embaixo do que ele já fez', { ...sem, timeout: 90_000 }, async (t) => {
+test('meio do turno (gateway, agente inventado): a mensagem vai a /api/agente/no-meio e fica embaixo do que ele já fez', { ...sem, timeout: 90_000 }, async (t) => {
   const passos = passosDoMeio();
   const r = await abrir(t, '/conversa?agente=zq-ouvinte-5', { maisAgentes: OUVINTE, preparar: (p) => p.route('**/api/agente/passos**', passos.rota) });
   let soltar; r.travar(() => new Promise((ok) => { soltar = ok; }));
@@ -4596,7 +4596,7 @@ test('meio do turno (gateway, agente inventado): a mensagem vai a /api/agente/no
   assert.equal(r.meio[0].gateway, true);
   assert.equal(r.posts.some((x) => x.url.startsWith('/api/claude-code/')), false, 'nada vai ao Claude Code');
   await naFila.locator('.cv-fila-card').click();
-  assert.deepEqual(await naFila.locator('.cv-fila-acoes button').allTextContents(), ['Editar', 'Tirar'], 'o gateway não corta o passo: sem Rodar agora');
+  assert.deepEqual(await naFila.locator('.cv-fila-acoes button').allTextContents(), ['Rodar agora', 'Editar', 'Tirar'], 'o gateway não corta o passo: o Rodar agora para o turno e ela roda em seguida (parar-layout.test.mjs)');
   await naFila.locator('.cv-fila-card').click();
   passos.lida('g1');
   await r.p.locator('.cv-msg.user.na-fila').waitFor({ state: 'detached' });
