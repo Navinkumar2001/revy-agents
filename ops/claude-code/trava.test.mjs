@@ -56,7 +56,7 @@ test('aspas, variável e substituição em git/gh passam (pedido do Gustavo, 30 
 
 test('ehRepoTravado reconhece o caminho em POSIX e Windows', () => {
   assert.ok(ehRepoTravado('/home/g/repos/caixa-de-ferramentas'));
-  assert.ok(ehRepoTravado('C:\\Users\\g\\repos\\repo-travado\\src'));
+  assert.ok(ehRepoTravado('C:\\Users\\g\\repos\\Caixa-de-Ferramentas\\src'));
   assert.ok(!ehRepoTravado('/home/g/repos/caixa-de-ferramentass-not'));
   assert.ok(!ehRepoTravado('/home/g/repos/crm'));
 });

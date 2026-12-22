@@ -29,7 +29,7 @@ test("success e skipped: nada", () => {
 test("separarComentarios: dono, terceiros, vistos e vazios", () => {
   const c = (id, autor, texto = "oi", bot = false) => ({ id, autor, bot, texto, url: "u", local: null });
   const r = separarComentarios(
-    [c(1, "GACHERUBINI"), c(2, "github-actions[bot]", "x", true), c(3, "fulano"), c(4, "fulano"), c(5, "fulano", "   ")],
+    [c(1, "GustavoCardoso"), c(2, "github-actions[bot]", "x", true), c(3, "fulano"), c(4, "fulano"), c(5, "fulano", "   ")],
     { vistos: new Set([4]), eu: "gustavocardoso" },
   );
   assert.deepEqual(r.doDono.map((x) => x.id), [1]);

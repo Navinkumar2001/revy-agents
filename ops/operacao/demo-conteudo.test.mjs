@@ -83,7 +83,7 @@ test("o consumo de hoje deixa folga no teto do dia: quem mostra a demo ainda pre
 test("nada de gente de verdade: e-mail só @exemplo.com.br, telefone só +55 11 90000-00xx, data nenhuma fixa", () => {
   const { textos } = lerConteudo();
   const tudo = textos.join("\n");
-  assert.doesNotMatch(tudo, /gustavo|lacerda|elio|revyapp/i);
+  assert.doesNotMatch(tudo, /gustavo|gustavo|lacerda|elio|elio|revyapp/i);
   for (const [email] of tudo.matchAll(/[\w.+-]+@[\w.-]+\w/g)) assert.match(email, /@exemplo\.com\.br$/);
   for (const [fone] of tudo.matchAll(/\+55[\d\s-]+\d/g)) assert.match(fone, /^\+55 11 90000-00\d\d$/);
   assert.doesNotMatch(tudo, /\b20\d\d\b|\b(janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/i);

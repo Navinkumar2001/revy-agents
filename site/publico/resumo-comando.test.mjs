@@ -44,7 +44,7 @@ const CASOS = [
   ['cd /home/gustavo/repos/.worktrees/brain-motor/baa57f53', 'Entrando na pasta · baa57f53'],
   // Desconhecido: o primeiro comando, sem redirecionamento nem pipe, cortado.
   ["openclaw mcp status 2>&1 | head -60; echo ===; openclaw mcp probe composio_gustavo 2>&1 | head -60", 'Rodando um comando · openclaw mcp status'],
-  ['cd ~/servicos/lacerda-tech/prospeccao && node wa.mjs status; echo "==== logs ===="; ls -lt dados/agente-log/*.log | head -5', 'Rodando um comando · node wa.mjs status'],
+  ['cd ~/servicos/acme-site/prospeccao && node wa.mjs status; echo "==== logs ===="; ls -lt dados/agente-log/*.log | head -5', 'Rodando um comando · node wa.mjs status'],
   ['date -u +"%Y-%m-%dT%H:%M:%SZ"', 'Rodando um comando · date -u +"%Y-%m-%dT%H:%M:%SZ"'],
 ];
 

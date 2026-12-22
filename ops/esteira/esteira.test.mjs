@@ -3447,7 +3447,7 @@ test("vigiarPRs: comentário do dono devolve o card ao Dev com o texto; o de ter
 
 test("vigiarPRs: dois comentários do dono numa leitura dão uma volta só, com os dois textos", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const gh = falsoGitHub({ comentarios: [COMENTARIO("ic-1", "gustavocardoso", "Primeiro pedido"), COMENTARIO("ic-2", "GACHERUBINI", "Segundo pedido")] });
+  const gh = falsoGitHub({ comentarios: [COMENTARIO("ic-1", "gustavocardoso", "Primeiro pedido"), COMENTARIO("ic-2", "GustavoCardoso", "Segundo pedido")] });
   const m = montar(t, banco, { github: gh });
   const card = await naPR(m, banco);
   await m.esteira.tique(Date.now());
