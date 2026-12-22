@@ -1833,7 +1833,7 @@ test('enviar com agente de prospecção: execução aberta do mesmo agente dá 4
   const rodar = async (o) => { chamadas.push(o); return ok(o); };
   const cc = criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), prospeccao: { banco, porta: 1 }, rodar });
   await abrirExecucao(banco, { agente: 'vendas' });
-  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: 'vendas' }), (e) => e.status === 409 && /Espere a resposta anterior/.test(e.message));
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: 'vendas' }), (e) => e.status === 409 && /ocupado com outra conversa/.test(e.message));
   assert.equal(chamadas.length, 0);
   const desligado = raizDeProspeccao(t, { ligado: false });
   for (const c of [criarClaudeCode({ raiz: desligado, env: {}, estadoPassos: () => desligado, login: logado, ciclo: cicloFalso(), prospeccao: { banco, porta: 1 }, rodar }),
