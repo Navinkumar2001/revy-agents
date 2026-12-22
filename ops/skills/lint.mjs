@@ -93,8 +93,8 @@ export function lint(raiz = RAIZ, { motor = raizDoMotor() } = {}) {
   const caminho = cat("caminhos", "Caminhos citados que não existem");
   const ehCaminho = (tok) =>
     /\.(md|mjs|py|json|sh|ps1)$/.test(tok) ? tok.includes("/") : PASTAS.some((p) => tok === `${p}/`);
-  // Nota datada e docs/historico.md são registro do dia: citam o caminho de então e não se reescrevem.
-  const ehRegistro = (r) => DATADO.test(r.split("/").pop()) || r === "docs/historico.md";
+  // Nota datada, docs/historico.md e o diário são registro do dia: citam o caminho de então e não se reescrevem.
+  const ehRegistro = (r) => DATADO.test(r.split("/").pop()) || r === "docs/historico.md" || r === "docs/superpowers/diario.md";
   for (const arquivo of arquivosMd(raiz)) {
     if (ehRegistro(rel(arquivo))) continue;
     ler(arquivo).split(/\r?\n/).forEach((linha, i) => {

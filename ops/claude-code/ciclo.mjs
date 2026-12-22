@@ -97,6 +97,8 @@ export function argumentosDoPushNaPadrao({ local, padrao, destino = "origin" }) 
   return ["push", "--no-verify", destino, `refs/heads/${local}:refs/heads/${padrao}`];
 }
 const fim = (s, n = 1500) => String(s ?? "").trim().slice(-n);
+// O motivo do portão numa linha ("lint falhou"): é o que a resposta ao dono leva. O relatório inteiro vai em `detalhe`, para o log.
+const motivoCurto = (s) => String(s ?? "").split(/\r?\n/)[0].trim().replace(/[:.]$/, "").slice(0, 200);
 
 // Portão do brain: o mesmo que `npm run lint`, `npm run skills:teste` e `npm test`, chamado direto pelo node (npm.cmd não roda sem shell
 // no Windows). Quem roda é o servidor, quando a conversa junta a worktree do workspace na main do brain; nenhum agente o roda à
@@ -782,7 +784,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
         const t = await trazerDaRaiz(e);
         const p = t.ok ? await portao({ cwd: e.worktree, raiz, executar, ...(sinal && { sinal }) }) : t;
         if (p.parado) return { mudou: true, ...aviso, parado: true, branch: e.branch };
-        r = p.ok ? await juntarNoBrain(e) : { juntou: false, erro: `Não juntei no brain: ${p.erro}` };
+        r = p.ok ? await juntarNoBrain(e) : { juntou: false, erro: `Não juntei no brain: ${motivoCurto(p.erro)}. O trabalho está salvo na branch ${e.branch}.`, detalhe: String(p.erro ?? "") };
       } else {
         r = e.repoTravado || e.pr ? await abrirOuAtualizarPR(e.worktree, e, resumo) : await enviarNaPadrao(e, resumo);
         if (r.pr && !e.pr) { e.prAberta = r.pr; gravar(e); }

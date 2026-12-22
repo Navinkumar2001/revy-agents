@@ -705,7 +705,9 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
         if (f.main) mensagem += `\n\n_Enviado para \`${f.main}\` (${f.commit})._`;
         if (f.aviso) mensagem += `\n\n_${f.aviso}_`;
         if (f.pr) mensagem += `\n\n_PR rascunho: ${f.pr}_`;
-        if (f.erro) mensagem += `\n\n**${f.erro}**`;
+        // Só o motivo, numa linha: o relatório do lint ou dos testes não é resposta ao que o dono pediu e fica no log do painel.
+        if (f.erro) mensagem += `\n\n_${f.erro}_`;
+        if (f.detalhe) console.error(`Painel: a conversa ${id} não entrou no brain: ${mascarar(f.detalhe, segredos())}`);
       }
       // A resposta final também passa pela máscara: nem o banco, nem a resposta, nem o push levam segredo.
       mensagem = mascarar(mensagem, segredos());
