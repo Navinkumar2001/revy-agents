@@ -20,6 +20,7 @@ import { criarFalhas } from './falhas.mjs';
 import { MAX_NOME_ROTINA, MAX_NOME_SKILL, SLUG_SKILL } from '../publico/criar.mjs';
 import { semFormatoDoPainel } from '../publico/formato-do-painel.mjs';
 import { AVISO_RETOMOU, lerNotaDoHistorico } from './historico-da-conversa.mjs';
+import { criarVisto, ehTrabalho, trocaDe } from './visto-por-motor.mjs';
 import { ambienteComRaizes, scriptDoMotor } from "../../ops/comum/raizes.mjs";
 import { lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { abrirGateway, urlDoGateway } from './voz.mjs';
@@ -191,10 +192,10 @@ function sondarScope(env) {
 // O systemd-run que falha na hora (bus fora, unidade com o mesmo nome) sai antes de rodar o CLI: a saída fica vazia e o erro é
 // dele. Aí o turno roda direto, como antes do scope, em vez de falhar: o CLI nem começou, então não há turno em dobro.
 export function perguntarAoGateway(raiz, bash = acharBash() ?? 'bash', { gerar = spawn, comando = comandoDoCli } = {}) {
-  return (pessoa, texto, conversa, sinal, escolha, entrada, { unidade = null } = {}) => new Promise((ok, falha) => {
+  return (pessoa, texto, conversa, sinal, escolha, entrada, { unidade = null, doOutro = null } = {}) => new Promise((ok, falha) => {
     const modelo = escolha?.modelo ? ['--model', escolha.modelo, ...(escolha.esforco ? ['--thinking', escolha.esforco] : [])] : [];
     const env = ambienteComRaizes(raiz);
-    const args = [GATEWAY(), 'agent', '--agent', entrada ?? pessoa, '--session-id', conversa, '--message', texto, ...modelo, '--timeout', String(TEMPO_MAX_DO_TURNO_MS / 1000), '--json'];
+    const args = [GATEWAY(), 'agent', '--agent', entrada ?? pessoa, '--session-id', conversa, '--message', doOutro ? `${doOutro}\n\n${texto}` : texto, ...modelo, '--timeout', String(TEMPO_MAX_DO_TURNO_MS / 1000), '--json'];
     const rodarCli = (cli) => {
       const filho = gerar(cli.comando, cli.args, { cwd: raiz, env, timeout: TEMPO_DO_CLI, signal: sinal, stdio: ['ignore', 'pipe', 'pipe'] });
       const partes = []; let tamanho = 0, erros = '';
@@ -365,7 +366,7 @@ export function perguntarPeloSocket(raiz, { conectar = abrirGateway, prepararCon
       }
     }
   };
-  const perguntar = async (pessoa, texto, conversa, sinal, escolha, entrada, { semSessao = null, meio = null } = {}) => {
+  const perguntar = async (pessoa, texto, conversa, sinal, escolha, entrada, { semSessao = null, doOutro = null, meio = null } = {}) => {
     if (sinal?.aborted) throw cancelado();
     const agentId = String(entrada ?? pessoa).trim().toLowerCase();
     const sessionKey = chaveDoTurno(agentId, conversa);
@@ -393,10 +394,11 @@ export function perguntarPeloSocket(raiz, { conectar = abrirGateway, prepararCon
         const presa = chave?.id ?? null;
         const daVoz = !!presa && presa.toLowerCase() !== String(conversa).trim().toLowerCase();
         // Sessão que não existe numa conversa que já tem mensagens (trocou de motor, a sessão do gateway sumiu): o histórico entra.
-        let mensagem = texto;
-        if (chave?.sem && typeof semSessao === 'function') {
-          try { const nota = await semSessao(); if (nota) mensagem = `${nota}\n\n${texto}`; } catch { /* sem histórico, o turno segue */ }
-        }
+        // Sessão que existe: só o que foi dito no outro motor desde a última resposta daqui (`doOutro`, visto-por-motor.mjs).
+        let nota = null;
+        if (chave?.sem && typeof semSessao === 'function') { try { nota = await semSessao(); } catch { /* sem histórico, o turno segue */ } }
+        nota ??= doOutro;
+        const mensagem = nota ? `${nota}\n\n${texto}` : texto;
         if (meio) return await rodarPeloChat({ gw, sessionKey, agentId, mensagem, escolha, runId, sinal: parar.signal, meio, custoAntes: chave?.custo ?? null, teto: tetoDoGateway, aoAceito: (a) => { aceito = a; } });
         const params = { message: mensagem, agentId, ...(!daVoz && { sessionId: conversa }), sessionKey, deliver: false, idempotencyKey: runId, ...(escolha?.modelo && { model: escolha.modelo, ...(escolha.esforco && { thinking: escolha.esforco }) }) };
         const r = await gw.pedir('agent', params, { final: true, timeoutMs: tempoDoTurno + 60_000, sinal: parar.signal, aoAceitar: (p) => { aceito = p; } });
@@ -480,6 +482,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
   // Conversas cujo último turno foi parado pelo botão: a próxima mensagem avisa o modelo e limpa o flag.
   const paradas = new Set();
   const falhas = criarFalhas();
+  const visto = criarVisto({ raiz });
   const chave =(dono, conversa) => `${dono}:${conversa.toLowerCase()}`;
   const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 
@@ -656,7 +659,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     sinal = parar.signal;
     let vigia = null, itensFixos = null;
     // A troca na ordem do tempo, como claude-code.mjs comMeio: as do meio lidas, as não lidas e as partes.
-    const comMeio = (r) => {
+    const semVisto = (r) => {
       if (!t.ouvindo && !t.meio.length && !vigia) return r;
       const doMeio = (lida) => t.meio.filter((m) => m.lida === lida).map(({ id: idm, texto: tx, anexos: a, quando }) => ({ id: idm, texto: tx, ...(a.length && { anexos: a }), quando }));
       const noMeio = doMeio(true), naoLidas = doMeio(false);
@@ -665,9 +668,17 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       if (partes.length) partes[partes.findLastIndex((x) => 'fala' in x)].fala = r.mensagem ?? '';
       return { ...r, ...(noMeio.length && { noMeio }), ...(naoLidas.length && { naoLidas }), ...(partes.length > 1 && { partes }) };
     };
+    let posPassos = null;
+    // O modelo chegou a trabalhar neste turno? Então leu a nota do outro motor, mesmo que o turno falhe ou pare depois.
+    const trabalhou = async () => { try { return posPassos !== null && lerPassos(await estadoDosPassos(), t.conversa, posPassos).eventos.some(ehTrabalho); } catch { return false; } };
+    // O que sai do turno passa a faltar ao Claude Code (visto-por-motor.mjs).
+    const comMeio = async (r) => {
+      const saida = semVisto(r);
+      visto.respondeu('gateway', t.conversa, trocaDe(t.texto, saida), segredos(), { emDia: !saida.parado || await trabalhou() });
+      return saida;
+    };
     try {
       const saiu = Date.now();
-      let posPassos = null;
       try { posPassos = lerPassos(await estadoDosPassos(), conversa, -1).pos; } catch { /* sem medida de tempo */ }
       const agenteId = String(entrada ?? atual.dono).trim().toLowerCase();
       if (t.ouvindo) {
@@ -686,7 +697,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
         finally { t.ouvindo = false; await vigia?.fechar(); }
       };
       const comoResposta = (b) => (typeof b === 'string' ? { texto: b, custo: null, modelo: null } : b);
-      const bruta = await rodada(pedido, { unidade: typeof unidade === 'string' ? unidade : null, ...(semSessao && { semSessao }) });
+      const bruta = await rodada(pedido, { unidade: typeof unidade === 'string' ? unidade : null, ...(semSessao && { semSessao }), doOutro: visto.nota('gateway', t.conversa, segredos()) });
       // Só números: nenhuma falha daqui muda a resposta (ops/operacao/tempos.mjs).
       try { if (posPassos !== null) gravarTempo(raiz, tempoDoTurno({ saiu, voltou: Date.now(), eventos: lerPassos(await estadoDosPassos(), conversa, posPassos).eventos })); } catch { /* idem */ }
       // O falso dos testes devolve só o texto.
@@ -731,16 +742,18 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
           if (typeof t2 === 'string' && t2.trim() && !ehFalhaDoGateway(t2)) respostaAoMeio = { texto: mascarar(t2.trim(), segredos()), ids: caladas.map((m) => m.id) };
         } catch (e) { if (!sinal.aborted) console.error(`Painel: o turno que respondia à mensagem do meio falhou: ${e?.message ?? e}`); }
       }
-      return comMeio({ mensagem, custo: custoTotal, modelo: resposta.modelo ?? escolha?.modelo ?? null, uso: resposta.uso ?? null, ...(respostaAoMeio && { respostaAoMeio }) });
+      return await comMeio({ mensagem, custo: custoTotal, modelo: resposta.modelo ?? escolha?.modelo ?? null, uso: resposta.uso ?? null, ...(respostaAoMeio && { respostaAoMeio }) });
     } catch (e) {
       if (sinal?.aborted) {
         // Só o botão (cancelar) vira resposta parada; a conexão que caiu segue como 499.
         if (ocupados.get(trava)?.pedidoParar) {
           paradas.add(trava);
-          return comMeio({ mensagem: '_Parado a pedido._', parado: true, custo: null, modelo: escolha?.modelo ?? null });
+          return await comMeio({ mensagem: '_Parado a pedido._', parado: true, custo: null, modelo: escolha?.modelo ?? null });
         }
+        if (await trabalhou()) visto.leu('gateway', t.conversa);
         throw erro(499, 'Pedido cancelado.');
       }
+      if (await trabalhou()) visto.leu('gateway', t.conversa);
       console.error(`Painel: o agente falhou: ${e?.message ?? e}`);
       registrarErro(raiz, { pessoa: atual.dono, origem: 'agente', tipo: 'painel', frase: 'gateway não respondeu ao painel' });
       // Depois de um reinício o gateway leva uns 3 min para aceitar conversa: não é defeito, é espera. O 4xx definitivo do

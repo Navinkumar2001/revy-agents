@@ -61,6 +61,7 @@ import { LIMITE as LIMITE_DE_AJUDANTES, orientacao } from '../../ops/agente/ajud
 import { esquecerAjudantes, pastaDosAjudantes } from '../../ops/claude-code/ajudantes-pasta.mjs';
 import { semFormatoDoPainel } from '../publico/formato-do-painel.mjs';
 import { AVISO_RETOMOU, lerNotaDoHistorico } from './historico-da-conversa.mjs';
+import { criarVisto, ehTrabalho, trocaDe } from './visto-por-motor.mjs';
 
 // `alvo` fica abaixo de `base` (não é a própria base nem sai dela por ..).
 const dentroDe = (base, alvo) => { const r = relative(resolve(base), resolve(alvo)); return r !== '' && r !== '..' && !r.startsWith(`..${sep}`) && !isAbsolute(r); };
@@ -195,6 +196,7 @@ const CAMPOS_DO_ERRO = ['cancelado', 'limite', 'janelas', 'gasto'];
 export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null, historico = null }) {
   const bin = binario ?? BINARIO(env);
   ciclo ??= criarCiclo({ raiz, reposDir, agora, env });
+  const visto = criarVisto({ raiz });
   const ocupados = new Map();
   // Cada turno solta só a trava que ele mesmo pegou (a entrada é o token): o finally de um não apaga a de outro.
   const soltarTrava = (trava, dono) => { if (ocupados.get(trava) === dono) ocupados.delete(trava); };
@@ -488,11 +490,16 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     const doMeio = (lidas) => entrada.meio.filter((m) => m.lida === lidas).map(({ id: idm, texto: t, anexos: a, quando }) => ({ id: idm, texto: t, ...(a.length && { anexos: a }), quando }));
     const cortesValidos = meio.cortesValidos;
     // `partes`: a troca na ordem do tempo, [{ fala } | { meio: id }], só quando alguma lida cortou o turno (server.mjs grava assim).
+    // O Claude chegou a trabalhar neste turno? Então leu a nota do outro motor, mesmo que o turno falhe ou pare depois.
+    let trabalhou = false;
     const comMeio = (r) => {
       const noMeio = doMeio(true), naoLidas = doMeio(false);
       const partes = noMeio.length ? partesDoTurno(cortesValidos(), r.mensagem ?? '').map((x) => (x.tipo === 'meio' ? { meio: x.id } : { fala: mascarar(separarResumo(x.texto).resposta, segredos()) })) : [];
       if (partes.length) partes[partes.findLastIndex((x) => 'fala' in x)].fala = r.mensagem ?? '';
-      return { ...r, ...(noMeio.length && { noMeio }), ...(naoLidas.length && { naoLidas }), ...(partes.length > 1 && { partes }) };
+      const saida = { ...r, ...(noMeio.length && { noMeio }), ...(naoLidas.length && { naoLidas }), ...(partes.length > 1 && { partes }) };
+      // O que sai do turno passa a faltar ao gateway (visto-por-motor.mjs).
+      visto.respondeu('claude', id, trocaDe(doDono, saida), segredos(), { emDia: !saida.parado || trabalhou });
+      return saida;
     };
     // A vaga global do processo `claude` sai logo antes do ocupados.set: daqui ao try não há throw, e o finally a solta.
     const soltarVaga = vagas.tentar();
@@ -500,7 +507,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     ocupados.set(trava, entrada);
     falhas.limpar(pessoa, id);
     const { passo, aoEvento: gravarEvento } = passosDoTurno(id);
-    const aoEvento = (e) => { const antes = meio.evento(e); if (antes) gravarEvento(antes); gravarEvento(e); };
+    const aoEvento = (e) => { trabalhou ||= ehTrabalho(e); const antes = meio.evento(e); if (antes) gravarEvento(antes); gravarEvento(e); };
     // Execução do agente de Prospecção (token do MCP): fecha logo que o claude acaba e, sem falta, no finally.
     let execProsp = null, notaDoCartao = null;
     const gasto = gastoDoTurno({ pessoa, conversa: id, modelo });
@@ -614,6 +621,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // o texto e só desta conversa da pessoa (historico-da-conversa.mjs). Conversa nova não tem o que contar e segue igual.
       const doBanco = p.primeira ? await lerNotaDoHistorico(historico, { pessoa, conversa: id, atual: doDono, segredos: segredos() }) : null;
       if (doBanco) avisos.unshift(doBanco.nota);
+      // Sessão que existe: só o que foi dito no gateway desde a última resposta daqui.
+      const doOutro = doBanco ? null : visto.nota('claude', id, segredos());
+      if (doOutro) avisos.unshift(doOutro);
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       // O turno anterior desta conversa já fechou (Parar, painel reiniciado): os ajudantes dele que o hook ainda conta não existem.
       esquecerAjudantes(raiz, id);
@@ -654,7 +664,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           // mensagens gravadas), com a nota de antes.
           const h = await lerNotaDoHistorico(historico, { pessoa, conversa: id, atual: doDono, segredos: segredos() });
           retomou = Boolean(h);
-          try { r = await rodarCom(true, `${[h?.nota ?? NOTA_RECOMECO, ...(nota && !avisos.includes(nota) ? [nota] : []), ...avisos].join('\n')}\n\n${texto}`); } finally { entrada.controle = null; }
+          try { r = await rodarCom(true, `${[h?.nota ?? NOTA_RECOMECO, ...(nota && !avisos.includes(nota) ? [nota] : []), ...(h ? avisos.filter((a) => a !== doOutro) : avisos)].join('\n')}\n\n${texto}`); } finally { entrada.controle = null; }
           // Se o claude não gravou a sessão nem agora, o próximo --resume falha de novo: o log diz onde ela devia estar.
           if (!r?.erro) console.error(`Painel: depois do recomeço da conversa ${id}, ${ondeEstaASessao({ configDir: pastaDeConfig(envConta), cwd: p.cwd, sessao: id })}.`);
         }
@@ -756,6 +766,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       return comMeio({ mensagem, custo: null, modelo, uso: r.uso, ...(conta && { conta }), ...(p.branch && { branch: p.branch }), ...(respostaAoMeio && { respostaAoMeio }) });
     } catch (e) {
       falhas.anotar(pessoa, id, e?.message ?? String(e));
+      if (trabalhou) visto.leu('claude', id);
       throw e;
     } finally { entrada.ouvindo = false; passo({ tipo: 'fim' }); soltarTrava(trava, entrada); soltarVaga(); await soltarExecucao('interrompida').catch(() => {}); await gasto.gravar(); }
   }
