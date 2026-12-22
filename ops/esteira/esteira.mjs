@@ -2181,7 +2181,7 @@ export function criarEsteira({
   async function conferirRepo(slug) {
     if (ehOBrain(slug)) return slug;
     const a = await ciclo.alcancaRepo(slug);
-    if (!a?.ok) throw erro(400, `O gh da VPS não alcança ${slug}. Sem isso não sai PR.`);
+    if (!a?.ok) throw erro(400, a?.dica ?? `O gh da VPS não alcança ${slug}. Sem isso não sai PR.`);
     if (!repoRecebePush(a)) throw erro(400, MSG_REPO_RECUSADO(slug, a));
     return a.slug ?? slug;
   }

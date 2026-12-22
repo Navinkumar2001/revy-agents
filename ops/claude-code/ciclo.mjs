@@ -32,6 +32,8 @@ const DIA = 86_400_000;
 // Mensagem do commit de um pedido parado no meio (`guardar`).
 const PARADO = "Save work in progress";
 export const DIAS_PARADA = 7;
+const SEM_GH = "O GitHub CLI (gh) não está instalado neste computador. Instale de https://cli.github.com e rode `gh auth login`.";
+const GH_SEM_LOGIN = "O GitHub CLI (gh) deste computador está sem login. Rode `gh auth login` nele.";
 // Quantos arquivos novos não rastreados o descartarMudancas lista para o evento do card.
 const MAX_NOVOS = 20;
 // Nunca se empurra nessas (sem diferenciar maiúscula), nem na padrão do repo, nem no que o GitHub marca como protegida.
@@ -193,6 +195,11 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // `rede`: push/fetch precisam de credencial; o resto roda sem helper de credencial.
   // Todo git do servidor: hooks e fsmonitor desligados, e ambiente por allowlist (nada do .env).
   const git = (cwd, args, env = {}, { rede = false } = {}) => executar("git", [...TRAVAS_GIT, ...(rede ? [] : ["-c", "credential.helper="]), ...args], { cwd, ambiente: ambienteGit({ ...SEM_PROMPT, ...env }) });
+  // O gh do servidor. Sem ele instalado o spawn lança: volta como uma falha comum, com o que fazer.
+  const gh = async (args, o) => {
+    try { return await executar("gh", args, o); }
+    catch (e) { if (e?.code === "ENOENT" && existsSync(o.cwd)) return { status: 127, stdout: "", stderr: SEM_GH }; throw e; }
+  };
   async function exigir(cwd, args, env) {
     const r = await git(cwd, args, env);
     if (r.status !== 0) throw new Error(`git ${args[0]} falhou: ${fim(r.stderr || r.stdout, 400)}`);
@@ -429,7 +436,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   let conta = null;
   async function contaDoGh() {
     if (conta) return conta;
-    const g = await executar("gh", ["api", "user", "--jq", ".login"], { cwd: raiz, ambiente: GH });
+    const g = await gh(["api", "user", "--jq", ".login"], { cwd: raiz, ambiente: GH });
     const login = g.status === 0 ? String(g.stdout).trim().toLowerCase() : "";
     if (login) conta = login;
     return login;
@@ -450,7 +457,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       d = x;
     }
     if (card && (fresco || e.visto !== d.slug)) {
-      const g = await executar("gh", ["repo", "view", d.slug, "--json", "viewerPermission,isArchived"], { cwd: e.principal, ambiente: GH });
+      const g = await gh(["repo", "view", d.slug, "--json", "viewerPermission,isArchived"], { cwd: e.principal, ambiente: GH });
       let j = null; try { j = JSON.parse(g.stdout); } catch { /* sem resposta: trata como sem permissão */ }
       const alcance = { ok: g.status === 0 && j !== null && typeof j === "object", permissao: typeof j?.viewerPermission === "string" ? j.viewerPermission : null, arquivado: j?.isArchived === true };
       if (!repoRecebePush(alcance)) {
@@ -459,7 +466,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       }
       e.visto = d.slug; gravar(e);
     } else if (!card && (fresco || e.visto !== d.slug)) {
-      const g = await executar("gh", ["repo", "view", d.slug, "--json", "isPrivate,owner"], { cwd: e.principal, ambiente: GH });
+      const g = await gh(["repo", "view", d.slug, "--json", "isPrivate,owner"], { cwd: e.principal, ambiente: GH });
       let j = null; try { j = JSON.parse(g.stdout); } catch { /* sem resposta: trata como não permitido */ }
       const dono = String(j?.owner?.login ?? "").toLowerCase();
       const donos = (reposDoCliente().donos ?? []).map((x) => String(x).toLowerCase());
@@ -502,7 +509,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     }
     const atualizar = async (url) => {
       if (!entrega) return { pr: url };
-      const u = await executar("gh", ["pr", "edit", url, "--repo", repo, "--body", entrega.corpo], { cwd: e.principal, ambiente: GH });
+      const u = await gh(["pr", "edit", url, "--repo", repo, "--body", entrega.corpo], { cwd: e.principal, ambiente: GH });
       return u.status === 0 ? { pr: url } : { erro: `A branch foi empurrada, mas não consegui atualizar a PR ${url}: ${fim(u.stderr || u.stdout, 300)}` };
     };
     if (e.pr?.url) return atualizar(e.pr.url); // PR existente do dono, fixada na conversa
@@ -513,10 +520,10 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     }
     if (e.prAberta) return atualizar(e.prAberta);
     if (!repo) return { erro: `A branch foi empurrada, mas não sei em que repo abrir o PR: ${remota}.` };
-    const lista = await executar("gh", ["pr", "list", "--repo", repo, "--head", remota, "--json", "url", "--jq", ".[0].url"], { cwd: e.principal, ambiente: GH });
+    const lista = await gh(["pr", "list", "--repo", repo, "--head", remota, "--json", "url", "--jq", ".[0].url"], { cwd: e.principal, ambiente: GH });
     if (lista.status === 0 && lista.stdout.trim()) return atualizar(lista.stdout.trim());
     const titulo = entrega ? entrega.titulo : mensagemDeCommit(resumo);
-    const c = await executar("gh", ["pr", "create", "--repo", repo, ...(entrega ? [] : ["--draft"]), "--base", e.padrao, "--head", remota, "--title", titulo, "--body", entrega ? entrega.corpo : ""], { cwd: e.principal, ambiente: GH });
+    const c = await gh(["pr", "create", "--repo", repo, ...(entrega ? [] : ["--draft"]), "--base", e.padrao, "--head", remota, "--title", titulo, "--body", entrega ? entrega.corpo : ""], { cwd: e.principal, ambiente: GH });
     const url = c.stdout.trim().split("\n").pop();
     if (c.status !== 0 || (entrega && !/^https:\/\/\S+$/.test(url))) return { erro: `A branch foi empurrada, mas ${entrega ? "a PR" : "o PR rascunho"} falhou: ${fim(c.stderr || c.stdout, 300)}` };
     return { pr: url };
@@ -736,11 +743,11 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       const r = { ...enviado, commitInteiro: (await exigirWt(e, ["rev-parse", "HEAD"])).trim() };
       let pr = e.pr?.url ?? e.prAberta;
       if (!pr) {
-        const l = await executar("gh", ["pr", "list", "--repo", slug, "--head", e.branchRemota ?? e.branch, "--json", "url", "--jq", ".[0].url"], { cwd: e.principal, ambiente: GH });
+        const l = await gh(["pr", "list", "--repo", slug, "--head", e.branchRemota ?? e.branch, "--json", "url", "--jq", ".[0].url"], { cwd: e.principal, ambiente: GH });
         if (l.status === 0 && l.stdout.trim()) pr = l.stdout.trim();
       }
       if (pr) {
-        const f = await executar("gh", ["pr", "close", pr, "--repo", slug, "--comment", `Merged by push to ${e.padrao}.`], { cwd: e.principal, ambiente: GH });
+        const f = await gh(["pr", "close", pr, "--repo", slug, "--comment", `Merged by push to ${e.padrao}.`], { cwd: e.principal, ambiente: GH });
         if (f.status !== 0) return { ...r, aviso: `Enviei para a ${e.padrao}, mas não consegui fechar a PR: ${fim(f.stderr || f.stdout, 200)}` };
       }
       return r;
@@ -749,14 +756,14 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
 
   // Estado da PR no GitHub. Erro do gh dá null: quem chama tenta de novo depois.
   async function estadoDaPR(pr) {
-    const g = await executar("gh", ["pr", "view", String(pr), "--json", "state"], { cwd: raiz, ambiente: GH });
+    const g = await gh(["pr", "view", String(pr), "--json", "state"], { cwd: raiz, ambiente: GH });
     if (g.status !== 0) return null;
     try { return { OPEN: "aberta", MERGED: "mergeada", CLOSED: "fechada" }[JSON.parse(g.stdout).state] ?? null; } catch { return null; }
   }
 
   // Commit que a PR deixou na padrão (merge, squash ou rebase, tanto faz). Sem merge ou com o gh fora: null.
   async function mergeDaPR(pr) {
-    const g = await executar("gh", ["pr", "view", String(pr), "--json", "state,mergeCommit"], { cwd: raiz, ambiente: GH });
+    const g = await gh(["pr", "view", String(pr), "--json", "state,mergeCommit"], { cwd: raiz, ambiente: GH });
     if (g.status !== 0) return null;
     try {
       const oid = JSON.parse(g.stdout).mergeCommit?.oid;
@@ -767,12 +774,16 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // O gh da VPS enxerga o repo? (um repo só leitura de outra org, em geral, não)
   // Alcança e diz o que o destinoPermitido do card vai olhar (permissão e arquivado), mais privado e dono. `slug` é o
   // nameWithOwner do GitHub (a grafia de lá): é ele que o card grava e de que sai a pasta do clone. Slug que não passa em
-  // `repoValido` não chega ao gh.
+  // `repoValido` não chega ao gh. `dica`: o gh falta ou está sem login; é o que o dono precisa ler.
   async function alcancaRepo(slug) {
     const pedido = repoValido(slug);
     if (!pedido) return { erro: "repo inválido" };
-    const g = await executar("gh", ["repo", "view", pedido, "--json", "isPrivate,owner,viewerPermission,isArchived,nameWithOwner"], { cwd: raiz, ambiente: GH });
-    if (g.status !== 0) return { erro: fim(g.stderr || g.stdout, 300) || "o gh não alcança o repo" };
+    const g = await gh(["repo", "view", pedido, "--json", "isPrivate,owner,viewerPermission,isArchived,nameWithOwner"], { cwd: raiz, ambiente: GH });
+    if (g.status !== 0) {
+      const motivo = fim(g.stderr || g.stdout, 300);
+      const dica = motivo === SEM_GH ? SEM_GH : /gh auth login/.test(motivo) ? GH_SEM_LOGIN : null;
+      return { erro: motivo || "o gh não alcança o repo", ...(dica && { dica }) };
+    }
     let j = null; try { j = JSON.parse(g.stdout); } catch { /* resposta estranha: cai no erro abaixo */ }
     const nome = repoValido(j?.nameWithOwner);
     if (!nome) return { erro: "o gh não devolveu o nome do repo" };
@@ -783,7 +794,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // do repo e para achar um repo só pelo nome. Nunca lança: sem gh, lista vazia.
   async function reposRecentes() {
     try {
-      const g = await executar("gh", ["api", "user/repos?sort=pushed&per_page=100"], { cwd: raiz, ambiente: GH });
+      const g = await gh(["api", "user/repos?sort=pushed&per_page=100"], { cwd: raiz, ambiente: GH });
       if (g.status !== 0) return [];
       const lista = JSON.parse(g.stdout);
       return (Array.isArray(lista) ? lista : []).filter((r) => r?.permissions?.push === true && r.archived !== true).map((r) => repoValido(r.full_name)).filter(Boolean);

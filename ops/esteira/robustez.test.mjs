@@ -375,3 +375,9 @@ test("card travado sem vaga no computador: a mensagem ganha uma linha só, não 
   assert.equal(m.falas.at(-1).texto, "foi o freio");
   assert.equal(livres, 1, "a vaga voltou");
 });
+
+test("card novo sem o gh instalado: a recusa diz como instalar", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { ciclo: { alcancaRepo: async () => ({ erro: "x", dica: "Instale o GitHub CLI." }) } });
+  await assert.rejects(m.esteira.criarCard({ pessoa: "gustavo", agente: "dev", repo: "gustavocardoso/x", pedido: "Exportar" }), (e) => e.status === 400 && e.message === "Instale o GitHub CLI.");
+});

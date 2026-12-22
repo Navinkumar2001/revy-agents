@@ -1091,3 +1091,19 @@ test('entregarCard: a worktree que a limpeza de 7 dias tirou volta da branch, e 
   assert.match(git(origem, 'ls-tree', '--name-only', p.branch), /m\.txt/);
   assert.match((await cl.entregarCard({ conversa: '99999999-8a52-4b7e-9d3a-1c2b3a4d5e6f', titulo: 'x', corpo: '' })).erro, /worktree/);
 });
+
+test('sem o gh instalado, ou sem login: diz o que fazer, em vez de "spawn gh ENOENT"; quem só consulta a PR recebe null', async (t) => {
+  const semGh = async (cmd, args, o) => { if (cmd === 'gh') throw Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }); return executar(cmd, args, o); };
+  const { cl } = pessoal(t, { executar: semGh });
+  assert.match((await cl.alcancaRepo('gustavocardoso/crm')).dica, /GitHub CLI[\s\S]*gh auth login/);
+  assert.equal(await cl.estadoDaPR(URL_PR), null);
+  assert.equal(await cl.mergeDaPR(URL_PR), null);
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card', card: 7 });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x' });
+  assert.match(r.erro, /GitHub CLI/); assert.doesNotMatch(r.erro, /ENOENT/);
+  const semLogin = async (cmd, args, o) => (cmd === 'gh' ? { status: 4, stdout: '', stderr: 'To get started with GitHub CLI, please run:  gh auth login' } : executar(cmd, args, o));
+  assert.match((await pessoal(t, { executar: semLogin }).cl.alcancaRepo('gustavocardoso/crm')).dica, /gh auth login/);
+  const naoAcha = async (cmd, args, o) => (cmd === 'gh' ? { status: 1, stdout: '', stderr: 'HTTP 404' } : executar(cmd, args, o));
+  assert.deepEqual(await pessoal(t, { executar: naoAcha }).cl.alcancaRepo('gustavocardoso/crm'), { erro: 'HTTP 404' });
+});
