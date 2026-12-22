@@ -110,3 +110,21 @@ test("sob o runner de testes, a BRAIN_DB_URL herdada de produção não é usada
   assert.equal(ler({ BRAIN_DB_URL: PROD }, real), PROD);
   assert.equal(ler({}, real), "postgres://prod:x@127.0.0.1:1/producao");
 });
+
+// Postgres que reinicia (57P01) no meio de uma transação: o cliente emprestado emite `error`, e sem ouvinte o processo inteiro caía.
+test("conexão que cai no meio da transação vira erro 503 e não derruba o processo", { skip: semBanco }, () => {
+  const BANCO = pathToFileURL(join(import.meta.dirname, "banco.mjs")).href;
+  const filho = (meio) => execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import { abrir } from ${JSON.stringify(BANCO)};
+    const b = abrir(process.env.BRAIN_DB_URL_TESTE), adm = abrir(process.env.BRAIN_DB_URL_TESTE);
+    const dormir = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    const r = await b.transacao(async (q) => {
+      const pid = (await q("select pg_backend_pid() p")).rows[0].p;
+      setTimeout(() => adm.consultar("select pg_terminate_backend($1)", [pid]).catch(() => {}), 50);
+      ${meio}
+    }).catch((e) => e.status);
+    console.log(r, (await b.consultar("select 1 as n")).rows[0].n);
+    await b.fechar(); await adm.fechar();`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  assert.equal(filho('await dormir(400); await q("select 1");'), "503 1", "entre duas consultas");
+  assert.equal(filho('await q("select pg_sleep(5)");'), "503 1", "com a consulta rodando");
+});

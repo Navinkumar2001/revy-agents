@@ -67,8 +67,11 @@ export function abrir(url, { esquema } = {}) {
   };
   // Transação: `fazer` recebe um `q(sql, valores)` preso à mesma conexão.
   const transacao = async (fazer) => {
-    let cliente;
+    let cliente, caiu = null;
     try { cliente = await pool.connect(); } catch (e) { throw deConexao(e) ? foraDoAr(e) : e; }
+    // O pool só ouve a conexão parada: a emprestada que cai (banco reiniciou) sem ouvinte derrubaria o processo.
+    const aoCair = (e) => { caiu = e; };
+    cliente.on("error", aoCair);
     try {
       await cliente.query("begin");
       const r = await fazer((sql, valores) => cliente.query(sql, valores));
@@ -77,7 +80,11 @@ export function abrir(url, { esquema } = {}) {
     } catch (e) {
       await cliente.query("rollback").catch(() => {});
       throw deConexao(e) ? foraDoAr(e) : e;
-    } finally { cliente.release(); }
+    } finally {
+      // A que caiu sai do pool; só a boa perde o ouvinte (a morta ainda pode emitir outro erro).
+      if (!caiu) cliente.off("error", aoCair);
+      cliente.release(caiu ?? undefined);
+    }
   };
   return { consultar, transacao, fechar: () => pool.end() };
 }
