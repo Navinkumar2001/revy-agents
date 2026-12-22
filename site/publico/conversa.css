@@ -226,7 +226,7 @@
 
 /* rodapé e composer */
 .cv-rodape{flex:none;position:relative;width:100%;max-width:calc(var(--cv-teto) + 2*var(--cv-margem));margin:0 auto;padding:0 var(--cv-margem) calc(14*var(--u))}
-.cv-rolar-fim{position:absolute;left:50%;top:calc(-56*var(--u));transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:calc(8*var(--u));width:calc(44*var(--u));height:calc(44*var(--u));min-height:calc(44*var(--u));padding:0;border-radius:calc(22*var(--u));white-space:nowrap;font:600 calc(13.5*var(--u))/1 Manrope,system-ui,sans-serif;background:var(--raised);border:1px solid var(--line);color:var(--ink);box-shadow:0 calc(6*var(--u)) calc(18*var(--u)) rgba(0,0,0,.35);animation:entra .2s var(--mola)}
+.cv-rolar-fim{position:absolute;left:50%;top:calc(-56*var(--u));transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:calc(8*var(--u));width:calc(44*var(--u));height:calc(44*var(--u));min-height:calc(44*var(--u));padding:0;border-radius:calc(8*var(--u));white-space:nowrap;font:600 calc(13.5*var(--u))/1 Manrope,system-ui,sans-serif;background:var(--raised);border:1px solid var(--line);color:var(--ink);box-shadow:0 calc(6*var(--u)) calc(18*var(--u)) rgba(0,0,0,.35);animation:entra .2s var(--mola)}
 .cv-rolar-fim svg{width:calc(18*var(--u));height:calc(18*var(--u));flex:none}
 .cv-rolar-txt{display:none}
 .cv-rolar-fim.novo{width:auto;padding:0 calc(16*var(--u)) 0 calc(14*var(--u))}
@@ -899,8 +899,10 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 /* O aviso do Publicar agora fica na mesma coluna do balão de andamento (sem o recuo antigo de 40). */
 .es-relatorio.es-publicar-aviso{margin-left:0}
 .es-relatorio.es-andamento:not(:has(+ .es-andamento)){margin-bottom:calc(14*var(--u))}
-/* ir para o fim: redondo, no meio, acima do campo */
-.cv-rolar-fim{width:calc(40*var(--u));height:calc(40*var(--u));border-radius:50%}
+/* ir para o fim: cantos retos de 8, no meio, acima do campo; só a seta é um quadrado de 40 (o min-height de 44 o esticava num
+   oval), com o texto "Mensagem nova" fica a altura de 44 */
+.cv-rolar-fim{width:calc(40*var(--u));height:calc(40*var(--u));min-height:calc(40*var(--u));border-radius:calc(8*var(--u))}
+.cv-rolar-fim.novo{height:calc(44*var(--u));min-height:calc(44*var(--u))}
 /* o campo: "+" à esquerda, seletor único, microfone e enviar à direita */
 .cv-seletores{justify-content:flex-end;margin:0 calc(8*var(--u)) calc(6*var(--u))}
 .cv-seletores:not(:has(> :not([hidden]))){display:none}

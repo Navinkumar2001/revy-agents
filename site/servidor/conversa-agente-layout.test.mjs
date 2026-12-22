@@ -4608,3 +4608,36 @@ test('meio do turno (gateway, agente inventado): a mensagem vai a /api/agente/no
   assert.equal(r.envios.length, 1, 'não abriu outro turno');
   assert.deepEqual(r.erros, []);
 });
+
+// O botão de ir ao fim tem cantos retos de 8px nos dois modos: com o texto "Mensagem nova" e só com a seta (40×40).
+test('botão de ir ao fim: cantos de 8px com o texto e só com a seta, que mede 40×40', sem, async (t) => {
+  const msgs = MUITAS(24, AGORA - 3_000_000), estado = { card: PRONTO(RELATORIOS_ANTIGOS) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-review').waitFor();
+  await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = 0; });
+  await r.p.locator('#rolar-fim').waitFor({ state: 'visible' });
+  const medida = () => r.p.locator('#rolar-fim').evaluate((b) => { const s = getComputedStyle(b), q = b.getBoundingClientRect(); return { raio: [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius], largura: Math.round(q.width), altura: Math.round(q.height), novo: b.classList.contains('novo') }; });
+  const seta = await medida();
+  assert.equal(seta.novo, false);
+  // A unidade do chat (--u) medida na página: 100 unidades numa caixa de teste.
+  const u = await r.p.evaluate(() => { const d = document.createElement('div'); d.style.cssText = 'position:absolute;width:calc(100*var(--u))'; document.body.append(d); const w = d.getBoundingClientRect().width / 100; d.remove(); return w; });
+  const oito = `${Math.round(8 * u * 100) / 100}px`;
+  for (const v of seta.raio) assert.equal(`${Math.round(parseFloat(v) * 100) / 100}px`, oito, 'só a seta');
+  assert.deepEqual([seta.largura, seta.altura], [Math.round(40 * u), Math.round(40 * u)]);
+  await foto(r.p, 'rolar-fim-seta.png');
+  // Com texto: conteúdo novo chega com a pessoa digitando.
+  await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; });
+  await r.p.locator('#pedido').focus(); await r.p.keyboard.type('escrevendo');
+  msgs.push(falaT('assistant', `Novidade: ${'texto '.repeat(30)}`, Date.now()));
+  estado.card.card.atualizado = '2026-12-10T15:30:00Z';
+  await r.p.locator('#rolar-fim.novo').waitFor({ state: 'visible', timeout: 8000 });
+  const texto = await medida();
+  assert.match(await r.p.locator('#rolar-fim').innerText(), /Mensagem nova/);
+  for (const v of texto.raio) assert.equal(`${Math.round(parseFloat(v) * 100) / 100}px`, oito, 'com o texto');
+  assert.equal(texto.altura, Math.round(44 * u), 'com o texto, a altura de 44');
+  assert.ok(texto.largura > texto.altura, 'com o texto ele é mais largo que alto, sem virar pílula');
+  await foto(r.p, 'rolar-fim-texto.png');
+  await r.p.locator('#rolar-fim').click();
+  await r.p.waitForFunction(() => { const c = document.getElementById('conversa'); return c.scrollHeight - c.scrollTop - c.clientHeight < 3; });
+  assert.deepEqual(r.erros, []);
+});
