@@ -121,6 +121,13 @@ export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco })
   return { dono, senhaNova };
 }
 
+// O login do gh é o do git (o do Desenvolvedor, pelo painel). Na casa, e não na imagem: o git do servidor ignora a
+// configuração de sistema (ops/claude-code/git-seguro.mjs), e o backup não traz o .gitconfig.
+export function ligarGitAoGithub(casa) {
+  const r = spawnSync("git", ["config", "--file", join(casa, ".gitconfig"), "--replace-all", "credential.https://github.com.helper", "!gh auth git-credential", "gh auth git-credential"], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`não gravei o .gitconfig: ${r.stderr?.trim() || r.error?.code}`);
+}
+
 // O depends_on do compose espera o banco no `up`, mas não quando o Docker religa os containers sozinho.
 async function abrirBanco(ws) {
   const banco = abrir(lerVariaveis(ws).BRAIN_DB_URL);
@@ -220,6 +227,7 @@ function ligarServicos({ ws, casa, motor, servico, log }) {
 async function subir({ ws, casa, motor, log }) {
   const { dominio, servico } = enderecoPublico();
   const { dono, senhaNova } = await prepararWorkspace(ws, { senhaDoBanco: lerSenhaDoBanco() });
+  ligarGitAoGithub(casa);
   const banco = await abrirBanco(ws);
   try {
     await migrar(banco);

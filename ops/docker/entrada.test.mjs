@@ -9,7 +9,7 @@ import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 import { quemEntra } from "../pessoas/senha.mjs";
 import { PEDIDOS_DO_APP } from "../operacao/servico.mjs";
-import { ambienteDosServicos, atenderPedidos, criarSegredos, enderecoPublico, prepararWorkspace, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
+import { ambienteDosServicos, atenderPedidos, criarSegredos, enderecoPublico, ligarGitAoGithub, prepararWorkspace, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
 
 function pasta(t) {
   const base = mkdtempSync(join(tmpdir(), "docker-"));
@@ -120,6 +120,17 @@ test("só o serviço do endereço público sobe, e só o túnel recebe o token d
   const env = (nome) => ambienteDosServicos({ PATH: "/usr/bin", TUNNEL_TOKEN: "t" }, { ws: "/casa/brain", casa: "/casa", nome });
   assert.equal(env("tunel").TUNNEL_TOKEN, "t");
   for (const n of ["painel", "gateway", "dominio"]) assert.ok(!("TUNNEL_TOKEN" in env(n)), n);
+});
+
+test("o git da casa usa o login do gh, uma vez só, e o que a pessoa pôs no .gitconfig fica", (t) => {
+  const casa = pasta(t), arquivo = join(casa, ".gitconfig");
+  writeFileSync(arquivo, "[core]\n\teditor = nano\n");
+  ligarGitAoGithub(casa);
+  ligarGitAoGithub(casa);
+  const texto = readFileSync(arquivo, "utf8");
+  assert.equal(texto.match(/gh auth git-credential/g).length, 1);
+  assert.match(texto, /credential "https:\/\/github\.com"/);
+  assert.match(texto, /editor = nano/);
 });
 
 test("REVY_NAVEGADOR=0 tira a tela, o Chromium e o item do painel; voltar atrás os devolve", async (t) => {

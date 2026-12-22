@@ -17,7 +17,6 @@ RUN apt-get update \
  && echo "deb [signed-by=/usr/share/keyrings/github-cli.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends gh git jq novnc postgresql-client-16 procps python3 ripgrep tzdata websockify x11vnc xvfb \
- && git config --system credential.https://github.com.helper '!gh auth git-credential' \
  && mkdir -p -m 1777 /tmp/.X11-unix \
  && rm -rf /var/lib/apt/lists/*
 
