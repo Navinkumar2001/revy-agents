@@ -143,7 +143,7 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
     dizer(tx('Lendo o que o app permite fazer…'));
     const f = await api('/api/fontes/ferramentas', { id: r.id }); dizer('');
     const n = f.ferramentas.length, c = el('div', 'ligar-cartao'), txt = el('div', 'ligar-txt');
-    txt.append(el('strong', null, `${f.nome || r.nome} conectado`), el('span', 'ligar-nota', n ? tx`${n} ${n === 1 ? tx('coisa que o agente pode ler') : tx('coisas que o agente pode ler')}. Ele nunca altera nada por aqui.` : tx('Este app não tem nada que o agente possa ler.')));
+    txt.append(el('strong', null, tx`${f.nome || r.nome} conectado`), el('span', 'ligar-nota', n ? tx`${n} ${n === 1 ? tx('coisa que o agente pode ler') : tx('coisas que o agente pode ler')}. Ele nunca altera nada por aqui.` : tx('Este app não tem nada que o agente possa ler.')));
     const lista = el('ul', 'ligar-perms');
     for (const p of f.ferramentas.slice(0, 8)) lista.append(el('li', null, p.titulo));
     if (n > 8) lista.append(el('li', 'mais', tx`e mais ${n - 8}`));

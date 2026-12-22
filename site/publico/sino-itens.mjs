@@ -42,7 +42,7 @@ export function ha(quando, agora = Date.now()) {
   const t = typeof quando === 'number' ? quando : Date.parse(quando ?? '');
   if (!Number.isFinite(t)) return '';
   const min = Math.max(0, Math.floor((agora - t) / 60000));
-  if (min < 1) return 'agora';
+  if (min < 1) return tx('agora');
   if (min < 60) return tx`há ${min} min`;
   if (min < 24 * 60) return tx`há ${Math.floor(min / 60)} h`;
   return new Date(t).toLocaleDateString(locale, { day: '2-digit', month: '2-digit' });
@@ -77,7 +77,7 @@ export function itemDoPedido(a, { agentes = {}, agora = Date.now() } = {}) {
     const n = Array.isArray(rv.comentarios) ? rv.comentarios.length : Number(valor(tx('Comentários'))) || 0;
     const explica = typeof rv.explicacao === 'string' && rv.explicacao.trim() ? rv.explicacao.trim() : null;
     return { ...base, autor, numero,
-      titulo: tx`${sujeito(agente)} revisou a PR${numero ? ` #${numero}` : ''}${autor ? ` de ${autor}` : ''}${n ? tx` e achou ${plural(n, 'ponto', 'pontos')}` : ''}.`,
+      titulo: tx`${sujeito(agente)} revisou a PR${numero ? ` #${numero}` : ''}${autor ? tx` de ${autor}` : ''}${n ? tx` e achou ${plural(n, tx('ponto'), tx('pontos'))}` : ''}.`,
       fazer: tx('Leia a review e escolha o que mandar ao GitHub.'), citacao: explica, mais: null,
       pri: { rotulo: tx('Ver review'), acao: 'review' }, sec: null, github: linkDaPR(rv.slug, rv.numero) };
   }
@@ -92,7 +92,7 @@ export function itemDoPedido(a, { agentes = {}, agora = Date.now() } = {}) {
   if (a.tipo === 'atrasados') {
     const nome = valor(tx('Rotina')) ?? tx('sem nome'), n = Number(valor(tx('Itens que já esperavam'))) || 0;
     return { ...base, quem: ROTINA,
-      titulo: tx`A rotina ${nome} começou e achou ${plural(n, 'item', 'itens')} de antes dela.`,
+      titulo: tx`A rotina ${nome} começou e achou ${plural(n, tx('item'), tx('itens'))} de antes dela.`,
       fazer: n === 1 ? tx('Quer que ela cuide desse também?') : tx('Quer que ela cuide desses também?'), citacao: null, mais: null,
       pri: { rotulo: n === 1 ? tx('Fazer esse também') : tx`Fazer os ${n}`, acao: 'aceitar' }, sec: { rotulo: tx('Só os novos'), acao: 'recusar' },
       feito: { aceitar: n === 1 ? tx('Combinado. Ela faz esse também.') : tx`Combinado. Ela faz os ${n}.`, recusar: tx('Combinado. Só os novos.') } };
@@ -151,16 +151,16 @@ export function itemDoCardEsperando(c, { agentes = {}, agora = Date.now() } = {}
 // Link do servidor: só caminho deste painel ("/prospeccao?…"), nunca outro site nem javascript:.
 export const linkSeguro = (l) => (typeof l === 'string' && /^\/(?!\/)/.test(l) && !/[\s\\]/.test(l) ? l : null);
 
-const TIPO_DE_ENVIO = { abertura: [tx('primeira mensagem'), tx('primeiras mensagens')], lembrete: ['lembrete', 'lembretes'], 'follow-up': ['retomada', 'retomadas'], segunda: [tx('segunda mensagem'), tx('segundas mensagens')], resposta: ['resposta', 'respostas'] };
-export const tipoDoEnvio = (t, n = 1) => (TIPO_DE_ENVIO[t] ?? ['mensagem', 'mensagens'])[n === 1 ? 0 : 1];
+const TIPO_DE_ENVIO = { abertura: [tx('primeira mensagem'), tx('primeiras mensagens')], lembrete: [tx('lembrete'), tx('lembretes')], 'follow-up': [tx('retomada'), tx('retomadas')], segunda: [tx('segunda mensagem'), tx('segundas mensagens')], resposta: [tx('resposta'), tx('respostas')] };
+export const tipoDoEnvio = (t, n = 1) => (TIPO_DE_ENVIO[t] ?? [tx('mensagem'), tx('mensagens')])[n === 1 ? 0 : 1];
 // Todas as mensagens em ensaio de um agente viram um item; o pop-up lista uma por uma.
 export function itemDosEnvios(lista, { agentes = {}, agora = Date.now() } = {}) {
   const p0 = lista[0], quem = agenteDe(p0.agente, agentes, p0.nomeDoAgente), n = lista.length, porTipo = new Map();
   for (const p of lista) { const t = p.envio?.tipo; if (!porTipo.has(t)) porTipo.set(t, []); porTipo.get(t).push(p); }
-  const citacao = [...porTipo].map(([t, ps]) => `${ps.length} ${tipoDoEnvio(t, ps.length)}${ps.length === 1 && ps[0].envio?.nomeExibicao ? ` para ${ps[0].envio.nomeExibicao}` : ''}`).join(' · ');
+  const citacao = [...porTipo].map(([t, ps]) => `${ps.length} ${tipoDoEnvio(t, ps.length)}${ps.length === 1 && ps[0].envio?.nomeExibicao ? tx` para ${ps[0].envio.nomeExibicao}` : ''}`).join(' · ');
   const criado = Math.min(...lista.map((p) => Date.parse(p.criada ?? '') || agora));
   return { chave: `prosp-envios-${p0.agente}`, tipo: 'envios', quem, criado,
-    titulo: tx`${sujeito(quem)} escreveu ${plural(n, 'mensagem', 'mensagens')} e espera seu ok.`, fazer: tx('Confira os textos. Só sai o que você marcar.'), citacao, mais: null,
+    titulo: tx`${sujeito(quem)} escreveu ${plural(n, tx('mensagem'), tx('mensagens'))} e espera seu ok.`, fazer: tx('Confira os textos. Só sai o que você marcar.'), citacao, mais: null,
     pri: { rotulo: n === 1 ? tx('Revisar mensagem') : tx('Revisar mensagens'), acao: 'envios' }, sec: null, onde: ha(criado, agora), vence: null,
     mensagens: lista.map((p) => ({ id: p.id, para: p.envio?.nomeExibicao || tx('Lead sem nome'), tipo: tipoDoEnvio(p.envio?.tipo) + (p.envio?.comImagem ? tx(', com a prévia') : ''), texto: p.envio?.texto ?? '' })) };
 }
@@ -175,7 +175,7 @@ export function itemDaPendenciaDeProspeccao(p, { agentes = {}, agora = Date.now(
       : p.tipo === 'molde'
       ? (p.molde?.nome ? tx`${sujeito(quem)} propôs ${p.molde.atualizar ? tx('uma mudança no molde de prévia') : tx('um molde de prévia novo')}: ${p.molde.nome}.` : ponto(p.aviso || tx`${sujeito(quem)} propôs um molde de prévia`))
       : tx`${sujeito(quem)} propôs um texto novo para ${TEXTO_DE[p.texto?.chave] ?? (p.texto?.chave ? tx`o texto “${p.texto.chave}”` : tx('uma mensagem'))}.`;
-    return { ...base, tipo: 'prosp-proposta', titulo, fazer: p.tipo === 'molde' ? tx`Veja a prévia e decida na conversa${ele ? ` com ${ele}` : ''}.` : tx`Aprove ou ajuste na conversa${ele ? ` com ${ele}` : ''}.`,
+    return { ...base, tipo: 'prosp-proposta', titulo, fazer: p.tipo === 'molde' ? tx`Veja a prévia e decida na conversa${ele ? tx` com ${ele}` : ''}.` : tx`Aprove ou ajuste na conversa${ele ? tx` com ${ele}` : ''}.`,
       pri: { rotulo: tx('Abrir conversa'), acao: 'link', href: linkSeguro(p.link) ?? `/conversa?agente=${encodeURIComponent(p.agente)}` }, sec: null };
   }
   const titulo = p.tipo === 'pix' ? tx`${sujeito(quem)} pede seu ok para um pagamento por PIX.` : p.tipo === 'call' ? tx`${sujeito(quem)} pede seu ok para marcar uma call.` : tx`${sujeito(quem)} pede seu ok.`;
@@ -186,7 +186,7 @@ export function itemDaPendenciaDeProspeccao(p, { agentes = {}, agora = Date.now(
 // ---------- configuração pendente (/api/configuracoes) ----------
 // Só o dono recebe. Some quando os obrigatórios ficam prontos; dispensado, volta no próximo login (a versão é a sessão).
 const NOME_DO_PASSO = { claude: tx('o Claude'), deepseek: tx('o DeepSeek'), composio: tx('a Composio'), github: tx('o GitHub') };
-const emLista = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l.at(-1)}`);
+const emLista = (l) => (l.length < 2 ? l.join('') : tx`${l.slice(0, -1).join(', ')} e ${l.at(-1)}`);
 export function itemDaConfiguracao({ prontos, total, faltam, sessao }) {
   const nomes = faltam.map((k) => NOME_DO_PASSO[k] ?? k);
   return { chave: 'configuracao', tipo: 'configuracao', config: { sessao }, quem: agenteDe('revy'),

@@ -192,4 +192,4 @@ export function filtrar(linhas, termo) {
 }
 
 // Memória do turno: "Memória: 1 salva" / "Memória: 3 salvas".
-export const rotuloDaMemoria = (n) => tx`Memória: ${n} ${n === 1 ? 'salva' : 'salvas'}`;
+export const rotuloDaMemoria = (n) => tx`Memória: ${n} ${n === 1 ? tx('salva') : tx('salvas')}`;

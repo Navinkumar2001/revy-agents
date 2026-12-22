@@ -18,7 +18,7 @@ export const cookieDoIdioma = (idioma, seguro) => `${COOKIE_IDIOMA}=${idioma}; S
 
 // As chaves com {0} viram padrão, para achar a frase que já chegou com o valor dentro ("A conta x não existe.").
 const escapar = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const padroes = Object.fromEntries(Object.entries(TEXTOS).map(([idioma, textos]) => [idioma, Object.keys(textos).filter((c) => /\{\d+\}/.test(c) && /\p{L}{3}/u.test(c.replace(/\{\d+\}/g, '')))
+const padroes = Object.fromEntries(Object.entries(TEXTOS).map(([idioma, textos]) => [idioma, Object.keys(textos).filter((c) => /\{\d+\}/.test(c) && (c.replace(/\{\d+\}/g, '').match(/\p{L}/gu) ?? []).length >= 6)
   .sort((a, b) => b.length - a.length)
   .map((chave) => ({ chave, ordem: [...chave.matchAll(/\{(\d+)\}/g)].map((m) => Number(m[1])), regex: new RegExp(`^${chave.split(/\{\d+\}/).map(escapar).join('([\\s\\S]+?)')}$`) }))]));
 

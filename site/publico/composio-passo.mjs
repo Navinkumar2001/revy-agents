@@ -28,7 +28,7 @@ export function criarPassoComposio({ api, aoLigar = () => {} }) {
   const negrito = (t) => el('strong', null, t);
   passos.append(um,
     passo(tx('No painel da Composio, abra '), negrito(tx('Settings')), tx(' e depois '), negrito(tx('Sessions & API Key')), '.'),
-    passo('Em ', negrito(tx('API Key')), tx(', clique em '), negrito(tx('Copy')), tx('. A chave começa com '), el('code', null, 'ck_'), '.'),
+    passo(tx('Em '), negrito(tx('API Key')), tx(', clique em '), negrito(tx('Copy')), tx('. A chave começa com '), el('code', null, 'ck_'), '.'),
     passo(tx('Cole a chave aqui embaixo.')));
 
   const form = el('form', 'passo-form'); form.noValidate = false;

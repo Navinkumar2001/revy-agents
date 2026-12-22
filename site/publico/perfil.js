@@ -67,7 +67,7 @@ function listaModelos(ul, itens) {
     const li = el('li'), barra = el('span', 'barra-uso'), preenche = el('i');
     preenche.style.width = (maior ? Math.max(4, i.usd / maior * 100) : 4) + '%'; barra.append(preenche);
     li.append(chipDoModelo(i.modelo), el('b', null, nomeDoModelo(i.modelo)), el('span', 'usd', dolar(i.usd)), barra);
-    li.title = `${i.respostas} ${i.respostas === 1 ? 'resposta' : 'respostas'}`;
+    li.title = `${i.respostas} ${i.respostas === 1 ? tx('resposta') : tx('respostas')}`;
     return li;
   }));
 }

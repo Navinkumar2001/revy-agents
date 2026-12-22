@@ -1,9 +1,10 @@
 // As contas da tela de rotinas (a semana): hora de São Paulo, dias, partes do dia, leitura do horário cron e o estado de cada cartão.
 // Sem DOM: roda no navegador e no teste. São Paulo é -3 h fixo, como `execucoesDoDia` no servidor.
-import { locale, tx } from './idioma.mjs';
+import { idioma, locale, tx } from './idioma.mjs';
 const SEMANA = [tx('domingo'), tx('segunda'), tx('terça'), tx('quarta'), tx('quinta'), tx('sexta'), tx('sábado')];
 const SEMANA_CURTA = [tx('dom'), tx('seg'), tx('ter'), tx('qua'), tx('qui'), tx('sex'), tx('sáb')];
-const MESES = ['janeiro', 'fevereiro', tx('março'), 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const MESES = [tx('janeiro'), tx('fevereiro'), tx('março'), tx('abril'), tx('maio'), tx('junho'), tx('julho'), tx('agosto'), tx('setembro'), tx('outubro'), tx('novembro'), tx('dezembro')];
+const diaDoMes = (d) => (idioma === 'en' ? `${MESES[d.getUTCMonth()]} ${d.getUTCDate()}` : `${d.getUTCDate()} de ${MESES[d.getUTCMonth()]}`);
 const MESES_CURTOS = [tx('jan'), tx('fev'), tx('mar'), tx('abr'), tx('mai'), tx('jun'), tx('jul'), tx('ago'), tx('set'), tx('out'), tx('nov'), tx('dez')];
 const ORDEM_SEMANA = [1, 2, 3, 4, 5, 6, 0];
 const pad = (n) => String(n).padStart(2, '0');
@@ -31,11 +32,11 @@ export function nomeDoDia(hoje, dia) {
   const s = SEMANA[diaDaSemana(dia)];
   return s[0].toUpperCase() + s.slice(1);
 }
-export const dataCurta = (dia) => { const d = meioDia(dia); return `${d.getUTCDate()} de ${MESES[d.getUTCMonth()]}`; };
+export const dataCurta = (dia) => { const d = meioDia(dia); return diaDoMes(d); };
 // "7 a 11 de dezembro"; na virada do mês, "29 de novembro a 3 de dezembro".
 export function faixaDeDias([primeiro, ultimo]) {
   const a = meioDia(primeiro), z = meioDia(ultimo);
-  return a.getUTCMonth() === z.getUTCMonth() ? tx`${a.getUTCDate()} a ${z.getUTCDate()} de ${MESES[z.getUTCMonth()]}` : `${dataCurta(primeiro)} a ${dataCurta(ultimo)}`;
+  return a.getUTCMonth() === z.getUTCMonth() ? tx`${a.getUTCDate()} a ${z.getUTCDate()} de ${MESES[z.getUTCMonth()]}` : tx`${dataCurta(primeiro)} a ${dataCurta(ultimo)}`;
 }
 
 const PARTES = [[0, tx('Madrugada')], [6 * 60, tx('Manhã')], [12 * 60, tx('Tarde')], [18 * 60, tx('Noite')]];
@@ -43,13 +44,13 @@ export const parteDoDia = (min) => PARTES.filter(([m]) => min >= m).at(-1)[1];
 
 export function proximaEmPalavras(iso, hoje) {
   const n = diasEntre(hoje, diaSP(iso)), d = sp(iso);
-  const quando = n === 0 ? 'hoje' : n === 1 ? tx('amanhã') : n < 7 ? SEMANA[d.getUTCDay()] : `${d.getUTCDate()} de ${MESES[d.getUTCMonth()]}`;
+  const quando = n === 0 ? tx('hoje') : n === 1 ? tx('amanhã') : n < 7 ? SEMANA[d.getUTCDay()] : diaDoMes(d);
   return tx`${quando}, às ${horaSP(iso)}`;
 }
 export function passadoCurto(iso, hoje) {
   const n = diasEntre(diaSP(iso), hoje), d = sp(iso);
-  if (n === 0) return `hoje ${horaSP(iso)}`;
-  if (n === 1) return `ontem ${horaSP(iso)}`;
+  if (n === 0) return tx`hoje ${horaSP(iso)}`;
+  if (n === 1) return tx`ontem ${horaSP(iso)}`;
   return `${SEMANA_CURTA[d.getUTCDay()]} ${d.getUTCDate()} ${MESES_CURTOS[d.getUTCMonth()]}, ${horaSP(iso)}`;
 }
 // "hoje às 09:00", "ontem às 18:00", "sexta às 17:00" (até 6 dias), "em 20 nov".
@@ -58,7 +59,7 @@ export function quandoFoi(iso, hoje) {
   if (n === 0) return tx`hoje às ${horaSP(iso)}`;
   if (n === 1) return tx`ontem às ${horaSP(iso)}`;
   if (n < 7) return tx`${SEMANA[d.getUTCDay()]} às ${horaSP(iso)}`;
-  return `em ${d.getUTCDate()} ${MESES_CURTOS[d.getUTCMonth()]}`;
+  return idioma === 'en' ? `on ${MESES_CURTOS[d.getUTCMonth()]} ${d.getUTCDate()}` : `em ${d.getUTCDate()} ${MESES_CURTOS[d.getUTCMonth()]}`;
 }
 
 // ---- o horário cron, lido no navegador: horas do dia, dias da semana, intervalo, data do lembrete ----
@@ -112,7 +113,7 @@ export function diasEmTexto(r, hoje, h = lerHorario(r)) {
   if (ds.join() === '6,0') return tx('Sáb e dom');
   if (ds.length === 1) return `${ds[0] === 0 || ds[0] === 6 ? tx('Todo') : tx('Toda')} ${SEMANA[ds[0]]}`;
   const nomes = ds.map((d) => SEMANA_CURTA[d]);
-  const t = `${nomes.slice(0, -1).join(', ')} e ${nomes.at(-1)}`;
+  const t = tx`${nomes.slice(0, -1).join(', ')} e ${nomes.at(-1)}`;
   return t[0].toUpperCase() + t.slice(1);
 }
 

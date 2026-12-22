@@ -120,7 +120,7 @@ function cartao(r, x, estado, dia, k) {
     f.append(elemento('span', frase)); texto.append(f);
   }
   b.append(elemento('span', x.texto, 'vez-hora'), texto);
-  const quando = k === 0 ? 'hoje' : k === 1 ? tx('amanhã') : k === -1 ? 'ontem' : SEMANA[diaDaSemana(dia)];
+  const quando = k === 0 ? tx('hoje') : k === 1 ? tx('amanhã') : k === -1 ? tx('ontem') : SEMANA[diaDaSemana(dia)];
   b.setAttribute('aria-label', tx`${r.nome}${variasPessoas() ? tx`, de ${pessoaNome(r.pessoa)}` : ''}, ${quando} às ${x.texto}${frase ? `: ${frase}` : estado === 'previsto' ? tx(': ainda vai rodar') : ''}.`);
   li.append(b);
   return li;
@@ -139,7 +139,7 @@ function coluna(dia, i, ctx) {
   const vezes = vezesDoDia(dados.rotinas, dia, ctx), corpo = elemento('div', undefined, 'coluna-corpo');
   if (!vezes.length) corpo.append(elemento('p', tx('Nada programado'), 'vazio'));
   let parte = null, ul = null, agoraPosto = k !== 0;
-  const linhaAgora = () => { const d = elemento('div', undefined, 'agora'); d.setAttribute('aria-hidden', 'true'); d.append(elemento('span', `Agora, ${horaSP(agoraIso())}`)); return d; };
+  const linhaAgora = () => { const d = elemento('div', undefined, 'agora'); d.setAttribute('aria-hidden', 'true'); d.append(elemento('span', tx`Agora, ${horaSP(agoraIso())}`)); return d; };
   for (const { r, x, estado } of vezes) {
     if (!agoraPosto && x.min > ctx.agoraMin) { corpo.append(linhaAgora()); agoraPosto = true; ul = null; }
     const p = parteDoDia(x.min);
@@ -320,7 +320,7 @@ function preencherFicha(id) {
   $('ficha-nome').textContent = r.nome;
   const quem = $('ficha-quem'); quem.replaceChildren();
   const tipo = r.deUmaVez ? tx('Lembrete') : tx('Rotina');
-  if (variasPessoas()) quem.append(avatar(r.pessoa), `${tipo} de ${pessoaNome(r.pessoa)}`); else quem.append(tipo);
+  if (variasPessoas()) quem.append(avatar(r.pessoa), tx`${tipo} de ${pessoaNome(r.pessoa)}`); else quem.append(tipo);
   $('ficha-liga-caixa').hidden = r.deUmaVez;
   $('ficha-uma-vez').hidden = !r.deUmaVez;
   if (!salvando) { $('ficha-ligada').setAttribute('aria-checked', String(r.ligada)); textoLigada(r); }

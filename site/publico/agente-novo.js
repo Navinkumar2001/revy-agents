@@ -48,7 +48,7 @@ function pintarBarra() {
 const contasDe = (m) => {
   const fixas = citaveis(m.contas, opcoes), alguma = citaveis(m.algumaDas, opcoes);
   if (!fixas.length && !alguma.length) return txHtml('<span class="mdl-contas sem">Não precisa de contas</span>');
-  const fala = [fixas.length && fixas.map(nomeDoTipo).join(' e '), alguma.length && tx`uma entre ${alguma.map(nomeDoTipo).join(', ')}`].filter(Boolean).join(tx(', mais '));
+  const fala = [fixas.length && fixas.map(nomeDoTipo).join(tx(' e ')), alguma.length && tx`uma entre ${alguma.map(nomeDoTipo).join(', ')}`].filter(Boolean).join(tx(', mais '));
   return txHtml`<span class="mdl-contas">${marcasDoModelo(m, opcoes)}</span><span class="so-leitor">Usa ${fala}.</span>`;
 };
 const cartaoDe = (m, i) => `<button type="button" class="mdl-cartao" data-m="${i}">${avatarHtml({ nome: m.nome, personagem: m.personagem }, 56, 'deco')}<span class="txt"><strong>${escapar(m.nome)}</strong><small>${escapar(m.faz)}</small>${contasDe(m)}</span></button>`;

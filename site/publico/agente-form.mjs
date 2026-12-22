@@ -52,7 +52,7 @@ export function inicialDoModelo(modelo, opcoes) {
 const listaOu = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} ou ${l.at(-1)}` : l[0]);
 // O aviso de contas que faltam ao aplicar um modelo ('' quando não falta nada).
 export function avisoDoModelo(faltam, faltaAlguma = []) {
-  const fixa = faltam.length ? tx`Este modelo usa ${faltam.map(nomeDoTipo).join(' e ')}. Conecte em Conexões para ele poder usar.` : '';
+  const fixa = faltam.length ? tx`Este modelo usa ${faltam.map(nomeDoTipo).join(tx(' e '))}. Conecte em Conexões para ele poder usar.` : '';
   const uma = faltaAlguma.length ? tx`Este modelo usa ${listaOu(faltaAlguma.map(nomeDoTipo))}. ${faltaAlguma.length > 1 ? tx('Conecte um deles em Conexões.') : tx('Conecte em Conexões para ele poder usar.')}` : '';
   return [fixa, uma].filter(Boolean).join(' ');
 }

@@ -7,8 +7,8 @@ export const PILULA = { trabalhando: tx('Trabalhando'), esperando: tx('Esperando
 
 // Frase do passo (a mesma dos servidores: ops/agente/passos.mjs e ops/claude-code/fluxo.mjs) -> fonte no resumo.
 const FONTES = {
-  'Olhando a agenda': 'agenda',
-  'Lendo o e-mail': 'e-mail', 'Mandando o e-mail': 'e-mail',
+  'Olhando a agenda': tx('agenda'),
+  'Lendo o e-mail': tx('e-mail'), 'Mandando o e-mail': tx('e-mail'),
   'Olhando o GitHub': 'GitHub', 'Mexendo no GitHub': 'GitHub',
   'Olhando o Linear': tx('Linear'),
   'Olhando o LinkedIn': 'LinkedIn',
@@ -16,31 +16,31 @@ const FONTES = {
   'Olhando o seu WhatsApp': 'WhatsApp', 'Mandando a mensagem no WhatsApp': 'WhatsApp',
   'Olhando o Drive': tx('Drive'),
   'Lendo as anotações': tx('anotações'), 'Anotando': tx('anotações'), 'Anotando uma preferência': tx('anotações'),
-  'Olhando os lembretes': 'lembretes',
+  'Olhando os lembretes': tx('lembretes'),
   'Propondo uma skill': 'skills',
-  'Lendo arquivos': 'arquivos', 'Editando arquivos': 'arquivos', 'Procurando nos arquivos': 'arquivos', 'Gerando o arquivo': 'arquivos',
-  'Rodando um comando': 'comandos', 'Lendo a saída de um comando': 'comandos', 'Acompanhando um comando': 'comandos', 'Parando um comando': 'comandos',
+  'Lendo arquivos': tx('arquivos'), 'Editando arquivos': tx('arquivos'), 'Procurando nos arquivos': tx('arquivos'), 'Gerando o arquivo': tx('arquivos'),
+  'Rodando um comando': tx('comandos'), 'Lendo a saída de um comando': tx('comandos'), 'Acompanhando um comando': tx('comandos'), 'Parando um comando': tx('comandos'),
   'Seguindo um procedimento': 'skills', 'Montando o plano': null, 'Perguntando a você': null,
   'Pesquisando na web': 'web', 'Lendo uma página': 'web',
-  'Usando o navegador': 'navegador',
+  'Usando o navegador': tx('navegador'),
   'Pedindo à prospecção': tx('prospecção'), 'Olhando a prospecção': tx('prospecção'), 'Buscando lojas no Maps': tx('prospecção'), 'Escrevendo um rascunho': tx('prospecção'), 'Pesquisando o nicho': tx('prospecção'),
   'Chamada ao modelo': null, 'Perguntando a um agente': null, 'Trabalhando': null, 'Procurando a ferramenta': null, 'Delegando uma parte': null, 'Esperando as partes': null, 'Organizando as tarefas': null,
 };
 // Rótulos gravados antes de 2 dez 2026 (histórico do banco).
 const LEGADO = {
-  'Lendo documentos': tx('Lendo as anotações'), 'Propondo uma alteração': tx('Anotando'), 'Mexendo nos arquivos': tx('Editando arquivos'),
-  'Lendo uma página da web': tx('Lendo uma página'), 'Consultando o e-mail': tx('Lendo o e-mail'), 'Consultando o Drive': tx('Olhando o Drive'),
-  'Consultando a agenda': tx('Olhando a agenda'), 'Consultando a prospecção': tx('Olhando a prospecção'),
+  'Lendo documentos': 'Lendo as anotações', 'Propondo uma alteração': 'Anotando', 'Mexendo nos arquivos': 'Editando arquivos',
+  'Lendo uma página da web': 'Lendo uma página', 'Consultando o e-mail': 'Lendo o e-mail', 'Consultando o Drive': 'Olhando o Drive',
+  'Consultando a agenda': 'Olhando a agenda', 'Consultando a prospecção': 'Olhando a prospecção',
 };
 // Rótulo antigo com o argumento colado ("Rodando: git status", "Lendo a/b.md").
-const PREFIXOS = [[tx('Rodando: '), tx('Rodando um comando')], [tx('Lendo '), tx('Lendo arquivos')], [tx('Editando '), tx('Editando arquivos')], [tx('Abrindo '), tx('Lendo uma página')], [tx('Pesquisando '), tx('Pesquisando na web')], [tx('Procurando '), tx('Procurando nos arquivos')]];
+const PREFIXOS = [['Rodando: ', 'Rodando um comando'], ['Lendo ', 'Lendo arquivos'], ['Editando ', 'Editando arquivos'], ['Abrindo ', 'Lendo uma página'], ['Pesquisando ', 'Pesquisando na web'], ['Procurando ', 'Procurando nos arquivos']];
 
 export function fraseDoPasso(rotulo) {
   const r = typeof rotulo === 'string' ? rotulo : '';
   if (Object.hasOwn(FONTES, r)) return r;
   if (r.startsWith('Usando a skill ') || r.startsWith('Perguntei ao ')) return r;
   if (Object.hasOwn(LEGADO, r)) return LEGADO[r];
-  return PREFIXOS.find(([p]) => r.startsWith(p))?.[1] ?? tx('Trabalhando');
+  return PREFIXOS.find(([p]) => r.startsWith(p))?.[1] ?? 'Trabalhando';
 }
 
 export const fonteDoPasso = rotulo => FONTES[fraseDoPasso(rotulo)] ?? null;
@@ -85,7 +85,7 @@ export function fontesDoResumo(passos) {
   const fontes = [...new Set(feitos.map(p => fonteDoPasso(p.rotulo)).filter(Boolean))];
   if (!fontes.length) return feitos.length === 1 ? tx('1 passo') : tx`${feitos.length} passos`;
   if (fontes.length === 1) return fontes[0];
-  if (fontes.length <= 3) return `${fontes.slice(0, -1).join(', ')} e ${fontes.at(-1)}`;
+  if (fontes.length <= 3) return tx`${fontes.slice(0, -1).join(', ')} e ${fontes.at(-1)}`;
   return tx`${fontes.slice(0, 2).join(', ')} e mais ${fontes.length - 2}`;
 }
 

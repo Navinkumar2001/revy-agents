@@ -37,14 +37,14 @@ export function barraDeContexto(msgs) {
   const uso = ultimoUso(msgs), comCusto = msgs.filter(m => Number.isFinite(m.custo));
   const partes = [];
   if (uso) {
-    partes.push({ tipo: 'contexto', valor: mil(uso.contexto), resto: uso.janela ? `de ${mil(uso.janela)}` : tx('de contexto') });
+    partes.push({ tipo: 'contexto', valor: mil(uso.contexto), resto: uso.janela ? tx`de ${mil(uso.janela)}` : tx('de contexto') });
     if (uso.cache !== null) partes.push({ tipo: 'cache', valor: `${Math.round(uso.cache * 100)}%`, resto: tx('em cache') });
   }
   if (comCusto.length) partes.push({ tipo: 'custo', valor: usd(comCusto.reduce((s, m) => s + m.custo, 0)), resto: tx('nesta conversa') });
   if (!partes.length) return null;
   const nivel = nivelDoContexto(uso);
   const frases = partes.map(p => `${p.valor} ${p.resto}`);
-  if (uso) frases[0] = tx`Contexto ${mil(uso.contexto)}${uso.janela ? ` de ${mil(uso.janela)}` : ''}`;
+  if (uso) frases[0] = tx`Contexto ${mil(uso.contexto)}${uso.janela ? tx` de ${mil(uso.janela)}` : ''}`;
   return { texto: frases.join(' · '), partes, nivel, fracao: uso?.janela ? uso.contexto / uso.janela : null };
 }
 

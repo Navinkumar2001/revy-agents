@@ -128,7 +128,7 @@ $('apagar-nao').addEventListener('click',()=>$('apagar').close());
 // Clique fora da caixa (no fundo escuro) fecha, como o Cancelar.
 $('apagar').addEventListener('click',e=>{const r=$('apagar').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)$('apagar').close();});
 // O pedido, quem recebe e as ações da rotina: não vêm no /api/estado, a ficha busca à parte.
-const SIM_DA_ACAO={nao:'passa direto',liberada:tx('passa sem "sim" para quem já recebeu; destinatário novo pergunta')};
+const SIM_DA_ACAO={nao:tx('passa direto'),liberada:tx('passa sem "sim" para quem já recebeu; destinatário novo pergunta')};
 function oQueFaz(item) {
   const caixa=elemento('div',undefined,'rotina-faz');caixa.append(elemento('p',tx('Carregando o que esta rotina faz…')));
   fetch('/api/rotinas/'+encodeURIComponent(item.id),{cache:'no-store'}).then(async r=>{
@@ -278,7 +278,7 @@ function linhaProvedor(p,ultimo) {
   if(ultimo&&ultimo.modelo===p.modelo){const t=elemento('span',tx('Respondeu por último'),'tag');t.style.setProperty('--c',p.papel==='reserva'?'var(--amber)':'var(--green)');topo.append(t);}
   const partes=[topo,elemento('small',String(p.modelo||'').split('/').slice(1).join('/')||p.modelo||tx('Modelo não informado'))];
   // Sem saldo, o motivo vai escrito: zero ou traço passariam por medição.
-  if(p.estado==='falha')partes.push(elemento('small',tx('Falha na medição: ')+(p.falha||'sem detalhe')+'.'));
+  if(p.estado==='falha')partes.push(elemento('small',tx('Falha na medição: ')+(p.falha||tx('sem detalhe'))+'.'));
   else if(p.saldo)partes.push(elemento('small',dinheiro(p.saldo.valor,p.saldo.moeda)+tx(' de saldo.')));
   else partes.push(elemento('small',frase(p.motivo||tx('sem medição'))+'.'));
   if(p.abaixoDoPiso)partes.push(elemento('small',tx`Abaixo do piso de ${dinheiro(p.piso,p.saldo?.moeda)}.`));
@@ -300,7 +300,7 @@ function cartaoPessoa(p) {
   barra.setAttribute('aria-label',p.hoje?tx`${nome}: ${pct}% do teto de hoje`:tx`${nome}: sem leitura do uso`);
   li.append(topo,barra);
   const modelos=p.hoje?.porModelo??[];
-  if(modelos.length){const m=elemento('div',undefined,'cp-modelos');for(const x of modelos){const c=elemento('span',undefined,'cp-modelo');c.title=quantos(x.respostas,'resposta','respostas');c.append(chipDoModelo(x.modelo),nomeDoModelo(x.modelo),elemento('b',dolar(x.usd)));m.append(c);}li.append(m);}
+  if(modelos.length){const m=elemento('div',undefined,'cp-modelos');for(const x of modelos){const c=elemento('span',undefined,'cp-modelo');c.title=quantos(x.respostas,tx('resposta'),tx('respostas'));c.append(chipDoModelo(x.modelo),nomeDoModelo(x.modelo),elemento('b',dolar(x.usd)));m.append(c);}li.append(m);}
   else if(p.hoje)li.append(elemento('p',tx('Nada usado hoje.'),'cp-nada'));
   const pe=elemento('div',undefined,'cp-pe');
   if(bloqueado)pe.append(elemento('span',tx('Parou por hoje'),'cp-parou'));
@@ -372,7 +372,7 @@ const SECOES={
     c.append(elemento('h3',tx('Modelos'),'sub-titulo'),provedores.length?lista(provedores.map(p=>linhaProvedor(p,ultimo))):vazio(tx('Modelo indisponível na configuração.')));
     return {estado:barrados.length?'problema':'',resumo:barrados.length?tx`${barrados.map(p=>nomePessoa(p.id)).join(', ')} ${barrados.length===1?tx('atingiu'):tx('atingiram')} o teto de hoje.`
       :!u.total?tx('Sem leitura do uso de hoje.'):!u.total.chamadasModelo?tx('Nenhum uso registrado hoje.')
-      :tx`${dinheiro(u.total.usd)} hoje, em ${quantos(u.total.chamadasModelo,'resposta','respostas')}.`};
+      :tx`${dinheiro(u.total.usd)} hoje, em ${quantos(u.total.chamadasModelo,tx('resposta'),tx('respostas'))}.`};
   }},
   pessoas:{titulo:tx('Pessoas no escritório'),tipo:'pessoa',render(c) {
     // Papel, liberações e registro de uso ficam na tela Pessoas (/pessoas).
@@ -406,7 +406,7 @@ const SECOES={
     const pessoa=pessoaSelecionada(),grupos=errosPara(estado,pessoa);
     c.append(grupos.length?lista(grupos.map(g=>{
       const tag=elemento('span',`${g.total}x`,'tag');tag.style.setProperty('--c','var(--red)');
-      return fixa([elemento('strong',`${g.origem}: ${g.tipo}`),elemento('small',tx`${g.pessoas.length} ${g.pessoas.length===1?'pessoa':'pessoas'}${g.pessoas.length?' ('+g.pessoas.map(nomePessoa).join(', ')+')':''}. Primeira: ${hora(g.primeira)}. Última: ${hora(g.ultima)}.`)],tag);
+      return fixa([elemento('strong',`${g.origem}: ${g.tipo}`),elemento('small',tx`${g.pessoas.length} ${g.pessoas.length===1?tx('pessoa'):tx('pessoas')}${g.pessoas.length?' ('+g.pessoas.map(nomePessoa).join(', ')+')':''}. Primeira: ${hora(g.primeira)}. Última: ${hora(g.ultima)}.`)],tag);
     })):vazio(pessoa?tx('Nenhum erro registrado para esta pessoa nos últimos 7 dias.'):tx('Nenhum erro registrado nos últimos 7 dias.')));
     return {resumo:(pessoa?nomePessoa(pessoa):tx('Todos os perfis'))+tx('. Últimos 7 dias, por origem e tipo.')};
   }},

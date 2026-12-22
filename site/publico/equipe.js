@@ -154,7 +154,7 @@ function desenhar() {
   }).join('') : (cardsEsperando.length ? '' : VAZIO);
   espera.append(...cardsEsperando);
   const total = abertas.length + cardsEsperando.length, n = document.getElementById('espera-n');
-  n.hidden = !total; n.textContent = total; n.setAttribute('aria-label', `${total} ${total === 1 ? 'pedido' : 'pedidos'}`);
+  n.hidden = !total; n.textContent = total; n.setAttribute('aria-label', `${total} ${total === 1 ? tx('pedido') : tx('pedidos')}`);
   ladoEspera.classList.toggle('quieto', !total);
   ajustarAvatares();
 }

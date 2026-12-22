@@ -29,7 +29,7 @@ export function fraseDaFalta(falta) {
   if (chave) quais.push([tx('a chave do Gemini'), 'GEMINI_API_KEY']);
   if (token) quais.push([tx('o token do gateway'), 'OPENCLAW_GATEWAY_TOKEN']);
   const partes = [tx('Falta ')];
-  quais.forEach(([nome, variavel], i) => { partes.push(`${i ? ' e ' : ''}${nome} (`, { codigo: variavel }, ')'); });
+  quais.forEach(([nome, variavel], i) => { partes.push(`${i ? tx(' e ') : ''}${nome} (`, { codigo: variavel }, ')'); });
   partes.push(tx` no .env do servidor. ${AVISO_FIM}`);
   return { status: tx('Falta configurar a voz'), texto: NAO_PRONTA, partes };
 }

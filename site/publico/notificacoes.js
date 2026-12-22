@@ -24,7 +24,7 @@ function gruposDaColheita(g) {
   const item = (forte, pequeno) => { const d = mk('div', undefined, 'col-item'); d.append(mk('b', forte)); if (pequeno) d.append(mk('small', pequeno)); return d; };
   const saida = [];
   if (g.propostas.length) saida.push(grupo('propostas', tx('Propostas para aprovar'), g.propostas.length, g.propostas.map(p => item(p.alvo, [TIPO_PROPOSTA[p.tipo] ?? p.tipo, p.resumo].filter(Boolean).join(' · ')))));
-  if (g.erros.length) saida.push(grupo('erros', tx('Erros que se repetem'), g.erros.length, g.erros.map(e => item(e.nome, e.vezes + tx(' vezes · ') + e.pessoas + (e.pessoas === 1 ? ' pessoa' : ' pessoas') + ' · ' + e.periodo))));
+  if (g.erros.length) saida.push(grupo('erros', tx('Erros que se repetem'), g.erros.length, g.erros.map(e => item(e.nome, e.vezes + tx(' vezes · ') + e.pessoas + (e.pessoas === 1 ? tx(' pessoa') : tx(' pessoas')) + ' · ' + e.periodo))));
   if (g.skills.length) saida.push(grupo('skills', tx('Skills que falharam no teste'), g.skills.length, g.skills.map(s => item(s.nome, s.casos.length ? tx('Caso: ') + s.casos.join('; ') : tx('Falhou')))));
   if (g.numeros.length) saida.push(grupo('numeros', tx('Na semana'), g.numeros.length, g.numeros.map(x => { const d = mk('div', undefined, 'col-numero'); d.append(mk('b', String(x.valor)), mk('span', x.rotulo)); return d; }), 'col-numeros'));
   if (g.lint.length) saida.push(grupo('lint', tx('Achados do lint'), g.lint.length, g.lint.map(x => item(x.texto))));
@@ -33,7 +33,7 @@ function gruposDaColheita(g) {
 }
 const resumoDaColheita = (g) => {
   const n = (k, um, varios) => g[k].length ? `${g[k].length} ${g[k].length === 1 ? um : varios}` : '';
-  return [n('propostas', 'proposta', 'propostas'), n('erros', tx('erro que se repete'), tx('erros que se repetem')), n('skills', tx('skill falhou no teste'), tx('skills falharam no teste'))].filter(Boolean).join(', ');
+  return [n('propostas', tx('proposta'), tx('propostas')), n('erros', tx('erro que se repete'), tx('erros que se repetem')), n('skills', tx('skill falhou no teste'), tx('skills falharam no teste'))].filter(Boolean).join(', ');
 };
 if (botao) {
   const el = (tag, texto, classe) => { const n = document.createElement(tag); if (texto !== undefined && texto !== null) n.textContent = texto; if (classe) n.className = classe; return n; };
@@ -89,7 +89,7 @@ if (botao) {
     const partes = [];
     if (n) partes.push(tx`${n} ${n === 1 ? tx('coisa precisa') : tx('coisas precisam')} de você`);
     if (novos) partes.push(`${novos} ${novos === 1 ? tx('aviso novo') : tx('avisos novos')}`);
-    botao.setAttribute('aria-label', partes.length ? tx`Notificações: ${partes.join(' e ')}` : tx('Notificações'));
+    botao.setAttribute('aria-label', partes.length ? tx`Notificações: ${partes.join(tx(' e '))}` : tx('Notificações'));
     if (cabVoce) { cabVoce.querySelector('.notif-n').textContent = n ? String(n) : ''; cabVoce.querySelector('.notif-dica').hidden = n < 2; }
     if (vazio) vazio.hidden = n > 0 || feitos.size > 0;
     if (limpar) { limpar.hidden = !podeDispensar; limpar.disabled = !(n || feitos.size || avisosVisiveis().length || colheitaVisivel()); }
@@ -234,7 +234,7 @@ if (botao) {
     }
     const d = popEnvios, n = m.mensagens.length;
     const topo = el('header'), cab = el('div', undefined, 'rev-pop-cab'), x = el('button', '×', 'rev-pop-x');
-    const h = el('h2', `${n === 1 ? tx('1 mensagem') : `${n} mensagens`} ${com('de', m.quem)}`, 'rev-pop-titulo'); h.id = 'notif-msgs-titulo';
+    const h = el('h2', tx`${n === 1 ? tx('1 mensagem') : tx`${n} mensagens`} ${com('de', m.quem)}`, 'rev-pop-titulo'); h.id = 'notif-msgs-titulo';
     cab.append(h, el('p', tx('Só saem as marcadas. Desmarque as que não quer mandar.'), 'rev-pop-resumo'));
     x.type = 'button'; x.setAttribute('aria-label', tx('Fechar')); x.addEventListener('click', () => d.close()); topo.append(cab, x);
     const miolo = el('div', undefined, 'rev-pop-miolo notif-msgs-lista'); miolo.tabIndex = 0; miolo.setAttribute('aria-label', tx('Mensagens'));

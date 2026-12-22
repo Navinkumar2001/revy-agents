@@ -42,7 +42,7 @@ async function atualizar() {
     saude.hidden = !estado.saude; if (estado.saude) saude.style.background = COR_ESTADO[estado.saude.estado] || 'var(--muted)';
     erros.hidden = !n; erros.textContent = n;
   }
-  if (agentes) document.getElementById('eu-menu-papel').textContent = `${papel} · ${agentes.agentes.length} ${agentes.agentes.length === 1 ? 'agente' : 'agentes'}`;
+  if (agentes) document.getElementById('eu-menu-papel').textContent = `${papel} · ${agentes.agentes.length} ${agentes.agentes.length === 1 ? tx('agente') : tx('agentes')}`;
 }
 
 function abrir(aberto, foco) {

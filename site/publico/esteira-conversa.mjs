@@ -95,7 +95,7 @@ export function qaHtml({ criterios, prints, numero, aberto, todos = false } = {}
   const lista = (Array.isArray(criterios) ? criterios : []).filter(Boolean), imagens = Array.isArray(prints) ? prints : [];
   if (!lista.length && !imagens.length) return '';
   const falhas = lista.filter((c) => !c.passou), mostrados = falhas.length && !todos ? falhas : lista;
-  const frase = falhas.length ? tx`Testes: ${falhas.length} de ${lista.length} ${plural(falhas.length, 'falhou', 'falharam')}` : tx`Testes: ${lista.length} de ${lista.length} ${plural(lista.length, 'passou', 'passaram')}`;
+  const frase = falhas.length ? tx`Testes: ${falhas.length} de ${lista.length} ${plural(falhas.length, tx('falhou'), tx('falharam'))}` : tx`Testes: ${lista.length} de ${lista.length} ${plural(lista.length, tx('passou'), tx('passaram'))}`;
   const itens = mostrados.map((c) => `<li class="es-criterio ${c.passou ? 'passou' : 'falhou'}"><span class="es-marca-q" aria-label="${c.passou ? tx('Passou') : tx('Falhou')}">${c.passou ? '✓' : '✗'}</span><div class="es-criterio-txt"><strong>C${escapar(c.numero ?? '')} ${escapar(c.titulo ?? '')}</strong>${c.evidencia ? `<span class="es-evidencia">${escapar(c.evidencia)}</span>` : ''}${c.pendente ? txHtml('<span class="es-evidencia">conferir no ar</span>') : ''}</div></li>`).join('');
   const corpo = `${itens ? `<ul class="es-criterios">${itens}</ul>` : ''}${falhas.length && !todos && lista.length > falhas.length ? verTodos(lista.length) : ''}`;
   // Rodada nova ainda sem critério (o qa.md anterior já foi guardado): só o link dos prints que existem.

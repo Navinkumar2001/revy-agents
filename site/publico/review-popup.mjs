@@ -63,7 +63,7 @@ export function abrirReview(a, { de, botoes = () => [], escolher, descartar, res
       const ol = el('ol');
       for (const c of comentarios) {
         const li = el('li', undefined, 'rev-pop-com');
-        li.append(el('code', `${c?.caminho || '(sem arquivo)'}${Number.isInteger(c?.linha) ? `:${c.linha}` : ''}`), el('p', String(c?.texto ?? '')));
+        li.append(el('code', `${c?.caminho || tx('(sem arquivo)')}${Number.isInteger(c?.linha) ? `:${c.linha}` : ''}`), el('p', String(c?.texto ?? '')));
         ol.append(li);
       }
       sec.append(h, ol); miolo.append(sec);

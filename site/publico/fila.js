@@ -17,15 +17,15 @@ function blocosDiff(antes, depois) {
   const linhas = diferenca(antes, depois), { adicionadas, removidas } = contagemDoDiff(linhas);
   const caixa = el('div', undefined, 'fila-diff'); caixa.setAttribute('role', 'group'); caixa.setAttribute('aria-label', tx('Alterações propostas'));
   const resumo = el('p', undefined, 'fila-diff-resumo');
-  resumo.append(el('span', '+' + adicionadas, 'mais'), el('span', '−' + removidas, 'menos'), ' linhas');
+  resumo.append(el('span', '+' + adicionadas, 'mais'), el('span', '−' + removidas, 'menos'), tx(' linhas'));
   caixa.append(resumo);
   if (!adicionadas && !removidas) { caixa.append(el('p', tx('Sem diferença em relação ao arquivo atual.'), 'fila-vazio')); return caixa; }
   for (const b of blocosDoDiff(linhas)) {
     if (b.tipo === 'linha') caixa.append(linhaDiff(b.linha));
-    else if (b.tipo === 'pulo') caixa.append(el('div', 'mais ' + b.n + (b.n === 1 ? ' linha igual' : tx(' linhas iguais')), 'dl-pulo'));
+    else if (b.tipo === 'pulo') caixa.append(el('div', tx('mais ') + b.n + (b.n === 1 ? tx(' linha igual') : tx(' linhas iguais')), 'dl-pulo'));
     else {
       const d = el('details', undefined, 'dl-dobra ' + b.rotulo);
-      d.append(el('summary', 'mais ' + b.linhas.length + (b.rotulo === 'removida' ? (b.linhas.length === 1 ? ' linha removida' : tx(' linhas removidas')) : (b.linhas.length === 1 ? ' linha adicionada' : tx(' linhas adicionadas')))));
+      d.append(el('summary', tx('mais ') + b.linhas.length + (b.rotulo === 'removida' ? (b.linhas.length === 1 ? tx(' linha removida') : tx(' linhas removidas')) : (b.linhas.length === 1 ? tx(' linha adicionada') : tx(' linhas adicionadas')))));
       for (const l of b.linhas) d.append(linhaDiff(l));
       caixa.append(d);
     }
@@ -116,7 +116,7 @@ function corpo(p, multi) {
     c.append(recolhivel(tx('Ver o SKILL.md'), el('pre', p.conteudo)));
   } else if (tipo === 'arquivo') {
     const fatos = el('dl', undefined, 'fila-fatos');
-    fatos.append(fato('De', 'arquivos/' + p.origem), fato(tx('Para'), p.caminho), fato(tx('Tamanho'), Math.max(1, Math.round((p.bytes ?? 0) / 1024)) + ' KB')); c.append(fatos);
+    fatos.append(fato(tx('De'), 'arquivos/' + p.origem), fato(tx('Para'), p.caminho), fato(tx('Tamanho'), Math.max(1, Math.round((p.bytes ?? 0) / 1024)) + ' KB')); c.append(fatos);
   } else if (tipo === 'script') {
     // Quem aprova precisa ler o código: nível 3 roda direto na máquina.
     const fatos = el('dl', undefined, 'fila-fatos');
@@ -124,7 +124,7 @@ function corpo(p, multi) {
     if (p.tools?.length) fatos.append(fato(tx('Tools'), p.tools.join(', ')));
     if (p.resumo) fatos.append(fato(tx('O que faz'), p.resumo));
     if (p.nivel === 3) {
-      fatos.append(fato(tx('Chaves do .env'), p.chaves?.length ? p.chaves.join(', ') : 'nenhuma'), fato(tx('Grava em'), p.grava?.length ? p.grava.join(', ') : tx('nada fora da saída')));
+      fatos.append(fato(tx('Chaves do .env'), p.chaves?.length ? p.chaves.join(', ') : tx('nenhuma')), fato(tx('Grava em'), p.grava?.length ? p.grava.join(', ') : tx('nada fora da saída')));
       fatos.append(fato(tx('Aprovações'), p.aprovacoes?.length ? p.aprovacoes.map(a => '@' + a.por + ' (' + a.papel + ')').join(', ') + tx(' · falta ') + (p.aguardando ?? tx('dono e desenvolvedor')) : tx('precisa de um dono e de um desenvolvedor')));
     }
     if (p.recomendacao || p.parecer) fatos.append(fato(tx('Revisão'), (p.recomendacao ?? tx('sem parecer')) + (p.parecer ? ' · ' + p.parecer : '')));
@@ -134,7 +134,7 @@ function corpo(p, multi) {
     c.append(recolhivel(tx('Ver o código'), el('pre', p.codigo ?? '')), recolhivel(tx('Ver os casos de teste'), el('pre', JSON.stringify(p.casos ?? [], null, 2))));
   } else if (tipo === 'arquivar') {
     const fatos = el('dl', undefined, 'fila-fatos');
-    fatos.append(fato(tx('Arquivo'), p.caminho), fato(tx('Sem mudança desde'), p.mudouEm ?? '—'), fato(tx('Última leitura do agente'), p.lidoEm ?? 'nunca'), fato(tx('Vai para'), p.destino));
+    fatos.append(fato(tx('Arquivo'), p.caminho), fato(tx('Sem mudança desde'), p.mudouEm ?? '—'), fato(tx('Última leitura do agente'), p.lidoEm ?? tx('nunca')), fato(tx('Vai para'), p.destino));
     c.append(fatos, el('p', tx('Aprovar só move o arquivo. Ele continua no git e pode voltar.'), 'fila-vazio'));
   } else if (tipo === 'cron') {
     const fatos = el('dl', undefined, 'fila-fatos');
@@ -219,7 +219,7 @@ export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMud
     const miolo = el('div', undefined, 'fila-det-miolo');
     miolo.append(tipoDe(p) === 'linha' ? detalheLinha(p) : corpo(p, true));
     const aprovar = el('button', tx('Aprovar')), recusar = el('button', tx('Recusar')), retorno = el('p', undefined, 'fila-retorno');
-    const ant = el('button', tx('Anterior')), prox = el('button', tx('Próxima')), pos = el('span', `${i + 1} de ${itens.length}`, 'fila-det-pos');
+    const ant = el('button', tx('Anterior')), prox = el('button', tx('Próxima')), pos = el('span', tx`${i + 1} de ${itens.length}`, 'fila-det-pos');
     aprovar.dataset.acao = 'aprovar'; recusar.dataset.acao = 'recusar'; aprovar.disabled = !podeAprovar(p);
     for (const b of [aprovar, recusar, ant, prox]) b.type = 'button';
     ant.disabled = i <= 0; prox.disabled = i >= itens.length - 1;

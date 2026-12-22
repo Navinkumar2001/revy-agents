@@ -2,7 +2,7 @@
 // a legenda. Um <dialog> modal: Esc fecha, o foco fica dentro e volta ao botão que abriu. Ctrl+F com a janela aberta vai
 // para a busca. Clicar num passo abre embaixo dele o comando inteiro e, se falhou, a saída do erro. Até 760px vira folha
 // inferior e só a linha do tempo rola de lado. Estilo em trace.css.
-import { tx, txHtml } from './idioma.mjs';
+import { tx, txHtml, txDado } from './idioma.mjs';
 import { escapar } from './personagens.mjs';
 import { filtrar, tempoCurto } from './trace.mjs';
 
@@ -48,11 +48,11 @@ function barraHtml(l) {
 function linhaHtml(l, t) {
   const tipo = l.ok ? l.tipo : 'falhou';
   const quando = tx`começou em ${tempoCurto(l.ini) || '0s'}, levou ${l.tempo}`;
-  const leitor = `${NOME_DO_TIPO[l.tipo]}: ${l.rotulo}${l.detalhe ? ` (${l.detalhe})` : ''}, ${t.medido ? quando : `levou ${l.tempo}`}${l.ok ? '' : tx(', falhou')}${l.lento ? tx(', o mais lento') : ''}`;
+  const leitor = `${NOME_DO_TIPO[l.tipo]}: ${txDado(l.rotulo)}${l.detalhe ? ` (${l.detalhe})` : ''}, ${t.medido ? quando : tx`levou ${l.tempo}`}${l.ok ? '' : tx(', falhou')}${l.lento ? tx(', o mais lento') : ''}`;
   const abre = Boolean(l.detalhe || l.saida || !l.ok);
-  const visivel = `<span class="tr-textos"${abre ? ' aria-hidden="true"' : ''}><span class="tr-rotulo">${escapar(l.rotulo)}</span>${l.detalhe ? `<span class="tr-detalhe">${escapar(l.detalhe)}</span>` : ''}</span>`;
+  const visivel = `<span class="tr-textos"${abre ? ' aria-hidden="true"' : ''}><span class="tr-rotulo">${escapar(txDado(l.rotulo))}</span>${l.detalhe ? `<span class="tr-detalhe">${escapar(l.detalhe)}</span>` : ''}</span>`;
   const dentro = `<span class="tr-icone ${tipo}">${ICONES[tipo]}</span>${visivel}<span class="tr-leitor">${escapar(leitor)}</span>`;
-  const titulo = escapar(l.detalhe ? `${l.rotulo}\n${l.detalhe}` : l.rotulo);
+  const titulo = escapar(l.detalhe ? `${txDado(l.rotulo)}\n${l.detalhe}` : txDado(l.rotulo));
   const nome = abre
     ? `<button type="button" class="tr-nome tr-passo" aria-expanded="false" aria-controls="tr-det-${l.id}" title="${titulo}">${ICONES.seta}${dentro}</button>`
     : `<span class="tr-nome" title="${titulo}">${dentro}</span>`;

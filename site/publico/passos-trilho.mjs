@@ -21,7 +21,7 @@ const validos = (passos) => (Array.isArray(passos) ? passos : []).filter((p) => 
 const situacaoDe = (s) => (SITUACOES.includes(s) ? s : '');
 const comTempo = (p) => Number.isFinite(p.ms) && p.ms >= 0;
 const idDe = (e) => (typeof e?.id === 'string' && e.id ? e.id : 'passos');
-const ondeDe = (onde) => (typeof onde === 'string' && onde.trim() ? { frase: `Em ${onde}`, dica: '' } : typeof onde?.frase === 'string' && onde.frase ? { frase: onde.frase, dica: typeof onde.dica === 'string' ? onde.dica : '' } : null);
+const ondeDe = (onde) => (typeof onde === 'string' && onde.trim() ? { frase: tx`Em ${onde}`, dica: '' } : typeof onde?.frase === 'string' && onde.frase ? { frase: onde.frase, dica: typeof onde.dica === 'string' ? onde.dica : '' } : null);
 
 // O que fica dentro do botão: os passos, um traço igual entre cada dois, e a situação em texto embaixo do nome do passo atual
 // (ou como último item, "Pronto", quando não há passo atual): a cor nunca vai sozinha.

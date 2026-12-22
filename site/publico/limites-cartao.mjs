@@ -49,7 +49,7 @@ function linhaDe(j, agora, compacta) {
   if (compacta && l.renova) nome.append(el('small', null, l.pct == null ? tx('renovou, falta ler') : l.renova.replace(tx('Renova em'), tx('renova em'))));
   const pct = el('span', 'lim-pct');
   if (l.pct == null) pct.textContent = compacta ? '–' : tx('sem leitura');
-  else pct.append(el('b', null, `${l.usado}%`), document.createTextNode(' usado'));
+  else pct.append(el('b', null, `${l.usado}%`), document.createTextNode(tx(' usado')));
   topo.append(nome, pct);
   const barra = el('div', 'lim-barra'), cheio = el('i');
   cheio.style.setProperty('--usado', `${l.usado ?? 0}%`); cheio.style.setProperty('--c', COR[l.estado]);
@@ -66,7 +66,7 @@ function pintarCartao(p) {
   const cab = el('div', 'lim-cab'), quem = el('div', 'lim-quem');
   quem.append(el('b', null, nomeDe(p)));
   if (!varias && p.contas[0]?.conta) quem.append(el('small', null, tx`Conta ${p.contas[0].conta}`));
-  else if (varias) quem.append(el('small', null, `${p.contas.length} contas`));
+  else if (varias) quem.append(el('small', null, tx`${p.contas.length} contas`));
   const atualizar = el('button', 'lim-atualizar'); atualizar.type = 'button';
   atualizar.setAttribute('aria-label', tx`Atualizar os limites de ${nomeDe(p)}`); atualizar.title = tx('Atualizar');
   // aria-disabled, não disabled: o botão desabilitado perde o foco e o teclado se perde no meio da leitura.
@@ -92,7 +92,7 @@ function pintarCartao(p) {
       menu.textContent = c === doMenu ? tx('No menu') : tx('Mostrar no menu');
       menu.setAttribute('aria-label', c === doMenu ? tx`A conta ${c.conta} é a que aparece no menu` : tx`Mostrar a conta ${c.conta} no menu`);
       menu.addEventListener('click', () => { if (c !== doMenu) escolherMenu(c.conta); });
-      t.append(lendoEsta ? el('span', 'lim-lendo', 'lendo…') : menu);
+      t.append(lendoEsta ? el('span', 'lim-lendo', tx('lendo…')) : menu);
       bloco.append(t); bloco.setAttribute('aria-label', tx`Conta ${c.conta}${emUso ? tx(', em uso') : ''}`);
     }
     if (!c.janelas.length) bloco.append(el('p', 'lim-vazio', lendoEsta ? tx('Lendo o uso desta conta…') : tx('Ainda sem leitura desta conta.')));
@@ -203,7 +203,7 @@ async function atualizarProvedor(id, { todas }) {
   if (id !== 'claude') {
     leitura[id] = {}; pintarIcones();
     const r = await fetch('/api/limites?atualizar=1', { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
-    if (!aceitar(r)) erroDe[id] = 'Não consegui ler o OpenCode agora. Tente de novo em instantes.';
+    if (!aceitar(r)) erroDe[id] = tx('Não consegui ler o OpenCode agora. Tente de novo em instantes.');
     leitura[id] = null; pintarIcones(); return;
   }
   const falhas = [];

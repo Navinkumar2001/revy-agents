@@ -28,7 +28,7 @@ export function linhasDaGaveta(a, { rotinas = null } = {}) {
   }
   if (Array.isArray(rotinas)) {
     const n = rotinas.filter((r) => r?.agente === a.id || (a.revy && r?.agente == null)).length;
-    if (n) linhas.push({ chave: 'rotinas', rotulo: tx('Rotinas'), valor: contar(n, 'rotina', 'rotinas') });
+    if (n) linhas.push({ chave: 'rotinas', rotulo: tx('Rotinas'), valor: contar(n, tx('rotina'), tx('rotinas')) });
   }
   const contas = (a?.contas ?? []).map(nomeDaConta);
   linhas.push({ chave: 'contas', rotulo: tx('Contas'), valor: contas.length ? contas.join(', ') : tx('Nenhuma') });

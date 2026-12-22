@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import en from '../publico/idiomas/en.mjs';
-import { traduzirCom, trocarTextosDoHtml } from '../publico/idioma.mjs';
+import enDoAgente from '../publico/idiomas/en-agente.mjs';
+import { criarTxDado, traduzirCom, trocarTextosDoHtml } from '../publico/idioma.mjs';
+import { FASES, LI, LINHAS, comecoDaRapida } from '../../ops/esteira/voz.mjs';
 import { cookieDoIdioma, idiomaDoPedido, traduzirFrase, traduzirHtml, traduzirResposta } from './idioma.mjs';
 
+const traduzDado = criarTxDado(enDoAgente);
 const PUBLICA = join(import.meta.dirname, '..', 'publico');
 const buracos = (s) => [...s.matchAll(/\{\d+\}/g)].map((m) => m[0]).sort().join();
 
@@ -69,4 +72,21 @@ test('a resposta da API sai traduzida, e o dado da pessoa fica como está', () =
   const card = { passos: [{ texto: 'Entrou na main.' }] };
   assert.deepEqual(traduzirResposta('en', '/api/esteira/x', card), card);
   assert.equal(traduzirResposta('pt', '/api/estado', card), card);
+});
+
+test('o que o servidor grava na conversa tem inglês: todo nome de passo, fase e linha do card', () => {
+  const falta = [], ve = (s) => { if (traduzDado(s) === s) falta.push(s); };
+  const fonte = (f) => readFileSync(join(PUBLICA, '../../ops', f), 'utf8');
+  for (const f of ['agente/passos.mjs', 'claude-code/fluxo.mjs']) for (const m of fonte(f).matchAll(/^\s+\[(?:\/|BRAIN|EH_|new RegExp).*, "([^"]+)"\],$/gm)) ve(m[1]);
+  for (const f of ['Rodando', 'Lendo', 'Editando']) assert.equal(traduzDado(`${f} qualquer coisa do agente`), `${f} qualquer coisa do agente`);
+  for (const t of Object.values(FASES)) ve(t);
+  for (const t of Object.values(LINHAS)) if (typeof t === 'string') ve(t);
+  for (const volta of [true, false]) for (const n of [1, 3]) for (const linha of ['testesFalharam', 'qaDevolveu', 'reviewDevolveu']) ve(linha === 'testesFalharam' ? LINHAS[linha](volta) : LINHAS[linha](n, volta));
+  for (const t of [LINHAS.semPR('x/y'), LINHAS.semResposta(10, ['a', 'b']), LINHAS.sensivel('login'), comecoDaRapida('Trocar o logo')]) ve(t);
+  const agora = Date.parse('2026-12-14T15:00:00Z');
+  for (const t of Object.values(LI)) if (typeof t === 'string') ve(t);
+  for (const t of [LI.naFase(FASES.testes), LI.atrasDe('Outro card'), LI.noLimite(agora, agora), LI.noLimite(agora + 5 * 86400_000, agora), LI.travouComMotivo('x')]) ve(t);
+  assert.deepEqual(falta, []);
+  assert.equal(traduzDado('O teste achou 3 problemas. Voltei para arrumar.'), 'Testing found 3 problems. I went back to fix them.');
+  assert.equal(traduzDado('Sobe às 14:10.'), 'Goes live at 14:10.');
 });

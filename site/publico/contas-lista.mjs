@@ -1,5 +1,6 @@
 // Peças da lista de contas ligadas, usadas pela tela Conexões e pela ficha da pessoa: uma entrada por e-mail,
 // a marca de cada app e o texto da linha. Quem desenha a interação (clique, rostos, seta) é a tela.
+import { tx } from './idioma.mjs';
 import { iconeFonte, marcaFonte } from '/galaxia.mjs';
 import { nomeDoApp } from '/nomes-contas.mjs';
 import { agruparContas, chaveDaConta } from '/contas-app.mjs';
@@ -46,7 +47,7 @@ export function miolo(g) {
 export function linhaDoApp(item, i, rostos) {
   const li = elemento('li'), b = elemento('div', undefined, 'linha');
   const txt = elemento('span', undefined, 'txt'); txt.append(elemento('strong', item.nome || nomeDoApp(item.id)));
-  const tag = elemento('span', 'conectado', 'tag'); tag.style.setProperty('--c', 'var(--green)');
+  const tag = elemento('span', tx('conectado'), 'tag'); tag.style.setProperty('--c', 'var(--green)');
   b.append(pastilha(item), txt, ...(rostos ? [rostos] : []), tag); li.append(b); li.style.setProperty('--i', i);
   return li;
 }

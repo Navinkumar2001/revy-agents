@@ -24,7 +24,7 @@ function desde(valor) {
   const t = typeof valor === 'number' ? valor : Date.parse(valor);
   if (!Number.isFinite(t)) return '';
   const m = Math.max(0, Math.round((Date.now() - t) / 60000));
-  return m < 1 ? 'agora' : m < 60 ? tx`há ${m} min` : m < 1440 ? tx`há ${Math.round(m / 60)} h` : tx`há ${Math.round(m / 1440)} d`;
+  return m < 1 ? tx('agora') : m < 60 ? tx`há ${m} min` : m < 1440 ? tx`há ${Math.round(m / 60)} h` : tx`há ${Math.round(m / 1440)} d`;
 }
 
 // Cada card não terminado cai em exatamente uma coluna; estado desconhecido vai para a fila.

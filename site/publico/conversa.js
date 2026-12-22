@@ -1,4 +1,4 @@
-import { locale, tx, txHtml } from './idioma.mjs';
+import { locale, tx, txDado, txHtml } from './idioma.mjs';
 import { tecnicoLigado, definirTecnico, escolhaLembrada, ehNomeCru, fontesVisiveis, semCaminhoDoServidor } from './preferencias.mjs';
 import { lerTabela, extrairMedia, nomeNoPainel, pedacosInline, separarFontes } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, comDecisao, duracao, falhou as passoFalhou, juntar, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
@@ -341,10 +341,10 @@ function quandoRelativo(iso) {
   const hora = d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
   const agora = new Date();
   const mesmoDia = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-  if (mesmoDia(d, agora)) return `hoje, ${hora}`;
+  if (mesmoDia(d, agora)) return tx`hoje, ${hora}`;
   const ontem = new Date(agora);
   ontem.setDate(agora.getDate() - 1);
-  if (mesmoDia(d, ontem)) return `ontem, ${hora}`;
+  if (mesmoDia(d, ontem)) return tx`ontem, ${hora}`;
   return `${d.toLocaleDateString(locale, { day: '2-digit', month: '2-digit' })}, ${hora}`;
 }
 // Arquiva a conversa atual na lista (só quando já tem mensagem do usuário, ou o resumo de uma
@@ -1561,7 +1561,7 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
     const feito = p.ok !== undefined || Boolean(p.decisao), falhou = passoFalhou(p);
     const li = elemento('li', undefined, `cv-passo${feito ? (falhou ? ' erro' : p.decisao ? ` sim ${p.decisao.estado}` : '') : ' rodando'}`);
     const linha = elemento('span', undefined, 'cv-passo-linha');
-    const nome = elemento('span', feito ? p.rotulo : `${p.rotulo}…`, `cv-passo-nome${feito ? '' : ' bt-brilho'}`); if (p.skill) nome.title = p.skill; // o slug só na dica
+    const nome = elemento('span', feito ? txDado(p.rotulo) : `${txDado(p.rotulo)}…`, `cv-passo-nome${feito ? '' : ' bt-brilho'}`); if (p.skill) nome.title = p.skill; // o slug só na dica
     linha.append(icone(iconeDoPasso(p), 'cv-passo-icone'), nome);
     // O detalhe do comando é o resumo de gente ("3 arquivos"), sem a fonte mono; o comando cru fica no "ver comando".
     const tec = tecnicoLigado(), detalhe = p.detalhe && !p.rotulo.includes(p.detalhe) && (tec || !ehNomeCru(p.detalhe)) ? elemento('span', tec ? p.detalhe : semCaminhoDoServidor(p.detalhe), `cv-passo-detalhe${p.gente ? ' gente' : ''}`) : null;
@@ -1572,7 +1572,7 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
       linha.append(detalhe);
     }
     // A pílula "falhou" e o tempo vão no fim da linha, alinhados à direita (o tempo é sempre o último).
-    if (falhou) linha.append(elemento('span', 'falhou', 'bt-falhou'));
+    if (falhou) linha.append(elemento('span', tx('falhou'), 'bt-falhou'));
     else if (p.decisao) linha.append(elemento('span', p.decisao.texto, `bt-sim ${p.decisao.estado}`));
     if (p.comando && !falhou) linha.append(elemento('span', tx('ver comando'), 'cv-passo-ver'));
     if (feito && p.ms != null && p.ms >= 1000) linha.append(elemento('span', duracao(p.ms), 'cv-passo-tempo')); // abaixo de 1 s é ruído
@@ -1584,7 +1584,7 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
       // Falhou: "Ver erro" embaixo da linha. Deu certo: a própria linha abre o comando e a saída, sem rótulo a mais.
       const sum = elemento('summary');
       if (falhou) { sum.append(icone('chev', 'bt-chev'), tx('Ver erro')); li.append(linha); }
-      else { sum.append(linha); if (p.comando) sum.setAttribute('aria-label', tx`${p.rotulo}${p.detalhe ? `, ${p.detalhe}` : ''}: ver comando`); }
+      else { sum.append(linha); if (p.comando) sum.setAttribute('aria-label', tx`${txDado(p.rotulo)}${p.detalhe ? `, ${p.detalhe}` : ''}: ver comando`); }
       d.append(sum);
       if (p.comando) d.append(elemento('pre', `$ ${tec ? p.comando : semCaminhoDoServidor(p.comando)}`, 'cv-passo-cmd'));
       if (p.saida) d.append(elemento('pre', tec ? p.saida : semCaminhoDoServidor(p.saida)));
@@ -1625,7 +1625,7 @@ function fraseDoCartao(estado, t) {
   if (estado === 'trabalhando') return fraseViva(t.passos, t).frase;
   if (estado === 'esperando' && t.pergunta) return tx('Responda a pergunta abaixo');
   if (estado === 'esperando') return t.aprovacoes?.findLast(a => situacaoDaAprovacao(a, Date.now()).pendente)?.titulo ?? '';
-  if (estado === 'erro') { const n = feitos.length, m = comDecisao(feitos, t.aprovacoes).filter(passoFalhou).length; return tx`${n === 1 ? tx('1 passo') : `${n} passos`}, ${m} com erro`; }
+  if (estado === 'erro') { const n = feitos.length, m = comDecisao(feitos, t.aprovacoes).filter(passoFalhou).length; return tx`${n === 1 ? tx('1 passo') : tx`${n} passos`}, ${m} com erro`; }
   return fontesDoResumo(t.passos);
 }
 // O turno ao vivo tem bloco desde o começo ("Pensando…"), antes do primeiro passo; acabado, só com passo.
@@ -1694,7 +1694,7 @@ function linhasDoServidor(itens, t) {
   for (const it of itens) {
     const li = elemento('li', undefined, `cv-passo srv${it.ruim ? ' ruim' : ''}${it.certo ? ' certo' : ''}`);
     const linha = elemento('span', undefined, 'cv-passo-linha');
-    linha.append(icone(it.certo ? 'check' : it.ruim ? 'aviso' : it.tipo === 'aviso' ? 'nota' : 'ponto', 'cv-passo-icone'), elemento('span', it.texto, 'cv-passo-nome'));
+    linha.append(icone(it.certo ? 'check' : it.ruim ? 'aviso' : it.tipo === 'aviso' ? 'nota' : 'ponto', 'cv-passo-icone'), elemento('span', txDado(it.texto), 'cv-passo-nome'));
     if (it.tipo === 'qa' && it.prints && it.numero != null) {
       const a = elemento('a', tx`Ver prints (${it.prints})`, 'cv-passo-link'); a.href = `/card/${encodeURIComponent(it.numero)}/prints`; a.target = '_blank'; a.rel = 'noopener noreferrer';
       linha.append(a);
@@ -2422,7 +2422,7 @@ function pintarFaixa(foco = null) {
   const passos = passosDoCard(c.etapas, arquivos).map((p) => (situacao === 'pronto' ? { ...p, estado: 'feita' } : p));
   const nos = montarPassos(faixa, {
     id: 'passos-card', passos, situacao, rotulo, aberto: passosAbertos, linkAberto: arquivoAberto,
-    onde: lugar.texto ? { frase: `Em ${lugar.texto}`, dica: lugar.dica } : { frase: tx('Lugar a escolher'), dica: tx('Onde este pedido vai ser feito') },
+    onde: lugar.texto ? { frase: tx`Em ${lugar.texto}`, dica: lugar.dica } : { frase: tx('Lugar a escolher'), dica: tx('Onde este pedido vai ser feito') },
   }, {
     aoAlternar: (aberto) => { passosAbertos = aberto; if (aberto) nivelAberto = false; pintarFaixa(); },
     aoLink: (chave) => {
@@ -2899,7 +2899,7 @@ function pintarAndamento(c, naConversa = () => true) {
   const sobe = lista.findLast(l => /sobe às \d{1,2}:\d{2}\.?$/i.test(l.texto));
   const doPublicar = avisoDoPublicar?.numero === numero ? avisoDoPublicar.texto : null;
   for (const l of lista) {
-    const linha = elemento('div', undefined, 'es-andamento'), texto = elemento('span', l.texto, 'es-linha-texto');
+    const linha = elemento('div', undefined, 'es-andamento'), texto = elemento('span', txDado(l.texto), 'es-linha-texto');
     linha.dataset.id = l.id; linha.title = l.hora;
     // Sem balão: uma linha do trabalho, com o sinal na coluna do rosto (o check verde no que deu certo, como o selo do grupo).
     const certo = l.noAr || linhaDeResultado(l.texto), ruim = !certo && !resultadoBom(l.texto);

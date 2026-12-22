@@ -23,6 +23,20 @@ export const locale = LOCALES[idioma];
 const textos = idioma === 'en' ? (await import('/idiomas/en.mjs')).default : null;
 export const tx = (partes, ...valores) => traduzirCom(textos, partes, ...valores);
 
+// A frase que o servidor já gravou pronta (nome do passo, linha do card): a inteira, ou a que tem um valor no meio
+// ("O teste achou 3 problemas."). O que não está em idiomas/en-agente.mjs passa como está: pode ser fala do agente.
+export function criarTxDado(frases) {
+  const padroes = Object.keys(frases ?? {}).filter((c) => c.includes('{')).sort((a, b) => b.length - a.length)
+    .map((c) => [c, new RegExp(`^${c.split(/\{\d\}/).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('([^]+?)')}$`)]);
+  return (frase) => {
+    if (!frases || typeof frase !== 'string') return frase;
+    if (Object.hasOwn(frases, frase)) return frases[frase];
+    for (const [chave, re] of padroes) { const m = re.exec(frase); if (m) return frases[chave].replace(/\{(\d)\}/g, (_, i) => m[Number(i) + 1]); }
+    return frase;
+  };
+}
+export const txDado = criarTxDado(idioma === 'en' ? (await import('/idiomas/en-agente.mjs')).default : null);
+
 // Para um trecho de HTML: traduz só as frases dentro dele, com os buracos no lugar ("Apagar {0}"), e depois põe os valores.
 // O que entra pelos valores não é traduzido: é dado, ou já veio traduzido.
 const montados = new Map();

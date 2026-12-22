@@ -19,9 +19,9 @@ export function resultadoDoQa(criterios) {
   const lista = (Array.isArray(criterios) ? criterios : []).filter(Boolean);
   if (!lista.length) return null;
   const falhas = lista.filter((c) => !c.passou);
-  const texto = falhas.length ? tx`Testes: ${lista.length} ${plural(lista.length, tx('critério'), tx('critérios'))}, ${falhas.length} ${plural(falhas.length, 'falhou', 'falharam')}` : tx`Testes: ${lista.length} de ${lista.length} ${plural(lista.length, 'passou', 'passaram')}`;
+  const texto = falhas.length ? tx`Testes: ${lista.length} ${plural(lista.length, tx('critério'), tx('critérios'))}, ${falhas.length} ${plural(falhas.length, tx('falhou'), tx('falharam'))}` : tx`Testes: ${lista.length} de ${lista.length} ${plural(lista.length, tx('passou'), tx('passaram'))}`;
   const itens = [...falhas, ...lista.filter((c) => c.passou)].map((c) => ({ ok: Boolean(c.passou), titulo: `C${c.numero ?? ''} ${c.titulo ?? ''}`.trim(), texto: c.pendente ? [c.evidencia, tx('conferir no ar')].filter(Boolean).join(' · ') : String(c.evidencia ?? '') }));
-  return { texto, ruim: falhas.length > 0, falhas: falhas.length, itens, selo: falhas.length ? `testes: ${falhas.length} ${plural(falhas.length, 'falhou', 'falharam')}` : '' };
+  return { texto, ruim: falhas.length > 0, falhas: falhas.length, itens, selo: falhas.length ? tx`testes: ${falhas.length} ${plural(falhas.length, tx('falhou'), tx('falharam'))}` : '' };
 }
 // O resultado do Review: "Conferência: 2 problemas para corrigir" ou "Conferência: nada a corrigir"; os bloqueantes primeiro.
 export function resultadoDoReview(achados, existe = false) {

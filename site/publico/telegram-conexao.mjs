@@ -41,7 +41,7 @@ export function montarTelegram({ id, nomeAgente, aviso = () => {}, esconder = ()
     const arroba = usuario ? `@${escapar(usuario)}` : tx('O bot');
     const sair = txHtml('<button type="button" class="acao fantasma perigo-txt" data-a="sair">Desconectar</button>');
     if (estado.conectado === false) {
-      return { selo: ['ruim', tx('Token recusado')], html: txHtml`<h4 tabindex="-1" data-foco>O Telegram recusou o token${usuario ? ` de ${arroba}` : ''}</h4>${nota(tx`Sem um token novo do BotFather, ${nome} fica sem responder por lá.`)}<div class="canal-acoes"><button type="button" class="acao pri" data-a="token">Trocar token</button>${sair}</div>` };
+      return { selo: ['ruim', tx('Token recusado')], html: txHtml`<h4 tabindex="-1" data-foco>O Telegram recusou o token${usuario ? tx` de ${arroba}` : ''}</h4>${nota(tx`Sem um token novo do BotFather, ${nome} fica sem responder por lá.`)}<div class="canal-acoes"><button type="button" class="acao pri" data-a="token">Trocar token</button>${sair}</div>` };
     }
     if (estado.falta === 'pessoa') {
       return { selo: ['aviso', tx('Falta ligar você')], html: txHtml`${botBloco(bot, arroba)}<div class="canal-passo"><h4 tabindex="-1" data-foco>Agora diga quem é você</h4>${nota(tx('O bot existe, mas a sua conta no Telegram ainda não está ligada a ele. Leva 10 segundos.'))}</div><div class="canal-acoes"><button type="button" class="acao pri" data-a="parear">Ligar minha conta</button>${sair}</div>` };

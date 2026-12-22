@@ -87,7 +87,7 @@ export function estadoTxt(k, cfg = {}, extra = {}) {
   if (k === 'claude') {
     if (!contaNoPlacar('claude', cfg)) return tx('Não usado neste painel');
     const n = (cfg.claude?.contas ?? []).filter((c) => c.estado === 'logado').length;
-    if (n) return `${n} ${n > 1 ? 'contas' : 'conta'}`;
+    if (n) return `${n} ${n > 1 ? tx('contas') : tx('conta')}`;
     return pronto('claude', cfg) ? tx('Ligado') : tx('Falta entrar');
   }
   if (k === 'deepseek') return cfg.deepseek?.via === 'opencode-go' ? tx('Ligado · OpenCode Go') : cfg.deepseek?.via === 'deepseek' ? tx('Ligado · DeepSeek direto') : tx('Falta a chave');
@@ -106,7 +106,7 @@ export function estadoTxt(k, cfg = {}, extra = {}) {
 // (revy_ab12_bot vira revy_<nome>_ab12_bot). O Telegram aceita até 32 caracteres, só letras, números e _.
 export function botSugerido({ agente = tx('Revy'), dono = '', usuario = '' } = {}) {
   const primeiro = String(dono).trim().split(/\s+/)[0] ?? '';
-  const nome = primeiro ? `${agente} do ${primeiro}` : agente;
+  const nome = primeiro ? tx`${agente} do ${primeiro}` : agente;
   const slug = primeiro.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const m = /^([a-z][a-z0-9_]*?)_([a-z0-9]{4})_bot$/.exec(String(usuario));
   if (!m) return { nome, usuario: String(usuario) };

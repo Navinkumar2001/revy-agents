@@ -267,7 +267,7 @@ function contasDaEquipe() {
       const ids = item.contas.filter(c => chaveDaConta(c) === g.chave).map(c => c.id), app = nomeDoApp(item.toolkit);
       const rotulo = el('label', 'conta-caixa'), cx = el('input'); cx.type = 'checkbox'; cx.dataset.ids = ids.join(' ');
       cx.checked = ids.some(id => marcadas.has(id));
-      cx.setAttribute('aria-label', `${app} de ${g.apelido || g.email || ids[0]}`);
+      cx.setAttribute('aria-label', tx`${app} de ${g.apelido || g.email || ids[0]}`);
       cx.addEventListener('change', () => {
         const s = new Set(rascunho.contas);
         for (const id of ids) if (cx.checked) s.add(id); else s.delete(id);
@@ -290,7 +290,7 @@ function apps() {
   const busca = $('busca-apps').hidden ? '' : $('filtro-apps').value.trim(), termo = semAcento(busca);
   const acha = nome => !termo || semAcento(nome).includes(termo);
   const visiveis = dados.apps.filter(app => acha(app.nome)).sort((a, b) => (acessoDe(b).modo !== 'nenhum') - (acessoDe(a).modo !== 'nenhum'));
-  $('busca-conta').textContent = termo ? `${visiveis.length} de ${dados.apps.length}` : '';
+  $('busca-conta').textContent = termo ? tx`${visiveis.length} de ${dados.apps.length}` : '';
   const conhecidas = new Set(dados.apps.flatMap(a => a.tools));
   const itens = visiveis.map(app => {
     const { modo } = acessoDe(app), li = el('li', 'app');
@@ -434,7 +434,7 @@ async function carregarSozinha() {
     if (pedido !== sel) return;
     bloco.hidden = !pedidos.length && !p.agirSemAprovacao;
     if (!pedidos.length) { $('sozinha-lista').replaceChildren(el('li', 'vazio', tx('Nenhum pedido confirmado pela pessoa nos últimos 7 dias.'))); return; }
-    const peloAgente = id => id === 'revy' ? tx('pela Revy') : `pelo ${(dados.agentes ?? []).find(a => a.id === id)?.nome ?? id}`;
+    const peloAgente = id => id === 'revy' ? tx('pela Revy') : tx`pelo ${(dados.agentes ?? []).find(a => a.id === id)?.nome ?? id}`;
     $('sozinha-lista').replaceChildren(...pedidos.map(r => {
       const li = el('li', 'pedido'), [rotulo, classe] = ESTADO_PEDIDO[r.estado] ?? [r.estado, ''];
       const quando = el('time', null, `${rotuloDoDia(DIA.format(new Date(r.criado)), dados.hoje)}, ${HORA.format(new Date(r.criado))}`); quando.dateTime = new Date(r.criado).toISOString();

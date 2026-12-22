@@ -131,10 +131,10 @@ function scripts(lista = []) {
     if (s.erro) { info.append(elemento('span', s.erro, 'detalhe barrado')); li.append(info); return li; }
     if (s.tools?.length) linha(tx`Tools: ${s.tools.join(', ')}`);
     if (s.nivel === 3) {
-      linha(tx`Chaves do .env: ${s.chaves.length ? s.chaves.join(', ') : 'nenhuma'}`);
+      linha(tx`Chaves do .env: ${s.chaves.length ? s.chaves.join(', ') : tx('nenhuma')}`);
       if (s.bloqueio) info.append(elemento('span', tx`Não roda: ${s.bloqueio}`, 'detalhe barrado'));
       else {
-        linha(tx`Aprovado por ${s.aprovacao.por.map(a => '@' + a.por).join(' e ')} em ${data(s.aprovacao.em)} · versão ${s.versao.slice(0, 8)}`);
+        linha(tx`Aprovado por ${s.aprovacao.por.map(a => '@' + a.por).join(tx(' e '))} em ${data(s.aprovacao.em)} · versão ${s.versao.slice(0, 8)}`);
         linha(s.passaSozinho ? tx('Passa sem perguntar') : tx`Pede sim a cada execução: ${s.aprovadas} de 5`);
       }
     }

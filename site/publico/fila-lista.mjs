@@ -24,7 +24,7 @@ export const dicaRodarAgora = (janela = globalThis) => (janela.matchMedia?.(TOQU
 // Os anexos do item numa linha discreta: formato e nome de cada um. `anexos`: [{ nome, formato }].
 export function linhaDeAnexos(doc, anexos) {
   const ul = criar(doc, 'ul', null, 'cv-fila-anexos');
-  ul.setAttribute('aria-label', anexos.length === 1 ? tx('1 anexo') : `${anexos.length} anexos`);
+  ul.setAttribute('aria-label', anexos.length === 1 ? tx('1 anexo') : tx`${anexos.length} anexos`);
   for (const a of anexos) {
     const li = criar(doc, 'li', null, 'cv-fila-anexo');
     li.append(criar(doc, 'span', String(a.formato || '').toUpperCase().slice(0, 4), 'cv-fila-anexo-selo'), criar(doc, 'span', a.nome, 'cv-fila-anexo-nome'));

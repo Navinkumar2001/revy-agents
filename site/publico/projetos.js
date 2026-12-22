@@ -1,4 +1,4 @@
-import { locale, tx } from './idioma.mjs';
+import { idioma, locale, tx } from './idioma.mjs';
 import { dataDoTexto } from './fato-texto.mjs';
 import { mostrarAviso } from './toast.mjs';
 const $ = id => document.getElementById(id);
@@ -70,8 +70,8 @@ function contraste(hex) {
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 function contas(c) {
   const itens = [
-    c.atrasados ? ['vencido', plural(c.atrasados, 'atrasado', 'atrasados')] : null,
-    c.sim ? ['sim', tx`${c.sim} ${c.sim === 1 ? 'pede' : 'pedem'} seu sim`] : null,
+    c.atrasados ? ['vencido', plural(c.atrasados, tx('atrasado'), tx('atrasados'))] : null,
+    c.sim ? ['sim', tx`${c.sim} ${c.sim === 1 ? tx('pede') : tx('pedem')} seu sim`] : null,
     !c.atrasados && !c.sim ? ['ok', tx('em dia')] : null,
   ].filter(Boolean);
   return h('span', 'contas', itens.map(([k, t]) => h('span', 'conta ' + k, t)));
@@ -86,7 +86,7 @@ function cartoes(projetos) {
     const ico = el('span', 'ico', p.imagem ? null : fixo ? '⌂' : [...p.nome][0].toUpperCase()); ico.style.background = cor; ico.style.color = contraste(cor); ico.setAttribute('aria-hidden', 'true');
     if (p.imagem) { ico.classList.add('com-imagem'); ico.append(foto(urlImagem(p.slug, p.imagem))); }
     const n = (p.colaboradores || []).length;
-    b.append(ico, el('b', null, p.nome), el('span', 'desc', fixo ? tx('Regras e notas gerais') : p.descricao || (n ? tx`${n} ${n === 1 ? 'pessoa' : 'pessoas'} além do dono` : tx('Só o dono vê'))), ...(p.contagem ? [contas(p.contagem)] : []));
+    b.append(ico, el('b', null, p.nome), el('span', 'desc', fixo ? tx('Regras e notas gerais') : p.descricao || (n ? tx`${n} ${n === 1 ? tx('pessoa') : tx('pessoas')} além do dono` : tx('Só o dono vê'))), ...(p.contagem ? [contas(p.contagem)] : []));
     b.addEventListener('click', () => abrir(p.slug));
     li.append(b); ul.append(li);
   }
@@ -249,7 +249,7 @@ function efeitosDoArquivo(p) {
     tx`A pasta Projects/${p.slug}/ vai inteira para Archives/projetos/${p.slug}/: instruções, memória, arquivos e imagem. Nada é apagado.`,
     tx('O projeto sai desta lista e, no índice de projetos, passa de Ativos para Encerrados. Conversas novas neste projeto deixam de abrir.'),
     n ? tx`${n === 1 ? tx('A rotina deste projeto continua cadastrada') : tx`As ${n} rotinas deste projeto continuam cadastradas`}, mas ${n === 1 ? 'para' : 'param'} de rodar: cada horário vira uma falha "projeto não encontrado". Apague-${n === 1 ? 'a' : 'as'} em Rotinas antes, se não quiser esses avisos.` : tx('O projeto não tem rotinas, então nenhuma tarefa agendada é afetada.'),
-    col.length ? tx`Quem vê continua igual: além do dono, ${col.join(', ')} ainda ${col.length === 1 ? tx('lê') : 'leem'} a pasta arquivada pelo agente.` : tx('Só o dono continua com acesso à pasta arquivada.'),
+    col.length ? tx`Quem vê continua igual: além do dono, ${col.join(', ')} ainda ${col.length === 1 ? tx('lê') : tx('leem')} a pasta arquivada pelo agente.` : tx('Só o dono continua com acesso à pasta arquivada.'),
     tx`Não há botão para desfazer. Para voltar, alguém precisa mover a pasta de Archives/projetos/${p.slug}/ de volta para Projects/ e a linha do índice de Encerrados para Ativos.`,
   ];
   return itens.map(t => el('li', null, t));
@@ -377,8 +377,8 @@ alvo.addEventListener('drop', e => { e.preventDefault(); alvo.classList.remove('
 // ---- Memória e Pendências (peça 5): só com memoria na lista de projetos e quando /api/projetos/<slug>/memoria responde;
 // desligado, a página não pede nada novo e é a de antes.
 const ROT = { 'responsável': tx('Responsável'), etapa: tx('Etapa'), prazo: tx('Prazo'), 'pendência': tx('Pendência'), 'decisão': tx('Decisão'), contato: tx('Contato'), contrato: tx('Contrato'), regra: tx('Regra'), nota: tx('Nota') };
-const DO_CLIENTE = ['contato', 'contrato'], COM_DATA = ['prazo', tx('pendência')];
-const CRIAVEIS = [tx('decisão'), tx('pendência'), 'prazo', 'contato', 'contrato', tx('responsável'), 'etapa'];
+const DO_CLIENTE = ['contato', 'contrato'], COM_DATA = ['prazo', 'pendência'];
+const CRIAVEIS = ['decisão', 'pendência', 'prazo', 'contato', 'contrato', 'responsável', 'etapa'];
 const MESES = [tx('jan'), tx('fev'), tx('mar'), tx('abr'), tx('mai'), tx('jun'), tx('jul'), tx('ago'), tx('set'), tx('out'), tx('nov'), tx('dez')];
 const curta = s => { const d = new Date(s + 'T12:00:00'); return `${d.getDate()} ${MESES[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''}`; };
 const vivos = lista => (lista ?? []).filter(f => !f.substituido && !f.resolvido);
@@ -391,9 +391,9 @@ const mini = (rotulo, fn, principal) => { const b = h('button', 'mini' + (princi
 
 function situacaoDe(f) {
   const { classe, dias } = f.situacao;
-  if (classe === 'atrasado') return ['atrasado', `atrasado ${plural(-dias, 'dia', 'dias')}`];
+  if (classe === 'atrasado') return ['atrasado', tx`atrasado ${plural(-dias, tx('dia'), tx('dias'))}`];
   if (classe === 'visto') return ['visto', tx`visto em ${curta(f.data)}`];
-  return [classe, dias === 0 ? tx('é hoje') : tx`até ${curta(f.ate)}${dias <= 30 ? tx`, faltam ${plural(dias, 'dia', 'dias')}` : ''}`];
+  return [classe, dias === 0 ? tx('é hoje') : tx`até ${curta(f.ate)}${dias <= 30 ? tx`, faltam ${plural(dias, tx('dia'), tx('dias'))}` : ''}`];
 }
 const quandoEl = f => { const [c, t] = situacaoDe(f); return h('span', 'quando-fato ' + c, t); };
 function fonteEl(f) {
@@ -430,14 +430,14 @@ function linhaFato(f) {
 function adivinharTipo(texto) {
   if (/\baté\s+\d{1,2}\/\d{1,2}/i.test(texto)) return 'prazo';
   if (/@|\(\d{2}\)|\bcontato\b|telefone/i.test(texto)) return 'contato';
-  if (/\b(esperando|aguardando|falta|pendente)\b/i.test(texto)) return tx('pendência');
+  if (/\b(esperando|aguardando|falta|pendente)\b/i.test(texto)) return 'pendência';
   if (/\bcontrato\b/i.test(texto)) return 'contrato';
   return null;
 }
 // Seletor de data do painel, no lugar do calendário do navegador. O botão guarda AAAA-MM-DD em .value e
 // dispara "input" ao mudar. O calendário flutua colado ao campo, sem empurrar o formulário: abre para baixo,
 // ou para cima se não couber, e fecha ao clicar fora.
-const MESES_CAL = ['janeiro', 'fevereiro', tx('março'), 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const MESES_CAL = [tx('janeiro'), tx('fevereiro'), tx('março'), tx('abril'), tx('maio'), tx('junho'), tx('julho'), tx('agosto'), tx('setembro'), tx('outubro'), tx('novembro'), tx('dezembro')];
 const isoDe = (a, m, d) => `${a}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 const porExtenso = iso => { const [a, m, d] = iso.split('-').map(Number); return tx`${d} de ${MESES_CAL[m - 1]} de ${a}`; };
 function seletorData() {
@@ -463,7 +463,7 @@ function seletorData() {
   const mostrarTexto = () => { texto.textContent = valor ? porExtenso(valor) : tx('Escolher data'); texto.classList.toggle('vazio', !valor); };
   function irPara(a, m, focar) {
     const d = new Date(a, m, 1); ano = d.getFullYear(); mes = d.getMonth();
-    titulo.textContent = `${MESES_CAL[mes]} de ${ano}`;
+    titulo.textContent = idioma === 'en' ? `${MESES_CAL[mes]} ${ano}` : `${MESES_CAL[mes]} de ${ano}`;
     const inicio = new Date(ano, mes, 1 - d.getDay());
     const alvo = focar ?? (valor.startsWith(isoDe(ano, mes, 1).slice(0, 7)) ? valor : hoje.startsWith(isoDe(ano, mes, 1).slice(0, 7)) ? hoje : isoDe(ano, mes, 1));
     dias.replaceChildren(...Array.from({ length: Math.ceil((d.getDay() + new Date(ano, mes + 1, 0).getDate()) / 7) * 7 }, (_, i) => {
@@ -657,7 +657,7 @@ function historicoEl() {
       h('div', null, h('div', f.substituido || f.resolvido ? 'riscado' : null, f.texto), h('div', 'meta', fonteEl(f), f.substituido ? h('span', 'estado nao', tx`até ${curta(f.substituido)}`) : seloEl(f))),
       h('div', 'botoes', botoesDe(f))))));
 }
-const GRUPOS = [['prazo', tx('Prazos')], [tx('pendência'), tx('Pendências')], [tx('decisão'), tx('Decisões')], ['regra', tx('Regras')], ['nota', tx('Notas')]];
+const GRUPOS = [['prazo', tx('Prazos')], ['pendência', tx('Pendências')], ['decisão', tx('Decisões')], ['regra', tx('Regras')], ['nota', tx('Notas')]];
 function pintarMemoria() {
   const painel = $('painel-memoria');
   if (atual.casa) {
@@ -665,14 +665,14 @@ function pintarMemoria() {
     const regras = vivos(mem.fatos).filter(f => f.tipo === 'regra' || f.tipo === 'nota');
     painel.replaceChildren(h('div', 'cliente',
       mem.pendencias.length ? pendenciasEl() : null,
-      h('div', 'cab-cliente' + (mem.pendencias.length ? ' cab-fatos' : ''), h('h2', null, tx('Regras da casa')), h('span', null, plural(regras.length, 'regra', 'regras')), botaoNovo(tx('Nova regra'))),
+      h('div', 'cab-cliente' + (mem.pendencias.length ? ' cab-fatos' : ''), h('h2', null, tx('Regras da casa')), h('span', null, plural(regras.length, tx('regra'), tx('regras'))), botaoNovo(tx('Nova regra'))),
       h('ul', 'lista-limpa', regras.map(linhaFato))));
     return;
   }
   // Conta só o que a lista abaixo mostra: responsável, etapa, contato e contrato ficam no resumo.
   const total = vivos(mem.fatos).filter(f => GRUPOS.some(([tipo]) => tipo === f.tipo)).length;
   painel.replaceChildren(h('div', 'cliente', resumoEl(), historicoEl(),
-    h('div', 'cab-cliente cab-fatos', h('h2', null, tx('Fatos')), h('span', null, plural(total, 'fato', 'fatos')), botaoNovo(tx('Novo fato'))),
+    h('div', 'cab-cliente cab-fatos', h('h2', null, tx('Fatos')), h('span', null, plural(total, tx('fato'), tx('fatos'))), botaoNovo(tx('Novo fato'))),
     GRUPOS.map(([tipo, titulo]) => {
       const fatos = vivos(mem.fatos).filter(f => f.tipo === tipo).sort((a, b) => atrasado(b) - atrasado(a) || (a.ate && b.ate ? a.ate.localeCompare(b.ate) : b.data.localeCompare(a.data)));
       return fatos.length ? h('section', 'grupo', h('h3', null, titulo), h('ul', 'lista-limpa', fatos.map(linhaFato))) : null;
@@ -689,7 +689,7 @@ function lerLinha(linha) {
 const ateEl = ate => ate ? h('span', 'ate-fato', tx` · até ${curta(ate)}`) : null;
 function linhaPend(x) {
   const doCli = x.caminho.startsWith('Spaces/');
-  const deQuem = tipo => `${ROT[tipo]}${doCli && mem.cliente ? ` de ${mem.cliente.nome}` : ''} `;
+  const deQuem = tipo => `${ROT[tipo]}${doCli && mem.cliente ? tx` de ${mem.cliente.nome}` : ''} `;
   if (x.tipo === 'sim' && x.contradiz) {
     const l = lerLinha(x.texto);
     const lado = (rotulo, texto, f, botao) => h('div', 'lado', h('span', tx('porque mudou'), rotulo), h('div', 'texto', texto, ateEl(f.ate)), h('div', 'meta', fonteEl(f)), botao);
@@ -705,7 +705,7 @@ function linhaPend(x) {
       h('div', 'botoes', mini(tx('Aprovar'), () => mexer(() => pedir('/api/fila/aprovar', { id: x.propostaId }), tx('Aprovado.')), true), mini(tx('Recusar'), () => mexer(() => pedir('/api/fila/recusar', { id: x.propostaId }), tx('Recusado.')))));
   }
   const f = acharFato(x.caminho, x.linha);
-  return h('li', 'fato pede', h('div', null, h('div', 'texto', h('span', 'tipo-rot', deQuem(f?.tipo ?? tx('pendência'))), x.texto), h('div', 'meta', f ? fonteEl(f) : null)),
+  return h('li', 'fato pede', h('div', null, h('div', 'texto', h('span', 'tipo-rot', deQuem(f?.tipo ?? 'pendência')), x.texto), h('div', 'meta', f ? fonteEl(f) : null)),
     f ? quandoEl(f) : h('span'), h('div', 'botoes', f ? botoesDe(f) : []));
 }
 function pendenciasEl() { return h('ul', 'lista-limpa bloco-proj', mem.pendencias.map(linhaPend)); }
