@@ -128,3 +128,26 @@ test("conexão que cai no meio da transação vira erro 503 e não derruba o pro
   assert.equal(filho('await dormir(400); await q("select 1");'), "503 1", "entre duas consultas");
   assert.equal(filho('await q("select pg_sleep(5)");'), "503 1", "com a consulta rodando");
 });
+
+test("consulta presa numa tabela travada tem prazo e devolve a conexão; as outras tabelas voltam a responder", { skip: semBanco }, async (t) => {
+  const dono = await bancoDeTeste(t);
+  await dono.consultar("create table presa (n int)");
+  const banco = abrir(URL_TESTE, { esquema: dono.esquema, prazoMs: 300 }); t.after(() => banco.fechar());
+  let soltar;
+  const trava = dono.transacao(async (q) => { await q("lock table presa in access exclusive mode"); await new Promise((ok) => { soltar = ok; }); });
+  while (!soltar) await new Promise((ok) => setTimeout(ok, 5));
+  const presas = await Promise.allSettled(Array.from({ length: 5 }, () => banco.consultar("select n from presa")));
+  assert.ok(presas.every((p) => p.status === "rejected" && p.reason.status === 503));
+  assert.equal((await banco.consultar("select 1 as n")).rows[0].n, 1);
+  soltar(); await trava;
+});
+
+test("o prazo das consultas não vale para a migração", { skip: semBanco }, async (t) => {
+  const dono = await bancoDeTeste(t);
+  const banco = abrir(URL_TESTE, { esquema: dono.esquema, prazoMs: 300 }); t.after(() => banco.fechar());
+  const pasta = mkdtempSync(join(tmpdir(), "migr-")); t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  writeFileSync(join(pasta, "001-a.sql"), "create table a (n int); select pg_sleep(1); insert into a values (1);");
+  assert.deepEqual(await migrar(banco, pasta), ["001-a.sql"]);
+  // A conexão volta ao pool com o prazo de sempre.
+  await assert.rejects(banco.consultar("select pg_sleep(1)"), (e) => e.status === 503);
+});

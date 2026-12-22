@@ -56,17 +56,21 @@ const foraDoAr = (causa) => Object.assign(new Error(FORA_DO_AR, causa ? { cause:
 const deConexao = (e) => ["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "EHOSTUNREACH", "57P01", "57P03", "28P01", "3D000"].includes(e?.code)
   || /timeout|Connection terminated|connect/i.test(String(e?.message ?? ""));
 
+// Prazo de uma consulta: tabela travada ou banco congelado prendia as 5 conexões para sempre. Quem corta é o servidor
+// (statement_timeout); PRAZO_FOLGA_MS depois, o cliente, para o servidor que nem responde. pg_dump e LISTEN têm conexão própria.
+const PRAZO_MS = 30_000, PRAZO_FOLGA_MS = 5_000, SEM_PRAZO_MS = 2 ** 31 - 1;
+
 // `esquema` isola os testes: cada um ganha o próprio search_path.
-export function abrir(url, { esquema } = {}) {
+export function abrir(url, { esquema, prazoMs = PRAZO_MS } = {}) {
   if (!url) throw Object.assign(new Error(SEM_URL), { status: 503 });
-  const pool = new pg.Pool({ connectionString: url, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000, ...(esquema && { options: `-c search_path=${esquema}` }) });
+  const pool = new pg.Pool({ connectionString: url, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000, keepAlive: true, statement_timeout: prazoMs, query_timeout: prazoMs + PRAZO_FOLGA_MS, ...(esquema && { options: `-c search_path=${esquema}` }) });
   // Conexão parada que cai (banco reiniciou) não pode derrubar o processo.
   pool.on("error", () => {});
   const consultar = async (sql, valores) => {
     try { return await pool.query(sql, valores); } catch (e) { throw deConexao(e) ? foraDoAr(e) : e; }
   };
-  // Transação: `fazer` recebe um `q(sql, valores)` preso à mesma conexão.
-  const transacao = async (fazer) => {
+  // Transação: `fazer` recebe um `q(sql, valores)` preso à mesma conexão. `semPrazo`: a migração, que pode levar minutos.
+  const transacao = async (fazer, { semPrazo = false } = {}) => {
     let cliente, caiu = null;
     try { cliente = await pool.connect(); } catch (e) { throw deConexao(e) ? foraDoAr(e) : e; }
     // O pool só ouve a conexão parada: a emprestada que cai (banco reiniciou) sem ouvinte derrubaria o processo.
@@ -74,11 +78,14 @@ export function abrir(url, { esquema } = {}) {
     cliente.on("error", aoCair);
     try {
       await cliente.query("begin");
-      const r = await fazer((sql, valores) => cliente.query(sql, valores));
+      if (semPrazo) await cliente.query("set local statement_timeout = 0");
+      const r = await fazer((sql, valores) => cliente.query(semPrazo ? { text: sql, values: valores, query_timeout: SEM_PRAZO_MS } : sql, valores));
       await cliente.query("commit");
       return r;
     } catch (e) {
-      await cliente.query("rollback").catch(() => {});
+      // Prazo do cliente vencido: a consulta ainda roda no servidor, e o rollback esperaria atrás dela. A conexão é descartada.
+      if (e?.message === "Query read timeout") caiu ??= e;
+      else await cliente.query("rollback").catch((x) => { caiu ??= x; });
       throw deConexao(e) ? foraDoAr(e) : e;
     } finally {
       // A que caiu sai do pool; só a boa perde o ouvinte (a morta ainda pode emitir outro erro).
@@ -89,7 +96,7 @@ export function abrir(url, { esquema } = {}) {
   return { consultar, transacao, fechar: () => pool.end() };
 }
 
-// Aplica em ordem os NNN-nome.sql que faltam, cada um na própria transação, e devolve os aplicados.
+// Aplica em ordem os NNN-nome.sql que faltam, todos numa transação só (um que falha desfaz os outros), e devolve os aplicados.
 export async function migrar(banco, pasta = MIGRACOES) {
   const arquivos = readdirSync(pasta).filter((n) => /^\d{3}-[\w-]+\.sql$/.test(n)).sort();
   return banco.transacao(async (q) => {
@@ -104,7 +111,7 @@ export async function migrar(banco, pasta = MIGRACOES) {
       novas.push(nome);
     }
     return novas;
-  });
+  }, { semPrazo: true });
 }
 
 export async function saude(banco) {
