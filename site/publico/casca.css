@@ -259,6 +259,14 @@ html{background:var(--bg)}
 /* O contêiner é popover (toast.mjs) para ficar acima de diálogo modal; sem tamanho nem estilo próprio. */
 #avisos[popover]{position:fixed;inset:auto;width:0;height:0;margin:0;padding:0;border:0;background:none;overflow:visible}
 
+/* Banco fora do ar (aviso-banco.mjs): fixa no pé da área à direita da barra, acima da caixa do chat e do toast, para não cobrir
+   título nem botão, com a borda e o fundo de atenção do chat. */
+#aviso-banco{position:fixed;z-index:9;bottom:calc(92px + env(safe-area-inset-bottom));left:calc(var(--sb-ocupa) + (100vw - var(--sb-ocupa)) / 2);transform:translateX(-50%);box-sizing:border-box;width:max-content;max-width:min(640px,calc(100vw - var(--sb-ocupa) - 48px));padding:10px 16px;border:1px solid var(--warn);border-radius:10px;background:color-mix(in srgb,var(--warn) 12%,var(--surface));color:var(--ink);font:500 14px/1.5 Manrope,system-ui,sans-serif}
+#aviso-banco p{margin:0}
+#aviso-banco p+p{margin-top:4px;color:var(--muted)}
+#aviso-banco code{font:13px 'JetBrains Mono',monospace;color:var(--ink);white-space:nowrap}
+@media(max-width:760px){#aviso-banco{left:12px;right:12px;width:auto;max-width:none;transform:none}}
+
 /* Espera (espera.mjs). Tela carregando: a região .carrega com aria-busy=true mostra só o esqueleto (.osso-tela); quando a
    tela tira o aria-busy, o esqueleto some e o conteúdo (ou o erro) aparece. O brilho .osso é o de Rotinas. */
 .osso{display:block;border-radius:6px;background:linear-gradient(90deg,var(--surface) 0,var(--line-forte) 50%,var(--surface) 100%);background-size:200% 100%;animation:osso 1.4s ease-in-out infinite}

@@ -226,11 +226,15 @@ function devolverNasPessoas(raiz, arquivo, antes, id, depois) {
 // Apagar pede a config ANTES de sincronizar: o sincronizar apaga a pasta de trabalho do agente, e isso não volta.
 const NAO_SUBIU = 'Apagado, mas o gateway não subiu de novo. Confira o painel de serviços.';
 const RECUSA = { criar: 'O gateway recusou o agente novo; nada foi salvo.', salvar: 'O gateway recusou a mudança; nada foi salvo.', aprende: 'O gateway recusou a mudança; nada foi salvo.', apagar: 'O gateway recusou apagar o agente; nada foi apagado.' };
-async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Date.now(), env = process.env, pessoa, etapa }) {
+async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Date.now(), env = process.env, pessoa, trabalho = async () => null, etapa }) {
   if (acao !== 'criar' && !idValido(id)) throw erro(400, 'Agente inválido.');
   if (acao === 'apagar' && id === REVY) throw erro(400, 'A Revy não se apaga.');
   // Com número ligado, o chip ficaria conectado a uma conta que some da config: desconecta pelo painel antes.
   if (acao === 'apagar' && lerAgentes(raiz)[id]?.whatsapp === true) throw erro(409, `Desconecte o WhatsApp de ${lerAgentes(raiz)[id].nome ?? id} antes de apagar o agente.`);
+  // Trabalho no meio ficaria órfão: a resposta sem agente e o card sem quem o continue. Quem para é a pessoa, à vista dela.
+  const emCurso = acao === 'apagar' ? await trabalho(id) : null, nomeDele = emCurso && (lerAgentes(raiz)[id]?.nome ?? id);
+  if (emCurso?.card) throw erro(409, `${nomeDele} ainda tem o card ${emCurso.card} aberto. Termine ou cancele o card antes de apagar.`);
+  if (emCurso) throw erro(409, `${nomeDele} está trabalhando agora. Espere terminar ou pare a resposta antes de apagar.`);
   etapa('guardar');
   // A ficha da Revy só sabe das contas que mostrou: uma conta que ela não mostrou (sem dona, por exemplo) segue como estava.
   if (acao === 'salvar' && id === REVY && pessoa !== undefined && Array.isArray(dados?.contas)) {
@@ -248,15 +252,17 @@ async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Da
   const crons = arquivoCrons(raiz);
   const quemArq = arquivoPessoas(raiz), pessoasAntes = acao === 'apagar' ? lerTexto(quemArq) : null;
   const mexidos = [relativo.agentes];
-  let resposta, movidas = [], pessoasDepois = null;
+  let resposta, movidas = new Map(), pessoasDepois = null;
   // Na criação, nome repetido é recusado (sem o sufixo -2 da entrega 1). O id vem do nome; um agente renomeado pode ter ficado com ele.
   if (acao === 'criar' && typeof dados?.nome === 'string') { const novoId = slugDoNome(dados.nome, []); if (Object.hasOwn(lerAgentes(raiz), novoId)) throw erro(409, `Já existe um agente com esse endereço (${novoId}).`); }
   try {
     if (acao === 'apagar') {
-      const lista = lerCrons(raiz).map((c) => { if (c.agente !== id) return c; movidas.push(c.id); const { agente, ...resto } = c; return resto; });
+      // As rotinas dele passam para a Revy desligadas (decisão do dono, 22 dez 2026): só a pessoa religa. `veioDe` diz de quem eram.
+      const nome = lerAgentes(raiz)[id]?.nome ?? id;
+      const lista = lerCrons(raiz).map((c) => { if (c.agente !== id) return c; movidas.set(c.id, c); const { agente, ...resto } = c; return { ...resto, ligada: false, veioDe: nome }; });
       apagarAgente(raiz, id); resposta = { id };
       if (tirarDasPessoas(raiz, id)) { mexidos.push(relativo.pessoas); pessoasDepois = lerTexto(quemArq); }
-      if (movidas.length) { gravarAtomico(crons, JSON.stringify(lista, null, 2) + '\n'); mexidos.push(relativo.crons); }
+      if (movidas.size) { gravarAtomico(crons, JSON.stringify(lista, null, 2) + '\n'); mexidos.push(relativo.crons); }
     } else {
       const r = acao === 'criar' ? criarAgente(raiz, dados, agora) : acao === 'aprende' ? definirAprende(raiz, id, dados?.aprende) : salvarAgente(raiz, id, dados);
       resposta = { id: r.id, agente: r.agente };
@@ -268,7 +274,8 @@ async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Da
   } catch {
     devolver(arquivo, antes);
     // As rotinas voltam ao agente relendo o arquivo de agora: o que foi escrito nesse meio tempo fica.
-    if (movidas.length) { try { gravarAtomico(crons, JSON.stringify(lerCrons(raiz).map((c) => movidas.includes(c.id) && c.agente === undefined ? { ...c, agente: id } : c), null, 2) + '\n'); } catch { /* o registro é o que importa */ } }
+    const devolvida = ({ ligada: _l, veioDe: _v, ...c }) => { const { ligada, veioDe } = movidas.get(c.id); return { ...c, ...(ligada !== undefined && { ligada }), ...(veioDe !== undefined && { veioDe }), agente: id }; };
+    if (movidas.size) { try { gravarAtomico(crons, JSON.stringify(lerCrons(raiz).map((c) => movidas.has(c.id) && c.agente === undefined ? devolvida(c) : c), null, 2) + '\n'); } catch { /* o registro é o que importa */ } }
     if (pessoasAntes !== null) devolverNasPessoas(raiz, quemArq, pessoasAntes, id, pessoasDepois);
     try { sincronizar(raiz); } catch { /* o que importa é o arquivo ter voltado */ }
     // O gateway.sh já trocou a config pela recusada antes de validar: gera de novo, agora com o registro de antes.
@@ -286,7 +293,7 @@ async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Da
     try { const r = await reiniciar(); if (Array.isArray(r) && r.some((x) => x?.subiu === false)) aviso = NAO_SUBIU; }
     catch { aviso = NAO_SUBIU; }
   }
-  return { ...resposta, mexidos, ...(acao === 'apagar' ? { rotinasMovidas: movidas.length } : {}), ...(aviso && { aviso }) };
+  return { ...resposta, mexidos, ...(acao === 'apagar' ? { rotinasMovidas: movidas.size } : {}), ...(aviso && { aviso }) };
 }
 
 // Criou a partir de um modelo com rotina: deixa a proposta na fila (a mesma da conversa), ligada ao agente novo. Nada é criado

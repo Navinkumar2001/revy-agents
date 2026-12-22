@@ -5,6 +5,8 @@
 set -eu
 PATH="$PATH:/usr/local/bin" # o Docker do Mac, que o cron não acha
 cd "$(dirname "$0")/../.."
+# Sem isto cada montagem sai com outra identidade mesmo sem nada novo (a atestação leva a hora), e a Revy reiniciaria toda noite.
+export BUILDX_NO_DEFAULT_ATTESTATIONS=1
 
 # Cada frase vem nas duas línguas; vale o REVY_IDIOMA do .env, como na instalação; sem ele, inglês.
 idioma=en

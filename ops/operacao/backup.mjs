@@ -24,6 +24,7 @@
 // renomeado depois de conferido. As pastas cache/, tmp/ e npm/ ficam de fora, e em qualquer pasta
 // node_modules, as cópias *.pre-startup-migration-*.bak e .openclaw-install-backups: o OpenClaw as
 // refaz (npm/ são os pacotes dos plugins, que ele reinstala; restaurar pede internet).
+// Banco SQLite em uso entra pela cópia do próprio SQLite (copia-sqlite.mjs); se um não copiar, o backup da noite falha.
 // Falha vira alerta (ops/operacao/alerta.mjs); backup atrasado quem percebe é ops/operacao/vigia.mjs.
 // Este arquivo não imprime nome nem conteúdo do que copia, só contagem e tamanho.
 //
@@ -38,14 +39,19 @@
 //
 // Restaurar: na pasta ficam o estado do OpenClaw na raiz (credentials/, agents/...), .env e estado/ do
 // repositório, e .claude/, .config/gh/, .local/share/... com o caminho relativo à casa. Com o gateway parado,
-// copie cada parte para o lugar dela (a do OpenClaw vai para ~/.openclaw[-<perfil>]).
+// copie cada parte para o lugar dela (a do OpenClaw vai para ~/.openclaw[-<perfil>]). Se copiar por cima de uma pasta que já
+// existe, apague antes os *.sqlite-wal e *.sqlite-shm dela: são do banco velho e estragam o restaurado.
 // O banco: com o Postgres de pé (node ops/comum/banco.mjs subir), docker exec -i <projetoBanco>-banco-1 pg_restore -U brain -d brain --clean --if-exists < brain-banco.dump
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, parse, relative, resolve } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { pathToFileURL } from "node:url";
+import { createGzip } from "node:zlib";
 import { alertar } from "./alerta.mjs";
+import { bancosEm, copiarBancos, exclusoes } from "./copia-sqlite.mjs";
+import { escapar } from "../comum/util.mjs";
 import { configDaNuvem, enviarArquivo, falha, podarNuvem, sufixoDo } from "./nuvem.mjs";
 import { diaDe } from "../comum/erros.mjs";
 import { perfilNavegador } from "../conexoes/navegador-mcp.mjs";
@@ -193,6 +199,11 @@ function loginsDasContas(casa) {
   return pastas.filter((p) => p.isDirectory()).map((p) => [casa, join(".claude-contas", p.name, ".credentials.json")]);
 }
 
+const tarFalhou = (r) => falha(`tar saiu com código ${r.status ?? "nenhum (tempo esgotado ou não encontrado)"}`);
+const foraDaCopia = (nome) => EXCLUIR_DENTRO.some((p) => new RegExp(`^${p.split("*").map(escapar).join(".*")}$`).test(nome));
+// Os argumentos `-C <base> <caminho>` de extrasDoBackup, de volta em pares.
+const paresDe = (extras) => Array.from({ length: extras.length / 3 }, (_, i) => [extras[3 * i + 1], extras[3 * i + 2]]);
+
 // Um backup. Devolve { arquivo, bytes, entradas, removidos }; lança com causa fixa se algo falhar,
 // sem deixar arquivo pela metade com o nome final. `executar(args)` roda o tar e devolve { status, stdout }.
 // `despejar`, quando vem, devolve a pasta com o dump do banco, que entra no mesmo .tgz.
@@ -216,7 +227,7 @@ export async function fazerBackup({ raiz, estado, destino, perfil = "", manter =
   const claro = join(destino, `openclaw${sufixoDo(perfil)}-${diaDe(agora)}.tgz`);
   const final = chave ? claro + ".gbb" : claro;
   let dump = null;
-  let temp = null;
+  let temp = null, copias = null;
   let parcial = claro + ".parcial";
   if (chave) varrerClaros(tmp, agora);
   try {
@@ -231,8 +242,29 @@ export async function fazerBackup({ raiz, estado, destino, perfil = "", manter =
     writeFileSync(parcial, "", { mode: 0o600 });
     // Qualquer aviso do tar (arquivo que não abriu) conta como falha: backup sem a credencial não serve.
     const aoVivo = plataforma === "linux";
-    const feito = executar(["-czf", parcial, "-C", estado, ...(aoVivo ? ["--warning=no-file-changed", "--warning=no-file-removed"] : []), ...EXCLUIR_DENTRO.map((p) => `--exclude=${p}`), ...entradas, ...extrasDoBackup({ raiz, casa, navegador, workspaceInteiro }), ...(dump ? ["-C", dump, NOME_DUMP] : [])]);
-    if (feito.status !== 0 && !(aoVivo && feito.status === 1)) throw falha(`tar saiu com código ${feito.status ?? "nenhum (tempo esgotado ou não encontrado)"}`);
+    const empacotar = (modo, saida, exclusao = []) => {
+      const feito = executar([modo, saida, "-C", estado, ...(aoVivo ? ["--warning=no-file-changed", "--warning=no-file-removed"] : []), ...EXCLUIR_DENTRO.map((p) => `--exclude=${p}`), ...exclusao, ...entradas, ...extrasDoBackup({ raiz, casa, navegador, workspaceInteiro }), ...(dump ? ["-C", dump, NOME_DUMP] : [])]);
+      if (feito.status !== 0 && !(aoVivo && feito.status === 1)) throw tarFalhou(feito);
+    };
+    // O perfil do navegador fica de fora da cópia: o Chromium aberto tranca os bancos dele, e o backup falharia toda noite.
+    const bancos = [...entradas.map((e) => [estado, e]), ...paresDe(extrasDoBackup({ raiz, casa, workspaceInteiro }))].flatMap(([base, caminho]) => bancosEm(base, caminho, foraDaCopia));
+    if (!bancos.length) empacotar("-czf", parcial);
+    else {
+      copias = mkdtempSync(join(tmp, PREFIXO_CLARO));
+      let copiados;
+      try { copiados = await copiarBancos(bancos, join(copias, "bancos")); } catch { throw falha("um banco SQLite não pôde ser copiado"); }
+      // Sem os originais, depois as cópias no mesmo caminho (o tar só acrescenta em arquivo sem gzip), e o gzip no fim.
+      const cru = join(copias, "backup.tar"), exclusao = join(copias, "exclusao");
+      const gnu = /GNU tar/.test(executar(["--version"]).stdout);
+      writeFileSync(exclusao, exclusoes(copiados, gnu), { mode: 0o600 });
+      writeFileSync(cru, "", { mode: 0o600 });
+      empacotar("-cf", cru, [...(gnu ? ["--anchored"] : []), "-X", exclusao]);
+      if (copiados.length) {
+        const junto = executar(["-rf", cru, "-C", join(copias, "bancos"), ...copiados.map((b) => b.nome)]);
+        if (junto.status !== 0) throw tarFalhou(junto);
+      }
+      await pipeline(createReadStream(cru), createGzip(), createWriteStream(parcial));
+    }
     const lido = executar(["-tzf", parcial]);
     const quantas = lido.stdout.split("\n").filter(Boolean).length;
     if (lido.status !== 0 || !quantas) throw falha("o arquivo gerado não abre");
@@ -255,6 +287,7 @@ export async function fazerBackup({ raiz, estado, destino, perfil = "", manter =
   } finally {
     if (dump) rmSync(dump, { recursive: true, force: true });
     if (temp) rmSync(temp, { recursive: true, force: true });
+    if (copias) rmSync(copias, { recursive: true, force: true });
   }
 }
 

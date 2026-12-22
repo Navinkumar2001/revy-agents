@@ -163,8 +163,9 @@ npm ci
 ```
 
 - Deu certo: o `git checkout` termina com `HEAD is now at ...` e o `npm ci` com `added ... packages`.
-- `pathspec 'estavel' did not match`: rode `git fetch origin tag estavel` e repita. Se continuar, pare: a pessoa fala com
-  quem a convidou.
+- `--detach does not take a path argument 'estavel'` ou `pathspec 'estavel' did not match`: falta a tag da versão estável. Rode
+  `git fetch origin tag estavel` e repita. Se continuar (`couldn't find remote ref`), o repositório ainda não tem versão
+  estável: pare e avise a pessoa. Não siga pela `main`: o `--atualizar` só anda até essa tag.
 - Depois do checkout não existe `ops/operacao/instalar.mjs`: a versão estável é de antes do instalador. Pare: a pessoa
   pede a quem a convidou uma versão estável nova.
 

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { decidir, registroEmMemoria, registroNoBanco } from "./aprovacao.mjs";
+import { conferir, decidir, registroEmMemoria, registroNoBanco } from "./aprovacao.mjs";
 import { VALIDADE_ATRASADOS_MS } from "../rotinas/constantes.mjs";
 import { filaEmMemoria } from "../rotinas/fila.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
@@ -365,4 +365,48 @@ test("pedido de liberar: título e detalhes dizem a ação em frase; a tool crua
   assert.deepEqual(p.detalhes, [["Rotina", "Resumo das horas"], ["Ação que ficou de fora", "mandar um e-mail pelo Gmail"]]);
   assert.doesNotMatch(JSON.stringify([p.titulo, p.detalhes]), /GMAIL_SEND_EMAIL/);
   assert.equal(perguntaDeLiberar(cron, ["composio__GMAIL_SEND_EMAIL"]), 'Na rotina "Resumo das horas" não fiz: mandar um e-mail pelo Gmail. Quer liberar? Responda sim ou não.');
+});
+
+// O "sim" vale 10 minutos, e o timer pode estar no meio de outra rotina quando ele chega: o prazo conta de quando a rotina é
+// retomada, senão o dono aprova, a ação não passa e ele recebe o mesmo pedido de novo.
+test("no banco: o sim que esperou o timer ainda vale na retomada, uma vez; gateway que não responde não perde a aprovação", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), abrirBanco = async () => banco;
+  const vinculos = vinculosNoBanco(abrirBanco), registro = registroNoBanco(abrirBanco), rotinas = rotinasDoTimer(raizCom([base]), { abrirBanco });
+  const T = Date.now(), M = 60_000;
+  const chamada = { agente: "gustavo", chave: "agent:gustavo:explicit:s1", sessao: "s1", toolName: EMAIL, params: { to: "ana@x.com", body: "oi" }, cron: "c1" };
+  const pedir = async (sessao, quando) => {
+    await rotinas.marcar(sessao, base);
+    const { aprovacao } = await conferir(registro, { ...chamada, chave: `agent:gustavo:explicit:${sessao}`, sessao }, quando);
+    await vinculos.aguardar(sessao, aprovacao.id); await rotinas.encerrar(sessao, base);
+    await decidir(registro, { id: aprovacao.id, agente: "gustavo", decisao: "aceitar" }, quando + M);
+    return aprovacao.id;
+  };
+  await pedir("s1", T);
+  // 41 minutos depois do sim. O gateway está fora: a aprovação fica para a próxima rodada.
+  await assert.rejects(rotinas.retomar(async () => { throw new Error("o gateway não respondeu: x"); }, T + 42 * M), /não respondeu/);
+  assert.equal((await vinculos.esperando()).length, 1);
+  const passou = [];
+  const perguntar = async () => { for (const quando of [T + 44 * M, T + 45 * M]) passou.push((await conferir(registro, chamada, quando)).passa); };
+  assert.deepEqual(await rotinas.retomar(perguntar, T + 43 * M), ["c1"]);
+  assert.deepEqual(passou, [true, false], "a mesma ação passa uma vez só");
+  assert.deepEqual(await vinculos.esperando(), []);
+
+  // Dez minutos sem usar depois de retomada: vence como sempre.
+  const id = await pedir("s2", T);
+  await rotinas.retomar(async () => {}, T + 20 * M);
+  assert.equal((await registro.ler(id)).estado, "aceito");
+  assert.equal((await conferir(registro, { ...chamada, chave: "agent:gustavo:explicit:s2", sessao: "s2" }, T + 31 * M)).passa, false);
+
+  // Cortada por tempo já trabalhou: não repete. Sim de mais de um dia não vale mais.
+  await pedir("s3", T);
+  await assert.rejects(rotinas.retomar(async () => { throw new Error("passou do tempo: a rotina não terminou em 30 min"); }, T + 20 * M));
+  assert.deepEqual(await vinculos.esperando(), []);
+  await pedir("s4", T);
+  assert.deepEqual(await rotinas.retomar(async () => assert.fail("retomou sim velho"), T + 25 * 60 * M), []);
+  assert.deepEqual(await vinculos.esperando(), []);
+
+  // A retomada que pede outro "sim" continua esperando por ele.
+  await pedir("s5", T);
+  await rotinas.retomar(async () => { await vinculos.aguardar("s5", "b".repeat(16)); }, T + 20 * M);
+  assert.deepEqual((await vinculos.esperando()).map((v) => v.aguardando), ["b".repeat(16)]);
 });

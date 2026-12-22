@@ -23,6 +23,8 @@ openclaw*.local.json
 auth/
 sessions/
 *.log
+# a cópia dos backups do Docker (docs/docker.md)
+/backups/
 # scripts soltos que o agente larga na raiz para testar algo; o timer commitava (.q-tmp.mjs, .q-tmp2.mjs, .espera-tmp.mjs)
 /.*-tmp*.mjs
 # estado local de ferramentas

@@ -19,3 +19,10 @@ test("o conferir.sh esconde a linha da senha nos dois idiomas", () => {
   const texto = readFileSync(new URL("./conferir.sh", import.meta.url), "utf8");
   assert.match(texto, /grep -vE 'senha:\|password:'/);
 });
+
+test("os erros da chave e do terminal, que a pessoa lê ao restaurar, têm inglês", () => {
+  const ler = (arquivo) => readFileSync(new URL(arquivo, import.meta.url), "utf8");
+  const frases = [...ler("../operacao/cifra.mjs").matchAll(/throw erro\("([^"]+)"\)/g), ...ler("../comum/terminal.mjs").matchAll(/erroComCodigo\("([^"]+)"/g)].map(([, f]) => f);
+  assert.ok(frases.length >= 5, frases.join("\n"));
+  for (const f of frases) assert.notEqual(noIdioma("en", f), f, f);
+});

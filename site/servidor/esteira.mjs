@@ -139,6 +139,25 @@ export function tiqueSeLigado(esteira, raiz) {
   return esteira.tique();
 }
 
+// A subida: reabre o que o reinício cortou e só então liga o despachante. Sem o Acesso completo nada reabre (o claude da esteira
+// tem Bash livre); o relógio tenta de novo quando ele for ligado, e também se o recuperar falhar (banco caindo).
+export function ligarEsteira(esteira, raiz, { intervalo = 60_000 } = {}) {
+  let desligar = null, fechado = false, tentando = false;
+  const subir = async () => {
+    if (desligar || fechado || tentando || !podeDespachar(raiz)) return;
+    tentando = true;
+    try {
+      await esteira.recuperar();
+      if (!fechado) desligar = ligarDespachante(esteira, raiz, { intervalo });
+      clearInterval(relogio);
+    } catch (e) { console.error(`Painel: a esteira não recuperou: ${e?.message ?? e}`); } finally { tentando = false; }
+  };
+  const relogio = setInterval(subir, intervalo);
+  relogio.unref?.();
+  subir();
+  return () => { fechado = true; clearInterval(relogio); desligar?.(); };
+}
+
 // O despachante do painel, depois do recuperar: a fila anda na hora (o card que entra na fila, a vaga que libera) e o relógio de
 // 1 min fica de rede (cards no limite, PRs, o que a volta na hora não pegou). Devolve o que para os dois.
 export function ligarDespachante(esteira, raiz, { intervalo = 60_000 } = {}) {

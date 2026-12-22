@@ -8,6 +8,8 @@ import { promisify } from "node:util";
 const git = promisify(execFile);
 const cache = new Map();
 const TEMPO_ESGOTADO = "tempo esgotado";
+// A checagem não chegou ao fim (o teto de tempo, ou o sistema a matou por memória): a saída parcial não prova nada.
+const naoTerminou = (r) => r?.assinatura === TEMPO_ESGOTADO || r?.semMemoria === true;
 export const TETO_DA_BASE_MS = 10 * 60_000;
 const TETO_DO_FETCH_MS = 60_000;
 const ARQUIVO_DE_TESTE = /\.test\.[cm]?js$/;
@@ -69,7 +71,7 @@ const resumoDeFalhas = (saida) => {
 // estoura o teto nem chega aqui: vira null). `linhasDeFalha`: as linhas de falha da saída inteira (a `saida` guarda só o fim).
 export function falhaSoDaBase(card, base) {
   if (!base || base.ok !== false) return false;
-  if (card?.fase === "preparo" || base.fase === "preparo") return false;
+  if (naoTerminou(card) || card?.fase === "preparo" || base.fase === "preparo") return false;
   const doTexto = (r) => r?.linhasDeFalha ?? r?.saida;
   const doCard = falhasDaSaida(doTexto(card));
   const daBase = falhasDaSaida(doTexto(base));
@@ -94,7 +96,7 @@ export function arquivosQueFalharam(saida, comando) {
 // O nome vai no filtro com letras, números e espaços; o resto vira `.`, que casa com qualquer caractere e não diz nada ao shell.
 export const MAX_PARA_REPETIR = 3;
 export function comandoParaRepetir(r) {
-  if (r?.ok !== false || r.fase === "preparo" || r.interrompida) return null;
+  if (r?.ok !== false || r.fase === "preparo" || r.interrompida || naoTerminou(r)) return null;
   const texto = r.linhasDeFalha ?? r.saida, falhas = falhasDaSaida(texto);
   if (!falhas.length || falhas.length > MAX_PARA_REPETIR || falhas.some((f) => !f.arquivo || ARQUIVO_DE_TESTE.test(f.nome))) return null;
   const n = resumoDeFalhas(texto);
@@ -137,7 +139,7 @@ async function montarEMedir({ repoDir, sha, comando, preparo, rodar, sinal }) {
     if (da == null || sinal?.aborted) return null;
     const r = await rodar({ cwd: pasta, preparo, checagem: da, tempoMs: TETO_DA_BASE_MS, sinal });
     if (sinal?.aborted) return null; // parada: não é resultado, não fica no cache
-    if (r.assinatura === TEMPO_ESGOTADO) return null; // não terminou no teto: sem desculpa
+    if (naoTerminou(r)) return null; // sem resultado, sem desculpa
     return { ok: r.ok, saida: r.saida, assinatura: r.assinatura, fase: r.fase, ...(r.linhasDeFalha && { linhasDeFalha: r.linhasDeFalha }) };
   } catch {
     return null;
@@ -166,7 +168,7 @@ async function medirArquivos({ repoDir, sha, prefixo, arquivos, preparo, rodar, 
       const tempoMs = fim - Date.now();
       if (tempoMs <= 0 || sinal?.aborted) break;
       const r = await rodar({ cwd: pasta, preparo: preparado ? "" : preparo, checagem: `${prefixo} ${arquivo}`, tempoMs, sinal });
-      if (sinal?.aborted || r.assinatura === TEMPO_ESGOTADO) break;
+      if (sinal?.aborted || naoTerminou(r)) break;
       medidos.set(arquivo, { ok: r.ok, saida: r.saida, fase: r.fase, ...(r.linhasDeFalha && { linhasDeFalha: r.linhasDeFalha }) });
       if (r.fase === "preparo") break;
       preparado = true;
@@ -222,13 +224,13 @@ const guardar = (chave, p) => {
   while (cache.size > MAX_NO_CACHE) cache.delete(cache.keys().next().value);
 };
 
-// `buscar`: faz o `git fetch origin main` da base (teto de 60 s, respeita o `sinal`). `arquivos`: os arquivos de teste em que o
+// `buscar`: faz o `git fetch origin <branch>` do `ref` (origin/<branch padrão>) antes (teto de 60 s, respeita o `sinal`). `arquivos`: os arquivos de teste em que o
 // card falhou (arquivosQueFalharam); com eles, num `node --test`, a base roda só esses, um por vez, e guarda o resultado de cada
 // um por commit da base enquanto o processo vive: a mesma falha velha não roda de novo a cada volta.
 export async function rodarNaBase({ repoDir, ref, comando, preparo, sinal, rodar, buscar = false, arquivos = [] }) {
   let sha;
   try {
-    if (buscar) await git("git", ["fetch", "origin", "main"], { cwd: repoDir, timeout: TETO_DO_FETCH_MS, ...(sinal && { signal: sinal }) }).catch(() => {});
+    if (buscar) await git("git", ["fetch", "origin", ref.replace(/^origin\//, "")], { cwd: repoDir, timeout: TETO_DO_FETCH_MS, ...(sinal && { signal: sinal }) }).catch(() => {});
     sha = (await git("git", ["rev-parse", ref], { cwd: repoDir })).stdout.trim();
   } catch { return null; }
   if (sinal?.aborted) return null;

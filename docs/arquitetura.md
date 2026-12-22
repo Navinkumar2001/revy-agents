@@ -54,8 +54,8 @@ Timer (rotinas) ──────► ops/operacao/timer.mjs ──► gateway  
 | **Exceção por pessoa** | `liberado[]` na ficha dá ao colaborador uma tool de integração que não é Composio, só na Revy dele. | `ops/aprovacao/permissoes.mjs` |
 | **Tetos** | Máximo de chamadas de tool por turno e de gasto por pessoa por dia, em `config/tetos.json`. | `ops/operacao/consumo.mjs` |
 | **Ajudantes** | Com o módulo `subagentes`, o ajudante é o mesmo agente (mesma entrada, mesmas tools): nem mais nem menos que quem chamou. Só no painel; não abre outro ajudante. Detalhe em "Ajudantes (subagentes)" abaixo. | `ops/agente/ajudantes.mjs` |
-| **Claude Code** | Conversa começa só leitura; escrita depois de Liberar escrita; push e merge nunca pelo `claude`. | `ops/claude-code/` |
-| **Terminal** | `terminal: false` em `config/cliente.json` tira shell do dono (para motor na máquina pessoal). | `ops/comum/cliente.mjs` |
+| **Claude Code** | Só do dono. Toda conversa escreve desde a primeira mensagem e tem shell. No fim de cada mensagem o servidor commita e envia para a branch padrão do repo, ou abre PR rascunho quando não dá; nunca faz merge de PR. O `claude` não precisa empurrar, e no chat dos agentes o prompt pede que não o faça, mas nenhuma permissão o impede. | `ops/claude-code/` |
+| **Terminal** | `terminal: false` em `config/cliente.json` tira o shell do dono também: a Revy perde o `exec`, o Claude sai do chat e o Desenvolvedor para. É o padrão fora do Docker; no Docker nasce `true` (`revy terminal desligar` desliga). | `ops/comum/cliente.mjs` |
 
 ## Ajudantes (subagentes)
 
@@ -80,7 +80,7 @@ Medições que sustentam as escolhas: sonda do card 4 da esteira (13/12/2026).
 - **"Sim" no OpenClaw.** O ajudante nunca pede aprovação: a tool que pediria o "sim" é barrada antes do registro, sem pedido
   nem aviso, com "Precisa do sim do dono: <ação>. Não faça. Devolva a quem te chamou o que faltou fazer." Quem chamou pede o
   "sim" na conversa de sempre e faz a ação.
-- **Claude Code.** O chat ganha `Agent` na escrita e no só leitura (o ajudante herda o modo: só leitura continua sem escrita).
+- **Claude Code.** O chat ganha `Agent`; o ajudante herda as permissões da conversa.
   Os hooks rodam dentro do ajudante, então a aprovação aparece na conversa do painel como hoje. `ajudantes-hook.mjs` nega o
   5º ajudante aberto na conversa, `Agent` dentro de ajudante (o `claude` dá `Agent` ao ajudante) e `run_in_background`.
 - **Modelo.** Pela assinatura, a orientação no prompt manda `haiku` para busca, leitura e resumo e `sonnet` para o difícil;

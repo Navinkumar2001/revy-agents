@@ -26,6 +26,9 @@ import { locale, tx, txFrase } from "../comum/texto.mjs";
 export const VALIDADE_MS = 30 * 60 * 1000;
 // Depois do "sim", o agente tem este prazo para refazer a chamada.
 export const USO_MS = 10 * 60 * 1000;
+// `retomado`: quando o timer mandou a rotina continuar (rotinasDoTimer.retomar). Ele pode estar ocupado na hora do "sim", e o
+// prazo é do agente, não da fila do timer. Só o timer grava, e só em pedido de rotina.
+const simVale = (r, agora) => r.estado === "aceito" && agora - (r.retomado ?? r.decidido) <= USO_MS;
 // Registro decidido fica uma semana: o cartão no histórico do painel ainda mostra o desfecho.
 export const GUARDA_MS = 7 * 24 * 60 * 60 * 1000;
 export const ID_APROVACAO = /^[a-f0-9]{16}$/;
@@ -179,6 +182,12 @@ export function fraseDaTool(nome) {
   return /\b(agenda|no|na|pelo|pela) /.test(acao) ? acao : `${acao} pelo ${onde}`;
 }
 
+// Ações do navegador que passam sem cartão (ou cujo cartão depende dos parâmetros, abaixo). Lista fechada: a tool que o Playwright
+// MCP renomear ou ganhar numa versão nova pede "sim" até alguém a classificar aqui. Foi assim que `run_code` virou
+// `run_code_unsafe`, que roda Node no processo do MCP, e passou direto.
+const NAVEGADOR_LIVRE = new Set(["navigate", "navigate_back", "navigate_forward", "reload", "snapshot", "find", "take_screenshot", "click", "hover", "type",
+  "press_key", "select_option", "check", "uncheck", "fill_form", "handle_dialog", "wait_for", "tabs", "close", "resize", "console_messages", "network_requests", "network_request"]);
+
 // null quando a tool passa direto; senão o que o cartão mostra: { titulo, onde, detalhes: [[rótulo, valor]] }.
 export function precisaDeSim(toolName, params = {}) {
   const nome = String(toolName ?? "");
@@ -189,10 +198,11 @@ export function precisaDeSim(toolName, params = {}) {
     const acao = nav[1], alvo = corta(String(p.element ?? "").replace(/["“”]/g, ""), 80), onde = "Navegador · seu Chrome";
     const doAlvo = alvo ? [["Elemento", alvo]] : [];
     if (acao === "click" && ARRISCADO.test(alvo)) return { titulo: `Clicar em "${alvo}"`, onde, detalhes: [] };
-    if (acao === "evaluate" || acao === "run_code") return { titulo: "Rodar código na página", onde, detalhes: [...doAlvo, ["Código", corta(p.function ?? p.code, 160)]] };
-    if (acao === "file_upload") return { titulo: "Enviar arquivo pela página", onde, detalhes: [["Arquivos", corta((Array.isArray(p.paths) ? p.paths : []).map((c) => String(c).split(/[\\/]/).pop()).join(", "), 160)]] };
+    if (acao === "evaluate" || acao.startsWith("run_code")) return { titulo: "Rodar código na página", onde, detalhes: [...doAlvo, ["Código", corta(p.function ?? p.code, 160)]] };
+    if (acao === "file_upload" || (acao === "drop" && Array.isArray(p.paths) && p.paths.length)) return { titulo: "Enviar arquivo pela página", onde, detalhes: [["Arquivos", corta((Array.isArray(p.paths) ? p.paths : []).map((c) => String(c).split(/[\\/]/).pop()).join(", "), 160)]] };
     if (acao === "handle_dialog" && p.accept === true) return { titulo: "Confirmar a caixa de diálogo da página", onde, detalhes: p.promptText ? [["Texto", corta(p.promptText, 160)]] : [] };
     if (acao === "fill_form" && Array.isArray(p.fields) && p.fields.some((f) => ARRISCADO.test(String(f?.name ?? "")))) return { titulo: "Preencher formulário", onde, detalhes: [] };
+    if (!NAVEGADOR_LIVRE.has(acao)) return { titulo: `Usar o navegador: ${corta(acao.replace(/_/g, " "), 60)}`, onde, detalhes: doAlvo };
     return null;
   }
   const mcp = /^(.+?)__(.+)$/.exec(nome);
@@ -476,7 +486,7 @@ async function conferirUma(registro, { agente, chave, sessao, toolName, params, 
   const daConversa = (await todas(registro, agora)).filter((r) => r.agente === agente && r.hash === hash && (aprovador ? r.aprovador === aprovador : r.chave === chave && !r.aprovador));
   // Mensagem do WhatsApp pessoal: o sim vale só enquanto o destino e o texto forem os do cartão.
   const mesmoEnvio = (r) => !sim.envio || envioIgual(r.envio, sim.envio);
-  for (const aceita of daConversa.filter((r) => r.estado === "aceito" && agora - r.decidido <= USO_MS && mesmoEnvio(r))) {
+  for (const aceita of daConversa.filter((r) => simVale(r, agora) && mesmoEnvio(r))) {
     if (await registro.trocar({ ...aceita, estado: "usado", usado: agora }, "aceito")) return { passa: true, id: aceita.id };
   }
   const pendente = daConversa.find((r) => r.estado === "pendente" && mesmoEnvio(r));
@@ -804,7 +814,7 @@ export async function notaDosPedidosDelegados(registro, entrada, chave, agora = 
   if (!chave || typeof entrada !== "string") return "";
   const pessoa = pessoaDaEntrada(entrada);
   const abertos = (await todas(registro, agora)).filter((r) => r.conversa === chave && !r.aprovador && pessoaDaEntrada(r.agente ?? "") === pessoa
-    && (r.estado === "pendente" || (r.estado === "aceito" && agora - r.decidido <= USO_MS)));
+    && (r.estado === "pendente" || simVale(r, agora)));
   if (!abertos.length) return "";
   const linhas = abertos.slice(-3).map((r) => {
     const id = agenteDaEntrada(r.agente), nome = agentes[id]?.nome ?? id, via = typeof r.via === "string" && r.via ? r.via : id;

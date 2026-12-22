@@ -5,7 +5,7 @@ Roda o `claude` oficial para o painel (Claude Code no chat), para a esteira e pa
 ## Entradas
 
 - `execucao.mjs`: spawn do `claude -p` com saída `stream-json`; `fluxo.mjs` traduz os eventos em passos do painel.
-- `ciclo.mjs`: uma branch e uma worktree por conversa; ao fim de cada mensagem que mudou algo, lint e testes, depois commit.
+- `ciclo.mjs`: uma branch e uma worktree por conversa; ao fim de cada mensagem que mudou algo, lint e testes, depois commit. Antes de a limpeza de 7 dias tirar uma worktree, o que está solto nela vira commit local (ou stash, no QA e no Review de um card); sem conseguir guardar, ela fica.
 - `permissoes.mjs`, `trava.mjs`, `trava-hook.mjs`, `git-seguro.mjs`: o que o `claude` pode fazer e as travas de push e de repos protegidos.
 - `ajudantes-hook.mjs`: com o módulo `subagentes`, o chat ganha `Agent`; o hook nega o 5º ajudante aberto na conversa,
   `Agent` dentro de ajudante e `run_in_background`. Regra e modelo do ajudante em `ops/agente/ajudantes.mjs`.
@@ -23,8 +23,10 @@ Roda o `claude` oficial para o painel (Claude Code no chat), para a esteira e pa
 ## Invariantes
 
 - **Só assinatura.** Sem chave de API da Anthropic nem Agent SDK; `SEM_CHAVE` em `execucao.mjs` tira as chaves do ambiente do filho. Exceção documentada: `provedor`.
-- Toda conversa começa **só leitura**; escrita só depois do clique do dono em Liberar escrita.
-- O `claude` nunca empurra nem faz merge: quem empurra é o servidor, em `ciclo.mjs`. Na dúvida, as travas recusam.
+- Toda conversa **escreve** desde a primeira mensagem (decisão do dono, 19 dez 2026); não há mais modo só leitura.
+- Quem commita e empurra é o servidor, em `ciclo.mjs`, no fim da mensagem; ninguém faz merge de PR. No chat dos agentes
+  o prompt pede ao `claude` que não empurre, mas nenhuma permissão o barra (`LIVRE`, sem deny nem hook, em `permissoes.mjs`). As
+  travas de push valem na rotina por evento e no modo restrito.
 - Os hooks (aprovação, travas, ajudantes) rodam também dentro do ajudante; ele herda o modo da conversa. Com `provedor`,
   o ajudante fica preso ao modelo do provedor (`ambienteDoAjudante`): nunca um id da Anthropic no OpenCode.
 - Ambiente do filho por allowlist (`ambiente.mjs`): lint e teste podem rodar código escrito pelo modelo e não veem `.env`.

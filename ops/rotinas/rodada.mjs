@@ -8,7 +8,7 @@ import { bancoPreguicoso } from "../comum/banco.mjs";
 import { arquivoCronsLog } from "../comum/caminhos.mjs";
 import { estavel, registroNoBanco } from "../aprovacao/aprovacao.mjs";
 import { liberarAtrasados, pedidoDeAtrasados, perguntaDeAtrasados } from "../aprovacao/rotinas.mjs";
-import { agenteDaRotina, entregarResposta, lerCrons, notaDoProjeto, rotinaLigada } from "../aprovacao/crons.mjs";
+import { agenteDaRotina, entregarResposta, lerCrons, notaDoProjeto, rotinaAgora, rotinaLigada } from "../aprovacao/crons.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { lerProjeto } from "../empresa/projetos.mjs";
 import { ehDono } from "../conexoes/composio-donas.mjs";
@@ -155,9 +155,11 @@ export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, pergu
     if (!prox) break;
     const chave = `${prox.rotina}\0${prox.item}`;
     if (tentados.has(chave)) break; // outro processo tomou o item entre proximo e tomar: a rodada seguinte retoma
+    // Desligada no meio da rodada (ou o agente dela foi apagado): o item fica na fila e nada roda.
+    const c = rotinaAgora(raiz, prox.rotina);
+    if (!c) { doAgente.delete(prox.rotina); if (!doAgente.size) break; continue; }
     tentados.add(chave);
     if (!(await fila.tomar(prox.rotina, prox.item, agora))) continue;
-    const c = doAgente.get(prox.rotina);
     const sessao = randomUUID();
     const linha = (extra) => registrar({ item: prox.item, ...extra });
     const faltas = [];

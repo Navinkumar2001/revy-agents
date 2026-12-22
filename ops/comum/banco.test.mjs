@@ -5,7 +5,7 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { abrir, FORA_DO_AR, migrar, saude, urlDoBanco } from "./banco.mjs";
+import { abrir, bancoPreguicoso, FORA_DO_AR, MIGRACAO_FALHOU, migracoesPendentes, migrar, saude, urlDoBanco } from "./banco.mjs";
 import { comandoDeParar, comandoDeSubir } from "./banco-compose.mjs";
 import { bancoDeTeste, semBanco, URL_TESTE } from "../testes/banco-teste.mjs";
 
@@ -109,4 +109,66 @@ test("sob o runner de testes, a BRAIN_DB_URL herdada de produção não é usada
   // Fora do runner (produção) nada muda.
   assert.equal(ler({ BRAIN_DB_URL: PROD }, real), PROD);
   assert.equal(ler({}, real), "postgres://prod:x@127.0.0.1:1/producao");
+});
+
+// Postgres que reinicia (57P01) no meio de uma transação: o cliente emprestado emite `error`, e sem ouvinte o processo inteiro caía.
+test("conexão que cai no meio da transação vira erro 503 e não derruba o processo", { skip: semBanco }, () => {
+  const BANCO = pathToFileURL(join(import.meta.dirname, "banco.mjs")).href;
+  const filho = (meio) => execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import { abrir } from ${JSON.stringify(BANCO)};
+    const b = abrir(process.env.BRAIN_DB_URL_TESTE), adm = abrir(process.env.BRAIN_DB_URL_TESTE);
+    const dormir = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    const r = await b.transacao(async (q) => {
+      const pid = (await q("select pg_backend_pid() p")).rows[0].p;
+      setTimeout(() => adm.consultar("select pg_terminate_backend($1)", [pid]).catch(() => {}), 50);
+      ${meio}
+    }).catch((e) => e.status);
+    console.log(r, (await b.consultar("select 1 as n")).rows[0].n);
+    await b.fechar(); await adm.fechar();`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  assert.equal(filho('await dormir(400); await q("select 1");'), "503 1", "entre duas consultas");
+  assert.equal(filho('await q("select pg_sleep(5)");'), "503 1", "com a consulta rodando");
+});
+
+test("consulta presa numa tabela travada tem prazo e devolve a conexão; as outras tabelas voltam a responder", { skip: semBanco }, async (t) => {
+  const dono = await bancoDeTeste(t);
+  await dono.consultar("create table presa (n int)");
+  const banco = abrir(URL_TESTE, { esquema: dono.esquema, prazoMs: 300 }); t.after(() => banco.fechar());
+  let soltar;
+  const trava = dono.transacao(async (q) => { await q("lock table presa in access exclusive mode"); await new Promise((ok) => { soltar = ok; }); });
+  while (!soltar) await new Promise((ok) => setTimeout(ok, 5));
+  const presas = await Promise.allSettled(Array.from({ length: 5 }, () => banco.consultar("select n from presa")));
+  assert.ok(presas.every((p) => p.status === "rejected" && p.reason.status === 503));
+  assert.equal((await banco.consultar("select 1 as n")).rows[0].n, 1);
+  soltar(); await trava;
+});
+
+test("o prazo das consultas não vale para a migração", { skip: semBanco }, async (t) => {
+  const dono = await bancoDeTeste(t);
+  const banco = abrir(URL_TESTE, { esquema: dono.esquema, prazoMs: 300 }); t.after(() => banco.fechar());
+  const pasta = mkdtempSync(join(tmpdir(), "migr-")); t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  writeFileSync(join(pasta, "001-a.sql"), "create table a (n int); select pg_sleep(1); insert into a values (1);");
+  assert.deepEqual(await migrar(banco, pasta), ["001-a.sql"]);
+  // A conexão volta ao pool com o prazo de sempre.
+  await assert.rejects(banco.consultar("select pg_sleep(1)"), (e) => e.status === 503);
+});
+
+test("migração com erro não se passa por banco fora do ar: diz qual foi, no log e na frase", { skip: semBanco }, async (t) => {
+  const dono = await bancoDeTeste(t);
+  const pasta = mkdtempSync(join(tmpdir(), "migr-")); t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  writeFileSync(join(pasta, "001-boa.sql"), "create table boa (n int);");
+  writeFileSync(join(pasta, "002-ruim.sql"), "alter table nao_existe add column x int;");
+  const log = t.mock.method(console, "error", () => {});
+  const usar = bancoPreguicoso({ env: { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: dono.esquema }, pasta });
+  for (let i = 0; i < 2; i++) await assert.rejects(usar(), (e) => e.status === 503 && e.message === MIGRACAO_FALHOU);
+  assert.equal(log.mock.callCount(), 1, "a mesma falha vai ao log uma vez");
+  assert.match(log.mock.calls[0].arguments.join(" "), /002-ruim\.sql.*nao_existe/);
+  assert.equal(await saude(dono), true);
+  assert.deepEqual(await migracoesPendentes(dono, pasta), ["001-boa.sql", "002-ruim.sql"]);
+  writeFileSync(join(pasta, "002-ruim.sql"), "create table outra (n int);");
+  const banco = await usar(); t.after(() => banco.fechar());
+  assert.deepEqual(await migracoesPendentes(dono, pasta), []);
+});
+
+test("banco fora do ar segue com a frase de sempre", async () => {
+  await assert.rejects(bancoPreguicoso({ env: { BRAIN_DB_URL: "postgres://brain:x@127.0.0.1:1/brain" } })(), (e) => e.status === 503 && e.message === FORA_DO_AR);
 });

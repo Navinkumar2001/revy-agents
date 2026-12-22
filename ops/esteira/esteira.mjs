@@ -23,6 +23,7 @@ import { comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, e
 import { linkDoCard } from "./avisos.mjs";
 import { criarNoAr } from "./no-ar.mjs";
 import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
+import { FALTOU_MEMORIA } from "../claude-code/escopos.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, esforcosDoCard, nomeDoEsforco, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
@@ -115,6 +116,12 @@ const MAX_CONTEXTOS = 200;
 const MAX_REABERTURAS = 2;
 // O despachante na hora espera isto antes de olhar a fila: o que mudou junto (o card na fila, a vaga solta) entra numa volta só.
 const ESPERA_DA_FILA = 50;
+// Conta do Claude com o login vencido: de quanto em quanto tempo o tique vê se ele voltou, e o teto da espera quando o login parece
+// bom e as etapas seguem falhando por ele.
+const ESPERA_DO_LOGIN = 5 * 60_000, TETO_DO_LOGIN = 2 * 3_600_000;
+// Card em `fazendo` ou `grill` que nada neste processo toca é dado por perdido no segundo tique em que aparece assim, e não antes
+// deste prazo: as rotas também chamam o tique, e dois seguidos cairiam no meio de uma troca de etapa.
+const PRAZO_DO_PERDIDO = 30_000;
 // A mensagem ao card na fila sem nada na frente não ganha linha: a etapa abre em segundos e a responde. Se ela não abrir neste
 // prazo (o computador ocupado com outras conversas, uma corrida rara), a mensagem é respondida como a de quem espera.
 export const PRAZO_DO_COMECO = 30_000;
@@ -399,11 +406,19 @@ function discordanciasDe(resultado, retorno) {
   return casadas;
 }
 
+// A instalação das dependências (`preparo`) que falhou por causa do computador, não do repo: o que faltou, em palavras, ou null.
+const SEM_REDE = /\b(?:ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|ERR_SOCKET_TIMEOUT)\b/;
+const SEM_DISCO = /\bENOSPC\b|no space left on device/i;
+function faltouNoComputador(r) {
+  if (r?.ok !== false || r.fase !== "preparo") return null;
+  return SEM_DISCO.test(r.saida) ? "acabou o espaço em disco" : SEM_REDE.test(r.saida) ? "a internet ou o servidor de pacotes não respondeu" : null;
+}
+
 export function criarEsteira({
   raiz, banco, claudeCode, ciclo, sincronizar, conversas, agora = () => Date.now(), registrarPasso = () => {},
   durante = (fn) => fn(), limites = { ler: lerLimites }, checagem = { rodarChecagem, checagemDoBrain }, base = { rodarNaBase }, env = process.env, home = homedir(),
   segredos = segredosPadrao, prazoDaPergunta = PRAZO_DA_PERGUNTA, avisos = null, github = null, rodarCiDeNovo = RODAR_CI_DE_NOVO, deploy = null,
-  detectar = detectarComandos, vagas = null, skillsDoMotor = PASTA_SKILLS_DO_MOTOR,
+  detectar = detectarComandos, vagas = null, skillsDoMotor = PASTA_SKILLS_DO_MOTOR, matarOrfao = null,
   temporizador = { definir: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, limpar: (t) => clearTimeout(t) },
 }) {
   // numero -> rodada viva { numero, etapa, comDono, parar, controle, despacho, encerrada }. Uma reserva da criação
@@ -412,7 +427,7 @@ export function criarEsteira({
   // Avisa quando o commit de um card entrou em produção; sem o leitor do deploy não há o que olhar.
   const noAr = deploy ? criarNoAr({ banco, deploy, avisos, agora }) : null;
   const vivas = new Map();
-  // Respostas a card parado em andamento (numero:idDaMensagem): a mesma mensagem não abre dois turnos.
+  // Cards parados com uma resposta em andamento: um turno por card, e a mensagem que chega no meio espera ele acabar.
   const respondendoParado = new Set();
   // Cards com uma resposta entre etapas em curso (responderEntreEtapas): uma por vez. numero -> { id da mensagem, acabou }.
   const respondendoAgora = new Map();
@@ -831,12 +846,15 @@ export function criarEsteira({
           for (const m of entrada.espera.splice(0)) if (!entrada.dadas.has(m.id)) mandar(entrada, m);
         },
         aoEvento: (e) => ouvir(card, entrada, e),
+        aoProcesso: guardarPid(card.numero, entrada.despacho),
       }));
       gasto = r?.gasto ?? null;
+      verLogin(card, r);
       guardarContexto(sessao, r?.uso?.contexto);
       return r;
     } catch (e) {
       gasto = e?.gasto ?? null;
+      verLogin(card, e);
       throw e;
     } finally {
       if (gasto) await anotar(card.numero, "gasto", { etapa, ms: Math.max(0, Math.round(agora() - desde)), ...gasto });
@@ -944,6 +962,7 @@ export function criarEsteira({
     for (const outra of conferirVaga(numero, comDono, freiosDe(card.agente))) encerrar(outra, "preemptada");
     const entrada = { numero, etapa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null, ...ouvidos() };
     vivas.set(numero, entrada);
+    let pego = null; // o despacho desta etapa, depois de gravado no card
     try {
       await esperarResposta(numero);
       // O esforço vem do banco agora: o dono pode ter trocado no meio do card (trocarEsforco) e o `card` que chegou aqui ser de
@@ -1012,6 +1031,7 @@ export function criarEsteira({
       const gravado = await mudar(banco, numero, { despacho, sessao, retomar: false, etapa, estado: comDono ? "grill" : "fazendo", motivo: null, retomarEm: null }, { despacho: dono });
       if (!gravado && dono !== undefined) { soltar(entrada); return null; }
       if (!gravado) throw erro(404, "Card não encontrado.");
+      pego = despacho;
       await anotar(numero, "etapa", { etapa, despacho, nova: !retomar, ...(foto && { foto }), ...(arquivado && { arquivado: basename(arquivado) }) });
       if (conferencia && !retomar && !entrada.encerrada) await dizer(numero, etapa, LINHAS[etapa]);
       // O mesmo conflito pode levar mais de uma volta: a linha sai uma vez desde a última PR.
@@ -1058,6 +1078,8 @@ export function criarEsteira({
       return gravado;
     } catch (e) {
       soltar(entrada);
+      // O card já é desta etapa: quem chamou só tem o despacho de antes, e o `travar` dele não gravaria nada.
+      if (pego) { await travar(numero, `Não consegui abrir a etapa ${etapa}: ${e?.message ?? e}`, pego, { etapa }); return null; }
       throw e;
     }
   }
@@ -1182,7 +1204,7 @@ export function criarEsteira({
     return cmds.checagem.split(/\s+/).filter((p) => /\.test\.[cm]?js$/.test(p));
   }
   // `desde`: o commit da última checagem verde (ticket que não é o último): só os testes do que mudou depois dela.
-  async function checar(card, sinal, aoRodar = async () => {}, { desde = null } = {}) {
+  async function checar(card, sinal, aoRodar = async () => {}, { desde = null, despacho = null } = {}) {
     const cwd = ciclo.estadoDe?.(card.conversa)?.worktree;
     if (!cwd) throw new Error("Não achei a worktree deste card.");
     if (ehOBrain(card.repo)) { await aoRodar(); return { comando: "brain gate", ...(await checagem.checagemDoBrain({ cwd, raiz, sinal })) }; }
@@ -1191,28 +1213,66 @@ export function criarEsteira({
     if (cmds.semTestes) return { ok: true, semTestes: true, comando: null, saida: SEM_TESTES, assinatura: "" };
     if (cmds.nadaLigado) return { ok: true, nadaLigado: true, comando: null, saida: NADA_LIGADO, assinatura: "" };
     await aoRodar();
-    const r = await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem, sinal });
+    const r = await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem, sinal, marca: despacho, aoProcesso: guardarPid(card.numero, despacho) });
     return { comando: cmds.checagem, preparo: cmds.preparo, cwd, ...r };
   }
   // Poucos testes caíram: roda só eles mais uma vez, no código do card. Devolve `{ falhas }` se passaram, senão null.
-  async function repetirNoCard(r, sinal) {
+  async function repetirNoCard(r, sinal, { numero, despacho }) {
     const de = comandoParaRepetir(r);
     if (!de) return null;
     try {
-      const x = await checagem.rodarChecagem({ cwd: r.cwd, preparo: null, checagem: de.comando, tempoMs: TETO_DA_REPETICAO_MS, sinal });
+      const x = await checagem.rodarChecagem({ cwd: r.cwd, preparo: null, checagem: de.comando, tempoMs: TETO_DA_REPETICAO_MS, sinal, marca: despacho, aoProcesso: guardarPid(numero, despacho) });
       return passouNaRepeticao(x, de.nomes) ? { falhas: de.nomes } : null;
     } catch { return null; }
   }
-  // A checagem do card falhou: roda em origin/main só os arquivos de teste que falharam (no `node --test`; senão o mesmo comando).
+  // A checagem do card falhou: roda na branch padrão do repo (origin/main, origin/master...) só os arquivos de teste que falharam (no `node --test`; senão o mesmo comando).
   // Devolve `{ falhas }` se a falha já existe lá, senão null.
-  async function rodarNaBaseDoCard(r, sinal) {
+  async function rodarNaBaseDoCard(card, r, sinal) {
     try {
       const arquivos = arquivosQueFalharam(r.linhasDeFalha ?? r.saida, r.comando);
-      const b = await base.rodarNaBase({ repoDir: r.cwd, ref: "origin/main", comando: r.comando, preparo: r.preparo, sinal, buscar: true, rodar: checagem.rodarChecagem, arquivos });
+      const b = await base.rodarNaBase({ repoDir: r.cwd, ref: `origin/${ciclo.estadoDe?.(card.conversa)?.padrao ?? "main"}`, comando: r.comando, preparo: r.preparo, sinal, buscar: true, rodar: checagem.rodarChecagem, arquivos });
       return falhaSoDaBase(r, b) ? { falhas: testesQueFalharam(b.linhasDeFalha ?? b.saida) } : null;
     } catch { return null; }
   }
+  // Conta cujo login venceu -> { ate, espera }: o primeiro card trava com o aviso e os outros dela esperam na fila, em vez de travarem um a
+  // um. Solta com uma etapa que passa nesta conta ou com o Retomar do dono.
+  const semLogin = new Map();
+  const contaDe = (card) => card.conta ?? "pessoal";
+  function verLogin(card, r) {
+    const conta = contaDe(card);
+    if (r?.semLogin) { const antes = semLogin.get(conta), espera = antes ? Math.min(antes.espera * 2, TETO_DO_LOGIN) : ESPERA_DO_LOGIN; semLogin.set(conta, { ate: agora() + espera, espera }); }
+    else if (r && !(r instanceof Error) && !r.erro && !noDeepseek(card)) semLogin.delete(conta);
+  }
+  // Vencida a espera, pergunta ao Claude Code: com o login de volta, um card só tenta (os outros esperam ele passar).
+  async function esperaOLogin(card, ms) {
+    const v = noDeepseek(card) ? null : semLogin.get(contaDe(card));
+    if (!v) return false;
+    if (ms < v.ate) return true;
+    const login = await (async () => claudeCode.estado?.({ forcar: true, conta: contaDe(card) }))().catch(() => null);
+    const fora = login?.estado === "expirou" || login?.estado === "ausente";
+    v.ate = ms + (fora ? ESPERA_DO_LOGIN : v.espera);
+    return fora;
+  }
+  // O pid do `claude` ou da checagem que o card tem em curso, para a subida seguinte achar o que o painel morto deixou (matarOrfaoDoCard).
+  // Num scope do systemd não há pid: a subida para os scopes. Sem gravar, o card segue.
+  const guardarPid = (numero, despacho) => ({ pid }) => { mudar(banco, numero, { pid }, { despacho }).catch(() => {}); };
+  // Antes de reabrir o card: o processo dele que sobreviveu ao painel morre, senão dois mexeriam na mesma worktree. Só com a prova na
+  // linha de comando (a sessão do claude, ou o despacho da checagem): pid reaproveitado fica. false: não morreu.
+  async function matarOrfaoDoCard({ pid, sessao, despacho }) {
+    if (!matarOrfao || !pid) return true;
+    const doClaude = await matarOrfao({ pid, marca: sessao });
+    if (doClaude !== "outro" && doClaude !== "sem-pid") return doClaude !== "nao-morreu";
+    return (await matarOrfao({ pid, marca: despacho, nome: "revy-checagem" })) !== "nao-morreu";
+  }
   const aindaDono = (numero, despacho) => mudar(banco, numero, {}, { despacho });
+
+  // A checagem não deu resposta por causa do computador, não do código: o Dev não tem o que consertar. O `wip` diz ao Retomar que o
+  // código da volta segue sem checagem (temWipSemChecagem).
+  async function travarSemChecagem(numero, motivo, despacho) {
+    const c = await travar(numero, motivo, despacho);
+    if (c) await anotar(numero, "wip", { etapa: "dev", parado: true });
+    return c;
+  }
 
   // Fim de uma volta do Dev: commit, checagem, freios e, passando, a etapa seguinte do ticket (QA, Review) ou o fim dele.
   // Toda escrita leva o despacho. A vaga segue com o card durante a checagem (a rodada só a solta quando o concluir volta).
@@ -1254,20 +1314,28 @@ export function criarEsteira({
     // Lote que não é o último: a checagem roda só os testes do que mudou desde a última verde; o último olha o card inteiro.
     const lote = loteDoCard(card);
     const desde = desdeDoCard(card, await eventos(banco, numero));
-    const r = await naFase(numero, "testes", (sinal) => checar(card, juntos(entrada?.parar.signal, sinal), () => dizer(numero, "testes", LINHAS.testes), { desde }));
+    const r = await naFase(numero, "testes", async (sinal) => {
+      const rodar = () => checar(card, juntos(entrada?.parar.signal, sinal), () => dizer(numero, "testes", LINHAS.testes), { desde, despacho });
+      const primeira = await rodar();
+      return faltouNoComputador(primeira) ? rodar() : primeira;
+    });
     if (r.travar) return travar(numero, r.travar, despacho);
+    if (r.semMemoria) return travarSemChecagem(numero, `${FALTOU_MEMORIA} Feche o que não usa no computador e retome o card.`, despacho);
+    // O Dev não conserta a rede nem o disco: devolver a ele gastava três voltas e travava com um motivo que não era esse.
+    const faltou = faltouNoComputador(r);
+    if (faltou) return travarSemChecagem(numero, `Não consegui instalar as dependências do projeto: ${faltou}. Retome o card quando isso voltar.`, despacho);
     // Teste que falha às vezes (22 dez 2026: três voltas do Dev, 25 min cada, por três testes instáveis diferentes): os que caíram
     // rodam de novo, sozinhos. Passaram: segue como verde, com o aviso de quais foram.
     let instaveis = null;
     if (!r.ok && !ehOBrain(card.repo) && r.comando && r.cwd && !entrada?.parar.signal.aborted && !r.interrompida) {
-      instaveis = await naFase(numero, "testes", (sinal) => repetirNoCard(r, juntos(entrada?.parar.signal, sinal)));
+      instaveis = await naFase(numero, "testes", (sinal) => repetirNoCard(r, juntos(entrada?.parar.signal, sinal), { numero, despacho }));
       if (instaveis) { r.ok = true; r.saida = ""; r.assinatura = ""; }
     }
     // Falha que a main também tem não é do card: confere contra origin/main e, se for só isso, segue como verde.
     let daBase = null;
     // A base também é teste rodando (no 21 dez levou 20 min): fica na fase, e o Parar a corta.
     if (!r.ok && !ehOBrain(card.repo) && r.comando && r.cwd && !entrada?.parar.signal.aborted && !r.interrompida) {
-      daBase = await naFase(numero, "testes", (sinal) => rodarNaBaseDoCard(r, juntos(entrada?.parar.signal, sinal)));
+      daBase = await naFase(numero, "testes", (sinal) => rodarNaBaseDoCard(card, r, juntos(entrada?.parar.signal, sinal)));
       if (daBase) { r.ok = true; r.saida = ""; r.assinatura = ""; }
     }
     // A checagem pode levar até 20 min: quem perdeu o card nesse meio não grava nem o evento.
@@ -1586,23 +1654,33 @@ export function criarEsteira({
   // Card parado que espera o dono (travado, plano para aprovar): diz uma vez que leu e o que falta dele.
   async function dizerOQueFalta(card, lidos) {
     // Travado: o dono recebe uma resposta de verdade (um agente que vê o card), nunca "toque em Retomar" sem resposta.
-    if (card.estado === "travou") return responderParado(card, lidos);
+    // À parte: o turno leva minutos, e quem chama é o tique.
+    if (card.estado === "travou") { responderAParte(card, lidos); return; }
     const chave = `li-parado-${pendentes(lidos).at(-1)?.id}`;
     if (lidos.some((e) => e.tipo === "andamento" && e.dados?.chave === chave)) return;
     await dizer(card.numero, chave, card.estado === "spec-para-aprovar" ? LI.plano : discordanciasAbertas(lidos).length ? LI.decidir : LI.travou);
   }
 
+  const responderAParte = (card, lidos) => acompanhar(responderParado(card, lidos).catch((e) => console.error(`esteira: card ${card.numero} sem resposta: ${e?.message ?? e}`)));
   // Card que não tem processo rodando (travado): um turno só de resposta, com o card à vista (estado, motivo, eventos, pasta). Ele
   // não mexe em arquivo nem no repo. Se o dono pediu para seguir, a última linha do agente é RETOMAR_NA_RESPOSTA e o card retoma;
   // pergunta nunca retoma sozinha. Sem agente (falhou, limite, vazio), a resposta é a fixa: o motivo e o que dá para fazer.
   async function responderParado(card, lidos) {
     const abertas = pendentes(lidos);
     if (!abertas.length) return;
-    const chave = `${card.numero}:${abertas.at(-1).id}`;
-    if (respondendoParado.has(chave) || vivas.has(card.numero) || fechando(card.numero)) return;
-    respondendoParado.add(chave);
+    if (respondendoParado.has(card.numero) || vivas.has(card.numero) || fechando(card.numero)) return;
+    respondendoParado.add(card.numero);
     const ids = abertas.map((x) => x.id);
+    // A vaga global, como a de uma etapa. Sem ela, a linha diz que leu (uma vez) e o tique tenta de novo (atenderParados).
+    const soltarVaga = vagas ? vagas.tentar() : () => {};
+    let solta = !soltarVaga;
+    const soltarAVaga = () => { if (!solta) { solta = true; soltarVaga(); vagaLiberou(); } };
     try {
+      if (!soltarVaga) {
+        const chave = `li-${ids.at(-1)}`;
+        if (!lidos.some((e) => e.tipo === "andamento" && e.dados?.chave === chave)) await dizer(card.numero, chave, LI.jaRespondo);
+        return;
+      }
       const pasta = pastaDeTrabalho(raiz, card.numero);
       const recentes = lidos.filter((e) => e.tipo !== "mensagem" && e.tipo !== "gasto").slice(-15)
         .map((e) => `- ${e.tipo}: ${mascarar(JSON.stringify(e.dados ?? {}), segredos()).slice(0, 300)}`).join("\n");
@@ -1617,6 +1695,7 @@ export function criarEsteira({
       ].join("\n\n");
       let fala = "", retomarAgora = false;
       let texto = await turnoDeResposta(card, pedido, pasta);
+      soltarAVaga(); // antes do Retomar: a etapa que ele abre precisa dela
       // O dono parou a resposta: as mensagens dela não voltam a ser respondidas sozinhas; a próxima dele reabre a conversa.
       if (texto === null) { await anotar(card.numero, "respondida", { ids, parado: true }); return; }
       if (texto.endsWith(RETOMAR_NA_RESPOSTA)) { retomarAgora = true; texto = texto.slice(0, -RETOMAR_NA_RESPOSTA.length).trim(); }
@@ -1631,7 +1710,10 @@ export function criarEsteira({
         try { await retomar({ numero: card.numero, texto: abertas.map((x) => x.texto).join("\n\n"), mostrar: false }); }
         catch (e) { await naConversa(card, "assistant", `Não consegui retomar agora: ${e?.message ?? e}`); }
       }
-    } finally { respondendoParado.delete(chave); }
+    } finally { soltarAVaga(); respondendoParado.delete(card.numero); }
+    // A mensagem que chegou durante o turno: outra resposta, só se o card segue parado e há mensagem que esta não viu.
+    const [atual, depois] = [await lerCard(banco, card.numero), await eventos(banco, card.numero)];
+    if (atual?.estado === "travou" && pendentes(depois).some((x) => !ids.includes(x.id))) return responderParado(atual, depois);
   }
 
   // Um turno só de resposta, só leitura, numa sessão nova, com o card à vista no pedido. "" quando falha ou não diz nada; null
@@ -1775,6 +1857,11 @@ export function criarEsteira({
         if (c) await anotar(card.numero, "limite", { voltaEm: voltaEm.toISOString(), conta });
         continue;
       }
+      if (await esperaOLogin(card, ms)) {
+        const motivo = `login da conta ${conta} expirado`;
+        if (card.motivo !== motivo) await mudar(banco, card.numero, { motivo }, { despacho: card.despacho ?? undefined, de: ["na-fila"] });
+        continue;
+      }
       // Daqui até a reserva não há await: a conferência das vagas e a ocupação são uma coisa só.
       const etapa = card.etapa && card.etapa !== "aprovacao" ? card.etapa : "dev";
       const comDono = COM_O_DONO.includes(etapa);
@@ -1806,13 +1893,22 @@ export function criarEsteira({
     return pendentes.length ? { estado: "conferir", motivo: `Falta conferir no ar: ${pendentes.join(", ")}.` } : { estado: "feito", motivo };
   }
 
+  // PR fechada sem merge cancela o card, menos quando quem a fechou foi o Mandar na main: durante o envio (`mandando`) o card é dele, e
+  // depois de uma queda o código na main diz que ele foi. Sem conseguir conferir, o card fica como está.
   async function fecharPelaPR(card, estado, t) {
-    const fim = estado === "mergeada" ? await feitoOuConferir(card.numero, "merge no GitHub") : { estado: "cancelado", motivo: "PR fechada no GitHub" };
+    let enviado = null;
+    if (estado === "fechada") {
+      try { enviado = (await ciclo.entrouNaPadrao?.({ conversa: card.conversa })) ?? null; }
+      catch (e) { console.error(`esteira: não conferi se o card ${card.numero} entrou na main: ${e?.message ?? e}`); return null; }
+    }
+    if (mandando.has(card.numero)) return null;
+    const fim = enviado ? await feitoOuConferir(card.numero, `enviado na ${enviado.main ?? "main"}`) : estado === "mergeada" ? await feitoOuConferir(card.numero, "merge no GitHub") : { estado: "cancelado", motivo: "PR fechada no GitHub" };
     const c = await mudar(banco, card.numero, { ...fim, fim: t }, { despacho: card.despacho ?? undefined, de: ["pr-pronta"] });
     if (c) {
       vigiados.delete(card.numero);
       await anotar(card.numero, fim.estado, { motivo: fim.motivo, pr: card.pr });
       // gh fora: o commit fica nulo e o card não espera deploy.
+      if (enviado) await anotar(card.numero, "entrou", { commit: enviado.commit ?? null, repo: card.repo, por: "main" });
       if (estado === "mergeada") {
         const merge = await (async () => ciclo.mergeDaPR(card.pr))().catch(() => null);
         await anotar(card.numero, "entrou", { commit: merge?.commit ?? null, repo: card.repo, por: "pr" });
@@ -1830,7 +1926,7 @@ export function criarEsteira({
     const prontas = await listarCards(banco, { estados: ["pr-pronta"] });
     for (const n of vigiados.keys()) if (!prontas.some((c) => c.numero === n)) vigiados.delete(n);
     for (const card of prontas) {
-      if (!card.pr) continue;
+      if (!card.pr || mandando.has(card.numero)) continue;
       const ultima = vigiados.get(card.numero);
       if (ultima !== undefined && ms - ultima < VIGIA_MS) continue;
       vigiados.set(card.numero, ms);
@@ -1877,7 +1973,7 @@ export function criarEsteira({
     for (const n of lidasPR.keys()) if (!prontas.some((c) => c.numero === n)) lidasPR.delete(n);
     for (const card of prontas) {
       // Sem repo não há a quem perguntar: o alcance do gh nunca vê um slug nulo.
-      if (!card.pr || card.repo == null) continue;
+      if (!card.pr || card.repo == null || mandando.has(card.numero)) continue;
       const ultima = lidasPR.get(card.numero);
       if (ultima !== undefined && ms - ultima < VIGIA_MS) continue;
       lidasPR.set(card.numero, ms);
@@ -1916,6 +2012,7 @@ export function criarEsteira({
     const eu = await github.quemSouEu();
     if (!eu) return;
     const lidos = await eventos(banco, numero);
+    if (mandando.has(numero)) return; // o dono o mandou para a main durante a leitura
     const vistos = new Set(lidos.filter((e) => COMENTARIOS_VISTOS.includes(e.tipo)).map((e) => e.dados?.id));
     const { doDono, deTerceiros } = separarComentarios(lista, { vistos, eu });
     for (const c of deTerceiros) {
@@ -1947,7 +2044,7 @@ export function criarEsteira({
     const logs = [];
     for (const id of ci.ids) logs.push(await github.logDaFalha({ slug: alvo.slug, id }));
     // A leitura do log leva tempo: a PR mergeada ou fechada nesse meio não devolve o card.
-    if ((await ciclo.estadoDaPR(card.pr)) !== "aberta") return;
+    if ((await ciclo.estadoDaPR(card.pr)) !== "aberta" || mandando.has(numero)) return;
     if (!rodarCiDeNovo && !lidos.some((e) => e.tipo === "aviso" && e.dados?.texto === SEM_RERUN)) await anotar(numero, "aviso", { texto: SEM_RERUN });
     await anotar(numero, "ci-falhou", { sha: pr.sha, ids: ci.ids });
     await devolver(card, "ci", logs, "o CI quebrou de novo depois de uma nova tentativa", naPR(card), assinaturaDaEtapa("ci", logs));
@@ -1985,6 +2082,7 @@ export function criarEsteira({
         await vigiarFechadas(t);
         await reabrirAgora();
         await noAr?.olhar();
+        await recuperarPerdidos();
         await despachar(t);
         // Por último: o card que o vigia devolve à fila espera o próximo tique.
         await vigiarPRs(t);
@@ -2000,36 +2098,78 @@ export function criarEsteira({
     const feito = { fila: [], esperando: [], reabertos: [], parados: [] };
     for (const card of await listarCards(banco, { estados: ["fazendo", "grill"] })) {
       if (!card.despacho || vivas.has(card.numero) || fechando(card.numero)) continue;
-      // O perfil do Chromium do QA que a etapa interrompida não apagou (S21).
-      try { apagarPerfilQueSobrou(raiz, card.numero); } catch (e) { console.error(`esteira: perfil do navegador do card ${card.numero} não saiu: ${e?.message ?? e}`); }
-      const { comecou, pergunta } = await situacao(card.numero, card.despacho);
-      // A sessão gravada só é a da etapa se ela começou com este despacho; senão vale o `retomar` que o card já tinha.
-      const retomar = comecou || card.retomar === true;
-      const novo = randomUUID();
-      const comDono = card.estado === "grill" && COM_O_DONO.includes(card.etapa);
-      if (!comDono) {
-        // Reinício do servidor no meio do Dev: o que ficou no worktree vira WIP antes de a rodada ser retomada.
-        await guardarWip(card, card.despacho);
-        const c = await mudar(banco, card.numero, { estado: "na-fila", despacho: novo, retomar }, { despacho: card.despacho });
-        if (c) { await anotar(card.numero, "recuperado", { etapa: card.etapa, retomar }); feito.fila.push(card.numero); }
-        continue;
-      }
-      const dono = await mudar(banco, card.numero, { despacho: novo, retomar }, { despacho: card.despacho });
-      if (!dono) continue;
-      await anotar(card.numero, "recuperado", { etapa: card.etapa, retomar, pergunta });
-      if (pergunta) { feito.esperando.push(card.numero); continue; }
-      // A resposta que esperava a vaga quando o painel caiu vai no texto que reabre a etapa.
-      const texto = (await respostasQueEsperam(card.numero))?.texto ?? null;
-      try {
-        if (await iniciar(dono, card.etapa, texto ? { retomar: true, texto, dono: novo } : { retomar, dono: novo })) feito.reabertos.push(card.numero);
-        else feito.parados.push(card.numero);
-      } catch (e) {
-        feito.parados.push(card.numero);
-        if (e?.status === 409) presos.add(card.numero);
-        else console.error(`esteira: não reabri o card ${card.numero}: ${e?.message ?? e}`);
-      }
+      await recuperarCard(card, feito);
     }
     return feito;
+  }
+
+  // `reserva`: a entrada que segura o card em `vivas` enquanto ele volta (recuperarPerdidos). Com outro card já com o dono, o Grill
+  // dele espera a vaga em `presos`, sem tirar ninguém dela.
+  async function recuperarCard(card, feito, reserva = null) {
+    // O perfil do Chromium do QA que a etapa interrompida não apagou (S21).
+    try { apagarPerfilQueSobrou(raiz, card.numero); } catch (e) { console.error(`esteira: perfil do navegador do card ${card.numero} não saiu: ${e?.message ?? e}`); }
+    if (!(await matarOrfaoDoCard(card))) {
+      await travar(card.numero, `O processo ${card.pid} deste card sobreviveu ao reinício do painel e não encerrou. Feche-o no computador e retome o card.`, card.despacho);
+      feito.parados.push(card.numero);
+      return;
+    }
+    const { comecou, pergunta } = await situacao(card.numero, card.despacho);
+    // A sessão gravada só é a da etapa se ela começou com este despacho; senão vale o `retomar` que o card já tinha.
+    const retomar = comecou || card.retomar === true;
+    const novo = randomUUID();
+    const comDono = card.estado === "grill" && COM_O_DONO.includes(card.etapa);
+    if (!comDono) {
+      // Reinício do servidor no meio do Dev: o que ficou no worktree vira WIP antes de a rodada ser retomada.
+      await guardarWip(card, card.despacho);
+      const c = await mudar(banco, card.numero, { estado: "na-fila", despacho: novo, retomar }, { despacho: card.despacho });
+      if (c) { await anotar(card.numero, "recuperado", { etapa: card.etapa, retomar }); feito.fila.push(card.numero); }
+      return;
+    }
+    const dono = await mudar(banco, card.numero, { despacho: novo, retomar }, { despacho: card.despacho });
+    if (!dono) return;
+    await anotar(card.numero, "recuperado", { etapa: card.etapa, retomar, pergunta });
+    if (pergunta) { feito.esperando.push(card.numero); return; }
+    if (reserva && [...vivas.values()].some((v) => v.comDono && v !== reserva)) { feito.parados.push(card.numero); presos.add(card.numero); return; }
+    // A resposta que esperava a vaga quando o painel caiu vai no texto que reabre a etapa.
+    const texto = (await respostasQueEsperam(card.numero))?.texto ?? null;
+    try {
+      if (await iniciar(dono, card.etapa, { ...(texto ? { retomar: true, texto } : { retomar }), dono: novo, substituir: reserva })) feito.reabertos.push(card.numero);
+      else feito.parados.push(card.numero);
+    } catch (e) {
+      feito.parados.push(card.numero);
+      if (e?.status === 409) presos.add(card.numero);
+      else console.error(`esteira: não reabri o card ${card.numero}: ${e?.message ?? e}`);
+    }
+  }
+
+  // Nada neste processo toca o card: nem rodada, processo fechando, fase do servidor, ida para a main, resposta, nem a espera da vaga.
+  const semDono = (numero) => !vivas.has(numero) && !fechando(numero) && !fases.has(numero) && !mandando.has(numero) && !presos.has(numero)
+    && !respondendoAgora.has(numero) && !respostasVivas.get(numero)?.size;
+  // O card que ficou em `fazendo` ou `grill` sem dono (o banco caiu no fim da etapa, o recuperar da subida falhou): sem isto só um
+  // reinício do painel o tirava dali. Volta pelo caminho do recuperar. A pergunta aberta espera a resposta, que reabre a etapa.
+  const perdidos = new Map(); // numero -> { despacho, desde }: a primeira vez que o tique o viu assim
+  async function recuperarPerdidos() {
+    const cards = await listarCards(banco, { estados: ["fazendo", "grill"] });
+    for (const n of perdidos.keys()) if (!cards.some((c) => c.numero === n)) perdidos.delete(n);
+    for (const card of cards) {
+      const numero = card.numero;
+      if (card.repo == null || !card.despacho || !semDono(numero)) { perdidos.delete(numero); continue; }
+      const visto = perdidos.get(numero);
+      if (visto?.despacho !== card.despacho) { perdidos.set(numero, { despacho: card.despacho, desde: agora() }); continue; }
+      if (agora() - visto.desde < PRAZO_DO_PERDIDO) continue;
+      const comDono = card.estado === "grill" && COM_O_DONO.includes(card.etapa);
+      if (comDono && (await situacao(numero, card.despacho)).pergunta) { perdidos.delete(numero); continue; }
+      perdidos.delete(numero);
+      // Sem await daqui até a reserva: a conferência vale, e quem chegar depois acha o card ocupado.
+      if (!semDono(numero)) continue;
+      const reserva = { numero, etapa: card.etapa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null, reserva: true };
+      vivas.set(numero, reserva);
+      try {
+        console.error(`esteira: o card ${numero} estava em ${card.estado} sem ninguém; voltou`);
+        await recuperarCard(card, { fila: [], esperando: [], reabertos: [], parados: [] }, reserva);
+      } catch (e) { console.error(`esteira: não recuperei o card ${numero}: ${e?.message ?? e}`); }
+      finally { soltar(reserva); }
+    }
   }
 
   // Card com a PR pronta, ou já concluído, volta ao Dev com o que o dono quer. Concluído, o que ele mudar vira uma PR nova. Os freios zeram: quem pediu foi ele. Se a última sessão do card é
@@ -2080,7 +2220,7 @@ export function criarEsteira({
   async function conferirRepo(slug) {
     if (ehOBrain(slug)) return slug;
     const a = await ciclo.alcancaRepo(slug);
-    if (!a?.ok) throw erro(400, `O gh da VPS não alcança ${slug}. Sem isso não sai PR.`);
+    if (!a?.ok) throw erro(400, a?.dica ?? `O gh da VPS não alcança ${slug}. Sem isso não sai PR.`);
     if (!repoRecebePush(a)) throw erro(400, MSG_REPO_RECUSADO(slug, a));
     return a.slug ?? slug;
   }
@@ -2130,7 +2270,8 @@ export function criarEsteira({
       const titulo = tituloDoPedido(pedido, slug);
       const conversa = randomUUID();
       await conversas.registrar(pessoa, { id: conversa, agente, titulo, mensagens: [{ role: "user", texto: pedido, ...nomesDe(anexos) }] }, { titulo });
-      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa });
+      // Com repo, já nasce com despacho: sem ele, o Grill que não abre não teria quem o travasse nem quem o recuperasse.
+      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa, ...(slug && { despacho: randomUUID() }) });
       guardarAnexos(raiz, card.numero, anexos);
       if (escolhida.aviso) await anotar(card.numero, "aviso", { texto: escolhida.aviso });
       if (slug) await avisosDoRepo(card, outros);
@@ -2141,7 +2282,15 @@ export function criarEsteira({
     }
     if (!chave) return card;
     vivas.delete(chave);
-    return (await iniciar(card, "grill")) ?? (await lerCard(banco, card.numero));
+    // O card já existe: daqui em diante o erro fica nele, não na resposta (quem recebesse o erro pediria outra vez).
+    try { return (await iniciar(card, "grill", { dono: card.despacho })) ?? (await lerCard(banco, card.numero)); }
+    catch (e) {
+      if (e?.status === 409 && ESPERA_A_VAGA.includes(e.message)) { presos.add(card.numero); return card; }
+      console.error(`esteira: o Grill do card ${card.numero} não abriu: ${e?.message ?? e}`);
+      // Nem o travar gravou (banco fora): o card segue em grill, com despacho, e o tique o reabre (recuperarPerdidos).
+      try { return (await travar(card.numero, `Não consegui abrir a etapa grill: ${e?.message ?? e}`, card.despacho, { etapa: "grill" })) ?? (await lerCard(banco, card.numero)); }
+      catch { return card; }
+    }
   }
 
   const reposRecentes = async () => { try { return (await ciclo.reposRecentes?.()) ?? []; } catch { return []; } };
@@ -2447,7 +2596,7 @@ export function criarEsteira({
       const m = { id: randomUUID(), texto: completo };
       await naConversa(card, "user", texto, anexos);
       await evento(banco, numero, "mensagem", { id: m.id, texto: m.texto, entregue: false });
-      acompanhar(eventos(banco, numero).then((lidos) => responderParado(card, lidos)).catch((e) => console.error(`esteira: card ${numero} sem resposta: ${e?.message ?? e}`)));
+      responderAParte(card, await eventos(banco, numero));
       return { entregue: false, respondendo: true };
     }
     if (card.estado === "spec-para-aprovar") {
@@ -2735,6 +2884,7 @@ export function criarEsteira({
     const etapa = card.etapa && card.etapa !== "aprovacao" ? card.etapa : "grill";
     const comDono = !EM_SEGUNDO_PLANO.includes(etapa);
     if (comDono) conferirVaga(numero, true, freiosDe(card.agente));
+    semLogin.delete(contaDe(card)); // ele acabou de entrar de novo, ou a etapa falha e a espera recomeça
     const pr = !comDono && (await soFaltaAPR(card, lidos));
     const despacho = randomUUID();
     const campos = comDono || pr

@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { lerErros } from "../comum/erros.mjs";
 import { PREAMBULO, casa, descreverHorario, devidos, eDeUmaVez, execucoesDoDia, lerCrons, removerCron, rodarDevidos, rotinaLigada, ultimasExecucoes, validarCron, validarDestino, validarHorario } from "./crons.mjs";
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
@@ -261,7 +261,7 @@ test("rodarDevidos: estado truncado conta como primeira rodada", async () => {
   const res = await rodarDevidos({ raiz: r, agora: T1, cadastrada: SIM, perguntar: async () => { throw new Error("não devia"); } });
   assert.deepEqual(res, { rodados: [], falhas: [], adiados: 0 });
   assert.equal(JSON.parse(readFileSync(estado, "utf8")).ultimaRodada, T1);
-  assert.equal(existsSync(estado + ".tmp"), false);
+  assert.equal(readdirSync(dirname(estado)).some((n) => n.endsWith(".tmp")), false);
 });
 
 test("rodarDevidos: rodadas sem crons mantêm o estado; cron aprovado depois roda e o de minuto anterior à aprovação não dispara", async () => {
@@ -415,7 +415,7 @@ test("removerCron não deixa temporário para trás", () => {
   const r = repo();
   gravar(r, [cron({ id: "a" })]);
   removerCron(r, "a");
-  assert.equal(existsSync((arquivoCrons(r) + ".tmp")), false);
+  assert.equal(readdirSync(dirname(arquivoCrons(r))).some((n) => n.endsWith(".tmp")), false);
 });
 
 test("rodarDevidos: cada falha vira linha no registro de erros; nada a enviar e sem canal não", async () => {
@@ -781,4 +781,67 @@ test("rotina que passa do tempo registra 'passou do tempo', não falha do gatewa
   const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => { throw new Error("passou do tempo: a rotina não terminou em 15 min"); }, enviar: async () => {} });
   assert.equal(res.falhas[0].causa, "passou do tempo e foi cortada");
   assert.ok(log(r).some((l) => l.id === "lenta" && l.erro === "passou do tempo e foi cortada"));
+});
+
+// A rodada é morta (reinício do servidor) com a primeira rotina no ar: as outras duas não podem sumir, e a que estava no meio
+// pode já ter mandado mensagem, então não repete.
+test("rodarDevidos: rodada morta no meio: as que faltavam rodam na próxima e a que estava no ar vira falha com aviso, sem repetir", async () => {
+  const r = repo();
+  gravar(r, [cron({ id: "c1", nome: "Primeira" }), cron({ id: "c2" }), cron({ id: "c3" })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const morta = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import { rodarDevidos } from ${JSON.stringify(pathToFileURL(SCRIPT).href)};
+    await rodarDevidos({ raiz: ${JSON.stringify(r)}, cadastrada: () => true, agora: ${T1}, enviar: async () => {}, perguntar: async () => process.exit(9) });`], { encoding: "utf8" });
+  assert.equal(morta.status, 9, morta.stderr);
+  const rodaram = [];
+  const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1 + MIN, perguntar: async () => "oi", enviar: async () => {}, rotinas: { marcar: async (_, c) => { rodaram.push(c.id); }, encerrar: async () => {} } });
+  assert.deepEqual(rodaram, ["c2", "c3"]);
+  assert.deepEqual(res.falhas.map((f) => [f.id, f.causa]), [["c1", "parou no meio"]]);
+  assert.ok(log(r).some((l) => l.id === "c1" && l.erro === "parou no meio" && l.quando === new Date(T1).toISOString()));
+  assert.match(lerAvisos(r).avisos.filter((a) => a.tipo === "alerta").map((a) => a.texto).join(), /"Primeira" parou no meio.*não rodou de novo/);
+  const depois = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1 + 2 * MIN, perguntar: async () => assert.fail("rodou de novo") });
+  assert.deepEqual(depois, { rodados: [], falhas: [], adiados: 0 });
+});
+
+test("rodarDevidos: rotina cuja hora passou com o servidor parado não roda atrasada, mas fica registrada e avisada uma vez", async () => {
+  const r = repo();
+  gravar(r, [
+    cron({ id: "c1", nome: "Resumo" }), cron({ id: "c2", nome: "Tarde", horario: "0 15 * * *" }), cron({ id: "c3", nome: "Desligada", ligada: false }),
+    cron({ id: "c4", nome: "Nova", aprovadoEm: new Date(T1 + 10 * MIN).toISOString() }), cron({ id: "c5", nome: "Na janela", horario: "0 9 * * *" }),
+  ]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const rodaram = [];
+  const volta = T1 + 90 * MIN; // 09:30: a das 08:00 passou da janela de uma hora, a das 09:00 não
+  const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: volta, perguntar: async () => "oi", enviar: async () => {}, rotinas: { marcar: async (_, c) => { rodaram.push(c.id); }, encerrar: async () => {} } });
+  assert.deepEqual(rodaram, ["c5"]);
+  assert.deepEqual(res.falhas.map((f) => [f.id, f.causa]), [["c1", "não rodou, o servidor estava parado"]]);
+  assert.deepEqual(log(r).filter((l) => l.erro).map((l) => [l.id, l.erro, l.quando]), [["c1", "não rodou, o servidor estava parado", new Date(T1).toISOString()]]);
+  const avisos = () => lerAvisos(r).avisos.filter((a) => a.tipo === "alerta");
+  assert.equal(avisos().length, 1);
+  assert.match(avisos()[0].texto, /"Resumo" \(12\/10,? 08:00\)/);
+  assert.doesNotMatch(avisos()[0].texto, /Tarde|Desligada|Nova|Na janela/);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: volta + MIN, perguntar: async () => assert.fail("rodou atrasada") });
+  assert.equal(avisos().length, 1);
+});
+
+test("rodarDevidos: meses parado olha só a última semana, e cada rotina aparece uma vez", async () => {
+  const r = repo();
+  gravar(r, [cron({ nome: "Diária" }), cron({ id: "c2", nome: "Do dia 1", horario: "0 8 1 9 *" })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0 - 90 * 24 * 60 * MIN, perguntar: async () => "" });
+  const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => assert.fail("rodou atrasada") });
+  assert.deepEqual(res.falhas.map((f) => f.id), ["c1"]);
+});
+
+test("rodarDevidos: a rotina desligada (ou apagada) no meio da rodada não roda; religada, roda no horário seguinte", async () => {
+  const r = repo(), pedidos = [];
+  const um = cron(), dois = cron({ id: "c2", pedido: "do agente apagado" }), tres = cron({ id: "c3", pedido: "sumiu" });
+  gravar(r, [um, dois, tres]);
+  const rodar = (agora, noMeio) => rodarDevidos({ raiz: r, agora, cadastrada: SIM, enviar: async () => {}, perguntar: async (_p, texto) => { pedidos.push(texto.split("\n").at(-1)); noMeio?.(); return "feito"; } });
+  await rodar(T0);
+  await rodar(T1, () => gravar(r, [um, { ...dois, ligada: false, veioDe: "Zeca" }]));
+  assert.equal(pedidos.length, 1);
+  gravar(r, [{ ...dois, veioDe: "Zeca" }]);
+  await rodar(T1 + 24 * 60 * MIN - 30 * MIN); await rodar(T1 + 24 * 60 * MIN);
+  assert.equal(pedidos.length, 2);
+  assert.match(pedidos[1], /do agente apagado/);
 });

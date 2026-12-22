@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { criarCiclo, argumentosDoPushNaPadrao, portaoPadrao } from './ciclo.mjs';
@@ -570,7 +570,7 @@ test('portaoPadrao: worktree sem ops/ roda lint e skills do motor por caminho ab
   t.after(() => rmSync(wt, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   const motor = join(tmpdir(), 'motor-de-mentira');
   const chamadas = [];
-  const r = await portaoPadrao({ cwd: wt, motor, executar: async (cmd, args, o) => { chamadas.push({ cmd, args, o }); return { status: 0, stdout: '', stderr: '' }; } });
+  const r = await portaoPadrao({ cwd: wt, motor, escopo: { teto: '0' }, executar: async (cmd, args, o) => { chamadas.push({ cmd, args, o }); return { status: 0, stdout: '', stderr: '' }; } });
   assert.deepEqual(r, { ok: true });
   assert.equal(chamadas.length, 3);
   assert.equal(chamadas[0].args[0], join(motor, 'ops', 'skills', 'lint.mjs'));
@@ -1030,4 +1030,105 @@ test('salvarWip: commita o trabalho como "WIP: <título>" sem empurrar, e o work
   assert.equal(git(p.cwd, 'log', '-1', '--format=%s'), 'WIP: Export button for the report');
   assert.equal(git(p.cwd, 'status', '--porcelain'), '');
   assert.equal(git(origem, 'branch', '--list', p.branch), '');
+});
+
+test('limparParadas guarda o que está solto antes de tirar a worktree: o Dev parado acha o trabalho na branch, e a volta dele conta como mudança', async (t) => {
+  let agora = Date.parse('2026-11-01T00:00:00Z');
+  const { cl, origem } = entrega(t, { extra: { agora: () => agora } });
+  const repo = { nome: 'crm', slug: 'gustavocardoso/crm' };
+  const p = await cl.preparar({ conversa: CONVERSA, repo, titulo: 'card', card: 7, etapa: 'dev' });
+  writeFileSync(join(p.cwd, '.gitignore'), '.env\n'); writeFileSync(join(p.cwd, '.env'), 'CHAVE=segredo\n'); writeFileSync(join(p.cwd, 'horas.txt'), 'trabalho\n');
+  agora += 8 * 86_400_000;
+  assert.deepEqual(await cl.limparParadas(), [p.cwd]);
+  assert.ok(!existsSync(p.cwd));
+  const volta = await cl.preparar({ conversa: CONVERSA, repo, card: 7, etapa: 'dev' });
+  assert.equal(readFileSync(join(volta.cwd, 'horas.txt'), 'utf8').trim(), 'trabalho');
+  assert.ok(!git(volta.cwd, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n').includes('.env'), 'o que o git ignora não vira commit');
+  assert.equal(git(origem, 'branch', '--list', p.branch), '', 'nada foi empurrado');
+  // O Dev retomado não mexe em mais nada: a volta conta como mudança, senão a esteira daria o pedido por só respondido.
+  assert.equal((await cl.commitarCard({ conversa: CONVERSA, resumo: 'x' })).mudou, true);
+  assert.equal((await cl.commitarCard({ conversa: CONVERSA, resumo: 'x' })).mudou, false, 'uma vez só');
+});
+
+test('limparParadas: o que o QA ou o Review deixou vai para um stash, não para a branch que passou na checagem', async (t) => {
+  let agora = Date.parse('2026-11-01T00:00:00Z');
+  const { cl } = entrega(t, { extra: { agora: () => agora } });
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card', card: 7, etapa: 'qa' });
+  const antes = git(p.cwd, 'rev-parse', 'HEAD'), principal = cl.estadoDe(CONVERSA).principal;
+  writeFileSync(join(p.cwd, 'sonda-do-qa.mjs'), '1\n');
+  agora += 8 * 86_400_000;
+  assert.deepEqual(await cl.limparParadas(), [p.cwd]);
+  assert.equal(git(principal, 'rev-parse', p.branch), antes);
+  assert.match(git(principal, 'stash', 'list'), /card 7 qa/);
+});
+
+test('limparParadas: sem conseguir guardar (conflito por resolver, identidade do git ausente), a worktree fica', async (t) => {
+  let agora = Date.parse('2026-11-01T00:00:00Z');
+  const { cl, c, clonar, outro } = entrega(t, { extra: { agora: () => agora } });
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card', card: 7, etapa: 'dev' });
+  writeFileSync(join(p.cwd, 'a.txt'), 'do card\n'); await cl.commitarCard({ conversa: CONVERSA, resumo: 'a' });
+  clonar(); writeFileSync(join(outro, 'a.txt'), 'da main\n'); git(outro, 'commit', '-qam', 'a'); git(outro, 'push', '-q', 'origin', 'main');
+  assert.deepEqual((await cl.trazerPadrao({ conversa: CONVERSA })).conflitos, ['a.txt']);
+  agora += 8 * 86_400_000;
+  assert.deepEqual(await cl.limparParadas(), [], 'marcador de conflito não vira commit');
+  writeFileSync(join(p.cwd, 'a.txt'), 'os dois\n'); writeFileSync(join(p.cwd, 'horas.txt'), 'trabalho\n');
+  rmSync(join(c.raiz, 'config', 'identidade-git.json'));
+  assert.deepEqual(await cl.limparParadas(), []);
+  assert.ok(existsSync(join(p.cwd, 'horas.txt')));
+  assert.equal(cl.estadoDe(CONVERSA).worktree, p.cwd);
+});
+
+test('entregarCard: a worktree que a limpeza de 7 dias tirou volta da branch, e a PR abre', async (t) => {
+  let agora = Date.parse('2026-11-01T00:00:00Z');
+  const { cl, origem } = entrega(t, { extra: { agora: () => agora } });
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card', card: 7, etapa: 'dev' });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add m' });
+  agora += 8 * 86_400_000;
+  assert.deepEqual(await cl.limparParadas(), [p.cwd]);
+  const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x' });
+  assert.equal(r.pr, URL_PR, r.erro);
+  assert.match(git(origem, 'ls-tree', '--name-only', p.branch), /m\.txt/);
+  assert.match((await cl.entregarCard({ conversa: '99999999-8a52-4b7e-9d3a-1c2b3a4d5e6f', titulo: 'x', corpo: '' })).erro, /worktree/);
+});
+
+test('sem o gh instalado, ou sem login: diz o que fazer, em vez de "spawn gh ENOENT"; quem só consulta a PR recebe null', async (t) => {
+  const semGh = async (cmd, args, o) => { if (cmd === 'gh') throw Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }); return executar(cmd, args, o); };
+  const { cl } = pessoal(t, { executar: semGh });
+  assert.match((await cl.alcancaRepo('gustavocardoso/crm')).dica, /GitHub CLI[\s\S]*gh auth login/);
+  assert.equal(await cl.estadoDaPR(URL_PR), null);
+  assert.equal(await cl.mergeDaPR(URL_PR), null);
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card', card: 7 });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x' });
+  assert.match(r.erro, /GitHub CLI/); assert.doesNotMatch(r.erro, /ENOENT/);
+  const semLogin = async (cmd, args, o) => (cmd === 'gh' ? { status: 4, stdout: '', stderr: 'To get started with GitHub CLI, please run:  gh auth login' } : executar(cmd, args, o));
+  assert.match((await pessoal(t, { executar: semLogin }).cl.alcancaRepo('gustavocardoso/crm')).dica, /gh auth login/);
+  const naoAcha = async (cmd, args, o) => (cmd === 'gh' ? { status: 1, stdout: '', stderr: 'HTTP 404' } : executar(cmd, args, o));
+  assert.deepEqual(await pessoal(t, { executar: naoAcha }).cl.alcancaRepo('gustavocardoso/crm'), { erro: 'HTTP 404' });
+});
+
+test('entrouNaPadrao: diz o commit quando a branch do card está na main do origin; fora dela, null; sem alcançar o origin, lança', async (t) => {
+  const { cl, origem } = entrega(t);
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card', card: 7 });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x' });
+  assert.equal(await cl.entrouNaPadrao({ conversa: CONVERSA }), null);
+  const head = git(p.cwd, 'rev-parse', 'HEAD');
+  git(origem, 'update-ref', 'refs/heads/main', head);
+  assert.deepEqual(await cl.entrouNaPadrao({ conversa: CONVERSA }), { commit: head, main: 'main' });
+  assert.equal(await cl.entrouNaPadrao({ conversa: '99999999-8a52-4b7e-9d3a-1c2b3a4d5e6f' }), null);
+  rmSync(origem, { recursive: true, force: true });
+  await assert.rejects(cl.entrouNaPadrao({ conversa: CONVERSA }));
+});
+
+test('estado da conversa: gravação atômica, por troca de arquivo, sem truncar o que está em uso nem deixar sobra', async (t) => {
+  const { cl, c } = entrega(t);
+  await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card', card: 7 });
+  const pasta = pastaClaudeCode(c.raiz), arquivo = join(pasta, `${CONVERSA}.json`);
+  const antes = statSync(arquivo, { bigint: true }).ino;
+  await cl.preparar({ conversa: CONVERSA, etapa: 'dev' });
+  assert.notEqual(statSync(arquivo, { bigint: true }).ino, antes, 'o arquivo novo entrou no lugar do antigo, inteiro');
+  assert.equal(JSON.parse(readFileSync(arquivo, 'utf8')).etapa, 'dev');
+  assert.deepEqual(readdirSync(pasta).filter((n) => /tmp/.test(n)), []);
 });

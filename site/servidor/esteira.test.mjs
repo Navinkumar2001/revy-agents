@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
-import { readFileSync, existsSync, statSync, utimesSync } from 'node:fs';
-import { ligarDespachante, tiqueSeLigado, ROTAS_POST_ESTEIRA, respondendoAoDono } from './esteira.mjs';
+import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, statSync, utimesSync } from 'node:fs';
+import { ligarDespachante, ligarEsteira, tiqueSeLigado, ROTAS_POST_ESTEIRA, respondendoAoDono } from './esteira.mjs';
 import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
 import { criarConversas } from '../../ops/empresa/conversas.mjs';
@@ -586,6 +586,26 @@ test('tiqueSeLigado: com o módulo desligado em runtime nada é despachado', asy
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: false } }));
   assert.equal(tiqueSeLigado(esteira, raiz), null);
   assert.deepEqual(chamadas, ['tique']);
+});
+
+test('ligarEsteira: sem Acesso completo nada reabre; ligado, reabre uma vez e só depois despacha; recuperar que falha tenta de novo', async (t) => {
+  const raiz = mkdtempSync(join(tmpdir(), 'ligar-esteira-'));
+  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  mkdirSync(join(raiz, 'config'), { recursive: true });
+  const acesso = (terminal) => writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'X', terminal, modulos: { desenvolvedor: true } }));
+  t.mock.method(console, 'error', () => {});
+  const feito = [];
+  let falhas = 1;
+  const esteira = { recuperar: async () => { feito.push('recuperar'); if (falhas-- > 0) throw new Error('banco'); }, tique: async () => { feito.push('tique'); }, naHora: (f) => feito.push(f ? 'liga' : 'desliga') };
+  acesso(false);
+  const desligar = ligarEsteira(esteira, raiz, { intervalo: 10 });
+  await new Promise((ok) => setTimeout(ok, 50));
+  assert.deepEqual(feito, []);
+  acesso(true);
+  for (let i = 0; i < 100 && !feito.includes('tique'); i++) await new Promise((ok) => setTimeout(ok, 10));
+  assert.deepEqual(feito.slice(0, 4), ['recuperar', 'recuperar', 'liga', 'tique']);
+  desligar();
+  assert.equal(feito.at(-1), 'desliga');
 });
 
 test('ligarDespachante: liga a fila na hora com a mesma conferência do relógio e desliga os dois', async (t) => {

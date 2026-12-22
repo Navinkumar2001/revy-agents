@@ -5,6 +5,7 @@ import { lstatSync, rmdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { ambienteDoFilho } from "../claude-code/ambiente.mjs";
 import { portaoPadrao } from "../claude-code/ciclo.mjs";
+import { FALTOU_MEMORIA, comandoNoEscopo } from "../claude-code/escopos.mjs";
 import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
 
 const MAX_SAIDA = 8000;
@@ -26,6 +27,9 @@ export function coletorDeFalhas() {
   };
 }
 const TEMPO_ESGOTADO = "tempo esgotado";
+// O comando saiu, mas algo que ele abriu (um servidor) ainda segura a saída: espera isto pelo resto dela, mata o que sobrou e acaba.
+const PRAZO_DA_SAIDA_MS = 2000;
+const SEM_MEMORIA = "sem memória";
 const INTERROMPIDA = "checagem interrompida";
 
 export function assinaturaDaFalha(saida) {
@@ -34,29 +38,42 @@ export function assinaturaDaFalha(saida) {
   return createHash("sha1").update(linhas.join("\n")).digest("hex").slice(0, 12);
 }
 
+// Sem systemd (Mac, Docker), a checagem sobrevive ao painel que cai. A `marca` (o despacho do card) fica na linha de comando do shell, que
+// lidera o grupo, para a subida seguinte provar que o pid ainda é dela antes de matar. No Windows o cmd.exe morre com o painel.
+export function comandoComMarca(comando, marca, plataforma = process.platform) {
+  if (plataforma === "win32" || typeof marca !== "string" || !/^[\w-]+$/.test(marca)) return comando;
+  return `: revy-checagem ${marca}\n{ ${comando}\n}\nexit $?`;
+}
+
+// No Linux com systemd o comando roda num scope próprio (comandoNoEscopo), que é parado em todo fim; a subida do painel para o que sobrar.
 // `sinal` (card cancelado ou parado): mata a árvore e volta como interrompida. `coletor`: recebe a saída inteira (coletorDeFalhas).
-function rodarComando(comando, { cwd, env, limiteMs, sinal, coletor = null }) {
+function rodarComando(comando, { cwd, env, limiteMs, sinal, coletor = null, marca = null, aoProcesso = null, escopo = {} }) {
   return new Promise((fim) => {
     if (sinal?.aborted) return fim({ codigo: null, saida: "", passou: false, abortado: true });
-    let saida = "", passou = false, acabou = false, filho;
+    const c = comandoNoEscopo({ bin: "/bin/sh", args: ["-c", comando], ambiente: env, ...escopo });
+    let saida = "", passou = false, acabou = false, filho, sobra;
     const cortar = (s) => (s.length > MAX_SAIDA ? s.slice(-MAX_SAIDA) : s);
     const aoAbortar = () => { matarArvore(filho); concluir({ codigo: null, saida, passou: false, abortado: true }); };
     const concluir = (r) => {
       if (acabou) return;
       acabou = true;
-      clearTimeout(relogio);
+      clearTimeout(relogio); clearTimeout(sobra);
       sinal?.removeEventListener("abort", aoAbortar);
       try { filho?.stdout?.destroy(); filho?.stderr?.destroy(); } catch { /* já fechou */ }
-      fim(r);
+      if (!c.escopo) return fim(r);
+      c.parar().then(() => fim({ ...r, ...(r.passou || r.abortado ? {} : c.lerFim({ codigo: r.codigo, saida: r.saida })) }));
     };
-    try { filho = spawn(comando, { shell: true, cwd, env, windowsHide: true, detached: lideraGrupo(), stdio: ["ignore", "pipe", "pipe"] }); }
+    const opcoes = { cwd, env: c.env, windowsHide: true, detached: lideraGrupo(), stdio: ["ignore", "pipe", "pipe"] };
+    try { filho = c.escopo ? (escopo.spawn ?? spawn)(c.comando, c.args, opcoes) : spawn(comandoComMarca(comando, marca), { ...opcoes, shell: true }); }
     catch (e) { return fim({ codigo: 1, saida: String(e.message), passou: false }); }
+    if (filho.pid && !c.escopo) aoProcesso?.({ pid: filho.pid });
     const relogio = setTimeout(() => { passou = true; matarArvore(filho); concluir({ codigo: null, saida, passou: true }); }, Math.max(1, limiteMs));
     sinal?.addEventListener("abort", aoAbortar, { once: true });
     filho.stdout.setEncoding("utf8"); // o ✖ não se parte entre dois pedaços
     filho.stdout.on("data", (d) => { coletor?.escrever(d); saida = cortar(saida + d); });
     filho.stderr.on("data", (d) => { saida = cortar(saida + d); });
     filho.on("error", (e) => concluir({ codigo: 1, saida: cortar(saida + e.message), passou }));
+    filho.on("exit", (codigo) => { if (!acabou) sobra = setTimeout(() => { if (lideraGrupo()) matarArvore(filho); concluir({ codigo, saida, passou }); }, PRAZO_DA_SAIDA_MS); });
     filho.on("close", (codigo) => concluir({ codigo, saida, passou }));
   });
 }
@@ -70,7 +87,7 @@ export function tirarAtalhoDeDependencias(cwd) {
   return true;
 }
 
-export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_000, ambiente = {}, sinal }) {
+export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_000, ambiente = {}, sinal, marca = null, aoProcesso = null, escopo = {} }) {
   const env = { ...ambienteDoFilho(process.env), ...ambiente };
   const fimEm = Date.now() + tempoMs;
   if (preparo && String(preparo).trim()) tirarAtalhoDeDependencias(cwd);
@@ -80,10 +97,11 @@ export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_
     // `fase` diz onde quebrou: a falha do preparo (npm ci) nunca é comparada com a base.
     const fase = comando === preparo && comando !== checagem ? "preparo" : "checagem";
     const coletor = fase === "checagem" ? coletorDeFalhas() : null;
-    const r = await rodarComando(comando, { cwd, env, limiteMs: fimEm - Date.now(), sinal, coletor });
+    const r = await rodarComando(comando, { cwd, env, limiteMs: fimEm - Date.now(), sinal, coletor, marca, aoProcesso, escopo });
     if (r.abortado) return { ok: false, saida: INTERROMPIDA, assinatura: INTERROMPIDA, interrompida: true };
-    if (r.passou) return { ok: false, saida: TEMPO_ESGOTADO, assinatura: TEMPO_ESGOTADO, fase };
+    if (r.passou) return { ok: false, saida: `${acumulado}${r.saida}\n${TEMPO_ESGOTADO}`.trim().slice(-MAX_SAIDA), assinatura: TEMPO_ESGOTADO, fase };
     acumulado = (acumulado + r.saida).slice(-MAX_SAIDA);
+    if (r.semMemoria) return { ok: false, semMemoria: true, saida: `${acumulado}\n${FALTOU_MEMORIA}`.trim().slice(-MAX_SAIDA), assinatura: SEM_MEMORIA, fase };
     const linhasDeFalha = coletor?.texto();
     if (r.codigo !== 0) return { ok: false, saida: acumulado, assinatura: assinaturaDaFalha(acumulado), fase, codigo: r.codigo, ...(linhasDeFalha && { linhasDeFalha }) };
   }
@@ -97,6 +115,6 @@ export async function checagemDoBrain({ cwd, raiz, portao = portaoPadrao, sinal 
   if (r.ok) return { ok: true, saida: "", assinatura: "" };
   if (r.parado) return { ok: false, saida: INTERROMPIDA, assinatura: INTERROMPIDA, interrompida: true };
   const saida = String(r.erro ?? "").slice(-MAX_SAIDA);
-  return { ok: false, saida, assinatura: assinaturaDaFalha(saida) };
+  return { ok: false, saida, assinatura: assinaturaDaFalha(saida), ...(r.semMemoria && { semMemoria: true }) };
 }
 

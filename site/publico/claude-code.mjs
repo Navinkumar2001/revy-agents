@@ -26,10 +26,11 @@ const ROTULOS = {
   expirou: [tx('login expirou'), tx('O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.')],
   ausente: [tx('não instalado'), tx('O Claude não está instalado. Avise quem instalou a Revy.')],
 };
+const SEM_LOGIN = [tx('ainda não entrou'), tx('Entre na sua conta do Claude em Configurações.')];
 // Estado desconhecido ou torto vale "login expirou" (mesma regra do servidor).
 export function bolinha(estado) {
   const chave = Object.hasOwn(ROTULOS, estado?.estado) ? estado.estado : 'expirou';
-  const [rotulo, dica] = ROTULOS[chave];
+  const [rotulo, dica] = chave === 'expirou' && estado?.nunca ? SEM_LOGIN : ROTULOS[chave];
   return { chave, classe: `cv-cc-${chave}`, rotulo, dica: chave === 'logado' ? dica : (typeof estado?.dica === 'string' && estado.dica ? estado.dica : dica) };
 }
 export const podeEnviar = estado => estado?.estado === 'logado';

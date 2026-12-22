@@ -84,7 +84,7 @@ test('estadoDoClaude repassa env ao executor', async () => {
 
 test('no app de desktop a dica de login aponta para o menu do app, não para a VPS', async () => {
   const fora = async () => ({ status: 1, stdout: '{"loggedIn":false}' });
-  const r = await estadoDoClaude({ executar: fora, ambiente: { BRAIN_SUPERVISOR: 'desktop' } });
+  const r = await estadoDoClaude({ executar: fora, ambiente: { BRAIN_SUPERVISOR: 'desktop' }, existe: () => true });
   assert.deepEqual(r, { estado: 'expirou', dica: DICA_LOGIN_APP });
   assert.match((await estadoDoClaude({ executar: fora, ambiente: {} })).dica, /VPS/);
 });
@@ -96,4 +96,14 @@ test('no Docker as dicas apontam para Configurações e para a próxima subida, 
   assert.match(expirou.dica, /Configurações/);
   assert.match(ausente.dica, /docker compose restart revy/);
   for (const r of [expirou, ausente]) assert.doesNotMatch(r.dica, /VPS/);
+});
+
+test('nunca: deslogado e sem o arquivo do login é "ainda não entrou"; com o arquivo, ou sem saber, é login que expirou', async () => {
+  const fora = com({ status: 1, stdout: '{"loggedIn":false}' }), procurados = [];
+  const nunca = await estadoDoClaude({ executar: fora, agora: AGORA, ambiente: {}, home: '/casa', existe: (p) => { procurados.push(p.replaceAll('\\', '/')); return false; } });
+  assert.equal(nunca.estado, 'expirou'); assert.equal(nunca.nunca, true);
+  await estadoDoClaude({ executar: fora, agora: AGORA, ambiente: {}, env: { CLAUDE_CONFIG_DIR: '/contas/trabalho' }, existe: (p) => { procurados.push(p.replaceAll('\\', '/')); return false; } });
+  assert.deepEqual(procurados, ['/casa/.claude/.credentials.json', '/contas/trabalho/.credentials.json']);
+  assert.equal((await estadoDoClaude({ executar: fora, agora: AGORA, ambiente: {}, existe: () => true })).nunca, undefined);
+  assert.equal((await estadoDoClaude({ executar: com({ status: 1, stdout: 'x' }), agora: AGORA, ambiente: {}, existe: () => false })).nunca, undefined);
 });

@@ -25,7 +25,7 @@ const SLUG = /^[a-z][a-z0-9-]{0,79}$/;
 const ERROS_CONHECIDOS = [
   'horário inválido', 'pessoa não cadastrada', 'projeto não encontrado', 'entrega falhou', 'consulta ao gateway falhou',
   'leitura da fonte falhou', 'gatilho inválido', 'executor inválido', 'entrega inválida', 'fonte do GitHub só do dono: não lida', 'item parou várias vezes',
-  'passou do tempo e foi cortada', 'conversa da rotina não abriu',
+  'passou do tempo e foi cortada', 'conversa da rotina não abriu', 'parou no meio', 'não rodou, o servidor estava parado',
 ];
 const MOTIVOS_SEM_ENTREGA = ['resposta vazia', 'sem canal de entrega'];
 const URL_DO_GITHUB = 'https://github.com/';
@@ -119,6 +119,8 @@ const nomeDaRotina = (cron) => {
   const nome = typeof cron.nome === 'string' ? cron.nome.trim() : '';
   return nome && nome.length <= MAX_NOME && !CONTROLE.test(nome) ? nome : cron.id;
 };
+// O agente apagado de quem a rotina veio (site/servidor/agentes.mjs), já que ela chega desligada à Revy.
+const origemDe = (cron) => (typeof cron.veioDe === 'string' && cron.veioDe.trim() && !CONTROLE.test(cron.veioDe) ? { veioDe: cron.veioDe.trim().slice(0, MAX_NOME) } : {});
 const ultimasDoLog = (grupos) => grupos.slice(-MAX_ULTIMAS).reverse().map((g) => ({ quando: g.quando, ...resultadoDaExecucao(g.linhas) }));
 const agentesDoWorkspace = (raiz) => {
   try { return lerAgentes(raiz); } catch { return {}; }
@@ -133,6 +135,7 @@ function eventoDaTela(cron, agentes) {
     quando: descreverGatilho(cron.gatilho),
     quem: descreverExecutor(cron, agentes),
     ligada: rotinaLigada(cron),
+    ...origemDe(cron),
     olhou: null,
     ultimas: [],
   };
@@ -203,6 +206,7 @@ export function estadoRotinas(raiz, { agora = Date.now() } = {}) {
       // A tela decide a dica pelo campo, não comparando a frase.
       ...(descreverHorario(cron.horario) === HORARIO_PERSONALIZADO && { personalizado: true }),
       ligada,
+      ...origemDe(cron),
       deUmaVez,
       canal: canalDaRotina(cron, registro),
       proxima: ligada && horario ? proximaExecucao(horario, agora) : null,

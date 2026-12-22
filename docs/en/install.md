@@ -167,7 +167,9 @@ npm ci
 ```
 
 - It worked: `git checkout` ends with `HEAD is now at ...` and `npm ci` with `added ... packages`.
-- `pathspec 'estavel' did not match`: run `git fetch origin tag estavel` and repeat. If it goes on, stop and tell the person.
+- `--detach does not take a path argument 'estavel'` or `pathspec 'estavel' did not match`: the tag of the stable version is
+  missing. Run `git fetch origin tag estavel` and repeat. If it goes on (`couldn't find remote ref`), the repository has no
+  stable version yet: stop and tell the person. Don't go on from `main`: `--atualizar` only moves up to that tag.
 - After the checkout there is no `ops/operacao/instalar.mjs`: that stable version is older than the installer. Stop and tell
   the person.
 

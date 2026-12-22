@@ -62,7 +62,7 @@ async function abrir(t, caminho, { login = 'logado', tema = 'light', claude = tr
   // A esteira sem card: só as opções do Novo pedido (o Claude), o resto responde vazio.
   await p.route('**/api/esteira/**', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify(new URL(rota.request().url()).pathname === '/api/esteira/opcoes' ? OPCOES : { cards: [] }) }));
   await p.goto(url + caminho);
-  await p.locator('#workspace:not(.carregando)').waitFor();
+  if (caminho !== '/') await p.locator('#workspace:not(.carregando)').waitFor();
   await p.waitForTimeout(300);
   return { p, erros };
 }
@@ -119,4 +119,16 @@ test('sem o Claude no Chat e sem chave: o Conectar abre o passo do DeepSeek', se
   assert.equal(await b.getAttribute('href'), '/configuracoes?passo=deepseek');
   await Promise.all([r.p.waitForURL('**/configuracoes?passo=deepseek'), b.click()]);
   assert.deepEqual(r.erros, []);
+});
+
+test('na Equipe o aviso de modelo traz o botão que abre o passo que resolve; com o Claude logado não há aviso', sem, async (t) => {
+  const { p, erros } = await abrir(t, '/', { login: 'expirou' });
+  const botao = p.locator('#sem-modelo a.aviso-acao'); await botao.waitFor();
+  assert.equal(await botao.getAttribute('href'), '/configuracoes?passo=claude');
+  assert.ok((await botao.boundingBox()).height >= 44);
+  await foto(p, 'equipe-sem-modelo-1440.png');
+  await botao.click(); await p.waitForURL('**/configuracoes*');
+  assert.deepEqual(erros, []);
+  const logado = await abrir(t, '/', { login: 'logado' });
+  assert.equal(await logado.p.locator('#sem-modelo').isVisible(), false);
 });

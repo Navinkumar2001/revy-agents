@@ -1607,7 +1607,7 @@ test("aprovar cron não deixa temporário em ops/", async () => {
   const r = raiz();
   const p = await proporCron(r, { ...CRON, agora: T0 });
   await aprovar(r, p.id, { por: "dono", agora: T0 });
-  assert.equal(existsSync((arquivoCrons(r) + ".tmp")), false);
+  assert.equal(readdirSync(dirname(arquivoCrons(r))).some((n) => n.endsWith(".tmp")), false);
 });
 
 test("MCP: erro de tool vira linha no registro com a pessoa do ambiente e a resposta não muda", async () => {

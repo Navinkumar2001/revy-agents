@@ -24,7 +24,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { alertar } from "./alerta.mjs";
 import { configDoBackup, ultimoBackup } from "./backup.mjs";
-import { abrir, saude, urlDoBanco } from "../comum/banco.mjs";
+import { abrir, migracoesPendentes, saude, urlDoBanco } from "../comum/banco.mjs";
 import { pastaDeEstado, ultimaLenta, ultimaRodada } from "../aprovacao/crons.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { diaDe, lerErros } from "../comum/erros.mjs";
@@ -73,17 +73,24 @@ export function agentesTravados(raiz) {
 }
 
 // Devolve os problemas de agora, cada um com chave estável e detalhe em texto fixo.
-// true/false com o banco configurado; null sem BRAIN_DB_URL (quem aponta a falta é o diagnóstico).
+// true/false com o banco configurado; null sem BRAIN_DB_URL (quem aponta a falta é o diagnóstico); a lista das migrações que não
+// entraram, quando ele responde sem elas. O timer migra a cada minuto e o alerta espera duas rodadas: pendente aqui é a que falhou.
 async function bancoResponde(raiz, ambiente) {
   const endereco = urlDoBanco({ raiz, env: ambiente });
   if (!endereco) return null;
   const banco = abrir(endereco);
-  try { return await saude(banco); } finally { await banco.fechar().catch(() => {}); }
+  try {
+    if (!(await saude(banco))) return false;
+    const faltam = await migracoesPendentes(banco);
+    return faltam.length ? faltam : true;
+  } finally { await banco.fechar().catch(() => {}); }
 }
 
 export async function verificar({ raiz, agora = Date.now(), buscar = fetch, url, timerMaxMs = TIMER_MAX_PADRAO_MS, ambiente = process.env, saudeDoBanco = () => bancoResponde(raiz, ambiente) }) {
   const problemas = [];
-  if ((await saudeDoBanco().catch(() => false)) === false) problemas.push({ chave: "banco", detalhe: "banco fora do ar" });
+  const banco = await saudeDoBanco().catch(() => false);
+  if (banco === false) problemas.push({ chave: "banco", detalhe: "banco fora do ar" });
+  else if (Array.isArray(banco)) problemas.push({ chave: "banco:migracao", detalhe: `banco de pé, mas sem a atualização ${banco[0]}: conversas e aprovações não abrem` });
   try {
     const res = await buscar(`${url ?? `http://127.0.0.1:${portaDoGateway(ambiente)}`}/readyz`, { signal: AbortSignal.timeout(5000) });
     const corpo = await res.json();

@@ -30,7 +30,7 @@ function rodar(t, passos, agentes, extra = {}, cliente = null) {
     const saidas = [];
     for (const [nome, ctx, ev] of ${JSON.stringify(passos)}) {
       let r;
-      for (const f of handlers[nome] ?? []) { const x = await f(ev ?? {}, ctx); if (x !== undefined && r === undefined) r = x; }
+      for (const f of handlers[nome] ?? []) { const x = await f(ev ?? {}, ctx); if (nome === "before_prompt_build" && r && x?.appendSystemContext) { r = { ...r, appendSystemContext: r.appendSystemContext + "\\n\\n" + x.appendSystemContext }; continue; } if (x !== undefined && r === undefined) r = x; }
       saidas.push(r ?? null);
     }
     console.log(JSON.stringify(saidas));
@@ -64,8 +64,7 @@ test("Telegram: a entrada de um agente com esteira recebe a nota que aponta para
     ["before_prompt_build", { agentId: "dono--dev", channel: "webchat" }],
   ], { dev: { nome: "Dev", personagem: "financas", faz: "", instrucoes: "", contas: [], esteira: {} }, financas: { nome: "Finanças", personagem: "financas", faz: "", instrucoes: "", contas: [] } });
   assert.match(r[0]?.appendSystemContext ?? "", /https:\/\/painel\.exemplo\.com\/conversa\?agente=dev/);
-  assert.equal(r[1], null);
-  assert.equal(r[2], null);
+  for (const x of r.slice(1)) assert.doesNotMatch(x.appendSystemContext, /painel\.exemplo\.com/);
 });
 
 test("4.2: no Telegram do dono, 'manda' com um review avisado responde que está enviando e aceita o pedido; com o módulo desligado, não", { skip: semBanco }, async (t) => {
@@ -130,7 +129,7 @@ async function rodarComPainel(t, passos, responder, preparo = "") {
     for (const [nome, ctx, ev] of ${JSON.stringify(passos)}) {
       let r;
       const lista = [...(handlers[nome] ?? [])].sort((a, b) => (b[1].priority ?? 0) - (a[1].priority ?? 0));
-      for (const [f] of lista) { const x = await f(ev ?? {}, ctx); if (x !== undefined) { r = x; break; } }
+      for (const [f] of lista) { const x = await f(ev ?? {}, ctx); if (nome === "before_prompt_build" && r && x?.appendSystemContext) { r = { ...r, appendSystemContext: r.appendSystemContext + "\\n\\n" + x.appendSystemContext }; continue; } if (x !== undefined) { r = x; if (nome !== "before_prompt_build") break; } }
       saidas.push(r ?? null);
     }
     const opcoes = (handlers.before_agent_reply ?? []).map(([, o]) => o).find((o) => o.priority === 100) ?? null;

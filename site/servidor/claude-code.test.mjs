@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { symlinkSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { notaDoNome } from '../../ops/agente/nome-do-agente.mjs';
 import { criarClaudeCode, LIMITE_DE_AJUDANTES_DO_CARD, notaDaPasta } from './claude-code.mjs';
 import { LIMITE } from '../../ops/agente/ajudantes.mjs';
 import { criarVagas } from '../../ops/claude-code/vagas.mjs';
@@ -534,7 +535,7 @@ test('parar: a resposta volta como parada e a próxima mensagem leva a nota do c
   cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' });
   assert.equal((await p).parado, true);
   await cc.enviar({ texto: 'segue', conversa: CONVERSA, pessoa: 'ana' });
-  assert.ok(textos.at(-1).includes('[Painel: o turno anterior foi parado pelo dono no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa.]'));
+  assert.ok(textos.at(-1).includes('[Painel: o turno anterior foi parado pelo dono no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa. Este aviso é só contexto: faça o que a mensagem abaixo pede. Só volte ao que parou se ela pedir.]'));
   assert.ok(textos.at(-1).endsWith('segue'));
   await cc.enviar({ texto: 'outra', conversa: CONVERSA, pessoa: 'ana' });
   assert.doesNotMatch(textos.at(-1), /turno anterior foi parado/);
@@ -853,7 +854,7 @@ test('módulo subagentes: o chat ganha Agent, o hook e a orientação de modelo 
   await cc.enviar({ texto: 'oi', conversa: conversa(3), pessoa: 'ana', modelo: 'claude-code-deepseek' });
   const [desligado, assinatura, provedor] = chamadas;
   assert.equal(desligado.ajudantes, false);
-  assert.match(desligado.sistema, /^## Sua pasta\n[^#]*$/, 'só a pasta dela, sem orientação de ajudantes');
+  assert.match(desligado.sistema, /^Meu nome é Revy\.[^\n]*\n\n## Sua pasta\n[^#]*$/, 'só o nome e a pasta dela, sem orientação de ajudantes');
   assert.ok(!desligado.settings.permissions.allow.includes('Agent'));
   for (const c of [assinatura, provedor]) {
     assert.equal(c.ajudantes, true);
@@ -900,6 +901,29 @@ test('enviar com claude-code-ember: mesmo caminho do DeepSeek, com o id do Ember
   assert.equal(chamadas[0].esforco, 'max');
   const sem = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: {}, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: ok });
   await assert.rejects(sem.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', modelo: 'claude-code-ember' }), (e) => e.status === 503 && /OPENCODE_API_KEY/.test(e.message));
+});
+
+test('gasto: o turno na chave do OpenCode conta uma vez, somando os processos dele, mesmo quando falha; assinatura e modelo sem preço não contam', async (t) => {
+  const raiz = pasta(t), gastos = [];
+  const gasto = { entrada: 1_000_000, cacheLido: 1_000_000, cacheEscrito: 0, saida: 1_000_000 };
+  let resultados = [];
+  const cc = criarClaudeCode({ raiz, env: { OPENCODE_API_KEY: 'sk-teste' }, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: logado, ciclo: { ...cicloFalso(), estadoDe: () => ({ iniciada: true }), iniciou: () => {}, preparar: async () => ({ cwd: '/w', branch: 'b', ub: false, primeira: false, escrita: true }) },
+    rodar: async (o) => ({ ...(await ok(o)), gasto, ...resultados.shift() }) });
+  cc.contarGasto(async (g) => { gastos.push(g); throw new Error('sem banco'); });
+  const enviar = (modelo) => cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', modelo });
+  const r = await enviar('claude-code-deepseek');
+  assert.equal(r.custo, null, 'a tela segue sem mostrar custo por mensagem');
+  const umTurno = 0.15 + 0.003 + 0.6;
+  assert.deepEqual(gastos.map((g) => [g.pessoa, g.conversa, g.modelo, Number(g.custo.toFixed(6))]), [['ana', CONVERSA, 'opencode-go/deepseek-v4.1-flash', umTurno]]);
+  // A sessão que sumiu recomeça: dois processos, uma linha só.
+  resultados = [{ erro: 'No conversation found with session ID' }, {}];
+  await enviar('claude-code-deepseek');
+  assert.equal(gastos.length, 2); assert.equal(Number(gastos[1].custo.toFixed(6)), 2 * umTurno);
+  resultados = [{ erro: 'API Error: 500' }];
+  await assert.rejects(enviar('claude-code-deepseek'));
+  assert.equal(gastos.length, 3);
+  await enviar('claude-code'); await enviar('claude-code-ember');
+  assert.equal(gastos.length, 3);
 });
 
 test('enviar com claude-code-deepseek sem OPENCODE_API_KEY é 503; modelo estranho é 400', async (t) => {
@@ -956,12 +980,12 @@ test('enviar com a Revy: mcpConfig leva a Composio da Revy; com agente, o AGENTE
   assert.equal(chamadas[0].mcpConfig.mcpServers.composio.env.BRAIN_AGENTE, 'financas');
   assert.ok(chamadas[0].settings.permissions.allow.includes('mcp__composio__*'));
   await cc.enviar({ texto: 'oi', conversa: '8d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana', agente: 'revy' });
-  assert.equal(chamadas[1].sistema, notaDaPasta(join(raiz, 'privado', 'ana')));
+  assert.equal(chamadas[1].sistema, `${notaDoNome(raiz)}\n\n${notaDaPasta(join(raiz, 'privado', 'ana'))}`);
   assert.equal(chamadas[1].mcpConfig.mcpServers.composio.env.BRAIN_AGENTE, 'revy');
   assert.equal(chamadas[1].mcpConfig.mcpServers.composio.env.BRAIN_PESSOA, 'ana');
   assert.ok(chamadas[1].settings.permissions.allow.includes('mcp__composio__*'));
   await cc.enviar({ texto: 'oi', conversa: '9d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana' });
-  assert.equal(chamadas[2].sistema, notaDaPasta(join(raiz, 'privado', 'ana')));
+  assert.equal(chamadas[2].sistema, `${notaDoNome(raiz)}\n\n${notaDaPasta(join(raiz, 'privado', 'ana'))}`);
 });
 
 test('enviar com agente sem AGENTE.md em disco monta o texto do registro', async (t) => {
@@ -1420,6 +1444,20 @@ test('enviar com conexão: o hook de aprovação vai nas settings, com a entrada
   assert.match(h.hooks[0].command, /aprovacao-hook\.mjs/);
   assert.match(h.hooks[0].command, new RegExp(`"--entrada" "ana--financas" "--sessao" "${CONVERSA}"`));
   assert.equal(h.hooks[0].timeout, 900);
+  assert.doesNotMatch(h.hooks[0].command, /--rotina/);
+});
+
+test('turno de rotina: o hook de aprovação recebe a rotina e a versão dela; valor fora do formato não entra no comando', async (t) => {
+  const raiz = raizComAgentes(t), chamadas = [];
+  process.env.COMPOSIO_MCP_URL_TESTE = 'u'; process.env.COMPOSIO_MCP_TOKEN_TESTE = 't';
+  t.after(() => { delete process.env.COMPOSIO_MCP_URL_TESTE; delete process.env.COMPOSIO_MCP_TOKEN_TESTE; });
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso(), reposDir: join(raiz, 'repos'), clonar: async () => {}, atualizar: async () => ({ ok: true }) });
+  const comando = async (rotina) => {
+    await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: 'financas', rotina });
+    return chamadas.at(-1).settings.hooks.PreToolUse.find((x) => x.matcher.startsWith('mcp__')).hooks[0].command;
+  };
+  assert.match(await comando({ id: 'mxq7y5dt-99206a', versao: 'a3f09bc1d2e4f567' }), /"--rotina" "mxq7y5dt-99206a" "--rotina-versao" "a3f09bc1d2e4f567"/);
+  for (const torta of [{ id: 'mxq7y5dt-99206a' }, { id: 'x" & del', versao: 'a3f09bc1d2e4f567' }, { id: 'ok', versao: '$(x)' }]) assert.doesNotMatch(await comando(torta), /--rotina/);
 });
 
 for (const [etapa, comHook] of [['dev', true], ['qa', false]]) {
@@ -1972,19 +2010,21 @@ function etapaQueFalha(t, { falha, lancar = false, contas = false, login = { est
 test('rodarEtapa: login expirado no resultado vira a frase do chat, pronta para o motivo do card', async (t) => {
   const r = await etapaQueFalha(t, { falha: { erro: 'Invalid API key · Please run /login', sessao: CONVERSA } })();
   assert.deepEqual([r.erro, r.fraseDoPainel], ['O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.', true]);
+  assert.equal(r.semLogin, true, 'a esteira segura os outros cards da conta');
   const daConta = await etapaQueFalha(t, { contas: true, falha: { erro: 'OAuth token has expired', sessao: CONVERSA } })({ conta: 'trabalho' });
   assert.equal(daConta.erro, 'O login da conta trabalho expirou. Entre de novo na conta trabalho em Meu perfil › Contas do Claude.');
 });
 
 test('rodarEtapa: login pedido num erro lançado vira a frase do login vencido, como no chat', async (t) => {
   const e = Object.assign(new Error('OAuth token has expired. Please run /login'), { gasto: { custo: 1 } });
-  await assert.rejects(etapaQueFalha(t, { falha: e, lancar: true })(), (x) => x === e && x.message === 'O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.' && x.gasto.custo === 1);
+  await assert.rejects(etapaQueFalha(t, { falha: e, lancar: true })(), (x) => x === e && x.message === 'O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.' && x.gasto.custo === 1 && x.semLogin === true);
 });
 
 test('rodarEtapa no DeepSeek: chave recusada (no resultado ou lançada) vira a frase do OpenCode', async (t) => {
   const env = { OPENCODE_API_KEY: 'oc-x' };
   const r = await etapaQueFalha(t, { env, falha: { erro: 'Invalid API key · Fix external API key', sessao: CONVERSA } })({ modelo: 'claude-code-deepseek' });
   assert.deepEqual([r.erro, r.fraseDoPainel], [CHAVE_DO_OPENCODE, true]);
+  assert.equal(r.semLogin, undefined, 'a chave do OpenCode não é o login da conta');
   await assert.rejects(etapaQueFalha(t, { env, lancar: true, falha: new Error('401 Unauthorized') })({ modelo: 'claude-code-deepseek' }), (x) => x.message === CHAVE_DO_OPENCODE);
 });
 

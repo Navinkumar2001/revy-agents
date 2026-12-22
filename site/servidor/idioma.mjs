@@ -33,6 +33,17 @@ export function traduzirFrase(idioma, frase) {
   return frase;
 }
 
+// O motivo de um card travado: a frase do painel e, dentro dela, o que faltou na etapa. A tela só o mostra, então pode vir pronto.
+function traduzirMotivo(idioma, motivo) {
+  const textos = TEXTOS[idioma];
+  if (Object.hasOwn(textos, motivo)) return textos[motivo];
+  for (const p of padroes[idioma]) {
+    const m = p.regex.exec(motivo);
+    if (m) return textos[p.chave].replace(/\{(\d+)\}/g, (tudo, i) => { const v = m[p.ordem.indexOf(Number(i)) + 1]; return v === undefined ? tudo : traduzirFrase(idioma, v); });
+  }
+  return motivo;
+}
+
 export function traduzirHtml(idioma, html) {
   if (!TEXTOS[idioma]) return html;
   return trocarTextosDoHtml(html, (s) => traduzirFrase(idioma, s)).replace('<html lang="pt-BR"', `<html lang="${LOCALES[idioma]}"`);
@@ -50,7 +61,7 @@ export function traduzirResposta(idioma, caminho, valor) {
   const dentro = (v, campo) => {
     if (typeof v === 'string') return (!soRotulos || ROTULOS.has(campo)) && Object.hasOwn(frases, v) ? frases[v] : v;
     if (Array.isArray(v)) return v.map((x) => dentro(x, campo));
-    if (v && Object.getPrototypeOf(v) === Object.prototype) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dentro(x, k)]));
+    if (v && Object.getPrototypeOf(v) === Object.prototype) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'motivo' && v.estado === 'travou' && typeof x === 'string' ? traduzirMotivo(idioma, x) : dentro(x, k)]));
     return v;
   };
   const saida = dentro(valor);

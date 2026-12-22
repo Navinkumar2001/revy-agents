@@ -75,7 +75,7 @@ const CORPO = {
         : `<b>${esc(nomeDoLogin(conta.nome))}</b>${logada ? (conta.nome === 'pessoal' ? '<span></span>' : btn('renomear', tx('Renomear'), 'acao fantasma', ` data-v="${esc(conta.nome)}"`)) : btn('entrar', tx('Entrar'), 'acao', ` data-v="${esc(conta.nome)}"`)}`;
       const uso = logada
         ? `<span class="cx-uso">${gasto === null ? txHtml('<span>Uso ainda não lido</span>') : txHtml`<span>${gasto}% usado nas 5 horas</span><span class="cx-barra" aria-hidden="true"><i data-p="${gasto}"></i></span>`}</span>`
-        : txHtml('<span class="cx-uso"><span>Login expirou</span></span>');
+        : `<span class="cx-uso"><span>${conta.nunca ? tx('Ainda não entrou') : tx('Login expirou')}</span></span>`;
       const login = st.entrando === conta.nome ? `<div class="cx-sub cx-conta-login">${abrir(st.loginUrl, tx('Abrir o login do Claude'))}${lista([tx`Entre na conta "${esc(nomeDoLogin(conta.nome))}" na página que abriu e autorize.`, tx('Se entrou direto, é só esperar: esta tela segue sozinha.')])}${espera(tx('Esperando o login do Claude…'))}${campo('codigo-conta', tx('Se o navegador mostrar um código, cole aqui'), tx('Cole o código'), 'text')}<div class="wpp-acoes">${btn('codigo-ok', tx('Confirmar'), 'primary-button passo-ligar', ` data-v="${esc(conta.nome)}"`)}${btn('entrar-x', tx('Cancelar'), 'acao fantasma')}</div>${erro()}</div>` : '';
       return `<li class="cx-conta-li"><span class="ponto ${logada ? 'ok' : 'falta'}"></span>${nome}${uso}${login}</li>`;
     }).join('');
@@ -88,7 +88,7 @@ const CORPO = {
   deepseek() {
     const via = st.cfg.deepseek.via, og = st.dsVia === 'opencode-go';
     if (via && !st.dsTrocar) return txHtml`<h2>DeepSeek</h2><p class="cx-por">Move a Revy, o Telegram e as rotinas.</p>${ok(tx`Chave ligada · ${via === 'opencode-go' ? tx('OpenCode Go') : tx('DeepSeek direto')}`)}${avisoOk()}<div>${btn('ds-trocar', tx('Trocar a chave'), 'acao')}</div>`;
-    return txHtml(`<h2>DeepSeek</h2><p class="cx-por">Move a Revy, o Telegram e as rotinas. Sem ele, a Revy não responde.</p>`)
+    return txHtml(`<h2>DeepSeek</h2><p class="cx-por">Move a Revy, o Telegram e as rotinas. Com o Claude ligado, o chat já funciona sem ele; o Telegram e as rotinas, não.</p>`)
       + txHtml`<div class="cx-escolha" role="group" aria-label="Onde você tem o DeepSeek">${[['opencode-go', tx('Assinatura OpenCode Go')], ['deepseek', tx('Direto no DeepSeek')]].map(([v, t]) => `<button type="button" class="pilula" data-a="via" data-v="${v}" aria-pressed="${st.dsVia === v}">${t}</button>`).join('')}</div>`
       + (og ? abrir(LINKS.opencode, tx('Abrir o OpenCode')) + lista([txHtml('Entre ou crie sua conta e assine o <strong>OpenCode Go</strong>.'), txHtml('Copie a sua <strong>chave de API</strong>.'), tx('Cole aqui embaixo.')])
         : abrir(LINKS.deepseek, tx('Abrir o DeepSeek')) + lista([tx('Entre ou crie sua conta e ponha crédito.'), txHtml('Clique em <strong>Create new API key</strong> e copie.'), tx('Cole aqui embaixo.')]))
@@ -187,7 +187,7 @@ function pintar({ focar = false, fundo = false } = {}) {
   if (zap?.elemento.isConnected) zap.elemento.remove();
   if (tg?.el.isConnected) tg.el.remove();
   let html;
-  if (k === 'fim') html = txHtml`<h2>Pronto por agora</h2><p class="cx-por">${pl.prontos === pl.total ? tx('Tudo o que a Revy precisa está ligado.') : tx`Faltam ${pl.total - pl.prontos} dos obrigatórios. Dá para voltar a qualquer passo.`}</p><ul class="cx-linhas">${linhasDoResumo()}</ul><div class="cx-pe">${btn('voltar', tx('Voltar'), 'acao fantasma')}${btn('concluir', tx('Concluir'), 'primary-button passo-ligar')}</div>`;
+  if (k === 'fim') html = txHtml`<h2>Pronto por agora</h2><p class="cx-por">${pl.prontos === pl.total ? tx('Tudo o que a Revy precisa está ligado.') : tx`Faltam ${pl.total - pl.prontos}. Para conversar, basta o Claude ou o DeepSeek; o resto pode ficar para depois.`}</p><ul class="cx-linhas">${linhasDoResumo()}</ul><div class="cx-pe">${btn('voltar', tx('Voltar'), 'acao fantasma')}${btn('concluir', tx('Concluir'), 'primary-button passo-ligar')}</div>`;
   else {
     const f = feito(k);
     html = CORPO[k]() + `<div class="cx-pe">${atual ? btn('voltar', tx('Voltar'), 'acao fantasma') : ''}${f ? '' : btn('pular', tx('Pular por agora'), 'acao fantasma')}${btn('seguir', tx('Continuar'), 'primary-button passo-ligar', f ? '' : ' disabled')}</div>`;
@@ -224,7 +224,7 @@ async function comecarLogin(nome, aba) {
   if (aba && r.url) aba.location.href = r.url;
   // Sem a aba vazia (o app de desktop não abre about:blank), o link vai direto: o app manda https ao navegador.
   else if (r.url) window.open(r.url, '_blank', 'noopener');
-  if (!st.cfg.claude.contas.some((c) => c.nome === nome)) st.cfg.claude.contas.push({ nome, estado: 'expirou', uso: null });
+  if (!st.cfg.claude.contas.some((c) => c.nome === nome)) st.cfg.claude.contas.push({ nome, estado: 'expirou', nunca: true, uso: null });
 }
 async function confirmarCodigo(nome, codigo) {
   if (!codigo) throw new Error(tx('Cole o código que o Claude mostrou.'));

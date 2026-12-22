@@ -224,10 +224,13 @@ document.addEventListener('keydown', (e) => {
 
 // ---- ficha ----
 const ficha = $('ficha-rotina');
+// Rotina de um agente apagado: passou desligada para a Revy, e a ficha diz de quem era.
+function deQuemEra(p, r) { if (r.veioDe) p.append(tx` Era do agente ${r.veioDe}, que foi apagado.`); }
 function textoLigada(r) {
   const p = $('ficha-liga-texto'); p.replaceChildren();
   if (r.ligada) p.append(elemento('b', tx('Ligada.')), tx(' Roda no horário abaixo.'));
   else p.append(elemento('b', tx('Desligada.')), tx(' Não roda até você ligar de novo. O pedido e o horário ficam guardados.'));
+  deQuemEra(p, r);
 }
 function proximaTexto(r) {
   const p = $('ficha-proxima'); p.replaceChildren();
@@ -262,6 +265,7 @@ function textoEvento(r) {
   const p = $('ficha-liga-texto'); p.replaceChildren();
   if (r.ligada) p.append(elemento('b', tx('Ligada.')), tx(' Olha a cada 15 minutos, em dias úteis das 8h às 19h, e só trabalha quando chega algo novo.'));
   else p.append(elemento('b', tx('Desligada.')), tx(' Não olha até você ligar de novo. O que vigia e o pedido ficam guardados.'));
+  deQuemEra(p, r);
 }
 function notaConversa(texto) {
   const so = $('ficha-so-conversa');
@@ -321,7 +325,7 @@ function preencherFicha(id) {
   const quem = $('ficha-quem'); quem.replaceChildren();
   const tipo = r.deUmaVez ? tx('Lembrete') : tx('Rotina');
   if (variasPessoas()) quem.append(avatar(r.pessoa), tx`${tipo} de ${pessoaNome(r.pessoa)}`); else quem.append(tipo);
-  $('ficha-liga-caixa').hidden = r.deUmaVez;
+  $('ficha-liga-caixa').hidden = r.deUmaVez && r.ligada;
   $('ficha-uma-vez').hidden = !r.deUmaVez;
   if (!salvando) { $('ficha-ligada').setAttribute('aria-checked', String(r.ligada)); textoLigada(r); }
   $('ficha-quando').textContent = r.quando;

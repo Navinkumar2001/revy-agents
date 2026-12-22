@@ -8,6 +8,8 @@ import { lerCliente } from "../comum/cliente.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { montarResumo, rodadaDoVigia, verificar } from "./vigia.mjs";
 import { reiniciar } from "./servico.mjs";
+import { migrar } from "../comum/banco.mjs";
+import { bancoDeTeste, semBanco, URL_TESTE } from "../testes/banco-teste.mjs";
 import { arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
 
 const AGORA = Date.parse("2026-10-10T15:00:00Z");
@@ -255,4 +257,13 @@ test("config do cliente com repos inválido vira alerta na segunda rodada, com o
   assert.deepEqual(linhas, []);
   await rodadaDoVigia({ raiz: r, agora: AGORA + 5 * MIN, buscar: pronto, enviar });
   assert.ok(linhas.some((l) => l.includes("config/cliente.json") && l.includes("campo repos") && l.includes("trava dos repos só leitura está desligada")), linhas.join("\n"));
+});
+
+test("banco de pé sem as migrações novas vira problema próprio; em dia, nenhum", { skip: semBanco }, async (t) => {
+  const olhar = (url) => verificar({ raiz: raiz(), agora: AGORA, buscar: pronto, ambiente: { BRAIN_DB_URL: url } });
+  const banco = await bancoDeTeste(t);
+  const url = `${URL_TESTE}?options=${encodeURIComponent(`-c search_path=${banco.esquema}`)}`;
+  assert.deepEqual((await olhar(url)).map((p) => p.chave), ["banco:migracao"]);
+  await migrar(banco);
+  assert.deepEqual(await olhar(url), []);
 });

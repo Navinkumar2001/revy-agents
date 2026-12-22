@@ -36,16 +36,16 @@ async function subir(t, { andamento = [] } = {}) {
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const envios = [], meio = [], cancelados = [];
-  let segurar = null;
+  let segurar = null, parar = null;
   const claudeCode = {
     estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => [], enviar: async () => ({ mensagem: 'feito', custo: null, modelo: 'claude-code', uso: null }),
     mensagemNoMeio: () => ({ entregue: false }), naFrente: () => ({ entregue: false }), escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => andamento.splice(0), cancelar: () => true, falhas: () => [],
   };
   const agente = {
     estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [],
-    cancelar: (o) => { cancelados.push(o); return true; },
+    cancelar: (o) => { cancelados.push(o); parar?.({ mensagem: '_Parado a pedido._', parado: true }); return true; },
     mensagemNoMeio: (o) => { meio.push(o); return { entregue: true, id: `g${meio.length}` }; },
-    enviar: async (a) => { envios.push(a); const extra = segurar ? await segurar(a) : null; return { mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null, ...(extra && typeof extra === 'object' && extra) }; },
+    enviar: async (a) => { envios.push(a); const extra = segurar ? await Promise.race([segurar(a), new Promise((ok) => { parar = ok; })]) : null; return { mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null, ...(extra && typeof extra === 'object' && extra) }; },
   };
   const conversas = { ocultar: async () => ({ ocultas: 0 }), renomear: async (q, id, titulo) => ({ id, titulo }), donaDe: async () => 'ana', daPessoa: async (id) => { const g = BANCO.find((x) => x.id === id); return g ? { id: g.id, agente: g.agente } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
     listar: async (q, o = {}) => BANCO.filter((c) => (c.agente ?? null) === (o.agente && o.agente !== 'revy' ? o.agente : null)).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
@@ -202,6 +202,7 @@ test('gateway (agente inventado): Esc com a mensagem esperando para o turno e el
   await r.p.locator('#pedido').focus();
   await r.p.keyboard.press('Escape');
   await esperarPost(r, '/api/agente/cancelar');
+  for (let i = 0; i < 100 && !r.cancelados.length; i++) await r.p.waitForTimeout(50);
   assert.equal(r.cancelados.length, 1, 'o turno do gateway parou (chat.abort no servidor)');
   for (let i = 0; i < 100 && r.envios.length < 2; i++) await r.p.waitForTimeout(50);
   assert.equal(r.envios.length, 2, 'a mensagem que esperava rodou como o turno seguinte');

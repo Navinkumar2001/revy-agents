@@ -133,7 +133,8 @@ function mudarCron(raiz, id, mudar) {
 export function ligarRotina(raiz, id, ligada) {
   if (typeof ligada !== "boolean") throw new Error("ligada: true ou false");
   return mudarCron(raiz, id, (c) => {
-    if (eDeUmaVez(c)) throw new Error("lembrete de uma vez não desliga: apague ou mude pela conversa");
+    // Religar vale: o lembrete de um agente apagado passa desligado para a Revy.
+    if (eDeUmaVez(c) && !ligada) throw new Error("lembrete de uma vez não desliga: apague ou mude pela conversa");
     if (ligada) delete c.ligada; else c.ligada = false;
   });
 }

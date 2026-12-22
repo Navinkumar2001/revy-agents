@@ -17,6 +17,7 @@ import { lerPassos, lerTurnoAtual, lerTurnos, registrarPasso } from '../../ops/a
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { criarServidor } from './server.mjs';
+import { criarVisto } from './visto-por-motor.mjs';
 import { comandoDoCli, criarAgente, perguntarAoGateway, reiniciarSondaDoScope, scopeNaoSubiu } from './agente.mjs';
 import { juntar, novoPassos } from '../publico/passos.mjs';
 import { turnoGravavel } from '../publico/turnos.mjs';
@@ -97,6 +98,10 @@ test('claude órfão: só mata o pid que ainda é aquele claude (claude e a sess
   const r = await matarClaudeOrfao({ pid: 77, marca: CONVERSA, linhaDe: async () => (vivo ? `C:\\x\\claude.exe -p --resume ${CONVERSA.toUpperCase()}` : null), matar: (pid) => { mortos.push(pid); vivo = false; }, esperar: async () => {} });
   assert.equal(r, 'matou');
   assert.deepEqual(mortos, [77]);
+  // A checagem do card, com o nome dela no lugar de "claude".
+  assert.equal(await matarClaudeOrfao({ pid: 77, marca: CONVERSA, nome: 'revy-checagem', ...com(`claude --resume ${CONVERSA}`) }), 'outro');
+  vivo = true;
+  assert.equal(await matarClaudeOrfao({ pid: 77, marca: CONVERSA, nome: 'revy-checagem', linhaDe: async () => (vivo ? `/bin/sh -c : revy-checagem ${CONVERSA}` : null), matar: () => { vivo = false; }, esperar: async () => {} }), 'matou');
 });
 
 test('claude órfão de verdade: um processo com "claude" e a sessão na linha morre; um sem a sessão segue vivo', { timeout: 60_000 }, async (t) => {
@@ -533,18 +538,24 @@ test('reinício de verdade, OpenClaw: o painel morre no meio, o gateway acaba so
   const g = bancoDoGateway(estado, turno.entrada);
   g.janela('running', turno.desde + 100);
   const perguntas = [];
+  const gastos = [];
   const { s, registros, avisos, sessao } = await subirDeNovo(t, raiz, estado, { agente: criarAgente({ raiz, perguntar: async (...a) => { perguntas.push(a); return 'não devia rodar'; }, env: {} }),
-    preferenciasDeAviso: { ler: async () => 'tudo' } }); // o push da resposta pronta só sai no "Tudo" do Me avisar
+    gastos: { registrar: async (x) => { gastos.push(x); }, resumo: async () => ({ mes: 0, claudeMes: 0, conversa: 0 }) }, preferenciasDeAviso: { ler: async () => 'tudo' } }); // o push da resposta pronta só sai no "Tudo" do Me avisar
   const andamento = (await sessao.get('/api/agente/andamento')).andamento;
   assert.deepEqual(andamento.map((a) => [a.conversa, a.texto, a.agente, a.retomando]), [[CONVERSA, 'resume o relatório', AGENTE, true]], 'a página que voltou segue acompanhando');
   assert.equal((await sessao.post('/api/agente/mensagem', { texto: 'outra', conversa: CONVERSA, agente: AGENTE })).status, 503, 'não abre outro turno na mesma sessão');
+  const visto = criarVisto({ raiz });
+  visto.respondeu('claude', CONVERSA, [{ papel: 'user', texto: 'dito antes no Claude' }]);
   const indo = s.retomarChat();
   await esperar(80);
-  g.evento(1, turno.desde + 200, { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'O relatório diz X.' }] });
+  g.evento(1, turno.desde + 200, { role: 'assistant', stopReason: 'stop', provider: 'opencode-go', model: 'deepseek-v4.1-flash', usage: { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } }, content: [{ type: 'text', text: 'O relatório diz X.' }] });
   g.janela('done', turno.desde + 100);
   await indo;
+  assert.deepEqual(gastos, [{ pessoa: 'ana', conversa: CONVERSA, modelo: 'opencode-go/deepseek-v4.1-flash', custo: 0.15 }], 'o turno copiado do gateway também conta');
   g.fechar();
   assert.equal(perguntas.length, 0);
+  assert.match(visto.nota('claude', CONVERSA), /Pessoa: resume o relatório\nVocê: O relatório diz X\./, 'a resposta copiada do gateway falta ao Claude Code');
+  assert.equal(visto.nota('gateway', CONVERSA), null);
   const [quem, gravada] = registros.at(-1);
   assert.equal(quem, 'ana');
   assert.equal(gravada.agente, AGENTE);
@@ -660,8 +671,12 @@ test('gateway: lerMeioNoGateway acha as do meio pelo idempotencyKey "<id>:user" 
   assert.equal(lerMeio(['m1']).size, 0, 'ainda não entrou');
   g.evento(3, desde + 3000, { role: 'user', content: 'quantos?', idempotencyKey: 'm1:user', __openclaw: { steerTargetRunId: 'principal' } });
   g.evento(4, desde + 4000, { role: 'user', content: 'e depois?', idempotencyKey: 'm2:user' });
-  assert.deepEqual([...lerMeio(['m1', 'm2', 'm3'])], [['m1', { conduzida: true }], ['m2', { conduzida: false }]]);
+  assert.deepEqual([...lerMeio(['m1', 'm2', 'm3'])], [['m1', { conduzida: true, antes: 'Vou ler.' }], ['m2', { conduzida: false }]]);
   assert.deepEqual([...lerMeio(['m2'])], [['m2', { conduzida: false }]], 'só as pedidas');
+  // A fala que chamou tool já é texto entre passos: não vem de novo como a de antes da mensagem.
+  g.evento(5, desde + 5000, { role: 'assistant', stopReason: 'toolUse', content: [{ type: 'text', text: 'Abrindo.' }] });
+  g.evento(6, desde + 6000, { role: 'user', content: 'e agora?', idempotencyKey: 'm3:user' });
+  assert.deepEqual([...lerMeio(['m3'])], [['m3', { conduzida: false }]]);
   assert.equal(lerMeioNoGateway({ estado, entrada: '../fora', conversa: CONVERSA, desde, ids: ['m1'], abrir: () => { throw new Error('não abre'); } }).size, 0);
   g.fechar();
 });

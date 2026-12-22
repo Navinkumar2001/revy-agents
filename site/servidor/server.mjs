@@ -18,6 +18,7 @@ import { filaDe, pendentes, aprovar, recusar, mensagemDaProposta, linhasDoEvento
 import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/aprovacao/rotinas.mjs';
 import { descreverHorario, HORARIO_PERSONALIZADO, lerCrons, pastaDeEstado, removerCron } from '../../ops/aprovacao/crons.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
+import { listarCards } from '../../ops/esteira/cards.mjs';
 import { snapshot } from './estado.mjs';
 import { acaoRotina, canalDaRotina, estadoEventos, estadoRotinas, rotinasLigado } from './rotinas-tela.mjs';
 import { ehDeEvento } from '../../ops/rotinas/evento.mjs';
@@ -39,7 +40,7 @@ import { fimDaSaida } from '../publico/passos.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { criarRetomada, criarTurnosEmCurso, matarClaudeOrfao, notaDoContinuar, PASTA_DOS_TURNOS } from './retomar-chat.mjs';
 import { trocaDoTurno } from './troca-do-turno.mjs';
-import { turnoNoGateway } from '../../ops/agente/turno-no-gateway.mjs';
+import { gastoNoGateway, turnoNoGateway } from '../../ops/agente/turno-no-gateway.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
 import { criarExecutorDeRotinas } from '../../ops/rotinas/executor-claude.mjs';
 import { filaNoBanco } from '../../ops/rotinas/fila.mjs';
@@ -48,7 +49,7 @@ import { criarAvisos } from '../../ops/esteira/avisos.mjs';
 import { criarLeitorDoDeploy } from '../../ops/operacao/estado-do-deploy.mjs';
 import { criarLeitorGitHub } from '../../ops/esteira/vigia.mjs';
 import { enviosDoMotor } from '../../ops/aprovacao/envios-do-motor.mjs';
-import { criarRotasEsteira, ligarDespachante, ROTAS_POST_ESTEIRA } from './esteira.mjs';
+import { criarRotasEsteira, ligarEsteira, ROTAS_POST_ESTEIRA } from './esteira.mjs';
 import { criarBuscas } from '../../ops/prospeccao/busca.mjs';
 import { ehLoopbackDireto } from './loopback.mjs';
 import { LIMITE_TOOL, ROTA_TOOL, bancoDaProspeccao, criarRotasProspeccao, ehRotaPostProspeccao } from './prospeccao.mjs';
@@ -69,7 +70,8 @@ import { acaoProjeto, arquivoDeConhecimento, colheitaDe, estadoProjetos, hojeEmS
 import { memoriaProjetosLigada, coletaFontesLigada } from '../../ops/empresa/memoria-projetos.mjs';
 import { FONTES as FONTES_COLETA, coletaDisponivel, contaDaColeta, gravarChave, lerChaves } from '../../ops/conexoes/fontes-coleta.mjs';
 import { MAX_AUDIO_BYTES, audioLigado, transcrever } from './transcricao.mjs';
-import { bancoPreguicoso } from '../../ops/comum/banco.mjs';
+import { bancoPreguicoso, estadoDoBanco } from '../../ops/comum/banco.mjs';
+import { quandoForOPainel } from '../../ops/comum/painel-unico.mjs';
 import { avisarNoTelegram } from '../../ops/prospeccao/aviso-telegram.mjs';
 import { recuperarExecucoes } from '../../ops/prospeccao/rodadas.mjs';
 import { criarExecutor as criarExecutorDeRespostas } from '../../ops/prospeccao/executor.mjs';
@@ -98,6 +100,7 @@ import QRCode from 'qrcode';
 import { criarWhatsappPessoal, ROTAS_POST_WHATSAPP_PESSOAL } from './whatsapp-pessoal.mjs';
 import { CLAUDE_CODE, MODELOS, avisoDeModelo, conecteUmModelo, conectado as provedorConectado, provedoresConectados, provedorDe, padraoDaConversa, ehClaude, ehClaudeCode, ehClaudeCodeOpencode, escolhaDaConversa, opcoesDaConversa, seletoresDosTipos, TIPOS_SO_CLAUDE_CODE, temClaudeCodeDeepseek, versaoDoClaude } from '../../ops/agente/modelo.mjs';
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
+import { criarVisto, trocaDe } from './visto-por-motor.mjs';
 import { estadoAgentes, comUltimas, opcoesDoAgente, baixarMarcasDosModelos, aplicarAgente, etapaDoPedido, proporRotinaDoModelo, naFila } from './agentes.mjs';
 import { botDaRevy, botDaTela, conectarTelegram, desconectarTelegram, estadoTelegram } from './agentes-telegram.mjs';
 import { cancelarPareamento, esperarPareamento, iniciarPareamento, linkDoPareamento } from './pareamento-telegram.mjs';
@@ -339,7 +342,13 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     try {
       await conversas.registrar(t.dono, { id: t.conversa, projeto: typeof t.projeto === 'string' ? t.projeto : null, modelo: t.motor === 'claude-code' ? (t.modelo ?? null) : (t.escolha?.modelo ?? null), esforco: (t.motor === 'claude-code' ? t.esforco : t.escolha?.esforco) ?? null, ...(t.agente && { agente: t.agente }), ...(comConta && { contaClaude: t.conta }), mensagens: [...trocaDoTurno(pergunta, r, fala), ...pendentesDoMeio(r)] });
     } catch (e) { if (!e?.status) console.error(`Painel: a conversa retomada não foi gravada: ${e?.message ?? e}`); }
-    if (t.motor === 'openclaw' && Number.isFinite(r.custo)) { try { await gastos.registrar({ pessoa: t.dono, conversa: t.conversa, modelo, custo: r.custo }); } catch { /* sem banco */ } }
+    // Resposta copiada do gateway: o turno não passou pelo agente.enviar, que diria ao outro motor o que ele perdeu.
+    if (r.recuperada) criarVisto({ raiz }).respondeu('gateway', t.conversa, trocaDe(t.texto, r), segredosPadrao());
+    if (t.motor === 'openclaw') {
+      // Copiada do gateway ou interrompida: ninguém mediu o turno, e o gasto sai da transcrição.
+      const custo = Number.isFinite(r.custo) ? r.custo : await gastoNoGateway({ estado: estadoDosPassos(), entrada: t.entrada ?? t.dono, conversa: t.conversa, desde: t.comecou ?? t.desde });
+      if (Number.isFinite(custo)) { try { await gastos.registrar({ pessoa: t.dono, conversa: t.conversa, modelo, custo }); } catch { /* sem banco */ } }
+    }
     if (!r.interrompido && !r.parado && t.podePropor) { try { await proporRotinaDaFala(raiz, t.dono, t.agente ?? REVY, texto, agora()); } catch { /* a fala já foi */ } }
     // O aviso de agente de sempre: "Respondeu" só no Tudo do Me avisar; a resposta cortada pelo reinício pede o dono. Nunca lança.
     await avisoDeAgente.avisar({ pessoa: t.dono, agente: t.agente ?? null, evento: r.interrompido ? 'interrompida' : 'resposta', titulo: r.interrompido ? INTERROMPIDA : RESPONDEU, conversa: t.conversa });
@@ -356,7 +365,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     if (motor?.soClaudeCode) throw erro(409, 'Este agente não roda nesse modelo. Escolha outro no seletor.');
     return noGateway(t.escolha, () => agente.enviar({ texto, conversa: t.conversa, ...(typeof t.skill === 'string' && { skill: t.skill, chamada: t.chamada === true }), ...(t.anexos?.length && { anexos: t.anexos }), ...(t.projeto && { projeto: t.projeto }), ...(t.navegador && { navegador: t.navegador }),
       ...(t.tela && { tela: t.tela }), ...(t.criar && { criar: t.criar }), ...(t.resumo && { resumo: t.resumo }), escolha: t.escolha ?? {}, pessoa: t.sessao ?? undefined, ...(motor && { entrada: motor.entrada, agente: motor.agente }), nota, unidade,
-      ouvirNoMeio: true, meioAntes, aoMeio }));
+      ouvirNoMeio: true, meioAntes, aoMeio, gastoDesde: t.comecou ?? t.desde }));
   };
   // A linha "o painel reiniciou" nos passos ao vivo; as do meio que entram pela nota contam como lidas (a tela as sobe).
   const marcarRetomada = (t, modo, lidas = []) => {
@@ -368,6 +377,27 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     lerGateway: lerGateway ?? ((t) => turnoNoGateway({ estado: estadoDosPassos(), entrada: t.entrada ?? t.dono, conversa: t.conversa.toLowerCase(), desde: t.desde })),
     ...esperasDaRetomada,
   });
+  // O Claude Code nasce antes do servidor (iniciar): o gasto dele na chave do OpenCode entra no Consumo por aqui.
+  claudeCode?.contarGasto?.((g) => gastos.registrar(g));
+  // Uma conversa responde num motor por vez: a trava de cada motor só vê o próprio, e a pessoa pode trocar de modelo com um turno
+  // no meio. Vale da entrada na rota até a resposta estar gravada, e guarda o agente do turno. Em memória: o reinício a solta, e o
+  // turno que ele cortou fica com a retomada. A mensagem no meio do turno entra por outra rota (no-meio) e não passa aqui.
+  const conversasEmCurso = new Map();
+  const ocuparConversa = (quem, conversa, agente = null) => {
+    if (typeof conversa !== 'string') return () => {};
+    const chave = `${quem}:${conversa.toLowerCase()}`, turno = { agente };
+    if (conversasEmCurso.has(chave)) throw erro(503, OCUPADA);
+    conversasEmCurso.set(chave, turno);
+    return () => { if (conversasEmCurso.get(chave) === turno) conversasEmCurso.delete(chave); };
+  };
+  // O que um agente tem no meio, para o apagar esperar: um card aberto dele ou um turno (chat, retomada, rotina, Telegram).
+  const trabalhoDoAgente = async (id) => {
+    const card = esteiraLigada() ? (await listarCards(bancoEsteira, { agente: id })).find((c) => c.estado !== 'feito' && c.estado !== 'cancelado') : null;
+    if (card) return { card: card.numero };
+    const dele = (t) => t.agente === id;
+    const respondendo = [...conversasEmCurso.values()].some(dele) || Object.keys(lerPessoas(raiz)).some((p) => [claudeCode, agente, retomada].some((m) => (m?.andamento?.(p) ?? []).some(dele)));
+    return respondendo ? { respondendo } : null;
+  };
   // Esteira do Desenvolvedor (entrega 1): só existe com o módulo ligado na subida. Desligado, nada muda no painel.
   // Em produção `banco` é a função preguiçosa (ops/comum/banco.mjs); a esteira e as rotas dela esperam o objeto com `consultar`.
   // WhatsApp pessoal da tela Conexões (whatsapp-pessoal.mjs): o da própria pessoa, não o canal WhatsApp da Revy.
@@ -396,7 +426,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   });
   const esteira = moduloLigado('desenvolvedor', raiz)
     ? (esteiraInjetada ?? criarEsteira({
-        raiz, banco: bancoEsteira, claudeCode, ciclo: claudeCode.ciclo, sincronizar, conversas, agora, durante, env: env ?? process.env, home: casaClaude, vagas: claudeCode.vagas ?? null,
+        raiz, banco: bancoEsteira, claudeCode, ciclo: claudeCode.ciclo, sincronizar, conversas, agora, durante, env: env ?? process.env, home: casaClaude, vagas: claudeCode.vagas ?? null, matarOrfao: matarClaudeOrfao,
         avisos: avisosDaEsteira(),
         // O vigia das PRs prontas lê CI e comentários com o gh do servidor (ops/esteira/vigia.mjs).
         github: criarLeitorGitHub(),
@@ -700,7 +730,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê a tela da VPS.');
         return await telaVps.http(pedido, resposta, caminho);
       }
-      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|sino|rotinas|agentes|esteira|prospeccao|pessoas|perfil|consumo|canal-whatsapp|whatsapp-pessoal|limites|configuracoes)(\/|$)/.test(caminho)) {
+      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|sino|rotinas|agentes|esteira|prospeccao|pessoas|perfil|consumo|canal-whatsapp|whatsapp-pessoal|limites|configuracoes|banco)(\/|$)/.test(caminho)) {
         // O dono edita a pasta da Revy direto: não passa pela fila, mas o git acompanha como nas aprovações.
         // Quem está no painel: a pessoa da sessão; o login antigo (pessoa null) cai no único dono ou em PAINEL_DONO.
         const estadoDoAgente = () => agente.estado(sessaoAtual.pessoa ?? undefined);
@@ -1076,6 +1106,12 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             try { c = contasComposio.vistas(eu()).find(x => x.toolkit === 'github') ?? null; } catch { /* registro ilegível: conta como não ligado */ }
             return {...dev,agentes:{ligado:Boolean(c),conta:c?.conta || null}};
           };
+          // A faixa "banco fora do ar" (aviso-banco.mjs). Fora do /saude, que o Docker e o instalador leem sem esperar o banco.
+          if (caminho === '/api/banco') {
+            resposta.setHeader('Cache-Control','no-store');
+            const estado = await estadoDoBanco(servidor.abrirBanco);
+            return json(200,{banco:estado,...(estado === 'fora' && ehDono() && (env ?? process.env).BRAIN_SUPERVISOR === 'docker' && {comando:'docker compose up -d'})});
+          }
           if (caminho === '/api/configuracoes/github') {
             if (!ehDono()) throw erro(403,'Só o dono.');
             resposta.setHeader('Cache-Control','no-store');
@@ -1092,7 +1128,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             ]);
             const logado = cc?.estado === 'logado' || Boolean(contas?.some(c => c.estado === 'logado'));
             return json(200,{
-              claude:{disponivel:claudeLigado,logado,dica:logado ? null : cc?.dica ?? null,contas:contas ? contas.map(c => ({nome:c.nome,estado:c.estado,uso:Number.isFinite(c.limites?.janelas?.cincoHoras?.uso) ? c.limites.janelas.cincoHoras.uso : null})) : null},
+              claude:{disponivel:claudeLigado,logado,dica:logado ? null : cc?.dica ?? null,contas:contas ? contas.map(c => ({nome:c.nome,estado:c.estado,...(c.nunca && {nunca:true}),uso:Number.isFinite(c.limites?.janelas?.cincoHoras?.uso) ? c.limites.janelas.cincoHoras.uso : null})) : null},
               deepseek:{via:provedorConectado('opencode-go',ambiente) ? 'opencode-go' : provedorConectado('deepseek',ambiente) ? 'deepseek' : null},
               composio:{ligada:composioLigada()},
               github,
@@ -1408,7 +1444,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         }
         if (caminho === '/api/agentes/criar' || caminho === '/api/agentes/salvar' || caminho === '/api/agentes/aprende' || caminho === '/api/agentes/apagar') {
           dono(); if (!ehDono()) throw erro(403,'Só o dono.');
-          const { mexidos, ...r } = await aplicarAgente({ raiz, acao: caminho.slice(13), id: dados.id, dados: dados.dados, regenerar, reiniciar: () => reiniciar(['gateway'],{raiz}), agora: agora(), env: env ?? process.env, pessoa: eu(), pedido: dados.pedido, gravar: gravarNoGit });
+          const { mexidos, ...r } = await aplicarAgente({ raiz, acao: caminho.slice(13), id: dados.id, dados: dados.dados, regenerar, reiniciar: () => reiniciar(['gateway'],{raiz}), agora: agora(), env: env ?? process.env, pessoa: eu(), trabalho: trabalhoDoAgente, pedido: dados.pedido, gravar: gravarNoGit });
           const proposta = caminho === '/api/agentes/criar' && dados.modelo ? await proporRotinaDoModelo({ raiz, pessoa: eu(), agente: r.id, modelo: dados.modelo, agora: agora() }) : null;
           return json(200,proposta ? { ...r, proposta } : r);
         }
@@ -1655,7 +1691,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // Continuar do aviso de interrompido: as do meio que o agente não leu vão numa nota antes do pedido; a bolha fica só com o pedido.
           const notaContinuar = dados.continuar === true && typeof dados.conversa === 'string' ? notaDoContinuar(turnosDoChat.lerContinuar(quem,dados.conversa.toLowerCase())) : null;
           // O marcador de ocupado cobre a rota toda (envio, gravação e push): o deploy não reinicia o painel no meio.
-          const desfazerApresentacao = await comecarApresentacao(dados,motor,quem);
+          const soltarConversa = ocuparConversa(quem,dados.conversa,motor?.agente);
+          const desfazerApresentacao = await comecarApresentacao(dados,motor,quem).catch(e => { soltarConversa(); throw e; });
           // O turno em curso fica em disco até a troca ir para o banco, com as mensagens do meio (retomar-chat.mjs).
           const turno = desfazerApresentacao || typeof dados.conversa !== 'string' ? null : turnosDoChat.abrir({ motor:'claude-code', dono:quem, conversa:dados.conversa.toLowerCase(), agente:motor?.agente ?? null, texto:typeof dados.texto === 'string' ? dados.texto : '', ...(typeof dados.skill === 'string' && {skill:dados.skill,chamada:dados.chamada === true}), ...(Array.isArray(dados.anexos) && dados.anexos.length && {anexos:dados.anexos.filter(a => typeof a === 'string')}), ...(typeof dados.projeto === 'string' && {projeto:dados.projeto}), ...(typeof dados.resumo === 'string' && {resumo:dados.resumo}), modelo:modeloCC, esforco:typeof dados.esforco === 'string' ? dados.esforco : null, ...(conta && {conta}), ...(notaContinuar && {nota:notaContinuar}), podePropor:true, desde:agora(), comecou:agora() });
           const r = await durante(async () => {
@@ -1674,7 +1711,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             await proporDaFala(quem,motor,r.mensagem);
             avisoDeAgente.avisar({pessoa:quem,agente:motor?.agente ?? null,evento:'resposta',titulo:RESPONDEU,conversa:dados.conversa}).catch(() => {});
             return r;
-          }).catch(e => { desfazerApresentacao?.(); throw e; }).finally(() => turno?.fechar());
+          }).catch(e => { desfazerApresentacao?.(); throw e; }).finally(() => { turno?.fechar(); soltarConversa(); });
           resposta.setHeader('Cache-Control','no-store');
           return json(200,{...r,escolha:{modelo:modeloCC,esforco:dados.esforco ?? null,...(comConta && {conta,...(avisoConta && {avisoConta})})}});
         }
@@ -1707,7 +1744,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // Continuar do aviso de interrompido: as do meio que o agente não leu vão numa nota antes do pedido; a bolha fica só com o pedido.
           const notaContinuar = dados.continuar === true && typeof dados.conversa === 'string' ? notaDoContinuar(turnosDoChat.lerContinuar(quem,dados.conversa.toLowerCase())) : null;
           // O marcador de ocupado cobre a rota toda (envio, gastos, gravação e push): o deploy não reinicia o painel no meio.
-          const desfazerApresentacao = await comecarApresentacao(dados,motor,quem);
+          const soltarConversa = ocuparConversa(quem,dados.conversa,motor?.agente);
+          const desfazerApresentacao = await comecarApresentacao(dados,motor,quem).catch(e => { soltarConversa(); throw e; });
           // O turno em curso fica em disco até a troca ir para o banco: o painel que reiniciar no meio o retoma (retomar-chat.mjs).
           // A apresentação não: a marca dela volta sozinha em 10 min. `unidade`: o scope do CLI, que segue vivo sem o painel.
           const unidade = `brain-chat-${randomUUID()}`;
@@ -1715,7 +1753,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const r = await durante(async () => {
           let r;
           try { r = await noGateway(escolha, () => agente.enviar({...dados,texto:paraOAgente(dados.texto),navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined,entrada:motor?.entrada,agente:motor?.agente,unidade,nota:notaContinuar,ouvirNoMeio:!desfazerApresentacao,...(turno && {aoMeio:(meio) => turno.atualizar({meio})})})); }
-          catch (e) { if (e.status === 499) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal}); throw e; }
+          catch (e) {
+            if (e.status === 499) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal});
+            if (e.custo > 0) { try { await gastos.registrar({pessoa:quem,conversa:conversaDoSinal,modelo:escolha.modelo,custo:e.custo}); } catch { /* sem banco */ } }
+            throw e;
+          }
           // Turno que terminou (respondido ou parado): o guardado de um Continuar antigo sai, usado ou não.
           if (typeof dados.conversa === 'string') turnosDoChat.apagarContinuar(dados.conversa.toLowerCase());
           if (r.parado) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal});
@@ -1730,7 +1772,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // Resposta pronta com a aba fechada ou o celular bloqueado: push. O texto não vai na notificação (tela bloqueada).
           if (typeof dados.conversa === 'string') avisoDeAgente.avisar({pessoa:quem,agente:motor?.agente ?? null,evento:'resposta',titulo:RESPONDEU,conversa:dados.conversa}).catch(() => {});
           return r;
-          }).catch(e => { desfazerApresentacao?.(); throw e; }).finally(() => turno?.fechar());
+          }).catch(e => { desfazerApresentacao?.(); throw e; }).finally(() => { turno?.fechar(); soltarConversa(); });
           return json(200,{...r,escolha,...(aviso && {aviso})});
         }
         // WhatsApp pessoal: só o dono, sempre o da própria sessão (whatsapp-pessoal.mjs).
@@ -1882,8 +1924,12 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       }
       terminar(200, /^text\/(javascript|css)/.test(estatico.tipo) ? VERSAO.marcar(conteudo.toString('utf8'), caminho) : conteudo);
     } catch (falha) {
-      if (caminho.startsWith('/api/')) return json(falha.status || (falha.code === 'ENOENT' ? 404 : 500),{erro:falha.status ? falha.message : caminho.startsWith('/api/skills') ? 'Não foi possível abrir a skill.' : 'Não foi possível concluir. Tente atualizar.',...(falha.codigo && {codigo:falha.codigo})});
-      terminar(falha.status || 500, falha.status ? falha.message : 'Não foi possível ler o estado local. Tente atualizar.');
+      // Resposta que já começou não muda de status: fecha. E `status` de comando que falhou é código de saída (1, 128), não HTTP:
+      // o Node recusa ou deixa o pedido pendurado, e a mensagem dele não é para a tela.
+      if (resposta.headersSent) return resposta.destroy();
+      const status = Number.isInteger(falha?.status) && falha.status >= 400 && falha.status <= 599 ? falha.status : null;
+      if (caminho.startsWith('/api/')) return json(status ?? (falha?.code === 'ENOENT' ? 404 : 500),{erro:status ? falha.message : caminho.startsWith('/api/skills') ? 'Não foi possível abrir a skill.' : 'Não foi possível concluir. Tente atualizar.',...(falha?.codigo && {codigo:falha.codigo})});
+      terminar(status ?? 500, status ? falha.message : 'Não foi possível ler o estado local. Tente atualizar.');
     }
   });
 
@@ -1928,6 +1974,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   return servidor;
 }
 
+const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 const RETOMANDO = 'Esta conversa ainda está respondendo: o painel reiniciou e está retomando a resposta. Aguarde.';
 // O Parar de um turno retomado que ainda corre no gateway: parar o scope do CLI (agente.mjs) manda SIGTERM ao CLI, que aborta o
 // turno no gateway. Só o nome que o painel dá (brain-chat-<uuid>), só no linux.
@@ -1954,9 +2001,6 @@ function iniciar() {
     const porta = Number(process.env.PAINEL_PORT || 8787);
     if (!Number.isInteger(porta) || porta < 1 || porta > 65535) throw new Error();
     const raizDoPainel = raizDoWorkspace();
-    // Scope de `claude` sobrevive ao restart do painel: na subida todo que existir é órfão.
-    const { parados } = pararEscoposOrfaos({ prefixoUnits: lerCliente(raizDoPainel).prefixoUnits });
-    if (parados > 0) console.log(`Painel: ${parados} scope(s) de claude órfão(s) parado(s).`);
     // O banco é um só para o painel e para o chat do agente de Prospecção (que abre a execução do token do MCP); a porta é a real,
     // a que o MCP usa no loopback.
     const banco = bancoPreguicoso({ raiz: raizDoPainel, env: process.env });
@@ -1965,7 +2009,7 @@ function iniciar() {
     const historico = (pessoa, id, opcoes) => conversasDoBanco.historico(pessoa, id, opcoes);
     const claudeCode = criarClaudeCode({ raiz: raizDoPainel, env: process.env, estadoPassos: () => estadoDoOpenClaw(), vagas: criarVagas({ maximo: maximoDeProcessos(process.env) }), prospeccao: { banco: bancoDaProspeccao(banco), porta }, historico });
     let ocupacao = null;
-    try { ocupacao = criarOcupacao(arquivoDoMarcador(pastaDeEstado(raizDoPainel))); } catch { /* fora do git: sem deploy automático para segurar */ }
+    try { ocupacao = criarOcupacao(arquivoDoMarcador(pastaDeEstado(raizDoPainel)), { limparJa: false }); } catch { /* fora do git: sem deploy automático para segurar */ }
     const validador = criarValidador({ raiz: raizDoPainel });
     const servidor = criarServidor({
       raiz: raizDoPainel,
@@ -1983,70 +2027,80 @@ function iniciar() {
       validador,
     });
     servidor.on('close', () => validador.parar());
-    // Turnos do chat comum que o reinício cortou (retomar-chat.mjs): depois do pararEscoposOrfaos, nenhum claude antigo mexe na
-    // worktree enquanto a conversa roda de novo.
-    servidor.retomarChat().catch((e) => console.error(`Painel: o chat não retomou: ${e?.message ?? e}`));
-    // Worktrees de conversa do Claude Code paradas há 7 dias saem (a branch fica).
-    claudeCode.limpar().catch(() => {});
-    setInterval(() => claudeCode.limpar().catch(() => {}), 6 * 3600_000).unref();
-    // Com o Claude ou o OpenCode em uso, o uso de cada conta é lido a cada 10 minutos (leitura-do-uso.mjs).
-    setInterval(() => servidor.leituraDoUso.tique(), 60_000).unref();
-    // Esteira (módulo desenvolvedor): os scopes órfãos já pararam acima; só então o recuperar reabre as etapas, e só depois
-    // o despachante começa (na hora, com o relógio de rede). O servidor ao fechar para os dois.
-    if (servidor.esteira) {
-      const esteira = servidor.esteira;
-      let desligar = null, fechado = false;
-      servidor.on('close', () => { fechado = true; desligar?.(); });
-      Promise.resolve().then(() => esteira.recuperar()).catch((e) => console.error(`Painel: a esteira não recuperou: ${e?.message ?? e}`)).then(() => {
-        if (fechado) return;
-        desligar = ligarDespachante(esteira, raizDoPainel);
-      });
-    }
-    // Prospecção: busca que o restart cortou vira interrompida e o container dela sai.
-    // E a execução do chat que ficou `rodando` morreu com o processo: fecha, senão o agente trava no 409 e o token seguiria vivo.
+    // O trabalho de fundo é de um painel só por banco (ops/comum/painel-unico.mjs): a cópia que um card ou uma pessoa abrir com o
+    // mesmo banco mostra as telas e não reabre card, rotina nem conversa. Começa quando o banco responde.
     let pararRespostas = null;
-    if (moduloLigado('prospeccao', raizDoPainel)) {
-      // Rodada de respostas: o serviço grava `na-fila` + NOTIFY e o executor roda o claude restrito aqui, na vaga do painel.
-      // Só depois de fechar o que ficou `rodando`: a que estava `na-fila` segue na fila.
-      const executorDeRespostas = criarExecutorDeRespostas({ raiz: raizDoPainel, banco: bancoDaProspeccao(banco), vagas: claudeCode.vagas, porta, rodar: (pedido) => claudeCode.usoRecente.durante(() => rodarDoClaude(pedido)), env: process.env, bin: BINARIO(process.env) });
-      pararRespostas = () => executorDeRespostas.parar().catch(() => {});
-      recuperarExecucoes(bancoDaProspeccao(banco)).catch((e) => console.error(`Painel: as execuções da prospecção não se recuperaram: ${e?.message ?? e}`)).then(() => executorDeRespostas.iniciar());
-    }
-    servidor.buscasDaProspeccao?.recuperar().catch((e) => console.error(`Painel: as buscas da prospecção não se recuperaram: ${e?.message ?? e}`));
-    // Rotina de horário de agente que conversa no Claude Code (o de esteira e o de Prospecção): o timer abre a conversa e
-    // põe o item na fila; aqui ela roda no Claude Code, nessa conversa, como uma mensagem do chat (ops/rotinas/no-chat.mjs).
-    // Um item por vez, a cada 30 s. Sem rotina desses agentes, o tique não consulta o banco.
-    {
-      const rotinasNoChat = criarRotinasNoChat({
-        raiz: raizDoPainel, fila: filaNoBanco(servidor.abrirBanco), conversas: criarConversas(banco), claudeCode,
-        enviar: entregaDoAmbiente(raizDoPainel, { ambiente: process.env }), durante: (fn) => (ocupacao ? ocupacao.durante(fn) : fn()), avisar: servidor.avisarAgente,
-      });
-      let relogioNoChat = null, noChatFechado = false;
-      servidor.on('close', () => { noChatFechado = true; clearInterval(relogioNoChat); });
-      Promise.resolve().then(() => rotinasNoChat.recuperar()).catch((e) => console.error(`Painel: as rotinas no chat não recuperaram: ${e?.message ?? e}`)).then(() => {
-        if (noChatFechado) return;
-        relogioNoChat = setInterval(() => { rotinasNoChat.tique().catch((e) => console.error(`Painel: rotina no chat falhou: ${e?.message ?? e}`)); }, 30_000);
-        relogioNoChat.unref();
-      });
-    }
-    // Rotinas por evento com executor claude-code: só com o módulo ligado na subida; desligado, nada é criado. O recuperar
-    // devolve à fila o que morreu com o processo anterior e só depois o relógio de 60 s começa. Um item por vez.
-    if (moduloLigado('rotinasEvento', raizDoPainel)) {
-      const executorRotinas = criarExecutorDeRotinas({
-        raiz: raizDoPainel, fila: filaNoBanco(servidor.abrirBanco), claudeCode, esteira: servidor.esteira, registro: servidor.aprovacoes, github: criarGitHub(),
-        enviarAoDono: (texto, opcoes) => enviosDoMotor(raizDoPainel, { ambiente: process.env }).enviarAoDono(texto, opcoes),
-      });
-      let relogioRotinas = null, rotinasFechadas = false;
-      servidor.on('close', () => { rotinasFechadas = true; clearInterval(relogioRotinas); });
-      Promise.resolve().then(() => executorRotinas.recuperar()).catch((e) => console.error(`Painel: as rotinas por evento não recuperaram: ${e?.message ?? e}`)).then(() => {
-        if (rotinasFechadas) return;
-        relogioRotinas = setInterval(() => { executorRotinas.tique().catch(() => {}); }, 60_000);
-        relogioRotinas.unref();
-      });
-    }
-    servidor.on('error', () => {
-      console.error('Painel: não foi possível abrir a porta local.');
-      process.exitCode = 1;
+    const comecarFundo = () => quandoForOPainel(() => {
+      // Turnos do chat comum que o reinício cortou (retomar-chat.mjs): depois do pararEscoposOrfaos, nenhum claude antigo mexe na
+      // worktree enquanto a conversa roda de novo.
+      servidor.retomarChat().catch((e) => console.error(`Painel: o chat não retomou: ${e?.message ?? e}`));
+      // Worktrees de conversa do Claude Code paradas há 7 dias saem (a branch fica).
+      claudeCode.limpar().catch(() => {});
+      setInterval(() => claudeCode.limpar().catch(() => {}), 6 * 3600_000).unref();
+      // Com o Claude ou o OpenCode em uso, o uso de cada conta é lido a cada 10 minutos (leitura-do-uso.mjs).
+      setInterval(() => servidor.leituraDoUso.tique(), 60_000).unref();
+      // Esteira (módulo desenvolvedor): os scopes órfãos já pararam acima; só então o recuperar reabre as etapas, e só depois
+      // o despachante começa (na hora, com o relógio de rede). O servidor ao fechar para os dois.
+      if (servidor.esteira) {
+        servidor.on('close', ligarEsteira(servidor.esteira, raizDoPainel));
+      }
+      // Prospecção: busca que o restart cortou vira interrompida e o container dela sai.
+      // E a execução do chat que ficou `rodando` morreu com o processo: fecha, senão o agente trava no 409 e o token seguiria vivo.
+      if (moduloLigado('prospeccao', raizDoPainel)) {
+        // Rodada de respostas: o serviço grava `na-fila` + NOTIFY e o executor roda o claude restrito aqui, na vaga do painel.
+        // Só depois de fechar o que ficou `rodando`: a que estava `na-fila` segue na fila.
+        const executorDeRespostas = criarExecutorDeRespostas({ raiz: raizDoPainel, banco: bancoDaProspeccao(banco), vagas: claudeCode.vagas, porta, rodar: (pedido) => claudeCode.usoRecente.durante(() => rodarDoClaude(pedido)), env: process.env, bin: BINARIO(process.env) });
+        pararRespostas = () => executorDeRespostas.parar().catch(() => {});
+        recuperarExecucoes(bancoDaProspeccao(banco)).catch((e) => console.error(`Painel: as execuções da prospecção não se recuperaram: ${e?.message ?? e}`)).then(() => executorDeRespostas.iniciar());
+      }
+      servidor.buscasDaProspeccao?.recuperar().catch((e) => console.error(`Painel: as buscas da prospecção não se recuperaram: ${e?.message ?? e}`));
+      // Rotina de horário de agente que conversa no Claude Code (o de esteira e o de Prospecção): o timer abre a conversa e
+      // põe o item na fila; aqui ela roda no Claude Code, nessa conversa, como uma mensagem do chat (ops/rotinas/no-chat.mjs).
+      // Um item por vez, a cada 30 s. Sem rotina desses agentes, o tique não consulta o banco.
+      {
+        const rotinasNoChat = criarRotinasNoChat({
+          raiz: raizDoPainel, fila: filaNoBanco(servidor.abrirBanco), conversas: criarConversas(banco), claudeCode,
+          enviar: entregaDoAmbiente(raizDoPainel, { ambiente: process.env }), durante: (fn) => (ocupacao ? ocupacao.durante(fn) : fn()), avisar: servidor.avisarAgente,
+        });
+        let relogioNoChat = null, noChatFechado = false;
+        servidor.on('close', () => { noChatFechado = true; clearInterval(relogioNoChat); });
+        Promise.resolve().then(() => rotinasNoChat.recuperar()).catch((e) => console.error(`Painel: as rotinas no chat não recuperaram: ${e?.message ?? e}`)).then(() => {
+          if (noChatFechado) return;
+          relogioNoChat = setInterval(() => { rotinasNoChat.tique().catch((e) => console.error(`Painel: rotina no chat falhou: ${e?.message ?? e}`)); }, 30_000);
+          relogioNoChat.unref();
+        });
+      }
+      // Rotinas por evento com executor claude-code: só com o módulo ligado na subida; desligado, nada é criado. O recuperar
+      // devolve à fila o que morreu com o processo anterior e só depois o relógio de 60 s começa. Um item por vez.
+      if (moduloLigado('rotinasEvento', raizDoPainel)) {
+        const executorRotinas = criarExecutorDeRotinas({
+          raiz: raizDoPainel, fila: filaNoBanco(servidor.abrirBanco), claudeCode, esteira: servidor.esteira, registro: servidor.aprovacoes, github: criarGitHub(),
+          enviarAoDono: (texto, opcoes) => enviosDoMotor(raizDoPainel, { ambiente: process.env }).enviarAoDono(texto, opcoes),
+        });
+        let relogioRotinas = null, rotinasFechadas = false;
+        servidor.on('close', () => { rotinasFechadas = true; clearInterval(relogioRotinas); });
+        Promise.resolve().then(() => executorRotinas.recuperar()).catch((e) => console.error(`Painel: as rotinas por evento não recuperaram: ${e?.message ?? e}`)).then(() => {
+          if (rotinasFechadas) return;
+          relogioRotinas = setInterval(() => { executorRotinas.tique().catch(() => {}); }, 60_000);
+          relogioRotinas.unref();
+        });
+      }
+    }, { raiz: raizDoPainel });
+    // Nada que mexe no que já está rodando acontece antes de a porta ser deste processo: com a porta tomada, quem está nela é o
+    // painel de verdade, com as conversas e o marcador dele. `listening` vem antes de qualquer pedido.
+    let soltarFundo = null;
+    servidor.on('close', () => soltarFundo?.());
+    servidor.once('listening', () => {
+      // Scope de `claude` sobrevive ao restart do painel: na subida todo que existir é órfão.
+      const { parados } = pararEscoposOrfaos({ prefixoUnits: lerCliente(raizDoPainel).prefixoUnits });
+      if (parados > 0) console.log(`Painel: ${parados} scope(s) de claude órfão(s) parado(s).`);
+      try { ocupacao?.limpar(); } catch { /* sem apagar a sobra o deploy só espera à toa */ }
+      soltarFundo = comecarFundo();
+    });
+    servidor.on('error', (e) => {
+      if (servidor.listening) return console.error(`Painel: erro no servidor: ${e?.message ?? e}`);
+      console.error(`Painel: não foi possível abrir a porta local (${e?.code ?? 'erro'}).`);
+      process.exit(1);
     });
     // Deploy (systemd) manda SIGTERM: fecha as chamadas de voz antes de sair, para o Google não continuar a sessão.
     const encerrar = () => {
@@ -2055,6 +2109,8 @@ function iniciar() {
       Promise.resolve(pararRespostas?.()).finally(() => servidor.close(() => process.exit(0)));
       setTimeout(() => process.exit(0), 10_000).unref();
     };
+    // Promessa sem `catch` em qualquer canto derrubaria o painel com todas as conversas junto: fica no log.
+    process.on('unhandledRejection', (e) => console.error(`Painel: promessa sem tratamento: ${e?.stack ?? e}`));
     process.once('SIGTERM', encerrar);
     process.once('SIGINT', encerrar);
     const host = hospedeDoPainel();

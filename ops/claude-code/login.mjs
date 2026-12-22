@@ -53,7 +53,7 @@ export async function versaoDoClaude({ executar = executarSimples, bin = BINARIO
   }
 }
 
-export async function estadoDoClaude({ executar = executarSimples, bin = BINARIO(), agora = Date.now(), env, ambiente = process.env } = {}) {
+export async function estadoDoClaude({ executar = executarSimples, bin = BINARIO(), agora = Date.now(), env, ambiente = process.env, home = homedir(), existe = existsSync } = {}) {
   const [DICA_LOGIN, DICA_AUSENTE] = doApp(ambiente) ? [DICA_LOGIN_APP, DICA_AUSENTE_APP]
     : ambiente.BRAIN_SUPERVISOR === "docker" ? [DICA_LOGIN_DOCKER, DICA_AUSENTE_DOCKER]
       : [DICA_LOGIN_VPS, DICA_AUSENTE_VPS];
@@ -62,7 +62,13 @@ export async function estadoDoClaude({ executar = executarSimples, bin = BINARIO
   catch (e) { return e?.code === "ENOENT" ? { estado: "ausente", dica: DICA_AUSENTE } : { estado: "expirou", dica: DICA_LOGIN }; }
   let info;
   try { info = JSON.parse(r.stdout); } catch { return { estado: "expirou", dica: DICA_LOGIN }; }
-  if (info?.loggedIn !== true) return { estado: "expirou", dica: DICA_LOGIN };
+  if (info?.loggedIn !== true) {
+    // `nunca`: sem o arquivo do login, não há o que ter expirado; a tela diz "ainda não entrou". O estado segue "expirou",
+    // que é o que todo mundo lê para saber que esta conta não responde.
+    const pasta = env?.CLAUDE_CONFIG_DIR || ambiente.CLAUDE_CONFIG_DIR || join(home, ".claude");
+    const nunca = info?.loggedIn === false && !existe(join(pasta, ".credentials.json"));
+    return { estado: "expirou", dica: DICA_LOGIN, ...(nunca && { nunca }) };
+  }
   if (info.loginExpiresAt !== undefined) {
     const vence = Date.parse(info.loginExpiresAt);
     if (!Number.isFinite(vence) || vence <= agora) return { estado: "expirou", dica: DICA_LOGIN };

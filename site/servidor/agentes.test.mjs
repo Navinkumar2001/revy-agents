@@ -1,4 +1,5 @@
 // Tela Equipe: a Revy primeiro, as contas que sumiram do registro somem do agente, e só o dono lê a rota.
+import { ligarRotina } from '../../ops/aprovacao/rotinas.mjs';
 import { PROSPECCAO_PADRAO } from '../../ops/prospeccao/config.mjs';
 import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
 import { AVISO_SEM_CHAVE_DOS_DOIS } from '../../ops/agente/modelo.mjs';
@@ -183,14 +184,17 @@ test('gateway recusou: o arquivo volta', async (t) => {
   assert.equal(existsSync(join(raiz, 'privado/gustavo/agentes/financas')), false);
 });
 
-test('apagar devolve as rotinas à Revy', async (t) => {
+test('apagar passa as rotinas para a Revy desligadas, com o nome de quem eram, e religar funciona', async (t) => {
   const raiz = await oficina(t);
   await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
   await writeFile(arquivoCrons(raiz), JSON.stringify([{ id: 'a', agente: 'financas' }, { id: 'b' }]));
   const r = await aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: regenera() });
   assert.equal(r.rotinasMovidas, 1);
-  assert.deepEqual(JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8')), [{ id: 'a' }, { id: 'b' }]);
+  const lista = () => JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8'));
+  assert.deepEqual(lista(), [{ id: 'a', ligada: false, veioDe: novo.nome }, { id: 'b' }]);
   assert.equal(r.mexidos.length, 2);
+  ligarRotina(raiz, 'a', true);
+  assert.deepEqual(lista(), [{ id: 'a', veioDe: novo.nome }, { id: 'b' }]);
 });
 
 test('dois criar iguais em paralelo: um 200 e um 409', async (t) => {
@@ -281,14 +285,14 @@ test('apagar: o gateway recusou, a pasta do agente continua e a mensagem é de a
 test('apagar recusado: só as rotinas movidas voltam; o que foi escrito nesse meio tempo fica', async (t) => {
   const raiz = await oficina(t);
   await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
-  await writeFile(arquivoCrons(raiz), JSON.stringify([{ id: 'a', agente: 'financas' }, { id: 'b' }]));
+  await writeFile(arquivoCrons(raiz), JSON.stringify([{ id: 'a', agente: 'financas' }, { id: 'b' }, { id: 'c', agente: 'financas', ligada: false }]));
   let primeira = true;
   const regenerar = async () => {
-    if (primeira) { primeira = false; await writeFile(arquivoCrons(raiz), JSON.stringify([{ id: 'a' }, { id: 'b' }, { id: 'nova' }])); }
+    if (primeira) { primeira = false; await writeFile(arquivoCrons(raiz), JSON.stringify([...JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8')), { id: 'nova' }])); }
     throw new Error('não');
   };
   await assert.rejects(aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar }), (e) => e.status === 500);
-  assert.deepEqual(JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8')), [{ id: 'a', agente: 'financas' }, { id: 'b' }, { id: 'nova' }]);
+  assert.deepEqual(JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8')), [{ id: 'a', agente: 'financas' }, { id: 'b' }, { id: 'c', ligada: false, agente: 'financas' }, { id: 'nova' }]);
 });
 
 test('criar com nome que vira um id já usado diz o endereço', async (t) => {
@@ -580,6 +584,18 @@ test('POST /api/agentes/cor: o dono grava a cor da conversa (sem mexer no gatewa
   assert.equal('cor' in JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes.vendas, false);
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
   assert.equal((await cor(colab, { id: 'vendas', cor: '#e25c9e' })).status, 403);
+});
+
+test('apagar agente que está respondendo ou com card aberto: recusa (409) com a frase e nada muda; livre, apaga', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: { ...novo, nome: 'Zq Teste' }, regenerar: regenera() });
+  const antes = readFileSync(arquivoAgentes(raiz), 'utf8'), regenerar = regenera(), vistos = [];
+  const apagar = (trabalho) => aplicarAgente({ raiz, acao: 'apagar', id: 'zq-teste', regenerar, trabalho: async (id) => { vistos.push(id); return trabalho; } });
+  await assert.rejects(apagar({ respondendo: true }), (e) => e.status === 409 && e.message === 'Zq Teste está trabalhando agora. Espere terminar ou pare a resposta antes de apagar.');
+  await assert.rejects(apagar({ card: 21 }), (e) => e.status === 409 && e.message === 'Zq Teste ainda tem o card 21 aberto. Termine ou cancele o card antes de apagar.');
+  assert.equal(readFileSync(arquivoAgentes(raiz), 'utf8'), antes); assert.equal(regenerar.n, 0);
+  assert.equal((await apagar(null)).id, 'zq-teste');
+  assert.deepEqual(vistos, ['zq-teste', 'zq-teste', 'zq-teste']);
 });
 
 test('apagar agente com número de WhatsApp ligado: recusa (409) e nada muda; depois de desligar, apaga', async (t) => {

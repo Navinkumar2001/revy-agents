@@ -12,14 +12,17 @@ const TESTE_PADRAO = /no test specified/i;
 // comparar com a branch padrão, vale o `npm test`.
 const SO_NODE_TEST = /^node --test$/;
 const EH_TESTE = /\.test\.[cm]?js$/;
+// O que o `node --test` sem arquivos também roda: a pasta test/ e os outros nomes de teste, e TypeScript.
+const OUTRO_TESTE = /(?:^|\/)(?:test\/.*|test-[^/]*|(?:[^/]*[._-])?test)\.[cm]?[jt]s$/;
 const CAMINHO_SEGURO = /^[\w@./-]+$/;
 export const MAX_TESTES = 25;
 // Arquivo citado por mais testes que isto é o centro do repo (o servidor): dele valem só os testes de mesmo nome.
 const MAX_CITADO = 12;
 const semFinal = (f) => basename(f).replace(/\.[^.]+$/, "");
-const doGit = (cwd, args) => { const r = spawnSync("git", args, { cwd, encoding: "utf8", timeout: 20_000, windowsHide: true }); return r.status === 0 ? r.stdout.split(/\r?\n/).filter(Boolean) : null; };
+const doGit = (cwd, args) => { const r = spawnSync("git", args, { cwd, encoding: "utf8", timeout: 20_000, windowsHide: true }); return r.status === 0 ? r.stdout.split(args.includes("-z") ? "\0" : /\r?\n/).filter(Boolean) : null; };
 // `desde`: o commit da última checagem verde do card. Com ele, só o que mudou depois dela; fora da história do HEAD (ou sem ele),
-// desde a branch padrão. null: o git não deu a comparação. []: comparou e nada liga a teste.
+// desde a branch padrão. null: o git não deu a comparação, ou o teste em jogo não cabe na linha de comando (nome com espaço ou acento) ou
+// não é `*.test.js`: vale o `npm test`. []: comparou e nada liga a teste. O `-z` traz os nomes sem aspas nem escape.
 export function testesDaMudanca(cwd, { git = doGit, desde = null } = {}) {
   const valeODesde = typeof desde === "string" && /^[0-9a-f]{7,64}$/i.test(desde) && git(cwd, ["merge-base", "--is-ancestor", desde, "HEAD"]) !== null;
   let base = valeODesde ? desde : null;
@@ -27,10 +30,15 @@ export function testesDaMudanca(cwd, { git = doGit, desde = null } = {}) {
     const padrao = git(cwd, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])?.[0] ?? "origin/main";
     base = git(cwd, ["merge-base", "HEAD", padrao])?.[0];
   }
-  const mudados = base ? git(cwd, ["diff", "--name-only", "--diff-filter=d", base]) : null;
-  const testes = git(cwd, ["ls-files", "--cached", "--others", "--exclude-standard"])?.filter((f) => EH_TESTE.test(f) && CAMINHO_SEGURO.test(f) && !f.startsWith("-"));
-  if (!mudados || !testes) return null;
-  if (!mudados.length || !testes.length) return [];
+  const mudados = base ? git(cwd, ["diff", "-z", "--name-only", "--diff-filter=d", base]) : null;
+  const arquivos = git(cwd, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
+  if (!mudados || !arquivos) return null;
+  const naLinha = (f) => EH_TESTE.test(f) && CAMINHO_SEGURO.test(f) && !f.startsWith("-");
+  const testes = arquivos.filter(naLinha);
+  const fora = new Set(arquivos.filter((f) => !naLinha(f) && (EH_TESTE.test(f) || OUTRO_TESTE.test(f))));
+  if (!mudados.length) return [];
+  if (mudados.some((f) => fora.has(f))) return null;
+  if (!testes.length) return fora.size ? null : [];
   const mudou = new Set(mudados), codigo = mudados.filter((f) => !EH_TESTE.test(f) && /\.(?:[cm]?js|css|html|json)$/.test(f));
   const textos = new Map(testes.map((t) => { try { return [t, readFileSync(join(cwd, t), "utf8")]; } catch { return [t, ""]; } }));
   const cita = (t, f) => ["\"", "'", "`"].some((aspa) => textos.get(t).includes(`/${basename(f)}${aspa}`));
@@ -42,7 +50,8 @@ export function testesDaMudanca(cwd, { git = doGit, desde = null } = {}) {
     if (codigo.some((f) => nome === semFinal(f) || nome.startsWith(`${semFinal(f)}-`))) return 1;
     return citados.some((f) => cita(t, f)) ? 2 : 9;
   };
-  return testes.map((t) => ({ t, n: nota(t) })).filter((x) => x.n < 9).sort((a, b) => a.n - b.n || a.t.localeCompare(b.t)).slice(0, MAX_TESTES).map((x) => x.t);
+  const ligados = testes.map((t) => ({ t, n: nota(t) })).filter((x) => x.n < 9).sort((a, b) => a.n - b.n || a.t.localeCompare(b.t)).slice(0, MAX_TESTES).map((x) => x.t);
+  return !ligados.length && fora.size ? null : ligados;
 }
 
 // A resposta fica guardada por binário enquanto o processo vive: o spawnSync trava o event loop (até 10 s) e a checagem

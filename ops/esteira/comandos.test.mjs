@@ -174,3 +174,37 @@ test("comandosDoCard repassa o spec ao detectar", () => {
   comandosDoCard({ raiz, card: { repo: "o/x", projeto: null }, worktree: "/x", brain: "o/brain", spec: "Testes: `make test`", detectar: (...a) => { vistas.push(a[1]); return {}; } });
   assert.deepEqual(vistas, [{ spec: "Testes: `make test`" }]);
 });
+
+// Um repo com a branch `card` a partir da main; `mudar` são os arquivos que o card mexeu.
+function repoDoCard(arquivos, mudar) {
+  const p = pasta({ "package.json": PKG, ...arquivos });
+  const git = (...a) => { const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@x.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...a], { cwd: p, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+  git("init", "-q", "-b", "main"); git("add", "-A"); git("commit", "-qm", "a"); git("update-ref", "refs/remotes/origin/main", "HEAD"); git("checkout", "-qb", "card");
+  for (const [n, c] of Object.entries(mudar)) { mkdirSync(dirname(join(p, n)), { recursive: true }); writeFileSync(join(p, n), c); }
+  git("add", "-A"); git("commit", "-q", "--allow-empty", "-m", "card");
+  return p;
+}
+
+test("teste que o node roda sem se chamar *.test.js: a mudança cai no npm test, não em \"nada ligado\"", () => {
+  for (const nome of ["test/soma.js", "src/soma-test.js", "src/soma_test.mjs", "test-soma.cjs", "src/test.js", "src/soma.test.ts"]) {
+    const novo = repoDoCard({ "src/soma.js": "1\n" }, { [nome]: "quebrado\n" });
+    assert.equal(detectarComandos(novo, { tem: sim }).checagem, "npm test", `${nome} mudou`);
+    const ligado = repoDoCard({ "src/soma.js": "1\n", [nome]: "ok\n" }, { "src/soma.js": "2\n" });
+    assert.equal(detectarComandos(ligado, { tem: sim }).checagem, "npm test", `${nome} existe e o código mudou`);
+  }
+  const nada = repoDoCard({ "test/soma.js": "1\n" }, {});
+  assert.equal(detectarComandos(nada, { tem: sim }).nadaLigado, true, "sem mudança, nada roda");
+});
+
+test("teste com espaço ou acento no nome: mudou, vai para o npm test; ligado a outro, os de nome comum seguem sozinhos", () => {
+  for (const nome of ["src/relatório.test.mjs", "src/meu relatorio.test.mjs"]) {
+    assert.equal(detectarComandos(repoDoCard({ "src/a.mjs": "1\n" }, { [nome]: "x\n" }), { tem: sim }).checagem, "npm test", nome);
+    const misto = repoDoCard({ "src/a.mjs": "1\n", "src/a.test.mjs": "import './a.mjs'\n", [nome]: "x\n" }, { "src/a.mjs": "2\n" });
+    assert.match(detectarComandos(misto, { tem: sim }).checagem, /^node --test --test-concurrency=\d+ src\/a\.test\.mjs$/, nome);
+  }
+});
+
+test("código com acento no nome ainda acha o teste dele", () => {
+  const p = repoDoCard({ "src/relatório.mjs": "1\n", "src/b.test.mjs": "import './relatório.mjs'\n" }, { "src/relatório.mjs": "2\n" });
+  assert.match(detectarComandos(p, { tem: sim }).checagem, /src\/b\.test\.mjs$/);
+});
