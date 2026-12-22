@@ -38,7 +38,7 @@ function ligarAoPasso(estado, id, passo) {
 }
 
 // `parcial`: o texto que o Claude Code ainda está escrevendo (sempre o acumulado: troca, não soma). Sai quando vira texto
-// definitivo (`texto`), passo, fim ou turno novo; a resposta final entra no lugar dele.
+// definitivo (`texto`), passo ou turno novo; no `fim` ele fica até a resposta final entrar no lugar dele.
 // `titulos`: slug da skill -> título para o dono (/api/skills/lista). O slug fica no passo (`skill`), para a dica.
 // A saída que o gateway dá à ferramenta que ele pulou para pôr no turno a mensagem que o dono mandou no meio (OpenClaw 2026.9.6,
 // STEERING_TOOL_SKIP_MESSAGE). Ela não rodou e o agente a chama de novo logo depois: some da lista, e os cortes de depois dela
@@ -76,7 +76,8 @@ export function juntar(estado, eventos, titulos = {}) {
       }
       continue;
     }
-    if (e.tipo === 'inicio' || e.tipo === 'texto' || e.tipo === 'fim' || (e.tipo === 'passo' && e.fase === 'inicio')) estado.parcial = '';
+    // O `fim` não apaga: o texto ao vivo fica na tela até a resposta gravada entrar no lugar dele (card 21, sem quadro sem texto).
+    if (e.tipo === 'inicio' || e.tipo === 'texto' || (e.tipo === 'passo' && e.fase === 'inicio')) estado.parcial = '';
     // O painel reiniciou no meio do turno (site/servidor/retomar-chat.mjs): uma linha na lista, e o `inicio` do envio de novo
     // continua o mesmo turno, sem apagar o que já andou. `modo` 'seguiu': o gateway nem parou; 'retomou': rodou de novo.
     if (e.tipo === 'retomada') { estado.passos.push({ id: `reinicio-${estado.passos.length}`, reinicio: e.modo === 'seguiu' ? 'seguiu' : 'retomou', ok: true }); estado.retomando = e.modo !== 'seguiu'; estado.fim = false; continue; }

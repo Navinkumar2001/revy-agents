@@ -2445,7 +2445,7 @@ export function criarEsteira({
 
   // O Esc com a mensagem do dono esperando, sem processo que a leia: Parar e reabrir com ela (o `iniciar` a põe no pedido, que a
   // responde primeiro). Só com o card trabalhando (ESTADOS_QUE_PARAM): parado ou pronto, quem responde é o turno de resposta que
-  // já roda, e cortá-lo deixaria a mensagem sem nada. `{ entregue: true }`: a tela mostra "Ele parou para te ouvir".
+  // já roda, e cortá-lo deixaria a mensagem sem nada. `{ entregue: true }`: a tela mostra a fala cheia, com o "pensando" embaixo.
   async function pararEOuvir(numero) {
     const card = await lerCard(banco, numero);
     if (!card || !ESTADOS_QUE_PARAM.includes(card.estado) || !pendentes(await eventos(banco, numero)).length) return { entregue: false };
