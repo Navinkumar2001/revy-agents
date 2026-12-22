@@ -6,7 +6,7 @@ services:
   # Roda uma vez: cria a senha do banco no volume `segredos`.
   preparar:
     build: .
-    image: revy:local
+    image: ${REVY_IMAGEM:-revy:local}
     command: segredos
     network_mode: none
     volumes:
@@ -31,7 +31,7 @@ services:
       retries: 30
 
   revy:
-    image: revy:local
+    image: ${REVY_IMAGEM:-revy:local}
     restart: unless-stopped
     init: true
     # Fixo, e diferente do nome do serviço (que as outras máquinas da rede usam para achar esta). O gateway guarda no estado
