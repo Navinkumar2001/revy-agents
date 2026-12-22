@@ -18,7 +18,8 @@ const hash = (texto) => createHash("sha256").update(texto).digest("hex");
 const lerOuNada = (arquivo) => { try { return readFileSync(arquivo, "utf8"); } catch { return null; } };
 const indisponivel = (motivo) => Object.assign(new Error(`validador indisponível: ${motivo}`), { indisponivel: true });
 
-const abrirPeloGateway = (raiz) => spawn("bash", [scriptDoMotor("ops/agente/gateway.sh", { barra: true }), "--validador"], { cwd: raiz, env: ambienteComRaizes(raiz), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+const GATEWAY_SH = scriptDoMotor("ops/agente/gateway.sh", { barra: true });
+const abrirPeloGateway = (raiz) => spawn("bash", [GATEWAY_SH, "--validador"], { cwd: raiz, env: ambienteComRaizes(raiz), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
 
 export function criarValidador({ raiz, ociosoMs = OCIOSO_MS, prazoMs = PRAZO_MS, abrir = () => abrirPeloGateway(raiz) } = {}) {
   let filho = null, relogio = null, seq = 0, fila = Promise.resolve(), aceita = null;
