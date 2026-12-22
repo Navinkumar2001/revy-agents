@@ -21,6 +21,7 @@ import { MAX_TEXTO_COMENTARIO, REVIEW_EM_PAUTA_MS, VALIDADE_REVIEW_MS, eventoDoR
 import { lerEscolha, limpo, responderNoCanal, escolhas as escolhasDoSim } from "./escolha-do-sim.mjs";
 import { SIM } from "../canal/proposta-de-card.mjs";
 import { noFuso, fuso } from "../comum/fuso.mjs";
+import { locale, tx, txFrase } from "../comum/texto.mjs";
 
 export const VALIDADE_MS = 30 * 60 * 1000;
 // Depois do "sim", o agente tem este prazo para refazer a chamada.
@@ -646,9 +647,9 @@ export function fonteDeAprovacoes({ registro, entrada, chave, escolhas: esc, tex
 // A palavra escolhe o event do envio (lista fechada, ops/rotinas/constantes.mjs): manda = COMMENT, aprova = APPROVE,
 // pede mudança = REQUEST_CHANGES. Mesmas regras para as três (janela, "qual?", painel, bot de agente).
 const PALAVRAS_DO_REVIEW = [
-  [/^(manda|pode mandar|envia)$/, "COMMENT"],
-  [/^(aprova|pode aprovar)$/, "APPROVE"], // "aprovo" NÃO: soa como um "sim" genérico e não pode aprovar a PR de um colega
-  [/^(pede mudancas?|pedir mudancas)$/, "REQUEST_CHANGES"],
+  [/^(manda|pode mandar|envia|send it|send the review)$/, "COMMENT"],
+  [/^(aprova|pode aprovar|approve the pr)$/, "APPROVE"], // "approve" e "aprovo" NÃO: soa como um "sim" genérico e não pode aprovar a PR de um colega
+  [/^(pede mudancas?|pedir mudancas|ask for changes)$/, "REQUEST_CHANGES"],
 ];
 const eventoDaPalavra = (t) => PALAVRAS_DO_REVIEW.find(([re]) => re.test(t))?.[1] ?? null;
 const ROTULO_DO_EVENTO = { APPROVE: (n) => `aprovar a PR #${n}`, REQUEST_CHANGES: (n) => `pedir mudanças na PR #${n}` };
@@ -833,19 +834,22 @@ export function motivoDoBloqueio({ aprovacao, nova }) {
     + `Quando a pessoa aprovar, refaça exatamente a mesma chamada, com os mesmos parâmetros. Se recusar, pergunte o que mudar.`;
 }
 
+// O push do pedido novo, no idioma do dono.
+export const avisoDoPedido = (p) => ({ titulo: tx("Precisa da sua aprovação"), corpo: `${txFrase(p.titulo)}${p.onde ? ` · ${txFrase(p.onde)}` : ""}` });
+
 // Pergunta do Telegram, em texto: o mesmo resumo do cartão.
 export function perguntaDoTelegram(a) {
   // Título novo já é a pergunta ("Você quer…?"); o antigo, gravado antes, era só o nome da ação.
   // O destinatário que já aparece numa linha de baixo sai do título ("…para joao@x.com?" -> "…?").
   const valores = new Set((a.detalhes ?? []).map(([, v]) => String(v)));
   const titulo = String(a.titulo).replace(/ (?:para|com) (.+)\?$/, (todo, quem) => (valores.has(quem) ? "?" : todo));
-  const linhas = [titulo.endsWith("?") ? `*${titulo}* (${a.onde})` : `Posso fazer isto? *${titulo}* (${a.onde})`];
-  for (const [r, v] of a.detalhes ?? []) linhas.push(`${r}: ${v}`);
+  const linhas = [titulo.endsWith("?") ? `*${txFrase(titulo)}* (${txFrase(a.onde)})` : tx`Posso fazer isto? *${txFrase(titulo)}* (${txFrase(a.onde)})`];
+  for (const [r, v] of a.detalhes ?? []) linhas.push(`${txFrase(r)}: ${v}`);
   // Comando da rotina: o hook nega em ESPERA_DO_HOOK_MS (não nos 30 min do pedido), e só "sim"/"não" exatos decidem.
-  const ate = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: fuso() });
-  if (a.tool === "github__comando" && Number.isFinite(a.criado)) linhas.push(`Responda só sim ou não, até ${ate(a.criado + ESPERA_DO_HOOK_MS)}.`);
-  else if (a.tipo === "review") linhas.push("Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças. Vale por 7 dias.");
-  else linhas.push(a.envio && a.cron ? "Decida no painel, em Esperando você. Vale por 30 min." : "Responda sim ou não. Vale por 30 min.");
+  const ate = (ms) => new Date(ms).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", timeZone: fuso() });
+  if (a.tool === "github__comando" && Number.isFinite(a.criado)) linhas.push(tx`Responda só sim ou não, até ${ate(a.criado + ESPERA_DO_HOOK_MS)}.`);
+  else if (a.tipo === "review") linhas.push(tx("Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças. Vale por 7 dias."));
+  else linhas.push(tx(a.envio && a.cron ? "Decida no painel, em Esperando você. Vale por 30 min." : "Responda sim ou não. Vale por 30 min."));
   return linhas.join("\n");
 }
 
@@ -863,9 +867,9 @@ function perguntaDoNavegador(a) {
   const titulo = String(a.titulo);
   const achado = NAVEGADOR_NO_ZAP.find(([re]) => re.test(titulo));
   const acao = achado ? titulo.replace(achado[0], achado[1]) : titulo.replace(/^./, (c) => c.toLowerCase());
-  const linhas = [`*Posso ${acao} no navegador?* Faço isso no computador do agente, não no seu celular.`];
-  for (const [r, v] of a.detalhes ?? []) if (r === "Arquivos" || r === "Texto") linhas.push(`${r}: ${v}`);
-  linhas.push("Responda sim ou não. Vale por 30 min.");
+  const linhas = [tx`*Posso ${txFrase(acao)} no navegador?* Faço isso no computador do agente, não no seu celular.`];
+  for (const [r, v] of a.detalhes ?? []) if (r === "Arquivos" || r === "Texto") linhas.push(`${txFrase(r)}: ${v}`);
+  linhas.push(tx("Responda sim ou não. Vale por 30 min."));
   return linhas.join("\n");
 }
 

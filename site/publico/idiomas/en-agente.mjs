@@ -1,6 +1,9 @@
 // Inglês do que o servidor grava na conversa: o nome dos passos e as linhas do card. O dado continua em português (a tela
 // procura a frase nele para saber o ícone, a cor e o que já terminou); a tradução é só na hora de desenhar (txDado, idioma.mjs).
+import pedidos from './en-pedidos.mjs';
+
 export default {
+  ...pedidos,
   "Olhando o seu WhatsApp": "Checking your WhatsApp",
   "Mandando a mensagem no WhatsApp": "Sending the WhatsApp message",
   "Perguntando a um agente": "Asking an agent",

@@ -32,6 +32,7 @@ import { escolhaDoChat } from "../../ops/rotinas/no-chat.mjs";
 import { confirmaAbrir, ehConfirmacao, pedidoValido } from "../../ops/canal/proposta-de-card.mjs";
 import { lerBlocos } from "../publico/blocos.mjs";
 import { fuso } from "../../ops/comum/fuso.mjs";
+import { tx, txFrase } from "../../ops/comum/texto.mjs";
 
 const FOCO_MS = 12 * 3600_000;
 const FECHADOS = ["feito", "cancelado"];
@@ -40,12 +41,12 @@ const ANDANDO = ["grill", "na-fila", "fazendo", "spec-para-aprovar", "travou"];
 // Os estados com uma etapa rodando: a mensagem solta ao card em foco entra nela.
 const RODANDO = ["grill", "fazendo"];
 const ESCOLHA = /^\s*(?:#|card\s+#?)(\d{1,9})\b\s*[:.\-–—]?\s*/i;
-const NOVO = /^\s*(?:\/novo(?:@\w+)?|novo\s+(?:pedido|card))\s*[:.\-–—]?\s*/i;
+const NOVO = /^\s*(?:\/novo(?:@\w+)?|novo\s+(?:pedido|card)|new\s+(?:request|card))\s*[:.\-–—]?\s*/i;
 const normal = (t) => String(t ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
-const PARAR = new Set(["para", "parar", "pare", "stop", "pode parar", "para o card", "parar o card", "para tudo"]);
+const PARAR = new Set(["para", "parar", "pare", "stop", "pode parar", "para o card", "parar o card", "para tudo", "stop it", "stop the card"]);
 // Aprovar o plano e retomar o card travado pedem a palavra explícita; "continua", "segue" e "pode seguir" são conversa.
-const APROVAR = new Set(["aprovar", "aprovo", "aprova", "aprovado", "pode aprovar", "aprova o plano", "aprovar o plano", "aprovo o plano", "plano aprovado"]);
-const RETOMAR = new Set(["retomar", "retoma", "retome", "pode retomar", "retoma o card", "retomar o card"]);
+const APROVAR = new Set(["aprovar", "aprovo", "aprova", "aprovado", "pode aprovar", "aprova o plano", "aprovar o plano", "aprovo o plano", "plano aprovado", "approve", "approved", "approve it", "approve the plan"]);
+const RETOMAR = new Set(["retomar", "retoma", "retome", "pode retomar", "retoma o card", "retomar o card", "resume", "resume it", "resume the card"]);
 // Os estados em que o card pode esperar o dono: o plano (spec-para-aprovar) ou a pergunta aberta de uma etapa.
 const ESPERA = ["grill", "fazendo", "spec-para-aprovar"];
 const TITULO_CURTO = 40;
@@ -119,24 +120,24 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
     return itens;
   }
   const curto = (t) => { const u = String(t ?? "").replace(/\s+/g, " ").trim(); return u.length > TITULO_CURTO ? `${u.slice(0, TITULO_CURTO - 1).trimEnd()}…` : u; };
-  const linhas = (itens) => itens.map(({ card: c, tipo }) => `#${c.numero} ${curto(c.titulo)} (${tipo === "plano" ? "plano para aprovar" : "pergunta aberta"})`).join("\n");
-  const exemplo = ({ card: c, tipo }) => (tipo === "plano" ? `"#${c.numero} aprovar"` : `"#${c.numero}" e a resposta`);
-  const quaisEsperam = (itens) => `${itens.length} cards esperam você:\n${linhas(itens)}\n\nDiga qual: comece com # e o número, como ${exemplo(itens[0])}.`;
-  const simAmbiguo = (itens) => `Você tem um card proposto e ${itens.length === 1 ? "um card esperando você" : `${itens.length} cards esperando você`}:\n${linhas(itens)}\n\n`
-    + `Para abrir o card proposto, responda "abre o card". Para responder ao card, comece com # e o número, como ${exemplo(itens[0])}.`;
+  const linhas = (itens) => itens.map(({ card: c, tipo }) => `#${c.numero} ${curto(c.titulo)} (${tipo === "plano" ? tx("plano para aprovar") : tx("pergunta aberta")})`).join("\n");
+  const exemplo = ({ card: c, tipo }) => (tipo === "plano" ? tx`"#${c.numero} aprovar"` : tx`"#${c.numero}" e a resposta`);
+  const quaisEsperam = (itens) => `${tx`${itens.length} cards esperam você:`}\n${linhas(itens)}\n\n${tx`Diga qual: comece com # e o número, como ${exemplo(itens[0])}.`}`;
+  const simAmbiguo = (itens) => `${itens.length === 1 ? tx("Você tem um card proposto e um card esperando você:") : tx`Você tem um card proposto e ${itens.length} cards esperando você:`}\n${linhas(itens)}\n\n`
+    + tx`Para abrir o card proposto, responda "abre o card". Para responder ao card, comece com # e o número, como ${exemplo(itens[0])}.`;
 
   const tocou = (agente, numero) => { marcarFoco(raiz, agente, numero, agora()); ligarCard(raiz, numero, agora()); };
   const escrever = (caminho, dados, pessoa) => rotasEsteira.escrever(caminho, dados, { dono: pessoa });
-  const dica = ' Para um pedido novo, comece com "novo pedido:".';
+  const dica = () => ` ${tx('Para um pedido novo, comece com "novo pedido:".')}`;
 
   async function criar(pessoa, agente, pedido) {
-    if (!pedido.trim()) return 'Escreva o pedido depois de "novo pedido:".';
+    if (!pedido.trim()) return tx('Escreva o pedido depois de "novo pedido:".');
     const { card } = await escrever("/api/esteira/criar", { agente, pedido: pedido.trim() }, pessoa);
     tocou(agente, card.numero);
     const atual = (await lerCard(banco, card.numero)) ?? card;
     const pergunta = atual.repo == null ? await perguntaAberta(atual, pessoa) : null;
-    if (pergunta?.perguntas?.length) return `Abri o card #${card.numero}.\n\n${textoDaPergunta(atual, pergunta.perguntas)}`;
-    return `Abri o card #${card.numero}: ${card.titulo}. Te aviso aqui quando ele perguntar algo ou a PR ficar pronta.`;
+    if (pergunta?.perguntas?.length) return `${tx`Abri o card #${card.numero}.`}\n\n${textoDaPergunta(atual, pergunta.perguntas)}`;
+    return tx`Abri o card #${card.numero}: ${card.titulo}. Te aviso aqui quando ele perguntar algo ou a PR ficar pronta.`;
   }
 
   async function doDesenvolvedor({ pessoa, agente, texto, proposta }) {
@@ -158,9 +159,9 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
       let achado, escolhido = false;
       if (escolha) {
         const c = await cardPedido(pessoa, agente, Number(escolha[1]));
-        if (!c) return { tratada: true, resposta: `Não achei o card #${escolha[1]} aberto com este agente.` };
+        if (!c) return { tratada: true, resposta: tx`Não achei o card #${escolha[1]} aberto com este agente.` };
         texto = texto.slice(escolha[0].length).trim();
-        if (!texto) { tocou(agente, c.numero); return { tratada: true, resposta: `Certo, falando do card #${c.numero}: ${c.titulo}.` }; }
+        if (!texto) { tocou(agente, c.numero); return { tratada: true, resposta: tx`Certo, falando do card #${c.numero}: ${c.titulo}.` }; }
         achado = { card: c, porFoco: true }; escolhido = true;
       } else achado = await cardEmFoco(pessoa, agente);
       const palavra = normal(texto);
@@ -182,37 +183,37 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
       try {
         if (PARAR.has(palavra)) {
           await escrever("/api/esteira/parar", { numero: n }, pessoa);
-          return { tratada: true, resposta: `Parei o card #${n}. Escreva "retomar" para seguir, ou "#${n}" e o que mudar.` };
+          return { tratada: true, resposta: tx`Parei o card #${n}. Escreva "retomar" para seguir, ou "#${n}" e o que mudar.` };
         }
         if (aprovar) {
           await escrever("/api/esteira/aprovar", { numero: n }, pessoa);
-          return { tratada: true, resposta: `Aprovado. O card #${n} segue para o Dev.` };
+          return { tratada: true, resposta: tx`Aprovado. O card #${n} segue para o Dev.` };
         }
         if (retomar) {
           await escrever("/api/esteira/retomar", { numero: n }, pessoa);
-          return { tratada: true, resposta: `Retomei o card #${n}.` };
+          return { tratada: true, resposta: tx`Retomei o card #${n}.` };
         }
         if (temPergunta) {
           await escrever("/api/esteira/responder", { numero: n, id: pergunta.id, respostas: respostasDoTexto(pergunta.perguntas, texto) }, pessoa);
-          return { tratada: true, resposta: `Respondi no card #${n}.` };
+          return { tratada: true, resposta: tx`Respondi no card #${n}.` };
         }
         const r = await escrever("/api/esteira/mensagem", { numero: n, texto }, pessoa);
-        const base = r?.entregue ? `Mandei para o card #${n}. A resposta vem aqui.` : r?.reaberta ? `O card #${n} voltou a andar com a sua mensagem.` : `Guardei no card #${n}. Ele lê no próximo passo.`;
-        return { tratada: true, resposta: porFoco ? base : base + dica };
+        const base = r?.entregue ? tx`Mandei para o card #${n}. A resposta vem aqui.` : r?.reaberta ? tx`O card #${n} voltou a andar com a sua mensagem.` : tx`Guardei no card #${n}. Ele lê no próximo passo.`;
+        return { tratada: true, resposta: porFoco ? base : base + dica() };
       } catch (e) {
         if (!e?.status) throw e;
-        return { tratada: true, resposta: `Card #${n}: ${e.message}` };
+        return { tratada: true, resposta: `Card #${n}: ${txFrase(e.message)}` };
       }
     } catch (e) {
-      if (!e?.status) { console.error(`Telegram do painel: ${e?.message ?? e}`); return { tratada: true, resposta: "Não consegui falar com a esteira agora. Tente de novo em instantes." }; }
-      return { tratada: true, resposta: e.message };
+      if (!e?.status) { console.error(`Telegram do painel: ${e?.message ?? e}`); return { tratada: true, resposta: tx("Não consegui falar com a esteira agora. Tente de novo em instantes.") }; }
+      return { tratada: true, resposta: txFrase(e.message) };
     }
   }
 
   // ---------------- Prospecção ----------------
   const comLinkDoCartao = (fala, conversa) => {
     const link = linkDoCard(conversa, env);
-    return fala.replace(NOTA_DO_CARTAO, link ? `Para aprovar, abra o cartão da proposta no painel: ${link}` : "Para aprovar, abra o cartão da proposta na conversa do Telegram, no painel.");
+    return fala.replace(NOTA_DO_CARTAO, link ? tx`Para aprovar, abra o cartão da proposta no painel: ${link}` : tx("Para aprovar, abra o cartão da proposta na conversa do Telegram, no painel."));
   };
 
   // Os blocos da fala são do painel (cartão de opções, proposta de rotina): no Telegram viram texto.
@@ -220,8 +221,8 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
     const { texto, opcoes, rotinas } = lerBlocos(fala);
     const partes = [texto];
     for (const o of opcoes) partes.push(`${o.pergunta}\n${o.opcoes.map((x, i) => `${i + 1}. ${x}`).join("\n")}`);
-    if (rotinas.length) partes.push(`Deixei ${rotinas.length === 1 ? "a rotina" : "as rotinas"} para você aprovar no painel${link ? `: ${link}` : "."}`);
-    return partes.filter(Boolean).join("\n\n") || "(sem texto)";
+    if (rotinas.length) partes.push(`${tx(rotinas.length === 1 ? "Deixei a rotina para você aprovar no painel" : "Deixei as rotinas para você aprovar no painel")}${link ? `: ${link}` : "."}`);
+    return partes.filter(Boolean).join("\n\n") || tx("(sem texto)");
   };
 
   async function turnoDaProspeccao({ pessoa, agente, texto }) {
@@ -236,16 +237,16 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
       guardarConversaDoDia(raiz, agente, dia, conversa);
     }
     let pronto = false;
-    const demora = setTimeout(() => { if (!pronto) enviarPeloAgente(agente, "Trabalhando nisso…").catch(() => {}); }, avisoDemoraMs);
+    const demora = setTimeout(() => { if (!pronto) enviarPeloAgente(agente, tx("Trabalhando nisso…")).catch(() => {}); }, avisoDemoraMs);
     demora.unref?.();
     let resposta;
     try {
       const r = await durante(() => claudeCode.enviar({ texto: NOTA_TELEGRAM + texto, conversa, pessoa, agente, modelo, esforco: esforco ?? undefined, conta: conta ?? undefined }));
-      resposta = String(r?.mensagem ?? "").trim() || "(sem texto)";
+      resposta = String(r?.mensagem ?? "").trim() || tx("(sem texto)");
     } catch (e) {
       pronto = true; clearTimeout(demora);
       const ocupado = e?.status === 409 || (e?.status === 503 && !/logad|login|chave/i.test(e?.message ?? ""));
-      const motivo = ocupado ? "Estou ocupado com outra execução agora. Tente de novo em alguns minutos." : e?.status === 429 ? "A conta do Claude chegou ao limite. Tente mais tarde." : `Não consegui responder: ${String(e?.message ?? "erro").slice(0, 200)}`;
+      const motivo = ocupado ? tx("Estou ocupado com outra execução agora. Tente de novo em alguns minutos.") : e?.status === 429 ? tx("A conta do Claude chegou ao limite. Tente mais tarde.") : tx`Não consegui responder: ${String(e?.message ?? "erro").slice(0, 200)}`;
       await enviarPeloAgente(agente, motivo).catch(() => {});
       return;
     }
@@ -255,7 +256,7 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
     let abertas = 0;
     try { abertas = await pendencias(agente, conversa); } catch { abertas = 0; }
     const link = linkDoCard(conversa, env);
-    const espera = abertas > 0 ? `\n\n${abertas === 1 ? "Uma proposta espera" : `${abertas} propostas esperam`} a sua aprovação no painel${link ? `: ${link}` : "."}` : "";
+    const espera = abertas > 0 ? `\n\n${abertas === 1 ? tx("Uma proposta espera a sua aprovação no painel") : tx`${abertas} propostas esperam a sua aprovação no painel`}${link ? `: ${link}` : "."}` : "";
     await enviarPeloAgente(agente, paraOTelegram(comLinkDoCartao(resposta, conversa), link) + espera);
   }
 
@@ -264,11 +265,11 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
     const antes = filas.get(agente);
     const vez = (antes ?? Promise.resolve()).then(() => turnoDaProspeccao({ pessoa, agente, texto })).catch((e) => {
       console.error(`Telegram do painel: turno da Prospecção falhou: ${e?.message ?? e}`);
-      return enviarPeloAgente(agente, "Não consegui responder agora. Tente de novo em instantes.").catch(() => {});
+      return enviarPeloAgente(agente, tx("Não consegui responder agora. Tente de novo em instantes.")).catch(() => {});
     });
     filas.set(agente, vez);
     acompanhar(vez.finally(() => { if (filas.get(agente) === vez) filas.delete(agente); }));
-    return antes ? { tratada: true, resposta: "Recebi. Termino o pedido anterior e sigo com este." } : { tratada: true };
+    return antes ? { tratada: true, resposta: tx("Recebi. Termino o pedido anterior e sigo com este.") } : { tratada: true };
   }
 
   return {

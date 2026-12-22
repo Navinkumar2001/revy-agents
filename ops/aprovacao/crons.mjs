@@ -20,6 +20,7 @@ import { avisoDoAmbiente } from "../operacao/aviso-de-agente.mjs";
 import { linkDoCard } from "../esteira/avisos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { deslocamento, diaLocal, horaRepetida, instanteLocal, noFuso, fuso } from "../comum/fuso.mjs";
+import { tx } from "../comum/texto.mjs";
 
 const JANELA_MAX_MS = 60 * 60 * 1000;
 const NADA = "NADA A ENVIAR";
@@ -321,7 +322,7 @@ export async function entregarResposta({ raiz, c, texto, enviar, registrar, falh
         if (!enviar) {
           registrar({ id: c.id, pessoa: c.pessoa, destino, entregue: false, motivo: "sem canal de entrega" });
         } else {
-          await enviar(destino, deFora ? `${texto}\n\nAbrir a conversa no painel: ${deFora}` : texto);
+          await enviar(destino, deFora ? `${texto}\n\n${tx`Abrir a conversa no painel: ${deFora}`}` : texto);
           registrar({ id: c.id, pessoa: c.pessoa, destino, entregue: true });
           entregas.push(destino);
         }
@@ -339,7 +340,7 @@ export async function entregarResposta({ raiz, c, texto, enviar, registrar, falh
   if (avisar && texto.trim() && !eNada(texto)) {
     // Sem nome, o push não leva o pedido à tela bloqueada: diz só "Lembrete" ou "Rotina terminou".
     const nome = String(c.nome ?? "").replace(/\s+/g, " ").trim();
-    const titulo = nome ? `${eLembrete(c.pedido) ? "Lembrete" : "A rotina terminou"}: ${nome}` : eLembrete(c.pedido) ? "Lembrete" : "Rotina terminou";
+    const titulo = nome ? (eLembrete(c.pedido) ? tx`Lembrete: ${nome}` : tx`A rotina terminou: ${nome}`) : tx(eLembrete(c.pedido) ? "Lembrete" : "Rotina terminou");
     try { await avisar({ pessoa: c.pessoa, agente: c.agente ?? null, evento: "rotina", titulo, conversa, link }); } catch { /* cortesia */ }
   }
   return { entregas };
@@ -427,7 +428,7 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
     // Rotina de agente que foi apagado (ou registro ilegível): roda na Revy da pessoa e o dono fica sabendo.
     const { agente, perdido } = agenteDaRotina(raiz, c);
     if (perdido) {
-      registrarAviso(raiz, { tipo: "alerta", titulo: c.nome || c.pedido, texto: `A rotina "${c.nome || c.pedido}" era do agente ${c.agente}, que não existe mais. Ela rodou com a Revy.`, agora });
+      registrarAviso(raiz, { tipo: "alerta", titulo: c.nome || c.pedido, texto: tx`A rotina "${c.nome || c.pedido}" era do agente ${c.agente}, que não existe mais. Ela rodou com a Revy.`, agora });
     }
     if (chat && agente !== REVY && !perdido && chat.rodaNoPainel(c)) {
       try {
