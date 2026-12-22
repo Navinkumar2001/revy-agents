@@ -781,21 +781,34 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .es-retomar{display:flex;flex-wrap:wrap;align-items:center;gap:calc(6*var(--u)) calc(12*var(--u));color:var(--text-muted);font-size:calc(13.5*var(--u))}
 @media (max-width:520px){.es-achado{flex-direction:column;gap:calc(4*var(--u))}.es-achado .es-etiqueta{width:auto}}
 
-/* Esteira: a aprovação é uma fala do agente. A tela vai por link; o plano fica recolhido (aberto só quando não há tela). */
-.editor-page a.es-opcao{box-sizing:border-box;text-decoration:none}
-.es-plano{margin-top:calc(14*var(--u));display:grid;gap:calc(10*var(--u))}
-.es-plano>summary{width:max-content;max-width:100%;min-height:calc(32*var(--u));display:flex;align-items:center;color:var(--text-muted);font-size:calc(13.5*var(--u));font-weight:600;cursor:pointer}
-.es-plano>summary{list-style:none;gap:calc(8*var(--u))}
+/* Esteira: a aprovação é uma fala do agente. Miniatura da tela, decisão e o plano recolhido (aberto só quando não há tela). */
+.es-decidir{display:grid;gap:calc(14*var(--u));margin-top:calc(14*var(--u))}
+/* A tela é desenhada em 1280x720 e encolhida para a largura da miniatura: tan(atan2()) divide as duas medidas sem JavaScript. */
+.es-mini{position:relative;box-sizing:border-box;width:min(100%,calc(440*var(--u)));overflow:hidden;border:1px solid var(--line);border-radius:calc(16*var(--u))}
+.es-mini-tela{container-type:inline-size;position:relative;aspect-ratio:16/9;overflow:hidden;background:var(--raised)}
+.es-mini iframe{position:absolute;top:0;left:0;width:1280px;height:720px;border:0;transform-origin:0 0;transform:scale(tan(atan2(100cqw,1280px)));pointer-events:none}
+.editor-page a.es-tela{display:flex;align-items:center;justify-content:space-between;gap:calc(12*var(--u));min-height:calc(44*var(--u));padding:0 calc(16*var(--u));border-top:1px solid var(--line);color:var(--ink);font:600 calc(13.5*var(--u))/1.4 Manrope,system-ui,sans-serif;text-decoration:none;transition:background .15s}
+.es-tela::after{content:"";position:absolute;inset:0;border-radius:calc(15*var(--u))}
+.editor-page a.es-tela:hover{background:var(--hover)}
+.editor-page a.es-tela:focus-visible{outline:0}
+.es-tela:focus-visible::after{box-shadow:inset 0 0 0 2px var(--gelo)}
+.es-tela svg{flex:none;width:calc(15*var(--u));height:calc(15*var(--u));fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.es-decidir>.es-acoes{margin:0;align-items:center;gap:calc(8*var(--u))}
+.editor-page .es-decidir>.es-acoes>button{min-height:calc(38*var(--u));padding:0 calc(16*var(--u));border-radius:999px;font:600 calc(13.5*var(--u))/1.2 Manrope,system-ui,sans-serif}
+.es-plano{min-width:0}
+.es-plano>summary{display:flex;align-items:center;gap:calc(8*var(--u));width:max-content;min-height:calc(38*var(--u));padding:0 calc(8*var(--u));color:var(--text-muted);font:600 calc(13.5*var(--u))/1.2 Manrope,system-ui,sans-serif;list-style:none;cursor:pointer}
+.es-decidir>.es-plano>summary{padding-left:0}
 .es-plano>summary::-webkit-details-marker{display:none}
-.es-plano>summary::before{content:"";width:calc(6*var(--u));height:calc(6*var(--u));border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
-.es-plano[open]>summary::before{transform:rotate(45deg)}
+.es-plano>summary::after{content:"";width:calc(5*var(--u));height:calc(5*var(--u));margin-top:calc(-3*var(--u));border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.es-plano[open]>summary::after{margin-top:calc(3*var(--u));transform:rotate(225deg)}
 .es-plano>summary:hover{color:var(--ink)}
-.es-plano>summary:focus-visible{outline:2px solid var(--gelo);outline-offset:2px;border-radius:calc(6*var(--u))}
-.es-plano[open] .es-spec{max-height:min(calc(420*var(--u)),50vh);overflow:auto;padding-right:calc(6*var(--u))}
+.es-plano>summary:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px;border-radius:999px}
+/* Aberto na fileira, o "Ver o plano" fica onde estava e o texto ocupa a linha de baixo. */
+.es-acoes>.es-plano[open]{display:contents}
+.es-acoes>.es-plano[open]::details-content{flex:0 0 100%;min-width:0}
+.es-plano .es-acoes{margin-top:calc(8*var(--u))}
+.es-plano[open] .es-spec{max-height:min(calc(420*var(--u)),50vh);overflow:auto}
 .es-aprovar{justify-content:flex-end}
-.es-aprovacao .es-acoes{margin-top:calc(14*var(--u))}
-.es-aprovacao .es-plano .es-acoes{margin-top:0}
-.es-aprovacao .es-mudanca{margin-top:calc(12*var(--u))}
 .editor-page .es-secundario[aria-expanded="true"]{border-color:var(--claro);background:var(--hover)}
 /* Cancelar card: ação do card, no fim da fileira de botões dele, em vermelho quieto (o confirmando segue em --warn). */
 .editor-page .es-aprovacao .es-secundario{border:0;background:var(--raised)}

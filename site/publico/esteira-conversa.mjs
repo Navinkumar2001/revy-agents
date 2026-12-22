@@ -103,12 +103,14 @@ export function qaHtml({ criterios, prints, numero, aberto, todos = false } = {}
   return `<div class="es-recolhe es-qa${link ? ' com-link' : ''}"><details${aberto ?? falhas.length > 0 ? ' open' : ''}>${linha(!falhas.length, frase)}${corpo}</details>${link}</div>`;
 }
 
-// Tela proposta do Design: só um link para o design.html do card, que abre em outra aba. A rota manda a CSP sandbox dela, então a
-// página roda sem ler o painel, os cookies ou a API. `versao` (arquivos.designVersao) entra como `&v=`, que a rota ignora: o link muda
-// quando o Design reescreve a tela.
+// Tela proposta do Design: a miniatura da própria tela, e o link que a abre inteira em outra aba (cobre a miniatura toda). O iframe é só
+// para ver: `inert` tira foco e clique, o sandbox é só allow-scripts (nunca allow-same-origin) e a rota ainda manda a CSP sandbox dela,
+// então a página roda sem ler o painel, os cookies ou a API. `versao` (arquivos.designVersao) entra como `&v=`, que a rota ignora: o
+// endereço muda quando o Design reescreve a tela.
 const urlDoDesign = (numero, versao) => `/api/esteira/design?numero=${encodeURIComponent(numero)}${versao != null ? `&v=${encodeURIComponent(versao)}` : ''}`;
 export function designHtml(numero, versao) {
-  return `<div class="es-opcoes"><a class="es-opcao es-tela" href="${escapar(urlDoDesign(numero, versao))}" target="_blank" rel="noopener noreferrer"><span class="es-opcao-rotulo">Abrir a tela</span><span class="es-opcao-desc">Abre em outra aba</span></a></div>`;
+  const url = escapar(urlDoDesign(numero, versao));
+  return `<div class="es-mini"><div class="es-mini-tela"><iframe sandbox="allow-scripts" src="${url}" title="Miniatura da tela" referrerpolicy="no-referrer" tabindex="-1" aria-hidden="true" inert></iframe></div><a class="es-tela" href="${url}" target="_blank" rel="noopener noreferrer" aria-label="Abrir a tela (abre em outra aba)"><span>Abrir a tela</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M5.5 4H12v6.5"/></svg></a></div>`;
 }
 
 // `achados`: [{ id, bloqueante, local, texto }]; os bloqueantes primeiro. `existe`: o review.md já foi escrito.

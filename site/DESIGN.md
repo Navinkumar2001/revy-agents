@@ -185,6 +185,10 @@ Vale para todo agente no chat comum, nos dois motores. O turno em curso fica gra
 - **Retomou:** a página que estava aberta (ou a que abre depois) segue no mesmo bloco de trabalho, sem recomeçar a lista. Entre os passos de antes e os de depois entra uma linha só, em cinza e menor que um passo, com o ícone de voltar e a frase "O painel reiniciou. Retomei de onde parei." (ou "…O agente seguiu trabalhando.", quando o gateway terminou o turno sozinho). Na tela larga um traço tracejado completa a linha até a borda; abaixo de 600px o traço sai.
 - **Não deu:** a fala do agente vira o aviso de atenção do chat (borda e fundo `--warn`, o mesmo da troca de motor) com "O painel reiniciou no meio desta resposta e não consegui continuar sozinho." e, só na última mensagem e com nada rodando, o botão "Continuar" (cor de ação, 36px, 44px no toque). Continuar manda "Continue de onde parou.", e a bolha do dono diz só isso; as mensagens do meio que o agente não leu o servidor junta numa nota que não aparece. O botão sai e o aviso fica no histórico.
 
+### Aprovação da tela e do plano no card (22 dez 2026)
+
+Sem caixa em volta: a miniatura da própria tela (até 440u, 16:9, `.es-mini`), com "Abrir a tela ↗" no rodapé dela e o clique valendo na miniatura toda; embaixo, numa fileira à esquerda, Aprovar (cheio), Mudar a tela e "Ver o plano" em texto, que abre na linha de baixo. Botões em pílula. Sem tela, o plano vem aberto e antes dos botões. A miniatura é um iframe `sandbox="allow-scripts"` e `inert`: mostra, não recebe foco nem clique. Escrever um sim no campo ("top", "tá ótimo, pode fazer") vale pelo Aprovar (`ehUmSim` em `esteira.mjs`); qualquer outra coisa é pedido de mudança.
+
 ### Pedido de aprovação no chat (20 dez 2026)
 
 Vale para todo agente, nos dois motores. O sino e "Esperando você" avisam; quem decide o pedido do painel é o cartão na conversa.

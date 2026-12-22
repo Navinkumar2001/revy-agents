@@ -2772,26 +2772,28 @@ function desenharEsteira() {
   if (eco) { const vivo = emCurso.get(conversa)?.pendente; porNoLugar(ecoDaPergunta(card, eco, falasAntes), 'eco', vivo?.isConnected ? vivo : ponta); }
   if (aberta) poe(`pergunta:${aberta.id}`, pintarPergunta(card, aberta, respostasDaPergunta(aberta), falasAntes));
   if (card.estado === 'spec-para-aprovar') {
-    // Uma fala do agente, sem caixa: a tela vai por link (abre em outra aba) e o plano fica num <details>, aberto só quando não há tela.
+    // Uma fala do agente, sem caixa: a miniatura da tela (o clique abre inteira, em outra aba), a decisão e o plano num <details>, aberto só quando não há tela.
     const comTela = arquivos?.design === true;
     const bloco = elemento('section', undefined, 'es-conversa es-aprovacao'); bloco.setAttribute('aria-label', comTela ? 'Tela e plano para aprovar' : 'Plano para aprovar');
     const { fala, corpo } = falaDoAgente(comTela ? 'A tela está pronta. Dá uma olhada e me diz se posso fazer.' : 'O plano está pronto. Posso fazer?');
-    if (comTela) corpo.append(html(designHtml(card.numero, arquivos.designVersao))); // escapado em esteira-conversa.mjs
+    const caixa = elemento('div', undefined, 'es-decidir'); corpo.append(caixa);
+    if (comTela) caixa.append(html(designHtml(card.numero, arquivos.designVersao))); // escapado em esteira-conversa.mjs
     const plano = elemento('details', undefined, 'es-plano'), resumo = elemento('summary', 'Ver o plano');
     plano.open = planoEscolhido?.numero === card.numero ? planoEscolhido.aberto : !comTela;
     resumo.addEventListener('click', () => { planoEscolhido = { numero: card.numero, aberto: !plano.open }; });
     const spec = elemento('div', undefined, 'es-spec'); renderTexto(spec, arquivos?.spec || 'O plano ainda não está na pasta do card.');
     plano.append(resumo, spec);
     // Abrir ou trocar o campo não repinta a ponta: o texto e o plano aberto ficam como estão.
-    const mudar = (etapa) => { pedindoMudanca = pedindoMudanca === etapa ? false : etapa; campoDeMudanca(corpo, comTela); };
+    const mudar = (etapa) => { pedindoMudanca = pedindoMudanca === etapa ? false : etapa; campoDeMudanca(caixa, comTela); };
     const pedido = (texto, etapa) => { const b = botaoDeAcao(texto, 'es-secundario', () => mudar(etapa)); b.dataset.mudar = etapa; return b; };
-    if (comTela) { const linha = elemento('div', undefined, 'es-acoes es-aprovar'); linha.append(pedido('Mudar o plano', 'produto')); plano.append(linha); }
-    corpo.append(plano);
-    const acoes = elemento('div', undefined, 'es-acoes es-aprovar');
-    acoes.append(comTela ? pedido('Mudar a tela', 'design') : pedido('Pedir mudança', 'produto'), botaoDeAcao('Aprovar', 'primary-button', () => agirNoCard('/api/esteira/aprovar')));
-    corpo.append(acoes);
+    if (comTela) { const linha = elemento('div', undefined, 'es-acoes'); linha.append(pedido('Mudar o plano', 'produto')); plano.append(linha); }
+    const acoes = elemento('div', undefined, 'es-acoes');
+    acoes.append(botaoDeAcao('Aprovar', 'primary-button', () => agirNoCard('/api/esteira/aprovar')), comTela ? pedido('Mudar a tela', 'design') : pedido('Pedir mudança', 'produto'));
+    // Com tela, o plano é o detalhe: vai na fileira, depois dos botões. Sem tela, ele é o que se lê: vem antes da decisão.
+    if (comTela) acoes.append(plano); else caixa.append(plano);
+    caixa.append(acoes);
     bloco.append(fala); poe('aprovacao', bloco);
-    campoDeMudanca(corpo, comTela, antes);
+    campoDeMudanca(caixa, comTela, antes);
   }
   const gasto = card.estado === 'pr-pronta' || card.estado === 'feito' ? linhaDeGasto(c.gasto, { tecnico: tecnicoLigado() }) : null;
   if (gasto) poe('gasto', elemento('p', gasto, 'es-gasto'));
