@@ -14,6 +14,7 @@ docker compose logs -f revy    # endereço, usuário e a senha inicial, que apar
 
 Abra http://localhost:8787, entre e conecte um modelo em **Configurações**: a sua conta do Claude ou uma chave do
 DeepSeek. O programa do Claude é baixado na primeira subida, em segundo plano; o painel funciona enquanto isso.
+Se a internet cair no meio, ela tenta de novo sozinha.
 
 Para trocar a senha: `docker compose exec revy revy senha`.
 
