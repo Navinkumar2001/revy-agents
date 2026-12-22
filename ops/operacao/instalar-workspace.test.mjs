@@ -16,6 +16,7 @@ import { lint } from "../skills/lint.mjs";
 
 const CLIENTE_DA_SPEC = {
   nome: "Revy",
+  idioma: "en",
   local: true,
   perfil: "revy",
   prefixoUnits: "revy-",
@@ -61,7 +62,24 @@ test("o modelo cria o workspace: cliente.json igual ao da spec, nenhum privado/,
   const ignorado = readFileSync(join(ws, ".gitignore"), "utf8").split(/\r?\n/);
   for (const linha of [".env", "estado/", "node_modules", "privado/*/AGENTS.md", "privado/*/EQUIPE.md", "privado/*/.openclaw/"]) assert.ok(ignorado.includes(linha), linha);
   assert.deepEqual(JSON.parse(readFileSync(join(ws, "config", "pessoas.json"), "utf8")), {});
-  assert.equal(readFileSync(join(ws, "CLAUDE.md"), "utf8").trim(), "Leia @AGENTS.md antes de qualquer coisa.");
+  assert.equal(readFileSync(join(ws, "CLAUDE.md"), "utf8").trim(), "Read @AGENTS.md before anything else.");
+});
+
+test("os textos do workspace saem no idioma da instalação, e o inglês cobre todo arquivo de texto do modelo", (t) => {
+  const pt = temporaria(t), en = temporaria(t), antigo = temporaria(t);
+  copiarModelo(pt, { pedido: "pt" });
+  copiarModelo(en, { pedido: "xx" });
+  assert.match(readFileSync(join(pt, "SOUL.md"), "utf8"), /Português do Brasil/);
+  assert.equal(JSON.parse(readFileSync(join(pt, "config", "cliente.json"), "utf8")).idioma, "pt");
+  assert.equal(JSON.parse(readFileSync(join(en, "config", "cliente.json"), "utf8")).idioma, "en");
+  for (const f of ["AGENTS.md", "CLAUDE.md", "IDENTITY.md", "RULES.md", "SKILLS.md", "SOUL.md", "TOOLS.md", "USER.md", "WORKSPACE.md", "Archives/_indice.md", "Projects/_indice.md", "Resources/_indice.md", "Spaces/_indice.md"]) {
+    assert.notEqual(readFileSync(join(en, f), "utf8"), readFileSync(join(pt, f), "utf8"), f);
+  }
+  // Workspace de antes da escolha de idioma: o que faltar volta em português, seja qual for o REVY_IDIOMA.
+  mkdirSync(join(antigo, "config"));
+  writeFileSync(join(antigo, "config", "cliente.json"), '{ "nome": "Outra" }\n');
+  copiarModelo(antigo, { pedido: "en" });
+  assert.match(readFileSync(join(antigo, "SOUL.md"), "utf8"), /Português do Brasil/);
 });
 
 test("rodar de novo não sobrescreve: arquivo editado e cliente.json semeado ficam", (t) => {
@@ -336,7 +354,7 @@ test("instalacao.json grava o workspace, o dono e os nomes escritos no cliente.j
 });
 
 test("o conselho de nomes próprios traz o cliente.json inteiro do modelo, com local: true, para a instalação seguir local", () => {
-  assert.equal(COMO_TER_NOMES_PROPRIOS, 'grave no config/cliente.json dele {"nome":"Ana","local":true,"perfil":"ana","prefixoUnits":"ana-","rotuloMac":"dev.ana.","projetoBanco":"ana-banco","pastaDados":".local/share/ana","canalMotor":"estavel","terminal":false,"ocultar":["tela","whatsapp","telegram"],"esteira":{"donosMain":[],"orgsBarradas":[],"qaBarrado":[]},"modulos":{"pessoas":true,"memoriaProjetos":true,"entrevista":true,"promocaoMemoria":true,"contasClaude":true,"desenvolvedor":true}}, trocando "ana" por um nome só seu');
+  assert.equal(COMO_TER_NOMES_PROPRIOS, 'grave no config/cliente.json dele {"nome":"Ana","idioma":"en","local":true,"perfil":"ana","prefixoUnits":"ana-","rotuloMac":"dev.ana.","projetoBanco":"ana-banco","pastaDados":".local/share/ana","canalMotor":"estavel","terminal":false,"ocultar":["tela","whatsapp","telegram"],"esteira":{"donosMain":[],"orgsBarradas":[],"qaBarrado":[]},"modulos":{"pessoas":true,"memoriaProjetos":true,"entrevista":true,"promocaoMemoria":true,"contasClaude":true,"desenvolvedor":true}}, trocando "ana" por um nome só seu');
 });
 
 test("mesmo workspace com outra caixa: no Windows é o mesmo, no Linux é outro", (t) => {

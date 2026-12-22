@@ -47,12 +47,12 @@ export function extrairMedia(texto) {
   }
   return { texto: saida.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd(), midias };
 }
-// Linha "Fonte: Spaces/revy/MEMORY.md · github (repos.lista)" (regra 8 do RULES.md).
+// Linha "Fonte: Spaces/revy/MEMORY.md · github (repos.lista)" (regra 8 do RULES.md); "Source:" na instalação em inglês.
 // Devolve os pedaços, com `caminho` nos que são arquivo .md da pasta da Revy, ou null se a linha não é de fonte.
 // O caminho é só relativo e sem ponto na frente de nenhum trecho; quem decide se a pessoa pode ver é o servidor.
 const CAMINHO_FONTE = /^[\p{L}\p{N}_-][\p{L}\p{N}_. -]*(\/[\p{L}\p{N}_-][\p{L}\p{N}_. -]*)*\.md$/u;
 export function partesDaFonte(linha) {
-  const m = String(linha).match(/^\s*(Fonte:\s*)(\S.*)$/);
+  const m = String(linha).match(/^\s*((?:Fonte|Source):\s*)(\S.*)$/);
   if (!m) return null;
   const partes = [{ texto: m[1] }];
   m[2].split(' · ').forEach((p, i) => {
@@ -73,7 +73,7 @@ export function separarFontes(texto) {
     const f = partesDaFonte(linha);
     if (f) { fontes.push(f); continue; }
     // "Fonte:" no meio do parágrafo, depois do fim de uma frase (o modelo nem sempre pula a linha): sai do mesmo jeito.
-    const m = linha.match(/^(.*?[.!?)][*_"”']*)\s+(Fonte:\s*\S.*)$/);
+    const m = linha.match(/^(.*?[.!?)][*_"”']*)\s+((?:Fonte|Source):\s*\S.*)$/);
     if (m && (m[1].match(/`/g) ?? []).length % 2 === 0) { corpo.push(m[1]); fontes.push(partesDaFonte(m[2])); } else corpo.push(linha);
   }
   return { corpo: fontes.length ? corpo.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() : String(texto), fontes };
