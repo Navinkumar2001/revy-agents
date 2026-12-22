@@ -215,7 +215,7 @@ test('avisos no celular: ativar que falha diz isso e deixa o botão para tentar 
 test('Idioma: é a primeira preferência, e trocar deixa o painel em inglês', sem, async (t) => {
   const { p } = await abrir(t, { voz: VOZ });
   await p.locator('#voz-bloco').waitFor();
-  assert.deepEqual(await p.locator('main h3').allTextContents(), ['Idioma', 'Avisos no celular', 'Conversa por voz', 'Detalhes técnicos', 'Senha do painel']);
+  assert.deepEqual(await p.locator('main h3').allTextContents(), ['Idioma', 'Fuso horário', 'Avisos no celular', 'Conversa por voz', 'Detalhes técnicos', 'Senha do painel']);
   await p.selectOption('#idioma', 'en');
   await p.locator('h2', { hasText: 'Preferences' }).waitFor();
   assert.equal(await p.locator('#idioma').inputValue(), 'en');
@@ -230,4 +230,19 @@ test('o perfil não mostra nem pede o uso, para o dono e para o colaborador', se
     assert.ok(!pedidos.includes('/api/perfil/uso'));
     assert.equal(await p.locator('#p-papel').textContent(), pessoa === 'ana' ? 'Dono' : 'Colaborador');
   }
+});
+
+test('Fuso horário: o dono troca, a página volta com o novo e o do aparelho vem no topo; colaborador não vê a linha', sem, async (t) => {
+  const { p, raiz } = await abrir(t);
+  const campo = p.getByRole('combobox', { name: 'Fuso horário' });
+  await campo.waitFor(); assert.equal(await campo.inputValue(), 'America/Sao_Paulo');
+  await foto(p, 'fuso-1440.png');
+  await campo.selectOption('Europe/Lisbon');
+  await p.waitForFunction(() => document.documentElement.dataset.fuso === 'Europe/Lisbon');
+  assert.equal(await p.getByRole('combobox', { name: 'Fuso horário' }).inputValue(), 'Europe/Lisbon');
+  assert.equal(JSON.parse(await readFile(join(raiz, 'config', 'cliente.json'), 'utf8')).fuso, 'Europe/Lisbon');
+  await p.setViewportSize({ width: 390, height: 844 }); assert.ok(await semRolagem(p)); await foto(p, 'fuso-390.png');
+  const bia = await abrir(t, { pessoa: 'bia' });
+  await bia.p.locator('#p-papel').filter({ hasText: /./ }).waitFor();
+  assert.equal(await bia.p.locator('#fuso-bloco').isVisible(), false);
 });

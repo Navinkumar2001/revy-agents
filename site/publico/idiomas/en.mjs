@@ -2669,4 +2669,7 @@ export default {
   "O que mudar?": "What should change?",
   "Mais curto, e me avise às 22h": "Shorter, and remind me at 10 pm",
   "Gerar outra": "Try another",
+  "Fuso horário": "Time zone",
+  "A hora das rotinas, dos lembretes e das conversas.": "The time used for routines, reminders and chats.",
+  "Deste aparelho": "This device",
 };

@@ -1,5 +1,6 @@
 // Meu perfil: quem é a pessoa (nome e foto, em config/perfis/), as preferências dela e a senha.
 import { idioma, recarregarNoIdioma, tx } from './idioma.mjs';
+import { cidadeDe, fusoDoAparelho, listaDeFusos } from './fuso.mjs';
 import { pintarAvatar } from '/trilho.js';
 import { mostrarAviso } from '/toast.mjs';
 import { esperarTela } from '/espera.mjs';
@@ -105,6 +106,27 @@ $('senha-form').addEventListener('submit', async e => {
   } catch (err) { $('s-conf').after($('senha-msg')); msg('senha-msg', err.message, true); }
 });
 
+// ---- fuso: um só, da casa toda; só o dono vê. A lista é a do navegador, por região, com o do aparelho no topo ----
+function montarFuso(atual) {
+  const campo = $('fuso'), aparelho = fusoDoAparelho(), regioes = new Map();
+  const opcao = (f, texto) => { const o = document.createElement('option'); o.value = f; o.textContent = texto; return o; };
+  for (const f of listaDeFusos(atual)) {
+    const [regiao, ...resto] = f.split('/'), nome = resto.length ? regiao : tx('Outros');
+    if (!regioes.has(nome)) regioes.set(nome, []);
+    regioes.get(nome).push(opcao(f, resto.length > 1 ? resto.join(', ').replace(/_/g, ' ') : cidadeDe(f)));
+  }
+  if (aparelho && aparelho !== atual) { const g = document.createElement('optgroup'); g.label = tx('Deste aparelho'); g.append(opcao(aparelho, cidadeDe(aparelho))); campo.append(g); }
+  for (const [nome, opcoes] of regioes) { const g = document.createElement('optgroup'); g.label = nome; g.append(...opcoes); campo.append(g); }
+  campo.value = atual;
+  campo.addEventListener('change', async () => {
+    campo.disabled = true; msg('fuso-msg', '');
+    try { await pedir('/api/perfil/fuso', { fuso: campo.value }); await recarregarNoIdioma(); }
+    catch (e) { campo.value = atual; msg('fuso-msg', e.message, true); }
+    finally { campo.disabled = false; }
+  });
+  $('fuso-bloco').hidden = false;
+}
+
 // ---- idioma: por pessoa; a página recarrega inteira no idioma novo ----
 $('idioma').value = idioma;
 $('idioma').addEventListener('change', async () => {
@@ -135,6 +157,7 @@ const lerPerfil = async (r) => {
 function montarSecoes(p) {
   // A linha Voz (nas preferências) só existe para o dono com o módulo ligado (o servidor manda `voz`); sem ela a página é a de sempre.
   // As contas do Claude, um grupo antes de Segurança, idem: só o dono com o módulo contasClaude ligado (o servidor manda `contasClaude`).
+  if (p.fuso) montarFuso(p.fuso);
   if (p.contasClaude) import('/claude-contas.js').then(m => m.montarContas({ dados: p.contasClaude, pedir, antes: $('senha-titulo').closest('section'), avisar: mostrarAviso })).catch(() => {});
   if (p.voz) import('/voz-perfil.js').then(m => m.montarVoz({ dados: p.voz, pedir, antes: $('tec-bloco'), avisar: mostrarAviso })).catch(() => {});
 }
