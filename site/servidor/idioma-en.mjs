@@ -647,4 +647,9 @@ export default {
   "Não foi possível ler o estado local. Tente atualizar.": "Couldn't read the local state. Try refreshing.",
   "O Claude chegou ao teto de US$ {0} deste mês.": "Claude reached this month's limit of US$ {0}.",
   "Painel somente leitura.": "Read-only dashboard.",
+  "Login expirou: rode /login na VPS.": "Sign-in expired: run /login on the server.",
+  "Entre no Claude: clique no ícone da Revy perto do relógio, escolha \"Conectar contas\" e depois a aba Claude.": "Sign in to Claude: click the Revy icon near the clock, choose \"Connect accounts\" and then the Claude tab.",
+  "O Claude Code ainda não foi baixado: feche a Revy pelo ícone perto do relógio (Sair) e abra de novo.": "Claude Code hasn't been downloaded yet: close Revy from the icon near the clock (Quit) and open it again.",
+  "Entre na sua conta do Claude em Configurações.": "Sign in to your Claude account in Settings.",
+  "O Claude ainda está sendo baixado. Se não chegar em alguns minutos: docker compose restart revy.": "Claude is still downloading. If it doesn't arrive in a few minutes: docker compose restart revy.",
 };
