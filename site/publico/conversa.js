@@ -699,10 +699,14 @@ function usarModelo(modelo, esforco, { nova = false } = {}) {
 }
 // Troca de modelo com contexto em cache: o aviso aparece na tela e o seletor só muda no "Trocar".
 let trocaPendente = null;
-// Só a versão mudou (Opus para Haiku): o esforço fica. Outro modelo abre no esforço padrão dele.
+// Só a versão mudou (Opus para Haiku): o esforço fica. Outro modelo abre no esforço padrão dele, ou na versão e no esforço que
+// a pessoa usava nele nesta conversa antes de sair (Haiku, DeepSeek, Claude: volta ao Haiku).
+const usadoNaConversa = new Map();
 function aplicarTroca(ref) {
-  const antes = modeloAtual;
-  usarModelo(ref, acharModelo(modelos, antes) === acharModelo(modelos, ref) ? esforcoAtual : null);
+  const antes = modeloAtual, de = acharModelo(modelos, antes), para = acharModelo(modelos, ref);
+  if (de) usadoNaConversa.set(`${conversa}|${de.ref}`, { modelo: antes, esforco: esforcoAtual });
+  const volta = de !== para && para?.ref === ref ? usadoNaConversa.get(`${conversa}|${ref}`) : null;
+  usarModelo(volta?.modelo ?? ref, de === para ? esforcoAtual : volta?.esforco ?? null);
   avisarTrocaDeMotor(antes); persistir({ escolha: true }); lembrarEscolha();
 }
 function pedirTroca(ref) {
