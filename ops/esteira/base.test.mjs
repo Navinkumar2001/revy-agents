@@ -77,6 +77,11 @@ test("tempo esgotado no card ou na base nunca é desculpado", () => {
   const t = { saida: "tempo esgotado", assinatura: "tempo esgotado", fase: "checagem" };
   assert.equal(falhaSoDaBase(t, { ok: false, saida: "tempo esgotado", assinatura: "tempo esgotado" }), false);
   assert.equal(falhaSoDaBase(t, { ok: false, saida: "not ok 1 - a", assinatura: "x" }), false);
+  // A saída traz o que já tinha rodado: a falha que está nela não desculpa o que nem chegou a rodar.
+  const comSaida = { ok: false, saida: "# Subtest: a.test.mjs\n    not ok 1 - a\n# fail 1\ntempo esgotado", assinatura: "tempo esgotado", fase: "checagem", comando: "node --test a.test.mjs" };
+  assert.equal(falhaSoDaBase(comSaida, { ok: false, saida: "not ok 1 - a", assinatura: "x" }), false);
+  assert.equal(comandoParaRepetir(comSaida), null);
+  assert.notEqual(comandoParaRepetir({ ...comSaida, assinatura: "x" }), null);
 });
 
 test("falha parcial: resumo maior que os nomes, ou arquivo inteiro quebrado, não é só da base", () => {

@@ -121,3 +121,27 @@ test("a marca da checagem: o shell líder guarda o id na linha de comando, e o c
   assert.equal(r.codigo, 3); assert.match(r.saida, /7/);
   assert.equal(pids.length, 2); assert.ok(pids.every(Number.isInteger));
 });
+
+test("teste que passa e deixa um servidor vivo: a checagem acaba com o código do comando, sem esperar o teto", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "chec-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  writeFileSync(join(dir, "servidor.mjs"), 'import { writeFileSync } from "node:fs"; writeFileSync("pid.txt", String(process.pid)); setTimeout(() => process.exit(0), 15000);');
+  writeFileSync(join(dir, "teste.mjs"), 'import { spawn } from "node:child_process"; import { existsSync } from "node:fs"; spawn(process.execPath, ["servidor.mjs"], { stdio: "inherit", detached: process.platform === "win32" }).unref(); console.log("ok 1 - passou"); const r = setInterval(() => { if (existsSync("pid.txt")) { clearInterval(r); process.exit(Number(process.argv[2])); } }, 20);');
+  for (const codigo of [0, 3]) {
+    rmSync(join(dir, "pid.txt"), { force: true });
+    const ini = Date.now();
+    const r = await rodarChecagem({ cwd: dir, tempoMs: 12_000, checagem: `node teste.mjs ${codigo}` });
+    assert.equal(r.ok, codigo === 0); assert.match(r.saida, /passou/);
+    assert.ok(Date.now() - ini < 9000, `levou ${Date.now() - ini} ms`);
+    const pid = Number(readFileSync(join(dir, "pid.txt"), "utf8"));
+    // No POSIX o que sobrou morre com o grupo; no Windows o pai já saiu e não há árvore para descer.
+    if (process.platform !== "win32") { await new Promise((ok) => setTimeout(ok, 200)); assert.throws(() => process.kill(pid, 0)); }
+    else process.kill(pid);
+  }
+});
+
+test("tempo esgotado: a saída diz onde o teste estava, e a assinatura segue a mesma", async () => {
+  const r = await rodarChecagem({ cwd, tempoMs: 1500, checagem: "node -e \"console.log('rodando o teste da agenda');setTimeout(()=>{},30000)\"" });
+  assert.equal(r.assinatura, "tempo esgotado");
+  assert.match(r.saida, /rodando o teste da agenda[\s\S]*tempo esgotado$/);
+});

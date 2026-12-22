@@ -69,7 +69,7 @@ const resumoDeFalhas = (saida) => {
 // estoura o teto nem chega aqui: vira null). `linhasDeFalha`: as linhas de falha da saída inteira (a `saida` guarda só o fim).
 export function falhaSoDaBase(card, base) {
   if (!base || base.ok !== false) return false;
-  if (card?.fase === "preparo" || base.fase === "preparo") return false;
+  if (card?.assinatura === TEMPO_ESGOTADO || card?.fase === "preparo" || base.fase === "preparo") return false;
   const doTexto = (r) => r?.linhasDeFalha ?? r?.saida;
   const doCard = falhasDaSaida(doTexto(card));
   const daBase = falhasDaSaida(doTexto(base));
@@ -94,7 +94,7 @@ export function arquivosQueFalharam(saida, comando) {
 // O nome vai no filtro com letras, números e espaços; o resto vira `.`, que casa com qualquer caractere e não diz nada ao shell.
 export const MAX_PARA_REPETIR = 3;
 export function comandoParaRepetir(r) {
-  if (r?.ok !== false || r.fase === "preparo" || r.interrompida) return null;
+  if (r?.ok !== false || r.fase === "preparo" || r.interrompida || r.assinatura === TEMPO_ESGOTADO) return null;
   const texto = r.linhasDeFalha ?? r.saida, falhas = falhasDaSaida(texto);
   if (!falhas.length || falhas.length > MAX_PARA_REPETIR || falhas.some((f) => !f.arquivo || ARQUIVO_DE_TESTE.test(f.nome))) return null;
   const n = resumoDeFalhas(texto);

@@ -26,6 +26,8 @@ export function coletorDeFalhas() {
   };
 }
 const TEMPO_ESGOTADO = "tempo esgotado";
+// O comando saiu, mas algo que ele abriu (um servidor) ainda segura a saída: espera isto pelo resto dela, mata o que sobrou e acaba.
+const PRAZO_DA_SAIDA_MS = 2000;
 const INTERROMPIDA = "checagem interrompida";
 
 export function assinaturaDaFalha(saida) {
@@ -45,13 +47,13 @@ export function comandoComMarca(comando, marca, plataforma = process.platform) {
 function rodarComando(comando, { cwd, env, limiteMs, sinal, coletor = null, marca = null, aoProcesso = null }) {
   return new Promise((fim) => {
     if (sinal?.aborted) return fim({ codigo: null, saida: "", passou: false, abortado: true });
-    let saida = "", passou = false, acabou = false, filho;
+    let saida = "", passou = false, acabou = false, filho, sobra;
     const cortar = (s) => (s.length > MAX_SAIDA ? s.slice(-MAX_SAIDA) : s);
     const aoAbortar = () => { matarArvore(filho); concluir({ codigo: null, saida, passou: false, abortado: true }); };
     const concluir = (r) => {
       if (acabou) return;
       acabou = true;
-      clearTimeout(relogio);
+      clearTimeout(relogio); clearTimeout(sobra);
       sinal?.removeEventListener("abort", aoAbortar);
       try { filho?.stdout?.destroy(); filho?.stderr?.destroy(); } catch { /* já fechou */ }
       fim(r);
@@ -65,6 +67,7 @@ function rodarComando(comando, { cwd, env, limiteMs, sinal, coletor = null, marc
     filho.stdout.on("data", (d) => { coletor?.escrever(d); saida = cortar(saida + d); });
     filho.stderr.on("data", (d) => { saida = cortar(saida + d); });
     filho.on("error", (e) => concluir({ codigo: 1, saida: cortar(saida + e.message), passou }));
+    filho.on("exit", (codigo) => { if (!acabou) sobra = setTimeout(() => { if (lideraGrupo()) matarArvore(filho); concluir({ codigo, saida, passou }); }, PRAZO_DA_SAIDA_MS); });
     filho.on("close", (codigo) => concluir({ codigo, saida, passou }));
   });
 }
@@ -90,7 +93,7 @@ export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_
     const coletor = fase === "checagem" ? coletorDeFalhas() : null;
     const r = await rodarComando(comando, { cwd, env, limiteMs: fimEm - Date.now(), sinal, coletor, marca, aoProcesso });
     if (r.abortado) return { ok: false, saida: INTERROMPIDA, assinatura: INTERROMPIDA, interrompida: true };
-    if (r.passou) return { ok: false, saida: TEMPO_ESGOTADO, assinatura: TEMPO_ESGOTADO, fase };
+    if (r.passou) return { ok: false, saida: `${acumulado}${r.saida}\n${TEMPO_ESGOTADO}`.trim().slice(-MAX_SAIDA), assinatura: TEMPO_ESGOTADO, fase };
     acumulado = (acumulado + r.saida).slice(-MAX_SAIDA);
     const linhasDeFalha = coletor?.texto();
     if (r.codigo !== 0) return { ok: false, saida: acumulado, assinatura: assinaturaDaFalha(acumulado), fase, codigo: r.codigo, ...(linhasDeFalha && { linhasDeFalha }) };
