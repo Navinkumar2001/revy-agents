@@ -1,0 +1,293 @@
+#!/usr/bin/env node
+// O que a imagem da Revy roda (Dockerfile, compose.yml; guia: docs/docker.md). Prepara o workspace com as funções do
+// instalador e mantém os serviços de pé com o supervisor do app de desktop: no container não há systemd.
+//
+//   revy subir                                  o padrão: prepara o que falta, migra o banco e liga os serviços
+//   revy senha                                  troca a senha do painel, no terminal
+//   revy chave                                  mostra a chave que abre os backups
+//   revy restaurar <arquivo.gbb> [--substituir] põe um backup no lugar; com a Revy parada
+//   revy segredos                               o serviço `preparar` do compose: cria a senha do banco, uma vez
+//
+// Subir de novo completa o que falta e não regenera nada. Dono e senha do painel só valem na primeira vez.
+import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { criarSupervisor, SERVICOS_DO_APP } from "../../desktop/local/supervisor.mjs";
+import { abrir, migrar, saude } from "../comum/banco.mjs";
+import { lerCliente } from "../comum/cliente.mjs";
+import { definirVariavel, lerVariaveis } from "../comum/env-arquivo.mjs";
+import { ambienteComRaizes, raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
+import { lerEscondido } from "../comum/terminal.mjs";
+import { gravarAtomico } from "../comum/util.mjs";
+import { acessoDaUrl, configDoBackup, faltaBackupDeHoje, NOME_DUMP, restaurarBackup, rodadaDoBackup } from "../operacao/backup.mjs";
+import { ateDarCerto, dormirDeVerdade } from "../operacao/instalar-comum.mjs";
+import { rodarNpm } from "../operacao/instalar-runtime.mjs";
+import { copiarModelo, donoDaInstalacao, garantirGit, identidadeDoGit, MODELO_WORKSPACE, prepararEnv, primeiroCommit, registrarDono } from "../operacao/instalar-workspace.mjs";
+import { PEDIDO_DE_REINICIO, PEDIDOS_DO_APP } from "../operacao/servico.mjs";
+import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
+import { definirSenha, lerSenhas, MIN_SENHA, pedirSenhaNova } from "../pessoas/senha.mjs";
+import { abrirGrupo, matarGrupo } from "./processos.mjs";
+
+const SEGREDOS = "/segredos", BACKUPS = "/backups";
+const PORTA_DO_PAINEL = 8787; // dentro do container; a de fora é a REVY_PORTA do compose
+const HORA_MS = 3_600_000;
+const temWorkspace = (ws) => existsSync(join(ws, "config", "cliente.json"));
+
+// ---- preparar ----
+
+// 0644: o Postgres lê este arquivo como outro usuário. O volume só é montado nos containers da Revy.
+export function criarSegredos(pasta = SEGREDOS) {
+  const arquivo = join(pasta, "banco");
+  if (existsSync(arquivo)) return;
+  writeFileSync(arquivo, randomBytes(24).toString("hex"), { mode: 0o644, flag: "wx" });
+  chmodSync(arquivo, 0o644);
+}
+
+// O shell do dono fica ligado: o que ele alcança é o container. "tela" é a do navegador, que a imagem ainda não traz.
+function criarCliente(ws) {
+  const modelo = JSON.parse(readFileSync(join(MODELO_WORKSPACE, "config", "cliente.json"), "utf8"));
+  mkdirSync(join(ws, "config"), { recursive: true });
+  gravarAtomico(join(ws, "config", "cliente.json"), JSON.stringify({ ...modelo, terminal: true, ocultar: ["tela", "whatsapp"] }, null, 2) + "\n");
+}
+
+// A dona da demo é a da história (modelos/demo). `nome` vai nos commits e vira o usuário do painel.
+function quemEhODono(env) {
+  if (env.REVY_DEMO === "1") return { nome: "Marina Duarte", dono: "marina", email: "marina@exemplo.com.br" };
+  const nome = env.REVY_DONO?.trim() || "dono", dono = donoDaInstalacao({ dono: nome });
+  return { nome, dono, email: env.REVY_EMAIL?.trim() || `${dono}@revy.local` };
+}
+
+// Devolve { dono, senhaNova }: a senha gerada nesta subida, para mostrar uma vez, ou null.
+export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco }) {
+  const existente = temWorkspace(ws) ? donoDe(lerPessoas(ws)) : null;
+  const faltaSenha = !existente || !Object.hasOwn(lerSenhas(ws), existente);
+  const escolhida = env.REVY_SENHA || "";
+  // Antes de criar qualquer coisa: senão a segunda tentativa acharia uma instalação pela metade.
+  if (faltaSenha && escolhida && escolhida.length < MIN_SENHA) throw new Error(`REVY_SENHA precisa de pelo menos ${MIN_SENHA} caracteres. Mude no .env e suba de novo.`);
+
+  const quem = quemEhODono(env);
+  if (!temWorkspace(ws)) criarCliente(ws);
+  copiarModelo(ws);
+  garantirGit(ws);
+  const identidade = join(ws, "config", "identidade-git.json");
+  if (!existsSync(identidade)) gravarAtomico(identidade, JSON.stringify({ padrao: { nome: quem.nome, email: quem.email }, repos: {} }, null, 2) + "\n");
+  const dono = registrarDono(ws, existente ?? quem.dono);
+
+  // A senha do banco vem do volume de segredos, e não do .env: um backup restaurado traz a da outra máquina.
+  definirVariavel(ws, "BRAIN_DB_SENHA", senhaDoBanco);
+  definirVariavel(ws, "BRAIN_DB_URL", `postgres://brain:${senhaDoBanco}@banco:5432/brain`);
+  definirVariavel(ws, "BRAIN_DB_PORTA", "5432");
+  definirVariavel(ws, "PAINEL_PORT", String(PORTA_DO_PAINEL));
+  definirVariavel(ws, "BACKUP_DESTINO", BACKUPS);
+  if (!lerVariaveis(ws).BACKUP_CHAVE) definirVariavel(ws, "BACKUP_CHAVE", randomBytes(32).toString("base64"));
+  await prepararEnv(ws, { livre: async () => true });
+  primeiroCommit(ws, { identidade: await identidadeDoGit(ws, { terminal: false }) });
+
+  if (!faltaSenha) return { dono, senhaNova: null };
+  const senhaNova = escolhida ? null : randomBytes(12).toString("base64url");
+  definirSenha(ws, dono, senhaNova ?? escolhida);
+  return { dono, senhaNova };
+}
+
+// O depends_on do compose espera o banco no `up`, mas não quando o Docker religa os containers sozinho.
+async function abrirBanco(ws) {
+  const banco = abrir(lerVariaveis(ws).BRAIN_DB_URL);
+  if (await ateDarCerto(() => saude(banco), { limiteMs: 90_000, passoMs: 1_000, dormir: dormirDeVerdade })) return banco;
+  await banco.fechar().catch(() => {});
+  throw new Error("o banco não respondeu em 90 s: veja docker compose logs banco");
+}
+
+async function semear(ws, banco, log) {
+  if (existsSync(join(ws, "config", "demo.json"))) return;
+  const { semearDemo } = await import("../operacao/demo.mjs");
+  // Uma instalação de verdade que alguém subiu com REVY_DEMO=1 é recusada pelo seeder: ela sobe como estava.
+  try { await semearDemo(ws, { banco }); log("demo: a Duarte Contabilidade está pronta"); } catch (e) { log(`demo: ${e.message}`); }
+}
+
+// O Claude Code não vai na imagem: não é nosso para redistribuir. Baixa em segundo plano, numa versão fixa, para a casa.
+async function instalarClaude({ casa, motor, log }) {
+  const versao = JSON.parse(readFileSync(join(motor, "package.json"), "utf8")).brain.claudeCode;
+  const pasta = join(casa, ".local", "share", "claude-code"), pacote = join(pasta, "node_modules", "@anthropic-ai", "claude-code");
+  const lerPacote = () => { try { return JSON.parse(readFileSync(join(pacote, "package.json"), "utf8")); } catch { return null; } };
+  const atalho = join(casa, ".local", "bin", "claude");
+  if (lerPacote()?.version === versao && existsSync(atalho)) return;
+  log("Claude: baixando (só na primeira vez); o resto já funciona");
+  mkdirSync(pasta, { recursive: true });
+  const executar = (cmd, args, opcoes) => new Promise((ok) => {
+    const p = spawn(cmd, args, { ...opcoes, stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    p.stderr.on("data", (d) => { stderr = (stderr + d).slice(-4000); });
+    p.on("error", (e) => ok({ status: 1, stdout: "", stderr: e.message }));
+    p.on("close", (status) => ok({ status, stdout: "", stderr }));
+  });
+  const r = await rodarNpm(["install", "--prefix", pasta, "--no-fund", "--no-audit", "--save-exact", `@anthropic-ai/claude-code@${versao}`], { cwd: pasta, executar });
+  const bin = lerPacote()?.bin?.claude;
+  if (r.status !== 0 || !bin) return log(`Claude: não baixou (${r.stderr.trim().split("\n").pop() || "sem detalhe"}); tento de novo na próxima subida`);
+  mkdirSync(dirname(atalho), { recursive: true });
+  rmSync(atalho, { force: true });
+  symlinkSync(join(pacote, bin), atalho);
+  log("Claude: pronto; entre na sua conta em Configurações");
+}
+
+// ---- serviços ----
+
+export const SERVICOS_DO_CONTAINER = ({ ws }) => [
+  ...SERVICOS_DO_APP,
+  {
+    nome: "backup", aCadaMs: HORA_MS, atrasoMs: HORA_MS / 6, limiteMs: HORA_MS,
+    se: () => faltaBackupDeHoje(configDoBackup({ ...lerVariaveis(ws), BRAIN_PERFIL: lerCliente(ws).perfil ?? "" })),
+  },
+];
+
+export function ambienteDosServicos(base, { ws, casa, motor = raizDoMotor() }) {
+  const { REVY_SENHA: _, ...env } = base;
+  return { ...ambienteComRaizes(ws, { env, motor }), PATH: `${join(casa, ".local", "bin")}:${base.PATH}`, BRAIN_SUPERVISOR: "docker" };
+}
+
+// O que o motor deixou em estado/servicos-pedidos (servico.mjs): <nome>.reiniciar e <nome>, para subir.
+// O de reinício só sai da pasta depois de atendido, porque é assim que quem pediu sabe que acabou.
+export async function atenderPedidos(ws, supervisor) {
+  const pasta = join(ws, PEDIDOS_DO_APP);
+  let nomes;
+  try { nomes = readdirSync(pasta); } catch { return; }
+  await Promise.all(nomes.map(async (pedido) => {
+    const arquivo = join(pasta, pedido);
+    if (pedido.endsWith(PEDIDO_DE_REINICIO)) {
+      await supervisor.reiniciar(pedido.slice(0, -PEDIDO_DE_REINICIO.length));
+      return rmSync(arquivo, { force: true });
+    }
+    rmSync(arquivo, { force: true });
+    supervisor.subir(pedido);
+  }));
+}
+
+function ligarServicos({ ws, casa, motor, log }) {
+  rmSync(join(ws, PEDIDOS_DO_APP), { recursive: true, force: true }); // pedido de antes da parada não vale mais
+  const env = ambienteDosServicos(process.env, { ws, casa, motor });
+  const supervisor = criarSupervisor({
+    servicos: SERVICOS_DO_CONTAINER({ ws }),
+    iniciar: (nome) => abrirGrupo(process.execPath, [join(motor, "ops", "operacao", "servico.mjs"), "rodar", nome, "--raiz", ws], { cwd: ws, env }),
+    matar: matarGrupo,
+    // As rodadas do timer sobem a cada minuto: no log ficam só as quedas e o que passou do limite.
+    log: (linha) => { if (!/: subiu \(pid/.test(linha)) log(linha); },
+  });
+  supervisor.ligar();
+  let atendendo = false;
+  const relogio = setInterval(async () => {
+    if (atendendo) return;
+    atendendo = true;
+    try { await atenderPedidos(ws, supervisor); } catch (e) { log(`pedidos: ${e.message}`); } finally { atendendo = false; }
+  }, 200);
+  return { desligar: async () => { clearInterval(relogio); await supervisor.desligar({ prazoMs: 25_000 }); } };
+}
+
+async function subir({ ws, casa, motor, log }) {
+  const { dono, senhaNova } = await prepararWorkspace(ws, { senhaDoBanco: readFileSync(join(SEGREDOS, "banco"), "utf8").trim() });
+  const banco = await abrirBanco(ws);
+  try {
+    await migrar(banco);
+    if (process.env.REVY_DEMO === "1") await semear(ws, banco, log);
+  } finally { await banco.fechar().catch(() => {}); }
+
+  const servicos = ligarServicos({ ws, casa, motor, log });
+  for (const sinal of ["SIGTERM", "SIGINT"]) process.once(sinal, async () => { log("parando"); await servicos.desligar(); process.exit(0); });
+  instalarClaude({ casa, motor, log }).catch((e) => log(`Claude: ${e.message}`));
+
+  const responde = async (url, serve) => { try { return await serve(await fetch(url, { signal: AbortSignal.timeout(3_000) })); } catch { return false; } };
+  const esperar = (conferir, limiteMs) => ateDarCerto(conferir, { limiteMs, passoMs: 1_000, dormir: dormirDeVerdade });
+  const registro = (nome) => `docker compose exec revy tail -n 50 ${join(ws, ".git", `brain-servico-${nome}.log`)}`;
+  if (!(await esperar(() => responde(`http://127.0.0.1:${PORTA_DO_PAINEL}/saude`, (r) => r.status === 200), 120_000))) return log(`o painel não respondeu; veja: ${registro("painel")}`);
+  log(`painel: http://localhost:${process.env.REVY_PORTA || PORTA_DO_PAINEL}`);
+  log(`usuário: ${dono}`);
+  log(senhaNova ? `senha: ${senhaNova}   (aparece só desta vez; para trocar: docker compose exec revy revy senha)` : "senha: a que você já tem (para trocar: docker compose exec revy revy senha)");
+  const gateway = lerVariaveis(ws).BRAIN_GATEWAY_PORTA;
+  if (await esperar(() => responde(`http://127.0.0.1:${gateway}/readyz`, async (r) => (await r.json()).ready === true), 240_000)) log("agentes: prontos");
+  else log(`os agentes não ficaram prontos; veja: ${registro("gateway")}`);
+}
+
+// ---- restaurar ----
+
+const revyDePe = async () => { try { return (await fetch(`http://revy:${PORTA_DO_PAINEL}/saude`, { signal: AbortSignal.timeout(2_000) })).ok; } catch { return false; } };
+
+// Troca `para` por `de`. O que havia sai depois: um disco cheio no meio não deixa a pessoa sem nenhum dos dois.
+function trocarPasta(de, para) {
+  const velha = `${para}.antes`;
+  rmSync(velha, { recursive: true, force: true });
+  mkdirSync(dirname(para), { recursive: true });
+  if (existsSync(para)) renameSync(para, velha);
+  renameSync(de, para);
+  rmSync(velha, { recursive: true, force: true });
+}
+
+function restaurarBanco(url, dump) {
+  const { args, env } = acessoDaUrl(url);
+  // Do zero: tabela que só a versão de agora tem ficaria para trás e a migração dela falharia depois.
+  for (const [cmd, extra] of [
+    ["psql", ["-v", "ON_ERROR_STOP=1", "-q", "-c", "set client_min_messages = warning; drop schema public cascade; create schema public"]],
+    ["pg_restore", ["--no-owner", "--single-transaction", "--exit-on-error", dump]],
+  ]) {
+    const r = spawnSync(cmd, [...args, ...extra], { env: { ...process.env, ...env }, encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`${cmd} falhou: ${String(r.stderr ?? "").trim().split("\n").pop() || r.error?.code || "sem detalhe"}`);
+  }
+}
+
+export async function restaurar({ ws, casa, arquivo, chave, substituir = false, dePe = revyDePe, log = console.log }) {
+  if (await dePe()) throw new Error("a Revy está no ar: rode antes docker compose stop revy");
+  const senhaDoBanco = () => readFileSync(join(SEGREDOS, "banco"), "utf8").trim();
+  if (temWorkspace(ws)) {
+    if (!substituir) throw new Error("já existe uma Revy nestes volumes. Para pôr o backup no lugar dela, rode de novo com --substituir (antes eu guardo um backup do que está aqui)");
+    // Numa pasta própria: o arquivo de hoje em /backups pode ser justamente o que está sendo restaurado.
+    const destino = join(BACKUPS, `antes-de-restaurar-${new Date().toISOString().slice(0, 19).replaceAll(":", "")}`);
+    mkdirSync(destino, { recursive: true });
+    const ambiente = { ...process.env, ...lerVariaveis(ws), BACKUP_DESTINO: destino, BRAIN_PERFIL: lerCliente(ws).perfil ?? "" };
+    const r = await rodadaDoBackup({ raiz: ws, ambiente });
+    if (r.status !== "ok") throw new Error(`não consegui guardar o que está aqui (${r.causa}); nada mudou`);
+    log(`guardei o que estava aqui em ${r.arquivo}`);
+  }
+  const temp = mkdtempSync(join(casa, ".restaurar-"));
+  try {
+    const aberto = join(temp, "backup");
+    await restaurarBackup({ arquivo, pasta: aberto, chave });
+    const dump = join(aberto, NOME_DUMP), workspace = join(aberto, basename(ws));
+    if (!existsSync(dump) || !temWorkspace(workspace)) throw new Error("este arquivo não é um backup da Revy no Docker; nada mudou");
+    const banco = `postgres://brain:${senhaDoBanco()}@banco:5432/brain`;
+    restaurarBanco(banco, dump);
+    rmSync(dump);
+    const perfil = lerCliente(workspace).perfil;
+    trocarPasta(workspace, ws);
+    // Logins do Claude e do gh, com o caminho relativo à casa; o que sobra na raiz é o estado do OpenClaw.
+    for (const nome of [".claude", ".claude-contas", ".config"]) {
+      if (!existsSync(join(aberto, nome))) continue;
+      cpSync(join(aberto, nome), join(casa, nome), { recursive: true, force: true });
+      rmSync(join(aberto, nome), { recursive: true, force: true });
+    }
+    trocarPasta(aberto, join(casa, `.openclaw${perfil ? `-${perfil}` : ""}`));
+  } finally { rmSync(temp, { recursive: true, force: true }); }
+  log("backup no lugar. Agora: docker compose up -d");
+}
+
+// ---- linha de comando ----
+
+const USO = "uso: revy [subir | senha | chave | restaurar <arquivo.gbb> [--substituir]]";
+
+async function principal([comando = "subir", ...resto]) {
+  const casa = homedir(), ws = raizDoWorkspace(), motor = raizDoMotor(), log = (linha) => console.log(linha);
+  const exigirInstalada = () => { if (!temWorkspace(ws)) throw new Error("a Revy ainda não foi instalada aqui: docker compose up -d"); };
+  if (comando === "subir") return subir({ ws, casa, motor, log });
+  if (comando === "segredos") return criarSegredos();
+  if (comando === "senha") { exigirInstalada(); await pedirSenhaNova(ws, donoDe(lerPessoas(ws))); return log("senha trocada; vale no próximo login"); }
+  if (comando === "chave") { exigirInstalada(); return log(lerVariaveis(ws).BACKUP_CHAVE); }
+  const arquivo = resto.find((a) => !a.startsWith("--"));
+  if (comando === "restaurar" && arquivo) {
+    const chave = process.env.BACKUP_CHAVE?.trim() || (await lerEscondido("Chave do backup: ")).trim();
+    return restaurar({ ws, casa, arquivo: resolve(arquivo), chave, substituir: resto.includes("--substituir"), log });
+  }
+  throw new Error(USO);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  principal(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exit(1); });
+}
