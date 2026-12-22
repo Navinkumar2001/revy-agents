@@ -99,15 +99,16 @@ function comandoDaBase(comando, pasta) {
   return ficou.join("").replace(/\s+$/, "");
 }
 
-// A execução é compartilhada entre cards: não leva o sinal de nenhum deles, só o teto da base.
-async function montarEMedir({ repoDir, sha, comando, preparo, rodar }) {
+// A execução é compartilhada entre cards: leva o sinal dela (`sinal`), que só aborta quando nenhum card espera mais (esperar).
+async function montarEMedir({ repoDir, sha, comando, preparo, rodar, sinal }) {
   let pasta = null;
   try {
     pasta = join(mkdtempSync(join(tmpdir(), "base-")), "wt");
     await git("git", ["worktree", "add", "--detach", pasta, sha], { cwd: repoDir });
     const da = comandoDaBase(comando, pasta);
-    if (da == null) return null;
-    const r = await rodar({ cwd: pasta, preparo, checagem: da, tempoMs: TETO_DA_BASE_MS });
+    if (da == null || sinal?.aborted) return null;
+    const r = await rodar({ cwd: pasta, preparo, checagem: da, tempoMs: TETO_DA_BASE_MS, sinal });
+    if (sinal?.aborted) return null; // parada: não é resultado, não fica no cache
     if (r.assinatura === TEMPO_ESGOTADO) return null; // não terminou no teto: sem desculpa
     return { ok: r.ok, saida: r.saida, assinatura: r.assinatura, fase: r.fase, ...(r.linhasDeFalha && { linhasDeFalha: r.linhasDeFalha }) };
   } catch {
@@ -124,7 +125,7 @@ async function tirarWorktree(repoDir, pasta) {
 
 // Cada arquivo de teste sozinho na base, um depois do outro, numa worktree só; o preparo roda uma vez. Devolve, por arquivo, o
 // resultado, `{ ausente: true }` (o arquivo não existe na base) ou nada (não rodou: erro, teto, preparo quebrado antes dele).
-async function medirArquivos({ repoDir, sha, prefixo, arquivos, preparo, rodar }) {
+async function medirArquivos({ repoDir, sha, prefixo, arquivos, preparo, rodar, sinal }) {
   const medidos = new Map();
   let pasta = null;
   try {
@@ -135,9 +136,9 @@ async function medirArquivos({ repoDir, sha, prefixo, arquivos, preparo, rodar }
     for (const arquivo of arquivos) {
       if (!existsSync(join(pasta, arquivo))) { medidos.set(arquivo, { ausente: true }); continue; }
       const tempoMs = fim - Date.now();
-      if (tempoMs <= 0) break;
-      const r = await rodar({ cwd: pasta, preparo: preparado ? "" : preparo, checagem: `${prefixo} ${arquivo}`, tempoMs });
-      if (r.assinatura === TEMPO_ESGOTADO) break;
+      if (tempoMs <= 0 || sinal?.aborted) break;
+      const r = await rodar({ cwd: pasta, preparo: preparado ? "" : preparo, checagem: `${prefixo} ${arquivo}`, tempoMs, sinal });
+      if (sinal?.aborted || r.assinatura === TEMPO_ESGOTADO) break;
       medidos.set(arquivo, { ok: r.ok, saida: r.saida, fase: r.fase, ...(r.linhasDeFalha && { linhasDeFalha: r.linhasDeFalha }) });
       if (r.fase === "preparo") break;
       preparado = true;
@@ -159,6 +160,31 @@ function juntar(resultados) {
     linhasDeFalha: presentes.map(texto).join("\n"),
     fase: presentes.some((r) => r.fase === "preparo") ? "preparo" : "checagem",
   };
+}
+
+// Cada execução compartilhada (a promessa do cache) -> { parar, esperando }: quantos cards com sinal ainda a esperam. Quem espera
+// sem sinal conta para sempre. O último que desiste (Parar, cancelar) aborta a execução: a árvore dos testes morre e a worktree
+// da base sai (21 dez 2026: a base seguiu 20 min, 600 MB, depois de ninguém mais querer o resultado).
+const execucoes = new WeakMap();
+function compartilhar(fazer) {
+  const parar = new AbortController();
+  const p = fazer(parar.signal);
+  execucoes.set(p, { parar, esperando: 0 });
+  return p;
+}
+function esperar(promessas, sinal) {
+  const regs = [...new Set(promessas.map((p) => execucoes.get(p)).filter(Boolean))];
+  for (const r of regs) r.esperando += 1;
+  if (!sinal) return;
+  const desistir = () => {
+    for (const r of regs) {
+      if (--r.esperando > 0) continue;
+      r.parar.abort();
+      // Já sai do cache: quem falhar logo depois roda a base de novo, em vez de receber o null da que está parando.
+      for (const [chave, p] of cache) if (execucoes.get(p) === r) cache.delete(chave);
+    }
+  };
+  if (sinal.aborted) desistir(); else sinal.addEventListener("abort", desistir, { once: true });
 }
 
 const guardar = (chave, p) => {
@@ -185,14 +211,19 @@ export async function rodarNaBase({ repoDir, ref, comando, preparo, sinal, rodar
     const chaveDe = (a) => `${sha}|${preparo ?? ""}|${prefixo}|${a}`;
     const faltam = arquivos.filter((a) => !cache.has(chaveDe(a)));
     if (faltam.length) {
-      const lote = medirArquivos({ repoDir, sha, prefixo, arquivos: faltam, preparo, rodar });
-      for (const a of faltam) guardar(chaveDe(a), lote.then((m) => m.get(a) ?? null));
+      const parar = new AbortController();
+      const lote = medirArquivos({ repoDir, sha, prefixo, arquivos: faltam, preparo, rodar, sinal: parar.signal });
+      const reg = { parar, esperando: 0 };
+      for (const a of faltam) { const p = lote.then((m) => m.get(a) ?? null); execucoes.set(p, reg); guardar(chaveDe(a), p); }
     }
-    execucao = Promise.all(arquivos.map((a) => cache.get(chaveDe(a)) ?? null)).then(juntar, () => null);
+    const daqui = arquivos.map((a) => cache.get(chaveDe(a)) ?? null);
+    esperar(daqui.filter(Boolean), sinal);
+    execucao = Promise.all(daqui).then(juntar, () => null);
   } else {
     const chave = `${sha}|${comando}`;
-    if (!cache.has(chave)) guardar(chave, montarEMedir({ repoDir, sha, comando, preparo, rodar }));
+    if (!cache.has(chave)) guardar(chave, compartilhar((s) => montarEMedir({ repoDir, sha, comando, preparo, rodar, sinal: s })));
     execucao = cache.get(chave);
+    esperar([execucao], sinal);
   }
   // Cada card espera com o próprio sinal: cancelar solta só ele; a execução segue para quem ainda espera.
   if (!sinal) return execucao;

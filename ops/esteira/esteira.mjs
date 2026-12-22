@@ -52,6 +52,7 @@ export const faltaASkill = (nome) => `Falta a skill ${nome} para esta etapa. Atu
 // A fala que o Parar grava na conversa do card: o mesmo texto do Parar do chat (cartao.mjs o reconhece como parado).
 const PARADO_NA_CONVERSA = "_Parado a pedido._";
 const NADA_RODANDO = "Não há etapa rodando neste card.";
+const PARADO_NA_MAIN = "_O envio para a main já estava acontecendo e não dá para cortar no meio: terminou, e nada mais roda neste card._";
 const PREFIXO_DO_REPO = "repo-";
 // O QA quer desfazer o que o dono pediu depois do plano: a esteira pergunta a ele (evento pergunta com id desfazer-<uuid>)
 // em vez de devolver ao Dev em silêncio. O card espera travado; Retomar sem responder vale como Desfazer.
@@ -108,7 +109,11 @@ const ESPERA_DA_FILA = 50;
 export const PRAZO_DO_COMECO = 30_000;
 // Última linha que o agente da resposta escreve quando o dono pediu para o card parado seguir.
 const RETOMAR_NA_RESPOSTA = "[[RETOMAR]]";
+// A última linha da resposta dada com o servidor numa fase quando o dono pediu trabalho: a mensagem fica para a etapa seguinte.
+const PEDIDO_NA_RESPOSTA = "[[PEDIDO]]";
 const PARADOS = ["pr-pronta", "conferir", "feito", "travou", "spec-para-aprovar"];
+// Estados em que o card trabalha ou vai trabalhar sozinho: o Parar os segura em `travou` (parado pelo dono).
+const ESTADOS_QUE_PARAM = ["fazendo", "grill", "na-fila"];
 const JA_TEM_REPO = "Este card já tem repo.";
 const SEM_REPO = "Escolha o repo do card antes.";
 const SEM_VAGA = "Já há etapas demais rodando. Espere uma acabar.";
@@ -399,6 +404,8 @@ export function criarEsteira({
   const respondendoParado = new Set();
   // Cards com uma resposta entre etapas em curso (responderEntreEtapas): uma por vez.
   const respondendoAgora = new Set();
+  // numero -> os turnos só de resposta (turnoDeResposta) que rodam agora: o Parar os corta.
+  const respostasVivas = new Map();
   // Contexto (tokens) da última chamada de cada sessão do claude, enquanto o processo do painel vive: a volta que retoma a
   // sessão já começa sabendo. Sem número (DeepSeek manda zerado), a sessão não entra.
   const contextos = new Map();
@@ -518,13 +525,16 @@ export function criarEsteira({
   };
   // Linha de andamento na conversa do card: um evento, nunca uma mensagem (a tela só recebe as últimas mensagens).
   const dizer = (numero, chave, texto, extra = {}) => anotar(numero, "andamento", { chave, texto: mascarar(texto, segredos()), ...extra });
-  // numero -> { nome, texto, desde }: o que o servidor faz agora no card, entre um processo e outro. Some quando `fn` acaba ou lança.
+  // numero -> { nome, texto, desde, parar }: o que o servidor faz agora no card, entre um processo e outro. Some quando `fn` acaba ou
+  // lança. `fn` recebe o sinal da fase: o Parar o aborta, também quando nenhuma rodada é dona da fase (a PR do Retomar).
   const fases = new Map();
   async function naFase(numero, nome, fn) {
-    const f = { nome, texto: FASES[nome], desde: agora() };
+    const f = { nome, texto: FASES[nome], desde: agora(), parar: new AbortController() };
     fases.set(numero, f);
-    try { return await fn(); } finally { if (fases.get(numero) === f) fases.delete(numero); }
+    try { return await fn(f.parar.signal); } finally { if (fases.get(numero) === f) fases.delete(numero); }
   }
+  // O sinal da rodada e o da fase juntos: qualquer um dos dois corta.
+  const juntos = (...sinais) => { const s = sinais.filter(Boolean); return s.length > 1 ? AbortSignal.any(s) : s[0]; };
   // A conversa do card ganha o nome novo só se ainda tem o antigo (o dono pode ter renomeado). Nunca lança.
   const renomearConversa = async (card, de) => {
     try { await conversas.renomear?.(card.pessoa, card.conversa, card.titulo, { de }); }
@@ -1153,7 +1163,7 @@ export function criarEsteira({
   async function checar(card, sinal, aoRodar = async () => {}, { desde = null } = {}) {
     const cwd = ciclo.estadoDe?.(card.conversa)?.worktree;
     if (!cwd) throw new Error("Não achei a worktree deste card.");
-    if (ehOBrain(card.repo)) { await aoRodar(); return { comando: "brain gate", ...(await checagem.checagemDoBrain({ cwd, raiz })) }; }
+    if (ehOBrain(card.repo)) { await aoRodar(); return { comando: "brain gate", ...(await checagem.checagemDoBrain({ cwd, raiz, sinal })) }; }
     const cmds = comandosDoCard({ raiz, card, worktree: cwd, detectar, desde, spec: specDo(card.numero) });
     if (cmds.erro) return { travar: cmds.erro };
     if (cmds.semTestes) return { ok: true, semTestes: true, comando: null, saida: SEM_TESTES, assinatura: "" };
@@ -1213,12 +1223,13 @@ export function criarEsteira({
     // Lote que não é o último: a checagem roda só os testes do que mudou desde a última verde; o último olha o card inteiro.
     const lote = loteDoCard(card);
     const desde = desdeDoCard(card, await eventos(banco, numero));
-    const r = await naFase(numero, "testes", () => checar(card, entrada?.parar.signal, () => dizer(numero, "testes", LINHAS.testes), { desde }));
+    const r = await naFase(numero, "testes", (sinal) => checar(card, juntos(entrada?.parar.signal, sinal), () => dizer(numero, "testes", LINHAS.testes), { desde }));
     if (r.travar) return travar(numero, r.travar, despacho);
     // Falha que a main também tem não é do card: confere contra origin/main e, se for só isso, segue como verde.
     let daBase = null;
-    if (!r.ok && !ehOBrain(card.repo) && r.comando && r.cwd && !entrada?.parar.signal.aborted) {
-      daBase = await rodarNaBaseDoCard(r, entrada?.parar.signal);
+    // A base também é teste rodando (no 21 dez levou 20 min): fica na fase, e o Parar a corta.
+    if (!r.ok && !ehOBrain(card.repo) && r.comando && r.cwd && !entrada?.parar.signal.aborted && !r.interrompida) {
+      daBase = await naFase(numero, "testes", (sinal) => rodarNaBaseDoCard(r, juntos(entrada?.parar.signal, sinal)));
       if (daBase) { r.ok = true; r.saida = ""; r.assinatura = ""; }
     }
     // A checagem pode levar até 20 min: quem perdeu o card nesse meio não grava nem o evento.
@@ -1566,6 +1577,8 @@ export function criarEsteira({
       ].join("\n\n");
       let fala = "", retomarAgora = false;
       let texto = await turnoDeResposta(card, pedido, pasta);
+      // O dono parou a resposta: as mensagens dela não voltam a ser respondidas sozinhas; a próxima dele reabre a conversa.
+      if (texto === null) { await anotar(card.numero, "respondida", { ids, parado: true }); return; }
       if (texto.endsWith(RETOMAR_NA_RESPOSTA)) { retomarAgora = true; texto = texto.slice(0, -RETOMAR_NA_RESPOSTA.length).trim(); }
       fala = mascarar(texto, segredos());
       if (!fala) fala = LI.travouComMotivo(card.motivo);
@@ -1581,28 +1594,45 @@ export function criarEsteira({
     } finally { respondendoParado.delete(chave); }
   }
 
-  // Um turno só de resposta, só leitura, numa sessão nova, com o card à vista no pedido. "" quando falha ou não diz nada.
+  // Um turno só de resposta, só leitura, numa sessão nova, com o card à vista no pedido. "" quando falha ou não diz nada; null
+  // quando o dono o parou (Parar): quem chama não põe linha nenhuma no lugar.
   async function turnoDeResposta(card, pedido, pasta) {
+    const controle = new AbortController();
+    const doCard = respostasVivas.get(card.numero) ?? new Set();
+    doCard.add(controle); respostasVivas.set(card.numero, doCard);
     try {
       const r = await claudeCode.rodarEtapa({
         card: { ...card, esforco: esforcoDaEtapa(card, "dev"), modelo: modeloDaEtapa(card, "dev") }, etapa: "resposta", texto: pedido, sessao: randomUUID(), primeira: true,
-        extraDirs: [pasta], sinal: new AbortController().signal, aoPergunta: () => {}, aoControle: () => {}, aoEvento: () => {},
+        extraDirs: [pasta], sinal: controle.signal, aoPergunta: () => {}, aoControle: () => {}, aoEvento: () => {},
       });
+      if (controle.signal.aborted) return null;
       return String(r?.erro ? "" : (r?.texto ?? "")).trim();
-    } catch (e) { console.error(`esteira: resposta do card ${card.numero} falhou: ${e?.message ?? e}`); return ""; }
+    } catch (e) {
+      if (controle.signal.aborted) return null;
+      console.error(`esteira: resposta do card ${card.numero} falhou: ${e?.message ?? e}`); return "";
+    } finally { doCard.delete(controle); if (!doCard.size && respostasVivas.get(card.numero) === doCard) respostasVivas.delete(card.numero); }
+  }
+  // Corta os turnos só de resposta do card (Parar). true se havia algum.
+  function pararRespostas(numero) {
+    const doCard = respostasVivas.get(numero);
+    if (!doCard?.size) return false;
+    for (const c of doCard) c.abort();
+    return true;
   }
 
   // Mensagem com o card andando e nenhum processo para lê-la: o "Li. Já te respondo." só se cumpria na próxima etapa. Agora um
   // agente que vê o card responde já, só lendo. Vale também para o card que espera na fila atrás de outro: a resposta não toma a
   // vaga de quem está na frente (ele já roda; esta usa uma vaga livre do computador) e diz por que espera (`frente`). A resposta marca
   // a mensagem como respondida (`entreEtapas`): a próxima etapa a recebe como já respondida, para fazer o que ela pede sem responder
-  // de novo. Enquanto ele roda, o despachante não abre a etapa deste card; quando acaba, a fila anda. Com processo vivo ou abrindo,
-  // com o servidor fechando a etapa (commit, testes, PR, main: a linha diz o que ele faz e a etapa seguinte responde, como antes),
-  // com o card no limite, sem vaga ou com outra resposta em curso neste card, false: fica a linha de antes. Se o turno não rodar
-  // ou não disser nada, a `linha` (oQueEspera) vai no fim: ele nunca fica sem nada.
+  // de novo. Enquanto ele roda, o despachante não abre a etapa deste card; quando acaba, a fila anda. Com o servidor fechando a
+  // etapa (commit, testes, PR, main) ele também responde, dizendo o que roda e que o dono pode parar (21 dez 2026: a linha "Li.
+  // Estou rodando os testes" ficou 13 min sem resposta). Com processo vivo ou abrindo, com o card no limite, sem vaga ou com outra
+  // resposta em curso neste card, false: fica a linha de antes. Se o turno não rodar ou não disser nada, a `linha` (oQueEspera) vai
+  // no fim: ele nunca fica sem nada. O Parar corta este turno (pararRespostas) e então nada vai.
   function responderEntreEtapas(card, m, linha, { frente = null } = {}) {
     const numero = card.numero;
-    if (respondendoAgora.has(numero) || vivas.has(numero) || fechando(numero) || fase(numero)) return false;
+    // A fase do servidor (testes, PR, main) também responde já: nenhum processo lê a mensagem até ela acabar, e ela pode levar 20 min.
+    if (respondendoAgora.has(numero) || fechando(numero) || (vivas.has(numero) && !noServidor(numero))) return false;
     if (card.retomarEm && new Date(card.retomarEm).getTime() > agora()) return false;
     if (vagas && vagas.livres() < 1) return false;
     respondendoAgora.add(numero);
@@ -1610,24 +1640,35 @@ export function criarEsteira({
       let soltarVaga = null, faltou = true;
       try {
         const atual = await lerCard(banco, numero);
-        if (!atual || !["fazendo", "grill", "na-fila"].includes(atual.estado)) { faltou = false; return; }
+        const f = fase(numero);
+        if (!atual || !(["fazendo", "grill", "na-fila"].includes(atual.estado) || f)) { faltou = false; return; }
         if (!pendentes(await eventos(banco, numero)).some((x) => x.id === m.id)) { faltou = false; return; }
         soltarVaga = vagas ? vagas.tentar() : () => {};
         if (!soltarVaga) return;
         const pasta = pastaDeTrabalho(raiz, numero);
         const naFila = atual.estado === "na-fila";
+        const minutos = f ? Math.max(0, Math.round((agora() - f.desde) / 60_000)) : 0;
         const pedido = [
           `[Painel: o card "${atual.titulo}" está em andamento e nenhum agente o lê agora. O dono escreveu no chat dele e precisa de uma resposta já.]`,
           `Estado: ${atual.estado}. Etapa: ${atual.etapa ?? "?"}.`,
           ...(naFila ? [`O card espera na fila: a etapa ${atual.etapa ?? "dev"} ainda não começou${frente ? ` e começa assim que o card "${frente}" terminar` : " e começa assim que houver vaga"}. Diga isso a ele se couber.`] : []),
+          ...(f ? [`Agora o servidor está ${f.texto[0].toLowerCase()}${f.texto.slice(1)} (${minutos ? `há ${minutos} min` : "começou agora"}); a etapa seguinte só abre depois. Diga isso a ele e que ele pode parar quando quiser: o botão Parar (ou Esc com a mensagem na tela) corta o que roda, e a mensagem dele reabre o card.`,
+            `Se ele pede uma mudança ou um trabalho (não só uma pergunta), diga que ela entra no card logo depois disto e termine a resposta com uma última linha contendo exatamente ${PEDIDO_NA_RESPOSTA}. Pergunta não leva a marca.`] : []),
           `A pasta do card (${pasta}) tem spec.md, decisoes.md e os relatórios; leia só o que precisar para responder.`,
           `O que o dono escreveu:\n> ${m.texto}`,
           "Responda em português, direto ao que ele escreveu, em texto simples e curto. Se é uma pergunta, responda. Se é um pedido, diga que ele vai junto para a próxima etapa do card, que o faz. NÃO altere arquivos, NÃO faça commit, NÃO rode nada que mude o repo: este turno só responde.",
         ].join("\n\n");
-        const fala = mascarar(await turnoDeResposta(atual, pedido, pasta), segredos());
+        let dita = await turnoDeResposta(atual, pedido, pasta);
+        // Parado pelo dono: nem a resposta nem a linha de espera.
+        if (dita === null) { faltou = false; return; }
+        // Pedido de trabalho com o servidor numa fase: a mensagem segue sem resposta para a etapa seguinte a fazer (ou, com o card
+        // pronto, o Dev que reabre por ela). A resposta de agora entra na conversa e conta para a tela (`respondida` sem ids).
+        const pedeTrabalho = Boolean(f) && dita.endsWith(PEDIDO_NA_RESPOSTA);
+        if (dita.endsWith(PEDIDO_NA_RESPOSTA)) dita = dita.slice(0, -PEDIDO_NA_RESPOSTA.length).trim();
+        const fala = mascarar(dita, segredos());
         if (fala && (await naConversa(atual, "assistant", fala))) {
           faltou = false;
-          await anotar(numero, "respondida", { ids: [m.id], entreEtapas: true });
+          await anotar(numero, "respondida", pedeTrabalho ? { ids: [], entreEtapas: true, pedido: m.id } : { ids: [m.id], entreEtapas: true });
           responderNoTelegram(atual, fala);
         }
       } finally {
@@ -2374,23 +2415,46 @@ export function criarEsteira({
     // A fala do dono entra antes da entrega: a resposta nunca aparece acima da pergunta. `meio`: o id que o passo `lida` da etapa
     // leva, para a tela pôr a mensagem onde ele a leu (embaixo do que ele fez até ali), ao vivo e depois de recarregar.
     await naConversa(card, "user", texto, anexos, { meio: m.id });
-    if (!(await receber(numero, m, jaNaHora === true))) return encaminhar(numero, m);
+    if (!(await receber(numero, m, jaNaHora === true))) {
+      // Esc com o texto escrito e nenhum processo que o leia (fase do servidor, etapa abrindo): para o que roda e reabre com ela.
+      if (jaNaHora === true && noServidorOuAbrindo(numero)) {
+        const r = await pararEOuvir(numero);
+        if (r.entregue) return { ...r, id: m.id };
+      }
+      return encaminhar(numero, m);
+    }
     if (presa) await dizer(numero, `li-${m.id}`, LI.pergunta);
     return { entregue: true, id: m.id };
   }
 
   // A mensagem que já entrou na etapa é lida no próximo passo do agente. Passar na frente interrompe o turno para ele ler agora; o
   // recado vai junto porque o turno interrompido precisa de um novo para seguir. Sem etapa viva, não há o que interromper.
+  // Sem processo que leia agora (o servidor roda os testes, abre a PR; a etapa abre; um agente só responde), o Esc é o Parar: corta
+  // o que roda e a mensagem que espera reabre a etapa na mesma sessão, como a mensagem depois do Parar (pararEOuvir).
   async function passarNaFrente(numero) {
     numero = numeroDoCard(numero);
     if (!(await lerCard(banco, numero))) throw erro(404, "Card não encontrado.");
     const entrada = vivas.get(numero);
-    if (!entrada?.controle || entrada.encerrada) return { entregue: false };
+    if (!entrada?.controle || entrada.encerrada) return pararEOuvir(numero);
     // Sem await entre interromper e enviar.
     entrada.controle.interromper();
     const entregue = entrada.controle.enviar(PAROU_PARA_OUVIR) === true;
     if (entregue) { entrada.ouvindo = true; entrada.interrompida = true; }
     return { entregue };
+  }
+
+  // O Esc com a mensagem do dono esperando, sem processo que a leia: Parar e reabrir com ela (o `iniciar` a põe no pedido, que a
+  // responde primeiro). Só com o card trabalhando (ESTADOS_QUE_PARAM): parado ou pronto, quem responde é o turno de resposta que
+  // já roda, e cortá-lo deixaria a mensagem sem nada. `{ entregue: true }`: a tela mostra "Ele parou para te ouvir".
+  async function pararEOuvir(numero) {
+    const card = await lerCard(banco, numero);
+    if (!card || !ESTADOS_QUE_PARAM.includes(card.estado) || !pendentes(await eventos(banco, numero)).length) return { entregue: false };
+    // Na fila, a etapa ainda não começou: ela já vai ler a mensagem no pedido, sem nada para cortar.
+    if (card.estado === "na-fila" && !podeParar(numero)) return { entregue: false };
+    try { await parar(numero); } catch (e) { if (e?.status === 409) return { entregue: false }; throw e; }
+    // Logo depois do Parar o processo cortado ainda fecha; o retomar espera por ele.
+    try { await retomar({ numero, mostrar: false }); } catch (e) { if (!e?.status) throw e; return { entregue: false, parado: true }; }
+    return { entregue: true, reaberta: true };
   }
 
   async function exigirEstado(numero, estados, frase) {
@@ -2483,12 +2547,24 @@ export function criarEsteira({
   // worktree, a sessão e os arquivos ficam. O despacho troca antes do corte, então o fim da rodada cortada não grava nada.
   // Para quieto (sem o aviso de "Travou" no Telegram): foi o dono que parou. A próxima mensagem (ou o Retomar) reabre a etapa
   // na mesma sessão, como depois de um reinício do painel.
+  // Vale em toda fase em que o card trabalha (21 dez 2026: nos testes do servidor o Parar não aparecia e a API dizia que nada
+  // rodava): a etapa com o `claude`, a que abre (reserva do despachante), o card na fila, a fase do servidor (commit, testes e a
+  // base, PR) e o turno só de resposta. O corte é o `parar` da rodada: mata o `claude` ou a árvore dos testes (checagem.mjs e
+  // base.mjs ouvem o sinal). O que é um passo só do git ou do gh (o commit, o push e a PR) termina, porque cortar no meio deixaria
+  // o repo pela metade; o que ele grava depois não vale, porque o despacho trocou. O Retomar abre a PR de novo (abrirOuAtualizarPR
+  // acha a que já subiu). Indo para a main (pr-pronta, fase main), espera o envio, que leva segundos, e diz isso.
   async function parar(numero) {
     const card = await lerCard(banco, numeroDoCard(numero));
     if (!card) throw erro(404, "Card não encontrado.");
-    if (card.estado === "feito" || card.estado === "cancelado") throw erro(409, "Este card já terminou.");
+    if (card.estado === "cancelado") throw erro(409, "Este card já terminou.");
+    const f = fase(card.numero);
+    if (f?.nome === "main") return pararNaMain(card);
+    if (!ESTADOS_QUE_PARAM.includes(card.estado)) {
+      // Parado ou pronto: só um turno de resposta pode rodar. Ele para e o card fica como está.
+      if (pararRespostas(card.numero)) return card;
+      throw erro(409, card.estado === "feito" ? "Este card já terminou." : NADA_RODANDO);
+    }
     const viva = vivas.get(card.numero);
-    if (!viva || viva.reserva || viva.encerrada) throw erro(409, NADA_RODANDO);
     const { comecou } = await situacao(card.numero, card.despacho);
     const c = await mudar(banco, card.numero, { estado: "travou", motivo: PARADO_PELO_DONO, despacho: randomUUID(), retomar: comecou || card.retomar === true },
       { despacho: card.despacho ?? undefined, calado: true });
@@ -2497,8 +2573,21 @@ export function criarEsteira({
     // como parado, como no Parar do chat. Sem ela o bloco ao vivo sumia com os passos. Grava antes do corte: quando a tela vê a
     // etapa acabar e relê a conversa, a fala já está lá.
     await naConversa(c, "assistant", PARADO_NA_CONVERSA, [], { parado: true });
-    if (vivas.get(card.numero) === viva) encerrar(viva, "parada");
-    await anotar(card.numero, "parado", { etapa: card.etapa });
+    // Parado depois do commit do Dev e antes de a checagem gravar: o que ele fez ainda não passou nos testes. A marca faz a próxima
+    // volta contar como mudança (temWipSemChecagem), mesmo que o Dev retomado não mexa em mais nada.
+    if (card.etapa === "dev" && (f ? f.nome === "commit" || f.nome === "testes" : viva?.rodou && !viva.controle)) await anotar(card.numero, "wip", { etapa: "dev", parado: true });
+    if (viva && vivas.get(card.numero) === viva) encerrar(viva, "parada");
+    f?.parar.abort();
+    pararRespostas(card.numero);
+    await anotar(card.numero, "parado", { etapa: card.etapa, ...(f && { fase: f.nome }) });
+    return c;
+  }
+
+  // "Mandar na main" é um push e o fechamento da PR: não tem meio seguro. O Parar espera ele acabar (no máximo 2 min) e diz o que houve.
+  async function pararNaMain(card) {
+    for (let i = 0; i < 1200 && fase(card.numero)?.nome === "main"; i++) await new Promise((ok) => setTimeout(ok, 100));
+    const c = (await lerCard(banco, card.numero)) ?? card;
+    await naConversa(c, "assistant", PARADO_NA_MAIN);
     return c;
   }
 
@@ -2508,6 +2597,9 @@ export function criarEsteira({
     if (card.estado === "feito" || card.estado === "cancelado") throw erro(409, "Este card já terminou.");
     const viva = vivas.get(card.numero);
     if (viva) encerrar(viva, "cancelada");
+    // A fase do servidor (testes, base) e o turno de resposta também param: nada do card segue rodando depois do Cancelar.
+    if (fase(card.numero)?.nome !== "main") fase(card.numero)?.parar.abort();
+    pararRespostas(card.numero);
     // Sem despacho: o fim de qualquer rodada antiga não grava mais nada.
     const c = await mudar(banco, card.numero, { estado: "cancelado", despacho: null, motivo: "cancelado pelo dono" });
     await anotar(card.numero, "cancelado", {});
@@ -2673,6 +2765,20 @@ export function criarEsteira({
   // por evento (ops/rotinas/executor-claude.mjs) espera, para não ter dois `claude` longos ao mesmo tempo (OOM de 7 dez).
   const segundoPlanoVivo = () => [...vivas.values()].some((v) => !v.comDono) || [...rodando.keys()].some((n) => !vivas.has(n));
   const fase = (numero) => fases.get(Number(numero)) ?? null;
+  // O servidor trabalha no card sem processo que leia mensagem: a fase dele (commit, testes, PR, main) ou o fim de uma rodada cujo
+  // `claude` já fechou (o concluir ainda roda).
+  function noServidor(numero) {
+    if (fase(numero)) return true;
+    const e = vivas.get(Number(numero));
+    return Boolean(e && !e.reserva && !e.encerrada && e.rodou && !e.controle);
+  }
+  const noServidorOuAbrindo = (numero) => noServidor(numero) || Boolean(vivas.get(Number(numero))?.reserva) || Boolean(respostasVivas.get(Number(numero))?.size);
+  // O card tem o que parar agora: a etapa ou a fase do servidor, a etapa que abre ou espera na fila, ou um turno só de resposta.
+  // A tela mostra o Parar por isto quando nenhum `claude` do card está na lista de andamento (a fase do servidor, a fila).
+  const podeParar = (numero, card = null) => {
+    const n = Number(numero);
+    return Boolean(fase(n) || vivas.has(n) || respostasVivas.get(n)?.size || (card && ESTADOS_QUE_PARAM.includes(card.estado)));
+  };
   // O painel liga a fila na hora depois do recuperar (site/servidor/esteira.mjs, ligarDespachante); `pode` diz se ele pode
   // despachar agora (módulo ligado, Acesso completo). null desliga: só o relógio despacha.
   const naHora = (pode) => { podeNaHora = typeof pode === "function" ? pode : null; if (podeNaHora) despertar(); };
@@ -2680,6 +2786,6 @@ export function criarEsteira({
 
   return {
     criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, parar, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
-    mandarNaMain, conferido, trocarNivel, trocarEsforco, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, perguntaAberta, naHora,
+    mandarNaMain, conferido, trocarNivel, trocarEsforco, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora,
   };
 }

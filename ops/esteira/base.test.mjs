@@ -20,7 +20,7 @@ test("falhaSoDaBase", () => {
 });
 
 test("rodarNaBase tira teste que não existe na base, remove a worktree e usa cache", async (t) => {
-  const repo = mkdtempSync(join(tmpdir(), "basegit-")); t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const repo = mkdtempSync(join(tmpdir(), "basegit-")); t.after(() => rmSync(repo, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   const g = (...a) => execFileSync("git", a, { cwd: repo, stdio: "pipe" });
   g("init", "-q"); g("config", "user.email", "a@b.c"); g("config", "user.name", "t");
   writeFileSync(join(repo, "a.test.mjs"), "");
@@ -71,7 +71,7 @@ test("compara por arquivo e nome quando há arquivo; sem arquivo de um lado, só
 });
 
 function repoTmp(t) {
-  const repo = mkdtempSync(join(tmpdir(), "basegit-")); t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const repo = mkdtempSync(join(tmpdir(), "basegit-")); t.after(() => rmSync(repo, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   const g = (...a) => execFileSync("git", a, { cwd: repo, stdio: "pipe" });
   g("init", "-q"); g("config", "user.email", "a@b.c"); g("config", "user.name", "t");
   writeFileSync(join(repo, "a.test.mjs"), String(Math.random()));
@@ -109,9 +109,9 @@ test("rodarNaBase: execuções iguais e simultâneas dividem uma só e a worktre
 
 test("rodarNaBase: o primeiro card cancela, o segundo ainda recebe a base; o cancelado recebe null na hora", async (t) => {
   const repo = repoTmp(t);
-  let sinais = 0, liberar;
+  const sinais = []; let liberar;
   const porta = new Promise((r) => { liberar = r; });
-  const rodar = async (o) => { if (o.sinal) sinais++; await porta; return { ok: false, saida: "not ok 1 - a", assinatura: "s" }; };
+  const rodar = async (o) => { sinais.push(o.sinal); await porta; return { ok: false, saida: "not ok 1 - a", assinatura: "s" }; };
   const um = new AbortController(), dois = new AbortController();
   const args = { repoDir: repo, ref: "HEAD", comando: "node --test a.test.mjs", rodar };
   const p1 = rodarNaBase({ ...args, sinal: um.signal });
@@ -121,7 +121,8 @@ test("rodarNaBase: o primeiro card cancela, o segundo ainda recebe a base; o can
   assert.equal(await p1, null, "o cancelado sai sem esperar a base");
   liberar();
   assert.deepEqual(await p2, { ok: false, saida: "not ok 1 - a", assinatura: "s", fase: undefined });
-  assert.equal(sinais, 0, "a execução compartilhada não leva o sinal de card");
+  assert.equal(sinais.length, 1);
+  assert.ok(sinais[0] !== um.signal && sinais[0] !== dois.signal && !sinais[0].aborted, "a execução compartilhada tem o sinal dela, que só cai sem ninguém esperando");
   // card já cancelado nem espera
   const tres = new AbortController(); tres.abort();
   assert.equal(await rodarNaBase({ ...args, sinal: tres.signal }), null);
@@ -187,4 +188,36 @@ test("rodarNaBase com arquivos: o preparo quebrado na base para a fila e não é
   assert.equal(await rodarNaBase(args), null);
   assert.equal(await rodarNaBase(args), null);
   assert.equal(n, 3, "o estouro roda de novo na próxima");
+});
+
+// 21 dez 2026: a base do card 21 seguiu 20 min depois do Parar. Sem ninguém mais esperando, a execução compartilhada para: o teste
+// morre e a worktree da base sai. Com o comando inteiro e com os arquivos um por vez.
+test("rodarNaBase: o último card que desiste para a execução da base; o resultado parado não fica no cache", async (t) => {
+  const repo = repoTmp(t);
+  for (const arquivos of [[], ["a.test.mjs"]]) {
+    const vistos = [];
+    const rodar = (o) => new Promise((ok) => {
+      vistos.push(o);
+      o.sinal.addEventListener("abort", () => ok({ ok: false, saida: "checagem interrompida", assinatura: "checagem interrompida", interrompida: true }), { once: true });
+    });
+    const args = { repoDir: repo, ref: "HEAD", comando: `node --test a.test.mjs${arquivos.length ? "" : " "}`, rodar, arquivos };
+    const um = new AbortController(), dois = new AbortController();
+    const p1 = rodarNaBase({ ...args, sinal: um.signal }), p2 = rodarNaBase({ ...args, sinal: dois.signal });
+    const ate = Date.now() + 5000;
+    while (!vistos.length && Date.now() < ate) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(vistos.length, 1, "uma execução só para os dois");
+    um.abort();
+    assert.equal(await p1, null);
+    assert.equal(vistos[0].sinal.aborted, false, "o segundo ainda espera");
+    dois.abort();
+    assert.equal(await p2, null);
+    assert.equal(vistos[0].sinal.aborted, true, "ninguém espera: a base para");
+    // A próxima falha roda a base de novo (o parado não ficou guardado).
+    const tres = new AbortController();
+    const p3 = rodarNaBase({ ...args, sinal: tres.signal });
+    const ate3 = Date.now() + 5000;
+    while (vistos.length < 2 && Date.now() < ate3) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(vistos.length, 2);
+    tres.abort(); assert.equal(await p3, null);
+  }
 });

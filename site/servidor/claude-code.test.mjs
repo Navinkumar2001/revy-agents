@@ -327,11 +327,12 @@ test('a linha "Commit:" do fim da resposta vai ao fechar e sai da mensagem', asy
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: responde('Mudei o README.\n\nCommit: Update README install steps'), ciclo });
   const r = await cc.enviar({ texto: 'muda o readme', conversa: CONVERSA, pessoa: 'ana' });
   assert.equal(r.mensagem, 'Mudei o README.');
-  assert.deepEqual(fechados[0], { conversa: CONVERSA, resumo: 'Update README install steps' });
+  assert.ok(fechados[0].sinal instanceof AbortSignal, 'o Parar chega ao fechamento');
+  assert.deepEqual({ ...fechados[0], sinal: undefined }, { conversa: CONVERSA, resumo: 'Update README install steps', sinal: undefined });
   const sem = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: responde('Só li.'), ciclo });
   const r2 = await sem.enviar({ texto: 'lê o readme', conversa: CONVERSA, pessoa: 'ana' });
   assert.equal(r2.mensagem, 'Só li.');
-  assert.deepEqual(fechados[1], { conversa: CONVERSA, resumo: '' });
+  assert.deepEqual({ ...fechados[1], sinal: undefined }, { conversa: CONVERSA, resumo: '', sinal: undefined });
 });
 
 test('não há mais liberar: o Claude Code não expõe liberar nem escrita', async (t) => {
@@ -537,14 +538,31 @@ test('a resposta final sai mascarada: valor do .env no texto do Claude vira •�
   assert.match(r.mensagem, /o token é •••, ok/);
 });
 
-test('parar durante o portão e a junção: devolve {fechando:true}, não corta nada e o turno termina normal', async (t) => {
+// 21 dez 2026: "tem que poder parar a qualquer momento". O Parar no fechamento corta o portão (lint e testes do brain); a junção, um
+// passo só, termina. Quem decide até onde corta é o ciclo.fechar (ciclo.test.mjs): aqui, o sinal chega e o turno diz o que houve.
+test('parar durante o portão: o sinal chega ao fechamento, o turno volta parado e diz que nada foi juntado', async (t) => {
+  const raiz = pasta(t); let sinal;
+  const ciclo = cicloFalso();
+  ciclo.fechar = (o) => new Promise((res) => { sinal = o.sinal; o.sinal.addEventListener('abort', () => res({ mudou: true, parado: true, branch: 'claude/7d4c1f0e' }), { once: true }); });
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, rodar: ok });
+  const turno = cc.enviar({ texto: 'faz', conversa: CONVERSA, pessoa: 'ana' });
+  for (let i = 0; i < 100 && !sinal; i++) await new Promise(r => setTimeout(r, 10));
+  assert.equal(cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }), true);
+  assert.equal(sinal.aborted, true);
+  const r = await turno;
+  assert.equal(r.parado, true);
+  assert.match(r.mensagem, /Parado a pedido nos testes do brain[\s\S]*branch `claude\/7d4c1f0e`; nada foi juntado na main/);
+  assert.equal(ciclo.chamadas.some((c) => c[0] === 'guardar'), false, 'o commit já foi feito pelo fechamento');
+});
+
+test('parar com a junção já em curso: ela termina e o turno acaba normal', async (t) => {
   const raiz = pasta(t); let liberar;
   const ciclo = cicloFalso();
   ciclo.fechar = () => new Promise((res) => { liberar = () => res({ mudou: true, juntou: true, em: 'main' }); });
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, rodar: ok });
   const turno = cc.enviar({ texto: 'faz', conversa: CONVERSA, pessoa: 'ana' });
-  await new Promise(r => setTimeout(r, 30));
-  assert.deepEqual(cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }), { fechando: true });
+  for (let i = 0; i < 100 && !liberar; i++) await new Promise(r => setTimeout(r, 10));
+  assert.equal(cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }), true);
   assert.equal(cc.andamento('ana').length, 1);
   liberar();
   const r = await turno;

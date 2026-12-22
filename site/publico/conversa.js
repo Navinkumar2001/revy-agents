@@ -61,6 +61,10 @@ const noMeio = new Map();
 // Resposta que chegou com a pessoa em outra conversa (ponto na lista) e envio que falhou lá (volta ao campo ao abrir).
 const prontas = new Set(), falhas = new Map();
 const ocupada = () => emCurso.has(conversa);
+// O card trabalha sem etapa ao vivo na tela (a fase do servidor: testes, PR; a fila; um turno só de resposta): o Parar e o Esc
+// valem para ele também (/api/esteira/parar, /api/esteira/na-frente). `parandoCard`: a conversa cujo Parar espera o servidor.
+let parandoCard = null;
+const cardParavel = () => Boolean(cardAtual?.podeParar && !emCurso.has(conversa));
 // Mensagens escritas enquanto a conversa responde: id -> [{texto, skill}]. Saem uma por vez, na ordem, quando a anterior
 // termina (respondida ou parada). Erro para a fila daquela conversa até a pessoa retomar. Fica no localStorage
 // (sobrevive ao recarregar) e cada item tem dono: a aba que o pôs; ver fila-envio.mjs.
@@ -194,9 +198,9 @@ function controles() {
     $('enviar').title = rotuloCard; $('enviar').setAttribute('aria-label', novo ? 'Enviar novo pedido' : 'Mandar mensagem para o card');
   }
   for (const id of ['criar-nome', 'criar-hora', 'criar-dias']) $(id).disabled = ocupada();
-  $('cancelar').hidden = !ocupada();
+  $('cancelar').hidden = !ocupada() && !cardParavel();
   // Parar já pedido: o botão espera a resposta (o Claude Code salva o que estava feito antes de responder).
-  $('cancelar').disabled = Boolean(emCurso.get(conversa)?.cancelado);
+  $('cancelar').disabled = Boolean(emCurso.get(conversa)?.cancelado) || (parandoCard !== null && parandoCard === conversa);
   $('escolher-projeto').disabled = ocupada();
   $('resumir').disabled = ocupada();
   $('resumir').textContent = emCurso.get(conversa)?.resumindo ? 'Resumindo…' : 'Resumir e continuar em conversa nova';
@@ -2978,6 +2982,8 @@ async function atualizarCard(forcar = false) {
   const novo = r && cardAtual && atualizadoDoCard !== null && (r.card.atualizado !== atualizadoDoCard || respondeu) ? await lerHist(agenteId, true) : null;
   if (conversa !== id) return;
   if (novo) aplicarMensagens(id, novo);
+  // Sem etapa ao vivo, a mensagem cinza sai quando a resposta chega ou quando nada mais roda no card.
+  if (r && !emCurso.has(id) && (respondeu || !r.podeParar)) tirarDaFila(id);
   definirCard(r, forcar);
 }
 function definirCard(r, forcar = false) {
@@ -3130,9 +3136,14 @@ async function enviarAoCard(texto, agora = false, daFila = null) {
   for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa);
   // O id da mensagem (o mesmo do passo `lida` da etapa): lida, ela fica embaixo do que ele fez até ali, não do bloco inteiro.
   if (typeof r?.id === 'string') fala.dataset.meio = r.id;
-  if (emCurso.has(id)) {
+  // Sem etapa ao vivo no servidor (a fase do servidor, a etapa abrindo): cinza até a resposta chegar, e o Esc para o que roda e a
+  // responde. Vale também com a tela ainda mostrando a etapa que acabou de fechar: quem sabe que ninguém a lê é o servidor.
+  const semLeitor = r?.entregue !== true && (r?.respondendo === true || r?.comecando === true || (agora && r?.reaberta === true));
+  if (emCurso.has(id) && !semLeitor) {
     marcarNaFila(id, fala, r?.entregue === true, { texto, anexos }); if (agora && r?.entregue === true) parouParaOuvir(id);
     if (typeof r?.id === 'string' && lidasAntes.delete(r.id)) leuNoCard(id, r.id, fala); // ele leu antes de a resposta do envio chegar
+  } else if (semLeitor) {
+    marcarNaFila(id, fala, true, { texto, anexos, soAgora: true }); if (agora && r?.reaberta === true) parouParaOuvir(id);
   }
   atualizarCard(true);
 }
@@ -3144,14 +3155,15 @@ const esperandoFala = new Set(); // conversas em que ele já leu a mensagem e a 
 // (no toque, tocar no item). Os anexos vão na mesma linha discreta da fila comum, dentro da bolha.
 const DICA_NA_FILA_CARD = dicaRodarAgora();
 const anexosDoItem = x => (x.anexos ?? []).map(a => ({ nome: nomeAmigavel(a.nome), formato: a.formato }));
-function marcarNaFila(id, el, entregue, { texto = '', anexos = [] } = {}) {
+// `soAgora`: nenhuma etapa a tem (o servidor roda os testes, a etapa abre): só o Rodar agora, que para o que roda e a responde.
+function marcarNaFila(id, el, entregue, { texto = '', anexos = [], soAgora = false } = {}) {
   if (!el.isConnected) return;
   const x = { el, fim: false, texto, anexos };
   el.classList.add('na-fila');
   itemDaFila(el, {
     dica: entregue ? DICA_NA_FILA_CARD : 'Guardada para a próxima etapa', anexos: anexosDoItem(x),
     // Não entregue (a etapa fechava): vale para a próxima etapa, e já não há o que tirar desta.
-    acoes: entregue ? { agora: () => passarNaFrente(id), editar: () => tirarDoCard(id, x, true), tirar: () => tirarDoCard(id, x, false) } : {},
+    acoes: !entregue ? {} : soAgora ? { agora: () => passarNaFrente(id) } : { agora: () => passarNaFrente(id), editar: () => tirarDoCard(id, x, true), tirar: () => tirarDoCard(id, x, false) },
   });
   if (entregue) esperandoLeitura.set(id, [...(esperandoLeitura.get(id) ?? []), x]);
 }
@@ -3212,14 +3224,15 @@ function marcarDeNovo(id, x) {
 function itensNoMeio(id) { return noMeio.get(id) ?? []; }
 function esperandoNoMeio(id) { return itensNoMeio(id).filter(x => !x.lida && !x.tirada && !x.aviso); }
 // O gateway (os outros modelos, `ouve`) também ouve: a mensagem vai ao turno em curso e ele a lê na próxima fronteira entre
-// ferramentas (site/servidor/agente.mjs, mensagemNoMeio). Lá não há como cortar o passo: sem Rodar agora, e o Esc com texto
-// só manda a mensagem.
+// ferramentas (site/servidor/agente.mjs, mensagemNoMeio). Lá não há como cortar só o passo: o Rodar agora e o Esc param o turno
+// (chat.abort) e a mensagem roda em seguida, como o próximo turno.
 function ouveNoMeio(id) { const t = emCurso.get(id); return Boolean((t?.claudeCode || t?.ouve) && t.card === undefined && !t.cancelado && !t.resumindo); }
 const rotaNoMeio = (id) => (emCurso.get(id)?.claudeCode ? '/api/claude-code/no-meio' : '/api/agente/no-meio');
 const cortaNoMeio = (id) => emCurso.get(id)?.claudeCode === true;
 // A que o Claude lê entre um passo e outro não espera a vez numa fila: ele a lê no próximo passo.
 const DICA_NO_MEIO = 'Lida no próximo passo';
-const acoesNoMeio = (id, x) => ({ ...(cortaNoMeio(id) && { agora: () => naFrenteNoMeio(id) }), editar: () => tirarNoMeio(id, x, true), tirar: () => tirarNoMeio(id, x, false) });
+// Rodar agora: no Claude Code corta o passo para ele ler; no gateway para o turno e a mensagem roda em seguida (agoraJa).
+const acoesNoMeio = (id, x) => ({ agora: () => (cortaNoMeio(id) ? naFrenteNoMeio(id) : id === conversa && pararTurno({ seguir: true })), editar: () => tirarNoMeio(id, x, true), tirar: () => tirarNoMeio(id, x, false) });
 // Só na conversa aberta; a que chegou com outra aberta é desenhada quando ela volta (mostrar).
 function desenharNoMeio(id, x) {
   if (conversa !== id || x.el) return;
@@ -3760,10 +3773,11 @@ function agoraJa() {
   if (!ocupada() || emCurso.get(conversa)?.cancelado) return;
   const texto = $('pedido').value.trim();
   // Claude Code: o que está escrito corta o passo e abre o turno seguinte; sem nada escrito, as que esperam passam na frente.
-  // Sem nenhuma das duas, é o Parar de sempre.
+  // Gateway (OpenClaw): ele não corta um passo, então o Esc para o turno (chat.abort) e o que espera roda já: as do meio que ele não
+  // leu voltam para a frente da fila (fecharNoMeio) e o texto escrito vai junto, abaixo. Sem nenhuma das duas, é o Parar de sempre.
   if (ouveNoMeio(conversa) && !skillEscolhida) {
-    if ((texto || pend.length) && !$('enviar').disabled) return enviarCampoNoMeio(cortaNoMeio(conversa));
-    if (!texto && !pend.length && cortaNoMeio(conversa) && esperandoNoMeio(conversa).some(x => !x.parou)) return naFrenteNoMeio(conversa);
+    if (cortaNoMeio(conversa) && (texto || pend.length) && !$('enviar').disabled) return enviarCampoNoMeio(true);
+    if (!texto && !pend.length && esperandoNoMeio(conversa).some(x => !x.parou)) return cortaNoMeio(conversa) ? naFrenteNoMeio(conversa) : pararTurno({ seguir: true });
   }
   if ((texto || pend.length) && !$('enviar').disabled) {
     const anexos = refsDosPendentes();
@@ -4288,7 +4302,7 @@ document.addEventListener('keydown', e => {
 $('cancelar').addEventListener('click', () => pararTurno());
 function pararTurno({ seguir = false } = {}) {
   const t = emCurso.get(conversa);
-  if (!t) return;
+  if (!t) { if (cardParavel()) pararCard(); return; }
   if (t.cancelado) return;
   if (!seguir && t.card === undefined) { t.segurarFila = true; filas.parar(conversa, 'parar'); }
   else if (seguir && filas.parada(conversa)) filas.retomar(conversa);
@@ -4315,12 +4329,22 @@ function pararTurno({ seguir = false } = {}) {
     setTimeout(() => t.abortar?.abort(), 30_000);
   });
 }
+// O card sem etapa ao vivo na tela (a fase do servidor: testes, PR; a fila): o mesmo Parar do card, que corta o que roda no servidor.
+function pararCard() {
+  const id = conversa, numero = cardAtual?.card.numero;
+  if (numero === undefined || parandoCard === id) return;
+  parandoCard = id; controles();
+  pedir('/api/esteira/parar', { numero })
+    .then(() => { for (const x of esperandoLeitura.get(id) ?? []) if (!x.tirada) soAviso(x, 'Guardada: ele lê quando seguir'); })
+    .catch(e => { if (conversa === id) erroDoChat(e.message); })
+    .finally(() => { if (parandoCard === id) parandoCard = null; if (conversa === id) atualizarCard(true); controles(); });
+}
 // O turno parado pelo dono fechou: o que voltou para a fila no fim dele (as do meio que ele não leu) também espera.
 function segurarSeParou(id, t) { if (t?.segurarFila) filas.parar(id, 'parar'); }
 // Com a conversa respondendo: Esc sem fila (ou Ctrl/Cmd+C sem nada selecionado) para e manda a próxima já;
 // Esc com fila mostra "Rodar agora" no primeiro item (e de novo esconde), como no Claude.
 document.addEventListener('keydown', e => {
-  if (e.defaultPrevented || !ocupada() || e.target.closest?.('dialog, select, #troca-modelo')) return;
+  if (e.defaultPrevented || !(ocupada() || cardParavel()) || e.target.closest?.('dialog, select, #troca-modelo')) return;
   if (!$('lista-projetos').hidden || document.documentElement.classList.contains('sb-gaveta')) return;
   const selecionado = Boolean(window.getSelection()?.toString()) || (e.target.selectionStart != null && e.target.selectionStart !== e.target.selectionEnd);
   const acao = atalhoDeEnvio(e, { selecionado, ocupada: true, temFila: filas.itens(conversa).length > 0, mostrando: filaAberta !== null });
