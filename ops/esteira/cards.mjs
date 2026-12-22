@@ -21,10 +21,10 @@ const card = (r) => r && ({
 
 const um = async (banco, sql, valores) => card((await banco.consultar(sql, valores)).rows[0] ?? null);
 
-export const criarCard = (banco, { agente, pessoa, repo = null, projeto = null, conta = null, modelo = null, esforco = null, titulo, pedido, conversa }) =>
-  um(banco, `insert into esteira_cards (agente, pessoa, repo, projeto, conta, modelo, esforco, titulo, pedido, conversa)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *`,
-    [agente, pessoa, repo, projeto, conta, modelo, esforco, titulo, pedido, conversa]);
+export const criarCard = (banco, { agente, pessoa, repo = null, projeto = null, conta = null, modelo = null, esforco = null, titulo, pedido, conversa, despacho = null }) =>
+  um(banco, `insert into esteira_cards (agente, pessoa, repo, projeto, conta, modelo, esforco, titulo, pedido, conversa, despacho)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning *`,
+    [agente, pessoa, repo, projeto, conta, modelo, esforco, titulo, pedido, conversa, despacho]);
 
 // Repos dos cards do agente, sem repetir, do card mais novo para o mais velho.
 export async function reposUsados(banco, { agente, limite = 8 }) {

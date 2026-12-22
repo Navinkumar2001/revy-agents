@@ -307,3 +307,29 @@ test("npm ci que falha duas vezes por rede: o card trava com o motivo de verdade
   assert.equal(n, 1); assert.equal((await lerCard(banco, c.numero)).estado, "na-fila");
   assert.equal((await tipos(banco, c.numero, "volta")).at(-1).dados.origem, "checagem");
 });
+
+test("card novo cujo Grill não abre: fica com dono desde a criação, trava com o motivo e volta no Retomar; a resposta traz o card", { skip: semBanco }, async (t) => {
+  const real = await bancoDeTeste(t, { migrado: true });
+  let cai = 1;
+  const banco = { ...real, consultar: (sql, v) => (/update esteira_cards set .*sessao/.test(sql) && cai-- > 0 ? Promise.reject(new Error("Banco fora do ar")) : real.consultar(sql, v)) };
+  const m = montar(t, banco, { rodar: nunca });
+  const c = await m.esteira.criarCard({ pessoa: "gustavo", agente: "dev", repo: "gustavocardoso/x", pedido: "Exportar" });
+  assert.equal(c.estado, "travou"); assert.equal(c.etapa, "grill"); assert.match(c.motivo, /Banco fora do ar/);
+  await m.esteira.retomar({ numero: c.numero });
+  await ate(() => m.chamadas.length === 1);
+  assert.equal(m.chamadas[0].etapa, "grill");
+});
+
+test("banco que cai logo depois de criar o card: nem o travar grava, e o tique abre o Grill quando ele volta", { skip: semBanco }, async (t) => {
+  const real = await bancoDeTeste(t, { migrado: true });
+  let fora = false;
+  const banco = { ...real, consultar: (sql, v) => { if (/update esteira_cards set .*sessao/.test(sql)) fora ??= true; return fora ? Promise.reject(new Error("Banco fora do ar")) : real.consultar(sql, v); } };
+  const m = montar(t, banco, { rodar: nunca });
+  fora = null;
+  const c = await m.esteira.criarCard({ pessoa: "gustavo", agente: "dev", repo: "gustavocardoso/x", pedido: "Exportar" });
+  fora = false;
+  assert.ok((await lerCard(real, c.numero)).despacho);
+  await minuto(m); await minuto(m);
+  await ate(() => m.chamadas.length === 1);
+  assert.equal(m.chamadas[0].etapa, "grill");
+});

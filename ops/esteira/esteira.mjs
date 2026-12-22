@@ -2217,7 +2217,8 @@ export function criarEsteira({
       const titulo = tituloDoPedido(pedido, slug);
       const conversa = randomUUID();
       await conversas.registrar(pessoa, { id: conversa, agente, titulo, mensagens: [{ role: "user", texto: pedido, ...nomesDe(anexos) }] }, { titulo });
-      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa });
+      // Com repo, já nasce com despacho: sem ele, o Grill que não abre não teria quem o travasse nem quem o recuperasse.
+      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa, ...(slug && { despacho: randomUUID() }) });
       guardarAnexos(raiz, card.numero, anexos);
       if (escolhida.aviso) await anotar(card.numero, "aviso", { texto: escolhida.aviso });
       if (slug) await avisosDoRepo(card, outros);
@@ -2228,7 +2229,15 @@ export function criarEsteira({
     }
     if (!chave) return card;
     vivas.delete(chave);
-    return (await iniciar(card, "grill")) ?? (await lerCard(banco, card.numero));
+    // O card já existe: daqui em diante o erro fica nele, não na resposta (quem recebesse o erro pediria outra vez).
+    try { return (await iniciar(card, "grill", { dono: card.despacho })) ?? (await lerCard(banco, card.numero)); }
+    catch (e) {
+      if (e?.status === 409 && ESPERA_A_VAGA.includes(e.message)) { presos.add(card.numero); return card; }
+      console.error(`esteira: o Grill do card ${card.numero} não abriu: ${e?.message ?? e}`);
+      // Nem o travar gravou (banco fora): o card segue em grill, com despacho, e o tique o reabre (recuperarPerdidos).
+      try { return (await travar(card.numero, `Não consegui abrir a etapa grill: ${e?.message ?? e}`, card.despacho, { etapa: "grill" })) ?? (await lerCard(banco, card.numero)); }
+      catch { return card; }
+    }
   }
 
   const reposRecentes = async () => { try { return (await ciclo.reposRecentes?.()) ?? []; } catch { return []; } };
