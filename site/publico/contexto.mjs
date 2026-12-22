@@ -44,7 +44,7 @@ export function barraDeContexto(msgs) {
   const nivel = nivelDoContexto(uso);
   const frases = partes.map(p => `${p.valor} ${p.resto}`);
   if (uso) frases[0] = `Contexto ${mil(uso.contexto)}${uso.janela ? ` de ${mil(uso.janela)}` : ''}`;
-  return { texto: frases.join(' · '), partes, nivel, fracao: uso?.janela ? uso.contexto / uso.janela : null, resumir: nivel === 'critico' };
+  return { texto: frases.join(' · '), partes, nivel, fracao: uso?.janela ? uso.contexto / uso.janela : null };
 }
 
 // Modelo novo não tem o cache desta conversa: a próxima resposta relê o contexto inteiro a preço cheio.

@@ -10,6 +10,7 @@ import { criarFluxo, fraseDoLimite, rotuloDoClaude, usoDoTranscript } from './fl
 import { ambienteRestrito } from './ambiente.mjs';
 import { configuracaoRestrita } from './permissoes.mjs';
 import { MAX_TEXTO } from '../agente/passos.mjs';
+import { modeloDoClaudeCode } from '../agente/modelo.mjs';
 
 const FALSO = fileURLToPath(new URL('./teste/claude-falso.mjs', import.meta.url));
 const GRAVADO = readFileSync(new URL('./teste/fluxo-gravado.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean);
@@ -883,9 +884,12 @@ test('provedor: o DeepSeek leva a janela de 400 mil no ambiente; o Ember (1M) e 
   assert.equal(ember.chave, 'oc-x');
 });
 
-test('rodar: modelo do card vai em --model sem provedor; com provedor vale o do provedor', async (t) => {
+test('rodar: modelo do card vai em --model sem provedor; sem modelo, o Opus mais novo; com provedor vale o do provedor', async (t) => {
   const dir = pasta(t), registro = join(dir, 'reg.jsonl');
   const env = { FALSO_CLAUDE: JSON.stringify({ registro }) };
+  const antes = process.env.BRAIN_CLAUDE_MODELO;
+  delete process.env.BRAIN_CLAUDE_MODELO;
+  t.after(() => { if (antes === undefined) delete process.env.BRAIN_CLAUDE_MODELO; else process.env.BRAIN_CLAUDE_MODELO = antes; });
   await rodar(base({ cwd: dir, modelo: 'haiku', env }));
   await rodar(base({ cwd: dir, modelo: 'haiku', provedor: { baseUrl: 'https://x', modelo: 'deepseek-v4.1-flash', chave: 'k' }, env }));
   await rodar(base({ cwd: dir, env }));
@@ -893,8 +897,25 @@ test('rodar: modelo do card vai em --model sem provedor; com provedor vale o do 
   const [a, b, c, d] = readFileSync(registro, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(a.args[a.args.indexOf('--model') + 1], 'haiku');
   assert.equal(b.args[b.args.indexOf('--model') + 1], 'deepseek-v4.1-flash');
-  assert.ok(!c.args.includes('--model'));
-  assert.ok(!d.args.includes('--model'), 'provedor sem modelo não recebe o alias do card');
+  assert.equal(c.args[c.args.indexOf('--model') + 1], 'opus', 'sem modelo, o alias que segue o Opus mais novo');
+  assert.ok(!d.args.includes('--model'), 'provedor sem modelo não recebe o alias do card nem o padrão');
+});
+
+test('modeloDoClaudeCode: opus por padrão; BRAIN_CLAUDE_MODELO troca; "conta" volta ao padrão da conta (sem --model)', () => {
+  assert.equal(modeloDoClaudeCode({}), 'opus');
+  assert.equal(modeloDoClaudeCode({ BRAIN_CLAUDE_MODELO: '  ' }), 'opus');
+  assert.equal(modeloDoClaudeCode({ BRAIN_CLAUDE_MODELO: 'sonnet' }), 'sonnet');
+  assert.equal(modeloDoClaudeCode({ BRAIN_CLAUDE_MODELO: 'conta' }), null);
+});
+
+test('rodar: BRAIN_CLAUDE_MODELO=conta roda sem --model, como antes', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  const antes = process.env.BRAIN_CLAUDE_MODELO;
+  process.env.BRAIN_CLAUDE_MODELO = 'conta';
+  t.after(() => { if (antes === undefined) delete process.env.BRAIN_CLAUDE_MODELO; else process.env.BRAIN_CLAUDE_MODELO = antes; });
+  await rodar(base({ cwd: dir, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }));
+  const [a] = readFileSync(registro, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.ok(!a.args.includes('--model'));
 });
 
 // --- modo restrito (prospecção, Task 9) ---

@@ -102,7 +102,7 @@
 [data-nivel=critico] .cv-barra>i{background:var(--red)}
 /* Contexto: na ponta direita da linha dos seletores, logo acima da caixa de texto. */
 .cv-contexto{display:flex;align-items:center;gap:calc(10*var(--u));margin-left:auto;min-width:0;color:var(--muted);font-size:calc(12*var(--u));font-variant-numeric:tabular-nums}
-.cv-contexto[hidden],.cv-resumir[hidden]{display:none}
+.cv-contexto[hidden]{display:none}
 .cv-contexto-texto{display:flex;flex-wrap:wrap;gap:2px calc(12*var(--u));min-width:0}
 .cv-contexto .cv-barra{width:calc(44*var(--u))}
 /* Sem espaço na linha das pílulas, o contexto desce e alinha à esquerda, colado na caixa de texto (conversa.js marca .quebrou). */
@@ -119,7 +119,6 @@
 .editor-page .cv-tamanho [data-tamanho="-1"]{font-size:12px}
 .editor-page .cv-tamanho [data-tamanho="1"]{font-size:15px}
 .editor-page .cv-tamanho [data-tamanho="0"]{min-width:52px;border-inline:1px solid var(--line);font-weight:550;color:var(--muted);font-variant-numeric:tabular-nums}
-.editor-page .cv-proj-botao.cv-resumir{color:var(--ink);border-color:color-mix(in srgb,var(--error) 55%,transparent);font-family:Manrope,sans-serif}
 /* Resumo que abre a conversa continuada: etiqueta de grupo acima do texto. */
 .cv-resumo-rotulo{display:block;margin-bottom:calc(6*var(--u));color:var(--claro);font:calc(12*var(--u)) var(--mono);letter-spacing:.08em;text-transform:uppercase}
 /* Aviso antes de trocar de modelo: na tela, acima dos seletores, e só troca no "Trocar". */
@@ -302,7 +301,6 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
   .cv-contexto-parte[data-tipo=custo] .cv-contexto-resto{display:none}
   .cv-topo{gap:calc(6*var(--u))}
   .cv-topo h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-  .editor-page .cv-proj-botao.cv-resumir{width:100%;justify-content:center;max-width:none;min-height:calc(40*var(--u))}
   .cv-troca-acoes button{flex:1}
   .criar-campos{grid-template-columns:minmax(0,1fr)}
   .campo input,.campo select{font-size:calc(16*var(--u))}
