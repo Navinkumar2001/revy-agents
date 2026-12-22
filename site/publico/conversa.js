@@ -20,6 +20,7 @@ import { avisoDeTroca, barraDeContexto, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
 import { chavesDasFalas, reconciliar, textoVisto } from './conversa-lugar.mjs';
+import { comOQueDisse, criarEscritas, semPontaCrua, vigiarSubida } from './escrita.mjs';
 import { BOLINHA, bolinhaDoCard, linhaDeBarreira, comentarioHtml, esperaDoCard, faseViva, linhaDeGasto, linhasDeAndamento, nivelDoCard, passosDoCard, situacaoDoCard, nivelHtml, opcoesDeNivelHtml, ondeDoCard, linhaDoTopo, entregasHtml, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 import { montarPassos } from './passos-trilho.mjs';
 import { cartaoDaProposta, semAprovacaoNoChat, separarPropostas, textoDoAjuste } from './prospeccao-proposta.mjs';
@@ -1937,18 +1938,16 @@ const ESPERA_DO_FIM_MS = 2000;
 // A cada quanto a tela pergunta pelo turno: o motor grava o texto ao vivo a cada 150 ms (ops/agente/passos.mjs), e a 0,7 s o
 // texto pulava aos blocos. Pedido curto (lê o arquivo desde o último byte), um de cada vez.
 const LEITURA_AO_VIVO_MS = 250;
-// O cursor discreto no fim do texto que ainda chega: o texto já diz "escrevendo"; o cursor só marca onde ele vai crescer.
+// A fala do agente aparece escrita aos poucos (escrita.mjs), em todo agente e motor. O cursor discreto marca onde ela cresce; os
+// cartões do texto (pergunta, rotina) só existem na tela quando a escrita chega neles.
+const escritas = criarEscritas({
+  cursor: () => { const c = elemento('span', undefined, 'cv-cursor'); c.setAttribute('aria-hidden', 'true'); return c; },
+  aoTerminar: fala => { travarPerguntas(); if (fala?.querySelector('.cv-rotina')) agendarRotinas(); },
+});
 function desenharParcial(alvo, parcial, { escrevendo = true } = {}) {
-  alvo.replaceChildren();
-  if (!String(parcial ?? '').trim()) { alvo.classList.remove('curta'); return; }
-  const { texto, curta } = paraDesenhar(parcial);
-  alvo.classList.toggle('curta', curta);
-  renderTexto(alvo, texto, { aberto: true });
-  if (!escrevendo) return; // o texto já fechou: sem o cursor de quem ainda escreve
-  let fim = alvo.lastElementChild;
-  while (fim?.lastElementChild && /^(P|LI|UL|OL|BLOCKQUOTE)$/.test(fim.tagName) && /^(P|LI|UL|OL)$/.test(fim.lastElementChild.tagName)) fim = fim.lastElementChild;
-  const cursor = elemento('span', undefined, 'cv-cursor'); cursor.setAttribute('aria-hidden', 'true');
-  (fim && /^(P|LI|H[1-6])$/.test(fim.tagName) ? fim : alvo).append(cursor);
+  const { texto, curta } = paraDesenhar(escrevendo ? semPontaCrua(parcial) : parcial);
+  alvo.classList.toggle('curta', curta && texto.trim() !== '');
+  escritas.vivo(alvo.closest('.cv-msg'), alvo, parcial, { desenhado: texto, aberto: escrevendo, desenhar: t => { const d = elemento('div'); renderTexto(d, t, { aberto: true }); return d; } });
 }
 // ---- o turno cortado pelas mensagens do meio (partes-do-turno.mjs) ----
 // Mensagem do dono lida no meio do turno fica onde ele a leu: o bloco do que ele fez até ali fecha em cima dela, e a resposta a
@@ -2031,7 +2030,7 @@ function acompanhar(pendente, id, { retomar = false, card: doCard = false, aoVir
     for (; feitas < partes.length - 1; feitas++) {
       const p = partes[feitas];
       if (p.tipo !== 'fala') continue;
-      const d = falaDaParte(mensagemDaParte(p, itens, estado.t0));
+      const d = falaDaParte(mensagemDaParte(p, itens, estado.t0)); escritas.nova(d, { de: pendente });
       if (partes[feitas + 1]?.tipo === 'meio') d.dataset.corte = partes[feitas + 1].id;
       postas[feitas] = d; inicioDaParte = Date.now();
       if (pendente.isConnected) porParte(d, partes[feitas + 1], pendente);
@@ -2121,11 +2120,11 @@ function acompanhar(pendente, id, { retomar = false, card: doCard = false, aoVir
   };
   const pronto = pedir(`/api/agente/passos?conversa=${id}&desde=${retomar ? 'turno' : -1}`).then(r => {
     pos = r.pos; if (Number.isFinite(r.agora)) servidorNoEnvio = r.agora;
-    if (retomar && r.eventos?.length) { marcarRelogio(estado, r.eventos); juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); leuNoMeio(id, r.eventos); }
+    if (retomar && r.eventos?.length) { marcarRelogio(estado, r.eventos); juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); leuNoMeio(id, r.eventos); if ((r.agora ?? Date.now()) - estado.t0 > performance.now()) escritas.terminarTudo(); } // começou antes de a página abrir: o que já tinha chegado entra inteiro
   }, () => { pos = 0; });
   const timer = setInterval(() => { if (!parado) pronto.then(puxar); }, LEITURA_AO_VIVO_MS);
   return {
-    estado,
+    estado, texto: aoVivo,
     // O começo do turno, o mesmo do relógio do cartão: a duração gravada no fim bate com o que a pessoa viu contar.
     desde: desdeDoTurno,
     repintar() { const texto = aoVivo(); if (escrito !== texto) { escrito = texto; desenharParcial(parcial, escrito, { escrevendo: Boolean(estado.parcial) }); } if (card) atualizarCartao(card, dados()); },
@@ -3185,6 +3184,7 @@ function acrescentar(novas) {
       const d = desenharSalva(m, vivo?.isConnected ? vivo : fechando?.el.isConnected && !fechando.virou ? fechando.el : $('esteira-ponta'));
       // A pergunta e a resposta já estavam na tela, e o texto ao vivo também: só mudam de lugar, sem entrar de novo.
       if (perguntava || m.role === 'user' || aVista) d.classList.add('sem-entrada');
+      if (!perguntava && m.role === 'assistant' && !m.voz) escritas.nova(d, { de: vivo, quando: m.quando });
     }
   } finally { if (trocandoEco) { trocandoEco = false; pintarEsteira(); } completarTraces(); acertarDitos(); emCurso.get(conversa)?.passos?.repintar?.(); repintarCartoes(); }
   inicio(); controles(); pintarContexto();
@@ -3863,6 +3863,7 @@ const respostaAoMeioDe = r => (typeof r?.respostaAoMeio?.texto === 'string' && r
 async function concluir(id, r, { passos, pendente, guardados }) {
   for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa);
   const e = await passos.parar({ esperarFim: r.parado !== true });
+  if (r.parado === true) r = { ...r, mensagem: comOQueDisse(passos.texto?.(), r.mensagem) };
   // As lidas no meio entram na conversa onde ele as leu (as partes do turno); as outras voltam à fila.
   const lidas = lidasDoServidor(r);
   if (lidas) lidasDoFim.set(id, lidas);
@@ -3899,7 +3900,7 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   anexarPassos(pronta, { ...extra, ...custo, texto: r.mensagem });
   const fala = pendente.isConnected ? noLugarDaFala(pendente, pronta) : (pendente.remove(), $('conversa').insertBefore(pronta, $('esteira-ponta')));
   separarDepois(); travarPerguntas(); rolar();
-  if (aoMeio) desenhar('assistant', aoMeio.texto);
+  if (aoMeio) escritas.nova(desenhar('assistant', aoMeio.texto));
   // Teto do Claude batido (ou banco fora): o servidor respondeu com o padrão; o seletor acompanha e avisa.
   if (r.aviso) { usarModelo(r.escolha?.modelo, r.escolha?.esforco); erroDoChat(r.aviso); }
   atuais.push(...troca);
@@ -4219,6 +4220,8 @@ async function terminarRemoto(id, t, falha) {
     const nSobra = salva.mensagens.length - 1 - salva.mensagens.findLastIndex(m => !m.respostaAoMeio);
     const gravadas = salva.mensagens.slice(0, salva.mensagens.length - nSobra), sobra = salva.mensagens.slice(gravadas.length);
     let mensagens = [...gravadas.slice(0, -1), { ...gravadas.at(-1), ...extra }];
+    const fim = mensagens.at(-1), junto = comOQueDisse(t.passos.texto?.(), fim.texto);
+    if (junto !== fim.texto) mensagens[mensagens.length - 1] = { ...fim, texto: junto, parado: true }; // parado: o que ele já tinha escrito fica
     // Turno cortado por mensagens do meio: o servidor já gravou as partes na ordem; cada fala delas ganha os passos do bloco dela.
     const k0 = (local?.mensagens.length ?? 1) - 1, cauda = gravadas.slice(k0 + 1);
     if (e.cortes?.length && cauda.filter(m => m.role === 'assistant').length > 1) {
@@ -4247,7 +4250,7 @@ async function terminarRemoto(id, t, falha) {
   setTimeout(() => seguirFila(id), 0);
 }
 function nova() {
-  persistir();
+  persistir(); escritas.terminarTudo();
   conversa = crypto.randomUUID(); marcarVendo(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); usarModelo(null, null, { nova: true }); navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
   atuais = []; fecharTroca(); pintarContexto(); pintarFila();
   $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando').forEach(n => n.remove()); limparAnexos();
@@ -4321,6 +4324,10 @@ function atualizarSalva(el, m) {
 }
 // `el` passa a ser a fala `novo` sem sair da tela (a fala ao vivo vira a gravada; a gravada que mudou se redesenha).
 function noLugarDaFala(el, novo, bloco = null) {
+  // Parado (o servidor grava só o aviso): o que ele já tinha escrito fica na fala, acima do aviso.
+  const m = novo._m, junto = m && (!el.classList.contains('digitando') || el.querySelector('.cv-parcial')?.hasChildNodes()) ? comOQueDisse(el._escrita?.texto, m.texto) : m?.texto;
+  if (junto !== m?.texto) { novo = montarSalva({ ...m, texto: junto, parado: true }); novo._m = m; novo._base = baseDaFala(m.role, m.texto); novo._sig = JSON.stringify(m); }
+  const voltarSelecao = escritas.trocar(el, novo);
   clearInterval(el._relogio); el._relogio = null;
   // O bloco de passos que a pessoa abriu (ou fechou) ao vivo fica como ela deixou.
   const antes = el.querySelector(':scope > .cv-cartao .cv-cartao-passos'), depois = novo.querySelector(':scope > .cv-cartao .cv-cartao-passos');
@@ -4333,6 +4340,7 @@ function noLugarDaFala(el, novo, bloco = null) {
     const filhos = [...novo.childNodes], k = filhos.findIndex(n => n.matches?.('.cv-corpo'));
     bloco.before(...filhos.slice(0, k)); bloco.after(...filhos.slice(k));
   } else el.replaceChildren(...novo.childNodes);
+  voltarSelecao();
   for (const k of ['_m', '_base', '_texto', '_sig', '_salva', '_parte', '_ditos']) el[k] = novo[k];
   el._turno = undefined;
   return el;
@@ -4425,7 +4433,7 @@ function mostrar(entrada) {
   atuais = mensagensDe(entrada);
   let divs;
   if (mesma) divs = lendoNoLugar(() => pintarFalas(atuais));
-  else { $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando').forEach(n => n.remove()); divs = atuais.map(m => desenharSalva(m)); }
+  else { escritas.terminarTudo(); $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando').forEach(n => n.remove()); divs = atuais.map(m => desenharSalva(m)); }
   pintarContinuar();
   completarTraces(entrada.id);
   agendarSkills();
@@ -4685,15 +4693,17 @@ $('gravar').addEventListener('click', gravar);
 // Solta do fim só quando a pessoa sobe. O evento de scroll chega um quadro depois: se nesse meio um cartão cresceu no fim,
 // a posição parece longe do fim sem ninguém ter subido; e a rolagem animada passa por posições longe do fim a caminho dele.
 // Nos dois casos o topo não diminuiu, então a conversa continua presa ao fim.
+// Com a fala sendo escrita, a conversa volta ao fim a cada quadro: o gesto para cima solta na hora, mesmo perto do fim.
 let ultimoTopo = 0;
+const subindo = vigiarSubida($('conversa'), { aoSubir: () => { if (escritas.escrevendo) grudado = false; } });
 $('conversa').addEventListener('scroll', () => {
   const topo = $('conversa').scrollTop, perto = pertoDoFim();
-  if (perto) grudado = true; else if (topo < ultimoTopo - 1) grudado = false;
+  if (perto && !(escritas.escrevendo && subindo())) grudado = true; else if (topo < ultimoTopo - 1) grudado = false;
   ultimoTopo = topo;
   $('rolar-fim').hidden = grudado; if (grudado) $('rolar-fim').classList.remove('novo');
 }, { passive: true });
 vigiarAltura($('conversa')); vigiarRecolhiveis($('conversa'));
-$('rolar-fim').addEventListener('click', () => { rolar(true); $('rolar-fim').hidden = true; $('rolar-fim').classList.remove('novo'); });
+$('rolar-fim').addEventListener('click', () => { escritas.terminarTudo(); rolar(true); $('rolar-fim').hidden = true; $('rolar-fim').classList.remove('novo'); });
 document.querySelector('.cv-sugestoes').addEventListener('click', e => {
   const b = e.target.closest('button[data-texto]');
   if (!b || b.disabled) return;
