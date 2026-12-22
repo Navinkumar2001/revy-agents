@@ -546,7 +546,13 @@ const stubEsteira = (estado) => async (p) => {
     if (new URL(r.url()).pathname === '/api/esteira/opcoes') return rota.fulfill({ contentType: 'application/json', body: JSON.stringify(OPCOES) });
     return rota.fulfill({ contentType: 'application/json', body: JSON.stringify(r.method() === 'GET' ? estado.card : { ok: true, entregue: true, card: estado.card.card }) });
   });
-  if (estado.passos) await p.route('**/api/agente/passos**', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify(new URL(rota.request().url()).searchParams.get('desde') === '-1' ? { pos: 0, eventos: [] } : { pos: 1, eventos: estado.passos }) }));
+  // Como no servidor: só o que veio depois de `desde`. Repetir tudo a cada leitura (250 ms) refazia o bloco sem parar, e o teste
+  // pegava nós que já tinham saído. Quem quer conferir que o redesenho não estraga nada liga `p.repetirPassos`.
+  if (estado.passos) await p.route('**/api/agente/passos**', (rota) => {
+    const desde = new URL(rota.request().url()).searchParams.get('desde'), todos = estado.passos;
+    if (desde === '-1') return rota.fulfill({ json: { pos: 0, eventos: [] } });
+    return rota.fulfill({ json: { pos: todos.length, eventos: desde === 'turno' || p.repetirPassos ? todos : todos.slice(Number(desde)) } });
+  });
 };
 const DO_CARD = `/conversa?agente=desenvolvedor-2&abrir=${ID(7)}`;
 // A lista de passos (com Cancelar card, "Em <lugar>" e os links dos arquivos) só aparece ao tocar no trilho.
@@ -3384,7 +3390,7 @@ test('bloco no card: a etapa que roda é o bloco vivo com grupos; as feitas são
   const erro = grupos.nth(1).locator('.cv-passo.erro');
   await erro.locator('.cv-passo-saida > summary', { hasText: 'Ver erro' }).click();
   assert.match(await erro.locator('pre:not(.cv-passo-cmd)').innerText(), /fail 2/);
-  await r.p.waitForTimeout(1600); // as leituras seguintes não desfazem a escolha
+  r.p.repetirPassos = true; await r.p.waitForTimeout(1600); r.p.repetirPassos = false; // o bloco refeito não desfaz a escolha
   assert.deepEqual(await bloco.locator('.bt-grupo').evaluateAll((l) => l.map((d) => d.open)), [false, true, true]);
   assert.equal(await bloco.locator('.cv-passo-saida.erro').evaluate((d) => d.open), true);
   await grupos.nth(2).locator(':scope > summary').click();
@@ -3586,6 +3592,7 @@ const marcarTopoNoClique = (p) => p.evaluate(() => document.addEventListener('cl
 test('bloco v2: abrir um recolhível deixa o que foi clicado no lugar e abre para baixo, também com a conversa no fim', { ...sem, timeout: 90_000 }, async (t) => {
   const r = await abrirDoPrint(t, { altura: 800 });
   await esperarDoPrint(r.p);
+  r.p.repetirPassos = true; // o bloco se refaz sem parar, como com passos chegando
   await r.p.locator('#conversa').evaluate((e) => { e.scrollTop = e.scrollHeight; });
   await r.p.waitForTimeout(300);
   for (const alvo of [linhasFeitas(r.p).nth(3).locator('.cv-cartao-topo'), linhasFeitas(r.p).nth(2).locator('.cv-cartao-topo'), blocoVivo(r.p).locator('.bt-grupo').first().locator(':scope > summary')]) {
@@ -3594,7 +3601,7 @@ test('bloco v2: abrir um recolhível deixa o que foi clicado no lugar e abre par
     await marcarTopoNoClique(r.p);
     await alvo.click({ position: { x: 60, y: 10 } });
     const antes = await r.p.evaluate(() => window.__topoNoClique);
-    await r.p.waitForTimeout(700); // passos novos chegam a cada 0,7 s
+    await r.p.waitForTimeout(700); // o bloco vivo é refeito várias vezes aqui
     const depois = await topoDe(alvo);
     assert.ok(Math.abs(depois - antes) <= 2, `o recolhível ${await alvo.innerText().then((x) => x.slice(0, 30))} ficou no lugar (${antes} → ${depois})`);
     const aberto = await doLigado(() => alvo.evaluate((s) => { if (!s.isConnected) return null; const d = s.closest('details'); const dentro = d.querySelector(':scope > :not(summary)'); return { open: d.open, abaixo: dentro ? dentro.getBoundingClientRect().top >= s.getBoundingClientRect().bottom - 1 : true }; }));
@@ -4830,7 +4837,6 @@ test('na hora: no card com a etapa rodando, a fala aparece já e ganha "Na fila"
     await cardParado(estado, msgs, { entregue: true, id: 'm-na-fila' })(p);
   } });
   await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
-  estado.passos = []; // como no servidor, o que já saiu não se repete: um começo de etapa de novo diria que ele já leu a mensagem
   const texto = 'usa o ícone novo';
   await r.p.locator('#pedido').fill(texto);
   await r.p.locator('#pedido').press('Enter');
