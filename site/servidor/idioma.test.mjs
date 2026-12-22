@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import en from '../publico/idiomas/en.mjs';
 import { traduzirCom, trocarTextosDoHtml } from '../publico/idioma.mjs';
-import { cookieDoIdioma, idiomaDoPedido, traduzirFrase, traduzirHtml } from './idioma.mjs';
+import { cookieDoIdioma, idiomaDoPedido, traduzirFrase, traduzirHtml, traduzirResposta } from './idioma.mjs';
 
 const PUBLICA = join(import.meta.dirname, '..', 'publico');
 const buracos = (s) => [...s.matchAll(/\{\d+\}/g)].map((m) => m[0]).sort().join();
@@ -22,7 +22,7 @@ test('cada tradução tem os mesmos valores e o mesmo espaço nas pontas do port
   for (const [pt, ingles] of Object.entries(en)) {
     assert.ok(ingles.trim(), pt);
     assert.equal(buracos(ingles), buracos(pt), pt);
-    assert.equal(/^\s/.test(ingles), /^\s/.test(pt), pt);
+    if (pt !== ' mil') assert.equal(/^\s/.test(ingles), /^\s/.test(pt), pt); // 42 mil -> 42k, sem espaço
     assert.equal(/\s$/.test(ingles), /\s$/.test(pt), pt);
   }
 });
@@ -61,4 +61,12 @@ test('traduzirHtml: troca texto e atributo que se lê, e deixa script, estilo, i
   const html = '<html lang="pt-BR"><script>const a = "Salvar";</script><button id="Salvar" title="Fechar" value="Salvar"> Salvar </button><!-- Salvar -->';
   assert.equal(traduzirHtml('en', html), '<html lang="en-US"><script>const a = "Salvar";</script><button id="Salvar" title="Close" value="Salvar"> Save </button><!-- Salvar -->');
   assert.equal(traduzirHtml('pt', html), html);
+});
+
+test('a resposta da API sai traduzida, e o dado da pessoa fica como está', () => {
+  const r = traduzirResposta('en', '/api/estado', { erro: 'Página não encontrada.', itens: [{ detalhe: 'Ainda não foram ligadas.', nome: 'Rotina da Ana' }] });
+  assert.deepEqual(r, { erro: 'Page not found.', itens: [{ detalhe: 'Not turned on yet.', nome: 'Rotina da Ana' }] });
+  const card = { passos: [{ texto: 'Entrou na main.' }] };
+  assert.deepEqual(traduzirResposta('en', '/api/esteira/x', card), card);
+  assert.equal(traduzirResposta('pt', '/api/estado', card), card);
 });

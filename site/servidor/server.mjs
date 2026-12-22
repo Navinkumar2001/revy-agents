@@ -58,7 +58,7 @@ import { criarFontes } from './fontes.mjs';
 import { pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/pessoas/senha.mjs';
 import { editarMemoria, ensinarMemoria, esquecerMemoria, listarMemoria } from './memoria-dono.mjs';
-import { cookieDoIdioma, idiomaDoPedido, idiomaValido, traduzirFrase, traduzirHtml } from './idioma.mjs';
+import { cookieDoIdioma, idiomaDoPedido, idiomaValido, traduzirFrase, traduzirHtml, traduzirResposta } from './idioma.mjs';
 import { definirFoto, fotoDe, idiomaEscolhido, LIMITE_FOTO, lerPerfil, MAX_FOTO, nomeDe, preferenciasDe, removerFoto, salvarNome, salvarPreferencias } from './perfil.mjs';
 import { base64 } from '../../ops/empresa/projetos.mjs';
 import { FORMATOS, INLINE, localizarArquivo } from './arquivos.mjs';
@@ -573,12 +573,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       return terminar(400, 'Caminho inválido.');
     }
 
-    // Só o que o servidor escreve para a pessoa (erro e aviso) é traduzido; dado dela passa como está.
-    const json = (status, valor) => {
-      resposta.setHeader('Content-Type', 'application/json; charset=utf-8');
-      const frases = valor && ['erro', 'aviso'].filter(c => typeof valor[c] === 'string');
-      return terminar(status, JSON.stringify(frases?.length ? { ...valor, ...Object.fromEntries(frases.map(c => [c, traduzirFrase(idioma(), valor[c])])) } : valor));
-    };
+    const json = (status, valor) => { resposta.setHeader('Content-Type', 'application/json; charset=utf-8'); return terminar(status, JSON.stringify(traduzirResposta(idioma(), caminho, valor))); };
     const ir = (status, destino) => { resposta.setHeader('Location', destino); return terminar(status, ''); };
     const leitura = ['GET','HEAD'].includes(pedido.method);
     const token = cookieSessao(pedido.headers.cookie);
@@ -1764,7 +1759,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         resposta.setHeader('Content-Type', 'application/json; charset=utf-8');
         renovarCanal(); renovarZap();
         const estado = await snapshot({ raiz, agora: agora(), buscar, ambiente: env ?? process.env, telegram: canal.estado, canalWhatsapp: zap.estado, estadoOpenClaw, contasComposio: contasComposio.vistas(sessaoAtual.pessoa ?? agente.estado(undefined).dono), pessoa: sessaoAtual.pessoa ?? agente.estado(undefined).dono });
-        return terminar(200, JSON.stringify(estado));
+        if (typeof estado.saude?.resumo === 'string') estado.saude = { ...estado.saude, resumo: traduzirFrase(idioma(), estado.saude.resumo), itens: (estado.saude.itens ?? []).map((i) => ({ ...i, nome: traduzirFrase(idioma(), i.nome) })) };
+        return json(200, estado);
       }
       const marca = /^\/marcas\/composio\/([a-z0-9_]+)\.svg$/.exec(caminho);
       if (marca) {

@@ -168,9 +168,9 @@ test("o painel recebe só o necessário: sem hash nem destino do Telegram", asyn
 });
 
 test("Telegram e WhatsApp: sim e não com variações; o resto não decide", async () => {
-  for (const s of ["sim", "Sim!", " SIM ", "s", "pode", "Pode sim.", "sim pode", "yes"]) assert.equal(respostaDeTexto(s), "aceitar", s);
-  for (const s of ["não", "Nao", "n", "NÃO!", "cancela", "👎"]) assert.equal(respostaDeTexto(s), "recusar", s);
-  for (const s of ["sim, mas manda para o Pedro", "talvez", "", undefined, "simples"]) assert.equal(respostaDeTexto(s), null, String(s));
+  for (const s of ["sim", "Sim!", " SIM ", "s", "pode", "Pode sim.", "sim pode", "yes", "Approved."]) assert.equal(respostaDeTexto(s), "aceitar", s);
+  for (const s of ["não", "Nao", "n", "NÃO!", "cancela", "👎", "No.", "cancel"]) assert.equal(respostaDeTexto(s), "recusar", s);
+  for (const s of ["sim, mas manda para o Pedro", "talvez", "", undefined, "simples", "no problem", "ok"]) assert.equal(respostaDeTexto(s), null, String(s));
 });
 
 test("o sim do canal é a lista da proposta de card e do chat: palavra solta de conversa não aprova", () => {

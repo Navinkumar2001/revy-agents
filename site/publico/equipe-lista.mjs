@@ -10,7 +10,7 @@ export function horaCurta(quando, agora = new Date()) {
   if (!quando || Number.isNaN(d.getTime())) return '';
   const dias = Math.round((meiaNoite(new Date(agora)) - meiaNoite(d)) / 86400000);
   if (dias <= 0) return `${doisDigitos(d.getHours())}:${doisDigitos(d.getMinutes())}`;
-  if (dias === 1) return 'ontem';
+  if (dias === 1) return tx('ontem');
   if (dias < 7) return DIAS[d.getDay()];
   return `${doisDigitos(d.getDate())}/${doisDigitos(d.getMonth() + 1)}`;
 }

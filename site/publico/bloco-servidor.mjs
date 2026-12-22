@@ -28,9 +28,9 @@ export function resultadoDoReview(achados, existe = false) {
   const lista = (Array.isArray(achados) ? achados : []).filter(Boolean);
   if (!lista.length) return existe ? { texto: tx('Conferência: nada a corrigir'), ruim: false, itens: [], selo: '' } : null;
   const graves = lista.filter((a) => a.bloqueante), leves = lista.filter((a) => !a.bloqueante);
-  const texto = graves.length ? tx`Conferência: ${graves.length} ${plural(graves.length, 'problema', 'problemas')} para corrigir` : tx`Conferência: nada grave, ${leves.length} ${plural(leves.length, tx('observação'), tx('observações'))}`;
+  const texto = graves.length ? tx`Conferência: ${graves.length} ${plural(graves.length, tx('problema'), tx('problemas'))} para corrigir` : tx`Conferência: nada grave, ${leves.length} ${plural(leves.length, tx('observação'), tx('observações'))}`;
   const itens = [...graves, ...leves].map((a) => ({ ok: !a.bloqueante, titulo: [a.id, a.local].filter(Boolean).join(' '), texto: String(a.texto ?? '') }));
-  return { texto, ruim: graves.length > 0, itens, selo: graves.length ? tx`revisão: ${graves.length} ${plural(graves.length, 'problema', 'problemas')}` : '' };
+  return { texto, ruim: graves.length > 0, itens, selo: graves.length ? tx`revisão: ${graves.length} ${plural(graves.length, tx('problema'), tx('problemas'))}` : '' };
 }
 
 // Os itens do card que vão para dentro dos blocos, na ordem do tempo: { id, tipo, texto, ms, ruim, certo, itens?, prints?, selo? }.

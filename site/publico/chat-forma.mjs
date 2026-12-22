@@ -56,7 +56,7 @@ export function manchete(texto) {
 export function resumoDosPassos(passos) {
   const feitos = (Array.isArray(passos) ? passos : []).filter((p) => p && !p.texto && !p.divisor && !p.comentario && !p.reinicio);
   const n = feitos.length, falhas = feitos.filter((p) => p.ok === false && !p.decisao).length;
-  return { n, falhas, texto: n ? (n === 1 ? tx('1 passo') : `${n} passos`) : '', falhou: falhas ? (falhas === 1 ? tx('1 falhou') : `${falhas} falharam`) : '' };
+  return { n, falhas, texto: n ? (n === 1 ? tx('1 passo') : tx`${n} passos`) : '', falhou: falhas ? (falhas === 1 ? tx('1 falhou') : `${falhas} falharam`) : '' };
 }
 
 const MARCA = { left: '---', right: '---:', center: ':---:' };

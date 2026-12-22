@@ -28,6 +28,7 @@ import { skillsDoOpenClaw } from "../claude-code/superpowers.mjs";
 import { toolsLiberadas } from "../aprovacao/permissoes.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
+import { idiomaDaPessoa } from "./idioma.mjs";
 import { CONTA_PADRAO, contasDeAgente as contasZapDeAgente, formasDoNumero, pessoasComWhatsapp } from "../canal/whatsapp.mjs";
 import { aprendeLigado } from "../empresa/preferencias.mjs";
 import { REVY, botDoAgente, contaDoBot, entradaDaRevyChamada, idDaEntrada, lerAgentes, tipoDoAgente, variavelDoBot } from "./agentes.mjs";
@@ -60,6 +61,10 @@ export const INSTRUCOES_VOZ = [
   "Aprovação só pelo botão na tela: nunca aprove por voz.",
   "Não use opções numeradas, listas longas, links ou código.",
 ].join(" ");
+// Só o idioma da fala muda; as regras continuam as mesmas.
+export const instrucoesDaVoz = (idioma) => (idioma !== "en" ? INSTRUCOES_VOZ : INSTRUCOES_VOZ
+  .replace("Fale sempre em português do Brasil.", "Speak English, always, even though these instructions are in Portuguese; if the person speaks another language on purpose, follow them.")
+  .replace("reaja ou pergunte em português.", "reaja ou pergunte em inglês."));
 
 const SLUG = /^[a-z](?:[a-z0-9]|-(?=[a-z0-9]))*$/;
 const NUMERO = /^\+[1-9]\d{7,14}$/;
@@ -659,7 +664,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       },
     },
     // Conversa por voz do painel: o gateway fala com o Google em tempo real. A chave fica no ambiente, não aqui.
-    ...(voz ? { talk: { consultThinkingLevel: "low", realtime: { provider: "google", providers: { google: { model: MODELO_VOZ, speakerVoice: VOZ_PADRAO } }, mode: "realtime", transport: "provider-websocket", brain: "agent-consult", instructions: INSTRUCOES_VOZ } } } : {}),
+    ...(voz ? { talk: { consultThinkingLevel: "low", realtime: { provider: "google", providers: { google: { model: MODELO_VOZ, speakerVoice: VOZ_PADRAO } }, mode: "realtime", transport: "provider-websocket", brain: "agent-consult", instructions: instrucoesDaVoz(opcoes.idioma) } } } : {}),
   };
 }
 
@@ -681,7 +686,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const pessoas = lerPessoas(raiz);
     const agentes = agentesParaConfig(raiz, (err, onde) => console.error(`config sem ${onde === "agentes" ? "agentes" : "contas dos agentes"}: ${err.message}`));
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local, revyComBot: !!process.env.TELEGRAM_BOT_TOKEN?.trim(), comWhatsapp: pessoasComConta(raiz), bloqueadas: origensBloqueadas(process.env), comNavegadores: !!process.env.PLAYWRIGHT_BROWSERS_PATH?.trim() }), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local, idioma: idiomaDaPessoa(raiz, Object.keys(pessoas).find((p) => pessoas[p].dono === true)), revyComBot: !!process.env.TELEGRAM_BOT_TOKEN?.trim(), comWhatsapp: pessoasComConta(raiz), bloqueadas: origensBloqueadas(process.env), comNavegadores: !!process.env.PLAYWRIGHT_BROWSERS_PATH?.trim() }), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);

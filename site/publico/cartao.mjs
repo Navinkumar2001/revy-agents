@@ -83,7 +83,7 @@ const daTool = passos => (Array.isArray(passos) ? passos : []).filter(p => p && 
 export function fontesDoResumo(passos) {
   const feitos = daTool(passos);
   const fontes = [...new Set(feitos.map(p => fonteDoPasso(p.rotulo)).filter(Boolean))];
-  if (!fontes.length) return feitos.length === 1 ? tx('1 passo') : `${feitos.length} passos`;
+  if (!fontes.length) return feitos.length === 1 ? tx('1 passo') : tx`${feitos.length} passos`;
   if (fontes.length === 1) return fontes[0];
   if (fontes.length <= 3) return `${fontes.slice(0, -1).join(', ')} e ${fontes.at(-1)}`;
   return tx`${fontes.slice(0, 2).join(', ')} e mais ${fontes.length - 2}`;

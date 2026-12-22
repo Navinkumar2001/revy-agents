@@ -10,7 +10,7 @@ export const COMPACTA_EM = 400000;
 
 export const usd = v => `US$ ${Number(v).toLocaleString(locale, { minimumFractionDigits: v < 0.01 && v > 0 ? 4 : 2, maximumFractionDigits: v < 0.01 && v > 0 ? 4 : 2 })}`;
 // 42000 -> "42 mil"; abaixo de 10 mil, uma casa ("1,5 mil").
-export const mil = n => n < 1000 ? String(n) : `${(n < 10000 ? Math.round(n / 100) / 10 : Math.round(n / 1000)).toLocaleString(locale)} mil`;
+export const mil = n => n < 1000 ? String(n) : `${(n < 10000 ? Math.round(n / 100) / 10 : Math.round(n / 1000)).toLocaleString(locale)}${tx(' mil')}`;
 
 // O que veio do banco ou do navegador: só números no formato da barra; o resto some.
 export function usoValido(m) {

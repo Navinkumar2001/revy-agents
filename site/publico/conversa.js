@@ -705,7 +705,7 @@ observarLinha.observe(document.querySelector('.cv-seletores'));
 function pintarProjeto() {
   pintarEstadoClaudeCode();
   const chip = $('chip-projeto'), p = projetoAtual ? projetos[projetoAtual] : null;
-  const nome = projetoAtual ? (p ? p.nome : `${projetoAtual} (arquivado)`) : 'nenhum';
+  const nome = projetoAtual ? (p ? p.nome : `${projetoAtual} (arquivado)`) : tx('nenhum');
   $('projeto-atual').textContent = nome;
   chip.hidden = !projetoAtual;
   chip.classList.toggle('arquivado', Boolean(projetoAtual) && !p);
@@ -866,7 +866,7 @@ function letraDe(partes) {
 function linhaDeFontes(fontes) {
   const d = elemento('details', undefined, 'cv-fontes'), s = elemento('summary'), ul = elemento('ul');
   s.insertAdjacentHTML('beforeend', ICONE_FONTE); // markup fixo, sem texto de terceiros
-  s.append(elemento('span', fontes.length === 1 ? tx('1 fonte') : `${fontes.length} fontes`));
+  s.append(elemento('span', fontes.length === 1 ? tx('1 fonte') : tx`${fontes.length} fontes`));
   s.insertAdjacentHTML('beforeend', ICONE_ABRE);
   for (const partes of fontes) {
     const li = elemento('li');
@@ -1600,7 +1600,7 @@ function grupoDoBloco(g, i, t) {
   const id = `grupo:${i}:${g.titulo ?? ''}`, vivo = g.atual && !t.fim;
   const resumo = [icone('chev', 'bt-chev'), elemento('span', g.titulo ?? tx('Começando'), `bt-grupo-nome${vivo ? ' bt-brilho' : ''}`)];
   const conta = contaDoGrupo(g); if (conta) resumo.push(elemento('span', `· ${conta}`, 'bt-grupo-conta'));
-  if (vivo) { const ponto = elemento('span', undefined, 'bt-grupo-vivo'); ponto.setAttribute('aria-label', 'agora'); resumo.push(ponto); }
+  if (vivo) { const ponto = elemento('span', undefined, 'bt-grupo-vivo'); ponto.setAttribute('aria-label', tx('agora')); resumo.push(ponto); }
   if (g.resultado) { const selo = elemento('span', undefined, `bt-selo${g.resultadoBom ? '' : ' ruim'}`); selo.append(icone(g.resultadoBom ? 'check' : 'aviso', ''), g.resultado); resumo.push(selo); }
   else if (!g.atual && g.passos && !g.falhas) { const ok = icone('check', 'bt-grupo-ok'); ok.setAttribute('aria-label', 'feito'); ok.removeAttribute('aria-hidden'); resumo.push(ok); }
   if (g.falhas) resumo.push(elemento('span', textoDasFalhas(g.falhas), 'bt-falhou'));

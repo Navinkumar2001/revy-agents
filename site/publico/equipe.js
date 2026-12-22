@@ -10,7 +10,7 @@ import { organizar, resumo } from '/equipe-lista.mjs';
 import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const SO_REVY = [{ id: 'revy', nome: tx('Revy'), personagem: 'revy', faz: FAZ_REVY, contas: [] }];
+const SO_REVY = [{ id: 'revy', nome: tx('Revy'), personagem: 'revy', faz: tx(FAZ_REVY), contas: [] }];
 
 const ENGRENAGEM = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z"/><circle cx="12" cy="12" r="3"/></svg>';
 
@@ -69,7 +69,7 @@ const FRASE_CARD = { aprovar: tx('Aprovar spec'), pergunta: tx('Responder pergun
 
 function quando(ms) {
   const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
-  return m < 1 ? 'agora' : m < 60 ? tx`há ${m} min` : tx`há ${Math.round(m / 60)} h`;
+  return m < 1 ? tx('agora') : m < 60 ? tx`há ${m} min` : tx`há ${Math.round(m / 60)} h`;
 }
 
 // O csrf nunca vem do guardado: é o da rede (pegar-rapido.mjs).

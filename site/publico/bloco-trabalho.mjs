@@ -22,8 +22,8 @@ const RUIM = /\b(falhou|falharam|erro|erros|problemas?|não consegui|travou|recu
 export const resultadoBom = (t) => !RUIM.test(String(t ?? ''));
 
 const contar = (n, um, varios) => (n === 1 ? `1 ${um}` : `${n} ${varios}`);
-export const textoDosPassos = (n) => contar(n, 'passo', 'passos');
-export const textoDasFalhas = (n) => (n ? contar(n, 'falhou', 'falharam') : '');
+export const textoDosPassos = (n) => contar(n, tx('passo'), tx('passos'));
+export const textoDasFalhas = (n) => (n ? contar(n, tx('falhou'), tx('falharam')) : '');
 
 // `passos`: a lista do turno (passos.mjs), na ordem, com a `decisao` de cada um (passos.mjs, comDecisao): o passo que espera
 // o "sim" do dono (ou que ele recusou) não conta como falha. `fim`: o turno acabou. `resposta`: o texto da resposta gravada; o último

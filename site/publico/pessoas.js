@@ -361,7 +361,7 @@ function rotuloDoDia(dia, hoje) {
   if (dia === ontem) return tx('Ontem');
   return (dia.slice(0, 4) === hoje.slice(0, 4) ? DATA : DATA_ANO).format(d);
 }
-const quantas = n => (n === 1 ? tx('1 vez') : `${n} vezes`);
+const quantas = n => (n === 1 ? tx('1 vez') : tx`${n} vezes`);
 // Do mais novo ao mais antigo, junta em uma linha as entradas seguidas do mesmo dia, do mesmo app e do mesmo tipo de ação
 // com o mesmo resultado (cinco consultas seguidas ao Gmail viram "Consultou Gmail · 5 vezes").
 function agruparUso(uso) {

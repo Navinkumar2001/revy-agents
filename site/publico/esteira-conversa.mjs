@@ -120,7 +120,7 @@ export function achadosHtml(achados, { existe = false, aberto, todos = false } =
   if (!lista.length) return existe ? txHtml(`<div class="es-recolhe es-review"><p class="es-simples"><span class="es-sinal ok" aria-hidden="true">✓</span><span class="es-frase">Conferência: nada a corrigir</span></p></div>`) : '';
   const graves = lista.filter((a) => a.bloqueante), leves = lista.filter((a) => !a.bloqueante);
   const ordenados = [...graves, ...leves], mostrados = graves.length && !todos ? graves : ordenados;
-  const frase = graves.length ? tx`Conferência: ${graves.length} ${plural(graves.length, 'problema', 'problemas')} para corrigir` : tx`Conferência: nada grave, ${leves.length} ${plural(leves.length, tx('observação'), tx('observações'))}`;
+  const frase = graves.length ? tx`Conferência: ${graves.length} ${plural(graves.length, tx('problema'), tx('problemas'))} para corrigir` : tx`Conferência: nada grave, ${leves.length} ${plural(leves.length, tx('observação'), tx('observações'))}`;
   const itens = mostrados.map((a) => `<li class="es-achado ${a.bloqueante ? 'bloqueante' : 'leve'}"><span class="es-etiqueta">${a.bloqueante ? tx('Bloqueante') : tx('Leve')}</span><div class="es-achado-txt"><strong>${escapar(a.id ?? '')} <code>${escapar(a.local ?? '')}</code></strong><span>${escapar(a.texto ?? '')}</span></div></li>`).join('');
   return `<div class="es-recolhe es-review"><details${aberto ?? graves.length > 0 ? ' open' : ''}>${linha(!graves.length, frase)}<ul class="es-achados">${itens}</ul>${graves.length && !todos && leves.length ? verTodos(lista.length) : ''}</details></div>`;
 }

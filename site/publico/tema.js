@@ -25,7 +25,7 @@
       if (passo) b.disabled = tamanho === (passo < 0 ? PASSOS[0] : PASSOS.at(-1));
       else {
         b.textContent = porcento();
-        b.setAttribute('aria-label', raiz.lang.startsWith('en') ? (tamanho === PADRAO ? 'Text at default size' : `Text at ${porcento()}; back to default`) : tamanho === PADRAO ? 'Texto no tamanho padrão' : `Texto em ${porcento()}; voltar ao padrão`);
+        b.setAttribute('aria-label', raiz.lang?.startsWith('en') ? (tamanho === PADRAO ? 'Text at default size' : `Text at ${porcento()}; back to default`) : tamanho === PADRAO ? 'Texto no tamanho padrão' : `Texto em ${porcento()}; voltar ao padrão`);
       }
     }
   };

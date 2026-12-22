@@ -26,6 +26,7 @@ import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
 import { configMcpMemoria } from '../../ops/claude-code/memoria-mcp.mjs';
 import { configMcpRotina } from '../../ops/claude-code/rotina-mcp.mjs';
 import { configMcpEquipe } from '../../ops/claude-code/equipe-mcp.mjs';
+import { regraDeIdioma } from '../../ops/agente/idioma.mjs';
 import { contextoParaClaudeCode, quemAprende } from '../../ops/empresa/preferencias.mjs';
 import { mcpDaEntrada } from '../../ops/claude-code/conexoes-mcp.mjs';
 import { idDaEntrada, lerAgentes, REVY, tipoDoAgente } from '../../ops/agente/agentes.mjs';
@@ -296,6 +297,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const memoria = contextoParaClaudeCode(raiz, pessoa, agente || REVY);
       if (memoria) sistema = [sistema, memoria].filter(Boolean).join('\n\n');
     }
+    const noIdioma = regraDeIdioma(raiz, pessoa);
+    if (noIdioma) sistema = [sistema, noIdioma].filter(Boolean).join('\n\n');
     if (perfil.orientacao) sistema = [sistema, orientacao(perfil.orientacao)].filter(Boolean).join('\n\n');
     if (aprende) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpMemoria({ raiz, pessoa, agente: agente || REVY }) } };
     const rotina = perfil.rotina === true && moduloLigado('rotinas', raiz) && Boolean(agente) && agente !== REVY;

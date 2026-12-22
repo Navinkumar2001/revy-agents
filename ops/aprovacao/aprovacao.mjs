@@ -815,12 +815,12 @@ export async function notaDosPedidosDelegados(registro, entrada, chave, agora = 
 // Resposta do Telegram e do WhatsApp: "sim" e "não" e as variações curtas; o resto não decide. O sim é a lista da proposta de
 // card e do chat do painel (proposta-de-card.mjs, SIM) mais os verbos de aprovação sem dúvida; palavra solta de conversa
 // ("ok", "beleza", "isso", "manda", 👍) não aprova.
-const APROVO = new Set(["aprovo", "aprovado", "confirmo", "pode fazer"]);
+const APROVO = new Set(["aprovo", "aprovado", "confirmo", "pode fazer", "approve", "approved", "i approve"]);
 const normalizar = (texto) => String(texto ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[.!\s]+$/g, "");
 export function respostaDeTexto(texto) {
   const t = normalizar(texto);
   if (SIM.has(t) || APROVO.has(t)) return "aceitar";
-  if (/^(nao|n|nao pode|recuso|recusado|cancela|cancelar|nao faca|👎)$/.test(t)) return "recusar";
+  if (/^(nao|n|nao pode|recuso|recusado|cancela|cancelar|nao faca|no|cancel|reject|rejected|👎)$/.test(t)) return "recusar";
   return null;
 }
 

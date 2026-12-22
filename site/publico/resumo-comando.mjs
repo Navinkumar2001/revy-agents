@@ -126,7 +126,7 @@ function testesDe(arquivos, peso, frase = tx('Rodando testes')) {
 function contarTestes(unicos, frase) {
   if (unicos.length === 1 && !/\*/.test(unicos[0])) return { frase, detalhe: nome(unicos[0]) };
   if (unicos.some((a) => /\*/.test(a))) return { frase, detalhe: unicos.length === 1 ? nome(unicos[0]) : tx`${unicos.length} grupos de arquivos` };
-  return { frase, detalhe: `${unicos.length} arquivos` };
+  return { frase, detalhe: tx`${unicos.length} arquivos` };
 }
 
 // `cmd`: o comando como o passo o guardou. Devolve { frase, detalhe } (detalhe pode ser ''). Comando que nenhuma regra lê: a

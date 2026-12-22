@@ -51,7 +51,7 @@ function itemSelecionado() {
 }
 const falhou=(item)=>item.estado==='falha recente'||item.resultado==='falha';
 // O valor do servidor fica como é; na tela, "sem token" (navegador sem o código da extensão) vira "não conectado".
-const rotuloEstado=(e)=>e==='sem token'?tx('não conectado'):e;
+const rotuloEstado=(e)=>e==='sem token'?tx('não conectado'):tx(String(e??''));
 const relogio=v=>new Intl.DateTimeFormat(locale,{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}).format(new Date(v));
 const quantos=(n,um,varios)=>`${new Intl.NumberFormat(locale).format(n)} ${n===1?um:varios}`;
 const frase=t=>t?t[0].toUpperCase()+t.slice(1):'';
@@ -86,7 +86,7 @@ function desenharDetalhe(item,tipo) {
   else if(tipo==='fonte') {
     if(item.nota)d.append(elemento('p',item.nota));
     d.append(elemento('p',item.estado==='falha recente'?tx('Há falha registrada nas últimas 24 horas. Confira a configuração e o serviço.'):tx('A configuração local não comprova acesso ao serviço.')));
-    d.append(campos([[tx('Estado'),rotuloEstado(item.estado)],[tx('Verificação'),item.medicao],...(item.modelo?[[tx('Modelo'),item.modelo]]:[])]));
+    d.append(campos([[tx('Estado'),rotuloEstado(item.estado)],[tx('Verificação'),tx(String(item.medicao??''))],...(item.modelo?[[tx('Modelo'),item.modelo]]:[])]));
     if(item.toolkit&&item.contas)d.append(contasDoApp(item));
     if(item.coleta)d.append(coletaDoApp(item));
   }
@@ -370,7 +370,7 @@ const SECOES={
     const ul=elemento('ul',undefined,'cps');ul.append(...u.pessoas.map(cartaoPessoa));
     c.append(u.pessoas.length?ul:vazio(tx('Nenhuma pessoa cadastrada.')));
     c.append(elemento('h3',tx('Modelos'),'sub-titulo'),provedores.length?lista(provedores.map(p=>linhaProvedor(p,ultimo))):vazio(tx('Modelo indisponível na configuração.')));
-    return {estado:barrados.length?'problema':'',resumo:barrados.length?tx`${barrados.map(p=>nomePessoa(p.id)).join(', ')} ${barrados.length===1?'atingiu':'atingiram'} o teto de hoje.`
+    return {estado:barrados.length?'problema':'',resumo:barrados.length?tx`${barrados.map(p=>nomePessoa(p.id)).join(', ')} ${barrados.length===1?tx('atingiu'):tx('atingiram')} o teto de hoje.`
       :!u.total?tx('Sem leitura do uso de hoje.'):!u.total.chamadasModelo?tx('Nenhum uso registrado hoje.')
       :tx`${dinheiro(u.total.usd)} hoje, em ${quantos(u.total.chamadasModelo,'resposta','respostas')}.`};
   }},
@@ -443,7 +443,7 @@ function abrirSecao(id,manter) {
 
 // Cada nó do mapa tem um botão dentro do <canvas>: é por ele que teclado e leitor de tela chegam ao nó.
 let nosNaTela='';
-const NOME_TIPO={pessoa:'pessoa',agente:'agente',cron:'rotina',skill:'skill',fonte:'fonte'};
+const NOME_TIPO={pessoa:tx('pessoa'),agente:tx('agente'),cron:tx('rotina'),skill:tx('skill'),fonte:tx('fonte')};
 function renderNosDoMapa() {
   const grupos=[['pessoa',estado.agentes??estado.pessoas],['cron',estado.crons],['skill',estado.skills],['fonte',estado.conexoes]];
   const marca=JSON.stringify(grupos.map(([tipo,itens])=>itens.map(i=>[tipo,i.id,i.nome,i.estado,i.resultado,i.personagem])));if(marca===nosNaTela)return;nosNaTela=marca;
