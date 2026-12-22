@@ -168,33 +168,47 @@ export function descreverHorario(horario) {
 const FORMATO = noFuso("en-US", { hourCycle: "h23", minute: "numeric", hour: "numeric", day: "numeric", month: "numeric", weekday: "short" });
 const SEMANA = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
-export function casa(horario, data) {
-  const p = Object.fromEntries(FORMATO.formatToParts(data).map((x) => [x.type, x.value]));
-  const [min, hora, dia, mes, sem] = lerHorario(horario).lidos;
-  const diaSemana = SEMANA[p.weekday];
-  const noDia = dia.valores.has(Number(p.day));
+function casaCampos([min, hora, dia, mes, sem], { minuto, horas, diaDoMes, mesDoAno, diaSemana }) {
+  const noDia = dia.valores.has(diaDoMes);
   const naSemana = sem.valores.has(diaSemana) || (diaSemana === 0 && sem.valores.has(7));
   const diaOk = !dia.curinga && !sem.curinga ? noDia || naSemana : noDia && naSemana;
-  return min.valores.has(Number(p.minute)) && hora.valores.has(Number(p.hour)) && mes.valores.has(Number(p.month)) && diaOk;
+  return min.valores.has(minuto) && hora.valores.has(horas) && mes.valores.has(mesDoAno) && diaOk;
+}
+// `parede`: o relógio da casa escrito como se fosse UTC.
+const casaNaParede = (lidos, parede) => {
+  const p = new Date(parede);
+  return casaCampos(lidos, { minuto: p.getUTCMinutes(), horas: p.getUTCHours(), diaDoMes: p.getUTCDate(), mesDoAno: p.getUTCMonth() + 1, diaSemana: p.getUTCDay() });
+};
+// Na entrada do horário de verão a hora pulada não existe: a rotina dela roda no primeiro minuto que existe depois, este `t`.
+// Fora da virada `antes` e `depois` são iguais e a conta não faz nada.
+function casaPulada(lidos, t, antes, depois) {
+  for (let p = t + antes; p < t + depois; p += 60_000) if (casaNaParede(lidos, p)) return true;
+  return false;
+}
+
+export function casa(horario, data) {
+  const p = Object.fromEntries(FORMATO.formatToParts(data).map((x) => [x.type, x.value]));
+  const { lidos } = lerHorario(horario);
+  if (casaCampos(lidos, { minuto: Number(p.minute), horas: Number(p.hour), diaDoMes: Number(p.day), mesDoAno: Number(p.month), diaSemana: SEMANA[p.weekday] })) return true;
+  // A virada cai sempre em hora ou meia hora: nos outros minutos não há o que olhar.
+  if (Number(p.minute) % 30) return false;
+  const t = Math.floor(data.getTime() / 60_000) * 60_000;
+  return casaPulada(lidos, t, deslocamento(t - 60_000), deslocamento(t));
 }
 
 // Cada minuto do dia da casa que contém `agora` em que o horário casa, em ordem.
 // O deslocamento é lido de meia em meia hora, que é onde o horário de verão vira. O teste compara com casa(), que usa Intl.
 export function execucoesDoDia(horario, agora) {
-  const [min, hora, dia, mes, sem] = lerHorario(horario).lidos;
+  const { lidos } = lerHorario(horario);
   const inicio = instanteLocal(diaLocal(agora));
   const fim = instanteLocal(diaLocal(inicio + 36 * 3_600_000));
   const lista = [];
   let desloc = 0, repetida = false;
   for (let t = inicio; t < fim; t += 60000) {
-    if ((t - inicio) % 1_800_000 === 0) { desloc = deslocamento(t); repetida = horaRepetida(t); }
+    let antes = desloc;
+    if ((t - inicio) % 1_800_000 === 0) { antes = deslocamento(t - 60_000); desloc = deslocamento(t); repetida = horaRepetida(t); }
     if (repetida) continue;
-    const p = new Date(t + desloc);
-    const diaSemana = p.getUTCDay();
-    const noDia = dia.valores.has(p.getUTCDate());
-    const naSemana = sem.valores.has(diaSemana) || (diaSemana === 0 && sem.valores.has(7));
-    const diaOk = !dia.curinga && !sem.curinga ? noDia || naSemana : noDia && naSemana;
-    if (min.valores.has(p.getUTCMinutes()) && hora.valores.has(p.getUTCHours()) && mes.valores.has(p.getUTCMonth() + 1) && diaOk) lista.push(new Date(t).toISOString());
+    if (casaNaParede(lidos, t + desloc) || casaPulada(lidos, t, antes, desloc)) lista.push(new Date(t).toISOString());
   }
   return lista;
 }
