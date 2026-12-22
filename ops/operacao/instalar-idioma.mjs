@@ -78,6 +78,7 @@ export const EN = {
   "Para apagar, digite apagar: ": "To delete, type apagar: ",
   "não digitou apagar: nada foi apagado": "you did not type apagar: nothing was deleted",
   "sem terminal: rode `{0}` no seu terminal; nada foi apagado": "no terminal: run `{0}` in your terminal; nothing was deleted",
+  "cancelado": "cancelled",
   "cancelado: nada foi apagado": "cancelled: nothing was deleted",
   'falta nome e e-mail do git: rode git config --global user.name "Seu Nome" e git config --global user.email voce@exemplo.com e rode o instalar de novo com as mesmas opções: {0}': 'git name and email are missing: run git config --global user.name "Your Name" and git config --global user.email you@example.com and run the installer again with the same options: {0}',
   'falta nome e e-mail do git: rode git config --global user.name "Seu Nome" e git config --global user.email voce@exemplo.com e rode o instalar de novo': 'git name and email are missing: run git config --global user.name "Your Name" and git config --global user.email you@example.com and run the installer again',
@@ -213,6 +214,18 @@ export const EN = {
   "não terminei: {0}": "couldn't finish: {0}",
   "já feito: {0}": "already done: {0}",
   "nenhum dado foi apagado": "no data was deleted",
+  // ops/agente/modelos.mjs, a chave do modelo pelo terminal
+  "uso: node ops/agente/modelos.mjs chave <opencode-go|deepseek|anthropic>": "usage: node ops/agente/modelos.mjs chave <opencode-go|deepseek|anthropic>",
+  "provedor desconhecido: use opencode-go, deepseek ou anthropic": "unknown provider: use opencode-go, deepseek or anthropic",
+  "Chave de {0} (não aparece na tela): ": "{0} key (it won't show on the screen): ",
+  "DeepSeek (direto)": "DeepSeek (direct)",
+  "Claude (chave da API)": "Claude (API key)",
+  "a chave tem caracteres que não esperava; confira e cole de novo": "the key has unexpected characters; check it and paste it again",
+  "chave gravada no .env ({0})": "key saved in .env ({0})",
+  "modelo padrão: {0}": "default model: {0}",
+  "gateway e painel reiniciados": "gateway and dashboard restarted",
+  "a chave está salva, mas não reiniciou: {0}. Rode: {1}": "the key is saved, but these didn't restart: {0}. Run: {1}",
+  "sem terminal: rode `{0}` no seu terminal; a chave é pedida sem eco": "no terminal: run `{0}` in your terminal; the key is asked without showing it",
   "resolva isso e rode {0} de novo: ele continua de onde parou": "fix that and run {0} again: it continues where it stopped",
 };
 

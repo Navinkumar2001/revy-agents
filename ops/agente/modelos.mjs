@@ -62,4 +62,8 @@ export async function principal(argv, { erro = console.error, ...dep } = {}) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) process.exitCode = await principal(process.argv.slice(2));
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const { idiomaDoInstalador, terminalNoIdioma } = await import("../operacao/instalar-idioma.mjs");
+  const { log, erro, ler } = terminalNoIdioma(idiomaDoInstalador(raizDoWorkspace()));
+  process.exitCode = await principal(process.argv.slice(2), { log, erro, ler });
+}

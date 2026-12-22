@@ -35,8 +35,8 @@ Entre no painel com o usuário `marina`. Para o chat responder, conecte um model
 
 ## Mudar a história
 
-O texto mora em `modelos/demo/`: `demo.json`, `skills/` e `arquivos/`. As datas são relativas (`diasAtras`, com a `hora` de
-São Paulo nas conversas, `emDias` nos prazos), então a demo nunca parece velha no dia em que é criada.
+O texto mora em `modelos/demo/` (`modelos/demo-en/`, o da instalação em inglês): `demo.json`, `skills/` e `arquivos/`. As datas são relativas (`diasAtras`, com a `hora`
+da instalação nas conversas, `emDias` nos prazos), então a demo nunca parece velha no dia em que é criada.
 
 ## Começar de novo
 
