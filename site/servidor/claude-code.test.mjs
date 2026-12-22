@@ -13,7 +13,7 @@ import { LIMITE } from '../../ops/agente/ajudantes.mjs';
 import { criarVagas } from '../../ops/claude-code/vagas.mjs';
 import { TICKETS_JUNTOS_MAX, definirBrain } from '../../ops/esteira/config.mjs';
 
-definirBrain('gacherubini/gustavo-brain');
+definirBrain('gustavocardoso/gustavo-brain');
 import { mcpDaEntrada } from '../../ops/claude-code/conexoes-mcp.mjs';
 import { rodar as rodarReal, TOOLS_ROTINA } from '../../ops/claude-code/execucao.mjs';
 import { configuracaoDaRotina } from '../../ops/claude-code/permissoes.mjs';
@@ -34,8 +34,8 @@ import { agentesParaConfig, montarConfig } from '../../ops/agente/config.mjs';
 import { lerPessoas as lerPessoasDoRegistro } from '../../ops/pessoas/pessoa.mjs';
 
 const CONVERSA = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
-// Fixture do cliente do dono (config/cliente.json): a conta dele, o repo-travado só leitura e a esteira dele.
-const CLIENTE_DO_DONO = { repos: { donos: ['gacherubini'], soLeitura: ['AcmeLabs/repo-travado'] }, esteira: { donosMain: ['gacherubini'], orgsBarradas: ['AcmeLabs'], qaBarrado: ['AcmeLabs/repo-travado'] } };
+// Fixture do cliente do dono (config/cliente.json): a conta dele, o caixa-de-ferramentas só leitura e a esteira dele.
+const CLIENTE_DO_DONO = { repos: { donos: ['gustavocardoso'], soLeitura: ['AcmeLabs/caixa-de-ferramentas'] }, esteira: { donosMain: ['gustavocardoso'], orgsBarradas: ['AcmeLabs'], qaBarrado: ['AcmeLabs/caixa-de-ferramentas'] } };
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const FALSO = fileURLToPath(new URL('../../ops/claude-code/teste/claude-falso.mjs', import.meta.url));
 
@@ -100,7 +100,7 @@ test('primeira mensagem cria a sessão, a segunda retoma; passos vão ao arquivo
   assert.equal(chamadas[1].primeira, false); assert.equal(chamadas[1].texto, 'mais uma');
   const ev = lerPassos(raiz, CONVERSA, 0).eventos.map(e => e.tipo);
   assert.deepEqual(ev.slice(0, 3), ['inicio', 'passo', 'fim']);
-  assert.equal(chamadas[0].settings.hooks, undefined, 'liberada fora do repo-travado: sem hook');
+  assert.equal(chamadas[0].settings.hooks, undefined, 'liberada fora do caixa-de-ferramentas: sem hook');
 });
 
 test('app de desktop sem Acesso completo: o Claude do Chat roda sem Bash e nunca livre, com a nota de sem terminal', async (t) => {
@@ -115,35 +115,35 @@ test('app de desktop sem Acesso completo: o Claude do Chat roda sem Bash e nunca
   assert.match(chamadas[0].texto, /SEM TERMINAL/);
 });
 
-test('repo citado é clonado e fixo na conversa; repo-travado já escreve (acesso completo)', async (t) => {
+test('repo citado é clonado e fixo na conversa; caixa-de-ferramentas já escreve (acesso completo)', async (t) => {
   const raiz = pasta(t); await mkdir(join(raiz, 'config'), { recursive: true });
-  await writeFile(join(raiz, 'config', 'claude-repos.json'), JSON.stringify({ 'repo-travado': { repo: 'AcmeLabs/repo-travado', apelidos: [] } }));
+  await writeFile(join(raiz, 'config', 'claude-repos.json'), JSON.stringify({ 'caixa-de-ferramentas': { repo: 'AcmeLabs/caixa-de-ferramentas', apelidos: [] } }));
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify(CLIENTE_DO_DONO));
   const clones = [], ciclo = cicloFalso({ escrita: false }), chamadas = []; // escrita: false de um estado antigo é ignorado
   const puxados = [];
   let puxar = { ok: true };
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo, reposDir: join(raiz, 'repos'), clonar: async (o) => { clones.push(o.nome); }, atualizar: async (o) => { puxados.push(o.pasta.replace(/\\/g, '/')); return puxar; } });
-  const r1 = await cc.enviar({ texto: 'no repo-travado, onde fica o login?', conversa: CONVERSA, pessoa: 'ana' });
-  assert.deepEqual(clones, ['repo-travado']);
+  const r1 = await cc.enviar({ texto: 'no caixa-de-ferramentas, onde fica o login?', conversa: CONVERSA, pessoa: 'ana' });
+  assert.deepEqual(clones, ['caixa-de-ferramentas']);
   assert.equal(chamadas[0].settings.permissions.allow.includes('Edit'), true);
-  assert.deepEqual(puxados, [join(raiz, 'repos', 'repo-travado').replace(/\\/g, '/')],'puxa antes de o Claude ler');
+  assert.deepEqual(puxados, [join(raiz, 'repos', 'caixa-de-ferramentas').replace(/\\/g, '/')],'puxa antes de o Claude ler');
   assert.doesNotMatch(r1.mensagem, /atualizar o repo só leitura/);
   puxar = { ok: false, motivo: 'fatal: Not possible to fast-forward' };
   const r2 = await cc.enviar({ texto: 'e no crm?', conversa: CONVERSA, pessoa: 'ana' });
-  assert.deepEqual(clones, ['repo-travado'], 'o repo da conversa não troca');
+  assert.deepEqual(clones, ['caixa-de-ferramentas'], 'o repo da conversa não troca');
   assert.equal(puxados.length, 2, 'puxa a cada mensagem');
   assert.match(r2.mensagem, /Não consegui atualizar o repo só leitura \(fatal: Not possible to fast-forward\)/);
 });
 
-test('sem repos.soLeitura, repo-travado de outra conta é repo comum: não puxa e roda sem a trava', async (t) => {
+test('sem repos.soLeitura, caixa-de-ferramentas de outra conta é repo comum: não puxa e roda sem a trava', async (t) => {
   const raiz = pasta(t); await mkdir(join(raiz, 'config'), { recursive: true });
-  await writeFile(join(raiz, 'config', 'claude-repos.json'), JSON.stringify({ 'repo-travado': { repo: 'acme/repo-travado', apelidos: [] } }));
+  await writeFile(join(raiz, 'config', 'claude-repos.json'), JSON.stringify({ 'caixa-de-ferramentas': { repo: 'acme/caixa-de-ferramentas', apelidos: [] } }));
   const clones = [], puxados = [], ciclo = cicloFalso();
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => ok(o), ciclo, reposDir: join(raiz, 'repos'), clonar: async (o) => { clones.push(o); }, atualizar: async (o) => { puxados.push(o); return { ok: true }; } });
-  await cc.enviar({ texto: 'no repo-travado, onde fica o login?', conversa: CONVERSA, pessoa: 'ana' });
-  assert.equal(clones[0].nome, 'repo-travado'); assert.deepEqual(clones[0].soLeitura, []);
+  await cc.enviar({ texto: 'no caixa-de-ferramentas, onde fica o login?', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(clones[0].nome, 'caixa-de-ferramentas'); assert.deepEqual(clones[0].soLeitura, []);
   assert.equal(puxados.length, 0);
-  assert.deepEqual(ciclo.chamadas.find((c) => c[0] === 'preparar')[1], { nome: 'repo-travado', repoTravado: false, slug: 'acme/repo-travado' });
+  assert.deepEqual(ciclo.chamadas.find((c) => c[0] === 'preparar')[1], { nome: 'caixa-de-ferramentas', repoTravado: false, slug: 'acme/caixa-de-ferramentas' });
 });
 
 test('com repos.soLeitura, o repo da lista é puxado com o slug dele e o clone recebe a lista', async (t) => {
@@ -157,7 +157,7 @@ test('com repos.soLeitura, o repo da lista é puxado com o slug dele e o clone r
   assert.deepEqual(ciclo.chamadas.find((c) => c[0] === 'preparar')[1], { nome: 'somente', repoTravado: true, slug: 'acme/somente' });
 });
 
-test('conversa fora do repo-travado não puxa nada', async (t) => {
+test('conversa fora do caixa-de-ferramentas não puxa nada', async (t) => {
   const raiz = pasta(t);
   const puxados = [];
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => ok(o), ciclo: cicloFalso(), reposDir: join(raiz, 'repos'), clonar: async () => {}, atualizar: async (o) => { puxados.push(o); return { ok: true }; } });
@@ -167,7 +167,7 @@ test('conversa fora do repo-travado não puxa nada', async (t) => {
 
 test('falha ao clonar vira 400 sem rodar; erro do Claude vira 502; erro de login no result vira 503', async (t) => {
   const raiz = pasta(t); await mkdir(join(raiz, 'config'), { recursive: true });
-  await writeFile(join(raiz, 'config', 'claude-repos.json'), JSON.stringify({ crm: { repo: 'gacherubini/crm', apelidos: [] } }));
+  await writeFile(join(raiz, 'config', 'claude-repos.json'), JSON.stringify({ crm: { repo: 'gustavocardoso/crm', apelidos: [] } }));
   const mk = (extra) => criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: ok, ...extra });
   await assert.rejects(mk({ clonar: async () => { throw new Error('nada'); } }).enviar({ texto: 'no crm, muda', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 400);
   await assert.rejects(mk({ rodar: async () => { throw new Error('boom'); } }).enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 502);
@@ -289,12 +289,12 @@ test('toda conversa roda livre, sem sandbox, mesmo com estado antigo de só leit
   }
 });
 
-test('repo-travado liberado: shell livre, sem hook, nota livre (o servidor ainda empurra e abre o PR)', async (t) => {
+test('caixa-de-ferramentas liberado: shell livre, sem hook, nota livre (o servidor ainda empurra e abre o PR)', async (t) => {
   const raiz = pasta(t), chamadas = []; await mkdir(join(raiz, 'config'), { recursive: true });
-  await writeFile(join(raiz, 'config', 'claude-repos.json'), JSON.stringify({ 'repo-travado': { repo: 'AcmeLabs/repo-travado', apelidos: [] } }));
+  await writeFile(join(raiz, 'config', 'claude-repos.json'), JSON.stringify({ 'caixa-de-ferramentas': { repo: 'AcmeLabs/caixa-de-ferramentas', apelidos: [] } }));
   const base = cicloFalso(), ub = { ...base, preparar: async (o) => ({ ...(await base.preparar(o)), ub: true }) };
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: ub, reposDir: join(raiz, 'repos'), clonar: async () => {}, atualizar: async () => ({ ok: true }) });
-  await cc.enviar({ texto: 'no repo-travado, muda o readme', conversa: CONVERSA, pessoa: 'ana' });
+  await cc.enviar({ texto: 'no caixa-de-ferramentas, muda o readme', conversa: CONVERSA, pessoa: 'ana' });
   assert.equal(chamadas[0].livre, true);
   assert.equal(chamadas[0].settings.hooks, undefined);
   assert.ok(chamadas[0].settings.permissions.allow.includes('Bash'));
@@ -392,7 +392,7 @@ test('POST /api/claude-code/navegador: dono grava; valor estranho é 400 e não 
 
 test('PR citada só na primeira mensagem liberada; recusa vira aviso e o Claude roda; a própria PR rascunho e citações depois são ignoradas (revisão final, I4)', async (t) => {
   const raiz = pasta(t);
-  const estado = { nome: 'crm', repoTravado: false, slug: 'gacherubini/crm', escrita: true, iniciada: true, modoVisto: 'leitura' };
+  const estado = { nome: 'crm', repoTravado: false, slug: 'gustavocardoso/crm', escrita: true, iniciada: true, modoVisto: 'leitura' };
   const preparos = [], conferidas = [];
   const ciclo = { ...cicloFalso(), estadoDe: () => estado, iniciou: () => {}, preparar: async (o) => { preparos.push(o); return { cwd: '/w', branch: 'b', ub: false, primeira: false, escrita: true }; } };
   let rodou = 0;
@@ -407,7 +407,7 @@ test('PR citada só na primeira mensagem liberada; recusa vira aviso e o Claude 
   assert.equal(preparos.at(-1).pr, null);
   assert.equal(rodou, 2, 'recusada não impede o Claude');
   // a própria PR rascunho da conversa é ignorada sem conferir
-  estado.prAberta = 'https://github.com/gacherubini/crm/pull/12';
+  estado.prAberta = 'https://github.com/gustavocardoso/crm/pull/12';
   await cc.enviar({ texto: 'na PR 12 muda o título', conversa: CONVERSA, pessoa: 'ana' });
   assert.ok(!conferidas.includes(12));
   // depois da primeira mensagem liberada, citar PR não muda nada
@@ -457,9 +457,9 @@ test('fim da mensagem em repo pessoal: diz para onde foi; na volta ao PR, mostra
   const a = await monta({ mudou: true, main: 'main', commit: 'abc1234' }).enviar({ texto: 'x', conversa: CONVERSA, pessoa: 'ana' });
   assert.ok(a.mensagem.endsWith('_Enviado para `main` (abc1234)._'));
   const aviso = 'Não enviei para a main: x. Abri o PR rascunho.';
-  const b = await monta({ mudou: true, pr: 'https://github.com/gacherubini/crm/pull/7', aviso }).enviar({ texto: 'x', conversa: CONVERSA, pessoa: 'ana' });
+  const b = await monta({ mudou: true, pr: 'https://github.com/gustavocardoso/crm/pull/7', aviso }).enviar({ texto: 'x', conversa: CONVERSA, pessoa: 'ana' });
   assert.ok(b.mensagem.includes(`_${aviso}_`));
-  assert.ok(b.mensagem.endsWith('_PR rascunho: https://github.com/gacherubini/crm/pull/7_'));
+  assert.ok(b.mensagem.endsWith('_PR rascunho: https://github.com/gustavocardoso/crm/pull/7_'));
 });
 
 const sondaDe = (pc, vps) => async () => ['nenhum', 'vps-playwright', 'pc-playwright'].map((id) => ({ id, nome: { nenhum: 'nenhum', 'vps-playwright': 'VPS · Playwright', 'pc-playwright': 'PC · Playwright' }[id], ok: id === 'nenhum' || (id === 'pc-playwright' ? pc : vps), ...(((id === 'pc-playwright' && !pc) || (id === 'vps-playwright' && !vps)) && { motivo: 'fora do ar' }) }));
@@ -1039,7 +1039,7 @@ test('andamento do Claude Code traz o agente do turno', async (t) => {
 
 // Etapa da esteira: um `result` fecha o stdin, que fica aberto até lá (o claude-falso espera a linha `user`).
 const RESULTADO_ETAPA = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'grill fechado', session_id: CONVERSA });
-const CARD = { numero: 7, conversa: CONVERSA, pessoa: 'gustavo', agente: 'dev', repo: 'gacherubini/x', conta: 'pessoal', titulo: 'Botão de exportar' };
+const CARD = { numero: 7, conversa: CONVERSA, pessoa: 'gustavo', agente: 'dev', repo: 'gustavocardoso/x', conta: 'pessoal', titulo: 'Botão de exportar' };
 
 test('rodarEtapa: o claude-falso roda sem --restricted, com stdin em stream-json e a pasta do card em --add-dir; andamento lista a etapa', async (t) => {
   const raiz = pasta(t), registro = join(raiz, 'registro.jsonl'), trabalho = join(raiz, 'estado', 'esteira', '7');
@@ -1059,8 +1059,8 @@ test('rodarEtapa: o claude-falso roda sem --restricted, com stdin em stream-json
   assert.ok(reg.args.some((a, i) => a === '--add-dir' && reg.args[i + 1] === trabalho), 'a pasta do card vai em --add-dir');
   assert.equal(reg.args[reg.args.indexOf('--session-id') + 1], CONVERSA);
   assert.equal(JSON.parse(reg.linhas[0]).message.content, '/grilling\n\nPedido do card');
-  assert.deepEqual(ciclo.chamadas.filter((c) => c[0] === 'preparar'), [['preparar', { nome: 'x', repoTravado: false, slug: 'gacherubini/x' }]]);
-  assert.equal(clones[0].nome, 'x'); assert.equal(clones[0].repo, 'gacherubini/x');
+  assert.deepEqual(ciclo.chamadas.filter((c) => c[0] === 'preparar'), [['preparar', { nome: 'x', repoTravado: false, slug: 'gustavocardoso/x' }]]);
+  assert.equal(clones[0].nome, 'x'); assert.equal(clones[0].repo, 'gustavocardoso/x');
   assert.equal(durante.length, 1);
   const { card, etapa, conversa, texto, agente } = durante[0];
   assert.deepEqual({ card, etapa, conversa, texto, agente }, { card: 7, etapa: 'grill', conversa: CONVERSA, texto: '/grilling\n\nPedido do card', agente: 'dev' });
@@ -1153,9 +1153,9 @@ test('rodarEtapa: o card do gustavo-brain prepara com repo null e não clona nad
   const raiz = pasta(t), ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) }, clones = [], vistos = [];
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async (o) => { clones.push(o); }, rodar: async (o) => { vistos.push(o); return ok(o); } });
   const slugs = []; const preparar = ciclo.preparar; ciclo.preparar = (o) => { slugs.push(o.slug); return preparar(o); };
-  await cc.rodarEtapa({ card: { ...CARD, repo: 'gacherubini/gustavo-brain' }, etapa: 'produto', texto: '/to-spec', sessao: CONVERSA, primeira: false, extraDirs: ['/w/estado/esteira/7'], sinal: new AbortController().signal });
+  await cc.rodarEtapa({ card: { ...CARD, repo: 'gustavocardoso/gustavo-brain' }, etapa: 'produto', texto: '/to-spec', sessao: CONVERSA, primeira: false, extraDirs: ['/w/estado/esteira/7'], sinal: new AbortController().signal });
   assert.deepEqual(ciclo.chamadas.filter((c) => c[0] === 'preparar'), [['preparar', null]]);
-  assert.deepEqual(slugs, ['gacherubini/gustavo-brain'], 'o push do card do brain confere o remoto contra o slug do card');
+  assert.deepEqual(slugs, ['gustavocardoso/gustavo-brain'], 'o push do card do brain confere o remoto contra o slug do card');
   assert.deepEqual(clones, []);
   assert.equal(vistos[0].esteira, true);
   assert.equal(vistos[0].livre, true);

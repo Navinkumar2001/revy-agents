@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { cardDaConversa, criarCard, esperandoDeploy, evento, eventos, lerCard, listarCards, mudar, proximoNaFila, reposUsados, vencidosParaLimpar } from "./cards.mjs";
 
-const novo = (banco, extra = {}) => criarCard(banco, { agente: "dev", pessoa: "gustavo", repo: "gacherubini/x", projeto: "x", titulo: "T", pedido: "P", conversa: randomUUID(), ...extra });
+const novo = (banco, extra = {}) => criarCard(banco, { agente: "dev", pessoa: "gustavo", repo: "gustavocardoso/x", projeto: "x", titulo: "T", pedido: "P", conversa: randomUUID(), ...extra });
 const DIA = 24 * 3600 * 1000;
 
 test("criar e ler: nasce em grill, etapa grill, volta 0, retomar false", { skip: semBanco }, async (t) => {
@@ -166,11 +166,11 @@ test("mudar grava repo, projeto e modelo", { skip: semBanco }, async (t) => {
 test("reposUsados: distintos do agente, do card mais novo ao mais velho", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   await novo(banco, { repo: "acme/app" });
-  await novo(banco, { repo: "gacherubini/x" });
+  await novo(banco, { repo: "gustavocardoso/x" });
   await novo(banco, { repo: "acme/app" });
   await novo(banco, { repo: null, projeto: null });
   await novo(banco, { agente: "outro", repo: "zzz/z" });
-  assert.deepEqual(await reposUsados(banco, { agente: "dev" }), ["acme/app", "gacherubini/x"]);
+  assert.deepEqual(await reposUsados(banco, { agente: "dev" }), ["acme/app", "gustavocardoso/x"]);
   assert.deepEqual(await reposUsados(banco, { agente: "dev", limite: 1 }), ["acme/app"]);
 });
 
@@ -178,7 +178,7 @@ test("esperandoDeploy: entrou com commit dos últimos 7 dias, sem no-ar depois d
   const banco = await bancoDeTeste(t, { migrado: true });
   const agora = new Date("2026-12-13T17:00:00Z");
   const a = await novo(banco), b = await novo(banco), c = await novo(banco), d = await novo(banco), e = await novo(banco);
-  const dados = (commit) => ({ commit, repo: "gacherubini/x", por: "pr" });
+  const dados = (commit) => ({ commit, repo: "gustavocardoso/x", por: "pr" });
   await evento(banco, a.numero, "entrou", dados("a".repeat(40)));
   await evento(banco, b.numero, "entrou", dados("b".repeat(40)));
   await evento(banco, b.numero, "no-ar", { commit: "b".repeat(40), quando: agora.toISOString() });
@@ -192,6 +192,6 @@ test("esperandoDeploy: entrou com commit dos últimos 7 dias, sem no-ar depois d
   assert.deepEqual(lista.map((x) => x.card.numero).sort(), [a.numero, e.numero].sort());
   const dela = lista.find((x) => x.card.numero === a.numero);
   assert.equal(dela.card.titulo, "T");
-  assert.deepEqual([dela.entrou.commit, dela.entrou.repo, dela.entrou.por], ["a".repeat(40), "gacherubini/x", "pr"]);
+  assert.deepEqual([dela.entrou.commit, dela.entrou.repo, dela.entrou.por], ["a".repeat(40), "gustavocardoso/x", "pr"]);
   assert.equal(typeof dela.entrou.id, "number");
 });

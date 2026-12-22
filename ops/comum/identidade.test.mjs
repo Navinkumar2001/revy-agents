@@ -13,16 +13,16 @@ function raiz(t, conteudo) {
   return r;
 }
 const CONFIG = JSON.stringify({
-  padrao: { nome: 'gacherubini', email: 'dono@exemplo.invalid' },
-  repos: { 'AcmeLabs/repo-travado': { nome: 'gacherubini', email: 'g.lacerda@edu.faculdade.br' } },
+  padrao: { nome: 'gustavocardoso', email: 'gustavo@exemplo.invalid' },
+  repos: { 'AcmeLabs/caixa-de-ferramentas': { nome: 'gustavocardoso', email: 'gustavo@trabalho.invalid' } },
 });
 
 test('identidadeDe: repo listado, senão o padrão; sem arquivo lança', (t) => {
   const r = raiz(t, CONFIG);
-  assert.deepEqual(identidadeDe(r, 'AcmeLabs/repo-travado'), { nome: 'gacherubini', email: 'g.lacerda@edu.faculdade.br' });
-  assert.deepEqual(identidadeDe(r, 'AcmeLabs/repo-travado'), { nome: 'gacherubini', email: 'g.lacerda@edu.faculdade.br' });
-  assert.deepEqual(identidadeDe(r, 'gacherubini/crm'), { nome: 'gacherubini', email: 'dono@exemplo.invalid' });
-  assert.deepEqual(identidadeDe(r, null), { nome: 'gacherubini', email: 'dono@exemplo.invalid' });
+  assert.deepEqual(identidadeDe(r, 'AcmeLabs/caixa-de-ferramentas'), { nome: 'gustavocardoso', email: 'gustavo@trabalho.invalid' });
+  assert.deepEqual(identidadeDe(r, 'acmelabs/CAIXA-DE-FERRAMENTAS'), { nome: 'gustavocardoso', email: 'gustavo@trabalho.invalid' });
+  assert.deepEqual(identidadeDe(r, 'gustavocardoso/crm'), { nome: 'gustavocardoso', email: 'gustavo@exemplo.invalid' });
+  assert.deepEqual(identidadeDe(r, null), { nome: 'gustavocardoso', email: 'gustavo@exemplo.invalid' });
   assert.throws(() => identidadeDe(raiz(t), null), /identidade do git não configurada/);
   assert.throws(() => identidadeDe(raiz(t, '{'), null), /identidade do git não configurada/);
   assert.throws(() => identidadeDe(raiz(t, JSON.stringify({ padrao: { nome: 'g' } })), null), /identidade do git não configurada/);
@@ -35,6 +35,6 @@ test('ambienteDeAutor: autor e committer iguais', () => {
 // Dado do workspace do primeiro cliente: nos outros workspaces o teste é pulado.
 test('o config do repo tem as identidades do Gustavo', { skip: !/AcmeLabs/.test(String((()=>{try{return readFileSync(join(raizDoWorkspace(),'config','identidade-git.json'),'utf8')}catch{return ''}})())) && 'identidades de outro cliente' }, () => {
   const r = raizDoWorkspace();
-  assert.deepEqual(identidadeDe(r, 'AcmeLabs/repo-travado'), { nome: 'gacherubini', email: 'g.lacerda@edu.faculdade.br' });
-  assert.deepEqual(identidadeDe(r, null), { nome: 'gacherubini', email: 'dono@exemplo.invalid' });
+  assert.deepEqual(identidadeDe(r, 'AcmeLabs/caixa-de-ferramentas'), { nome: 'gustavocardoso', email: 'gustavo@trabalho.invalid' });
+  assert.deepEqual(identidadeDe(r, null), { nome: 'gustavocardoso', email: 'gustavo@exemplo.invalid' });
 });

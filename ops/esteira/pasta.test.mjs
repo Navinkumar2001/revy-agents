@@ -161,7 +161,7 @@ test("limpar de um card feito sem projeto: apaga a pasta de trabalho, grava limp
 test("limpar apaga só o card feito há 8 dias, mantém o INSTRUCOES.md e não repete na segunda rodada", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const raiz = raizTemp();
-  const novo = (titulo) => criarCard(banco, { agente: "dev", pessoa: "gustavo", repo: "gacherubini/loja", projeto: "loja", titulo, pedido: "P", conversa: randomUUID() });
+  const novo = (titulo) => criarCard(banco, { agente: "dev", pessoa: "gustavo", repo: "gustavocardoso/loja", projeto: "loja", titulo, pedido: "P", conversa: randomUUID() });
   const agora = new Date();
   const velho = await novo("Velho");
   const recente = await novo("Recente");
@@ -192,7 +192,7 @@ test("limpar: card malformado no meio não para os outros nem é repetido; pasta
   const banco = await bancoDeTeste(t, { migrado: true });
   const raiz = raizTemp();
   const agora = new Date();
-  const novo = (titulo, projeto = "loja") => criarCard(banco, { agente: "dev", pessoa: "gustavo", repo: "gacherubini/loja", projeto, titulo, pedido: "P", conversa: randomUUID() });
+  const novo = (titulo, projeto = "loja") => criarCard(banco, { agente: "dev", pessoa: "gustavo", repo: "gustavocardoso/loja", projeto, titulo, pedido: "P", conversa: randomUUID() });
   const a = await novo("Primeiro");
   const ruim = await novo("Ruim", "../fora");
   const c = await novo("Terceiro");

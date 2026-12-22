@@ -935,7 +935,7 @@ test("proporCron recusa pedido vazio, de duas linhas, longo demais ou com segred
 
 test("proporCron recusa enviaPara com JID de grupo ou número de telefone, e aceita rotinas, alertas e dono", async () => {
   const r = raiz();
-  for (const d of ["120363000000000099@g.us", "+5551999990000"]) await assert.rejects(async () => proporCron(r, { ...CRON, enviaPara: ["bia", d] }), /número de telefone/, d);
+  for (const d of ["120363000000000001@g.us", "+5551999990000"]) await assert.rejects(async () => proporCron(r, { ...CRON, enviaPara: ["bia", d] }), /número de telefone/, d);
   await assert.doesNotReject(async () => proporCron(r, { ...CRON, enviaPara: ["rotinas", "alertas", "dono"] }));
 });
 
@@ -1092,8 +1092,8 @@ test("aprovar cron cujo projeto sumiu falha e a proposta continua pendente", asy
 // ---------------------------------------------------------------------------
 // Rotina por evento (gatilho, executor, entrega)
 // ---------------------------------------------------------------------------
-const GATILHO_REVIEW = { tipo: "github", alvo: "prs", consulta: "repo:AcmeLabs/repo-travado is:open review-requested:@me", semRascunho: true, semBot: true };
-const EXEC_REVIEW = { tipo: "claude-code", conta: "trabalho", repo: "AcmeLabs/repo-travado" };
+const GATILHO_REVIEW = { tipo: "github", alvo: "prs", consulta: "repo:AcmeLabs/caixa-de-ferramentas is:open review-requested:@me", semRascunho: true, semBot: true };
+const EXEC_REVIEW = { tipo: "claude-code", conta: "trabalho", repo: "AcmeLabs/caixa-de-ferramentas" };
 const EVENTO = { pessoa: "dono", gatilho: GATILHO_REVIEW, executor: EXEC_REVIEW, entrega: "review", pedido: "revisar a PR pedida", enviaPara: ["dono"], agora: T0 };
 
 function raizEvento(extra = {}) {
@@ -1280,7 +1280,7 @@ test("mudar a rotina (muda) preserva ligada=false e troca o gatilho", async () =
   const velha = await proporCron(r, EVENTO);
   await aprovar(r, velha.id, { por: "dono", agora: T0 + 5 });
   ligarRotina(r, velha.id, false);
-  const outro = { tipo: "github", alvo: "prs", consulta: "repo:AcmeLabs/repo-travado is:open review-requested:@me", semBot: true };
+  const outro = { tipo: "github", alvo: "prs", consulta: "repo:AcmeLabs/caixa-de-ferramentas is:open review-requested:@me", semBot: true };
   const nova = await proporCron(r, { ...EVENTO, id: velha.id, gatilho: outro, agora: T0 + 10 });
   assert.match(rascunho(nova), new RegExp(`pede para mudar a rotina ${velha.id}`));
   await aprovar(r, nova.id, { por: "dono", agora: T0 + 20 });
@@ -1296,8 +1296,8 @@ test("rascunho diz o que dispara, quem executa e o que pode fazer", async () => 
   const r = raizEvento();
   const p = await proporCron(r, EVENTO);
   const texto = rascunho(p);
-  assert.match(texto, /Dispara: Quando pedirem seu review numa PR de AcmeLabs\/repo-travado \(sem rascunho e sem bot\)/);
-  assert.match(texto, /Quem faz: Claude Code, conta trabalho, repo AcmeLabs\/repo-travado/);
+  assert.match(texto, /Dispara: Quando pedirem seu review numa PR de AcmeLabs\/caixa-de-ferramentas \(sem rascunho e sem bot\)/);
+  assert.match(texto, /Quem faz: Claude Code, conta trabalho, repo AcmeLabs\/caixa-de-ferramentas/);
   assert.match(texto, /Pode: ler a PR e deixar um review pendente; enviar só com o seu manda/);
   assert.doesNotMatch(texto, /Cron:/);
   assert.doesNotMatch(texto, /ghp_/);

@@ -16,21 +16,21 @@ function falso(respostas) {
   return { executar, chamadas };
 }
 const ok = (stdout) => ({ status: 0, stdout });
-const SLUG = "gacherubini/x";
+const SLUG = "gustavocardoso/x";
 
 test("numeroDaPR lê slug e número, e recusa URL sem /pull/", () => {
-  assert.deepEqual(numeroDaPR("https://github.com/gacherubini/x/pull/12"), { slug: "gacherubini/x", numero: 12 });
-  assert.equal(numeroDaPR("https://github.com/gacherubini/x/issues/12"), null);
+  assert.deepEqual(numeroDaPR("https://github.com/gustavocardoso/x/pull/12"), { slug: "gustavocardoso/x", numero: 12 });
+  assert.equal(numeroDaPR("https://github.com/gustavocardoso/x/issues/12"), null);
   assert.equal(numeroDaPR(undefined), null);
 });
 
 test("quemSouEu guarda o login por 1 h", async () => {
   let t = 0;
-  const { executar, chamadas } = falso({ "api user": ok("gacherubini\n") });
+  const { executar, chamadas } = falso({ "api user": ok("gustavocardoso\n") });
   const l = criarLeitorGitHub({ executar, agora: () => t });
-  assert.equal(await l.quemSouEu(), "gacherubini");
+  assert.equal(await l.quemSouEu(), "gustavocardoso");
   t = 3_599_000;
-  assert.equal(await l.quemSouEu(), "gacherubini");
+  assert.equal(await l.quemSouEu(), "gustavocardoso");
   assert.equal(chamadas.length, 1);
   t = 3_600_001;
   await l.quemSouEu();
@@ -96,7 +96,7 @@ test("logDaFalha devolve os últimos 8000 caracteres, com tempo de 60 s", async 
 
 const linha = (o) => JSON.stringify(o);
 const respostasComentarios = () => ({
-  "issues/5/comments": ok(linha({ id: 1, user: { login: "gacherubini", type: "User" }, body: "oi", html_url: "u1" }) + "\n" + linha({ id: 2, user: { login: "github-actions[bot]", type: "Bot" }, body: "cobertura", html_url: "u2" }) + "\n"),
+  "issues/5/comments": ok(linha({ id: 1, user: { login: "gustavocardoso", type: "User" }, body: "oi", html_url: "u1" }) + "\n" + linha({ id: 2, user: { login: "github-actions[bot]", type: "Bot" }, body: "cobertura", html_url: "u2" }) + "\n"),
   "pulls/5/comments": ok(linha({ id: 3, user: { login: "rev", type: "User" }, body: "troque isso", html_url: "u3", path: "src/a.mjs", line: 10 }) + "\n"),
   "pulls/5/reviews": ok(linha({ id: 4, user: { login: "rev", type: "User" }, body: "", html_url: "u4" }) + "\n" + linha({ id: 5, user: { login: "rev", type: "User" }, body: "refaça", html_url: "u5" }) + "\n"),
 });
@@ -105,7 +105,7 @@ test("comentarios junta as três fontes e descarta review sem texto", async () =
   const { executar, chamadas } = falso(respostasComentarios());
   const c = await criarLeitorGitHub({ executar }).comentarios({ slug: SLUG, numero: 5 });
   assert.deepEqual(c.map((x) => x.id), ["ic-1", "ic-2", "rc-3", "rv-5"]);
-  assert.deepEqual(c[0], { id: "ic-1", autor: "gacherubini", bot: false, texto: "oi", url: "u1", local: null });
+  assert.deepEqual(c[0], { id: "ic-1", autor: "gustavocardoso", bot: false, texto: "oi", url: "u1", local: null });
   assert.equal(c[1].bot, true);
   assert.equal(c[2].local, "src/a.mjs:10");
   for (const x of chamadas) assert.ok(x.args.includes("--paginate"));

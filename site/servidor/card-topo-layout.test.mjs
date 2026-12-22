@@ -49,7 +49,7 @@ function card8(n, { entregas = true } = {}) {
   const ordem = ['grill', 'produto', 'design', 'aprovacao', 'dev', 'qa', 'review', 'pr'], i = ordem.indexOf(etapaAtual);
   const itens = TITULOS.map((titulo, k) => ({ numero: k + 1, titulo, criterios: CRITERIOS[k], estado: k < n ? 'feita' : k === n ? 'fazendo' : 'falta', commit: k < n ? COMMITS[k] : null }));
   return {
-    card: { numero: 8, titulo: 'Botão Publicar agora', repo: 'gacherubini/revy', estado: 'fazendo', etapa: etapaAtual, conversa: ID, atualizado: '2026-12-19T03:40:00Z', pr: 'https://github.com/gacherubini/revy/pull/170', motivo: null, esperandoVoce: false },
+    card: { numero: 8, titulo: 'Botão Publicar agora', repo: 'gustavocardoso/brain-motor', estado: 'fazendo', etapa: etapaAtual, conversa: ID, atualizado: '2026-12-19T03:40:00Z', pr: 'https://github.com/gustavocardoso/brain-motor/pull/170', motivo: null, esperandoVoce: false },
     etapas: ordem.map((etapa, k) => ({ etapa, estado: k < i ? 'feita' : k === i ? 'agora' : 'falta' })),
     arquivos: { decisoes: '- decidido', spec: '# Spec do card 8' }, perguntaAberta: null, podeMandarNaMain: false,
     entregas: entregas ? { total: 5, feitas: n, itens } : null,
@@ -60,7 +60,7 @@ function card8(n, { entregas = true } = {}) {
 function card9({ feita = false } = {}) {
   const etapas = { grill: 'feita', produto: 'pulada', design: 'pulada', aprovacao: 'pulada', dev: feita ? 'feita' : 'agora', qa: 'pulada', review: feita ? 'agora' : 'falta', pr: 'falta' };
   return {
-    card: { numero: 9, titulo: 'O pensamento do DeepSeek não aparece ao vivo', repo: 'gacherubini/revy', estado: 'fazendo', etapa: feita ? 'review' : 'dev', conversa: ID, atualizado: '2026-12-19T03:40:00Z', pr: null, motivo: null, esperandoVoce: false },
+    card: { numero: 9, titulo: 'O pensamento do DeepSeek não aparece ao vivo', repo: 'gustavocardoso/brain-motor', estado: 'fazendo', etapa: feita ? 'review' : 'dev', conversa: ID, atualizado: '2026-12-19T03:40:00Z', pr: null, motivo: null, esperandoVoce: false },
     etapas: Object.entries(etapas).map(([etapa, estado]) => ({ etapa, estado })),
     arquivos: { decisoes: '- decidido', spec: '# Pensamento do DeepSeek ao vivo em "Ver passos"' }, perguntaAberta: null, podeMandarNaMain: false, nivel: 'rapida',
     entregas: { total: 1, feitas: feita ? 1 : 0, itens: [{ numero: 1, titulo: 'Pensamento do DeepSeek ao vivo em "Ver passos"', criterios: [1, 2, 3, 4], estado: feita ? 'feita' : 'fazendo', commit: feita ? '5d1e9a2' : null }] },
@@ -152,7 +152,7 @@ test('entregas: 0, 2 e 5 de 5, com o estado e o commit de cada uma', soDepois, a
     assert.equal(await painel.locator('.en-barra i.feita').count(), n);
     const commits = await painel.locator('.en-item a.en-commit').evaluateAll((as) => as.map((a) => [a.textContent, a.getAttribute('href')]));
     assert.equal(commits.length, n);
-    if (n) assert.deepEqual(commits[0], ['e41c0a7', 'https://github.com/gacherubini/revy/commit/e41c0a7']);
+    if (n) assert.deepEqual(commits[0], ['e41c0a7', 'https://github.com/gustavocardoso/brain-motor/commit/e41c0a7']);
     assert.equal(await painel.locator('.en-item').first().locator('.en-crit').innerText(), 'C1–C5');
     if (n === 0) assert.equal(await p.locator('#faixa-sub').innerText(), 'Fazendo a entrega 1 de 5 · Etapa 5 de 8');
     if (n === 5) assert.equal(await p.locator('#faixa-sub').innerText(), '5 de 5 entregas feitas · Etapa 6 de 8');
@@ -165,7 +165,7 @@ test('"Ver as mudanças" no cabeçalho do painel, à direita, e 16 px até o cha
   const pr = p.locator('#entregas-card .en-cab a.es-link-pr');
   assert.equal(await pr.count(), 1);
   assert.equal(await p.locator('#faixa-esteira a.es-link-pr').count(), 0, 'o link sai da faixa');
-  assert.equal(await pr.getAttribute('href'), 'https://github.com/gacherubini/revy/pull/170');
+  assert.equal(await pr.getAttribute('href'), 'https://github.com/gustavocardoso/brain-motor/pull/170');
   const cab = await caixa(p, '#entregas-card .en-cab'), lk = await caixa(p, '#entregas-card .en-cab a.es-link-pr');
   assert.ok(cab.x + cab.width - (lk.x + lk.width) < 16, 'o link encosta na direita do cabeçalho');
   const painel = await caixa(p, '#entregas-card'), chat = await caixa(p, '#conversa');

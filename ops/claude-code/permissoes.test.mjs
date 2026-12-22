@@ -7,17 +7,17 @@ import { join } from 'node:path';
 import { TIMEOUT_DO_HOOK_S } from './aprovacao-espera.mjs';
 import { configuracaoDoAgenteProspeccao, configuracaoDaSessao, configuracaoDaRotina, prefixoDoHookDaRotina, configuracaoRestrita, INTERNAS, NAVEGADOR_NEGADO, regraNega, regraPermite, soLeituraEm } from './permissoes.mjs';
 
-// Fixture do cliente do dono: o repo-travado é o repo só leitura (config/cliente.json, repos.soLeitura).
-const hook = { node: '/usr/bin/node', script: '/srv/brain/ops/claude-code/trava-hook.mjs', soLeitura: ['AcmeLabs/repo-travado'] };
+// Fixture do cliente do dono: o caixa-de-ferramentas é o repo só leitura (config/cliente.json, repos.soLeitura).
+const hook = { node: '/usr/bin/node', script: '/srv/brain/ops/claude-code/trava-hook.mjs', soLeitura: ['AcmeLabs/caixa-de-ferramentas'] };
 
-test('repo-travado: as regras de deny sozinhas (sem o hook) recusam escrita, push e todo gh', () => {
+test('caixa-de-ferramentas: as regras de deny sozinhas (sem o hook) recusam escrita, push e todo gh', () => {
   const { permissions } = configuracaoDaSessao({ repoTravado: true, ...hook, reposDir: '/home/g/repos' });
   for (const c of [
-    'git push', 'git push origin main', 'git -C /home/g/repos/repo-travado push', 'git -c a=b push', 'cd /home/g/repos/repo-travado && git push',
-    'gh pr create --draft', 'gh pr view 3', 'gh api -X POST repos/AcmeLabs/repo-travado/issues', 'gh api repos/x/y', 'gh issue create', 'gh repo edit',
+    'git push', 'git push origin main', 'git -C /home/g/repos/caixa-de-ferramentas push', 'git -c a=b push', 'cd /home/g/repos/caixa-de-ferramentas && git push',
+    'gh pr create --draft', 'gh pr view 3', 'gh api -X POST repos/AcmeLabs/caixa-de-ferramentas/issues', 'gh api repos/x/y', 'gh issue create', 'gh repo edit',
     'gh release create v1', 'gh auth token', 'ls && gh pr create',
   ]) assert.equal(regraNega(permissions.deny, c), true, c);
-  assert.ok(permissions.deny.some(r => /^(Edit|Write)\(/.test(r)), 'sem Edit/Write no repo-travado');
+  assert.ok(permissions.deny.some(r => /^(Edit|Write)\(/.test(r)), 'sem Edit/Write no caixa-de-ferramentas');
   assert.ok(!permissions.allow.some(r => /^(Edit|Write|NotebookEdit)\b/.test(r)));
 });
 
@@ -26,16 +26,16 @@ test('o hook PreToolUse entra em Bash com o node e o script absolutos', () => {
   const h = hooks.PreToolUse[0];
   assert.equal(h.matcher, 'Bash');
   assert.equal(h.hooks[0].type, 'command');
-  assert.equal(h.hooks[0].command, '"/usr/bin/node" "/srv/brain/ops/claude-code/trava-hook.mjs" --so-leitura "AcmeLabs/repo-travado" || exit 2');
+  assert.equal(h.hooks[0].command, '"/usr/bin/node" "/srv/brain/ops/claude-code/trava-hook.mjs" --so-leitura "AcmeLabs/caixa-de-ferramentas" || exit 2');
 });
 
 test('a lista só leitura vai ao hook pelo comando e tira o Edit da pasta de cada repo; vazia, nem argumento nem regra', () => {
-  const com = configuracaoDaSessao({ ...hook, soLeitura: ['AcmeLabs/repo-travado', 'acme/lib', '../x', 'a/b/c'], reposDir: '/home/g/repos' });
-  assert.match(com.hooks.PreToolUse[0].hooks[0].command, / --so-leitura "AcmeLabs\/repo-travado,acme\/lib" \|\| exit 2$/, 'slug inválido não entra');
-  for (const r of ['Edit(//home/g/repos/repo-travado/**)', 'Edit(//home/g/repos/lib/**)']) assert.ok(com.permissions.deny.includes(r), r);
+  const com = configuracaoDaSessao({ ...hook, soLeitura: ['AcmeLabs/caixa-de-ferramentas', 'acme/lib', '../x', 'a/b/c'], reposDir: '/home/g/repos' });
+  assert.match(com.hooks.PreToolUse[0].hooks[0].command, / --so-leitura "AcmeLabs\/caixa-de-ferramentas,acme\/lib" \|\| exit 2$/, 'slug inválido não entra');
+  for (const r of ['Edit(//home/g/repos/caixa-de-ferramentas/**)', 'Edit(//home/g/repos/lib/**)']) assert.ok(com.permissions.deny.includes(r), r);
   const sem = configuracaoDaSessao({ ...hook, soLeitura: [], reposDir: '/home/g/repos' });
   assert.equal(sem.hooks.PreToolUse[0].hooks[0].command, '"/usr/bin/node" "/srv/brain/ops/claude-code/trava-hook.mjs" || exit 2');
-  assert.ok(!sem.permissions.deny.some((r) => /repo-travado/.test(r)));
+  assert.ok(!sem.permissions.deny.some((r) => /caixa-de-ferramentas/.test(r)));
 });
 
 test('ajudantes: Agent no allow e o hook dos ajudantes antes e depois, na escrita e no só leitura; sem eles, nada muda', () => {
@@ -86,7 +86,7 @@ test('git log/show/diff saíram da allowlist e --output/--ext-diff/--textconv/-o
   }
 });
 
-test('liberada fora do repo-travado: Bash livre, sem deny de git e sem hook', () => {
+test('liberada fora do caixa-de-ferramentas: Bash livre, sem deny de git e sem hook', () => {
   const s = configuracaoDaSessao({ repoTravado: false, escrita: true, ...hook, reposDir: '/home/g/repos' });
   assert.deepEqual(s.permissions.allow, ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash']);
   assert.equal(s.hooks, undefined);
@@ -105,12 +105,12 @@ test('liberada com navegador: soma mcp__navegador__* e nega só as tools perigos
   assert.deepEqual(s.permissions.deny.filter((r) => r.startsWith('mcp__')), NAVEGADOR_NEGADO);
 });
 
-test('repo-travado continua só lendo e com o hook', () => {
+test('caixa-de-ferramentas continua só lendo e com o hook', () => {
   const c = configuracaoDaSessao({ repoTravado: true, ...hook, reposDir: '/home/g/repos' });
   assert.deepEqual(c.permissions.allow, ['Read', 'Glob', 'Grep']);
   assert.ok(c.permissions.deny.includes('Bash'));
   assert.equal(c.sandbox, undefined);
-  assert.equal(c.hooks.PreToolUse[0].hooks[0].command, '"/usr/bin/node" "/srv/brain/ops/claude-code/trava-hook.mjs" --so-leitura "AcmeLabs/repo-travado" || exit 2');
+  assert.equal(c.hooks.PreToolUse[0].hooks[0].command, '"/usr/bin/node" "/srv/brain/ops/claude-code/trava-hook.mjs" --so-leitura "AcmeLabs/caixa-de-ferramentas" || exit 2');
 });
 
 test('modo leitura (sem liberação): só Read/Glob/Grep, sem Bash nem escrita; padrão é leitura', () => {
@@ -122,7 +122,7 @@ test('modo leitura (sem liberação): só Read/Glob/Grep, sem Bash nem escrita; 
   }
 });
 
-test("repo-travado liberado: Bash livre, ambiente inteiro, sem hook", () => {
+test("caixa-de-ferramentas liberado: Bash livre, ambiente inteiro, sem hook", () => {
   const c = configuracaoDaSessao({ repoTravado: true, escrita: true, ...hook, reposDir: '/home/g/repos' });
   assert.deepEqual(c.permissions.allow, ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash']);
   assert.deepEqual(c.permissions.deny, []);

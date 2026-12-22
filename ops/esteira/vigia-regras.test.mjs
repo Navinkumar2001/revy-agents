@@ -30,7 +30,7 @@ test("separarComentarios: dono, terceiros, vistos e vazios", () => {
   const c = (id, autor, texto = "oi", bot = false) => ({ id, autor, bot, texto, url: "u", local: null });
   const r = separarComentarios(
     [c(1, "GACHERUBINI"), c(2, "github-actions[bot]", "x", true), c(3, "fulano"), c(4, "fulano"), c(5, "fulano", "   ")],
-    { vistos: new Set([4]), eu: "gacherubini" },
+    { vistos: new Set([4]), eu: "gustavocardoso" },
   );
   assert.deepEqual(r.doDono.map((x) => x.id), [1]);
   assert.deepEqual(r.deTerceiros.map((x) => x.id), [2, 3]);
@@ -41,9 +41,9 @@ test("separarComentarios: sem eu, sem autor ou bot com o login do dono vão para
   const sem = separarComentarios([c(1, ""), c(2, null)], { vistos: new Set(), eu: "" });
   assert.deepEqual(sem.doDono, []);
   assert.deepEqual(sem.deTerceiros.map((x) => x.id), [1, 2]);
-  const semAutor = separarComentarios([c(3, null), c(4, "")], { vistos: new Set(), eu: "gacherubini" });
+  const semAutor = separarComentarios([c(3, null), c(4, "")], { vistos: new Set(), eu: "gustavocardoso" });
   assert.deepEqual(semAutor.doDono, []);
-  const bot = separarComentarios([c(5, "gacherubini", true)], { vistos: new Set(), eu: "gacherubini" });
+  const bot = separarComentarios([c(5, "gustavocardoso", true)], { vistos: new Set(), eu: "gustavocardoso" });
   assert.deepEqual(bot.doDono, []);
   assert.deepEqual(bot.deTerceiros.map((x) => x.id), [5]);
   assert.equal(separarComentarios([c(6, "x")], { eu: undefined }).doDono.length, 0);

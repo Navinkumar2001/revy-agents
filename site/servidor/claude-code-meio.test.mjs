@@ -497,14 +497,14 @@ test('rota: com partes, a conversa grava na ordem do tempo (bloco de antes, a me
 // A etapa do card (rodarEtapa): a mensagem que a esteira manda no meio (enviar com o id e o texto do dono) segue a mesma regra do
 // chat (meio-do-turno.mjs): o eco grava o passo `lida`, o pensamento curto vira a resposta que vai à esteira antes da ferramenta,
 // e a calada ganha o lembrete e, no fim, o turno curto, que volta à esteira marcado `respostaAoMeio`.
-const CLIENTE = { repos: { donos: ['gacherubini'], soLeitura: [] }, esteira: { donosMain: ['gacherubini'], orgsBarradas: [], qaBarrado: [] } };
+const CLIENTE = { repos: { donos: ['gustavocardoso'], soLeitura: [] }, esteira: { donosMain: ['gustavocardoso'], orgsBarradas: [], qaBarrado: [] } };
 function etapaComRoteiro(t, roteiros) {
   const raiz = raizComAgente(t), registro = join(raiz, 'registro.jsonl'), chamadas = [];
   writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify(CLIENTE));
   const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, segredos: () => [], binario: process.execPath, binArgs: [FALSO], env: {}, reposDir: join(raiz, 'repos'), clonar: async () => {},
     rodar: (o) => { chamadas.push(o); const r = roteiros[chamadas.length - 1]; return rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify(Array.isArray(r) ? { roteiro: r, registro } : r) } }); } });
-  const card = { numero: 7, conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, repo: 'gacherubini/x', conta: 'pessoal', titulo: 'Ler os arquivos' };
+  const card = { numero: 7, conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, repo: 'gustavocardoso/x', conta: 'pessoal', titulo: 'Ler os arquivos' };
   const daEsteira = [];
   let controle = null;
   const etapa = cc.rodarEtapa({ card, etapa: 'dev', texto: 'leia os 3', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal, aoPergunta: async () => null,

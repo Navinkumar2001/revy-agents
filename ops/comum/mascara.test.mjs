@@ -61,7 +61,7 @@ test(".env: só chave com cara de segredo (ou _URL) vira segredo; o resto fica v
 });
 
 test("GIT_AUTHOR_NAME do processo não é segredo", () => {
-  assert.deepEqual(segredosDoProcesso({ GIT_AUTHOR_NAME: "gacherubini12", GIT_COMMITTER_EMAIL: "gacherubini@x.com" }), []);
+  assert.deepEqual(segredosDoProcesso({ GIT_AUTHOR_NAME: "gustavocardoso12", GIT_COMMITTER_EMAIL: "gustavocardoso@x.com" }), []);
 });
 
 test("_URL que é só o endereço de um site não é segredo; com senha, caminho ou query, é", () => {
