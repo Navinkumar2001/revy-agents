@@ -173,10 +173,10 @@ export function criarRotinasNoChat({ raiz, fila, conversas, claudeCode, enviar, 
     return "feito";
   }
 
-  // Item que ficou na fila de uma rotina que saiu do painel (o agente foi apagado e ela passou à Revy): ninguém mais o roda, e a
-  // conversa ficaria só com o pedido. Fecha com o motivo; a próxima vez da rotina já roda no gateway.
+  // Item que ficou na fila de uma rotina que saiu do painel (o agente foi apagado e ela passou à Revy, desligada): ninguém mais o
+  // roda, e a conversa ficaria só com o pedido. Fecha com o motivo; religada, a rotina roda no gateway.
   async function soltarSemAgente() {
-    const fora = new Map(lerCrons(raiz).filter((c) => rotinaLigada(c) && !c.gatilho && !rodaNoPainel(raiz, c)).map((c) => [c.id, c]));
+    const fora = new Map(lerCrons(raiz).filter((c) => !c.gatilho && !rodaNoPainel(raiz, c)).map((c) => [c.id, c]));
     const prox = await fila.proximo([...fora.keys()], agora());
     if (!prox || !(await fila.tomar(prox.rotina, prox.item, agora()))) return "vazio";
     return falhar(fora.get(prox.rotina), prox, prox.dados?.conversa, "o agente dela mudou antes de ela rodar");

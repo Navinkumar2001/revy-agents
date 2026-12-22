@@ -581,3 +581,14 @@ test("horário comercial: dia útil das 8h às 19h de Brasília", () => {
   assert.equal(dentroDoHorarioComercial(Date.parse("2026-12-19T15:00:00Z")), false); // sáb 12:00
   assert.equal(dentroDoHorarioComercial(Date.parse("2026-12-21T15:00:00Z")), true); // seg 12:00
 });
+
+test("rotina desligada no meio da rodada (o agente dela foi apagado): os itens que faltam não rodam; religada, rodam", async () => {
+  const { raiz, fila } = await comItens([cron()], { r1: [item(1), item(2)] });
+  const pedidos = [], gravar = (extra) => writeFileSync(join(raiz, "config", "crons.json"), JSON.stringify([{ ...cron(), ...extra }]));
+  const rodar = (noMeio) => rodarItensDoAgente({ raiz, ...base, fila, enviar: async () => {}, perguntar: async (_p, texto) => { pedidos.push(texto.includes("a/b#1") ? 1 : 2); noMeio?.(); return "ok"; } });
+  await rodar(() => gravar({ ligada: false, veioDe: "Zeca" }));
+  assert.deepEqual(pedidos, [1]);
+  await rodar(); assert.deepEqual(pedidos, [1]);
+  gravar({ veioDe: "Zeca" });
+  await rodar(); assert.deepEqual(pedidos, [1, 2]);
+});

@@ -1,4 +1,5 @@
 // Tela Equipe: a Revy primeiro, as contas que sumiram do registro somem do agente, e só o dono lê a rota.
+import { ligarRotina } from '../../ops/aprovacao/rotinas.mjs';
 import { PROSPECCAO_PADRAO } from '../../ops/prospeccao/config.mjs';
 import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
 import { AVISO_SEM_CHAVE_DOS_DOIS } from '../../ops/agente/modelo.mjs';
@@ -183,14 +184,17 @@ test('gateway recusou: o arquivo volta', async (t) => {
   assert.equal(existsSync(join(raiz, 'privado/gustavo/agentes/financas')), false);
 });
 
-test('apagar devolve as rotinas à Revy', async (t) => {
+test('apagar passa as rotinas para a Revy desligadas, com o nome de quem eram, e religar funciona', async (t) => {
   const raiz = await oficina(t);
   await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
   await writeFile(arquivoCrons(raiz), JSON.stringify([{ id: 'a', agente: 'financas' }, { id: 'b' }]));
   const r = await aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: regenera() });
   assert.equal(r.rotinasMovidas, 1);
-  assert.deepEqual(JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8')), [{ id: 'a' }, { id: 'b' }]);
+  const lista = () => JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8'));
+  assert.deepEqual(lista(), [{ id: 'a', ligada: false, veioDe: novo.nome }, { id: 'b' }]);
   assert.equal(r.mexidos.length, 2);
+  ligarRotina(raiz, 'a', true);
+  assert.deepEqual(lista(), [{ id: 'a', veioDe: novo.nome }, { id: 'b' }]);
 });
 
 test('dois criar iguais em paralelo: um 200 e um 409', async (t) => {
@@ -281,14 +285,14 @@ test('apagar: o gateway recusou, a pasta do agente continua e a mensagem é de a
 test('apagar recusado: só as rotinas movidas voltam; o que foi escrito nesse meio tempo fica', async (t) => {
   const raiz = await oficina(t);
   await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
-  await writeFile(arquivoCrons(raiz), JSON.stringify([{ id: 'a', agente: 'financas' }, { id: 'b' }]));
+  await writeFile(arquivoCrons(raiz), JSON.stringify([{ id: 'a', agente: 'financas' }, { id: 'b' }, { id: 'c', agente: 'financas', ligada: false }]));
   let primeira = true;
   const regenerar = async () => {
-    if (primeira) { primeira = false; await writeFile(arquivoCrons(raiz), JSON.stringify([{ id: 'a' }, { id: 'b' }, { id: 'nova' }])); }
+    if (primeira) { primeira = false; await writeFile(arquivoCrons(raiz), JSON.stringify([...JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8')), { id: 'nova' }])); }
     throw new Error('não');
   };
   await assert.rejects(aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar }), (e) => e.status === 500);
-  assert.deepEqual(JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8')), [{ id: 'a', agente: 'financas' }, { id: 'b' }, { id: 'nova' }]);
+  assert.deepEqual(JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8')), [{ id: 'a', agente: 'financas' }, { id: 'b' }, { id: 'c', ligada: false, agente: 'financas' }, { id: 'nova' }]);
 });
 
 test('criar com nome que vira um id já usado diz o endereço', async (t) => {

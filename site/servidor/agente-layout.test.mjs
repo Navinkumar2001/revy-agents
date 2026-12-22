@@ -183,7 +183,7 @@ test('Configurar: rotinas do agente com liga/desliga e apagar com a confirmaçã
   assert.deepEqual(posts.find(x => x.rota === 'ligar').corpo, { id: 'r2', ligada: true });
   await p.getByRole('button', { name: 'Apagar Finanças' }).click();
   assert.equal(await p.locator('dialog.apagar[open]').count(), 1);
-  assert.match(await p.locator('#apagar-texto').textContent(), /As 2 rotinas dele passam para a Revy\./);
+  assert.match(await p.locator('#apagar-texto').textContent(), /As 2 rotinas dele passam para a Revy, desligadas, e só voltam a rodar se você ligar\./);
   await p.locator('#apagar-sim').click();
   await p.waitForURL(u => u.pathname === '/');
   const { id, pedido, ...resto } = posts.find(x => x.rota === 'apagar').corpo;

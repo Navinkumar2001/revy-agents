@@ -2,7 +2,7 @@
 // Servidor real com os dados falsos de rotinas-fixture.mjs; Chrome do PC pelo Playwright, no molde de memoria-layout.test.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
@@ -308,6 +308,22 @@ test('lembrete de uma vez: sem interruptor e sem formulário de horário', { ski
   assert.equal(await escondido(p, '#ficha-liga-caixa'), true);
   assert.equal(await escondido(p, '#ficha-horario'), true);
   assert.equal(await p.locator('#ficha-so-conversa').isVisible(), true);
+});
+
+test('rotina e lembrete de um agente apagado: chegam desligados, a ficha diz de quem eram e o interruptor religa', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const { p, raiz } = await abrir(t);
+  const arquivo = join(raiz, 'config', 'crons.json'), crons = JSON.parse(readFileSync(arquivo, 'utf8'));
+  writeFileSync(arquivo, JSON.stringify(crons.map((c) => (['r1', 'r4'].includes(c.id) ? { ...c, ligada: false, veioDe: 'Zeca Inventado' } : c))));
+  await p.reload();
+  for (const id of ['r1', 'r4']) {
+    await carta(p, id).click();
+    await p.locator('dialog#ficha-rotina[open]').waitFor();
+    assert.match(await p.locator('#ficha-liga-texto').textContent(), /^Desligada\..* Era do agente Zeca Inventado, que foi apagado\.$/);
+    await p.locator('#ficha-ligada').click();
+    await p.waitForFunction((x) => [...document.querySelectorAll('[data-rotina]')].some((e) => e.dataset.rotina === x && e.dataset.ligada === 'true'), id);
+    assert.equal(lerRotina(raiz, id).ligada, undefined);
+    await p.keyboard.press('Escape');
+  }
 });
 
 test('erro ao salvar: a mensagem do servidor aparece e o interruptor volta', { skip: !CHROME, timeout: 60000 }, async (t) => {

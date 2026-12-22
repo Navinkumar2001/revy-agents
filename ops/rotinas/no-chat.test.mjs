@@ -226,8 +226,8 @@ test("painel: erro que não passa sozinho (Claude não instalado, sem login) fal
 test("painel: o agente saiu com a rotina na fila: a conversa ganha a resposta de que não rodou, sem chamar ninguém", async (t) => {
   const p = painel(t, { crons: [DO_DEV] });
   await p.chat.enfileirar(DO_DEV, { agora: T });
-  // Apagar o agente passa a rotina para a Revy, que roda no gateway: o painel não pega mais o item.
-  writeFileSync(join(p.r, "config", "crons.json"), JSON.stringify([{ ...DO_DEV, agente: undefined }]));
+  // Apagar o agente passa a rotina para a Revy, desligada: o painel não pega mais o item.
+  writeFileSync(join(p.r, "config", "crons.json"), JSON.stringify([{ ...DO_DEV, agente: undefined, ligada: false }]));
   assert.equal(await p.executor.tique(), "falhou");
   assert.equal(p.pedidos.length, 0);
   assert.match(p.conversas.todas.get(ID).mensagens.at(-1).texto, /^_A rotina não terminou: o agente dela mudou/);
