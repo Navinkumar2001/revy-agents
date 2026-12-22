@@ -32,6 +32,7 @@ import { guardarConversaCedo, htmlParaGuardar, lerConversaCedo } from './convers
 import { letraDaFonte, manchete, resumoDosPassos, separadorDeHora, tabelaEmCsv, tabelaEmMarkdown } from './chat-forma.mjs';
 import { ligarSeletor, NOMES_DO_ESFORCO } from './seletor-modelo.mjs';
 import { ligarMenuMais } from './menu-mais.mjs';
+import { anelHtml } from './espera.mjs';
 import { ligarGaveta } from './gaveta-ajustes.mjs';
 import { corDoAgente } from './gaveta-dados.mjs';
 import { casarTurnos, mensagemAoVivo, rotuloDoTurno, turnoCortado, turnoGravavel } from './turnos.mjs';
@@ -1227,11 +1228,14 @@ function pintarRotina(card, estado, dados = {}) {
 }
 async function decidirRotina(card, acao) {
   const botoes = [...card.querySelectorAll('button')], aviso = card.querySelector('.cv-rotina-aviso');
+  // O botão clicado mostra o anel e o que está acontecendo até o servidor responder; no erro volta ao rótulo dele.
+  const clicado = card.querySelector(acao === 'criar' ? '.cv-rotina-sim' : '.cv-rotina-nao'), rotulo = clicado.textContent;
   botoes.forEach(b => { b.disabled = true; }); aviso.textContent = '';
+  clicado.setAttribute('aria-busy', 'true'); clicado.innerHTML = anelHtml(16); clicado.append(acao === 'criar' ? 'Criando…' : 'Descartando…');
   try {
     await pedir(`/api/fila/${acao === 'criar' ? 'aprovar' : 'recusar'}`, { id: card.dataset.id });
     pintarRotina(card, acao === 'criar' ? 'criada' : 'nao-criada', { nome: card._nome });
-  } catch (e) { aviso.textContent = e.message; botoes.forEach(b => { b.disabled = false; }); agendarRotinas(); }
+  } catch (e) { aviso.textContent = e.message; clicado.removeAttribute('aria-busy'); clicado.textContent = rotulo; botoes.forEach(b => { b.disabled = false; }); agendarRotinas(); }
 }
 // Skill proposta na conversa (módulo guardarSkill): o servidor já a pôs na fila (o sino mostra a mesma); aqui ela vira cartão
 // depois da fala do agente que a trouxe, com Aprovar e Ajustar. Nome, quando e conteúdo entram só por textContent. O módulo
