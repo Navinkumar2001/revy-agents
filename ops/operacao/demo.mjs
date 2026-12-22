@@ -2,13 +2,19 @@
 // propostas esperando o "sim", conversas e gasto. Serve para gravar vídeo e mostrar o produto sem dado de ninguém.
 //
 // Tudo entra pelas funções que o painel e os agentes usam, então o que a demo grava passa pelas mesmas validações.
+//
+//   node ops/operacao/demo.mjs --workspace <pasta>      (guia: docs/demo.md)
+//
 // Cada passo pula o que já está lá e a marca (config/demo.json) é a última coisa gravada: se cair no meio, é só rodar de novo.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
 import { criarAgente, lerAgentes } from "../agente/agentes.mjs";
 import { PADRAO_CONVERSA } from "../agente/modelo.mjs";
 import { lerCrons } from "../aprovacao/crons.mjs";
+import { abrir, urlDoBanco } from "../comum/banco.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { ambienteDeAutor, identidadeDe } from "../comum/identidade.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
@@ -116,3 +122,36 @@ export async function semearDemo(raiz, { banco, agora = Date.now(), conteudo = l
     rotinas: conteudo.rotinas.length, propostas: conteudo.propostas.length, conversas: conteudo.conversas.length,
   };
 }
+
+// ---- linha de comando ----
+
+const USO = "uso: node ops/operacao/demo.mjs --workspace <pasta>";
+
+// Sem workspace explícito não há padrão: a demo nunca escolhe sozinha onde escrever.
+function workspacePedido(argv) {
+  try {
+    const { workspace } = parseArgs({ args: argv, options: { workspace: { type: "string" } } }).values;
+    return workspace?.trim() ? resolve(workspace) : null;
+  } catch { return null; }
+}
+
+export async function principal(argv, { log = console.log, erro = console.error, abrirBanco = abrir } = {}) {
+  const raiz = workspacePedido(argv);
+  if (!raiz) { erro(USO); return 2; }
+  // `env: {}`: só o banco do .env deste workspace. O do ambiente pode ser o de outro brain nesta máquina.
+  const url = existsSync(join(raiz, "config", "cliente.json")) ? urlDoBanco({ raiz, env: {} }) : null;
+  if (!url) { erro(`${raiz} ainda não é um workspace instalado. Rode antes: node ops/operacao/instalar.mjs --workspace "${raiz}" --dono marina`); return 1; }
+  const banco = abrirBanco(url);
+  try {
+    const n = await semearDemo(raiz, { banco });
+    log(`Demo pronta em ${raiz}: ${Object.entries(n).map(([nome, total]) => `${total} ${nome}`).join(", ")}.`);
+    log("Agora rode node ops/operacao/instalar.mjs para subir os serviços.");
+    log(`Se eles já estavam no ar: node ops/operacao/servico.mjs reiniciar gateway painel --raiz "${raiz}"`);
+    return 0;
+  } catch (e) {
+    erro(e.message);
+    return 1;
+  } finally { await banco.fechar(); }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) process.exitCode = await principal(process.argv.slice(2));

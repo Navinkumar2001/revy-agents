@@ -22,6 +22,7 @@ node ops/operacao/servico.mjs units                                  # units do 
 ## Mais
 
 - `landing/`: a landing da Revy, estática, em https://revy-ai.pages.dev (`landing/README.md`).
+- `docs/demo.md`: uma instalação com dados fictícios, para gravar vídeo e mostrar o produto.
 - `docs/arquitetura.md`, `docs/glossario.md`: fluxo, permissões e vocabulário.
 - `docs/negocio/`, `docs/produto/`: plano 2027 e propostas de produto.
 - `docs/motor/painel-revy-dez-2026.md`: notas do painel Revy e dos campos `ocultar` e `terminal`.

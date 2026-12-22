@@ -8,12 +8,13 @@ import { join } from "node:path";
 import { lerAgentes } from "../agente/agentes.mjs";
 import { lerCrons } from "../aprovacao/crons.mjs";
 import { moduloLigado } from "../comum/cliente.mjs";
+import { raizDoMotor } from "../comum/raizes.mjs";
 import { salvar } from "../empresa/conversas.mjs";
 import { listarProjetos } from "../empresa/projetos.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { lerConteudo } from "./demo-conteudo.mjs";
-import { semearDemo } from "./demo.mjs";
+import { principal, semearDemo } from "./demo.mjs";
 import { copiarModelo, registrarDono } from "./instalar-workspace.mjs";
 
 const HORA = 3_600_000;
@@ -136,4 +137,63 @@ test("com git, a história vira um commit só", { skip: semBanco }, async (t) =>
   await semearDemo(raiz, { banco, agora: AGORA });
   assert.deepEqual(git("log", "--format=%s").stdout.trim().split("\n"), ["Seed demo workspace", "Create the workspace"]);
   assert.equal(git("status", "--porcelain").stdout, "");
+});
+
+// ---- linha de comando ----
+
+async function rodarCli(argv, dep = {}) {
+  const saida = [], erros = [];
+  const codigo = await principal(argv, { log: (l) => saida.push(l), erro: (l) => erros.push(l), ...dep });
+  return { codigo, saida: saida.join("\n"), erros: erros.join("\n") };
+}
+
+test("sem --workspace, vazio ou com opção desconhecida: diz o uso e sai com 2", async () => {
+  for (const argv of [[], ["--workspace", " "], ["--workspace"], ["--outra"]]) {
+    const r = await rodarCli(argv);
+    assert.equal(r.codigo, 2, JSON.stringify(argv));
+    assert.match(r.erros, /uso: node ops\/operacao\/demo\.mjs --workspace <pasta>/);
+  }
+});
+
+test("pasta que não é um workspace: manda instalar antes e não cria nada", async (t) => {
+  const pasta = mkdtempSync(join(tmpdir(), "demo-vazia-"));
+  t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  const r = await rodarCli(["--workspace", pasta]);
+  assert.equal(r.codigo, 1);
+  assert.match(r.erros, /instalar\.mjs --workspace .* --dono marina/);
+  assert.deepEqual(readdirSync(pasta), []);
+});
+
+test("usa o banco do .env do workspace, nunca o do ambiente", async (t) => {
+  const raiz = workspace(t);
+  writeFileSync(join(raiz, ".env"), "BRAIN_DB_URL=postgres://demo:x@127.0.0.1:1/demo\n");
+  const antes = process.env.BRAIN_DB_URL;
+  process.env.BRAIN_DB_URL = "postgres://outro:x@127.0.0.1:2/outro";
+  t.after(() => { if (antes === undefined) delete process.env.BRAIN_DB_URL; else process.env.BRAIN_DB_URL = antes; });
+  let url = null;
+  const r = await rodarCli(["--workspace", raiz], { abrirBanco: (u) => { url = u; return { consultar: async () => { throw new Error("Banco fora do ar. Avise o dono."); }, fechar: async () => {} }; } });
+  assert.equal(url, "postgres://demo:x@127.0.0.1:1/demo");
+  assert.equal(r.codigo, 1);
+  assert.equal(r.erros, "Banco fora do ar. Avise o dono.");
+});
+
+test("semeou: conta o que entrou, fecha o banco e diz o próximo passo", { skip: semBanco }, async (t) => {
+  const raiz = workspace(t), banco = await bancoDeTeste(t, { migrado: true });
+  writeFileSync(join(raiz, ".env"), "BRAIN_DB_URL=postgres://demo:x@127.0.0.1:1/demo\n");
+  spawnSync("git", ["init", "-q"], { cwd: raiz });
+  writeFileSync(join(raiz, "config", "identidade-git.json"), JSON.stringify({ padrao: { nome: "Marina", email: "marina@exemplo.com.br" }, repos: {} }));
+  let fechou = 0;
+  const r = await rodarCli(["--workspace", raiz], { abrirBanco: () => ({ ...banco, fechar: async () => { fechou++; } }) });
+  assert.equal(r.erros, "");
+  assert.equal(r.codigo, 0);
+  assert.match(r.saida, /3 pessoas, 2 agentes, 2 projetos, 3 rotinas, 2 propostas, 6 conversas/);
+  assert.match(r.saida, /node ops\/operacao\/instalar\.mjs/);
+  assert.equal(fechou, 1);
+});
+
+test("o guia cita só comandos que existem", () => {
+  const guia = readFileSync(join(raizDoMotor(), "docs", "demo.md"), "utf8");
+  const citados = [...guia.matchAll(/node (ops\/[\w./-]+\.mjs)/g)].map(([, rel]) => rel);
+  assert.ok(citados.includes("ops/operacao/demo.mjs"));
+  for (const rel of citados) assert.ok(existsSync(join(raizDoMotor(), rel)), rel);
 });
