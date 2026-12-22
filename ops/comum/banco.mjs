@@ -19,6 +19,7 @@ import { createRequire } from "node:module";
 const PASTA = dirname(fileURLToPath(import.meta.url));
 export const MIGRACOES = join(PASTA, "banco", "migracoes");
 export const FORA_DO_AR = "Banco fora do ar. Avise o dono.";
+export const MIGRACAO_FALHOU = "O banco não terminou de atualizar. Avise o dono.";
 const SEM_URL = "Banco não configurado: falta BRAIN_DB_URL no .env.";
 // Trava de migração entre processos (painel, timer e MCP sobem juntos).
 const TRAVA = 4_207_190;
@@ -53,8 +54,8 @@ export function urlDoBanco({ raiz, env = process.env } = {}) {
 const pg = { get Pool() { return createRequire(import.meta.url)("pg").Pool; } };
 const foraDoAr = (causa) => Object.assign(new Error(FORA_DO_AR, causa ? { cause: causa } : undefined), { status: 503 });
 // Falha de conexão (recusada, sem rota, tempo, autenticação) é "fora do ar"; erro de SQL segue como é.
-const deConexao = (e) => ["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "EHOSTUNREACH", "57P01", "57P03", "28P01", "3D000"].includes(e?.code)
-  || /timeout|Connection terminated|connect/i.test(String(e?.message ?? ""));
+const deConexao = (e) => !e?.migracao && (["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "EHOSTUNREACH", "57P01", "57P03", "28P01", "3D000"].includes(e?.code)
+  || /timeout|Connection terminated|connect/i.test(String(e?.message ?? "")));
 
 // Prazo de uma consulta: tabela travada ou banco congelado prendia as 5 conexões para sempre. Quem corta é o servidor
 // (statement_timeout); PRAZO_FOLGA_MS depois, o cliente, para o servidor que nem responde. pg_dump e LISTEN têm conexão própria.
@@ -96,9 +97,10 @@ export function abrir(url, { esquema, prazoMs = PRAZO_MS } = {}) {
   return { consultar, transacao, fechar: () => pool.end() };
 }
 
+const arquivosDe = (pasta) => readdirSync(pasta).filter((n) => /^\d{3}-[\w-]+\.sql$/.test(n)).sort();
 // Aplica em ordem os NNN-nome.sql que faltam, todos numa transação só (um que falha desfaz os outros), e devolve os aplicados.
 export async function migrar(banco, pasta = MIGRACOES) {
-  const arquivos = readdirSync(pasta).filter((n) => /^\d{3}-[\w-]+\.sql$/.test(n)).sort();
+  const arquivos = arquivosDe(pasta);
   return banco.transacao(async (q) => {
     await q("select pg_advisory_xact_lock($1)", [TRAVA]);
     await q("create table if not exists migracoes (nome text primary key, aplicada timestamptz not null default now())");
@@ -106,12 +108,19 @@ export async function migrar(banco, pasta = MIGRACOES) {
     const novas = [];
     for (const nome of arquivos) {
       if (feitas.has(nome)) continue;
-      await q(readFileSync(join(pasta, nome), "utf8"));
+      try { await q(readFileSync(join(pasta, nome), "utf8")); } catch (e) { throw deConexao(e) ? e : Object.assign(new Error(`${nome}: ${e.message}`, { cause: e }), { migracao: nome }); }
       await q("insert into migracoes (nome) values ($1)", [nome]);
       novas.push(nome);
     }
     return novas;
   }, { semPrazo: true });
+}
+
+// As que este código traz e o banco ainda não tem. Banco nunca migrado: todas.
+export async function migracoesPendentes(banco, pasta = MIGRACOES) {
+  const { rows: [{ existe }] } = await banco.consultar("select to_regclass('migracoes') is not null as existe");
+  const feitas = new Set(existe ? (await banco.consultar("select nome from migracoes")).rows.map((r) => r.nome) : []);
+  return arquivosDe(pasta).filter((n) => !feitas.has(n));
 }
 
 export async function saude(banco) {
@@ -123,13 +132,18 @@ export async function saude(banco) {
 // No gateway este arquivo roda de uma cópia que leva os .mjs e não os .sql: sem a pasta ao lado,
 // as migrações vêm de `motor` (a raiz do código; `raiz` é a do workspace, que não tem ops/).
 export function bancoPreguicoso(opcoes = {}) {
-  let pronto = null;
+  let pronto = null, dita = null;
   const esquema = String((opcoes.env ?? process.env).BRAIN_DB_ESQUEMA ?? "");
-  const pasta = existsSync(MIGRACOES) || !opcoes.motor ? MIGRACOES : join(opcoes.motor, "ops", "comum", "banco", "migracoes");
+  const pasta = opcoes.pasta ?? (existsSync(MIGRACOES) || !opcoes.motor ? MIGRACOES : join(opcoes.motor, "ops", "comum", "banco", "migracoes"));
+  // A falha de migração é defeito do código novo, não do banco: a causa vai ao log uma vez, e não a cada chamada.
+  const daMigracao = (e) => {
+    if (dita !== e.message) { dita = e.message; console.error(`Banco: a migração falhou e nada foi aplicado: ${e.message}`); }
+    return Object.assign(new Error(MIGRACAO_FALHOU, { cause: e }), { status: 503 });
+  };
   return async () => {
     if (!pronto) {
       const banco = abrir(urlDoBanco(opcoes), /^t_[a-z0-9_]+$/.test(esquema) ? { esquema } : {});
-      pronto = migrar(banco, pasta).then(() => banco, (e) => { pronto = null; banco.fechar().catch(() => {}); throw e?.status ? e : foraDoAr(e); });
+      pronto = migrar(banco, pasta).then(() => banco, (e) => { pronto = null; banco.fechar().catch(() => {}); throw e?.migracao ? daMigracao(e) : e?.status ? e : foraDoAr(e); });
     }
     return pronto;
   };

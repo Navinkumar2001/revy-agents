@@ -5,7 +5,7 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { abrir, FORA_DO_AR, migrar, saude, urlDoBanco } from "./banco.mjs";
+import { abrir, bancoPreguicoso, FORA_DO_AR, MIGRACAO_FALHOU, migracoesPendentes, migrar, saude, urlDoBanco } from "./banco.mjs";
 import { comandoDeParar, comandoDeSubir } from "./banco-compose.mjs";
 import { bancoDeTeste, semBanco, URL_TESTE } from "../testes/banco-teste.mjs";
 
@@ -150,4 +150,25 @@ test("o prazo das consultas não vale para a migração", { skip: semBanco }, as
   assert.deepEqual(await migrar(banco, pasta), ["001-a.sql"]);
   // A conexão volta ao pool com o prazo de sempre.
   await assert.rejects(banco.consultar("select pg_sleep(1)"), (e) => e.status === 503);
+});
+
+test("migração com erro não se passa por banco fora do ar: diz qual foi, no log e na frase", { skip: semBanco }, async (t) => {
+  const dono = await bancoDeTeste(t);
+  const pasta = mkdtempSync(join(tmpdir(), "migr-")); t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  writeFileSync(join(pasta, "001-boa.sql"), "create table boa (n int);");
+  writeFileSync(join(pasta, "002-ruim.sql"), "alter table nao_existe add column x int;");
+  const log = t.mock.method(console, "error", () => {});
+  const usar = bancoPreguicoso({ env: { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: dono.esquema }, pasta });
+  for (let i = 0; i < 2; i++) await assert.rejects(usar(), (e) => e.status === 503 && e.message === MIGRACAO_FALHOU);
+  assert.equal(log.mock.callCount(), 1, "a mesma falha vai ao log uma vez");
+  assert.match(log.mock.calls[0].arguments.join(" "), /002-ruim\.sql.*nao_existe/);
+  assert.equal(await saude(dono), true);
+  assert.deepEqual(await migracoesPendentes(dono, pasta), ["001-boa.sql", "002-ruim.sql"]);
+  writeFileSync(join(pasta, "002-ruim.sql"), "create table outra (n int);");
+  const banco = await usar(); t.after(() => banco.fechar());
+  assert.deepEqual(await migracoesPendentes(dono, pasta), []);
+});
+
+test("banco fora do ar segue com a frase de sempre", async () => {
+  await assert.rejects(bancoPreguicoso({ env: { BRAIN_DB_URL: "postgres://brain:x@127.0.0.1:1/brain" } })(), (e) => e.status === 503 && e.message === FORA_DO_AR);
 });
