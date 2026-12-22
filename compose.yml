@@ -46,6 +46,8 @@ services:
       REVY_SENHA: ${REVY_SENHA:-}    # senha do painel (10 ou mais); vazia: a Revy gera uma e mostra no log
       REVY_DEMO: ${REVY_DEMO:-}      # 1 sobe com uma empresa inventada (docs/docker.md)
       REVY_PORTA: ${REVY_PORTA:-8787}
+      REVY_DOMINIO: ${REVY_DOMINIO:-} # endereço na internet, com o túnel abaixo ou com o compose.dominio.yml
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-} # token do Cloudflare Tunnel
       TZ: ${TZ:-America/Sao_Paulo}
     ports:
       - "127.0.0.1:${REVY_PORTA:-8787}:8787" # só este computador; nunca tire o 127.0.0.1 sem HTTPS na frente

@@ -662,3 +662,17 @@ test("no Docker, subir deixa o pedido para o supervisor", (t) => {
   assert.equal(n.chamadas.length, 0);
   assert.deepEqual(readdirSync(join(raiz, PEDIDOS_DO_APP)), ["whatsapp-pessoal"]);
 });
+
+test("rodar: o Caddy do container roda com o Caddyfile da imagem e o domínio do .env do workspace", (t) => {
+  const r = mkdtempSync(join(tmpdir(), "servico-dominio-"));
+  t.after(() => rmSync(r, { recursive: true, force: true }));
+  mkdirSync(join(r, "config"), { recursive: true });
+  execFileSync("git", ["init", "-q", r]);
+  writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ local: true }));
+  writeFileSync(join(r, ".env"), "PAINEL_DOMINIO=painel.exemplo.com.br\n");
+  let visto;
+  assert.equal(rodar("dominio", { raiz: r, ambiente: { PATH: "/usr/bin" }, executar: (cmd, args, o) => { visto = { cmd, args, env: o.env }; return { status: 0 }; } }), 0);
+  assert.equal(visto.cmd, "caddy");
+  assert.deepEqual(visto.args, ["run", "--config", "/etc/caddy/Caddyfile"]);
+  assert.equal(visto.env.PAINEL_DOMINIO, "painel.exemplo.com.br");
+});

@@ -1,4 +1,11 @@
 # A Revy num container. Guia: docs/docker.md; desenho: docs/superpowers/specs/2026-12-22-docker-compose-design.md
+# O binário da imagem oficial traz uma permissão de arquivo (abrir porta baixa) que um container sem privilégio se recusa a
+# executar, e de que o Docker não precisa. Copiar a tira.
+FROM caddy:2.11.9-alpine AS caddy
+RUN cp /usr/bin/caddy /caddy
+
+FROM cloudflare/cloudflared:2026.12.2 AS cloudflared
+
 FROM node:24-bookworm-slim
 
 # O pg_dump tem de ser da versão do servidor (16), e o Debian 12 só traz a 15.
@@ -18,6 +25,8 @@ RUN usermod --login revy --home /home/revy --move-home node \
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 WORKDIR /app
+COPY --from=caddy /caddy /usr/local/bin/caddy
+COPY --from=cloudflared /usr/local/bin/cloudflared /usr/local/bin/cloudflared
 USER revy
 
 COPY --chown=revy:revy package.json package-lock.json ./
@@ -34,6 +43,7 @@ RUN npm_config_cache=/tmp/npm node -e "import('/app/ops/operacao/instalar-runtim
 
 COPY --chown=revy:revy . .
 COPY ops/docker/revy ops/docker/chromium-revy /usr/local/bin/
+COPY ops/docker/Caddyfile /etc/caddy/Caddyfile
 
 ENV NODE_ENV=production \
     BRAIN_MOTOR=/app \

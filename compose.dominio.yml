@@ -1,0 +1,11 @@
+# HTTPS num endereço seu, direto nesta máquina, sem a Cloudflare. No .env, ao lado:
+#   REVY_DOMINIO=painel.exemplo.com.br
+#   COMPOSE_FILE=compose.yml:compose.dominio.yml
+# Leia antes "Um endereço seu, com HTTPS" em docs/docker.md: aqui a senha do painel é a única tranca.
+services:
+  revy:
+    environment:
+      REVY_CADDY: "1"
+    ports:
+      - "80:80"
+      - "443:443"
