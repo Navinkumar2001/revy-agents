@@ -142,7 +142,7 @@ export function linhaDosTestes(testes) {
   const quais = testes.length
     ? `Antes de terminar, rode você mesmo, um arquivo por vez (\`node --test <arquivo>\`), os testes que a checagem do servidor vai rodar:\n${testes.map((t) => `- ${t}`).join("\n")}\nTeste ligado ao que você mudar (mesmo nome do arquivo ou que o importa) entra na checagem também.`
     : "Antes de terminar, rode você mesmo, um arquivo por vez (`node --test <arquivo>`), os testes ligados ao que você mudar (mesmo nome do arquivo ou que o importa): são esses que a checagem do servidor roda.";
-  return `${quais} Os de tela (\`*-layout.test.mjs\`) também rodam neste servidor, então precisam passar aqui.`;
+  return `${quais} Os de tela (\`*-layout.test.mjs\`) também rodam neste servidor, então precisam passar aqui. Eles abrem o Chrome e gastam muita memória: rode só os casos do que você mudou (\`node --test --test-name-pattern="<nome>" <arquivo>\`), nunca o arquivo inteiro nem dois ao mesmo tempo; a checagem roda o resto.`;
 }
 // Volta com mais de um ticket (um lote, loteAtual): um subagente por ticket, e a checagem uma vez só, no fim, pelo Dev.
 export function comoFazerOLote(de, ate) {
