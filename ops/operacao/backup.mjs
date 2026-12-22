@@ -60,7 +60,7 @@ const FORA = ["cache", "tmp", "npm"];
 // Dentro das pastas que vão: node_modules de plugin (extensions/<plugin>/node_modules chegou a 51 mil entradas
 // na madrugada de 9 nov 2026, depois do `plugins update`), cópias de segurança que o OpenClaw cria ao atualizar
 // e pasta de instalações antigas. Tudo reinstalável. Cache, Code Cache e GPUCache são do Chromium do perfil do navegador (ele as refaz). Bancos, credentials/ (inclui creds.json.bak), agents/ e config ficam.
-const EXCLUIR_DENTRO = ["node_modules", ".openclaw-install-backups", "*.pre-startup-migration-*.bak", "Cache", "Code Cache", "GPUCache"];
+const EXCLUIR_DENTRO = ["node_modules", ".openclaw-install-backups", "*.pre-startup-migration-*.bak", "Cache", "Code Cache", "GPUCache", "Singleton*"]; // Singleton*: a trava do Chromium aberto
 const TEMPO_MS = 30 * 60 * 1000;
 const DIA_MS = 24 * 60 * 60 * 1000;
 

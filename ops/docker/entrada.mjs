@@ -308,7 +308,7 @@ export async function restaurar({ ws, casa, arquivo, pedirChave, substituir = fa
     // Logins do Claude, do gh e do navegador, com o caminho relativo à casa; o que sobra na raiz é o estado do OpenClaw.
     for (const nome of [".claude", ".claude-contas", ".config", ".local"]) {
       if (!existsSync(join(aberto, nome))) continue;
-      cpSync(join(aberto, nome), join(casa, nome), { recursive: true, force: true });
+      cpSync(join(aberto, nome), join(casa, nome), { recursive: true, force: true, verbatimSymlinks: true });
       rmSync(join(aberto, nome), { recursive: true, force: true });
     }
     trocarPasta(aberto, join(casa, `.openclaw${perfil ? `-${perfil}` : ""}`));
