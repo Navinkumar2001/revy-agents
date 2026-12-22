@@ -153,7 +153,7 @@ export function criarRotinasNoChat({ raiz, fila, conversas, claudeCode, enviar, 
     const { modelo, esforco, conta } = await escolhaQueRoda(raiz, c.agente, { claudeCode, env });
     let r;
     try {
-      r = await durante(() => claudeCode.enviar({ texto: PREAMBULO + notaDaRotina(raiz, c) + c.pedido, conversa, esforco, pessoa: c.pessoa, conta: conta ?? undefined, modelo, agente: c.agente }));
+      r = await durante(() => claudeCode.enviar({ texto: PREAMBULO + notaDaRotina(raiz, c) + c.pedido, conversa, esforco, pessoa: c.pessoa, conta: conta ?? undefined, modelo, agente: c.agente, rotina: { id: c.id, versao: c.versao } }));
     } catch (e) {
       // Agente ocupado agora: tenta de novo daqui a pouco, sem gastar tentativa. O 503 `fixo` (sem Claude, sem login, sem
       // chave: doProduto, site/servidor/claude-code.mjs) não passa sozinho e falha já.

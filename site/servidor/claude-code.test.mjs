@@ -1420,6 +1420,20 @@ test('enviar com conexão: o hook de aprovação vai nas settings, com a entrada
   assert.match(h.hooks[0].command, /aprovacao-hook\.mjs/);
   assert.match(h.hooks[0].command, new RegExp(`"--entrada" "ana--financas" "--sessao" "${CONVERSA}"`));
   assert.equal(h.hooks[0].timeout, 900);
+  assert.doesNotMatch(h.hooks[0].command, /--rotina/);
+});
+
+test('turno de rotina: o hook de aprovação recebe a rotina e a versão dela; valor fora do formato não entra no comando', async (t) => {
+  const raiz = raizComAgentes(t), chamadas = [];
+  process.env.COMPOSIO_MCP_URL_TESTE = 'u'; process.env.COMPOSIO_MCP_TOKEN_TESTE = 't';
+  t.after(() => { delete process.env.COMPOSIO_MCP_URL_TESTE; delete process.env.COMPOSIO_MCP_TOKEN_TESTE; });
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso(), reposDir: join(raiz, 'repos'), clonar: async () => {}, atualizar: async () => ({ ok: true }) });
+  const comando = async (rotina) => {
+    await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: 'financas', rotina });
+    return chamadas.at(-1).settings.hooks.PreToolUse.find((x) => x.matcher.startsWith('mcp__')).hooks[0].command;
+  };
+  assert.match(await comando({ id: 'mxq7y5dt-99206a', versao: 'a3f09bc1d2e4f567' }), /"--rotina" "mxq7y5dt-99206a" "--rotina-versao" "a3f09bc1d2e4f567"/);
+  for (const torta of [{ id: 'mxq7y5dt-99206a' }, { id: 'x" & del', versao: 'a3f09bc1d2e4f567' }, { id: 'ok', versao: '$(x)' }]) assert.doesNotMatch(await comando(torta), /--rotina/);
 });
 
 for (const [etapa, comHook] of [['dev', true], ['qa', false]]) {

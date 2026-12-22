@@ -91,7 +91,7 @@ test("rotina de agente de esteira: não passa pelo gateway; roda no Claude Code 
   const c = p.conversas.todas.get(ID);
   assert.deepEqual([c.agente, c.modelo, c.esforco, c.contaClaude], [DEV, CLAUDE_CODE.ref, "high", "pessoal"], "a conversa abre no Claude Code, como o chat do agente");
   assert.equal(await p.executor.tique(), "feito");
-  assert.deepEqual(p.pedidos, [{ texto: PREAMBULO + "Revise as PRs abertas", conversa: ID, esforco: "high", pessoa: "gustavo", conta: "pessoal", modelo: CLAUDE_CODE.ref, agente: DEV }],
+  assert.deepEqual(p.pedidos, [{ texto: PREAMBULO + "Revise as PRs abertas", conversa: ID, esforco: "high", pessoa: "gustavo", conta: "pessoal", modelo: CLAUDE_CODE.ref, agente: DEV, rotina: { id: "zq-rotina-1", versao: undefined } }],
     "a sessão do Claude Code é a da conversa: a mensagem seguinte do dono (mesmo id) continua dela");
   assert.deepEqual(c.mensagens.map((m) => m.role), ["user", "assistant"]);
 });
@@ -151,7 +151,7 @@ test("painel: roda o pedido no Claude Code na conversa da rotina, grava a respos
   assert.equal(await p.executor.tique(), "vazio");
   await p.chat.enfileirar(CRON, { agora: T });
   assert.equal(await p.executor.tique(), "feito");
-  assert.deepEqual(p.pedidos, [{ texto: PREAMBULO + CRON.pedido, conversa: ID, esforco: "max", pessoa: "gustavo", conta: undefined, modelo: "claude-code-deepseek", agente: "prospeccao" }]);
+  assert.deepEqual(p.pedidos, [{ texto: PREAMBULO + CRON.pedido, conversa: ID, esforco: "max", pessoa: "gustavo", conta: undefined, modelo: "claude-code-deepseek", agente: "prospeccao", rotina: { id: CRON.id, versao: undefined } }]);
   assert.deepEqual(p.conversas.todas.get(ID).mensagens.map((m) => [m.role, m.texto]), [["user", CRON.pedido], ["assistant", "Enfileirei 12 aberturas."]]);
   assert.deepEqual(p.entregues, [["gustavo", `Enfileirei 12 aberturas.\n\nAbrir a conversa no painel: https://painel.exemplo.test/conversa?abrir=${ID}`]]);
   const [aviso] = lerAvisos(p.r).avisos;

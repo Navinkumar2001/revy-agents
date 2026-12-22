@@ -1,10 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registroEmMemoria, decidir } from '../aprovacao/aprovacao.mjs';
 import { chamadaDeVerdade, esperarAprovacao, ESPERA_MS, TIMEOUT_DO_HOOK_S, nomeDoPedido } from './aprovacao-espera.mjs';
 import { hashDaChamada } from '../aprovacao/aprovacao.mjs';
+
+import { decidirNaRotina, versaoDaRotina } from '../aprovacao/rotinas.mjs';
 
 const HOOK = fileURLToPath(new URL('./aprovacao-hook.mjs', import.meta.url));
 const PESSOAS = { gustavo: { dono: true } };
@@ -189,4 +194,59 @@ test('hook de verdade: usar_ferramenta com escrita nega com o banco fora; busca 
   assert.equal(rodar('mcp__composio__buscar_ferramenta', { consulta: 'x' }).status, 0);
   assert.equal(rodar('mcp__composio__usar_ferramenta', { ferramenta: 'GMAIL_SEND_EMAIL', argumentos: { to: 'a@b.c' } }).status, 2);
   assert.equal(rodar('mcp__composio__usar_ferramenta', { ferramenta: 'COMPOSIO_REMOTE_BASH_TOOL', argumentos: {} }).status, 2);
+});
+
+// Rotina do agente que roda no Claude Code: o que a pessoa aprovou na rotina passa sem outro "sim", pela conta do gateway.
+const rotinaAprovada = (extra = {}) => {
+  const c = { id: 'r1-abc', pessoa: 'gustavo', agente: 'zq-agente-7', horario: '0 9 * * *', pedido: 'faz', enviaPara: [], acoes: ['composio__GMAIL_CREATE_EMAIL_DRAFT', 'composio__GMAIL_SEND_EMAIL'], ...extra };
+  return { ...c, versao: versaoDaRotina(c) };
+};
+const naRotina = (cron, o = {}) => ({ entrada: 'gustavo--zq-agente-7', tool: 'mcp__composio__GMAIL_CREATE_EMAIL_DRAFT', params: { subject: 'x' }, conexoes: ['composio'], rotina: { id: cron.id, versao: cron.versao }, lerCrons: () => [cron], prazoMs: 5000, intervaloMs: 1000, ...o });
+
+test('rotina: ação aprovada nela passa sem pedido, com a tool direta e com a do modo busca, como no gateway', async () => {
+  const cron = rotinaAprovada();
+  assert.equal(decidirNaRotina(cron, 'composio_gustavo--zq-agente-7__GMAIL_CREATE_EMAIL_DRAFT', {}), 'passa');
+  for (const chamada of [{}, { tool: 'mcp__composio__usar_ferramenta', params: { ferramenta: 'GMAIL_CREATE_EMAIL_DRAFT', argumentos: { subject: 'x' } } }]) {
+    const { reg, esperar } = montar();
+    assert.deepEqual(await esperar(naRotina(cron, chamada)), { passa: true });
+    assert.equal(reg.linhas.size, 0);
+  }
+});
+
+test('rotina: na dúvida pede o "sim", e sem ele nega', async () => {
+  const cron = rotinaAprovada(), igual = { id: cron.id, versao: cron.versao };
+  const casos = {
+    'conversa sem rotina': { rotina: null },
+    'ação fora da lista': { tool: 'mcp__composio__GMAIL_CREATE_LABEL' },
+    'ação arriscada nas primeiras execuções': { tool: 'mcp__composio__GMAIL_SEND_EMAIL', params: { to: 'a@b.com' } },
+    'pedido mudou depois da aprovação': { lerCrons: () => [{ ...cron, pedido: 'outro' }] },
+    'aprovada de novo com o turno rodando': { lerCrons: () => [rotinaAprovada({ pedido: 'outro' })] },
+    'turno sem a versão': { rotina: { id: cron.id } },
+    'rotina sem versão': { rotina: { id: cron.id }, lerCrons: () => [{ ...cron, versao: undefined }] },
+    'rotina de outro agente': { entrada: 'gustavo--outro' },
+    'rotina de outra pessoa': { entrada: 'ana--zq-agente-7', pessoas: { ana: { dono: true } } },
+    'rotina desligada': { lerCrons: () => [{ ...cron, ligada: false }] },
+    'rotina apagada': { lerCrons: () => [] },
+    'arquivo ilegível': { rotina: igual, lerCrons: () => { throw new Error('corrompido'); } },
+  };
+  for (const [nome, o] of Object.entries(casos)) {
+    const { reg, esperar } = montar();
+    assert.equal((await esperar(naRotina(cron, o))).passa, false, nome);
+    assert.equal(reg.linhas.size, 1, nome);
+  }
+});
+
+test('hook de verdade num turno de rotina: lê a rotina do disco e deixa passar só o que ela aprova (sem banco, o resto nega)', (t) => {
+  const raiz = mkdtempSync(join(tmpdir(), 'hook-rotina-'));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  mkdirSync(join(raiz, 'config'));
+  const cron = rotinaAprovada();
+  writeFileSync(join(raiz, 'config', 'pessoas.json'), JSON.stringify(PESSOAS));
+  writeFileSync(join(raiz, 'config', 'crons.json'), JSON.stringify([cron]));
+  const env = { ...process.env, BRAIN_RAIZ: raiz, BRAIN_WORKSPACE: raiz }; delete env.BRAIN_DB_URL;
+  const rodar = (tool, versao = cron.versao) => spawnSync(process.execPath, [HOOK, '--raiz', raiz, '--estado', raiz, '--entrada', 'gustavo--zq-agente-7', '--sessao', 's', '--rotina', cron.id, '--rotina-versao', versao, '--conexoes', 'composio'],
+    { input: JSON.stringify({ tool_name: tool, tool_input: {} }), encoding: 'utf8', env, timeout: 60_000 }).status;
+  assert.equal(rodar('mcp__composio__GMAIL_CREATE_EMAIL_DRAFT'), 0);
+  assert.equal(rodar('mcp__composio__GMAIL_CREATE_LABEL'), 2);
+  assert.equal(rodar('mcp__composio__GMAIL_CREATE_EMAIL_DRAFT', '0000000000000000'), 2);
 });

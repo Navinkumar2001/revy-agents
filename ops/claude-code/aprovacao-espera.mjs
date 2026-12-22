@@ -2,6 +2,9 @@
 // `sim` (cartão pronto, para tool que não é MCP, como o comando da rotina) e `cron` (pedido de rotina) entram na chamada:
 // sem eles `conferir` não acha o que pedir e deixaria passar. Sem resposta no prazo, nega. O pedido fica gravado (30 min): se aprovarem depois, refazer a mesma chamada passa uma vez.
 import { ESPERA_DO_HOOK_MS, avaliarChamada, conferir, ehEscritaComposio, ehLeituraComposio, lerAprovacao, publica } from "../aprovacao/aprovacao.mjs";
+import { decidirNaRotina } from "../aprovacao/rotinas.mjs";
+import { rotinaLigada } from "../aprovacao/crons.mjs";
+import { idDaEntrada, REVY } from "../agente/agentes.mjs";
 import { BUSCAR, USAR } from "../conexoes/composio-busca.mjs";
 
 export const ESPERA_MS = ESPERA_DO_HOOK_MS; // o mesmo prazo que a pergunta do comando da rotina mostra
@@ -42,12 +45,25 @@ export function chamadaDeVerdade(tool, params, conexoes) {
   return { tool: `mcp__composio__${ferramenta}`, params: argumentos };
 }
 
-export async function esperarAprovacao({ registro, entrada, sessao, tool, params, pessoas, lerAgentes, raiz, conexoes, sim = null, cron = null, aoPedido = () => {}, agora = Date.now, dormir = (ms) => new Promise((r) => setTimeout(r, ms)), prazoMs = ESPERA_MS, intervaloMs = 2000 }) {
+// Turno de rotina (`rotina`: { id, versao }, do painel, nunca do modelo): a ação que a pessoa aprovou na rotina passa sem outro
+// "sim", pela mesma conta do gateway (decidirNaRotina). Só quando a rotina de agora é a que abriu o turno, na mesma versão, ligada
+// e desta entrada; qualquer outra coisa segue o caminho de sempre, que nega sem o "sim".
+function aprovadaNaRotina({ rotina, lerCrons, entrada, toolName, params }) {
+  if (!rotina?.id || !rotina.versao) return false;
+  try {
+    const c = lerCrons().find((x) => x.id === rotina.id);
+    if (!c || !rotinaLigada(c) || c.versao !== rotina.versao || idDaEntrada(c.pessoa, c.agente ?? REVY) !== entrada) return false;
+    return decidirNaRotina(c, toolName, params) === "passa";
+  } catch { return false; }
+}
+
+export async function esperarAprovacao({ registro, entrada, sessao, tool, params, pessoas, lerAgentes, raiz, conexoes, sim = null, cron = null, rotina = null, lerCrons = () => [], aoPedido = () => {}, agora = Date.now, dormir = (ms) => new Promise((r) => setTimeout(r, ms)), prazoMs = ESPERA_MS, intervaloMs = 2000 }) {
   const real = chamadaDeVerdade(tool, params, conexoes);
   if (!real) return { passa: false, motivo: "aprovação: ferramenta da Composio ilegível. Não fiz." };
   if (real.livre) return { passa: true };
   ({ tool, params } = real);
   const toolName = nomeDoPedido(tool, entrada, conexoes);
+  if (aprovadaNaRotina({ rotina, lerCrons, entrada, toolName, params })) return { passa: true };
   const chamada = { chave: `claude-code:${sessao}`, sessao, toolName, params, canal: "claude-code", ...(sim ? { sim } : {}), ...(cron ? { cron } : {}) };
   const r = await avaliarChamada(registro, { entrada, pessoas, lerAgentes, raiz, chamada }, agora());
   if (r.passa) return { passa: true };
