@@ -49,11 +49,22 @@ export function criarSegredos(pasta = SEGREDOS) {
 
 const lerSenhaDoBanco = () => readFileSync(join(SEGREDOS, "banco"), "utf8").trim();
 
-// O shell do dono fica ligado: o que ele alcança é o container. "tela" é a do navegador, que a imagem ainda não traz.
+// O shell do dono fica ligado: o que ele alcança é o container.
 function criarCliente(ws) {
   const modelo = JSON.parse(readFileSync(join(MODELO_WORKSPACE, "config", "cliente.json"), "utf8"));
   mkdirSync(join(ws, "config"), { recursive: true });
-  gravarAtomico(join(ws, "config", "cliente.json"), JSON.stringify({ ...modelo, terminal: true, ocultar: ["tela", "whatsapp"] }, null, 2) + "\n");
+  gravarAtomico(join(ws, "config", "cliente.json"), JSON.stringify({ ...modelo, terminal: true, ocultar: ["whatsapp"] }, null, 2) + "\n");
+}
+
+// REVY_NAVEGADOR=0 desliga a tela virtual e o Chromium dela, para máquina com pouca memória.
+const comNavegador = (env) => env.REVY_NAVEGADOR !== "0";
+
+// O item Tela do painel acompanha o navegador; o resto do que a pessoa escondeu fica.
+function mostrarTela(ws, sim) {
+  const arquivo = join(ws, "config", "cliente.json"), cliente = JSON.parse(readFileSync(arquivo, "utf8"));
+  const atual = cliente.ocultar ?? [];
+  if (atual.includes("tela") !== sim) return;
+  gravarAtomico(arquivo, JSON.stringify({ ...cliente, ocultar: sim ? atual.filter((x) => x !== "tela") : ["tela", ...atual] }, null, 2) + "\n");
 }
 
 // A dona da demo é a da história (modelos/demo). `nome` vai nos commits e vira o usuário do painel.
@@ -85,6 +96,7 @@ export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco })
 
   const quem = quemEhODono(env);
   if (!temWorkspace(ws)) criarCliente(ws);
+  mostrarTela(ws, comNavegador(env));
   copiarModelo(ws);
   garantirGit(ws);
   const identidade = join(ws, "config", "identidade-git.json");
@@ -97,6 +109,7 @@ export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco })
   definirVariavel(ws, "BRAIN_DB_PORTA", "5432");
   definirVariavel(ws, "PAINEL_PORT", String(PORTA_DO_PAINEL));
   definirVariavel(ws, "PAINEL_DOMINIO", dominio);
+  definirVariavel(ws, "BRAIN_NAVEGADOR", comNavegador(env) ? "servico" : null);
   definirVariavel(ws, "BACKUP_DESTINO", BACKUPS);
   if (!lerVariaveis(ws).BACKUP_CHAVE) definirVariavel(ws, "BACKUP_CHAVE", randomBytes(32).toString("base64"));
   await prepararEnv(ws, { livre: async () => true });
@@ -150,8 +163,9 @@ async function instalarClaude({ casa, motor, log }) {
 
 // ---- serviços ----
 
-export const SERVICOS_DO_CONTAINER = ({ ws, servico = null }) => [
+export const SERVICOS_DO_CONTAINER = ({ ws, servico = null, navegador = false }) => [
   ...SERVICOS_DO_APP,
+  ...(navegador ? ["xvfb", "novnc", "navegador"].map((nome) => ({ nome, sempre: true })) : []),
   ...(servico ? [{ nome: servico, sempre: true }] : []),
   {
     nome: "backup", aCadaMs: HORA_MS, atrasoMs: HORA_MS / 6, limiteMs: HORA_MS,
@@ -184,8 +198,10 @@ export async function atenderPedidos(ws, supervisor) {
 
 function ligarServicos({ ws, casa, motor, servico, log }) {
   rmSync(join(ws, PEDIDOS_DO_APP), { recursive: true, force: true }); // pedido de antes da parada não vale mais
+  // Depois de uma queda o Xvfb acharia a trava antiga com um pid que hoje é de outro processo, e não subiria.
+  for (const resto of ["/tmp/.X99-lock", "/tmp/.X11-unix/X99"]) rmSync(resto, { force: true });
   const supervisor = criarSupervisor({
-    servicos: SERVICOS_DO_CONTAINER({ ws, servico }),
+    servicos: SERVICOS_DO_CONTAINER({ ws, servico, navegador: comNavegador(process.env) }),
     iniciar: (nome) => abrirGrupo(process.execPath, [join(motor, "ops", "operacao", "servico.mjs"), "rodar", nome, "--raiz", ws], { cwd: ws, env: ambienteDosServicos(process.env, { ws, casa, motor, nome }) }),
     matar: matarGrupo,
     // As rodadas do timer sobem a cada minuto: no log ficam só as quedas e o que passou do limite.
@@ -281,8 +297,8 @@ export async function restaurar({ ws, casa, arquivo, pedirChave, substituir = fa
     rmSync(dump);
     const perfil = lerCliente(workspace).perfil;
     trocarPasta(workspace, ws);
-    // Logins do Claude e do gh, com o caminho relativo à casa; o que sobra na raiz é o estado do OpenClaw.
-    for (const nome of [".claude", ".claude-contas", ".config"]) {
+    // Logins do Claude, do gh e do navegador, com o caminho relativo à casa; o que sobra na raiz é o estado do OpenClaw.
+    for (const nome of [".claude", ".claude-contas", ".config", ".local"]) {
       if (!existsSync(join(aberto, nome))) continue;
       cpSync(join(aberto, nome), join(casa, nome), { recursive: true, force: true });
       rmSync(join(aberto, nome), { recursive: true, force: true });

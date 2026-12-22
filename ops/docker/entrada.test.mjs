@@ -31,7 +31,8 @@ test("primeira subida: workspace pronto, dono com senha gerada, banco pela rede 
   assert.ok(env.OPENCLAW_GATEWAY_TOKEN);
   assert.equal(cliente.local, true);
   assert.equal(cliente.terminal, true);
-  assert.deepEqual([...cliente.ocultar], ["tela", "whatsapp"]);
+  assert.deepEqual([...cliente.ocultar], ["whatsapp"]);
+  assert.equal(env.BRAIN_NAVEGADOR, "servico");
   assert.equal(execFileSync("git", ["status", "--porcelain"], { cwd: ws, encoding: "utf8" }), "");
 });
 
@@ -119,6 +120,22 @@ test("só o serviço do endereço público sobe, e só o túnel recebe o token d
   const env = (nome) => ambienteDosServicos({ PATH: "/usr/bin", TUNNEL_TOKEN: "t" }, { ws: "/casa/brain", casa: "/casa", nome });
   assert.equal(env("tunel").TUNNEL_TOKEN, "t");
   for (const n of ["painel", "gateway", "dominio"]) assert.ok(!("TUNNEL_TOKEN" in env(n)), n);
+});
+
+test("REVY_NAVEGADOR=0 tira a tela, o Chromium e o item do painel; voltar atrás os devolve", async (t) => {
+  const ws = join(pasta(t), "brain"), DA_TELA = ["xvfb", "novnc", "navegador"];
+  const nomes = (navegador) => SERVICOS_DO_CONTAINER({ ws: "/x", navegador }).map((s) => s.nome);
+  assert.ok(DA_TELA.every((n) => nomes(true).includes(n)));
+  assert.ok(!DA_TELA.some((n) => nomes(false).includes(n)));
+  await prepararWorkspace(ws, { env: { REVY_NAVEGADOR: "0" }, senhaDoBanco: "x" });
+  assert.ok(lerCliente(ws).ocultar.includes("tela"));
+  assert.ok(!lerVariaveis(ws).BRAIN_NAVEGADOR);
+  // O que a pessoa escondeu por conta própria fica como está.
+  const arquivo = join(ws, "config", "cliente.json"), c = JSON.parse(readFileSync(arquivo, "utf8"));
+  writeFileSync(arquivo, JSON.stringify({ ...c, ocultar: ["tela", "telegram"] }));
+  await prepararWorkspace(ws, { env: {}, senhaDoBanco: "x" });
+  assert.deepEqual([...lerCliente(ws).ocultar], ["telegram"]);
+  assert.equal(lerVariaveis(ws).BRAIN_NAVEGADOR, "servico");
 });
 
 test("pedidos: o de reinício só sai da pasta depois de atendido; o de subida, antes", async (t) => {

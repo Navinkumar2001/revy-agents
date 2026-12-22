@@ -358,6 +358,14 @@ test("a rodada lê BACKUP_CHAVE e BRAIN_NAVEGADOR do ambiente; sem a chave na VP
   assert.deepEqual([sem.status, sem.causa], ["falhou", "BACKUP_CHAVE ausente"]);
   assert.equal(emails[0].assunto, "[brain] backup noturno falhou: BACKUP_CHAVE ausente");
   assert.ok(!emails[0].texto.includes(chave));
+  // No container o navegador é um só, o do serviço, em outra pasta.
+  const doServico = join(c.casa, ".local", "share", "brain", "navegador-claude-code", "Default");
+  mkdirSync(doServico, { recursive: true });
+  writeFileSync(join(doServico, "Cookies"), "SEGREDO-COOKIES");
+  const servico = await rodadaDoBackup({ ...base, agora: AGORA + 3 * DIA, ambiente: { BACKUP_DESTINO: c.destino, BACKUP_CHAVE: chave, BRAIN_NAVEGADOR: "servico" } });
+  const claro3 = join(c.base, "volta3.tgz");
+  await decifrar(servico.arquivo, claro3, chave);
+  assert.ok(listaDo(claro3).includes(".local/share/brain/navegador-claude-code/Default/Cookies"));
   // Sem BRAIN_NAVEGADOR=perfil o perfil não entra.
   const semNav = await rodadaDoBackup({ ...base, agora: AGORA + 2 * DIA, ambiente: { BACKUP_DESTINO: c.destino, BACKUP_CHAVE: chave } });
   const claro2 = join(c.base, "volta2.tgz");
