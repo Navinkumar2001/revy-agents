@@ -1678,6 +1678,10 @@ export default {
   "Google Calendar": "Google Calendar",
   "Google Slides": "Google Slides",
   "Outlook": "Outlook",
+  // aviso-banco.mjs
+  "O banco de dados está fora do ar.": "The database is down.",
+  "O que você enviar agora pode não ficar guardado.": "Anything you send now may not be saved.",
+  "Para ligar, rode na pasta do motor:": "To start it, run this in Revy's folder:",
   // notificacoes.js
   "Edição de arquivo": "File edit",
   "Linha para a memória": "Memory line",

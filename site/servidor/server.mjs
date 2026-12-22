@@ -69,7 +69,7 @@ import { acaoProjeto, arquivoDeConhecimento, colheitaDe, estadoProjetos, hojeEmS
 import { memoriaProjetosLigada, coletaFontesLigada } from '../../ops/empresa/memoria-projetos.mjs';
 import { FONTES as FONTES_COLETA, coletaDisponivel, contaDaColeta, gravarChave, lerChaves } from '../../ops/conexoes/fontes-coleta.mjs';
 import { MAX_AUDIO_BYTES, audioLigado, transcrever } from './transcricao.mjs';
-import { bancoPreguicoso } from '../../ops/comum/banco.mjs';
+import { bancoPreguicoso, estadoDoBanco } from '../../ops/comum/banco.mjs';
 import { quandoForOPainel } from '../../ops/comum/painel-unico.mjs';
 import { avisarNoTelegram } from '../../ops/prospeccao/aviso-telegram.mjs';
 import { recuperarExecucoes } from '../../ops/prospeccao/rodadas.mjs';
@@ -697,7 +697,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê a tela da VPS.');
         return await telaVps.http(pedido, resposta, caminho);
       }
-      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|sino|rotinas|agentes|esteira|prospeccao|pessoas|perfil|consumo|canal-whatsapp|whatsapp-pessoal|limites|configuracoes)(\/|$)/.test(caminho)) {
+      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|sino|rotinas|agentes|esteira|prospeccao|pessoas|perfil|consumo|canal-whatsapp|whatsapp-pessoal|limites|configuracoes|banco)(\/|$)/.test(caminho)) {
         // O dono edita a pasta da Revy direto: não passa pela fila, mas o git acompanha como nas aprovações.
         // Quem está no painel: a pessoa da sessão; o login antigo (pessoa null) cai no único dono ou em PAINEL_DONO.
         const estadoDoAgente = () => agente.estado(sessaoAtual.pessoa ?? undefined);
@@ -1073,6 +1073,12 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             try { c = contasComposio.vistas(eu()).find(x => x.toolkit === 'github') ?? null; } catch { /* registro ilegível: conta como não ligado */ }
             return {...dev,agentes:{ligado:Boolean(c),conta:c?.conta || null}};
           };
+          // A faixa "banco fora do ar" (aviso-banco.mjs). Fora do /saude, que o Docker e o instalador leem sem esperar o banco.
+          if (caminho === '/api/banco') {
+            resposta.setHeader('Cache-Control','no-store');
+            const estado = await estadoDoBanco(servidor.abrirBanco);
+            return json(200,{banco:estado,...(estado === 'fora' && ehDono() && (env ?? process.env).BRAIN_SUPERVISOR === 'docker' && {comando:'docker compose up -d'})});
+          }
           if (caminho === '/api/configuracoes/github') {
             if (!ehDono()) throw erro(403,'Só o dono.');
             resposta.setHeader('Cache-Control','no-store');

@@ -104,6 +104,11 @@ export async function saude(banco) {
   try { await banco.consultar("select 1"); return true; } catch { return false; }
 }
 
+// "ok", "fora" (configurado e sem responder) ou "sem" (instalação sem banco), para o aviso do painel. `abrirBanco` é a função preguiçosa.
+export async function estadoDoBanco(abrirBanco) {
+  try { await (await abrirBanco()).consultar("select 1"); return "ok"; } catch (e) { return e?.message === SEM_URL ? "sem" : "fora"; }
+}
+
 // Um banco por processo, aberto e migrado no primeiro uso. Sem URL, cada uso responde 503.
 // BRAIN_DB_ESQUEMA só existe nos testes: o processo filho (MCP) usa o schema do teste que o subiu.
 // No gateway este arquivo roda de uma cópia que leva os .mjs e não os .sql: sem a pasta ao lado,
