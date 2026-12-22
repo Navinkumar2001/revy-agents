@@ -240,13 +240,13 @@ export function criarRetomada({
 // O `claude` que o painel morto deixou rodando, no desktop (sem systemd o filho não morre com o painel). Antes de matar,
 // confere que o pid ainda é aquele claude: a linha de comando tem "claude" e o id da sessão (a conversa, em --resume ou
 // --session-id). Pid reaproveitado por outro processo não passa. Espera ele sumir, para nunca rodar dois na mesma sessão.
-// Devolve "sem-pid", "acabou", "outro", "matou" ou "nao-morreu".
-export async function matarClaudeOrfao({ pid, marca, plataforma = process.platform, linhaDe = linhaDoProcesso, matar = matarPorPid, esperar = (ms) => new Promise((ok) => setTimeout(ok, ms)), tentativas = 25 }) {
+// Devolve "sem-pid", "acabou", "outro", "matou" ou "nao-morreu". `nome`: o que procurar no lugar de "claude" (a checagem do card).
+export async function matarClaudeOrfao({ pid, marca, nome = 'claude', plataforma = process.platform, linhaDe = linhaDoProcesso, matar = matarPorPid, esperar = (ms) => new Promise((ok) => setTimeout(ok, ms)), tentativas = 25 }) {
   if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid || typeof marca !== "string" || !marca) return "sem-pid";
   const linha = await linhaDe(pid, plataforma);
   if (!linha) return "acabou";
   const l = linha.toLowerCase();
-  if (!l.includes("claude") || !l.includes(marca.toLowerCase())) return "outro";
+  if (!l.includes(nome) || !l.includes(marca.toLowerCase())) return "outro";
   matar(pid, plataforma);
   for (let i = 0; i < tentativas; i++) {
     const ainda = await linhaDe(pid, plataforma);

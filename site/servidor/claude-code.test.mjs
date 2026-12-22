@@ -1972,19 +1972,21 @@ function etapaQueFalha(t, { falha, lancar = false, contas = false, login = { est
 test('rodarEtapa: login expirado no resultado vira a frase do chat, pronta para o motivo do card', async (t) => {
   const r = await etapaQueFalha(t, { falha: { erro: 'Invalid API key · Please run /login', sessao: CONVERSA } })();
   assert.deepEqual([r.erro, r.fraseDoPainel], ['O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.', true]);
+  assert.equal(r.semLogin, true, 'a esteira segura os outros cards da conta');
   const daConta = await etapaQueFalha(t, { contas: true, falha: { erro: 'OAuth token has expired', sessao: CONVERSA } })({ conta: 'trabalho' });
   assert.equal(daConta.erro, 'O login da conta trabalho expirou. Entre de novo na conta trabalho em Meu perfil › Contas do Claude.');
 });
 
 test('rodarEtapa: login pedido num erro lançado vira a frase do login vencido, como no chat', async (t) => {
   const e = Object.assign(new Error('OAuth token has expired. Please run /login'), { gasto: { custo: 1 } });
-  await assert.rejects(etapaQueFalha(t, { falha: e, lancar: true })(), (x) => x === e && x.message === 'O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.' && x.gasto.custo === 1);
+  await assert.rejects(etapaQueFalha(t, { falha: e, lancar: true })(), (x) => x === e && x.message === 'O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.' && x.gasto.custo === 1 && x.semLogin === true);
 });
 
 test('rodarEtapa no DeepSeek: chave recusada (no resultado ou lançada) vira a frase do OpenCode', async (t) => {
   const env = { OPENCODE_API_KEY: 'oc-x' };
   const r = await etapaQueFalha(t, { env, falha: { erro: 'Invalid API key · Fix external API key', sessao: CONVERSA } })({ modelo: 'claude-code-deepseek' });
   assert.deepEqual([r.erro, r.fraseDoPainel], [CHAVE_DO_OPENCODE, true]);
+  assert.equal(r.semLogin, undefined, 'a chave do OpenCode não é o login da conta');
   await assert.rejects(etapaQueFalha(t, { env, lancar: true, falha: new Error('401 Unauthorized') })({ modelo: 'claude-code-deepseek' }), (x) => x.message === CHAVE_DO_OPENCODE);
 });
 

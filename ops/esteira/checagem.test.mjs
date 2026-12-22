@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assinaturaDaFalha, checagemDoBrain, coletorDeFalhas, rodarChecagem } from "./checagem.mjs";
+import { assinaturaDaFalha, checagemDoBrain, coletorDeFalhas, comandoComMarca, rodarChecagem } from "./checagem.mjs";
+import { reiniciarSondaSystemd } from "../claude-code/execucao.mjs";
 
 // Pasta vazia, não a do repositório: com preparo, rodarChecagem tira o atalho de node_modules da pasta (o de uma worktree
 // ligada ao motor sumia no meio da suíte, e todo arquivo de teste seguinte quebrava sem o pg).
@@ -109,4 +111,81 @@ test("checagem vermelha com saída longa: as linhasDeFalha guardam a falha do co
   assert.equal(r.ok, false);
   assert.doesNotMatch(r.saida, /primeira/);
   assert.equal(r.linhasDeFalha, "not ok 1 - primeira\nnot ok 2 - ultima");
+});
+
+test("a marca da checagem: o shell líder guarda o id na linha de comando, e o código e a saída do comando passam iguais", async () => {
+  assert.equal(comandoComMarca("npm test", "abc-1", "linux"), ": revy-checagem abc-1\n{ npm test\n}\nexit $?");
+  assert.equal(comandoComMarca("npm test", "abc-1", "win32"), "npm test");
+  assert.equal(comandoComMarca("npm test", null, "linux"), "npm test");
+  assert.equal(comandoComMarca("npm test", "x\nrm -rf", "linux"), "npm test", "só id entra na linha");
+  const pids = [];
+  const r = await rodarChecagem({ cwd, marca: "abc-1", aoProcesso: (p) => pids.push(p.pid), preparo: "node -e 0", checagem: 'node -e "console.log(7);process.exit(3)"' });
+  assert.equal(r.codigo, 3); assert.match(r.saida, /7/);
+  assert.equal(pids.length, 2); assert.ok(pids.every(Number.isInteger));
+});
+
+test("teste que passa e deixa um servidor vivo: a checagem acaba com o código do comando, sem esperar o teto", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "chec-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  writeFileSync(join(dir, "servidor.mjs"), 'import { writeFileSync } from "node:fs"; writeFileSync("pid.txt", String(process.pid)); setTimeout(() => process.exit(0), 15000);');
+  writeFileSync(join(dir, "teste.mjs"), 'import { spawn } from "node:child_process"; import { existsSync } from "node:fs"; spawn(process.execPath, ["servidor.mjs"], { stdio: "inherit", detached: process.platform === "win32" }).unref(); console.log("ok 1 - passou"); const r = setInterval(() => { if (existsSync("pid.txt")) { clearInterval(r); process.exit(Number(process.argv[2])); } }, 20);');
+  for (const codigo of [0, 3]) {
+    rmSync(join(dir, "pid.txt"), { force: true });
+    const ini = Date.now();
+    const r = await rodarChecagem({ cwd: dir, tempoMs: 12_000, checagem: `node teste.mjs ${codigo}` });
+    assert.equal(r.ok, codigo === 0); assert.match(r.saida, /passou/);
+    assert.ok(Date.now() - ini < 9000, `levou ${Date.now() - ini} ms`);
+    const pid = Number(readFileSync(join(dir, "pid.txt"), "utf8"));
+    // No POSIX o que sobrou morre com o grupo; no Windows o pai já saiu e não há árvore para descer.
+    if (process.platform !== "win32") { await new Promise((ok) => setTimeout(ok, 200)); assert.throws(() => process.kill(pid, 0)); }
+    else process.kill(pid);
+  }
+});
+
+test("tempo esgotado: a saída diz onde o teste estava, e a assinatura segue a mesma", async () => {
+  const r = await rodarChecagem({ cwd, tempoMs: 1500, checagem: "node -e \"console.log('rodando o teste da agenda');setTimeout(()=>{},30000)\"" });
+  assert.equal(r.assinatura, "tempo esgotado");
+  assert.match(r.saida, /rodando o teste da agenda[\s\S]*tempo esgotado$/);
+});
+
+// O systemd-run e o systemctl falsos. `rodar(filho, args)`: o papel do comando dentro do scope.
+function noScope(t, rodar) {
+  reiniciarSondaSystemd(); t.after(() => reiniciarSondaSystemd());
+  const paradas = [], comandos = [];
+  const spawn = (cmd, args, o) => {
+    const f = new EventEmitter();
+    f.stdout = new EventEmitter(); f.stderr = new EventEmitter(); f.stdout.setEncoding = () => {}; f.kill = () => {};
+    if (cmd === "systemctl") { paradas.push(args.join(" ")); setImmediate(() => f.emit("close", 0)); return f; }
+    comandos.push({ cmd, args, o }); setImmediate(() => rodar(f, args)); return f;
+  };
+  return { paradas, comandos, escopo: { teto: "2500M", plataforma: "linux", temSystemdRun: true, envPainel: { XDG_RUNTIME_DIR: "/run/user/1" }, sondar: () => ({ ok: true }), spawn } };
+}
+
+test("no Linux com systemd: preparo e checagem saem num scope próprio, sem pid no card, e o scope é parado no fim", async (t) => {
+  const m = noScope(t, (f) => { f.stdout.emit("data", "ok 1 - a\n"); f.emit("exit", 0); f.emit("close", 0); });
+  const pids = [];
+  const r = await rodarChecagem({ cwd, preparo: "npm ci", checagem: "npm test && echo fim", escopo: m.escopo, marca: "abc", aoProcesso: (p) => pids.push(p) });
+  assert.equal(r.ok, true); assert.deepEqual(pids, []);
+  assert.deepEqual(m.comandos.map((c) => [c.cmd, c.args.at(-1), c.o.shell]), [["systemd-run", "npm ci", undefined], ["systemd-run", "npm test && echo fim", undefined]]);
+  assert.equal(m.paradas.length, 2); assert.match(m.paradas[0], /^--user stop brain-claude-checagem-\S+\.scope$/);
+});
+
+test("no scope: tempo esgotado e Parar param o scope", async (t) => {
+  const lento = noScope(t, () => {});
+  assert.equal((await rodarChecagem({ cwd, checagem: "npm test", tempoMs: 50, escopo: lento.escopo })).assinatura, "tempo esgotado");
+  assert.equal(lento.paradas.length, 1);
+  const parado = noScope(t, () => {}), parar = new AbortController();
+  const p = rodarChecagem({ cwd, checagem: "npm test", sinal: parar.signal, escopo: parado.escopo });
+  setTimeout(() => parar.abort(), 30);
+  assert.equal((await p).interrompida, true); assert.equal(parado.paradas.length, 1);
+});
+
+test("no scope: morte por falta de memória volta em palavras, não como teste que falhou", async (t) => {
+  const m = noScope(t, (f, args) => { f.stdout.emit("data", "not ok 1 - a\n"); f.stderr.emit("data", `${args.find((a) => a.includes("oom_kill")).match(/echo (\S+)/)[1]}\n`); f.emit("exit", 1); f.emit("close", 1); });
+  const r = await rodarChecagem({ cwd, checagem: "npm test", escopo: m.escopo });
+  assert.equal(r.ok, false); assert.equal(r.semMemoria, true);
+  assert.match(r.saida, /not ok 1 - a[\s\S]*Faltou memória/); assert.doesNotMatch(r.saida, /oom_kill|revy-sem/);
+  const morto = noScope(t, (f) => { f.emit("exit", null, "SIGKILL"); f.emit("close", null, "SIGKILL"); });
+  assert.equal((await rodarChecagem({ cwd, checagem: "npm test", escopo: morto.escopo })).semMemoria, true);
+  assert.equal((await checagemDoBrain({ cwd, portao: async () => ({ ok: false, semMemoria: true, erro: "Faltou memória" }) })).semMemoria, true);
 });

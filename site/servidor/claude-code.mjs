@@ -829,7 +829,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   // `navegador` nem o Chromium compartilhado; o perfil some no fim, os prints ficam. A etapa qa nunca usa o compartilhado.
   // `pluginDirs`: o plugin com as skills que só o motor tem (ops/esteira/skills-do-motor.mjs), além do superpowers; só vale
   // dentro de estado/esteira/.
-  async function rodarEtapa({ card, etapa, texto, sessao, primeira, extraDirs = [], pluginDirs = [], aoPergunta, aoControle, aoEvento = null, sinal, navegador = null }) {
+  async function rodarEtapa({ card, etapa, texto, sessao, primeira, extraDirs = [], pluginDirs = [], aoPergunta, aoControle, aoEvento = null, aoProcesso, sinal, navegador = null }) {
     const id = String(card.conversa).toLowerCase();
     // Card sem repo espera a resposta do dono (a etapa nem começa); slug torto nunca chega ao gh nem ao git.
     if (!repoValido(card.repo)) throw new Error('O card não tem um repo válido: escolha o repo antes de rodar a etapa.');
@@ -850,7 +850,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       await clonar({ nome, repo: card.repo, reposDir, executar, repoTravado, card: true, soLeitura });
       repo = { nome, repoTravado, slug: card.repo };
     }
-    const p = await ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero, ...(repo === null && { slug: card.repo }) });
+    const p = await ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero, ...(etapa !== 'resposta' && { etapa }), ...(repo === null && { slug: card.repo }) });
     const agente = card.agente;
     const proprio = (etapa === 'qa' || etapa === 'dev') && navegador?.saida && navegador?.perfil ? navegador : null;
     // O perfil é apagado no fim: só vale dentro de estado/esteira/ da raiz, nunca um caminho qualquer.
@@ -902,6 +902,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       if (falha?.cancelado || falha?.limite || SEM_CONVERSA_NA_ESTEIRA.test((lancou ? falha?.message : falha?.erro) ?? '')) return null;
       try {
         const f = await falhaDoClaude(falha, { lancou, deepseek, conta, modelo: card.modelo, dica: async () => (await estado({ forcar: true, conta })).dica });
+        // `semLogin`: a esteira segura os outros cards desta conta. O DeepSeek não usa conta.
+        if (f.tipo === 'login' && !deepseek) falha.semLogin = true;
         if (f.tipo !== 'outro') return f.frase;
         // O resto segue com o texto do CLI, mas no nome do modelo do card: a esteira só põe "O Claude terminou com erro:" na
         // frente do que vem sem `fraseDoPainel`, e o card no DeepSeek ou no Ember não é o Claude.
@@ -916,7 +918,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       let r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS, ...pluginDirs.filter((d) => dentroDe(pastaEsteira(raiz), d))], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, parciais: true, sinal,
         // A resposta a card parado só lê: não edita, não roda comando, não chama ajudante.
         ...(etapa === 'resposta' && { ferramentas: TOOLS_LEITURA }),
-        aoEvento: aoEventoComMeio, aoPergunta, aoControle: aoControleDaEtapa, aoLida, ...(envConta && { env: envConta }),
+        aoEvento: aoEventoComMeio, aoPergunta, aoControle: aoControleDaEtapa, aoLida, ...(aoProcesso && { aoProcesso }), ...(envConta && { env: envConta }),
         aoSessao: () => ciclo.iniciou(id) });
       ciclo.iniciou(id);
       guardarUso(r?.janelas);
