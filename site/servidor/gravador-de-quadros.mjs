@@ -14,10 +14,16 @@ export const GRAVADOR = () => {
       const q = JSON.stringify([chaves, fim > 4]);
       if (q !== ultimo) { ultimo = q; window.__quadros.push({ t: Math.round(performance.now()), chaves, fim, cru: /\{"|\*\*|\b[0-9a-f]{8}-[0-9a-f]{4}-/.test(c.innerText) }); }
     }
-    requestAnimationFrame(() => setTimeout(marca, 0));
   };
-  // Mede depois da pintura do quadro (o setTimeout depois do rAF), não antes do ResizeObserver: é o que a pessoa vê.
-  requestAnimationFrame(() => setTimeout(marca, 0));
+  // Mede o que vai ser pintado: um ResizeObserver novo a cada quadro é avisado depois do layout e dos ResizeObserver da página (o
+  // que prende a conversa no fim é um deles), logo antes da pintura. Um timer caía entre o conteúdo novo e a pintura e, com a
+  // máquina lenta, dizia que a conversa saiu do fim sem ninguém ter visto isso (22 dez 2026).
+  const quadro = () => {
+    requestAnimationFrame(quadro);
+    const o = new ResizeObserver(() => { o.disconnect(); marca(); });
+    o.observe(document.documentElement);
+  };
+  requestAnimationFrame(quadro);
 };
 // O que sumiu e voltou (pisca), o que apareceu duas vezes ao mesmo tempo e os quadros fora do fim.
 export function analisarQuadros(quadros) {
