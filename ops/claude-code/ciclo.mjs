@@ -20,6 +20,7 @@ import { navegadorDaConversa, navegadoresDoLugar } from "./navegadores.mjs";
 import { citaSoLeitura, listaSoLeitura, nomeDaPasta, pastaSoLeitura, slugSoLeitura, urlSoLeitura } from "./so-leitura.mjs";
 import { executar as executarPadrao } from "./proc.mjs";
 import { ambienteDoFilho } from "./ambiente.mjs";
+import { FALTOU_MEMORIA, comandoNoEscopo } from "./escopos.mjs";
 import { ehSoLeitura } from "./trava.mjs";
 import { pastaClaudeCode } from "../comum/caminhos.mjs";
 import { pegarTrava } from "../empresa/git-sync.mjs";
@@ -120,10 +121,22 @@ function testesDoPortao(cwd) {
   return ["ops", "site", "Skills", "mcps", "tarefas"].flatMap(achar);
 }
 // `sinal` (o Parar do dono no chat): mata o lint ou os testes em curso e volta `{ ok: false, parado: true }`; nada é juntado.
-export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar = executarPadrao, sinal }) {
+export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar = executarPadrao, sinal, escopo = {} }) {
   // Ambiente por allowlist: o lint/teste pode ser código que o modelo escreveu; não vê .env nem GH_TOKEN.
   // Lint e skills são do motor (a worktree do workspace não tem ops/) e leem a worktree pelo BRAIN_WORKSPACE.
   const ambiente = () => ({ ...ambienteDoFilho(process.env), BRAIN_MOTOR: motor, BRAIN_WORKSPACE: cwd });
+  // Cada comando no scope dele (escopos.mjs). O sinal vai sempre: no tempo esgotado morre o grupo, não só o shell do scope.
+  const noEscopo = async (bin, args, { tempo }) => {
+    const c = comandoNoEscopo({ bin, args, ambiente: ambiente(), ...escopo });
+    if (!c.escopo) return executar(bin, args, { cwd, tempo, ambiente: c.env, ...(sinal && { sinal }) });
+    const corte = AbortSignal.any([...(sinal ? [sinal] : []), AbortSignal.timeout(tempo)]);
+    corte.addEventListener("abort", c.parar, { once: true });
+    try {
+      const r = await executar(c.comando, c.args, { cwd, tempo, ambiente: c.env, sinal: sinal ?? new AbortController().signal });
+      const { semMemoria, saida } = c.lerFim({ codigo: r.status, saida: r.stderr });
+      return { ...r, stderr: saida, semMemoria: semMemoria && !r.timeout && !sinal?.aborted };
+    } finally { corte.removeEventListener("abort", c.parar); await c.parar(); }
+  };
   const link = join(cwd, "node_modules");
   let criouLink = false;
   try {
@@ -132,8 +145,9 @@ export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar 
       if (lock(cwd) !== null && lock(cwd) === lock(raiz)) {
         try { symlinkSync(join(raiz, "node_modules"), link, "junction"); criouLink = true; } catch (x) { return { ok: false, erro: `ligar node_modules falhou: ${x.message}` }; }
       } else {
-        const r = await executar(process.platform === "win32" ? "npm.cmd" : "npm", ["ci", "--no-audit", "--no-fund"], { cwd, tempo: 300_000, ambiente: ambiente(), ...(sinal && { sinal }) });
+        const r = await noEscopo(process.platform === "win32" ? "npm.cmd" : "npm", ["ci", "--no-audit", "--no-fund"], { tempo: 300_000 });
         if (sinal?.aborted) return { ok: false, parado: true, erro: "parado pelo dono" };
+        if (r.semMemoria) return { ok: false, semMemoria: true, erro: FALTOU_MEMORIA };
         if (r.status !== 0) return { ok: false, erro: `npm ci falhou:
 ${fim(r.stdout || r.stderr)}` };
       }
@@ -145,8 +159,9 @@ ${fim(r.stdout || r.stderr)}` };
     ];
     for (const [nome, args, tempo] of etapas) {
       if (sinal?.aborted) return { ok: false, parado: true, erro: "parado pelo dono" };
-      const r = await executar(process.execPath, args, { cwd, tempo, ambiente: ambiente(), ...(sinal && { sinal }) });
+      const r = await noEscopo(process.execPath, args, { tempo });
       if (sinal?.aborted) return { ok: false, parado: true, erro: "parado pelo dono" };
+      if (r.semMemoria) return { ok: false, semMemoria: true, erro: FALTOU_MEMORIA };
       if (r.status !== 0) return { ok: false, erro: `${nome} falhou:
 ${fim(r.stdout || r.stderr)}` };
     }

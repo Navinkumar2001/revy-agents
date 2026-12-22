@@ -82,6 +82,10 @@ test("tempo esgotado no card ou na base nunca é desculpado", () => {
   assert.equal(falhaSoDaBase(comSaida, { ok: false, saida: "not ok 1 - a", assinatura: "x" }), false);
   assert.equal(comandoParaRepetir(comSaida), null);
   assert.notEqual(comandoParaRepetir({ ...comSaida, assinatura: "x" }), null);
+  const semMemoria = { ...comSaida, assinatura: "x", semMemoria: true };
+  assert.equal(falhaSoDaBase(semMemoria, { ok: false, saida: comSaida.saida }), false);
+  assert.equal(falhaSoDaBase({ ...comSaida, assinatura: "x" }, { ok: false, saida: comSaida.saida }), true);
+  assert.equal(comandoParaRepetir(semMemoria), null);
 });
 
 test("falha parcial: resumo maior que os nomes, ou arquivo inteiro quebrado, não é só da base", () => {

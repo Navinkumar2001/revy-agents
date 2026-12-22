@@ -253,3 +253,16 @@ test("claude órfão que não morre: o card trava com o motivo, sem abrir um seg
   assert.equal(depois.estado, "travou"); assert.match(depois.motivo, /4321/);
   assert.equal(m.chamadas.length, 0);
 });
+
+test("checagem morta por falta de memória: o card diz isso, sem devolver ao Dev como teste que falhou", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { checagem: { rodarChecagem: async () => ({ ok: false, semMemoria: true, saida: "not ok 1 - a\nFaltou memória para os testes.", assinatura: "sem memória", fase: "checagem" }) } });
+  const c = await cardEm(m, banco);
+  await m.esteira.tique(); await m.esteira.ocioso();
+  const depois = await lerCard(banco, c.numero);
+  assert.equal(depois.estado, "travou"); assert.match(depois.motivo, /[Ff]altou memória/);
+  assert.equal(m.chamadas.length, 1, "o Dev não foi chamado de novo");
+  assert.equal(m.falas.some((f) => /testes falharam/i.test(f.texto)), false);
+  // Retomar roda a checagem do que ficou, em vez de dar o pedido por respondido.
+  assert.equal((await tipos(banco, c.numero, "wip")).length, 1);
+});

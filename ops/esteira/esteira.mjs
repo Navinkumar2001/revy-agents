@@ -23,6 +23,7 @@ import { comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, e
 import { linkDoCard } from "./avisos.mjs";
 import { criarNoAr } from "./no-ar.mjs";
 import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
+import { FALTOU_MEMORIA } from "../claude-code/escopos.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, esforcosDoCard, nomeDoEsforco, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
@@ -1233,6 +1234,14 @@ export function criarEsteira({
   }
   const aindaDono = (numero, despacho) => mudar(banco, numero, {}, { despacho });
 
+  // A checagem não deu resposta por causa do computador, não do código: o Dev não tem o que consertar. O `wip` diz ao Retomar que o
+  // código da volta segue sem checagem (temWipSemChecagem).
+  async function travarSemChecagem(numero, motivo, despacho) {
+    const c = await travar(numero, motivo, despacho);
+    if (c) await anotar(numero, "wip", { etapa: "dev", parado: true });
+    return c;
+  }
+
   // Fim de uma volta do Dev: commit, checagem, freios e, passando, a etapa seguinte do ticket (QA, Review) ou o fim dele.
   // Toda escrita leva o despacho. A vaga segue com o card durante a checagem (a rodada só a solta quando o concluir volta).
   async function concluirDev(card, resultado, despacho, entrada) {
@@ -1275,6 +1284,7 @@ export function criarEsteira({
     const desde = desdeDoCard(card, await eventos(banco, numero));
     const r = await naFase(numero, "testes", (sinal) => checar(card, juntos(entrada?.parar.signal, sinal), () => dizer(numero, "testes", LINHAS.testes), { desde, despacho }));
     if (r.travar) return travar(numero, r.travar, despacho);
+    if (r.semMemoria) return travarSemChecagem(numero, `${FALTOU_MEMORIA} Feche o que não usa no computador e retome o card.`, despacho);
     // Teste que falha às vezes (22 dez 2026: três voltas do Dev, 25 min cada, por três testes instáveis diferentes): os que caíram
     // rodam de novo, sozinhos. Passaram: segue como verde, com o aviso de quais foram.
     let instaveis = null;

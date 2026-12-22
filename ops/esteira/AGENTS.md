@@ -40,6 +40,8 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   tique abre um segundo processo nele.
 - Sem scope do systemd, o `claude` e a checagem sobrevivem ao painel que cai: o pid fica na coluna `pid` e a volta (`matarOrfaoDoCard`) só
   mata o que prova ser do card pela linha de comando. No Windows, os processos que o cmd.exe da checagem abriu ficam de fora.
+- A checagem e o portão do brain (`portaoPadrao`) rodam num scope `brain-claude-checagem-*`, com o teto do `claude` (`comandoNoEscopo`,
+  `ops/claude-code/escopos.mjs`). Falta de memória volta como `semMemoria`: o card trava com a frase, não volta ao Dev nem se compara com a main.
 - Toda escrita no fim de uma rodada passa o `despacho` dela: se outra rodada já é dona do card, nada muda (ver o cabeçalho de `esteira.mjs`).
 - A conta e o modelo do card são gravados na criação; o repo e o projeto, quando o card ganha o repo (no pedido ou na pergunta do repo). Nenhum muda depois.
 - Push da branch do card: o `gh` do servidor tem `ADMIN`, `MAINTAIN` ou `WRITE` no repo e ele não está arquivado (`repoRecebePush`).

@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assinaturaDaFalha, checagemDoBrain, coletorDeFalhas, comandoComMarca, rodarChecagem } from "./checagem.mjs";
+import { reiniciarSondaSystemd } from "../claude-code/execucao.mjs";
 
 // Pasta vazia, não a do repositório: com preparo, rodarChecagem tira o atalho de node_modules da pasta (o de uma worktree
 // ligada ao motor sumia no meio da suíte, e todo arquivo de teste seguinte quebrava sem o pg).
@@ -144,4 +146,46 @@ test("tempo esgotado: a saída diz onde o teste estava, e a assinatura segue a m
   const r = await rodarChecagem({ cwd, tempoMs: 1500, checagem: "node -e \"console.log('rodando o teste da agenda');setTimeout(()=>{},30000)\"" });
   assert.equal(r.assinatura, "tempo esgotado");
   assert.match(r.saida, /rodando o teste da agenda[\s\S]*tempo esgotado$/);
+});
+
+// O systemd-run e o systemctl falsos. `rodar(filho, args)`: o papel do comando dentro do scope.
+function noScope(t, rodar) {
+  reiniciarSondaSystemd(); t.after(() => reiniciarSondaSystemd());
+  const paradas = [], comandos = [];
+  const spawn = (cmd, args, o) => {
+    const f = new EventEmitter();
+    f.stdout = new EventEmitter(); f.stderr = new EventEmitter(); f.stdout.setEncoding = () => {}; f.kill = () => {};
+    if (cmd === "systemctl") { paradas.push(args.join(" ")); setImmediate(() => f.emit("close", 0)); return f; }
+    comandos.push({ cmd, args, o }); setImmediate(() => rodar(f, args)); return f;
+  };
+  return { paradas, comandos, escopo: { teto: "2500M", plataforma: "linux", temSystemdRun: true, envPainel: { XDG_RUNTIME_DIR: "/run/user/1" }, sondar: () => ({ ok: true }), spawn } };
+}
+
+test("no Linux com systemd: preparo e checagem saem num scope próprio, sem pid no card, e o scope é parado no fim", async (t) => {
+  const m = noScope(t, (f) => { f.stdout.emit("data", "ok 1 - a\n"); f.emit("exit", 0); f.emit("close", 0); });
+  const pids = [];
+  const r = await rodarChecagem({ cwd, preparo: "npm ci", checagem: "npm test && echo fim", escopo: m.escopo, marca: "abc", aoProcesso: (p) => pids.push(p) });
+  assert.equal(r.ok, true); assert.deepEqual(pids, []);
+  assert.deepEqual(m.comandos.map((c) => [c.cmd, c.args.at(-1), c.o.shell]), [["systemd-run", "npm ci", undefined], ["systemd-run", "npm test && echo fim", undefined]]);
+  assert.equal(m.paradas.length, 2); assert.match(m.paradas[0], /^--user stop brain-claude-checagem-\S+\.scope$/);
+});
+
+test("no scope: tempo esgotado e Parar param o scope", async (t) => {
+  const lento = noScope(t, () => {});
+  assert.equal((await rodarChecagem({ cwd, checagem: "npm test", tempoMs: 50, escopo: lento.escopo })).assinatura, "tempo esgotado");
+  assert.equal(lento.paradas.length, 1);
+  const parado = noScope(t, () => {}), parar = new AbortController();
+  const p = rodarChecagem({ cwd, checagem: "npm test", sinal: parar.signal, escopo: parado.escopo });
+  setTimeout(() => parar.abort(), 30);
+  assert.equal((await p).interrompida, true); assert.equal(parado.paradas.length, 1);
+});
+
+test("no scope: morte por falta de memória volta em palavras, não como teste que falhou", async (t) => {
+  const m = noScope(t, (f, args) => { f.stdout.emit("data", "not ok 1 - a\n"); f.stderr.emit("data", `${args.find((a) => a.includes("oom_kill")).match(/echo (\S+)/)[1]}\n`); f.emit("exit", 1); f.emit("close", 1); });
+  const r = await rodarChecagem({ cwd, checagem: "npm test", escopo: m.escopo });
+  assert.equal(r.ok, false); assert.equal(r.semMemoria, true);
+  assert.match(r.saida, /not ok 1 - a[\s\S]*Faltou memória/); assert.doesNotMatch(r.saida, /oom_kill|revy-sem/);
+  const morto = noScope(t, (f) => { f.emit("exit", null, "SIGKILL"); f.emit("close", null, "SIGKILL"); });
+  assert.equal((await rodarChecagem({ cwd, checagem: "npm test", escopo: morto.escopo })).semMemoria, true);
+  assert.equal((await checagemDoBrain({ cwd, portao: async () => ({ ok: false, semMemoria: true, erro: "Faltou memória" }) })).semMemoria, true);
 });
