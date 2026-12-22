@@ -7,6 +7,7 @@
 //   revy backup                                 faz um backup agora, em /backups (sozinho, um por dia)
 //   revy chave                                  mostra a chave que abre os backups
 //   revy registro <serviço>                     o fim do registro de um serviço (gateway, painel, timer...)
+//   revy terminal <ligar | desligar>            o shell dos agentes neste container; vale depois de reiniciar
 //   revy restaurar <arquivo.gbb> [--substituir] põe um backup de /backups no lugar; com a Revy parada
 //   revy segredos                               o serviço `preparar` do compose: cria a senha do banco, uma vez
 //
@@ -59,12 +60,19 @@ export function idiomaDaInstalacao(ws, env = process.env) {
   return ["pt", "en"].includes(pedido) ? pedido : lerCliente(MODELO_WORKSPACE).idioma;
 }
 
-// O shell do dono fica ligado: o que ele alcança é o container.
+// O shell do dono nasce ligado (o que ele alcança: docs/docker.md) e só aqui, na criação: `revy terminal desligar` fica.
 function criarCliente(ws, env) {
   const idioma = idiomaDaInstalacao(ws, env);
   const modelo = JSON.parse(readFileSync(join(MODELO_WORKSPACE, "config", "cliente.json"), "utf8"));
   mkdirSync(join(ws, "config"), { recursive: true });
   gravarAtomico(join(ws, "config", "cliente.json"), JSON.stringify({ ...modelo, idioma, terminal: true, ocultar: ["whatsapp"] }, null, 2) + "\n");
+}
+
+export function mudarTerminal(ws, pedido) {
+  if (!["ligar", "desligar"].includes(pedido)) throw new Error("uso: revy terminal <ligar | desligar>");
+  const arquivo = join(ws, "config", "cliente.json"), cliente = JSON.parse(readFileSync(arquivo, "utf8"));
+  gravarAtomico(arquivo, JSON.stringify({ ...cliente, terminal: pedido === "ligar" }, null, 2) + "\n");
+  return `terminal ${pedido === "ligar" ? "ligado" : "desligado"}; vale depois de: docker compose restart revy`;
 }
 
 // REVY_NAVEGADOR=0 desliga a tela virtual e o Chromium dela, para máquina com pouca memória.
@@ -362,7 +370,7 @@ export async function restaurar({ ws, casa, arquivo, pedirChave, substituir = fa
 
 // ---- linha de comando ----
 
-const USO = "uso: revy [subir | senha | backup | chave | registro <serviço> | restaurar <arquivo.gbb> [--substituir]]";
+const USO = "uso: revy [subir | senha | backup | chave | registro <serviço> | terminal <ligar | desligar> | restaurar <arquivo.gbb> [--substituir]]";
 
 async function principal([comando = "subir", ...resto]) {
   const casa = homedir(), ws = raizDoWorkspace(), motor = raizDoMotor(), log = (linha) => console.log(noIdioma(idiomaDaInstalacao(ws), linha));
@@ -377,6 +385,7 @@ async function principal([comando = "subir", ...resto]) {
     return log(`backup feito: ${arquivo}`);
   }
   if (comando === "registro") { exigirInstalada(); return console.log(lerRegistro(ws, resto[0])); }
+  if (comando === "terminal") { exigirInstalada(); return log(mudarTerminal(ws, resto[0])); }
   if (comando === "chave") { exigirInstalada(); return log(lerVariaveis(ws).BACKUP_CHAVE); }
   const arquivo = resto.find((a) => !a.startsWith("--"));
   if (comando === "restaurar" && arquivo) {

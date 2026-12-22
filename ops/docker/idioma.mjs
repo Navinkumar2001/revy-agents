@@ -34,13 +34,16 @@ const EN = {
   "Chave do backup: ": "Backup key: ",
   "uso: revy registro <serviço>. Com registro aqui: {0}": "usage: revy registro <service>. With a log here: {0}",
   "nenhum": "none",
+  "uso: revy terminal <ligar | desligar>": "usage: revy terminal <ligar (on) | desligar (off)>",
+  "terminal ligado; vale depois de: docker compose restart revy": "shell on; it applies after: docker compose restart revy",
+  "terminal desligado; vale depois de: docker compose restart revy": "shell off; it applies after: docker compose restart revy",
   "rode no seu terminal: o valor é pedido sem eco": "run this in your own terminal: what you type isn't shown",
   "cancelado": "canceled",
   "BACKUP_CHAVE inválida: precisa ser 32 bytes em base64": "invalid backup key: it must be the 32 bytes in base64 that `revy chave` showed",
   "arquivo cifrado incompleto": "the backup file is incomplete",
   "não é um backup cifrado do brain (cabeçalho inválido)": "this isn't an encrypted Revy backup (invalid header)",
   "não foi possível decifrar: chave errada ou arquivo corrompido": "couldn't open the backup: wrong key or damaged file",
-  "uso: revy [subir | senha | backup | chave | registro <serviço> | restaurar <arquivo.gbb> [--substituir]]": "usage: revy [subir (start) | senha (change password) | backup | chave (show the backup key) | registro <service> (show its log) | restaurar <file.gbb> [--substituir] (restore, replacing)]",
+  "uso: revy [subir | senha | backup | chave | registro <serviço> | terminal <ligar | desligar> | restaurar <arquivo.gbb> [--substituir]]": "usage: revy [subir (start) | senha (change password) | backup | chave (show the backup key) | registro <service> (show its log) | terminal <ligar | desligar> (turn the agents' shell on or off) | restaurar <file.gbb> [--substituir] (restore, replacing)]",
 };
 
 /** noIdioma(idioma, linha) com esta lista: o que não está nela sai como veio. O valor de um {0} também pode ser uma frase da lista. */

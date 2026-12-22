@@ -9,7 +9,7 @@ import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 import { quemEntra } from "../pessoas/senha.mjs";
 import { PEDIDOS_DO_APP } from "../operacao/servico.mjs";
-import { idiomaDaInstalacao, ambienteDosServicos, atenderPedidos, criarSegredos, destinoDoBackup, enderecoPublico, ESPERAS_DO_CLAUDE_MS, instalarClaude, lerRegistro, ligarGitAoGithub, podarExtras, prepararWorkspace, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
+import { idiomaDaInstalacao, ambienteDosServicos, atenderPedidos, criarSegredos, destinoDoBackup, enderecoPublico, ESPERAS_DO_CLAUDE_MS, instalarClaude, lerRegistro, ligarGitAoGithub, mudarTerminal, podarExtras, prepararWorkspace, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
 
 function pasta(t) {
   const base = mkdtempSync(join(tmpdir(), "docker-"));
@@ -234,4 +234,16 @@ test("registro: o fim do que o serviço escreveu; nome errado diz quais existem 
   assert.equal(linhas.length, 50);
   assert.equal(linhas.at(-1), "linha 80");
   for (const nome of [undefined, "../config", "nada"]) assert.throws(() => lerRegistro(ws, nome), /Com registro aqui: gateway/);
+});
+
+test("terminal: desligar tira o shell e a subida seguinte não o devolve", async (t) => {
+  const ws = join(pasta(t), "brain");
+  await prepararWorkspace(ws, { env: {}, senhaDoBanco: "abc123" });
+  const antes = lerCliente(ws);
+  assert.match(mudarTerminal(ws, "desligar"), /desligado/);
+  await prepararWorkspace(ws, { env: {}, senhaDoBanco: "abc123" });
+  assert.deepEqual({ ...lerCliente(ws) }, { ...antes, terminal: false });
+  mudarTerminal(ws, "ligar");
+  assert.equal(lerCliente(ws).terminal, true);
+  assert.throws(() => mudarTerminal(ws, "talvez"), /uso: revy terminal/);
 });
