@@ -677,7 +677,9 @@ test('esteira: duas etapas no mesmo turno viram grupos, a última vem aberta; os
   await abrirBloco(r.p);
   const dobras = r.p.locator('.bt-grupo');
   await dobras.nth(1).waitFor();
-  assert.deepEqual(await dobras.locator(':scope > summary').allInnerTexts().then((l) => l.map((x) => x.replace(/\s+/g, ' ').trim())), ['Entender · 2 passos', 'Fazer · 2 passos']);
+  // Só com os nós ligados: o bloco vivo se redesenha, e o innerText de um nó que já saiu vem sem os espaços do layout.
+  const titulos = await doLigado(() => dobras.locator(':scope > summary').evaluateAll((l) => (l.every((x) => x.isConnected) ? l.map((x) => x.innerText.replace(/\s+/g, ' ').trim()) : null)));
+  assert.deepEqual(titulos, ['Entender · 2 passos', 'Fazer · 2 passos']);
   assert.equal((await r.p.locator('.cv-msg.digitando .bt-etq').innerText()).trim(), 'Fazer ·', 'o topo diz a etapa que roda');
   assert.deepEqual(await dobras.evaluateAll((l) => l.map((d) => d.open)), [false, true]);
   assert.match(await r.p.locator('.cv-msg.digitando .cv-parcial').innerText(), /^Relatório\s[\s\S]*Agora o resto\./);
@@ -3386,6 +3388,9 @@ test('bloco no card: a etapa que roda é o bloco vivo com grupos; as feitas são
   assert.deepEqual(await bloco.locator('.bt-grupo').evaluateAll((l) => l.map((d) => d.open)), [false, true, true]);
   assert.equal(await bloco.locator('.cv-passo-saida.erro').evaluate((d) => d.open), true);
   await grupos.nth(2).locator(':scope > summary').click();
+  // A escolha é gravada no toggle, um instante depois do clique; dali em diante as leituras não a desfazem.
+  await r.p.waitForFunction(() => !document.querySelectorAll('.cv-msg.digitando .cv-cartao.bt.ao-vivo .bt-grupo')[2].open, null, { timeout: 3000 });
+  await r.p.waitForTimeout(800);
   assert.equal(await bloco.locator('.bt-grupo').nth(2).evaluate((d) => d.open), false);
   assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(r.erros, []);
@@ -3584,7 +3589,6 @@ test('bloco v2: abrir um recolhível deixa o que foi clicado no lugar e abre par
   await r.p.locator('#conversa').evaluate((e) => { e.scrollTop = e.scrollHeight; });
   await r.p.waitForTimeout(300);
   for (const alvo of [linhasFeitas(r.p).nth(3).locator('.cv-cartao-topo'), linhasFeitas(r.p).nth(2).locator('.cv-cartao-topo'), blocoVivo(r.p).locator('.bt-grupo').first().locator(':scope > summary')]) {
-    await alvo.scrollIntoViewIfNeeded();
     // O que vale é onde o recolhível estava NO CLIQUE. Medir antes do clique falhava às vezes: o fim da conversa (grudado) anda a
     // cada passo novo e o clique do Playwright ainda rola o alvo até o meio quando ele não está estável; o topo lido antes ficava velho.
     await marcarTopoNoClique(r.p);
@@ -4826,6 +4830,7 @@ test('na hora: no card com a etapa rodando, a fala aparece já e ganha "Na fila"
     await cardParado(estado, msgs, { entregue: true, id: 'm-na-fila' })(p);
   } });
   await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  estado.passos = []; // como no servidor, o que já saiu não se repete: um começo de etapa de novo diria que ele já leu a mensagem
   const texto = 'usa o ícone novo';
   await r.p.locator('#pedido').fill(texto);
   await r.p.locator('#pedido').press('Enter');

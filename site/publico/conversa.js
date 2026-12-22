@@ -1795,9 +1795,12 @@ function atualizarCartao(card, t) {
   // A lista ao vivo rola dentro do bloco (altura fixa no CSS) e acompanha o fim, a não ser que a pessoa tenha subido nela.
   const antes = det.querySelector('.cv-cartao-dentro'), topo = antes?.scrollTop ?? 0;
   const noFim = !antes || antes.scrollHeight - antes.scrollTop - antes.clientHeight < 40;
+  // O que a pessoa acabou de abrir aqui dentro é redesenhado junto: a âncora passa para o nó novo, e a lista não corre para o fim.
+  const tocado = antes && ancoraDoToque ? [...antes.querySelectorAll(RECOLHIVEL)].indexOf(ancoraDoToque.el) : -1;
   antes?.remove();
   const novo = conteudoDoCartao(card); det.append(novo);
-  novo.scrollTop = noFim ? novo.scrollHeight : topo;
+  novo.scrollTop = noFim && tocado < 0 ? novo.scrollHeight : topo;
+  if (tocado >= 0) ancoraDoToque.el = novo.querySelectorAll(RECOLHIVEL)[tocado] ?? ancoraDoToque.el;
 }
 // A fase do servidor e a espera do card (antes de a etapa ter passos) usam o mesmo topo vivo, sem nada para abrir.
 function blocoVivo(texto, { desde = null, classe = '' } = {}) {
