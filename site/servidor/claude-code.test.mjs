@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { symlinkSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { notaDoNome } from '../../ops/agente/nome-do-agente.mjs';
 import { criarClaudeCode, LIMITE_DE_AJUDANTES_DO_CARD, notaDaPasta } from './claude-code.mjs';
 import { LIMITE } from '../../ops/agente/ajudantes.mjs';
 import { criarVagas } from '../../ops/claude-code/vagas.mjs';
@@ -853,7 +854,7 @@ test('módulo subagentes: o chat ganha Agent, o hook e a orientação de modelo 
   await cc.enviar({ texto: 'oi', conversa: conversa(3), pessoa: 'ana', modelo: 'claude-code-deepseek' });
   const [desligado, assinatura, provedor] = chamadas;
   assert.equal(desligado.ajudantes, false);
-  assert.match(desligado.sistema, /^## Sua pasta\n[^#]*$/, 'só a pasta dela, sem orientação de ajudantes');
+  assert.match(desligado.sistema, /^Meu nome é Revy\.[^\n]*\n\n## Sua pasta\n[^#]*$/, 'só o nome e a pasta dela, sem orientação de ajudantes');
   assert.ok(!desligado.settings.permissions.allow.includes('Agent'));
   for (const c of [assinatura, provedor]) {
     assert.equal(c.ajudantes, true);
@@ -979,12 +980,12 @@ test('enviar com a Revy: mcpConfig leva a Composio da Revy; com agente, o AGENTE
   assert.equal(chamadas[0].mcpConfig.mcpServers.composio.env.BRAIN_AGENTE, 'financas');
   assert.ok(chamadas[0].settings.permissions.allow.includes('mcp__composio__*'));
   await cc.enviar({ texto: 'oi', conversa: '8d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana', agente: 'revy' });
-  assert.equal(chamadas[1].sistema, notaDaPasta(join(raiz, 'privado', 'ana')));
+  assert.equal(chamadas[1].sistema, `${notaDoNome(raiz)}\n\n${notaDaPasta(join(raiz, 'privado', 'ana'))}`);
   assert.equal(chamadas[1].mcpConfig.mcpServers.composio.env.BRAIN_AGENTE, 'revy');
   assert.equal(chamadas[1].mcpConfig.mcpServers.composio.env.BRAIN_PESSOA, 'ana');
   assert.ok(chamadas[1].settings.permissions.allow.includes('mcp__composio__*'));
   await cc.enviar({ texto: 'oi', conversa: '9d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana' });
-  assert.equal(chamadas[2].sistema, notaDaPasta(join(raiz, 'privado', 'ana')));
+  assert.equal(chamadas[2].sistema, `${notaDoNome(raiz)}\n\n${notaDaPasta(join(raiz, 'privado', 'ana'))}`);
 });
 
 test('enviar com agente sem AGENTE.md em disco monta o texto do registro', async (t) => {
