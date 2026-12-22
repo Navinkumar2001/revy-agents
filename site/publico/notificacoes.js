@@ -4,6 +4,7 @@
 // As frases saem de sino-itens.mjs; aqui ficam a leitura, as decisões (mesmas rotas, CSRF e checagens de antes) e os pop-ups.
 // O × de cada item e o "Limpar" do cabeçalho só tiram do sino (sino-dispensa.mjs, guardado no servidor por item e versão):
 // não decidem nada, e o item segue decidível na conversa do agente ou em "Esperando você".
+import { escolherSozinho } from './fuso.mjs';
 import { locale, tx } from './idioma.mjs';
 import { decidirPedido } from '/decidir-aprovacao.mjs';
 import { agruparColheita, resumoDaProposta, tipoDe } from '/fila-modelo.mjs';
@@ -66,6 +67,7 @@ if (botao) {
     if (o?.renovar) { const d = await (await fetch('/api/agente', { cache: 'no-store' })).json(); if (typeof d.csrf === 'string') csrf = d.csrf; return csrf; }
     return csrf || (csrf = await (csrfLendo ??= lerJunto('/api/agente').then(r => r.json()).then(d => d.csrf).finally(() => { csrfLendo = null; })));
   };
+  escolherSozinho(pegarCsrf);
   const vivos = () => aprovacoes.filter(a => a.expira > Date.now());
   const ctx = () => ({ agentes, agora: Date.now() });
 

@@ -18,8 +18,10 @@ import { ehDeEvento, executorDe, validarEntrega, validarGatilho } from "./evento
 import { filaNoBanco } from "./fila.mjs";
 import { lerFonte, repoDaBusca } from "./fontes.mjs";
 import { criarGitHub } from "./github.mjs";
+import { fuso } from "../comum/fuso.mjs";
+import { tx } from "../comum/texto.mjs";
 
-const hora = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
+const hora = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { timeZone: fuso(), hour: "2-digit", minute: "2-digit" });
 const curta = (err) => String(err?.message ?? err).replace(/\s+/g, " ").trim().slice(0, 120);
 
 const comTeto = (promessa, ms) => {
@@ -85,10 +87,10 @@ export async function consultarFontes({ raiz, agora = Date.now(), fila, ler, env
         // Gravado antes de enviar: se o envio quebrar, o aviso não se repete a cada consulta.
         await fila.gravarFonte(cron.id, { falhas: n, avisada: fonte.avisada || avisar });
         if (avisar) {
-          const texto = `A rotina "${cron.nome ?? cron.id}" não consegue ler a fonte desde ${hora(agora - (n - 1) * CONSULTA_MS)}: ${curta(err)}. Tento de novo a cada ${Math.round(CONSULTA_MS / 60_000)} min, em horário comercial.`;
+          const texto = tx`A rotina "${cron.nome ?? cron.id}" não consegue ler a fonte desde ${hora(agora - (n - 1) * CONSULTA_MS)}: ${curta(err)}. Tento de novo a cada ${Math.round(CONSULTA_MS / 60_000)} min, em horário comercial.`;
           if (enviar) await enviar("dono", texto).catch(() => {});
           else log({ id: cron.id, pessoa: cron.pessoa, erro: "sem canal de entrega" });
-          registrarAviso(raiz, { tipo: "alerta", titulo: `Rotina ${cron.nome ?? cron.id}: fonte sem leitura`, texto, agora });
+          registrarAviso(raiz, { tipo: "alerta", titulo: tx`Rotina ${cron.nome ?? cron.id}: fonte sem leitura`, texto, agora });
         }
         continue;
       }
@@ -193,7 +195,7 @@ export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, pergu
     try {
       // Agente apagado: roda na Revy da pessoa e o dono fica sabendo (como nas rotinas de horário).
       const { agente, perdido } = agenteDaRotina(raiz, c);
-      if (perdido) registrarAviso(raiz, { tipo: "alerta", titulo: c.nome || c.pedido, texto: `A rotina "${c.nome || c.pedido}" era do agente ${c.agente}, que não existe mais. Ela rodou com a Revy.`, agora });
+      if (perdido) registrarAviso(raiz, { tipo: "alerta", titulo: c.nome || c.pedido, texto: tx`A rotina "${c.nome || c.pedido}" era do agente ${c.agente}, que não existe mais. Ela rodou com a Revy.`, agora });
       await rotinas?.marcar(sessao, c);
       try {
         const texto = String(await perguntar(c.pessoa, mensagemDoItem(c, prox.dados, nota), sessao, agente));

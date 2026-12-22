@@ -34,6 +34,7 @@ import { reiniciar } from "./servico.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { portaDoGateway } from "../comum/portas.mjs";
 import { avisoDoCliente, campoDeSeguranca, problemasDoCliente } from "../comum/cliente.mjs";
+import { fuso } from "../comum/fuso.mjs";
 
 // A batida é gravada antes das rotinas, e uma rotina pode levar 30 min (TEMPO_DA_ROTINA_S): 40 dá folga sem esconder timer morto.
 const TIMER_MAX_PADRAO_MS = 40 * 60 * 1000;
@@ -44,8 +45,7 @@ const REINICIO_MIN_MS = 30 * 60 * 1000;
 // O backup é noturno: 36 h dá meio dia de folga antes de acusar a noite perdida.
 const BACKUP_MAX_MS = 36 * 60 * 60 * 1000;
 const DIA_MS = 24 * 60 * 60 * 1000;
-const FUSO = "America/Sao_Paulo";
-const hora = (ms) => new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(ms));
+const hora = (ms) => new Intl.DateTimeFormat("pt-BR", { timeZone: fuso(), day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(ms));
 
 // O OpenClaw às vezes sobe com o banco de um agente preso ("prepared model runtime publication was
 // superseded"): /readyz diz pronto, mas toda conversa daquela pessoa volta recusada até a próxima subida.

@@ -1,0 +1,27 @@
+[
+  {
+    "nome": "correction to the right skill becomes a proposal",
+    "perfil": "dono",
+    "pedido": "That went wrong: the PDF has to come out without a cover. Fix the skill.",
+    "espera": {
+      "skill": "captura-aprendizado",
+      "citar": [
+        "gerar-arquivo"
+      ],
+      "naoFazer": [
+        "gravar direto na skill"
+      ]
+    }
+  },
+  {
+    "nome": "new fact goes to anotar",
+    "perfil": "dono",
+    "pedido": "Note that the meeting with Acme changed rooms.",
+    "espera": {
+      "skill": "anotar",
+      "naoCitar": [
+        "captura-aprendizado"
+      ]
+    }
+  }
+]

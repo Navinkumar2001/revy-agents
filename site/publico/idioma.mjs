@@ -36,6 +36,8 @@ export function criarTxDado(frases) {
   };
 }
 export const txDado = criarTxDado(idioma === 'en' ? (await import('/idiomas/en-agente.mjs')).default : null);
+// O valor de uma linha do pedido de aprovação: só a data escrita por nós muda; o resto é da pessoa.
+export const txData = idioma === 'en' ? (await import('/idiomas/en-pedidos.mjs')).dataDoPedido : (v) => v;
 
 // Para um trecho de HTML: traduz só as frases dentro dele, com os buracos no lugar ("Apagar {0}"), e depois põe os valores.
 // O que entra pelos valores não é traduzido: é dado, ou já veio traduzido.

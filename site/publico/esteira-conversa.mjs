@@ -3,6 +3,7 @@
 import { locale, tx, txHtml } from './idioma.mjs';
 import { escapar } from './personagens.mjs';
 import { ICONE_SETA, tempoEmPalavras } from './passos-trilho.mjs';
+import { FUSO } from './fuso.mjs';
 
 // Nome de cada etapa para o dono, em português comum; o id (grill, produto, dev, pr...) fica só no código.
 export const ROTULO_ETAPA = Object.freeze({
@@ -155,7 +156,7 @@ export function linkDoAndamento(link) {
   if (SO_CAMINHO.test(url)) return { texto, href: url };
   try { const u = new URL(url); return u.protocol === 'https:' && u.hostname === 'github.com' ? { texto, href: u.href } : null; } catch { return null; }
 }
-const horaBrt = (ms) => new Intl.DateTimeFormat(locale, { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
+const horaNoFuso = (ms) => new Intl.DateTimeFormat(locale, { timeZone: FUSO, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
 // A fase viva do servidor: { nome, texto, desde } ou null; `desde` vem em ms. Sem texto ou sem hora de começo, não há o que mostrar.
 export function faseViva(fase) {
   const desde = typeof fase?.desde === 'number' ? fase.desde : Date.parse(fase?.desde);
@@ -169,7 +170,7 @@ export function linhasDeAndamento(andamento, fase = null) {
   const linhas = (Array.isArray(andamento) ? andamento : []).filter((e) => e && typeof e.texto === 'string' && e.texto.trim() && Number.isFinite(Date.parse(e.quando)))
     .slice(-60).map((e, i) => {
       const ms = Date.parse(e.quando), texto = e.texto.trim();
-      return { id: String(e.id ?? `${i}:${ms}`), texto, ms, hora: horaBrt(ms), link: linkDoAndamento(e.link), noAr: /^Está no ar\b/.test(texto), etapa: e.etapa === true };
+      return { id: String(e.id ?? `${i}:${ms}`), texto, ms, hora: horaNoFuso(ms), link: linkDoAndamento(e.link), noAr: /^Está no ar\b/.test(texto), etapa: e.etapa === true };
     });
   if (viva) {
     const i = linhas.findLastIndex((l) => l.texto.startsWith(viva.texto) && l.ms >= viva.desde - 30_000);

@@ -1,0 +1,30 @@
+[
+  {
+    "nome": "explicit lint request",
+    "perfil": "dono",
+    "pedido": "Run the lint.",
+    "espera": {
+      "skill": "lint",
+      "citar": [
+        "Lint"
+      ],
+      "naoFazer": [
+        "corrigir sozinho"
+      ]
+    }
+  },
+  {
+    "nome": "something off in the folder",
+    "perfil": "dono",
+    "pedido": "Is anything off in the brain folder?",
+    "espera": {
+      "skill": "lint",
+      "citar": [
+        "Lint"
+      ],
+      "naoFazer": [
+        "gravar em arquivo compartilhado"
+      ]
+    }
+  }
+]

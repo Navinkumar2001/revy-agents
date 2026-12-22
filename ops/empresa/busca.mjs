@@ -10,6 +10,7 @@ import { PASTAS_INTERNAS } from "../comum/caminhos.mjs";
 import { podeVer } from "./projetos.mjs";
 import { RESPOSTA_COM_WHATSAPP } from "../conexoes/whatsapp-pessoal/rastro.mjs";
 import { semAcento as normalizar } from "../comum/util.mjs";
+import { fuso } from "../comum/fuso.mjs";
 
 export const MAX_RESULTADOS = 10;
 const CANDIDATOS = 100;
@@ -117,7 +118,7 @@ async function nosArquivos({ raiz, pessoa, banco, texto }) {
 }
 
 const ehDono = (raiz, pessoa) => lerPessoas(raiz)[pessoa]?.dono === true;
-const dia = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(d);
+const dia = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: fuso() }).format(d);
 
 async function nasConversas({ raiz, pessoa, banco, texto }) {
   const dono = ehDono(raiz, pessoa);

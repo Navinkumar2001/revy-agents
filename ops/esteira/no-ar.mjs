@@ -3,10 +3,12 @@
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { uma } from "./avisos.mjs";
 import { esperandoDeploy, evento, eventos } from "./cards.mjs";
+import { fuso } from "../comum/fuso.mjs";
+import { tx } from "../comum/texto.mjs";
 
 const LIMITE_MOTIVO = 200;
 
-const hora = (data) => new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(data);
+const hora = (data) => new Intl.DateTimeFormat("pt-BR", { timeZone: fuso(), hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(data);
 
 export function criarNoAr({ banco, deploy, avisos, anotar = (numero, tipo, dados) => evento(banco, numero, tipo, dados), agora = () => Date.now(), segredos = segredosPadrao }) {
   // `entrou` que já não precisa de olhar (no ar, ou de outro repo e já dito): evita reler o banco a cada tique.
@@ -47,13 +49,13 @@ export function criarNoAr({ banco, deploy, avisos, anotar = (numero, tipo, dados
     else if (sit.fase === "subindo") await dizer("subindo", "Subindo agora.");
     else if (sit.fase === "falhou") {
       const m = motivo(sit.motivo);
-      if (await dizer(`falhou:${m}`, `Não subiu: ${m}. O que estava no ar continua.`)) await telegram(`Não subiu: ${uma(card.titulo)}: ${m}`, card.conversa, "deploy-falhou");
+      if (await dizer(`falhou:${m}`, `Não subiu: ${m}. O que estava no ar continua.`)) await telegram(tx`Não subiu: ${uma(card.titulo)}: ${m}`, card.conversa, "deploy-falhou");
     } else if (sit.fase === "caido") {
       const quem = sit.servicos.map(uma).join(", ");
-      if (await dizer(`caido:${quem}`, `Subiu, mas o ${quem} não voltou.`)) await telegram(`${uma(card.titulo)}: subiu, mas o ${quem} não voltou.`, card.conversa, "deploy-falhou");
+      if (await dizer(`caido:${quem}`, `Subiu, mas o ${quem} não voltou.`)) await telegram(tx`${uma(card.titulo)}: subiu, mas o ${quem} não voltou.`, card.conversa, "deploy-falhou");
     } else if (sit.fase === "no-ar") {
       const quando = sit.quando instanceof Date ? sit.quando.toISOString() : new Date(agora()).toISOString();
-      if (await dizer("no-ar", "Está no ar.")) await telegram(`Está no ar: ${uma(card.titulo)}`, card.conversa, "no-ar");
+      if (await dizer("no-ar", "Está no ar.")) await telegram(tx`Está no ar: ${uma(card.titulo)}`, card.conversa, "no-ar");
       await anotar(card.numero, "no-ar", { commit: entrou.commit, quando, entrou: entrou.id });
       encerrados.add(entrou.id);
     }

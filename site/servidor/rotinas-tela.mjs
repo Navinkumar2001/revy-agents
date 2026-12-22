@@ -12,8 +12,8 @@ import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { descreverExecutor, descreverGatilho, ehDeEvento } from '../../ops/rotinas/evento.mjs';
 import { horarioCron } from '../publico/criar.mjs';
 import { CONTROLE, proximaExecucao } from './estado.mjs';
+import { fuso } from '../../ops/comum/fuso.mjs';
 
-const FUSO = 'America/Sao_Paulo';
 const LINHAS_DO_LOG = 2000;
 const MAX_NOME = 60;
 const MAX_HOJE = 12;
@@ -184,7 +184,7 @@ export function estadoRotinas(raiz, { agora = Date.now() } = {}) {
   const deEvento = moduloLigado('rotinasEvento', raiz) ? todos.filter(ehDeEvento) : [];
   const registro = lerPessoas(raiz);
   const log = gruposDoLog(raiz);
-  const dia = new Intl.DateTimeFormat('en-CA', { timeZone: FUSO }).format(new Date(agora));
+  const dia = new Intl.DateTimeFormat('en-CA', { timeZone: fuso() }).format(new Date(agora));
 
   const rotinas = crons.map((cron) => {
     let horario = null;
@@ -215,7 +215,7 @@ export function estadoRotinas(raiz, { agora = Date.now() } = {}) {
 
   const comRotina = new Set([...rotinas.map((r) => r.pessoa), ...deEvento.map((c) => c.pessoa)]);
   const pessoas = Object.keys(registro).filter((id) => SLUG.test(id) && objeto(registro[id]) && comRotina.has(id)).map((id) => ({ id, nome: nomeDe(id) }));
-  return { agora: new Date(agora).toISOString(), dia, fuso: FUSO, pessoas, rotinas };
+  return { agora: new Date(agora).toISOString(), dia, fuso: fuso(), pessoas, rotinas };
 }
 
 // Ligar ou mudar o horário de uma rotina. A ordem das checagens: rotina, valor, lembrete de uma vez.

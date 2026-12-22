@@ -39,6 +39,7 @@ import { copiarHistorico as copiarConversas } from "../canal/historico.mjs";
 import { alvoDaConversa, alvoDaPessoa, enviarAPessoaNoTelegram, enviarPeloBotDoAgente, telegramMultipessoaLigado } from "../canal/telegram-pessoas.mjs";
 import { REVY, idDaEntrada, pessoaDaEntrada } from "../agente/agentes.mjs";
 import { cuidarDasSessoes } from "../canal/sessoes.mjs";
+import { tx } from "../comum/texto.mjs";
 import { contaDoZapDaEntrada, enviarWhatsapp, numeroParaEnvio, pessoasComWhatsapp, whatsappAtivo, whatsappLigado } from "../canal/whatsapp.mjs";
 import { atualizarIndice } from "../empresa/busca.mjs";
 import { acaoDoTitulo, registroNoBanco } from "../aprovacao/aprovacao.mjs";
@@ -241,7 +242,7 @@ export function rotinasDoTimer(raiz, { enviar, abrirBanco = bancoPreguicoso({ ra
       const abertos = (await registro.listar(0)).filter((r) => r.tipo === "liberar" && r.cron === c.id && r.estado === "pendente").map((r) => r.tool);
       for (const tool of puladas) if (!abertos.includes(tool)) await registro.gravar(pedidoDeLiberar(c, tool));
       if (enviar) await enviar(c.pessoa, perguntaDeLiberar(c, puladas)).catch(() => {});
-      await push.avisar(c.pessoa, { titulo: "Rotina pulou uma ação", corpo: perguntaDeLiberar(c, puladas), url: "/conversa", tag: `liberar-${c.id}` }).catch(() => {});
+      await push.avisar(c.pessoa, { titulo: tx("Rotina pulou uma ação"), corpo: perguntaDeLiberar(c, puladas), url: "/conversa", tag: `liberar-${c.id}` }).catch(() => {});
     },
     // Rotina que parou esperando o "sim" de uma ação arriscada: aceito, o timer manda o "pode fazer" na
     // mesma sessão; recusado ou vencido, a rotina fica por isso.
@@ -287,7 +288,7 @@ export async function lacosDeAprendizado({ raiz, agora = Date.now(), perguntar, 
     const c = await colherTudo(raiz, { agora, sinais, pendentes: () => pendentes(raiz) });
     guardarColheita(raiz, c.candidatos, agora);
     const dono = primeiroDono(raiz);
-    if (enviar && dono && c.candidatos.length) await enviar(dono, `${formatar(c)}\n\nPara aprovar propostas, responda com os números, por exemplo: 1, 3`);
+    if (enviar && dono && c.candidatos.length) await enviar(dono, `${formatar(c)}\n\n${tx("Para aprovar propostas, responda com os números, por exemplo: 1, 3")}`);
     feitos.push("colheita");
   }
   if (quais.promocao) {
@@ -485,7 +486,7 @@ export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "
   // Quem propôs precisa saber; a proposta antiga já traz o motivo (sem casos).
   for (const p of expiradas) {
     if (!enviar) break;
-    const aviso = p.motivo ? `Sua proposta ${p.id} expirou: ${p.motivo}` : `Sua proposta ${p.id} expirou sem resposta do dono.`;
+    const aviso = p.motivo ? tx`Sua proposta ${p.id} expirou: ${p.motivo}` : tx`Sua proposta ${p.id} expirou sem resposta do dono.`;
     await enviar(p.pessoa, aviso).catch(() => {});
   }
   if (rapida && temFila(raiz)) {

@@ -25,8 +25,8 @@ import { lerTetos, pastaDoBrain, validarTetos } from "../operacao/consumo.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { diaDe } from "../comum/erros.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { fuso } from "../comum/fuso.mjs";
 
-const FUSO = "America/Sao_Paulo";
 const SALDO_MS = 15 * 60 * 1000;
 const FALHA_MS = 4 * 60 * 1000;
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -35,7 +35,7 @@ const ESTADOS = ["ok", "sem-saldo", "chave-recusada", "erro", "sem-resposta", "s
 const MOEDAS = ["USD", "CNY"];
 export const SEM_SALDO = "provedor não informa saldo";
 
-const horaDe = (ms) => Number(new Intl.DateTimeFormat("en-US", { timeZone: FUSO, hourCycle: "h23", hour: "numeric" }).format(new Date(ms)));
+const horaDe = (ms) => Number(new Intl.DateTimeFormat("en-US", { timeZone: fuso(), hourCycle: "h23", hour: "numeric" }).format(new Date(ms)));
 
 // O que cada provedor conhecido oferece. Provedor fora desta lista fica sem conferência.
 const CONHECIDOS = {

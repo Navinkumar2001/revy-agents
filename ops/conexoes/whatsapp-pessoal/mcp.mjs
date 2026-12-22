@@ -18,6 +18,7 @@ import { chamarServico, DIAS_GUARDADOS, donoDoWhatsapp, MAX_SAIDA, MAX_TEXTO_ENV
 import { guardaDe } from "./guarda.mjs";
 import { anotarLeitura } from "./rastro.mjs";
 import { numeroLegivel } from "./mensagens.mjs";
+import { instanteLocal, noFuso } from "../../comum/fuso.mjs";
 
 const MAX_MENSAGEM = 2000, MAX_PREVIA = 200;
 const texto = (description, extra = {}) => ({ type: "string", description, ...extra });
@@ -38,14 +39,13 @@ export const FERRAMENTAS = [
     { conversa: texto("id da conversa (de listar_conversas) ou o nome exato"), id: texto("id da mensagem de áudio") }, ["conversa", "id"]),
 ];
 
-const FUSO = "America/Sao_Paulo";
-const HORA = new Intl.DateTimeFormat("sv-SE", { timeZone: FUSO, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+const HORA = noFuso("sv-SE", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 const hora = (ms) => HORA.format(new Date(ms));
 
 export function momento(v, { fim = false } = {}) {
   if (v === undefined || v === null || v === "") return null;
   const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(?::\d{2})?)?$/.exec(String(v).trim());
-  const d = m ? new Date(`${m[1]}T${m[2] ?? "00:00"}:00-03:00`) : null;
+  const d = m ? new Date(instanteLocal(m[1], m[2] ?? "00:00")) : null;
   if (!d || Number.isNaN(d.getTime())) throw erro(400, "de e ate: use AAAA-MM-DD ou AAAA-MM-DDTHH:MM.");
   return fim && !m[2] ? new Date(d.getTime() + 86_400_000) : d;
 }

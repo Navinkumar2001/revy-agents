@@ -2,6 +2,7 @@
 // `avisarAgente`, o mesmo evento vai também ao push e ao sino (ops/operacao/aviso-de-agente.mjs).
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { ROTULO_DO_EVENTO } from "../operacao/aviso-de-agente.mjs";
+import { tx } from "../comum/texto.mjs";
 
 const LIMITE_MOTIVO = 200;
 export const uma = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
@@ -17,19 +18,19 @@ export function linkDoCard(conversa, env = process.env) {
 export function textoDoAviso(card, { link = null, segredos = segredosPadrao() } = {}) {
   const base = `${uma(card?.titulo)} (${uma(card?.repo)})`;
   let texto;
-  if (card?.estado === "pr-pronta") texto = `PR pronta: ${base}`;
+  if (card?.estado === "pr-pronta") texto = tx`PR pronta: ${base}`;
   else if (card?.estado === "travou") {
     // Mascara o motivo inteiro antes de juntar e cortar: um segredo no limite dos 200 não deixa prefixo solto.
     let motivo = uma(mascarar(card.motivo, segredos));
     if (motivo.length > LIMITE_MOTIVO) motivo = `${motivo.slice(0, LIMITE_MOTIVO)}…`;
-    texto = `Travou: ${base}: ${motivo}`;
+    texto = tx`Travou: ${base}: ${motivo}`;
   } else return null;
   return link ? `${texto} ${link}` : texto;
 }
 
 // As opções sem a marca "(Recommended)" que o Claude põe na preferida; a preferida ganha "(recomendada)".
 const RECOMENDADA = /\s*\((?:recommended|recomendad[oa])\)/gi;
-const opcaoDoAviso = (label) => { const t = uma(label); const limpa = uma(t.replace(RECOMENDADA, "")); return limpa === t ? limpa : `${limpa} (recomendada)`; };
+const opcaoDoAviso = (label) => { const t = uma(label); const limpa = uma(t.replace(RECOMENDADA, "")); return limpa === t ? limpa : tx`${limpa} (recomendada)`; };
 
 // A pergunta do card para a conversa do Telegram com o bot do agente: o card, cada pergunta com as opções numeradas e como
 // responder. Vai pelo bot do agente, onde o dono responde direto (site/servidor/telegram-painel.mjs lê o número ou o texto).
@@ -41,7 +42,7 @@ export function textoDaPergunta(card, lista, { link = null } = {}) {
     return [`${varias ? `${i + 1}) ` : ""}${uma(p.question)}`, ...opcoes.map((o, k) => `${k + 1}. ${opcaoDoAviso(o.label)}`)].join("\n");
   });
   const algumaOpcao = perguntas.some((p) => Array.isArray(p.options) && p.options.length);
-  const como = !algumaOpcao ? "Responda aqui." : varias ? "Responda com um número por pergunta (por exemplo: 1, 2) ou escreva." : "Responda com o número ou escreva.";
+  const como = !algumaOpcao ? tx("Responda aqui.") : varias ? tx("Responda com um número por pergunta (por exemplo: 1, 2) ou escreva.") : tx("Responda com o número ou escreva.");
   return [`Card #${card?.numero}: ${uma(card?.titulo)}`, ...blocos, como, ...(link ? [link] : [])].join("\n\n");
 }
 
@@ -63,19 +64,19 @@ export function criarAvisos({ enviarAoDono, enviarPeloAgente = null, cardDe = nu
 
 // O título curto de cada evento do card no push e no sino (o Telegram tem os dele, acima). Sem o texto da conversa.
 const TITULO_DO_EVENTO = {
-  "pr-pronta": (c) => `PR pronta: ${c.titulo}`,
-  travou: (c) => `Travou: ${c.titulo}`,
-  plano: (c) => `Plano pronto para aprovar: ${c.titulo}`,
-  pergunta: (c) => `Tem uma pergunta: ${c.titulo}`,
-  resposta: (c) => `Respondeu no card: ${c.titulo}`,
-  conferir: (c) => `Conferir no ar: ${c.titulo}`,
+  "pr-pronta": (c) => tx`PR pronta: ${c.titulo}`,
+  travou: (c) => tx`Travou: ${c.titulo}`,
+  plano: (c) => tx`Plano pronto para aprovar: ${c.titulo}`,
+  pergunta: (c) => tx`Tem uma pergunta: ${c.titulo}`,
+  resposta: (c) => tx`Respondeu no card: ${c.titulo}`,
+  conferir: (c) => tx`Conferir no ar: ${c.titulo}`,
 };
 
 // O título do push (tela bloqueada): o evento e o número do card. O título do card só entra se é curto e não é o começo do
 // pedido (o card rápido tem o pedido como título). O Telegram e o sino seguem com o título de sempre.
 export const TITULO_CURTO_NO_PUSH = 40;
 export function tituloDoPushDoCard(card, evento) {
-  const rotulo = ROTULO_DO_EVENTO[evento] ?? "Aviso";
+  const rotulo = tx(ROTULO_DO_EVENTO[evento] ?? "Aviso");
   const numero = Number.isSafeInteger(card?.numero) ? ` · card #${card.numero}` : " · card";
   const titulo = uma(card?.titulo), pedido = uma(card?.pedido).toLowerCase();
   const mostra = titulo.length > 0 && titulo.length <= TITULO_CURTO_NO_PUSH && pedido.length > 0 && !pedido.startsWith(titulo.toLowerCase());
@@ -157,7 +158,7 @@ function soTelegram({ enviarAoDono, enviarPeloAgente, cardDe, ligado, env, segre
     plano: (card) => nunca(async () => {
       if (!ligadoAoTelegram(card)) return { enviado: false };
       const link = linkDoCard(card?.conversa, env);
-      const texto = `Card #${card.numero}: o plano de "${uma(card.titulo)}" está pronto para você aprovar.${link ? ` ${link}` : ""}\n\nResponda "aprovar" para seguir, ou "#${card.numero}" e o que mudar.`;
+      const texto = `${tx`Card #${card.numero}: o plano de "${uma(card.titulo)}" está pronto para você aprovar.`}${link ? ` ${link}` : ""}\n\n${tx`Responda "aprovar" para seguir, ou "#${card.numero}" e o que mudar.`}`;
       return { enviado: await peloAgente(card, mascarar(texto, segredos()), true) };
     }),
     // A fala do agente que responde ao dono, quando ele escreveu ao card pelo Telegram. Só pelo bot do agente.

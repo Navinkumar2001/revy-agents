@@ -24,8 +24,9 @@ import { registrarAviso } from "../operacao/avisos.mjs";
 import { avisoDoAmbiente } from "../operacao/aviso-de-agente.mjs";
 import { lerProjeto } from "../empresa/projetos.mjs";
 import { CONTA_DA_PROSPECCAO } from "../prospeccao/config.mjs";
+import { fuso } from "../comum/fuso.mjs";
+import { tx, txFrase } from "../comum/texto.mjs";
 
-const FUSO = "America/Sao_Paulo";
 const MAX_NOME = 50;
 // Agente ocupado (o dono conversando com ele, outra execução da Prospecção, sem vaga de processo): tenta de novo em 2 min,
 // por até 1 h; depois disso a rotina falha e o dono fica sabendo. Painel reiniciado no meio: roda de novo, no máximo 2 vezes.
@@ -38,7 +39,7 @@ const nomeDe = (c) => {
   const n = String(c.nome || c.pedido || "Rotina").replace(/\s+/g, " ").trim();
   return n.length > MAX_NOME ? `${n.slice(0, MAX_NOME - 1)}…` : n;
 };
-const diaDe = (agora) => new Date(agora).toLocaleDateString("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit" });
+const diaDe = (agora) => new Date(agora).toLocaleDateString("pt-BR", { timeZone: fuso(), day: "2-digit", month: "2-digit" });
 
 /** "Rotina: Prospecção da manhã — 17/12" (dia em São Paulo). */
 export const tituloDaRotina = (c, agora) => `Rotina: ${nomeDe(c)} — ${diaDe(agora)}`;
@@ -128,9 +129,9 @@ export function criarRotinasNoChat({ raiz, fila, conversas, claudeCode, enviar, 
     log({ id: c.id, pessoa: c.pessoa, conversa, erro: motivo });
     anotar(c, motivo);
     if (conversa) await naConversa(c, conversa, `_A rotina não terminou: ${motivo}. Escreva aqui para pedir de novo._`);
-    registrarAviso(raiz, { tipo: "alerta", titulo: nomeDe(c), texto: `A rotina "${nomeDe(c)}" não terminou: ${motivo}.`, agora: agora(), ...(conversa && { link: `/conversa?abrir=${conversa}` }) });
+    registrarAviso(raiz, { tipo: "alerta", titulo: nomeDe(c), texto: tx`A rotina "${nomeDe(c)}" não terminou: ${txFrase(motivo)}.`, agora: agora(), ...(conversa && { link: `/conversa?abrir=${conversa}` }) });
     // O push, como o de qualquer agente (aviso-de-agente.mjs): a rotina que falhou pede o dono.
-    if (avisar) { try { await avisar({ pessoa: c.pessoa, agente: c.agente ?? null, evento: "rotina-falhou", titulo: String(c.nome ?? "").trim() ? `A rotina não terminou: ${nomeDe(c)}` : "Rotina não terminou", conversa }); } catch { /* cortesia */ } }
+    if (avisar) { try { await avisar({ pessoa: c.pessoa, agente: c.agente ?? null, evento: "rotina-falhou", titulo: String(c.nome ?? "").trim() ? tx`A rotina não terminou: ${nomeDe(c)}` : tx("Rotina não terminou"), conversa }); } catch { /* cortesia */ } }
     return "falhou";
   }
 

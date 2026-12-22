@@ -7,7 +7,7 @@ const EN = {
   "REVY_SENHA precisa de pelo menos {0} caracteres. Mude no .env e suba de novo.": "REVY_SENHA needs at least {0} characters. Change it in .env and start again.",
   "não gravei o .gitconfig: {0}": "couldn't write .gitconfig: {0}",
   "o banco não respondeu em 90 s: veja docker compose logs banco": "the database didn't answer in 90 s: see docker compose logs banco",
-  "demo: a Duarte Contabilidade está pronta": "demo: Duarte Contabilidade is ready",
+  "demo: a Duarte Contabilidade está pronta": "demo: Duarte Accounting is ready",
   "Claude: baixando (só na primeira vez); o resto já funciona": "Claude: downloading (first time only); everything else already works",
   "Claude: o download não terminou; tento de novo sozinho em {0}. Se continuar, confira a internet e se há 1 GB livre no disco ({1})": "Claude: the download didn't finish; I'll try again by myself in {0}. If it keeps happening, check your internet and that the disk has 1 GB free ({1})",
   "Claude: pronto; entre na sua conta em Configurações": "Claude: ready; sign in to your account in Settings",
@@ -35,17 +35,24 @@ const EN = {
   "uso: revy [subir | senha | backup | chave | restaurar <arquivo.gbb> [--substituir]]": "usage: revy [subir (start) | senha (change password) | backup | chave (show the backup key) | restaurar <file.gbb> [--substituir] (restore, replacing)]",
 };
 
-const escapar = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const padroes = Object.keys(EN).filter((c) => c.includes("{0}")).sort((a, b) => b.length - a.length)
-  .map((c) => [c, new RegExp(`^${c.split(/\{\d\}/).map(escapar).join("([\\s\\S]+?)")}$`)]);
+/** noIdioma(idioma, linha) com esta lista: o que não está nela sai como veio. O valor de um {0} também pode ser uma frase da lista. */
+export function criarNoIdioma(textos) {
+  const escapar = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const padroes = Object.keys(textos).filter((c) => c.includes("{0}")).sort((a, b) => b.length - a.length)
+    .map((c) => [c, new RegExp(`^${c.split(/\{\d\}/).map(escapar).join("([\\s\\S]*?)")}$`)]);
+  return function noIdioma(idioma, linha) {
+    if (idioma !== "en" || typeof linha !== "string") return linha;
+    if (Object.hasOwn(textos, linha)) return textos[linha];
+    // Lista separada por "; ": cada item por si, se todos estão na lista.
+    const itens = linha.split("; "), traduzidos = itens.length > 1 ? itens.map((x) => noIdioma(idioma, x)) : [];
+    if (traduzidos.length && traduzidos.every((x, i) => x !== itens[i])) return traduzidos.join("; ");
+    for (const [chave, regex] of padroes) {
+      const m = regex.exec(linha);
+      if (m) return textos[chave].replace(/\{(\d)\}/g, (_, i) => noIdioma(idioma, m[Number(i) + 1]));
+    }
+    return linha;
+  };
+}
 
 /** A linha no idioma pedido; o que não está na lista sai como veio. */
-export function noIdioma(idioma, linha) {
-  if (idioma !== "en" || typeof linha !== "string") return linha;
-  if (Object.hasOwn(EN, linha)) return EN[linha];
-  for (const [chave, regex] of padroes) {
-    const m = regex.exec(linha);
-    if (m) return EN[chave].replace(/\{(\d)\}/g, (_, i) => m[Number(i) + 1]);
-  }
-  return linha;
-}
+export const noIdioma = criarNoIdioma(EN);

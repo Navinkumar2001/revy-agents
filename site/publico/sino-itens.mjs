@@ -1,7 +1,7 @@
 // O sino em frases: cada coisa que chega vira um item com o rosto de quem pede, uma frase do que aconteceu, uma linha do
 // que fazer e uma ação só. As funções `item*` são puras (o teste roda no node); `montarItem` monta o <li> no navegador.
 // Todo texto que vem de fora (título de pedido, nome de lead, texto de rotina) só entra por textContent.
-import { locale, tx } from './idioma.mjs';
+import { locale, tx, txDado, txData } from './idioma.mjs';
 import { PERSONAGENS } from './personagens.mjs';
 import { linhasDoPedido, maiuscula } from './decidir-aprovacao.mjs';
 import { prazoDoPedido } from './pedido-rotulos.mjs';
@@ -55,18 +55,18 @@ export function venceEm(expira, agora = Date.now()) {
 
 // ---------- pedidos de aprovação (/api/aprovacoes/pendentes) ----------
 // "Você quer mandar um e-mail para ana?" -> "mandar um e-mail para ana"; título antigo ("Clicar em…") só perde a maiúscula.
-const acaoDoTitulo = (t) => minuscula(String(t ?? '').trim().replace(/^Você quer /, '').replace(/\?$/, ''));
+const acaoDoTitulo = (t) => minuscula(txDado(String(t ?? '').trim()).replace(/^(Você quer|Do you want to) /, '').replace(/\?$/, ''));
 const LONGO = /^(Conteúdo|Mensagem|Texto|Código|Conta)$/;
 // Linhas curtas viram a citação ("Acme · Revisão do quadro · Horas: 3"); as longas (o corpo do e-mail) vão recolhidas.
 function citacaoEMais(linhas, onde) {
   const longa = ([r, v]) => v.length > 70 || LONGO.test(r);
   const curtas = linhas.filter((l) => !longa(l));
-  const citacao = curtas.slice(0, 3).map(([r, v]) => (/^\d+([.,]\d+)?$/.test(v) ? `${r}: ${v}` : v)).join(' · ') || null;
+  const citacao = curtas.slice(0, 3).map(([r, v]) => (/^\d+([.,]\d+)?$/.test(v) ? `${txDado(r)}: ${v}` : txData(v))).join(' · ') || null;
   const sobra = linhas.length > curtas.slice(0, 3).length;
   const rotulo = onde === 'Gmail' ? tx('Ver o e-mail inteiro') : linhas.some(([r]) => r === 'Mensagem') ? tx('Ver a mensagem inteira') : tx('Ver os detalhes');
-  return { citacao, mais: sobra ? { rotulo, linhas } : null };
+  return { citacao, mais: sobra ? { rotulo, linhas: linhas.map(([r, v]) => [txDado(r), txData(v)]) } : null };
 }
-const meta = (onde, vence) => ({ onde: onde || '', vence });
+const meta = (onde, vence) => ({ onde: txDado(onde || ''), vence });
 
 export function itemDoPedido(a, { agentes = {}, agora = Date.now() } = {}) {
   const agente = agenteDe(a.agente, agentes), linhas = linhasDoPedido(a), valor = (r) => linhas.find(([x]) => x === r)?.[1];
@@ -74,7 +74,7 @@ export function itemDoPedido(a, { agentes = {}, agora = Date.now() } = {}) {
   if (a.tipo === 'review') {
     const rv = a.review ?? {}, numero = Number.isInteger(rv.numero) ? rv.numero : /#(\d+)/.exec(String(a.titulo ?? ''))?.[1];
     const autor = /^#\d+ de (.+)$/.exec(valor('PR') ?? '')?.[1];
-    const n = Array.isArray(rv.comentarios) ? rv.comentarios.length : Number(valor(tx('Comentários'))) || 0;
+    const n = Array.isArray(rv.comentarios) ? rv.comentarios.length : Number(valor('Comentários')) || 0;
     const explica = typeof rv.explicacao === 'string' && rv.explicacao.trim() ? rv.explicacao.trim() : null;
     return { ...base, autor, numero,
       titulo: tx`${sujeito(agente)} revisou a PR${numero ? ` #${numero}` : ''}${autor ? tx` de ${autor}` : ''}${n ? tx` e achou ${plural(n, tx('ponto'), tx('pontos'))}` : ''}.`,
@@ -82,7 +82,7 @@ export function itemDoPedido(a, { agentes = {}, agora = Date.now() } = {}) {
       pri: { rotulo: tx('Ver review'), acao: 'review' }, sec: null, github: linkDaPR(rv.slug, rv.numero) };
   }
   if (a.tipo === 'liberar') {
-    const nome = valor(tx('Rotina')) ?? tx('sem nome'), acao = valor(tx('Ação que ficou de fora')) ?? '', crua = !acao || /^[\w-]+$/.test(acao.replace(/__/g, '_')) && /_/.test(acao);
+    const nome = valor('Rotina') ?? tx('sem nome'), acao = txDado(valor('Ação que ficou de fora') ?? ''), crua = !acao || /^[\w-]+$/.test(acao.replace(/__/g, '_')) && /_/.test(acao);
     return { ...base, quem: ROTINA,
       titulo: crua ? tx`A rotina ${nome} pulou uma ação: falta a sua permissão.` : tx`A rotina ${nome} não pôde ${acao}: falta a sua permissão.`,
       fazer: crua ? tx('Libere para ela fazer isso daqui para frente.') : tx`Libere para ela ${acao} daqui para frente.`, citacao: null, mais: null,
@@ -90,7 +90,7 @@ export function itemDoPedido(a, { agentes = {}, agora = Date.now() } = {}) {
       feito: { aceitar: tx('Liberado. Na próxima vez ela faz.'), recusar: tx('Ficou como estava.') } };
   }
   if (a.tipo === 'atrasados') {
-    const nome = valor(tx('Rotina')) ?? tx('sem nome'), n = Number(valor(tx('Itens que já esperavam'))) || 0;
+    const nome = valor('Rotina') ?? tx('sem nome'), n = Number(valor('Itens que já esperavam')) || 0;
     return { ...base, quem: ROTINA,
       titulo: tx`A rotina ${nome} começou e achou ${plural(n, tx('item'), tx('itens'))} de antes dela.`,
       fazer: n === 1 ? tx('Quer que ela cuide desse também?') : tx('Quer que ela cuide desses também?'), citacao: null, mais: null,
@@ -222,7 +222,7 @@ export function itemDoAviso(a, { novo = false, agentes = {} } = {}) {
       pri: link ? { rotulo: /^\/prospeccao/.test(link) ? tx('Ver no Quadro') : tx('Abrir conversa'), acao: 'link', href: link } : null, sec: null, onde: `${quem.nome} · ${hora}`, vence: null, novo, falhou: false };
   }
   if (a.tipo === 'rotina') titulo = tx`A rotina ${a.titulo} terminou.`;
-  else if (a.tipo === 'lembrete') titulo = linhas.length === 1 && linhas[0].length <= 140 && /^lembrete/i.test(linhas[0]) ? ponto(linhas.shift()) : tx`Lembrete: ${ponto(minuscula(a.titulo))}`;
+  else if (a.tipo === 'lembrete') titulo = linhas.length === 1 && linhas[0].length <= 140 && /^(?:lembrete|reminder)/i.test(linhas[0]) ? ponto(linhas.shift()) : tx`Lembrete: ${ponto(minuscula(a.titulo))}`;
   else titulo = ponto(maiuscula(a.titulo));
   if (linhas.length && mesmoTexto(linhas[0], a.titulo)) linhas.shift();
   const texto = linhas.join('\n'), longo = texto.length > 180;

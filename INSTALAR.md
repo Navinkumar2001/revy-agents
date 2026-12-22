@@ -244,6 +244,7 @@ ou um OpenClaw seu em `~/.openclaw-revy`:
 {
   "nome": "Ana",
   "idioma": "pt",
+  "fuso": null,
   "local": true,
   "perfil": "ana",
   "prefixoUnits": "ana-",

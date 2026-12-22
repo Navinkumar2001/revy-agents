@@ -12,6 +12,7 @@
 // Nada aqui cria card: sem a confirmação do dono, a proposta some.
 // O dono vê tudo o que vira card: a pergunta mostra o pedido inteiro, e o pedido gravado é o mesmo texto mostrado. Por isso o
 // pedido tem teto (o que passa dele não vira proposta) e perde os caracteres invisíveis, que esconderiam texto na tela.
+import { tx } from "../comum/texto.mjs";
 export const VALIDADE_PROPOSTA_MS = 30 * 60_000;
 export const MAX_PEDIDO = 1500;
 const BLOCO = /```card[ \t]*\n([\s\S]*?)\n?```/g;
@@ -24,7 +25,8 @@ const normal = (t) => String(t ?? "").normalize("NFD").replace(/\p{M}/gu, "").to
 export const SIM = new Set(["sim", "s", "pode", "pode sim", "sim pode", "yes"]);
 // As que dizem abrir o card: valem mesmo com outra coisa esperando o dono (site/servidor/telegram-painel.mjs).
 const ABRIR = new Set(["pode abrir", "abre", "abrir", "abre sim", "abre o card", "abra", "abra o card", "pode criar", "cria o card", "criar o card",
-  "pode abrir o card", "pode criar o card", "sim abre", "sim abre o card", "sim pode abrir", "sim pode abrir o card", "sim pode criar"]);
+  "pode abrir o card", "pode criar o card", "sim abre", "sim abre o card", "sim pode abrir", "sim pode abrir o card", "sim pode criar",
+  "open", "open it", "open the card", "create it", "create the card", "yes open it", "yes open the card"]);
 
 /** O pedido válido da proposta (sem caracteres invisíveis, sem linhas em branco a mais), ou null. Grande demais: null. */
 export function pedidoValido(p) {
@@ -33,7 +35,7 @@ export function pedidoValido(p) {
   return pedido && pedido.length <= MAX_PEDIDO ? pedido : null;
 }
 
-const LONGO_DEMAIS = `(O Dev quis propor um card, mas o pedido passou de ${MAX_PEDIDO} caracteres e não cabe inteiro aqui. Para abrir, escreva "novo pedido:" e o pedido.)`;
+const longoDemais = () => tx`(O Dev quis propor um card, mas o pedido passou de ${MAX_PEDIDO} caracteres e não cabe inteiro aqui. Para abrir, escreva "novo pedido:" e o pedido.)`;
 
 /** { texto sem os blocos de card, pedido do último bloco válido ou null }. Bloco malformado sai do texto e não vale; o longo demais avisa. */
 export function lerPropostaDeCard(fala) {
@@ -49,12 +51,12 @@ export function lerPropostaDeCard(fala) {
   });
   if (!achou) return { texto: original, pedido: null };
   const limpo = texto.replace(/\n{3,}/g, "\n\n").trim();
-  return { texto: !pedido && longo ? [limpo, LONGO_DEMAIS].filter(Boolean).join("\n\n") : limpo, pedido };
+  return { texto: !pedido && longo ? [limpo, longoDemais()].filter(Boolean).join("\n\n") : limpo, pedido };
 }
 
 /** A resposta que chega ao dono: a fala sem o bloco e a pergunta fixa com o pedido inteiro, como ele vai ficar no card. */
 export function textoComProposta(texto, pedido) {
-  return [texto, `Posso abrir um card com este pedido:\n"${pedido}"\n\nResponda "sim" para abrir.`].filter(Boolean).join("\n\n");
+  return [texto, `${tx("Posso abrir um card com este pedido:")}\n"${pedido}"\n\n${tx('Responda "sim" para abrir.')}`].filter(Boolean).join("\n\n");
 }
 
 /** O dono disse sim à proposta ("sim", "pode abrir", "abre o card"...). */

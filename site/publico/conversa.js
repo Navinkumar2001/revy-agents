@@ -1,4 +1,4 @@
-import { locale, tx, txDado, txHtml } from './idioma.mjs';
+import { locale, tx, txDado, txHtml, txData } from './idioma.mjs';
 import { tecnicoLigado, definirTecnico, escolhaLembrada, ehNomeCru, fontesVisiveis, semCaminhoDoServidor } from './preferencias.mjs';
 import { lerTabela, extrairMedia, nomeNoPainel, pedacosInline, separarFontes } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, comDecisao, duracao, falhou as passoFalhou, juntar, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
@@ -40,6 +40,7 @@ import { casarTurnos, mensagemAoVivo, rotuloDoTurno, turnoCortado, turnoGravavel
 import { alvoDoSim, ehSim } from './sim-do-chat.mjs';
 import { paraDesenhar } from './texto-ao-vivo.mjs';
 import { itensDosPassos, partesDoTurno } from './partes-do-turno.mjs';
+import { CIDADE } from './fuso.mjs';
 
 const $ = id => document.getElementById(id);
 // A caixa da lista de conversas mora na barra lateral, e quem a muda de lugar é o trilho.js. Guardada aqui, a Conversa a
@@ -256,7 +257,7 @@ function notaDaCriacao() {
   const nota = $('criar-nota'), dados = criacao();
   nota.classList.toggle('falta', !dados && Boolean($('criar-nome').value.trim()));
   if (criando === 'skill') nota.textContent = dados ? tx`Será salva em Skills/${dados.nome}/SKILL.md.` : tx('Use um nome com letras. Ele vira o nome da pasta da skill.');
-  else nota.textContent = dados ? tx`${DIAS.find(([v]) => v === $('criar-dias').value)[1]}, às ${$('criar-hora').value}, no horário de São Paulo.` : tx('Escolha um nome e um horário.');
+  else nota.textContent = dados ? tx`${DIAS.find(([v]) => v === $('criar-dias').value)[1]}, às ${$('criar-hora').value}, no horário de ${CIDADE}.` : tx('Escolha um nome e um horário.');
 }
 // A tela vazia mostra a apresentação ou, no modo de criação, o formulário.
 function inicio() {
@@ -1368,17 +1369,17 @@ function passosValidos(m) {
 // Aceitar/Recusar decidem no painel e mandam a mensagem visível para o agente retomar.
 function cartaoDeAprovacao(a) {
   const card = elemento('section', undefined, 'cv-aprov');
-  card.dataset.id = a.id; card.setAttribute('aria-label', tx`Pedido de aprovação: ${a.titulo}`);
+  card.dataset.id = a.id; card.setAttribute('aria-label', tx`Pedido de aprovação: ${txDado(a.titulo)}`);
   const topo = elemento('div', undefined, 'cv-aprov-topo'); topo.append(elemento('span', undefined, 'cv-aprov-pulso'), elemento('span', undefined, 'cv-aprov-selo'));
   const linhas = elemento('dl', undefined, 'cv-aprov-linhas');
-  for (const [r, v] of [...a.detalhes, ...(a.onde ? [[tx('Onde'), a.onde]] : [])]) linhas.append(elemento('dt', r), elemento('dd', v));
+  for (const [r, v] of [...a.detalhes, ...(a.onde ? [[tx('Onde'), txDado(a.onde)]] : [])]) linhas.append(elemento('dt', txDado(r)), elemento('dd', txData(v)));
   const pe = elemento('div', undefined, 'cv-aprov-pe');
   const aceitar = elemento('button', tx('Aceitar'), 'cv-aprov-sim'), recusar = elemento('button', tx('Recusar'), 'cv-aprov-nao');
   aceitar.type = recusar.type = 'button';
   aceitar.addEventListener('click', () => decidirAprovacao(a.id, 'aceitar'));
   recusar.addEventListener('click', () => decidirAprovacao(a.id, 'recusar'));
   pe.append(aceitar, recusar, elemento('span', undefined, 'cv-aprov-tempo'));
-  card.append(topo, elemento('div', a.titulo, 'cv-aprov-acao'));
+  card.append(topo, elemento('div', txDado(a.titulo), 'cv-aprov-acao'));
   if (linhas.children.length) card.append(linhas);
   card.append(pe);
   if (a.caminho === 'telegram' || a.caminho === 'whatsapp' || a.caminho === 'delegado' || a.caminho === 'claude-code') { card.classList.add('cv-aprov-zap'); const aviso = elemento('p', undefined, 'cv-aprov-aviso'); aviso.setAttribute('role', 'status'); card.append(aviso); }
@@ -1527,7 +1528,7 @@ function chamarAtencao(a) {
   // O primeiro cartão pede a permissão e já inscreve o push: o próximo pedido chega mesmo com a aba fechada.
   if (Notification.permission === 'default') { inscreverPush({ csrf: async () => csrf, pedirPermissao: true }).catch(() => {}); return; }
   if (Notification.permission === 'granted' && document.hidden) {
-    const n = new Notification(tx('Precisa da sua aprovação'), { body: `${a.titulo}${a.onde ? ` · ${a.onde}` : ''}`, tag: `aprov-${a.id}` });
+    const n = new Notification(tx('Precisa da sua aprovação'), { body: `${txDado(a.titulo)}${a.onde ? ` · ${txDado(a.onde)}` : ''}`, tag: `aprov-${a.id}` });
     n.onclick = () => { window.focus(); n.close(); };
   }
 }

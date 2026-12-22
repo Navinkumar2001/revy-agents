@@ -14,9 +14,9 @@ let mostrado = 0, quadro = relogio(), anunciado = null, pctMostrado = -1, faltaE
 function mostrarErro(foto) {
   erroMostrado = true;
   $("tela").dataset.estado = "erro";
-  $("titulo").textContent = "Algo parou no caminho";
-  $("sub").textContent = "Nada se perdeu. Dá para tentar de novo.";
-  $("erro").textContent = foto.erro;
+  $("titulo").textContent = RevyTextos.traduzir("Algo parou no caminho");
+  $("sub").textContent = RevyTextos.traduzir("Nada se perdeu. Dá para tentar de novo.");
+  $("erro").textContent = RevyTextos.traduzir(foto.erro);
   $("resta").textContent = "";
   $("form").hidden = false;
   $("voltar").hidden = !foto.voltar;
@@ -44,13 +44,13 @@ function pintar() {
     if (li.className !== p.estado) li.className = p.estado;
     if (p.estado === "agora" || p.estado === "erro") li.setAttribute("aria-current", "step");
     else li.removeAttribute("aria-current");
-    const detalhe = p.estado === "agora" || p.estado === "erro" ? p.texto : "";
+    const detalhe = p.estado === "agora" || p.estado === "erro" ? RevyTextos.traduzir(p.texto) : "";
     const caixa = li.querySelector(".detalhe");
     if (caixa.textContent !== detalhe) caixa.textContent = detalhe;
   }
 
   // O leitor de tela ouve a troca de passo, não cada número.
-  const anuncio = foto.fim ? "Pronto. Abrindo o painel." : nomeDe(foto.atual);
+  const anuncio = foto.fim ? RevyTextos.traduzir("Pronto. Abrindo o painel.") : nomeDe(foto.atual);
   if (anuncio !== anunciado && !foto.erro) {
     anunciado = anuncio;
     $("anuncio").textContent = anuncio;
@@ -58,7 +58,7 @@ function pintar() {
 
   // Quanto falta muda no máximo a cada 3 s, para não ficar pulando.
   if (t - faltaEm >= 3 || foto.faltaS === null) {
-    const texto = textoDaFalta(foto.faltaS);
+    const texto = RevyTextos.traduzir(textoDaFalta(foto.faltaS));
     if ($("resta").textContent !== texto) { $("resta").textContent = texto; faltaEm = t; }
   }
 
@@ -66,8 +66,8 @@ function pintar() {
   if (foto.fim && !acabou) {
     acabou = true;
     $("tela").dataset.estado = "pronto";
-    $("titulo").textContent = "Pronto";
-    $("sub").textContent = "Abrindo o painel.";
+    $("titulo").textContent = RevyTextos.traduzir("Pronto");
+    $("sub").textContent = RevyTextos.traduzir("Abrindo o painel.");
   }
   return !foto.erro && !(foto.fim && mostrado >= 1); // false: nada mais muda
 }

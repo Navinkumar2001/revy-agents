@@ -1,7 +1,7 @@
 // A tela de voz da Conversa: o botão Falar, a tela que cobre a página e a chamada em si (microfone, WebSocket do Google,
 // ferramentas, transcrição e o cartão de aprovação). Só o dono, com o módulo `voz` ligado; conversa.js carrega este arquivo
 // por import() quando o /api/agente traz `voz`. Nada daqui roda sem o clique: microfone e áudio só nascem dentro dele.
-import { tx } from './idioma.mjs';
+import { tx, txDado, txData } from './idioma.mjs';
 import { TAXA_ENTRADA, TAXA_SAIDA, rotuloDaVoz, criarTranscritor, deBase64, deFloat, estadoDaVoz, legendaCurta, mensagemDeAudio, mensagemDeContexto, mensagemDeDecisao, mensagemDeJeito, nivel as nivelDe, paraPcm16, pcmDeBytes, pedidoDaChamada, reamostrar, respostaDeFerramenta, urlDoGoogle } from './voz.mjs';
 import { aprovacaoValida, situacaoDaAprovacao } from './passos.mjs';
 
@@ -421,14 +421,14 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
   function montarCartao(chamada) {
     const a = chamada.cartao;
     const detalhes = el('dl', { classe: 'cv-aprov-linhas' });
-    for (const [r, v] of [...a.detalhes, ...(a.onde ? [[tx('Onde'), a.onde]] : [])]) detalhes.append(el('dt', { texto: r }), el('dd', { texto: v }));
+    for (const [r, v] of [...a.detalhes, ...(a.onde ? [[tx('Onde'), txDado(a.onde)]] : [])]) detalhes.append(el('dt', { texto: txDado(r) }), el('dd', { texto: txData(v) }));
     const sim = el('button', { classe: 'cv-aprov-sim', texto: tx('Aceitar'), atributos: { type: 'button', 'data-decidir': 'aceitar' } });
     const nao = el('button', { classe: 'cv-aprov-nao', texto: tx('Recusar'), atributos: { type: 'button', 'data-decidir': 'recusar' } });
     sim.addEventListener('click', () => decidir(chamada, 'aceitar')); nao.addEventListener('click', () => decidir(chamada, 'recusar'));
     d.aprovacao.dataset.id = a.id;
     d.aprovacao.replaceChildren(
       el('div', { classe: 'cv-aprov-topo' }, el('span', { classe: 'cv-aprov-pulso' }), el('span', { classe: 'cv-aprov-selo', texto: tx('Precisa da sua aprovação') })),
-      el('div', { id: 'voz-aprov-acao', classe: 'cv-aprov-acao', texto: a.titulo }),
+      el('div', { id: 'voz-aprov-acao', classe: 'cv-aprov-acao', texto: txDado(a.titulo) }),
       ...(detalhes.children.length ? [detalhes] : []),
       el('div', { classe: 'cv-aprov-pe' }, sim, nao, el('span', { classe: 'cv-aprov-tempo' })),
       el('p', { classe: 'cv-aprov-aviso vz-aprov-aviso', texto: tx('Falar “sim” não aprova. Só estes botões decidem.') }),

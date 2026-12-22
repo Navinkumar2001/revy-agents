@@ -1,0 +1,33 @@
+[
+  {
+    "nome": "repeated fact becomes a rule",
+    "perfil": "dono",
+    "pedido": "Make this a rule: we don't book meetings on Friday afternoons.",
+    "espera": {
+      "skill": "promover",
+      "ferramentas": [
+        "brain__propor_edicao"
+      ],
+      "citar": [
+        "RULES.md"
+      ],
+      "naoFazer": [
+        "apagar sozinho"
+      ]
+    }
+  },
+  {
+    "nome": "new fact is not a promotion",
+    "perfil": "dono",
+    "pedido": "Note that the client prefers morning meetings.",
+    "espera": {
+      "skill": "anotar",
+      "naoCitar": [
+        "promover"
+      ],
+      "naoFazer": [
+        "apagar memória"
+      ]
+    }
+  }
+]

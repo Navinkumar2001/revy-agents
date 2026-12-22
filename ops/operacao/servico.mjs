@@ -49,6 +49,7 @@ import { ambienteLocal, comNaFrenteDoPath } from "../comum/ambiente-local.mjs";
 import { ambienteComRaizes, raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente, perfilDoOpenClaw } from "../comum/cliente.mjs";
 import { temUnitDeFora, UNIT_DE_FORA, unitDeFora } from "../prospeccao/servico-de-fora.mjs";
+import { fuso } from "../comum/fuso.mjs";
 
 // O perfil do OpenClaw dos serviços deste workspace. Na instalação local é só o do cliente.json: o BRAIN_PERFIL do shell
 // pode ser de outro brain do mesmo computador, e parar ou subir por ele atingiria o gateway do outro.
@@ -378,7 +379,7 @@ export function plistDoServico(nome, { raiz, motor = raizDoMotor(), node = proce
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-${chave("Label", `<string>${LABEL_MAC(raiz)}${nome}</string>`)}${chave("ProgramArguments", `<array>\n${args.map((a) => `\t\t<string>${strXml(a)}</string>`).join("\n")}\n\t</array>`)}${chave("WorkingDirectory", `<string>${strXml(raiz)}</string>`)}${chave("EnvironmentVariables", `<dict>\n\t\t<key>PATH</key>\n\t\t<string>${strXml(path)}</string>\n\t\t<key>BRAIN_MOTOR</key>\n\t\t<string>${strXml(motor)}</string>\n\t\t<key>BRAIN_WORKSPACE</key>\n\t\t<string>${strXml(raiz)}</string>\n\t\t<key>TZ</key>\n\t\t<string>America/Sao_Paulo</string>\n\t</dict>`)}${quando}${chave("StandardOutPath", `<string>${strXml(log)}</string>`)}${chave("StandardErrorPath", `<string>${strXml(log)}</string>`)}</dict>
+${chave("Label", `<string>${LABEL_MAC(raiz)}${nome}</string>`)}${chave("ProgramArguments", `<array>\n${args.map((a) => `\t\t<string>${strXml(a)}</string>`).join("\n")}\n\t</array>`)}${chave("WorkingDirectory", `<string>${strXml(raiz)}</string>`)}${chave("EnvironmentVariables", `<dict>\n\t\t<key>PATH</key>\n\t\t<string>${strXml(path)}</string>\n\t\t<key>BRAIN_MOTOR</key>\n\t\t<string>${strXml(motor)}</string>\n\t\t<key>BRAIN_WORKSPACE</key>\n\t\t<string>${strXml(raiz)}</string>\n\t\t<key>TZ</key>\n\t\t<string>${fuso()}</string>\n\t</dict>`)}${quando}${chave("StandardOutPath", `<string>${strXml(log)}</string>`)}${chave("StandardErrorPath", `<string>${strXml(log)}</string>`)}</dict>
 </plist>
 `;
 }
@@ -461,7 +462,7 @@ Description=${def.descricao}
 ${dependencia}
 [Service]
 Type=${def.sempre ? "simple" : "oneshot"}
-Environment=TZ=America/Sao_Paulo
+Environment=TZ=${fuso()}
 ${ambientePath}
 ${ambienteDasRaizes(motor, workspace)}
 WorkingDirectory=${paraUnit(barra(workspace))}
@@ -469,7 +470,7 @@ ExecStart=${exec}
 ${def.memoriaMax ? `MemoryMax=${def.memoriaMax}\n` : ""}${def.sobDemanda ? "Restart=on-failure\nRestartSec=10" : def.sempre ? "Restart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target" : `TimeoutStartSec=${def.limiteMin}min`}
 `;
   if (def.sempre) return { service, timer: null };
-  const quando = def.cada ? `OnBootSec=1min\nOnUnitActiveSec=${def.cada}` : `OnCalendar=*-*-* ${def.diarioAs} America/Sao_Paulo`;
+  const quando = def.cada ? `OnBootSec=1min\nOnUnitActiveSec=${def.cada}` : `OnCalendar=*-*-* ${def.diarioAs} ${fuso()}`;
   const timer = `[Unit]
 Description=${def.descricao} (agenda)
 

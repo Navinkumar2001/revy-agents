@@ -30,7 +30,7 @@ Para escolher antes, ponha num arquivo `.env` ao lado do `compose.yml`:
 | `REVY_SENHA` | senha do painel, 10 caracteres ou mais | a Revy gera uma |
 | `REVY_PORTA` | porta no seu computador | `8787` |
 | `REVY_NAVEGADOR` | `0` desliga o navegador da Revy, para máquina com pouca memória | ligado |
-| `TZ` | fuso das rotinas | `America/Sao_Paulo` |
+| `TZ` | fuso do container; as rotinas usam o de Meu perfil | `America/Sao_Paulo` |
 
 As quatro primeiras só valem na primeira subida. Depois, cada pessoa troca o idioma em **Meu perfil**.
 

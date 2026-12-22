@@ -17,6 +17,8 @@
 //
 // Uso:
 //   node --env-file=.env ops/operacao/alerta.mjs teste     manda um alerta de teste pelo canal ativo
+import { idiomaDoDono } from "../comum/texto.mjs";
+import { alertaNoIdioma } from "./alerta-idioma.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, resolve } from "node:path";
@@ -169,7 +171,7 @@ const enviarPeloCanal = (canal, mensagem, buscar) =>
 // "repetido", "sem-canal" ou "falhou"; nunca lança. Só marca a chave quando o envio deu certo,
 // então a rodada seguinte tenta de novo. O texto passa pelo mesmo filtro do registro de erros.
 // `enviar` (teste) troca o canal; `buscar` troca o fetch do Telegram.
-export async function alertar(raiz, { chave, assunto, linhas, agora = Date.now(), ambiente = process.env, enviar, buscar }) {
+export async function alertar(raiz, { chave, assunto: assuntoPt, linhas: linhasPt, agora = Date.now(), ambiente = process.env, enviar, buscar }) {
   try {
     const canal = enviar ? {} : canalDoAlerta(raiz, ambiente);
     if (!canal) return "sem-canal";
@@ -182,6 +184,7 @@ export async function alertar(raiz, { chave, assunto, linhas, agora = Date.now()
       // truncado: vale como vazio, no pior caso um alerta repetido
     }
     if (enviados[chave] === hoje) return "repetido";
+    const idioma = idiomaDoDono(), assunto = alertaNoIdioma(idioma, assuntoPt), linhas = linhasPt.map((l) => alertaNoIdioma(idioma, l));
     const mensagem = { assunto: `[brain] ${limparFrase(assunto)}`, texto: linhas.map(limparFrase).join("\n") + "\n", agora };
     await (enviar ?? ((m) => enviarPeloCanal(canal, m, buscar)))(mensagem);
     // Só as chaves de hoje ficam: o arquivo não cresce.

@@ -10,6 +10,7 @@ import { repoValido } from "../esteira/config.mjs";
 import { assinaturaDoPendente, marcarAvisadoAoDono, pedidoDeReview } from "../aprovacao/aprovacao.mjs";
 import { ESPERA_CI_MAX_MS, ESPERA_CI_MS, FALHAS_PARA_AVISO, MAX_ARQUIVOS_CABECA, MAX_CABECA_BYTES, MAX_COMENTARIOS_NO_AVISO, MAX_DIFF_BYTES, MAX_TEXTO_AO_DONO, MAX_TEXTO_COMENTARIO, eventoDoReview } from "./constantes.mjs";
 import { REF_VALIDA, tokenDoServidor } from "./github.mjs";
+import { tx } from "../comum/texto.mjs";
 
 export { assinaturaDoPendente, pedidoDeReview };
 
@@ -182,7 +183,7 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
     }));
     const corpoLimpo = limpar(ctx, typeof corpo === "string" ? corpo : "");
     const explicacao = cortar(limpar(ctx, texto).trim(), MAX_EXPLICACAO);
-    const aviso = avisoDoReview({ numero, autor, url, corpo: corpoLimpo, explicacao, comentarios: lista, rodape: RODAPE_DO_AVISO });
+    const aviso = avisoDoReview({ numero, autor, url, corpo: corpoLimpo, explicacao, comentarios: lista, rodape: tx(RODAPE_DO_AVISO) });
     const registro = registroFixo ?? ctx.registro;
     if (!registro?.gravar) throw new Error("sem registro para guardar o pedido do review");
     const pedido = pedidoDeReview({
