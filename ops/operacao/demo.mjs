@@ -104,7 +104,7 @@ async function semearConversas(banco, { conversas, agora }) {
   const gastos = criarGastos(async () => banco);
   for (const { id, pessoa, titulo, agente, projeto, mensagens, custo, ...hora } of conversas) {
     const quando = new Date(quandoFoi(hora, agora));
-    await salvar(banco, pessoa, { id, titulo, agente, projeto, mensagens, ...PADRAO_CONVERSA });
+    await salvar(banco, pessoa, { id, titulo, agente, projeto, mensagens, ...PADRAO_CONVERSA }, { inteira: true });
     await banco.consultar("update conversas set criada = $2, atualizada = $2 where id = $1", [id, quando]);
     if (!(await banco.consultar("select 1 from gastos where conversa = $1", [id])).rows.length) await gastos.registrar({ pessoa, conversa: id, modelo: PADRAO_CONVERSA.modelo, custo });
     await banco.consultar("update gastos set criado = $2 where conversa = $1", [id, quando]);
