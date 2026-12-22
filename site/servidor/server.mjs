@@ -565,6 +565,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     proteger(resposta);
     const terminar = (status, texto) => {
       resposta.statusCode = status;
+      // A página de endereço errado é texto puro, sem passar pelo json() que traduz.
+      if (texto === 'Página não encontrada.') texto = traduzirFrase(idioma(), texto);
       resposta.end(pedido.method === 'HEAD' ? undefined : texto);
     };
 
