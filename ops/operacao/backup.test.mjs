@@ -563,3 +563,15 @@ test("faltaBackupDeHoje: só depois das 2h30 de São Paulo e sem o arquivo do di
   writeFileSync(join(destino, "openclaw-2026-10-10.tgz.gbb"), "x");
   assert.equal(falta("19:00"), false);
 });
+
+test("o que os agentes guardam (privado/<pessoa>/agentes, fora do git) vai no backup e volta; o resto do privado, não", async () => {
+  const c = cenario(), chave = chaveNova(), diario = join("privado", "ana", "agentes", "zelador", "diario");
+  mkdirSync(join(c.raiz, diario), { recursive: true });
+  writeFileSync(join(c.raiz, diario, "2026-10-10.md"), "arroz, 130 kcal");
+  writeFileSync(join(c.raiz, "privado", "ana", "MEMORY.md"), "no git");
+  const r = await fazerBackup({ raiz: c.raiz, estado: c.estado, destino: c.destino, agora: AGORA, chave, casa: c.base, tmp: c.base });
+  const volta = join(c.base, "volta");
+  await restaurarBackup({ arquivo: r.arquivo, pasta: volta, chave });
+  assert.equal(readFileSync(join(volta, diario, "2026-10-10.md"), "utf8"), "arroz, 130 kcal");
+  assert.equal(existsSync(join(volta, "privado", "ana", "MEMORY.md")), false);
+});
