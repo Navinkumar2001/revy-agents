@@ -97,6 +97,10 @@ test('claude órfão: só mata o pid que ainda é aquele claude (claude e a sess
   const r = await matarClaudeOrfao({ pid: 77, marca: CONVERSA, linhaDe: async () => (vivo ? `C:\\x\\claude.exe -p --resume ${CONVERSA.toUpperCase()}` : null), matar: (pid) => { mortos.push(pid); vivo = false; }, esperar: async () => {} });
   assert.equal(r, 'matou');
   assert.deepEqual(mortos, [77]);
+  // A checagem do card, com o nome dela no lugar de "claude".
+  assert.equal(await matarClaudeOrfao({ pid: 77, marca: CONVERSA, nome: 'revy-checagem', ...com(`claude --resume ${CONVERSA}`) }), 'outro');
+  vivo = true;
+  assert.equal(await matarClaudeOrfao({ pid: 77, marca: CONVERSA, nome: 'revy-checagem', linhaDe: async () => (vivo ? `/bin/sh -c : revy-checagem ${CONVERSA}` : null), matar: () => { vivo = false; }, esperar: async () => {} }), 'matou');
 });
 
 test('claude órfão de verdade: um processo com "claude" e a sessão na linha morre; um sem a sessão segue vivo', { timeout: 60_000 }, async (t) => {

@@ -406,7 +406,7 @@ export function criarEsteira({
   raiz, banco, claudeCode, ciclo, sincronizar, conversas, agora = () => Date.now(), registrarPasso = () => {},
   durante = (fn) => fn(), limites = { ler: lerLimites }, checagem = { rodarChecagem, checagemDoBrain }, base = { rodarNaBase }, env = process.env, home = homedir(),
   segredos = segredosPadrao, prazoDaPergunta = PRAZO_DA_PERGUNTA, avisos = null, github = null, rodarCiDeNovo = RODAR_CI_DE_NOVO, deploy = null,
-  detectar = detectarComandos, vagas = null, skillsDoMotor = PASTA_SKILLS_DO_MOTOR,
+  detectar = detectarComandos, vagas = null, skillsDoMotor = PASTA_SKILLS_DO_MOTOR, matarOrfao = null,
   temporizador = { definir: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, limpar: (t) => clearTimeout(t) },
 }) {
   // numero -> rodada viva { numero, etapa, comDono, parar, controle, despacho, encerrada }. Uma reserva da criação
@@ -834,6 +834,7 @@ export function criarEsteira({
           for (const m of entrada.espera.splice(0)) if (!entrada.dadas.has(m.id)) mandar(entrada, m);
         },
         aoEvento: (e) => ouvir(card, entrada, e),
+        aoProcesso: guardarPid(card.numero, entrada.despacho),
       }));
       gasto = r?.gasto ?? null;
       guardarContexto(sessao, r?.uso?.contexto);
@@ -1189,7 +1190,7 @@ export function criarEsteira({
     return cmds.checagem.split(/\s+/).filter((p) => /\.test\.[cm]?js$/.test(p));
   }
   // `desde`: o commit da última checagem verde (ticket que não é o último): só os testes do que mudou depois dela.
-  async function checar(card, sinal, aoRodar = async () => {}, { desde = null } = {}) {
+  async function checar(card, sinal, aoRodar = async () => {}, { desde = null, despacho = null } = {}) {
     const cwd = ciclo.estadoDe?.(card.conversa)?.worktree;
     if (!cwd) throw new Error("Não achei a worktree deste card.");
     if (ehOBrain(card.repo)) { await aoRodar(); return { comando: "brain gate", ...(await checagem.checagemDoBrain({ cwd, raiz, sinal })) }; }
@@ -1198,15 +1199,15 @@ export function criarEsteira({
     if (cmds.semTestes) return { ok: true, semTestes: true, comando: null, saida: SEM_TESTES, assinatura: "" };
     if (cmds.nadaLigado) return { ok: true, nadaLigado: true, comando: null, saida: NADA_LIGADO, assinatura: "" };
     await aoRodar();
-    const r = await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem, sinal });
+    const r = await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem, sinal, marca: despacho, aoProcesso: guardarPid(card.numero, despacho) });
     return { comando: cmds.checagem, preparo: cmds.preparo, cwd, ...r };
   }
   // Poucos testes caíram: roda só eles mais uma vez, no código do card. Devolve `{ falhas }` se passaram, senão null.
-  async function repetirNoCard(r, sinal) {
+  async function repetirNoCard(r, sinal, { numero, despacho }) {
     const de = comandoParaRepetir(r);
     if (!de) return null;
     try {
-      const x = await checagem.rodarChecagem({ cwd: r.cwd, preparo: null, checagem: de.comando, tempoMs: TETO_DA_REPETICAO_MS, sinal });
+      const x = await checagem.rodarChecagem({ cwd: r.cwd, preparo: null, checagem: de.comando, tempoMs: TETO_DA_REPETICAO_MS, sinal, marca: despacho, aoProcesso: guardarPid(numero, despacho) });
       return passouNaRepeticao(x, de.nomes) ? { falhas: de.nomes } : null;
     } catch { return null; }
   }
@@ -1218,6 +1219,17 @@ export function criarEsteira({
       const b = await base.rodarNaBase({ repoDir: r.cwd, ref: "origin/main", comando: r.comando, preparo: r.preparo, sinal, buscar: true, rodar: checagem.rodarChecagem, arquivos });
       return falhaSoDaBase(r, b) ? { falhas: testesQueFalharam(b.linhasDeFalha ?? b.saida) } : null;
     } catch { return null; }
+  }
+  // O pid do `claude` ou da checagem que o card tem em curso, para a subida seguinte achar o que o painel morto deixou (matarOrfaoDoCard).
+  // Num scope do systemd não há pid: a subida para os scopes. Sem gravar, o card segue.
+  const guardarPid = (numero, despacho) => ({ pid }) => { mudar(banco, numero, { pid }, { despacho }).catch(() => {}); };
+  // Antes de reabrir o card: o processo dele que sobreviveu ao painel morre, senão dois mexeriam na mesma worktree. Só com a prova na
+  // linha de comando (a sessão do claude, ou o despacho da checagem): pid reaproveitado fica. false: não morreu.
+  async function matarOrfaoDoCard({ pid, sessao, despacho }) {
+    if (!matarOrfao || !pid) return true;
+    const doClaude = await matarOrfao({ pid, marca: sessao });
+    if (doClaude !== "outro" && doClaude !== "sem-pid") return doClaude !== "nao-morreu";
+    return (await matarOrfao({ pid, marca: despacho, nome: "revy-checagem" })) !== "nao-morreu";
   }
   const aindaDono = (numero, despacho) => mudar(banco, numero, {}, { despacho });
 
@@ -1261,13 +1273,13 @@ export function criarEsteira({
     // Lote que não é o último: a checagem roda só os testes do que mudou desde a última verde; o último olha o card inteiro.
     const lote = loteDoCard(card);
     const desde = desdeDoCard(card, await eventos(banco, numero));
-    const r = await naFase(numero, "testes", (sinal) => checar(card, juntos(entrada?.parar.signal, sinal), () => dizer(numero, "testes", LINHAS.testes), { desde }));
+    const r = await naFase(numero, "testes", (sinal) => checar(card, juntos(entrada?.parar.signal, sinal), () => dizer(numero, "testes", LINHAS.testes), { desde, despacho }));
     if (r.travar) return travar(numero, r.travar, despacho);
     // Teste que falha às vezes (22 dez 2026: três voltas do Dev, 25 min cada, por três testes instáveis diferentes): os que caíram
     // rodam de novo, sozinhos. Passaram: segue como verde, com o aviso de quais foram.
     let instaveis = null;
     if (!r.ok && !ehOBrain(card.repo) && r.comando && r.cwd && !entrada?.parar.signal.aborted && !r.interrompida) {
-      instaveis = await naFase(numero, "testes", (sinal) => repetirNoCard(r, juntos(entrada?.parar.signal, sinal)));
+      instaveis = await naFase(numero, "testes", (sinal) => repetirNoCard(r, juntos(entrada?.parar.signal, sinal), { numero, despacho }));
       if (instaveis) { r.ok = true; r.saida = ""; r.assinatura = ""; }
     }
     // Falha que a main também tem não é do card: confere contra origin/main e, se for só isso, segue como verde.
@@ -2018,6 +2030,11 @@ export function criarEsteira({
   async function recuperarCard(card, feito, reserva = null) {
     // O perfil do Chromium do QA que a etapa interrompida não apagou (S21).
     try { apagarPerfilQueSobrou(raiz, card.numero); } catch (e) { console.error(`esteira: perfil do navegador do card ${card.numero} não saiu: ${e?.message ?? e}`); }
+    if (!(await matarOrfaoDoCard(card))) {
+      await travar(card.numero, `O processo ${card.pid} deste card sobreviveu ao reinício do painel e não encerrou. Feche-o no computador e retome o card.`, card.despacho);
+      feito.parados.push(card.numero);
+      return;
+    }
     const { comecou, pergunta } = await situacao(card.numero, card.despacho);
     // A sessão gravada só é a da etapa se ela começou com este despacho; senão vale o `retomar` que o card já tinha.
     const retomar = comecou || card.retomar === true;

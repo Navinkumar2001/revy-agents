@@ -34,8 +34,15 @@ export function assinaturaDaFalha(saida) {
   return createHash("sha1").update(linhas.join("\n")).digest("hex").slice(0, 12);
 }
 
+// Sem systemd (Mac, Docker), a checagem sobrevive ao painel que cai. A `marca` (o despacho do card) fica na linha de comando do shell, que
+// lidera o grupo, para a subida seguinte provar que o pid ainda é dela antes de matar. No Windows o cmd.exe morre com o painel.
+export function comandoComMarca(comando, marca, plataforma = process.platform) {
+  if (plataforma === "win32" || typeof marca !== "string" || !/^[\w-]+$/.test(marca)) return comando;
+  return `: revy-checagem ${marca}\n{ ${comando}\n}\nexit $?`;
+}
+
 // `sinal` (card cancelado ou parado): mata a árvore e volta como interrompida. `coletor`: recebe a saída inteira (coletorDeFalhas).
-function rodarComando(comando, { cwd, env, limiteMs, sinal, coletor = null }) {
+function rodarComando(comando, { cwd, env, limiteMs, sinal, coletor = null, marca = null, aoProcesso = null }) {
   return new Promise((fim) => {
     if (sinal?.aborted) return fim({ codigo: null, saida: "", passou: false, abortado: true });
     let saida = "", passou = false, acabou = false, filho;
@@ -49,8 +56,9 @@ function rodarComando(comando, { cwd, env, limiteMs, sinal, coletor = null }) {
       try { filho?.stdout?.destroy(); filho?.stderr?.destroy(); } catch { /* já fechou */ }
       fim(r);
     };
-    try { filho = spawn(comando, { shell: true, cwd, env, windowsHide: true, detached: lideraGrupo(), stdio: ["ignore", "pipe", "pipe"] }); }
+    try { filho = spawn(comandoComMarca(comando, marca), { shell: true, cwd, env, windowsHide: true, detached: lideraGrupo(), stdio: ["ignore", "pipe", "pipe"] }); }
     catch (e) { return fim({ codigo: 1, saida: String(e.message), passou: false }); }
+    if (filho.pid) aoProcesso?.({ pid: filho.pid });
     const relogio = setTimeout(() => { passou = true; matarArvore(filho); concluir({ codigo: null, saida, passou: true }); }, Math.max(1, limiteMs));
     sinal?.addEventListener("abort", aoAbortar, { once: true });
     filho.stdout.setEncoding("utf8"); // o ✖ não se parte entre dois pedaços
@@ -70,7 +78,7 @@ export function tirarAtalhoDeDependencias(cwd) {
   return true;
 }
 
-export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_000, ambiente = {}, sinal }) {
+export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_000, ambiente = {}, sinal, marca = null, aoProcesso = null }) {
   const env = { ...ambienteDoFilho(process.env), ...ambiente };
   const fimEm = Date.now() + tempoMs;
   if (preparo && String(preparo).trim()) tirarAtalhoDeDependencias(cwd);
@@ -80,7 +88,7 @@ export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_
     // `fase` diz onde quebrou: a falha do preparo (npm ci) nunca é comparada com a base.
     const fase = comando === preparo && comando !== checagem ? "preparo" : "checagem";
     const coletor = fase === "checagem" ? coletorDeFalhas() : null;
-    const r = await rodarComando(comando, { cwd, env, limiteMs: fimEm - Date.now(), sinal, coletor });
+    const r = await rodarComando(comando, { cwd, env, limiteMs: fimEm - Date.now(), sinal, coletor, marca, aoProcesso });
     if (r.abortado) return { ok: false, saida: INTERROMPIDA, assinatura: INTERROMPIDA, interrompida: true };
     if (r.passou) return { ok: false, saida: TEMPO_ESGOTADO, assinatura: TEMPO_ESGOTADO, fase };
     acumulado = (acumulado + r.saida).slice(-MAX_SAIDA);

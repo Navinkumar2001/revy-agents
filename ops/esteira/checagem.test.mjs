@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assinaturaDaFalha, checagemDoBrain, coletorDeFalhas, rodarChecagem } from "./checagem.mjs";
+import { assinaturaDaFalha, checagemDoBrain, coletorDeFalhas, comandoComMarca, rodarChecagem } from "./checagem.mjs";
 
 // Pasta vazia, não a do repositório: com preparo, rodarChecagem tira o atalho de node_modules da pasta (o de uma worktree
 // ligada ao motor sumia no meio da suíte, e todo arquivo de teste seguinte quebrava sem o pg).
@@ -109,4 +109,15 @@ test("checagem vermelha com saída longa: as linhasDeFalha guardam a falha do co
   assert.equal(r.ok, false);
   assert.doesNotMatch(r.saida, /primeira/);
   assert.equal(r.linhasDeFalha, "not ok 1 - primeira\nnot ok 2 - ultima");
+});
+
+test("a marca da checagem: o shell líder guarda o id na linha de comando, e o código e a saída do comando passam iguais", async () => {
+  assert.equal(comandoComMarca("npm test", "abc-1", "linux"), ": revy-checagem abc-1\n{ npm test\n}\nexit $?");
+  assert.equal(comandoComMarca("npm test", "abc-1", "win32"), "npm test");
+  assert.equal(comandoComMarca("npm test", null, "linux"), "npm test");
+  assert.equal(comandoComMarca("npm test", "x\nrm -rf", "linux"), "npm test", "só id entra na linha");
+  const pids = [];
+  const r = await rodarChecagem({ cwd, marca: "abc-1", aoProcesso: (p) => pids.push(p.pid), preparo: "node -e 0", checagem: 'node -e "console.log(7);process.exit(3)"' });
+  assert.equal(r.codigo, 3); assert.match(r.saida, /7/);
+  assert.equal(pids.length, 2); assert.ok(pids.every(Number.isInteger));
 });

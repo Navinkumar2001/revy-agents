@@ -223,3 +223,33 @@ test("etapa que falha ao abrir depois de pegar o card: trava com o motivo, não 
   assert.match(depois.motivo, /não li o package\.json/);
   assert.equal(m.esteira.vivo(c.numero), false);
 });
+
+test("painel que cai sem systemd: o pid do claude e o da checagem ficam no card, e a volta mata o órfão antes de guardar o WIP", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let checando = false;
+  const m = montar(t, banco, {
+    rodar: async (o) => { o.aoProcesso({ pid: 4321 }); await ate(async () => (await lerCard(banco, o.card.numero)).pid === 4321); return DEV; },
+    checagem: { rodarChecagem: (o) => { o.aoProcesso({ pid: 8765 }); checando = o.marca; return nunca(); } },
+  });
+  const c = await cardEm(m, banco);
+  await m.esteira.tique(); await ate(async () => (await lerCard(banco, c.numero)).pid === 8765);
+  const vivo = await lerCard(banco, c.numero);
+  assert.equal(checando, vivo.despacho, "a checagem leva o despacho na linha de comando");
+  // Outro painel no mesmo workspace: o de antes morreu sem encerrar nada.
+  const ordem = [];
+  const outro = montar(t, banco, { onde: m, rodar: nunca, ciclo: { salvarWip: async () => { ordem.push("wip"); return { mudou: true, commit: "1" }; } },
+    matarOrfao: async (o) => { ordem.push([o.pid, o.marca, o.nome ?? "claude"]); return o.nome ? "matou" : "outro"; } });
+  await outro.esteira.recuperar();
+  assert.deepEqual(ordem, [[8765, vivo.sessao, "claude"], [8765, vivo.despacho, "revy-checagem"], "wip"]);
+  assert.equal((await lerCard(banco, c.numero)).estado, "na-fila");
+});
+
+test("claude órfão que não morre: o card trava com o motivo, sem abrir um segundo na mesma worktree", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: nunca, matarOrfao: async () => "nao-morreu" });
+  const c = await cardEm(m, banco, { estado: "fazendo", sessao: randomUUID(), pid: 4321 });
+  await m.esteira.recuperar(); await m.esteira.tique();
+  const depois = await lerCard(banco, c.numero);
+  assert.equal(depois.estado, "travou"); assert.match(depois.motivo, /4321/);
+  assert.equal(m.chamadas.length, 0);
+});
