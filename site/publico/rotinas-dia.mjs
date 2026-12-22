@@ -20,7 +20,7 @@ export const somarDias = (dia, n) => new Date(meioDia(dia).getTime() + n * 864e5
 export const diaDaSemana = (dia) => meioDia(dia).getUTCDay();
 
 export function diaEmPalavras(dia) {
-  const d = meioDia(dia), w = d.getUTCDay(), nome = SEMANA[w] + (w > 0 && w < 6 ? '-feira' : '');
+  const d = meioDia(dia), w = d.getUTCDay(), nome = SEMANA[w] + (idioma !== 'en' && w > 0 && w < 6 ? '-feira' : '');
   return tx`${nome[0].toUpperCase()}${nome.slice(1)}, ${d.getUTCDate()} de ${MESES[d.getUTCMonth()]}`;
 }
 // "Hoje", "Amanhã", "Ontem" ou o dia da semana.
