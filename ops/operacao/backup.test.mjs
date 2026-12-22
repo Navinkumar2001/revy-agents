@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -574,4 +576,49 @@ test("o que os agentes guardam (privado/<pessoa>/agentes, fora do git) vai no ba
   await restaurarBackup({ arquivo: r.arquivo, pasta: volta, chave });
   assert.equal(readFileSync(join(volta, diario, "2026-10-10.md"), "utf8"), "arroz, 130 kcal");
   assert.equal(existsSync(join(volta, "privado", "ana", "MEMORY.md")), false);
+});
+
+// Outro processo escrevendo sem parar, como o gateway às 2h30. A soma dos pares é sempre zero: cópia rasgada não fecha a conta.
+test("banco SQLite em uso: a cópia abre inteira na restauração, sem -wal nem -shm de outra hora, e o resto da pasta vai igual", async (t) => {
+  const c = cenario(), chave = randomBytes(32).toString("base64");
+  mkdirSync(join(c.estado, "state")); mkdirSync(join(c.raiz, "estado", "sub"), { recursive: true });
+  const bancos = [join(c.estado, "state", "openclaw.sqlite"), join(c.raiz, "estado", "sub", "fila [1].db")];
+  // Mesmo final de caminho noutra pasta: a exclusão do original não pode levar este junto.
+  mkdirSync(join(c.estado, "agents", "estado", "sub"), { recursive: true });
+  writeFileSync(join(c.estado, "agents", "estado", "sub", "fila [1].db"), "não é banco");
+  writeFileSync(join(c.estado, "agents", "x-lock.sqlite"), Buffer.concat([Buffer.from("SQLite format 3\0"), Buffer.alloc(84)]));
+  const escritor = spawn(process.execPath, ["--input-type=module", "-e", `
+    import { DatabaseSync } from "node:sqlite";
+    const dbs = process.argv.slice(1).map((a) => { const d = new DatabaseSync(a); d.exec("pragma journal_mode=wal; pragma wal_autocheckpoint=20; create table t (id integer primary key, v int, lixo text)"); return d; });
+    for (let i = 1; ; i++) { if (i === 50) console.log("pronto"); for (const d of dbs) { d.exec("begin"); const q = d.prepare("insert into t (v, lixo) values (?, ?)"); q.run(i, "x".repeat(3000)); q.run(-i, "y".repeat(3000)); if (i % 7 === 0) d.exec("delete from t where abs(v) < " + (i - 300)); d.exec("commit"); } }`, ...bancos], { stdio: ["ignore", "pipe", "inherit"] });
+  t.after(() => escritor.kill("SIGKILL"));
+  await once(escritor.stdout, "data");
+  const r = await fazerBackup({ ...c, chave, agora: AGORA });
+  escritor.kill("SIGKILL"); await once(escritor, "exit");
+  assert.deepEqual(readdirSync(c.tmp), [], "a cópia temporária sai");
+  const volta = join(c.base, "volta");
+  await restaurarBackup({ arquivo: r.arquivo, pasta: volta, chave });
+  const voltaram = [join(volta, "state", "openclaw.sqlite"), join(volta, "estado", "sub", "fila [1].db")];
+  for (const arquivo of voltaram) {
+    assert.deepEqual(["-wal", "-shm"].filter((f) => existsSync(arquivo + f)), []);
+    const db = new DatabaseSync(arquivo);
+    assert.equal(db.prepare("pragma integrity_check").get().integrity_check, "ok");
+    assert.equal(db.prepare("select coalesce(sum(v), 0) s from t").get().s, 0);
+    assert.ok(db.prepare("select count(*) n from t").get().n > 0);
+    db.close();
+  }
+  assert.equal(readFileSync(join(volta, "agents", "estado", "sub", "fila [1].db"), "utf8"), "não é banco");
+  assert.ok(existsSync(join(volta, "agents", "x-lock.sqlite")));
+  assert.equal(readFileSync(join(volta, "credentials", "creds.json"), "utf8"), "SEGREDO-DO-WHATSAPP");
+});
+
+test("cópia do SQLite que falha derruba o backup com a causa e deixa o da véspera", async () => {
+  const c = cenario();
+  mkdirSync(join(c.estado, "state"));
+  // Cabeçalho de banco e o resto quebrado: não abre.
+  writeFileSync(join(c.estado, "state", "openclaw.sqlite"), Buffer.concat([Buffer.from("SQLite format 3\0"), Buffer.alloc(4080, 7)]));
+  writeFileSync(join(c.destino, "openclaw-2026-10-09.tgz"), "ontem");
+  await assert.rejects(fazerBackup({ ...c, agora: AGORA }), /^Error: um banco SQLite não pôde ser copiado$/);
+  assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-09.tgz"]);
+  assert.deepEqual(readdirSync(c.tmp), []);
 });
