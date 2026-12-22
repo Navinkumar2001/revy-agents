@@ -206,7 +206,7 @@ test("erro de troca que não é de arquivo preso não se repete (R7)", () => {
 
 test("executar que devolve promessa (o app lê o log do npm): rodarNpm e instalarRuntime devolvem promessa, com o mesmo fim", async () => {
   const lento = (status) => (node, args) => Promise.resolve(npmQue(status)(node, args));
-  const r = rodarNpm(["ls"], { cwd: "/x", node: "/n/node", npm: "/n/npm-cli.js", executar: lento(0) });
+  const r = rodarNpm(["ls"], { cwd: "/x", node: "/n/node", npm: "/n/npm-cli.js", executar: async () => ({ status: 0, stderr: "cortado" }) });
   assert.equal(typeof r.then, "function");
   assert.deepEqual(await r, { status: 0, stderr: "cortado" });
   const motor = motorTemporario("2026.9.6", "2026.1.1");

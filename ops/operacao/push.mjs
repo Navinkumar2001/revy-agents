@@ -7,12 +7,15 @@
 // gravado na inscrição daquele aparelho: ele fica sem push por PRESENCA_MS (a página avisa sozinha) e
 // os outros aparelhos da pessoa recebem.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname } from "node:path";
-import webpush from "web-push";
 import { arquivoConexao } from "../comum/caminhos.mjs";
 import { filaMultipessoa } from "../empresa/fila-multipessoa.mjs";
 import { lerFato } from "../empresa/fatos.mjs";
 import { memoriaProjetosLigada } from "../empresa/memoria-projetos.mjs";
+
+// Só quando há o que mandar: o instalador e o gateway.sh importam este arquivo (pelo timer) antes de o node_modules existir.
+const webpush = () => createRequire(import.meta.url)("web-push");
 
 export const PRESENCA_MS = 90_000;
 const GUARDA_AVISOS_MS = 7 * 24 * 3600_000;
@@ -24,7 +27,7 @@ const CONVERSA = /^[0-9a-f-]{8,64}$/i;
 export function chavesVapid(raiz) {
   const arquivo = arquivoConexao(raiz, "vapid");
   if (existsSync(arquivo)) return JSON.parse(readFileSync(arquivo, "utf8"));
-  const chaves = webpush.generateVAPIDKeys();
+  const chaves = webpush().generateVAPIDKeys();
   mkdirSync(dirname(arquivo), { recursive: true });
   writeFileSync(arquivo, JSON.stringify(chaves, null, 2) + "\n", { mode: 0o600 });
   try { chmodSync(arquivo, 0o600); } catch { /* Windows: o modo não pega, a pasta já é fora do git */ }
@@ -51,7 +54,7 @@ export function validarInscricao(i) {
 }
 
 // `enviar(inscricao, corpo, opcoes)` é o web-push; os testes passam um falso.
-export function criarPush({ raiz, abrirBanco, env = process.env, enviar = (i, corpo, o) => webpush.sendNotification(i, corpo, o) }) {
+export function criarPush({ raiz, abrirBanco, env = process.env, enviar = (i, corpo, o) => webpush().sendNotification(i, corpo, o) }) {
   const q = async (sql, valores) => (await abrirBanco()).consultar(sql, valores);
   let chaves = null;
   const vapid = () => (chaves ??= chavesVapid(raiz));
