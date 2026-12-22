@@ -96,3 +96,13 @@ test('tools: sem integracoes.json a categoria não acusa nada', (t) => {
   const r = lint(workspaceTempSemOps(t, { 'TOOLS.md': 'Use `GMAIL_LER_TUDO`.' }), { motor: raizDoMotor() });
   assert.deepEqual(r.categorias.find((c) => c.id === 'tools').achados, []);
 });
+
+test('o diário é registro do dia: caminho que não existe mais não é erro; em outro documento da pasta continua sendo', (t) => {
+  const raiz = workspaceTempSemOps(t, {});
+  mkdirSync(join(raiz, 'docs', 'superpowers'), { recursive: true });
+  writeFileSync(join(raiz, 'docs', 'superpowers', 'diario.md'), 'Usei `ops/saiu-daqui.mjs`.\n');
+  writeFileSync(join(raiz, 'docs', 'superpowers', 'outro.md'), 'Veja `ops/nao-ha.mjs`.\n');
+  const msgs = caminhos(lint(raiz));
+  assert.ok(!msgs.some((m) => m.includes('saiu-daqui')));
+  assert.ok(msgs.some((m) => m.includes('nao-ha')));
+});

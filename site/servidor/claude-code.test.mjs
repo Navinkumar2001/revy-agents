@@ -76,6 +76,17 @@ test('login expirado ou binário ausente: 503 com a dica, e nada roda', async (t
   assert.equal(rodou, 0);
 });
 
+test('portão do brain vermelho: a resposta leva uma linha com o motivo; o relatório fica no log, com segredo mascarado', async (t) => {
+  const raiz = pasta(t), log = t.mock.method(console, 'error', () => {});
+  const detalhe = 'lint falhou:\n[erro] Caminhos citados que não existem (28)\n  - ROADMAP.md:100: token segredo-xyz-123';
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: ok, segredos: () => ['segredo-xyz-123'], ciclo: cicloFalso({ fechar: { mudou: true, juntou: false, erro: 'Não juntei no brain: lint falhou. O trabalho está salvo na branch x/y.', detalhe } }) });
+  const r = await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  assert.match(r.mensagem, /\n\n_Não juntei no brain: lint falhou\. O trabalho está salvo na branch x\/y\._$/);
+  assert.doesNotMatch(r.mensagem, /\[erro\]|ROADMAP/);
+  const saida = log.mock.calls.map((c) => c.arguments.join(' ')).join('\n');
+  assert.match(saida, /ROADMAP\.md:100/); assert.doesNotMatch(saida, /segredo-xyz-123/);
+});
+
 test('primeira mensagem cria a sessão, a segunda retoma; passos vão ao arquivo do painel; resposta volta', async (t) => {
   const raiz = pasta(t), chamadas = [];
   const rodar = async (o) => { chamadas.push(o); o.aoEvento({ tipo: 'passo', fase: 'inicio', id: 'a', tool: 'Read', rotulo: 'Lendo arquivos' }); return ok(o); };
