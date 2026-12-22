@@ -1890,14 +1890,13 @@ test('modelos: no agente comum DeepSeek e Ember vão pelo gateway (cada um com o
   assert.deepEqual(r.erros, []);
 });
 
-test('Claude Code num agente inventado: skill e projeto vão no envio; Resumir aparece, vai pela rota dele e a conversa nova segue no Claude com o resumo', sem, async (t) => {
+test('Claude Code num agente inventado: skill e projeto vão no envio; perto de compactar, nada de contador nem de resumir: a conversa segue a mesma', sem, async (t) => {
   const json = (rota, corpo) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify(corpo) });
   const preparar = async (p) => {
     await p.route('**/api/skills/lista', (rota) => json(rota, { skills: [{ nome: 'anotar', titulo: 'Anotar', descricao: 'Anota o que pedir.' }] }));
     await p.route('**/api/projetos', (rota) => json(rota, { projetos: [{ slug: 'casa-lima', nome: 'Casa Lima', icone: 'C', cor: '#112233' }] }));
-    // Contexto quase cheio: a barra pede o resumo.
+    // Contexto quase cheio: a conversa compacta sozinha e o dono não vê nada disso (22 dez 2026).
     await p.route('**/api/claude-code/mensagem', (rota) => json(rota, { mensagem: 'feito', custo: null, modelo: 'claude-code', uso: { contexto: 190000, janela: 200000, cache: 0.5 }, escolha: { modelo: 'claude-code', esforco: 'high' } }));
-    await p.route('**/api/claude-code/resumir', (rota) => json(rota, { resumo: '- objetivo: orçar a obra', custo: null, modelo: 'claude-code', escolha: { modelo: 'claude-code', esforco: 'high' } }));
   };
   const r = await abrir(t, '/conversa?agente=zq-inventado', { preparar, maisAgentes: { 'zq-inventado': { personagem: 'ideias', instrucoes: '', contas: [], nome: 'Zq', faz: 'Testa', criadoEm: '2026-12-05T00:00:00Z' } } });
   await r.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
@@ -1915,21 +1914,18 @@ test('Claude Code num agente inventado: skill e projeto vão no envio; Resumir a
   await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.assistant').length >= 1);
   const envio = r.posts.find((x) => x.url === '/api/claude-code/mensagem').corpo;
   assert.deepEqual([envio.agente, envio.skill, envio.chamada, envio.projeto], ['zq-inventado', 'anotar', true, 'casa-lima']);
-  // Resumir: visível e ativo no Claude Code; o pedido vai à rota dele e a conversa nova abre no Claude, com o resumo.
-  await r.p.locator('#resumir').waitFor({ state: 'visible' });
-  assert.equal(await r.p.locator('#resumir').isDisabled(), false);
-  await r.p.locator('#resumir').click();
-  await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('objetivo: orçar a obra'));
-  const resumir = r.posts.find((x) => x.url === '/api/claude-code/resumir').corpo;
-  assert.equal(resumir.agente, 'zq-inventado'); assert.equal(resumir.conversa, envio.conversa); assert.equal('modelo' in resumir, false);
-  assert.equal(r.posts.some((x) => x.url === '/api/agente/resumir'), false);
-  assert.equal(await r.p.locator('#escolher-modelo').inputValue(), 'claude-code');
+  await r.p.waitForFunction(() => !document.querySelector('#enviar').hidden && !document.querySelector('.cv-msg.digitando'));
+  assert.equal(await r.p.getByText('Resumir e continuar').count(), 0);
+  assert.equal(await r.p.locator('#contexto').isVisible(), false, 'sem contador para quem não ligou os detalhes técnicos');
   await r.p.locator('#pedido').fill('segue');
   await r.p.locator('#enviar').click();
   await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.assistant').length >= 2);
   const segundo = r.posts.filter((x) => x.url === '/api/claude-code/mensagem')[1].corpo;
-  assert.notEqual(segundo.conversa, envio.conversa, 'conversa nova, sessão nova');
-  assert.equal(segundo.resumo, '- objetivo: orçar a obra');
+  assert.equal(segundo.conversa, envio.conversa, 'a mesma conversa, a mesma sessão');
+  // Com "Mostrar detalhes técnicos" ligado, o contador aparece na hora; o botão, nunca.
+  await r.p.evaluate(async () => (await import('/preferencias.mjs')).definirTecnico(true));
+  await r.p.locator('#contexto').waitFor({ state: 'visible' });
+  assert.equal(await r.p.getByText('Resumir e continuar').count(), 0);
   assert.equal(segundo.projeto, 'casa-lima');
   assert.deepEqual(r.erros, []);
 });
