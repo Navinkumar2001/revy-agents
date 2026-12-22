@@ -1,0 +1,85 @@
+# A imagem pronta da Revy (Dockerfile), para quem sobe com `docker compose pull` em vez de montar: guia em docs/docker.md.
+# Vai para ghcr.io/<dono do repositório>/revy, com as etiquetas `latest` e a do commit, para amd64 e arm64.
+#
+# Desligado enquanto o repositório é privado: o push na main não roda nada e nenhuma imagem sai daqui. Abrir o repositório
+# liga sozinho. O que falta fazer à mão nesse dia, e o custo: .github/workflows/README.md.
+#
+# Cada arquitetura é montada na própria máquina, sobe do zero (ops/docker/conferir.sh) e só então vai para o registro: o que
+# se publica é a mesma imagem que passou. A PR que mexe neste arquivo e o Run workflow montam e conferem, sem publicar.
+name: imagem
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "landing/**"]
+  pull_request:
+    paths: [.github/workflows/imagem.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imagem-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PUBLICAR: ${{ github.ref == 'refs/heads/main' && !github.event.repository.private }}
+
+jobs:
+  montar:
+    if: github.event_name != 'push' || !github.event.repository.private
+    strategy:
+      matrix:
+        include:
+          - { arquitetura: amd64, maquina: ubuntu-24.04 }
+          - { arquitetura: arm64, maquina: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.maquina }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Montar
+        run: |
+          docker build -t revy:local \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" .
+
+      - name: Subir do zero e conferir
+        run: ops/docker/conferir.sh
+
+      - name: Publicar esta arquitetura
+        if: env.PUBLICAR == 'true'
+        env:
+          TOKEN: ${{ github.token }}
+          ARQUITETURA: ${{ matrix.arquitetura }}
+        run: |
+          set -euo pipefail
+          imagem="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/revy:${GITHUB_SHA}-${ARQUITETURA}"
+          echo "${TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker tag revy:local "${imagem}"
+          docker push "${imagem}"
+
+  # `latest` só anda quando as duas arquiteturas passaram.
+  juntar:
+    needs: montar
+    if: github.ref == 'refs/heads/main' && !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    steps:
+      - name: Uma etiqueta para as duas arquiteturas
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          imagem="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/revy"
+          echo "${TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker buildx imagetools create -t "${imagem}:latest" -t "${imagem}:${GITHUB_SHA}" \
+            "${imagem}:${GITHUB_SHA}-amd64" "${imagem}:${GITHUB_SHA}-arm64"

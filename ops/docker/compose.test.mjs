@@ -61,3 +61,35 @@ test("segredos e testes ficam fora da imagem", () => {
 test("sem escolher nada a imagem é montada aqui; com REVY_IMAGEM, os dois serviços usam a publicada", () => {
   for (const s of ["preparar", "revy"]) assert.match(servicos[s], /^    image: \$\{REVY_IMAGEM:-revy:local\}$/m, s);
 });
+
+// O workflow que publica a imagem. Também conferido como texto.
+const imagem = ler(".github/workflows/imagem.yml");
+// { job: texto do bloco }
+const jobs = Object.fromEntries(imagem.split(/^jobs:$/m)[1].split(/^  (?=[a-z]+:$)/m).slice(1).map((b) => [b.slice(0, b.indexOf(":")), b]));
+const SO_ABERTO = "github.ref == 'refs/heads/main' && !github.event.repository.private";
+
+test("a imagem só é publicada a partir da main e com o repositório aberto", () => {
+  assert.ok(imagem.includes(`PUBLICAR: \${{ ${SO_ABERTO} }}`));
+  assert.ok(jobs.juntar.includes(`if: ${SO_ABERTO}`));
+  const passos = jobs.montar.split(/^      - /m);
+  for (const p of passos.filter((x) => /docker (login|push)/.test(x))) assert.match(p, /if: env\.PUBLICAR == 'true'/);
+  assert.equal(passos.filter((x) => x.includes("docker push")).length, 1);
+});
+
+test("nada vai para o registro sem ter subido antes, nas duas arquiteturas", () => {
+  assert.ok(jobs.montar.indexOf("ops/docker/conferir.sh") > 0);
+  assert.ok(jobs.montar.indexOf("ops/docker/conferir.sh") < jobs.montar.indexOf("docker push"));
+  for (const m of ["ubuntu-24.04", "ubuntu-24.04-arm"]) assert.ok(jobs.montar.includes(`maquina: ${m} `), m);
+  assert.match(jobs.juntar, /needs: montar/);
+});
+
+test("o workflow não guarda credencial no checkout nem usa segredo além do token do run", () => {
+  assert.match(jobs.montar, /persist-credentials: false/);
+  assert.doesNotMatch(imagem, /secrets\./);
+});
+
+test("a conferência usa um projeto só dela: apagar os volumes no fim não alcança a Revy da pessoa", () => {
+  const conferir = ler("ops/docker/conferir.sh");
+  assert.match(conferir, /export COMPOSE_PROJECT_NAME=revy-conferencia$/m);
+  assert.doesNotMatch(conferir, /docker compose (-p|--project-name)/);
+});
