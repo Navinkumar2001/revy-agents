@@ -172,3 +172,19 @@ test("modo local (BRAIN_NAVEGADOR=local): liga no porteiro por CDP, com as orige
   assert.ok(!args.includes("--extension") && !args.includes("--user-data-dir"));
   assert.throws(() => iniciarNavegador({ raiz: r, pessoa: "lia", env, cli }), /porteiro/);
 });
+
+test("modo serviço (container): o primeiro dono usa o Chromium do serviço navegador, o mesmo do Claude Code, sem token", async (t) => {
+  const { writeFileSync } = await import("node:fs");
+  const { iniciarNavegador } = await import("./navegador-mcp.mjs");
+  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true }));
+  const env = { BRAIN_NAVEGADOR: "servico", PLAYWRIGHT_MCP_EXTENSION_TOKEN: "do-env-123" };
+  assert.deepEqual(navegadoresConfigurados(r, { ana: {}, enio: { dono: true }, lia: { dono: true } }, env), { enio: "servico" });
+  const cli = join(r, "cli-falso.mjs");
+  writeFileSync(cli, "process.stdout.write((process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN ?? '-') + ' ' + process.argv.slice(2).join(' '));");
+  const saida = await new Promise((ok, falha) => {
+    const filho = iniciarNavegador({ raiz: r, pessoa: "enio", env, cli, stdio: ["ignore", "pipe", "inherit"], extras: ["--blocked-origins", "http://x"] });
+    let s = ""; filho.stdout.on("data", (d) => { s += d; }); filho.on("error", falha); filho.on("close", () => ok(s));
+  });
+  assert.match(saida, /^- --cdp-endpoint http:\/\/127\.0\.0\.1:9222 .*--blocked-origins http:\/\/x$/);
+  assert.doesNotMatch(saida, /--user-data-dir|--extension/);
+});

@@ -46,13 +46,13 @@ mostrarQuadroGuardado();
 try {
   const r = await fetch('/api/tela/estado', { cache: 'no-store' });
   if (r.status === 403) avisar('Só o dono vê esta tela.');
-  else if (!r.ok || (await r.json())?.disponivel !== true) avisar('A tela da VPS não está respondendo.', true);
+  else if (!r.ok || (await r.json())?.disponivel !== true) avisar('A tela não está respondendo.', true);
   else {
     const { default: RFB } = await rfbModulo;
     const rfb = new RFB(tela, `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/tela/websockify`);
     rfb.scaleViewport = true;
     rfb.resizeSession = false;
-    const prazo = setTimeout(() => { if (!pronta) { avisar('A tela da VPS demorou para responder.', true); rfb.disconnect(); } }, ESPERA_MS);
+    const prazo = setTimeout(() => { if (!pronta) { avisar('A tela demorou para responder.', true); rfb.disconnect(); } }, ESPERA_MS);
     rfb.addEventListener('connect', () => {
       clearTimeout(prazo);
       if (encerrada) return;
@@ -64,7 +64,7 @@ try {
     });
     rfb.addEventListener('disconnect', () => {
       clearTimeout(prazo);
-      avisar(pronta ? 'A conexão com a tela caiu.' : 'Não deu para conectar à tela da VPS.', true);
+      avisar(pronta ? 'A conexão com a tela caiu.' : 'Não deu para conectar à tela.', true);
     });
   }
-} catch { avisar('A tela da VPS não está respondendo.', true); }
+} catch { avisar('A tela não está respondendo.', true); }

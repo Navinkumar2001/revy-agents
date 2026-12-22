@@ -2038,3 +2038,12 @@ test('erros do Claude na tela: login vencido manda ao Meu perfil, erro cru vira 
   const expirado = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: async () => ({ estado: 'expirou', dica: 'Login expirou: rode /login na VPS.' }), ciclo: cicloFalso(), rodar: ok });
   await assert.rejects(expirado.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && e.message === 'O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.');
 });
+
+test('no container a nota diz onde o shell está e como reiniciar um serviço: lá não há VPS nem systemd', async (t) => {
+  const raiz = pasta(t), chamadas = [];
+  const cc = criarClaudeCode({ raiz, env: { ...process.env, BRAIN_SUPERVISOR: 'docker' }, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso() });
+  await cc.enviar({ texto: 'olá', conversa: CONVERSA, pessoa: 'ana' });
+  assert.match(chamadas[0].texto, /shell livre dentro do container da Revy/);
+  assert.match(chamadas[0].texto, /servico\.mjs reiniciar/);
+  assert.doesNotMatch(chamadas[0].texto, /na VPS|systemctl/);
+});

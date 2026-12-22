@@ -51,7 +51,7 @@ import { diaDe } from "../comum/erros.mjs";
 import { perfilNavegador } from "../conexoes/navegador-mcp.mjs";
 import { cifrar, decifrar, validarChave } from "./cifra.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
-import { containerDoBanco, lerCliente } from "../comum/cliente.mjs";
+import { containerDoBanco, lerCliente, pastaNavegadorClaudeCode } from "../comum/cliente.mjs";
 import { noDocker } from "./servico.mjs";
 
 const MANTER_PADRAO = 14;
@@ -60,7 +60,7 @@ const FORA = ["cache", "tmp", "npm"];
 // Dentro das pastas que vão: node_modules de plugin (extensions/<plugin>/node_modules chegou a 51 mil entradas
 // na madrugada de 9 nov 2026, depois do `plugins update`), cópias de segurança que o OpenClaw cria ao atualizar
 // e pasta de instalações antigas. Tudo reinstalável. Cache, Code Cache e GPUCache são do Chromium do perfil do navegador (ele as refaz). Bancos, credentials/ (inclui creds.json.bak), agents/ e config ficam.
-const EXCLUIR_DENTRO = ["node_modules", ".openclaw-install-backups", "*.pre-startup-migration-*.bak", "Cache", "Code Cache", "GPUCache"];
+const EXCLUIR_DENTRO = ["node_modules", ".openclaw-install-backups", "*.pre-startup-migration-*.bak", "Cache", "Code Cache", "GPUCache", "Singleton*"]; // Singleton*: a trava do Chromium aberto
 const TEMPO_MS = 30 * 60 * 1000;
 const DIA_MS = 24 * 60 * 60 * 1000;
 
@@ -299,11 +299,12 @@ async function copiarParaNuvem({ raiz, ambiente, cfg, arquivo, agora, enviar, bu
   }
 }
 
-// O perfil do Chromium só entra com BRAIN_NAVEGADOR=perfil; sem a pasta (ainda sem login) não há o que guardar.
+// O perfil do Chromium só entra com BRAIN_NAVEGADOR=perfil, ou servico (o do container); sem a pasta (ainda sem login) não há o que guardar.
 function perfilDoNavegador(raiz, ambiente, casa) {
-  if (ambiente.BRAIN_NAVEGADOR?.trim() !== "perfil") return null;
+  const modo = ambiente.BRAIN_NAVEGADOR?.trim();
+  if (modo !== "perfil" && modo !== "servico") return null;
   try {
-    const pasta = perfilNavegador(raiz, ambiente, casa);
+    const pasta = modo === "servico" ? pastaNavegadorClaudeCode(lerCliente(raiz), casa ?? homedir()) : perfilNavegador(raiz, ambiente, casa);
     return existsSync(pasta) ? pasta : null;
   } catch {
     throw falha("caminho do perfil do navegador inválido");

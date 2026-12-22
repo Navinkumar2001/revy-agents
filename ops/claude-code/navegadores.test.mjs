@@ -175,3 +175,11 @@ test('origensBloqueadas usa a porta do gateway de BRAIN_GATEWAY_PORTA', () => {
   assert.ok(o.includes('http://127.0.0.1:18801'));
   assert.ok(!o.includes(':18789'));
 });
+
+test('no container, navegador fora do ar diz como ligar ali, e o do PC não existe', async () => {
+  const env = { BRAIN_SUPERVISOR: 'docker' };
+  const lista = await disponiveis({ env, sondar: async () => false });
+  assert.deepEqual(lista.map(n => n.id), ['nenhum', 'vps-playwright']);
+  assert.match(lista[1].motivo, /REVY_NAVEGADOR/);
+  assert.equal(navegadorPadrao(env), 'vps-playwright');
+});

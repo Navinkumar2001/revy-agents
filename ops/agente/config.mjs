@@ -317,13 +317,15 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // do perfil e do Chromium, que ficam na pasta de dados do app.
   const navegar = !!dono && Object.hasOwn(navegador, dono);
   const doApp = navegar && navegador[dono] === "local";
+  const doServico = navegar && navegador[dono] === "servico"; // o Chromium do container, ao lado do painel e do gateway
   if (navegar) servers.playwright = {
     command: "node",
-    args: ["${BRAIN_MOTOR}/ops/conexoes/navegador-mcp.mjs", ...(doApp ? ["--blocked-origins", bloqueadas] : [])],
+    args: ["${BRAIN_MOTOR}/ops/conexoes/navegador-mcp.mjs", ...(doApp || doServico ? ["--blocked-origins", bloqueadas] : [])],
     env: {
       BRAIN_PESSOA: dono, BRAIN_RAIZ: "${BRAIN_WORKSPACE}",
       ...(navegador[dono] === "env" ? { PLAYWRIGHT_MCP_EXTENSION_TOKEN: "${PLAYWRIGHT_MCP_EXTENSION_TOKEN}" } : {}),
       ...(navegador[dono] === "perfil" ? { BRAIN_NAVEGADOR: "${BRAIN_NAVEGADOR}", ...(perfilNavegador ? { BRAIN_NAVEGADOR_PERFIL: "${BRAIN_NAVEGADOR_PERFIL}" } : {}) } : {}),
+      ...(doServico ? { BRAIN_NAVEGADOR: "servico" } : {}),
       ...(doApp ? { BRAIN_NAVEGADOR: "local", ...(perfilNavegador ? { BRAIN_NAVEGADOR_PERFIL: "${BRAIN_NAVEGADOR_PERFIL}" } : {}), ...(comNavegadores ? { PLAYWRIGHT_BROWSERS_PATH: "${PLAYWRIGHT_BROWSERS_PATH}" } : {}) } : {}),
     },
   };

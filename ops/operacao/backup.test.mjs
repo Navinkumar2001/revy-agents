@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -273,6 +273,7 @@ function comSegredos(c) {
   writeFileSync(join(nav, "Default", "Cache", "lixo"), "lixo");
   writeFileSync(join(nav, "Default", "Code Cache", "lixo"), "lixo");
   writeFileSync(join(nav, "GPUCache", "lixo"), "lixo");
+  symlinkSync("maquina-123", join(nav, "SingletonLock")); // o Chromium aberto na hora do backup
   return nav;
 }
 
@@ -286,6 +287,7 @@ test("o backup leva .env, estado/, logins do Claude e do gh e o perfil do navega
   assert.ok(lista.includes(".claude/.credentials.json"));
   assert.ok(lista.includes(".config/gh/hosts.yml"));
   assert.ok(lista.includes(".local/share/brain/navegador/Default/Cookies"));
+  assert.ok(!lista.some((n) => n.includes("Singleton")), "com a trava de outra máquina o Chromium restaurado não abre");
   assert.ok(lista.includes("credentials/creds.json"));
   assert.ok(!lista.some((n) => /historico/.test(n) || /Cache/.test(n)));
   // Volta inteira com o tar do sistema.
@@ -358,6 +360,14 @@ test("a rodada lê BACKUP_CHAVE e BRAIN_NAVEGADOR do ambiente; sem a chave na VP
   assert.deepEqual([sem.status, sem.causa], ["falhou", "BACKUP_CHAVE ausente"]);
   assert.equal(emails[0].assunto, "[brain] backup noturno falhou: BACKUP_CHAVE ausente");
   assert.ok(!emails[0].texto.includes(chave));
+  // No container o navegador é um só, o do serviço, em outra pasta.
+  const doServico = join(c.casa, ".local", "share", "brain", "navegador-claude-code", "Default");
+  mkdirSync(doServico, { recursive: true });
+  writeFileSync(join(doServico, "Cookies"), "SEGREDO-COOKIES");
+  const servico = await rodadaDoBackup({ ...base, agora: AGORA + 3 * DIA, ambiente: { BACKUP_DESTINO: c.destino, BACKUP_CHAVE: chave, BRAIN_NAVEGADOR: "servico" } });
+  const claro3 = join(c.base, "volta3.tgz");
+  await decifrar(servico.arquivo, claro3, chave);
+  assert.ok(listaDo(claro3).includes(".local/share/brain/navegador-claude-code/Default/Cookies"));
   // Sem BRAIN_NAVEGADOR=perfil o perfil não entra.
   const semNav = await rodadaDoBackup({ ...base, agora: AGORA + 2 * DIA, ambiente: { BACKUP_DESTINO: c.destino, BACKUP_CHAVE: chave } });
   const claro2 = join(c.base, "volta2.tgz");
