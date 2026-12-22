@@ -1,4 +1,5 @@
 // Formulário do agente, compartilhado por "Novo agente" e "Configurar". As partes puras (prévia, ideias, estado) não tocam o DOM.
+import { tx, txHtml } from './idioma.mjs';
 import { avatarHtml, escapar } from './personagens.mjs';
 import { marcaFonte } from './galaxia.mjs';
 import { nomeDaConta } from './nomes-contas.mjs';
@@ -6,16 +7,16 @@ import { anelHtml } from './espera.mjs';
 
 export const limiteInstrucoes = 4000, contadorDesde = 3500;
 const NOMES = {
-  revy: 'Preto com a luzinha', carreira: 'Azul de gravata', trabalho: 'Laranja com o notebook', financas: 'Verde com a moeda', prospeccao: 'Roxo com o binóculo',
-  ideias: 'Preto com a lâmpada', atendimento: 'Azul com o balão de conversa', agenda: 'Laranja com o calendário', vendas: 'Verde com o gráfico', divulgacao: 'Roxo com o megafone',
+  revy: tx('Preto com a luzinha'), carreira: tx('Azul de gravata'), trabalho: tx('Laranja com o notebook'), financas: tx('Verde com a moeda'), prospeccao: tx('Roxo com o binóculo'),
+  ideias: tx('Preto com a lâmpada'), atendimento: tx('Azul com o balão de conversa'), agenda: tx('Laranja com o calendário'), vendas: tx('Verde com o gráfico'), divulgacao: tx('Roxo com o megafone'),
 };
 // `contas` são toolkits: vale a primeira conta das opções com esse toolkit (ou id).
 export const IDEIAS = [
-  { rotulo: 'Organizar minha agenda', personagem: 'agenda', nome: 'Agenda', faz: 'Cuida dos meus compromissos e me avisa antes de cada um.', instrucoes: 'Leia os convites que chegam por email e me pergunte antes de aceitar. Me avise 30 minutos antes de cada compromisso pelo Telegram.', contas: ['gmail', 'telegram'] },
-  { rotulo: 'Acompanhar as vendas', personagem: 'vendas', nome: 'Vendas', faz: 'Junta os pedidos da semana e me mostra como estamos indo.', instrucoes: 'Toda segunda de manhã, me mande o total da semana anterior e compare com a semana de antes. Só leia, nunca altere nada.', contas: ['gmail', 'telegram'] },
-  { rotulo: 'Divulgar nas redes', personagem: 'divulgacao', nome: 'Divulgação', faz: 'Prepara posts e campanhas para eu aprovar.', instrucoes: 'Escreva posts curtos e animados sobre as novidades da loja. Nunca publique sem eu aprovar.', contas: ['telegram'] },
-  { rotulo: 'Desenvolver código', personagem: 'trabalho', nome: 'Desenvolvedor', faz: 'Leva um pedido de código até a PR: grill, spec, código e checagem.', instrucoes: 'Trabalhe por cards: cada pedido vira um card, com a conversa e os arquivos dele.\nSó pergunte com botões de resposta; nunca com texto solto.\nNunca empurre código nem faça merge: quem abre a PR é o servidor.\nOs arquivos do card ficam na pasta de trabalho, nunca no repo.', contas: ['github', 'navegador'], esteira: {} },
-  { rotulo: 'Prospectar clientes', personagem: 'prospeccao', nome: 'Prospecção', faz: 'Acha negócios no Google Maps, monta a fila e prepara a abordagem.', instrucoes: '', contas: [], prospeccao: {} },
+  { rotulo: tx('Organizar minha agenda'), personagem: 'agenda', nome: tx('Agenda'), faz: tx('Cuida dos meus compromissos e me avisa antes de cada um.'), instrucoes: tx('Leia os convites que chegam por email e me pergunte antes de aceitar. Me avise 30 minutos antes de cada compromisso pelo Telegram.'), contas: ['gmail', 'telegram'] },
+  { rotulo: tx('Acompanhar as vendas'), personagem: 'vendas', nome: tx('Vendas'), faz: tx('Junta os pedidos da semana e me mostra como estamos indo.'), instrucoes: tx('Toda segunda de manhã, me mande o total da semana anterior e compare com a semana de antes. Só leia, nunca altere nada.'), contas: ['gmail', 'telegram'] },
+  { rotulo: tx('Divulgar nas redes'), personagem: 'divulgacao', nome: tx('Divulgação'), faz: tx('Prepara posts e campanhas para eu aprovar.'), instrucoes: tx('Escreva posts curtos e animados sobre as novidades da loja. Nunca publique sem eu aprovar.'), contas: ['telegram'] },
+  { rotulo: tx('Desenvolver código'), personagem: 'trabalho', nome: tx('Desenvolvedor'), faz: tx('Leva um pedido de código até a PR: grill, spec, código e checagem.'), instrucoes: tx('Trabalhe por cards: cada pedido vira um card, com a conversa e os arquivos dele.\nSó pergunte com botões de resposta; nunca com texto solto.\nNunca empurre código nem faça merge: quem abre a PR é o servidor.\nOs arquivos do card ficam na pasta de trabalho, nunca no repo.'), contas: ['github', 'navegador'], esteira: {} },
+  { rotulo: tx('Prospectar clientes'), personagem: 'prospeccao', nome: tx('Prospecção'), faz: tx('Acha negócios no Google Maps, monta a fila e prepara a abordagem.'), instrucoes: '', contas: [], prospeccao: {} },
 ];
 
 // Ideia com esteira (o Desenvolvedor) só com o módulo `desenvolvedor` ligado (`opcoes.desenvolvedor`). O data-i é o índice em IDEIAS.
@@ -32,7 +33,7 @@ export function aplicarIdeia(estado, ideia, opcoes) {
 
 // Modelo pronto -> `inicial` do formulário. As `contas` do modelo são tipos (gmail): marca as contas da pessoa desse tipo.
 // `faltam` são os tipos que a pessoa ainda não conectou, para a tela avisar.
-const NOMES_DE_TIPO = { gmail: 'Gmail', googlecalendar: 'Google Agenda', instagram: 'Instagram', metaads: 'Meta Ads', excel: 'Excel', googlesheets: 'Google Sheets', notion: 'Notion', trello: 'Trello', asana: 'Asana', clickup: 'ClickUp', googledrive: 'Google Drive', googledocs: 'Google Docs', one_drive: 'OneDrive', googleads: 'Google Ads', custom_plaud: 'Plaud', timesheet: 'Timesheet' };
+const NOMES_DE_TIPO = { gmail: tx('Gmail'), googlecalendar: tx('Google Agenda'), instagram: tx('Instagram'), metaads: tx('Meta Ads'), excel: tx('Excel'), googlesheets: tx('Google Sheets'), notion: tx('Notion'), trello: tx('Trello'), asana: tx('Asana'), clickup: 'ClickUp', googledrive: tx('Google Drive'), googledocs: tx('Google Docs'), one_drive: 'OneDrive', googleads: tx('Google Ads'), custom_plaud: tx('Plaud'), timesheet: tx('Timesheet') };
 // Contas que não se conectam em Conexões: só existem em algumas instalações. Sem elas em `opcoes.contas`, o modelo nem as cita.
 const ESPECIAIS = ['timesheet', 'navegador'];
 export const citaveis = (tipos, opcoes) => (tipos ?? []).filter((t) => !ESPECIAIS.includes(t) || opcoes.contas.some((c) => c.id === t));
@@ -52,8 +53,8 @@ export function inicialDoModelo(modelo, opcoes) {
 const listaOu = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} ou ${l.at(-1)}` : l[0]);
 // O aviso de contas que faltam ao aplicar um modelo ('' quando não falta nada).
 export function avisoDoModelo(faltam, faltaAlguma = []) {
-  const fixa = faltam.length ? `Este modelo usa ${faltam.map(nomeDoTipo).join(' e ')}. Conecte em Conexões para ele poder usar.` : '';
-  const uma = faltaAlguma.length ? `Este modelo usa ${listaOu(faltaAlguma.map(nomeDoTipo))}. ${faltaAlguma.length > 1 ? 'Conecte um deles em Conexões.' : 'Conecte em Conexões para ele poder usar.'}` : '';
+  const fixa = faltam.length ? tx`Este modelo usa ${faltam.map(nomeDoTipo).join(tx(' e '))}. Conecte em Conexões para ele poder usar.` : '';
+  const uma = faltaAlguma.length ? tx`Este modelo usa ${listaOu(faltaAlguma.map(nomeDoTipo))}. ${faltaAlguma.length > 1 ? tx('Conecte um deles em Conexões.') : tx('Conecte em Conexões para ele poder usar.')}` : '';
   return [fixa, uma].filter(Boolean).join(' ');
 }
 
@@ -89,33 +90,33 @@ export function marcasDoModelo(modelo, opcoes, max = 4) {
 // O cartão da equipe como vai ficar, com o que já foi preenchido.
 export function previaHtml(estado, opcoes) {
   const marcas = opcoes.contas.filter((c) => estado.contas.includes(c.id)).map(pastilhaDaConta).join('');
-  return `<div class="ag vidro">${avatarHtml({ nome: estado.nome || 'Novo agente', personagem: estado.personagem }, 160, 'deco')}`
-    + `<b>${escapar(estado.nome || 'Novo agente')}</b><span class="faz">${escapar(estado.faz || 'O que ele faz aparece aqui.')}</span>`
+  return `<div class="ag vidro">${avatarHtml({ nome: estado.nome || tx('Novo agente'), personagem: estado.personagem }, 160, 'deco')}`
+    + `<b>${escapar(estado.nome || tx('Novo agente'))}</b><span class="faz">${escapar(estado.faz || tx('O que ele faz aparece aqui.'))}</span>`
     + `<span class="contas">${marcas}</span></div>`;
 }
 
-const personagensHtml = (opcoes, sel) => `<div class="personagens" role="radiogroup" aria-label="Personagem">${opcoes.personagens.map((id) =>
+const personagensHtml = (opcoes, sel) => txHtml`<div class="personagens" role="radiogroup" aria-label="Personagem">${opcoes.personagens.map((id) =>
   `<button type="button" class="personagem" role="radio" data-p="${escapar(id)}" aria-checked="${id === sel}" aria-label="${escapar(NOMES[id] ?? id)}" title="${escapar(NOMES[id] ?? id)}"><img src="/personagens/${escapar(id)}.png" alt=""></button>`).join('')}</div>`;
 // Sem conta conectada, a lista diz isso e leva a Conexões, onde se conecta.
-const SEM_CONTAS = '<li><p class="vazio">Nenhuma conta conectada ainda. <a href="/conexoes">Conectar em Conexões</a></p></li>';
+const SEM_CONTAS = txHtml('<li><p class="vazio">Nenhuma conta conectada ainda. <a href="/conexoes">Conectar em Conexões</a></p></li>');
 const contasHtml = (opcoes, sel) => (!opcoes.contas.length ? SEM_CONTAS : opcoes.contas.map((c) => `<li><div class="linha fixa">${pastilhaDaConta(c)}<span class="txt"><strong>${escapar(nomeDaConta(c))}</strong></span>`
   + `<button type="button" class="troca" role="switch" data-c="${escapar(c.id)}" aria-checked="${sel.includes(c.id)}" aria-label="${escapar(nomeDaConta(c))}"></button></div></li>`).join(''));
 // Papel (etiqueta na lista) e Grupo (a Revy não tem). Os grupos que já existem vêm como sugestão, mas o texto é livre.
-export const papelEGrupoHtml = (opcoes, revy) => `<div class="campo-par">
+export const papelEGrupoHtml = (opcoes, revy) => txHtml`<div class="campo-par">
 <div class="campo-m"><label for="af-papel">Papel <span class="opc">(opcional)</span></label><input id="af-papel" data-af="papel" maxlength="20" autocomplete="off" placeholder="Ex.: Secretária" aria-describedby="af-papel-dica"><small id="af-papel-dica">Etiqueta curta ao lado do nome na lista.</small></div>
-${revy ? '' : `<div class="campo-m"><label for="af-grupo">Grupo <span class="opc">(opcional)</span></label><input id="af-grupo" data-af="grupo" maxlength="30" autocomplete="off" list="af-grupos" placeholder="Ex.: Trabalho" aria-describedby="af-grupo-dica"><small id="af-grupo-dica">Agentes do mesmo grupo ficam juntos na lista.</small><datalist id="af-grupos">${(opcoes.grupos ?? []).map((g) => `<option value="${escapar(g)}">`).join('')}</datalist></div>`}
+${revy ? '' : txHtml`<div class="campo-m"><label for="af-grupo">Grupo <span class="opc">(opcional)</span></label><input id="af-grupo" data-af="grupo" maxlength="30" autocomplete="off" list="af-grupos" placeholder="Ex.: Trabalho" aria-describedby="af-grupo-dica"><small id="af-grupo-dica">Agentes do mesmo grupo ficam juntos na lista.</small><datalist id="af-grupos">${(opcoes.grupos ?? []).map((g) => `<option value="${escapar(g)}">`).join('')}</datalist></div>`}
 </div>`;
 
 // "Melhorar com IA" (DESIGN.md): o botão no cabeçalho de "Quem ele é", e a sugestão logo abaixo das Instruções.
 const BRILHO = '<svg class="ai-brilho" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2 6 7 3-7 2-2 7-3-7-6-2 6-3Z"/></svg>';
-const BOTAO_IA = `<button type="button" class="ai-botao" data-ai="melhorar">${BRILHO}<span>Melhorar com IA</span></button>`;
+const BOTAO_IA = txHtml`<button type="button" class="ai-botao" data-ai="melhorar">${BRILHO}<span>Melhorar com IA</span></button>`;
 const osso = (classe) => `<span class="osso ${classe}"></span>`;
-const SUGESTAO_HTML = `<div class="ai">
+const SUGESTAO_HTML = txHtml`<div class="ai">
 <p class="so-leitor" role="status" data-ai="aviso"></p>
 <div class="ai-caixa ai-espera" data-ai="espera" hidden><div class="ai-espera-linha"><span class="ai-anel" data-ai="anel"></span><span>Reescrevendo o seu texto…</span><button type="button" class="acao fantasma" data-ai="cancelar">Cancelar</button></div>
 <div class="ai-ossos" aria-hidden="true">${osso('curto')}${osso('frase')}${osso('curto')}${osso('larga')}${osso('larga')}${osso('frase')}</div></div>
 <section class="ai-caixa ai-sug" data-ai="sug" aria-labelledby="af-ai-titulo" hidden>
-<h3 id="af-ai-titulo" tabindex="-1">${BRILHO}É isso que você quer?</h3>
+<h3 id="af-ai-titulo" tabindex="-1">${BRILHO}<span>É isso que você quer?</span></h3>
 <p class="erro" role="alert" data-ai="erro-sug" hidden></p>
 <div class="ai-texto"><h4>O que ele faz</h4><p class="ai-faz" data-ai="sug-faz"></p>
 <h4 id="af-ai-instr">Instruções</h4><div class="ai-instr" data-ai="sug-instrucoes" role="group" aria-labelledby="af-ai-instr"></div></div>
@@ -138,7 +139,7 @@ function ligarMelhorar({ raiz, melhorar, ler, trocar }) {
   const mostrarNaTela = (alvo) => alvo.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   function ocupar(sim) {
     if (sim) botao.setAttribute('aria-busy', 'true'); else botao.removeAttribute('aria-busy');
-    botao.querySelector('span').textContent = sim ? 'Melhorando…' : 'Melhorar com IA';
+    botao.querySelector('span').textContent = sim ? tx('Melhorando…') : tx('Melhorar com IA');
     for (const c of ['faz', 'instrucoes']) campo(c).readOnly = sim;
     el('espera').hidden = !sim;
     el('anel').innerHTML = sim ? anelHtml(22) : ''; // o anel só existe enquanto se espera
@@ -174,7 +175,7 @@ function ligarMelhorar({ raiz, melhorar, ler, trocar }) {
     const ajuste = el('ajuste').value.trim(), meu = new AbortController();
     const corpo = { nome: e.nome, faz: e.faz, instrucoes: e.instrucoes, ...(sugestao && ajuste && { ajuste }), ...(sugestao && { anterior: sugestao }) };
     const tinhaFoco = el('sug').contains(document.activeElement);
-    pedido = meu; el('sug').hidden = true; ocupar(true); avisar('Reescrevendo o seu texto.');
+    pedido = meu; el('sug').hidden = true; ocupar(true); avisar(tx('Reescrevendo o seu texto.'));
     if (tinhaFoco) el('cancelar').focus({ preventScroll: true });
     mostrarNaTela(el('espera'));
     try {
@@ -183,11 +184,11 @@ function ligarMelhorar({ raiz, melhorar, ler, trocar }) {
       // O texto mudou enquanto a IA escrevia: a resposta é sobre outra coisa.
       const agora = ler();
       if (agora.faz !== e.faz || agora.instrucoes !== e.instrucoes) { cancelar(); return; }
-      if (typeof d.faz !== 'string' || typeof d.instrucoes !== 'string') throw new Error('A IA respondeu de um jeito inesperado. Tente de novo.');
+      if (typeof d.faz !== 'string' || typeof d.instrucoes !== 'string') throw new Error(tx('A IA respondeu de um jeito inesperado. Tente de novo.'));
       sugestao = { faz: d.faz.slice(0, 160), instrucoes: d.instrucoes.slice(0, limiteInstrucoes) };
       el('ajuste').value = '';
       const seguir = document.activeElement === document.body || raiz.querySelector('.ai').contains(document.activeElement) || document.activeElement === botao;
-      pedido = null; ocupar(false); pintar(); avisar('Sugestão pronta.');
+      pedido = null; ocupar(false); pintar(); avisar(tx('Sugestão pronta.'));
       if (seguir) el('sug').querySelector('h3').focus({ preventScroll: true });
       mostrarNaTela(el('sug'));
     } catch (erro) {
@@ -210,13 +211,13 @@ function ligarMelhorar({ raiz, melhorar, ler, trocar }) {
       fechar(); antes = { faz: e.faz, instrucoes: e.instrucoes, altura: campo('instrucoes').style.height }; trocar(novo);
       const caixa = campo('instrucoes');
       if (caixa.scrollHeight > caixa.clientHeight) altura(`${Math.min(caixa.scrollHeight + 2, 360)}px`);
-      el('trocado').hidden = false; avisar('Texto trocado.');
+      el('trocado').hidden = false; avisar(tx('Texto trocado.'));
       for (const c of ['faz', 'instrucoes']) { const x = campo(c); x.classList.remove('ai-trocou'); void x.offsetWidth; x.classList.add('ai-trocou'); }
       el('desfazer').focus({ preventScroll: true }); mostrarNaTela(el('trocado'));
     },
     desfazer: () => {
       if (!antes) return;
-      altura(antes.altura); trocar({ faz: antes.faz, instrucoes: antes.instrucoes }); semDesfazer(); avisar('Voltou o seu texto.'); botao.focus();
+      altura(antes.altura); trocar({ faz: antes.faz, instrucoes: antes.instrucoes }); semDesfazer(); avisar(tx('Voltou o seu texto.')); botao.focus();
     },
   };
   raiz.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-ai]'); if (b && !b.disabled) acoes[b.dataset.ai]?.(); });
@@ -234,12 +235,12 @@ export function montarFormulario({ raiz, opcoes, inicial, aoMudar, melhorar }) {
   let estado = estadoInicial(inicial, opcoes);
   const revy = inicial?.id === 'revy';
   raiz.classList.add('agente-form');
-  raiz.innerHTML = `<div class="af-bloco vidro"><h2>Personagem</h2><div data-af="personagens"></div></div>
+  raiz.innerHTML = txHtml`<div class="af-bloco vidro"><h2>Personagem</h2><div data-af="personagens"></div></div>
 <div class="af-bloco vidro"><div class="af-cab"><h2>Quem ele é</h2>${melhorar ? BOTAO_IA : ''}</div>
-${inicial ? '' : `<div class="ideias-rapidas" role="group" aria-label="Começar de uma ideia">${ideiasHtml(opcoes)}</div>`}
+${inicial ? '' : txHtml`<div class="ideias-rapidas" role="group" aria-label="Começar de uma ideia">${ideiasHtml(opcoes)}</div>`}
 <label class="campo-m">Nome<input data-af="nome" maxlength="40" autocomplete="off" placeholder="Ex.: Atendimento"></label>
 <label class="campo-m">O que ele faz<input data-af="faz" maxlength="160" autocomplete="off" placeholder="Uma frase. Aparece no cartão da equipe."></label>
-${melhorar ? '<p class="ai-dica" id="af-ai-dica" hidden>Escreva aqui o que ele vai fazer, do seu jeito.</p>' : ''}
+${melhorar ? txHtml('<p class="ai-dica" id="af-ai-dica" hidden>Escreva aqui o que ele vai fazer, do seu jeito.</p>') : ''}
 ${papelEGrupoHtml(opcoes, revy)}
 <label class="campo-m">Instruções<textarea data-af="instrucoes" maxlength="${limiteInstrucoes}" placeholder="Como ele deve trabalhar: o que pode fazer sozinho, o que sempre pergunta antes, o tom das respostas."></textarea><span class="contador" data-af="contador" hidden></span></label>
 ${melhorar ? SUGESTAO_HTML : ''}

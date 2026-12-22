@@ -1,5 +1,6 @@
 // Inscrição de push do painel (ops/operacao/push.mjs): registra o service worker e manda a inscrição ao servidor.
 // Só pede permissão quando chamado por um gesto ou pelo primeiro cartão de aprovação; nunca sozinho.
+import { tx } from './idioma.mjs';
 const deBase64Url = texto => {
   const b = atob(texto.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(texto.length / 4) * 4, '='));
   return Uint8Array.from(b, c => c.charCodeAt(0));
@@ -41,7 +42,7 @@ export async function ativarPush({ csrf, pedirPermissao = false }) {
     if (!r.ok) return { ok: false, motivo: 'servidor', detalhe: `POST /api/push/inscrever: HTTP ${r.status}` };
     return { ok: true };
   } catch (e) {
-    return { ok: false, motivo: passo, detalhe: `${e?.name ?? 'Erro'}: ${e?.message ?? e}` };
+    return { ok: false, motivo: passo, detalhe: `${e?.name ?? tx('Erro')}: ${e?.message ?? e}` };
   }
 }
 

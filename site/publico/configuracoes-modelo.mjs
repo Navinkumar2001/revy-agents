@@ -2,6 +2,7 @@
 // GET /api/configuracoes (os quatro obrigatórios) e, nos opcionais, das rotas que a tela já usa (Telegram e WhatsApp).
 
 // Os endereços dos botões "Abrir…", num lugar só para trocar fácil.
+import { tx } from './idioma.mjs';
 export const LINKS = Object.freeze({
   deepseek: 'https://platform.deepseek.com/api_keys',
   opencode: 'https://opencode.ai/auth',
@@ -13,18 +14,18 @@ export const LINKS = Object.freeze({
 
 // [chave, nome, opcional]. O Resumo fecha a lista.
 export const PASSOS = Object.freeze([
-  ['claude', 'Claude'], ['deepseek', 'DeepSeek'], ['composio', 'Composio'], ['github', 'GitHub'],
-  ['telegram', 'Telegram', true], ['whatsapp', 'WhatsApp', true], ['fim', 'Resumo'],
+  ['claude', tx('Claude')], ['deepseek', 'DeepSeek'], ['composio', tx('Composio')], ['github', 'GitHub'],
+  ['telegram', tx('Telegram'), true], ['whatsapp', 'WhatsApp', true], ['fim', tx('Resumo')],
 ]);
 export const OBRIGATORIOS = Object.freeze(['claude', 'deepseek', 'composio', 'github']);
 export const OPCIONAIS = Object.freeze(['telegram', 'whatsapp']);
 
 // Os quatro apps sugeridos depois da chave da Composio (ids do catálogo da Composio).
 export const SUGESTOES = Object.freeze([
-  { id: 'gmail', nome: 'Gmail', descricao: 'Ler e responder e-mails' },
-  { id: 'googlecalendar', nome: 'Google Agenda', descricao: 'Ver e marcar compromissos' },
-  { id: 'googledrive', nome: 'Google Drive', descricao: 'Achar e ler arquivos' },
-  { id: 'notion', nome: 'Notion', descricao: 'Páginas e bases do Notion' },
+  { id: 'gmail', nome: tx('Gmail'), descricao: tx('Ler e responder e-mails') },
+  { id: 'googlecalendar', nome: tx('Google Agenda'), descricao: tx('Ver e marcar compromissos') },
+  { id: 'googledrive', nome: tx('Google Drive'), descricao: tx('Achar e ler arquivos') },
+  { id: 'notion', nome: tx('Notion'), descricao: tx('Páginas e bases do Notion') },
 ]);
 
 // O passo conta no placar? O Claude só onde o painel usa o Claude. O GitHub conta sempre: sem o `gh` aqui, o acesso do
@@ -52,10 +53,10 @@ export const contaDoGithub = (cfg = {}) => cfg.github?.conta || String(cfg.githu
 // A linha de estado do GitHub, igual no Resumo, no passo e no app GitHub de Conexões.
 export function estadoDoGithub(cfg = {}) {
   const { dev, agentes } = partesDoGithub(cfg), conta = contaDoGithub(cfg);
-  if (githubPronto(cfg)) return conta ? `Conectado · ${conta}` : 'Conectado';
-  if (dev === 'pronto') return 'Falta o acesso dos agentes';
-  if (agentes === 'pronto') return 'Falta o acesso do Desenvolvedor';
-  return 'Não conectado';
+  if (githubPronto(cfg)) return conta ? tx`Conectado · ${conta}` : tx('Conectado');
+  if (dev === 'pronto') return tx('Falta o acesso dos agentes');
+  if (agentes === 'pronto') return tx('Falta o acesso do Desenvolvedor');
+  return tx('Não conectado');
 }
 
 // Pronto? `extra`: { telegram: 'pareado' | …, whatsapp: 'ligada' | … } dos opcionais.
@@ -84,28 +85,28 @@ export const livreDe = (uso) => (Number.isFinite(uso) ? Math.max(0, Math.min(100
 // A linha de estado de cada passo no Resumo.
 export function estadoTxt(k, cfg = {}, extra = {}) {
   if (k === 'claude') {
-    if (!contaNoPlacar('claude', cfg)) return 'Não usado neste painel';
+    if (!contaNoPlacar('claude', cfg)) return tx('Não usado neste painel');
     const n = (cfg.claude?.contas ?? []).filter((c) => c.estado === 'logado').length;
-    if (n) return `${n} ${n > 1 ? 'contas' : 'conta'}`;
-    return pronto('claude', cfg) ? 'Ligado' : 'Falta entrar';
+    if (n) return `${n} ${n > 1 ? tx('contas') : tx('conta')}`;
+    return pronto('claude', cfg) ? tx('Ligado') : tx('Falta entrar');
   }
-  if (k === 'deepseek') return cfg.deepseek?.via === 'opencode-go' ? 'Ligado · OpenCode Go' : cfg.deepseek?.via === 'deepseek' ? 'Ligado · DeepSeek direto' : 'Falta a chave';
+  if (k === 'deepseek') return cfg.deepseek?.via === 'opencode-go' ? tx('Ligado · OpenCode Go') : cfg.deepseek?.via === 'deepseek' ? tx('Ligado · DeepSeek direto') : tx('Falta a chave');
   if (k === 'composio') {
-    if (!pronto('composio', cfg)) return 'Falta a chave';
+    if (!pronto('composio', cfg)) return tx('Falta a chave');
     const n = extra.apps ?? 0;
-    return n ? `Ligada · ${n} ${n > 1 ? 'apps' : 'app'}` : 'Ligada';
+    return n ? tx`Ligada · ${n} ${n > 1 ? 'apps' : 'app'}` : tx('Ligada');
   }
   if (k === 'github') return estadoDoGithub(cfg);
-  if (k === 'telegram') return extra.telegram === 'pareado' ? 'Pareado' : 'Não configurado';
-  if (k === 'whatsapp') return extra.whatsapp === 'ligada' ? 'Conectado' : 'Não conectado';
+  if (k === 'telegram') return extra.telegram === 'pareado' ? tx('Pareado') : tx('Não configurado');
+  if (k === 'whatsapp') return extra.whatsapp === 'ligada' ? tx('Conectado') : tx('Não conectado');
   return '';
 }
 
 // O bot da Revy que o BotFather vai criar: "Revy do <primeiro nome>" e o @ com o sufixo que o servidor sorteou
 // (revy_ab12_bot vira revy_<nome>_ab12_bot). O Telegram aceita até 32 caracteres, só letras, números e _.
-export function botSugerido({ agente = 'Revy', dono = '', usuario = '' } = {}) {
+export function botSugerido({ agente = tx('Revy'), dono = '', usuario = '' } = {}) {
   const primeiro = String(dono).trim().split(/\s+/)[0] ?? '';
-  const nome = primeiro ? `${agente} do ${primeiro}` : agente;
+  const nome = primeiro ? tx`${agente} do ${primeiro}` : agente;
   const slug = primeiro.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const m = /^([a-z][a-z0-9_]*?)_([a-z0-9]{4})_bot$/.exec(String(usuario));
   if (!m) return { nome, usuario: String(usuario) };

@@ -14,7 +14,10 @@ import { cookiesDoLogin } from "./local/sessao.mjs";
 import { criarAtualizacao, fonteDaAtualizacao } from "./atualizacao.mjs";
 import { criarAtualizadorMac, ioDoMac, PAGINA_DO_RELEASE } from "./atualizacao-mac.mjs";
 import atualizador from "electron-updater";
+import "./paginas/textos.js"; // põe RevyTextos no globalThis
 
+const { traduzir: tx } = globalThis.RevyTextos;
+const menuEm = (itens) => itens.map((i) => (i.label ? { ...i, label: tx(i.label) } : i));
 const aqui = dirname(fileURLToPath(import.meta.url));
 const ATALHO = "CommandOrControl+Alt+R";
 const ESCONDIDO = process.argv.includes("--escondido");
@@ -63,7 +66,7 @@ app.on("web-contents-created", (_e, conteudo) => {
     const itens = itensDoMenuDeContexto(params);
     if (!itens.length) return;
     const modelo = itens.map((i) => i.separador ? { type: "separator" } : i.copiar ? { label: i.rotulo, click: () => clipboard.writeText(i.copiar) } : { label: i.rotulo, role: i.papel });
-    Menu.buildFromTemplate(modelo).popup({ window: BrowserWindow.fromWebContents(conteudo) ?? undefined });
+    Menu.buildFromTemplate(menuEm(modelo)).popup({ window: BrowserWindow.fromWebContents(conteudo) ?? undefined });
   });
 });
 
@@ -73,6 +76,8 @@ function icone(tamanho) {
 }
 
 function iniciar() {
+  // O idioma do computador; REVY_IDIOMA no ambiente vence. Vai também para a pasta da Revy criada pela primeira abertura.
+  process.env.REVY_IDIOMA = globalThis.RevyTextos.usar(["pt", "en"].includes(process.env.REVY_IDIOMA) ? process.env.REVY_IDIOMA : globalThis.RevyTextos.idiomaDe(app.getPreferredSystemLanguages()[0] ?? app.getLocale()));
   if (process.platform === "win32") app.setAppUserModelId("com.revy.desktop");
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuDaAplicacao(MAC)));
   criarJanela();
@@ -104,7 +109,7 @@ function ligarAtualizacao() {
       const corpo = atualizacao.acao === "baixar"
         ? `Saiu a versão ${versao}. Baixe pelo botão no pé da barra.`
         : `A versão ${versao} está pronta. Reinicie pelo botão no pé da barra.`;
-      const n = new Notification({ title: "Revy", body: corpo, icon: icone() });
+      const n = new Notification({ title: "Revy", body: tx(corpo), icon: icone() });
       n.on("click", () => mostrar());
       n.show();
     },
@@ -116,7 +121,7 @@ async function procurarAtualizacao() {
   const achou = await atualizacao.conferir();
   const corpo = { ultima: `A Revy já está na versão mais nova (${app.getVersion()}).`, erro: "Não consegui procurar atualização agora. Confira a internet e tente de novo.", nova: atualizacao.pronta ? null : `Achei a versão ${atualizacao.baixando}. Baixando; aviso quando estiver pronta.` }[achou];
   if (!corpo || !Notification.isSupported()) return;
-  const n = new Notification({ title: "Revy", body: corpo, icon: icone() });
+  const n = new Notification({ title: "Revy", body: tx(corpo), icon: icone() });
   n.on("click", () => mostrar());
   n.show();
 }
@@ -152,7 +157,7 @@ async function instalarAtualizacao() {
   } catch (e) { // só no Mac: a troca do Revy.app falhou e ele voltou ao que era
     saindo = false;
     registrar(`atualização: ${e.message}`);
-    dialog.showErrorBox("Atualização", `Não deu para trocar a versão da Revy: ${e.message}\n\nEla segue na versão atual. A versão nova está em ${PAGINA_DO_RELEASE}`);
+    dialog.showErrorBox(tx("Atualização"), tx(`Não deu para trocar a versão da Revy: ${e.message}\n\nEla segue na versão atual. A versão nova está em ${PAGINA_DO_RELEASE}`));
   }
 }
 
@@ -237,7 +242,7 @@ function criarJanela() {
     e.preventDefault();
     janela.hide();
     if (process.platform === "win32" && !lerConfig().avisouBandeja) {
-      bandeja?.displayBalloon({ iconType: "info", title: "A Revy continua aberta", content: "Ela fica aqui perto do relógio. Ctrl+Alt+R abre de volta." });
+      bandeja?.displayBalloon({ iconType: "info", title: tx("A Revy continua aberta"), content: tx("Ela fica aqui perto do relógio. Ctrl+Alt+R abre de volta.") });
       gravarConfig({ avisouBandeja: true });
     }
   });
@@ -259,7 +264,7 @@ function criarJanela() {
   });
   conteudo.on("did-fail-load", (_e, codigo, _descricao, alvo, principal) => {
     if (!principal || codigo === -3) return; // -3: navegação cancelada, não é erro
-    janela.loadFile(join(aqui, "paginas", "erro.html"), { query: { endereco: alvo } });
+    janela.loadFile(join(aqui, "paginas", "erro.html"), { query: { endereco: alvo, idioma: process.env.REVY_IDIOMA } });
   });
 }
 
@@ -270,7 +275,7 @@ function guardarMedidas() {
 }
 
 function abrirPagina(nome) {
-  janela.loadFile(join(aqui, "paginas", `${nome}.html`));
+  janela.loadFile(join(aqui, "paginas", `${nome}.html`), { query: { idioma: process.env.REVY_IDIOMA } });
   if (!janela.isVisible() && !ESCONDIDO) janela.once("ready-to-show", () => janela.show());
 }
 
@@ -345,18 +350,18 @@ async function trocarAcesso() {
   const agora = modoLocal().acessoCompleto(lerConfig().workspace);
   const r = await dialog.showMessageBox({
     type: agora ? "question" : "warning",
-    title: "Acesso completo",
-    message: agora ? "Desligar o Acesso completo?" : "Ligar o Acesso completo?",
-    detail: agora
+    title: tx("Acesso completo"),
+    message: tx(agora ? "Desligar o Acesso completo?" : "Ligar o Acesso completo?"),
+    detail: tx(agora
       ? "O agente volta a trabalhar só com a pasta da Revy, a internet e as contas conectadas. O Desenvolvedor para de rodar."
-      : "O agente pode ler, mudar e rodar qualquer coisa neste computador. Ligue só se você programa e quer o terminal e o agente Desenvolvedor.",
-    buttons: [agora ? "Desligar" : "Ligar", "Cancelar"], defaultId: 1, cancelId: 1, noLink: true,
+      : "O agente pode ler, mudar e rodar qualquer coisa neste computador. Ligue só se você programa e quer o terminal e o agente Desenvolvedor."),
+    buttons: [tx(agora ? "Desligar" : "Ligar"), tx("Cancelar")], defaultId: 1, cancelId: 1, noLink: true,
   });
   if (r.response === 0) {
     try {
       await modoLocal().trocarAcesso(!agora);
       if (!agora) { mostrar(); abrirPagina("desenvolvedor"); } // ligou: o que falta para o Desenvolvedor
-    } catch (e) { registrar(`acesso completo: ${e.message}`); dialog.showErrorBox("Acesso completo", `Não deu para trocar: ${e.message}`); }
+    } catch (e) { registrar(`acesso completo: ${e.message}`); dialog.showErrorBox(tx("Acesso completo"), tx(`Não deu para trocar: ${e.message}`)); }
   }
   montarMenu();
 }
@@ -391,7 +396,7 @@ ipcMain.handle("revy:voltar", () => {
 });
 ipcMain.handle("revy:pasta-padrao", () => pastaPadrao(app.getPath("documents")));
 ipcMain.handle("revy:escolher-pasta", async () => {
-  const r = await dialog.showOpenDialog(janela, { title: "Pasta da Revy", properties: ["openDirectory", "createDirectory"] });
+  const r = await dialog.showOpenDialog(janela, { title: tx("Pasta da Revy"), properties: ["openDirectory", "createDirectory"] });
   return r.canceled ? null : r.filePaths[0];
 });
 ipcMain.handle("revy:comecar-local", async (_e, dados) => {
@@ -500,7 +505,7 @@ function criarBandeja() {
 }
 
 function montarMenu() {
-  bandeja.setContextMenu(Menu.buildFromTemplate([
+  bandeja.setContextMenu(Menu.buildFromTemplate(menuEm([
     { label: "Abrir a Revy", accelerator: ATALHO, click: mostrar },
     { label: "Recarregar", click: () => { mostrar(); janela.webContents.reloadIgnoringCache(); } },
     ...(lerConfig().modo === "local" && temModoLocal(process.platform)
@@ -532,7 +537,7 @@ function montarMenu() {
           : { label: "Procurar atualização", click: () => procurarAtualizacao() }]
         : []),
     { label: "Sair", click: () => { saindo = true; app.quit(); } },
-  ]));
+  ])));
 }
 
 app.on("before-quit", (e) => {

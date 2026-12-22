@@ -2,6 +2,7 @@
 // a legenda. Um <dialog> modal: Esc fecha, o foco fica dentro e volta ao botão que abriu. Ctrl+F com a janela aberta vai
 // para a busca. Clicar num passo abre embaixo dele o comando inteiro e, se falhou, a saída do erro. Até 760px vira folha
 // inferior e só a linha do tempo rola de lado. Estilo em trace.css.
+import { tx, txHtml, txDado } from './idioma.mjs';
 import { escapar } from './personagens.mjs';
 import { filtrar, tempoCurto } from './trace.mjs';
 
@@ -25,7 +26,7 @@ function posicionar(raiz) {
     if (n.dataset.r !== undefined) n.style.right = `${n.dataset.r}%`;
   }
 }
-const NOME_DO_TIPO = { modelo: 'Modelo', ferramenta: 'Ferramenta', espera: 'Espera' };
+const NOME_DO_TIPO = { modelo: tx('Modelo'), ferramenta: tx('Ferramenta'), espera: tx('Espera') };
 
 function numerosHtml(t) {
   return `<dl class="tr-numeros">${t.numeros.map((n) => `<div class="tr-num${n.alerta ? ' alerta' : ''}"${n.dica ? ` title="${escapar(n.dica)}"` : ''}><dt>${n.curto ? `<span class="tr-longo">${escapar(n.rotulo)}</span><span class="tr-curto" aria-hidden="true">${escapar(n.curto)}</span>` : escapar(n.rotulo)}</dt><dd>${escapar(n.valor)}</dd></div>`).join('')}</dl>`;
@@ -37,7 +38,7 @@ const grade = (t) => `<span class="tr-grade" aria-hidden="true">${t.marcas.slice
 // O número fica sempre à direita da barra: a faixa guarda uma margem no fim (trace.css) para ele e o "Mais lento".
 function barraHtml(l) {
   const classe = `tr-barra ${l.ok ? l.tipo : 'falhou'}`;
-  const etiqueta = l.lento ? '<span class="tr-lento">Mais lento</span>' : '';
+  const etiqueta = l.lento ? txHtml('<span class="tr-lento">Mais lento</span>') : '';
   return `<span class="${classe}" data-l="${l.esq}" data-w="${l.larg}"></span>`
     + `<span class="tr-tempo${l.ok ? '' : ' falhou'}" data-l="${(l.esq + l.larg).toFixed(3)}">${escapar(l.tempo)}${etiqueta}</span>`;
 }
@@ -46,12 +47,12 @@ function barraHtml(l) {
 // inteiro e a saída (detalheEl). Até 760px o detalhe só aparece aberto (a coluna do nome tem 148px).
 function linhaHtml(l, t) {
   const tipo = l.ok ? l.tipo : 'falhou';
-  const quando = `começou em ${tempoCurto(l.ini) || '0s'}, levou ${l.tempo}`;
-  const leitor = `${NOME_DO_TIPO[l.tipo]}: ${l.rotulo}${l.detalhe ? ` (${l.detalhe})` : ''}, ${t.medido ? quando : `levou ${l.tempo}`}${l.ok ? '' : ', falhou'}${l.lento ? ', o mais lento' : ''}`;
+  const quando = tx`começou em ${tempoCurto(l.ini) || '0s'}, levou ${l.tempo}`;
+  const leitor = `${NOME_DO_TIPO[l.tipo]}: ${txDado(l.rotulo)}${l.detalhe ? ` (${l.detalhe})` : ''}, ${t.medido ? quando : tx`levou ${l.tempo}`}${l.ok ? '' : tx(', falhou')}${l.lento ? tx(', o mais lento') : ''}`;
   const abre = Boolean(l.detalhe || l.saida || !l.ok);
-  const visivel = `<span class="tr-textos"${abre ? ' aria-hidden="true"' : ''}><span class="tr-rotulo">${escapar(l.rotulo)}</span>${l.detalhe ? `<span class="tr-detalhe">${escapar(l.detalhe)}</span>` : ''}</span>`;
+  const visivel = `<span class="tr-textos"${abre ? ' aria-hidden="true"' : ''}><span class="tr-rotulo">${escapar(txDado(l.rotulo))}</span>${l.detalhe ? `<span class="tr-detalhe">${escapar(l.detalhe)}</span>` : ''}</span>`;
   const dentro = `<span class="tr-icone ${tipo}">${ICONES[tipo]}</span>${visivel}<span class="tr-leitor">${escapar(leitor)}</span>`;
-  const titulo = escapar(l.detalhe ? `${l.rotulo}\n${l.detalhe}` : l.rotulo);
+  const titulo = escapar(l.detalhe ? `${txDado(l.rotulo)}\n${l.detalhe}` : txDado(l.rotulo));
   const nome = abre
     ? `<button type="button" class="tr-nome tr-passo" aria-expanded="false" aria-controls="tr-det-${l.id}" title="${titulo}">${ICONES.seta}${dentro}</button>`
     : `<span class="tr-nome" title="${titulo}">${dentro}</span>`;
@@ -60,12 +61,12 @@ function linhaHtml(l, t) {
 }
 // O que o detalhe é, pelo rótulo do passo (as frases de ops/claude-code/fluxo.mjs e do agente).
 function nomeDoDetalhe(l) {
-  if (l.tipo === 'modelo') return 'Tokens';
-  if (/comando/i.test(l.rotulo)) return 'Comando';
-  if (/arquivo|anota/i.test(l.rotulo)) return 'Arquivo';
-  if (/página|link|endereço/i.test(l.rotulo)) return 'Endereço';
-  if (/pesquis|procur|busca/i.test(l.rotulo)) return 'Busca';
-  return 'Detalhe';
+  if (l.tipo === 'modelo') return tx('Tokens');
+  if (/comando/i.test(l.rotulo)) return tx('Comando');
+  if (/arquivo|anota/i.test(l.rotulo)) return tx('Arquivo');
+  if (/página|link|endereço/i.test(l.rotulo)) return tx('Endereço');
+  if (/pesquis|procur|busca/i.test(l.rotulo)) return tx('Busca');
+  return tx('Detalhe');
 }
 // O bloco aberto embaixo do passo. A saída é texto da ferramenta: entra só por textContent, nunca como HTML.
 function detalheEl(l) {
@@ -78,8 +79,8 @@ function detalheEl(l) {
     caixa.append(h, pre);
   };
   if (l.detalhe) bloco(nomeDoDetalhe(l), l.detalhe);
-  if (l.saida) bloco(l.ok ? 'Saída' : 'Saída do erro', l.saida, !l.ok);
-  else if (!l.ok) { const p = document.createElement('p'); p.className = 'tr-det-nota'; p.textContent = 'A saída deste passo não foi guardada.'; caixa.append(p); }
+  if (l.saida) bloco(l.ok ? tx('Saída') : tx('Saída do erro'), l.saida, !l.ok);
+  else if (!l.ok) { const p = document.createElement('p'); p.className = 'tr-det-nota'; p.textContent = tx('A saída deste passo não foi guardada.'); caixa.append(p); }
   return caixa;
 }
 // A linha do agente: o turno inteiro, com as barras dos filhos encaixadas e "36s · US$ 0,25" no fim.
@@ -89,25 +90,25 @@ function maeHtml(t, agente) {
   // Os filhos ficam dentro da barra do turno: a posição deles é relativa a ela.
   const turno = Math.max(0.001, Math.min(100, (t.duracao / t.total) * 100));
   const filhos = t.linhas.map((l) => `<i class="${l.ok ? l.tipo : 'falhou'}" data-l="${(l.esq / turno * 100).toFixed(3)}" data-w="${(l.larg / turno * 100).toFixed(3)}"></i>`).join('');
-  return `<div class="tr-mae"><button type="button" class="tr-nome tr-abre" aria-expanded="true" aria-controls="tr-filhos">${ICONES.seta}<span class="tr-icone agente">${ICONES.agente}</span><span class="tr-rotulo">${escapar(agente)}</span><span class="tr-leitor">, turno inteiro: ${escapar(fim)}</span></button>`
+  return txHtml`<div class="tr-mae"><button type="button" class="tr-nome tr-abre" aria-expanded="true" aria-controls="tr-filhos">${ICONES.seta}<span class="tr-icone agente">${ICONES.agente}</span><span class="tr-rotulo">${escapar(agente)}</span><span class="tr-leitor">, turno inteiro: ${escapar(fim)}</span></button>`
     + `<span class="tr-faixa" aria-hidden="true">${grade(t)}<span class="tr-turno" data-w="${turno.toFixed(3)}">${filhos}</span><span class="tr-tempo" data-l="${turno.toFixed(3)}">${escapar(fim)}</span></span></div>`;
 }
 function legendaHtml(t) {
   const item = (tipo, nome) => `<span class="tr-leg"><i class="${tipo}"></i>${nome}</span>`;
-  const nota = !t.medido ? 'Os inícios não foram medidos nesta resposta: os passos aparecem em sequência, na ordem em que rodaram.'
-    : !t.comModelo ? 'O tempo do modelo não foi medido nesta resposta: os espaços entre as ferramentas ficam vazios.' : '';
-  return `<footer class="tr-pe"><span class="tr-legenda">${item('modelo', 'Modelo')}${item('ferramenta', 'Ferramenta')}${item('espera', 'Espera')}${item('falhou', 'Falhou')}</span>${nota ? `<span class="tr-nota">${nota}</span>` : ''}</footer>`;
+  const nota = !t.medido ? tx('Os inícios não foram medidos nesta resposta: os passos aparecem em sequência, na ordem em que rodaram.')
+    : !t.comModelo ? tx('O tempo do modelo não foi medido nesta resposta: os espaços entre as ferramentas ficam vazios.') : '';
+  return `<footer class="tr-pe"><span class="tr-legenda">${item('modelo', tx('Modelo'))}${item('ferramenta', tx('Ferramenta'))}${item('espera', tx('Espera'))}${item('falhou', tx('Falhou'))}</span>${nota ? `<span class="tr-nota">${nota}</span>` : ''}</footer>`;
 }
 
-export function traceHtml(t, { agente = 'Agente', titulo = 'Trace' } = {}) {
+export function traceHtml(t, { agente = tx('Agente'), titulo = tx('Trace') } = {}) {
   return `<div class="tr-caixa"><header class="tr-topo"><h2 id="tr-titulo">${escapar(titulo)}</h2>`
-    + `<label class="tr-busca">${ICONES.busca}<input type="search" placeholder="Buscar nos passos" aria-label="Buscar nos passos" autocomplete="off" spellcheck="false"><kbd>Ctrl F</kbd></label>`
-    + `<button type="button" class="tr-fechar" aria-label="Fechar o Trace">${ICONES.fechar}</button></header>`
+    + txHtml`<label class="tr-busca">${ICONES.busca}<input type="search" placeholder="Buscar nos passos" aria-label="Buscar nos passos" autocomplete="off" spellcheck="false"><kbd>Ctrl F</kbd></label>`
+    + txHtml`<button type="button" class="tr-fechar" aria-label="Fechar o Trace">${ICONES.fechar}</button></header>`
     + numerosHtml(t)
-    + `<div class="tr-rola"><div class="tr-tabela"><div class="tr-cab"><span class="tr-nome">Passo</span><span class="tr-faixa tr-regua" aria-hidden="true">${reguaHtml(t)}</span></div>`
+    + txHtml`<div class="tr-rola"><div class="tr-tabela"><div class="tr-cab"><span class="tr-nome">Passo</span><span class="tr-faixa tr-regua" aria-hidden="true">${reguaHtml(t)}</span></div>`
     + maeHtml(t, agente)
-    + `<ol class="tr-filhos" id="tr-filhos" aria-label="Passos do turno">${t.linhas.map((l) => linhaHtml(l, t)).join('')}</ol>`
-    + `<p class="tr-vazio" hidden>Nenhum passo com esse nome.</p></div></div>`
+    + txHtml`<ol class="tr-filhos" id="tr-filhos" aria-label="Passos do turno">${t.linhas.map((l) => linhaHtml(l, t)).join('')}</ol>`
+    + txHtml(`<p class="tr-vazio" hidden>Nenhum passo com esse nome.</p></div></div>`)
     + legendaHtml(t) + '</div>';
 }
 
@@ -167,7 +168,7 @@ export function abrirTrace(t, { agente, volta, titulo } = {}) {
     d.querySelector('.tr-numeros').outerHTML = numerosHtml(t);
     d.querySelector('.tr-cab .tr-regua').innerHTML = reguaHtml(t);
     const mae = d.querySelector('.tr-mae'), expandido = mae.querySelector('.tr-abre').getAttribute('aria-expanded');
-    mae.outerHTML = maeHtml(t, agente ?? 'Agente');
+    mae.outerHTML = maeHtml(t, agente ?? tx('Agente'));
     const nova = d.querySelector('.tr-mae .tr-abre'); nova.setAttribute('aria-expanded', expandido);
     nova.addEventListener('click', () => { const ab = nova.getAttribute('aria-expanded') !== 'true'; nova.setAttribute('aria-expanded', String(ab)); filhos.hidden = !ab; });
     filhos.innerHTML = t.linhas.map((l) => linhaHtml(l, t)).join('');

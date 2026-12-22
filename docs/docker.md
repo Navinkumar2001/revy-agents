@@ -1,5 +1,7 @@
 # A Revy no Docker
 
+*[In English](en/docker.md)*
+
 O painel, os agentes, as rotinas, o banco e o backup, com um comando. Precisa do Docker com o Compose 2 (no Windows e no
 Mac, o Docker Desktop), 4 GB de memória e 8 GB de disco.
 
@@ -23,13 +25,14 @@ Para escolher antes, ponha num arquivo `.env` ao lado do `compose.yml`:
 | Variável | O que é | Sem ela |
 | --- | --- | --- |
 | `REVY_DONO` | seu nome; vira o usuário do painel | `dono` |
+| `REVY_IDIOMA` | idioma do painel e dos agentes: `en` ou `pt` | `en` |
 | `REVY_EMAIL` | assina o histórico do workspace | `<usuário>@revy.local` |
 | `REVY_SENHA` | senha do painel, 10 caracteres ou mais | a Revy gera uma |
 | `REVY_PORTA` | porta no seu computador | `8787` |
 | `REVY_NAVEGADOR` | `0` desliga o navegador da Revy, para máquina com pouca memória | ligado |
-| `TZ` | fuso das rotinas | `America/Sao_Paulo` |
+| `TZ` | fuso do container; as rotinas usam o de Meu perfil | `America/Sao_Paulo` |
 
-As três primeiras só valem na primeira subida.
+As quatro primeiras só valem na primeira subida. Depois, cada pessoa troca o idioma em **Meu perfil**.
 
 ## O navegador da Revy
 

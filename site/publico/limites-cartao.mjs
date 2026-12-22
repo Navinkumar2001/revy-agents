@@ -9,6 +9,8 @@
 // guardado, uma vez por minuto: quem lê com o Claude em uso é o servidor (leitura-do-uso.mjs).
 // O menu de modelo da Conversa mostra os mesmos números: cada pintura sai no evento `limites`, e ele pede releitura das
 // contas dele com `limites-reler`.
+import { tx } from './idioma.mjs';
+import { nomeDoLogin } from '/claude-code.mjs';
 import { linhaDaJanela, maisApertada, lidoHa, precisaLer, nomeDoProvedor } from '/limites-formato.mjs';
 import { tecnicoLigado } from '/preferencias.mjs';
 import { csrfDaRede } from '/pegar-rapido.mjs';
@@ -22,7 +24,7 @@ const MARCAS = {
   opencode: { vb: '-3 -3 30 30', cor: '#000000', mono: true, clara: true, d: 'M22 24H2V0h20zM17 4.8H7v14.4h10z' },
 };
 const COR = { ok: 'var(--ok)', atencao: 'var(--warn)', cheio: 'var(--error)', sem: 'var(--line-forte)' };
-const ESTADO = { ok: '', atencao: ', está acabando', cheio: ', acabou', sem: '' };
+const ESTADO = { ok: '', atencao: tx(', está acabando'), cheio: tx(', acabou'), sem: '' };
 
 const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };
 function svg(tag, attrs = {}) { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; }
@@ -48,10 +50,10 @@ function linhaDe(j, agora, compacta) {
   const l = linhaDaJanela(j, agora), li = el('li', 'lim-janela'); li.dataset.estado = l.estado;
   li.setAttribute('aria-label', l.rotulo + (ESTADO[l.estado] ?? ''));
   const topo = el('div', 'lim-topo'), nome = el('span', 'lim-nome', l.nome);
-  if (compacta && l.renova) nome.append(el('small', null, l.pct == null ? 'renovou, falta ler' : l.renova.replace('Renova em', 'renova em')));
+  if (compacta && l.renova) nome.append(el('small', null, l.pct == null ? tx('renovou, falta ler') : l.renova.replace(tx('Renova em'), tx('renova em'))));
   const pct = el('span', 'lim-pct');
-  if (l.pct == null) pct.textContent = compacta ? '–' : 'sem leitura';
-  else pct.append(el('b', null, `${l.usado}%`), document.createTextNode(' usado'));
+  if (l.pct == null) pct.textContent = compacta ? '–' : tx('sem leitura');
+  else pct.append(el('b', null, `${l.usado}%`), document.createTextNode(tx(' usado')));
   topo.append(nome, pct);
   const barra = el('div', 'lim-barra'), cheio = el('i');
   cheio.style.setProperty('--usado', `${l.usado ?? 0}%`); cheio.style.setProperty('--c', COR[l.estado]);
@@ -67,17 +69,17 @@ function pintarCartao(p) {
   const agora = Date.now(), lendo = leitura[p.id], varias = p.contas.length > 1, doMenu = contaDoMenu(p);
   const cab = el('div', 'lim-cab'), quem = el('div', 'lim-quem');
   quem.append(el('b', null, nomeDe(p)));
-  if (!varias && p.contas[0]?.conta) quem.append(el('small', null, `Conta ${p.contas[0].conta}`));
-  else if (varias) quem.append(el('small', null, `${p.contas.length} contas`));
+  if (!varias && p.contas[0]?.conta) quem.append(el('small', null, tx`Conta ${nomeDoLogin(p.contas[0].conta)}`));
+  else if (varias) quem.append(el('small', null, tx`${p.contas.length} contas`));
   const atualizar = el('button', 'lim-atualizar'); atualizar.type = 'button';
-  atualizar.setAttribute('aria-label', `Atualizar os limites de ${nomeDe(p)}`); atualizar.title = 'Atualizar';
+  atualizar.setAttribute('aria-label', tx`Atualizar os limites de ${nomeDe(p)}`); atualizar.title = tx('Atualizar');
   // aria-disabled, não disabled: o botão desabilitado perde o foco e o teclado se perde no meio da leitura.
   if (lendo) { atualizar.setAttribute('aria-disabled', 'true'); atualizar.classList.add('girando'); }
   const ic = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); ic.append(svg('path', { d: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7' }));
   atualizar.append(ic);
   atualizar.addEventListener('click', () => { if (!leitura[p.id]) atualizarProvedor(p.id, { todas: true }); });
   cab.append(pastilha(p.id), quem, atualizar);
-  cartao.setAttribute('aria-label', `Limites de ${nomeDe(p)}`);
+  cartao.setAttribute('aria-label', tx`Limites de ${nomeDe(p)}`);
   cartao.setAttribute('aria-busy', String(Boolean(lendo)));
   cartao.classList.toggle('compacta', varias);
   const corpo = [cab];
@@ -86,24 +88,24 @@ function pintarCartao(p) {
     const bloco = el('section', 'lim-bloco');
     if (varias) {
       const t = el('div', 'lim-conta'), emUso = c.conta === p.padrao;
-      t.append(el('b', null, c.conta));
-      if (emUso) t.append(el('span', 'lim-uso', 'em uso'));
+      t.append(el('b', null, nomeDoLogin(c.conta)));
+      if (emUso) t.append(el('span', 'lim-uso', tx('em uso')));
       // "Mostrar no menu": qual conta o item do trilho mostra. A marcada vira texto; as outras, um botão pequeno.
       const menu = el('button', 'lim-menu'); menu.type = 'button';
       menu.setAttribute('aria-pressed', String(c === doMenu));
-      menu.textContent = c === doMenu ? 'No menu' : 'Mostrar no menu';
-      menu.setAttribute('aria-label', c === doMenu ? `A conta ${c.conta} é a que aparece no menu` : `Mostrar a conta ${c.conta} no menu`);
+      menu.textContent = c === doMenu ? tx('No menu') : tx('Mostrar no menu');
+      menu.setAttribute('aria-label', c === doMenu ? tx`A conta ${nomeDoLogin(c.conta)} é a que aparece no menu` : tx`Mostrar a conta ${nomeDoLogin(c.conta)} no menu`);
       menu.addEventListener('click', () => { if (c !== doMenu) escolherMenu(c.conta); });
-      t.append(lendoEsta ? el('span', 'lim-lendo', 'lendo…') : menu);
-      bloco.append(t); bloco.setAttribute('aria-label', `Conta ${c.conta}${emUso ? ', em uso' : ''}`);
+      t.append(lendoEsta ? el('span', 'lim-lendo', tx('lendo…')) : menu);
+      bloco.append(t); bloco.setAttribute('aria-label', tx`Conta ${nomeDoLogin(c.conta)}${emUso ? tx(', em uso') : ''}`);
     }
-    if (!c.janelas.length) bloco.append(el('p', 'lim-vazio', lendoEsta ? 'Lendo o uso desta conta…' : 'Ainda sem leitura desta conta.'));
+    if (!c.janelas.length) bloco.append(el('p', 'lim-vazio', lendoEsta ? tx('Lendo o uso desta conta…') : tx('Ainda sem leitura desta conta.')));
     else { const ul = el('ul', 'lim-janelas'); for (const j of c.janelas) ul.append(linhaDe(j, agora, varias)); bloco.append(ul); }
     corpo.push(bloco);
   }
   const pe = el('p', 'lim-lido'); pe.setAttribute('role', 'status');
   if (erroDe[p.id]) { pe.classList.add('erro'); pe.textContent = erroDe[p.id]; }
-  else if (lendo) pe.textContent = p.id === 'claude' && lendo.conta ? `Lendo a conta ${lendo.conta}…` : 'Lendo agora…';
+  else if (lendo) pe.textContent = p.id === 'claude' && lendo.conta ? tx`Lendo a conta ${nomeDoLogin(lendo.conta)}…` : tx('Lendo agora…');
   else {
     const lidos = p.contas.map((c) => c.lidoEm).filter(Number.isFinite);
     pe.textContent = lidos.length ? lidoHa(Math.min(...lidos), agora) : '';
@@ -148,8 +150,8 @@ function pintarIcones() {
     const conta = contaDoMenu(p), pior = maisApertada(conta?.janelas), l = pior ? linhaDaJanela(pior, Date.now()) : null;
     const b = el('button', 'lim-botao'); b.type = 'button'; b.dataset.provedor = p.id;
     b.setAttribute('aria-expanded', String(aberto === p.id)); b.setAttribute('aria-controls', 'lim-cartao');
-    const deQuem = p.contas.length > 1 && conta?.conta ? `, conta ${conta.conta}` : '';
-    b.setAttribute('aria-label', l ? `${nomeDe(p)}${deQuem}: ${l.usado}% usado (${l.nome.toLowerCase()})${ESTADO[l.estado] ?? ''}. Ver limites` : `${nomeDe(p)}${deQuem}: sem leitura recente. Ver limites`);
+    const deQuem = p.contas.length > 1 && conta?.conta ? tx`, conta ${conta.conta}` : '';
+    b.setAttribute('aria-label', l ? tx`${nomeDe(p)}${deQuem}: ${l.usado}% usado (${l.nome.toLowerCase()})${ESTADO[l.estado] ?? ''}. Ver limites` : tx`${nomeDe(p)}${deQuem}: sem leitura recente. Ver limites`);
     b.dataset.estado = l?.estado ?? 'sem';
     if (leitura[p.id]) b.setAttribute('aria-busy', 'true');
     const tira = el('i', 'lim-tira'), cheio = el('i');
@@ -194,7 +196,7 @@ async function postar(rota, corpo) {
 async function escolherMenu(conta) {
   erroDe.claude = '';
   const r = await postar('/api/limites/menu', { conta }).catch(() => ({ ok: false, erro: '' }));
-  if (!r.ok) erroDe.claude = r.erro || 'Não consegui trocar a conta do menu agora. Tente de novo.';
+  if (!r.ok) erroDe.claude = r.erro || tx('Não consegui trocar a conta do menu agora. Tente de novo.');
   pintarIcones();
 }
 
@@ -208,7 +210,7 @@ async function atualizarProvedor(id, { todas, so = null }) {
   if (id !== 'claude') {
     leitura[id] = {}; pintarIcones();
     const r = await fetch('/api/limites?atualizar=1', { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
-    if (!aceitar(r) || !dados.provedores.find((x) => x.id === id)?.contas[0]?.lidoEm) erroDe[id] = 'Não consegui ler o OpenCode agora. Tente de novo em instantes.';
+    if (!aceitar(r) || !dados.provedores.find((x) => x.id === id)?.contas[0]?.lidoEm) erroDe[id] = tx('Não consegui ler o OpenCode agora. Tente de novo em instantes.');
     leitura[id] = null; pintarIcones(); return;
   }
   const falhas = [];
@@ -218,9 +220,9 @@ async function atualizarProvedor(id, { todas, so = null }) {
     if (!r.ok) falhas.push({ conta, erro: r.erro });
   }
   leitura.claude = null;
-  if (falhas.length === 1 && falhas[0].erro) erroDe.claude = `Conta ${falhas[0].conta}: ${falhas[0].erro}`;
-  else if (falhas.length && falhas[0].erro && falhas.every((f) => f.erro === falhas[0].erro)) erroDe.claude = `Contas ${falhas.map((f) => f.conta).join(', ')}: ${falhas[0].erro}`;
-  else if (falhas.length) erroDe.claude = `Não consegui ler ${falhas.length === 1 ? 'a conta' : 'as contas'} ${falhas.map((f) => f.conta).join(', ')} agora. Tente de novo.`;
+  if (falhas.length === 1 && falhas[0].erro) erroDe.claude = tx`Conta ${falhas[0].conta}: ${falhas[0].erro}`;
+  else if (falhas.length && falhas[0].erro && falhas.every((f) => f.erro === falhas[0].erro)) erroDe.claude = tx`Contas ${falhas.map((f) => f.conta).join(', ')}: ${falhas[0].erro}`;
+  else if (falhas.length) erroDe.claude = tx`Não consegui ler ${falhas.length === 1 ? tx('a conta') : tx('as contas')} ${falhas.map((f) => f.conta).join(', ')} agora. Tente de novo.`;
   pintarIcones();
 }
 

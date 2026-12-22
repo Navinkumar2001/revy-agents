@@ -1,6 +1,7 @@
 // Pop-up "Ver review" do pedido de review (sino e "Esperando você"): o corpo inteiro e os comentários um por um, para o dono
 // ler antes de decidir. Texto da review é dado de terceiro: entra só por textContent. Os botões do rodapé são os do
 // cartão: clicar aqui fecha o pop-up e clica o botão do cartão, que decide e mostra o retorno como sempre.
+import { tx } from './idioma.mjs';
 import { linkDaPR } from './link-pr.mjs';
 
 const el = (tag, texto, classe) => { const n = document.createElement(tag); if (texto !== undefined) n.textContent = texto; if (classe) n.className = classe; return n; };
@@ -12,9 +13,9 @@ const numeroDe = (a) => (Number.isInteger(a?.review?.numero) ? a.review.numero :
 // As três respostas que a review pode levar ao GitHub, no pop-up do sino. O `evento` é o que vai no POST de
 // /api/aprovacoes/decidir; o servidor confere de novo (ops/rotinas/constantes.mjs). Nenhuma vem marcada: a escolha é sempre do dono.
 export const ESCOLHAS_DO_REVIEW = Object.freeze([
-  Object.freeze({ evento: 'REQUEST_CHANGES', rotulo: 'Pedir mudanças', dica: (autor) => `${autor || 'Quem abriu a PR'} precisa corrigir antes do merge.`, feito: 'Pedido de mudanças: mando ao GitHub em até 1 min.' }),
-  Object.freeze({ evento: 'APPROVE', rotulo: 'Aprovar a PR', dica: () => 'Os comentários vão junto, mas a PR pode entrar.', feito: 'PR aprovada: mando ao GitHub em até 1 min.' }),
-  Object.freeze({ evento: 'COMMENT', rotulo: 'Só comentar', dica: () => 'Manda os comentários sem aprovar nem barrar.', feito: 'Comentários: mando ao GitHub em até 1 min.' }),
+  Object.freeze({ evento: 'REQUEST_CHANGES', rotulo: tx('Pedir mudanças'), dica: (autor) => tx`${autor || tx('Quem abriu a PR')} precisa corrigir antes do merge.`, feito: tx('Pedido de mudanças: mando ao GitHub em até 1 min.') }),
+  Object.freeze({ evento: 'APPROVE', rotulo: tx('Aprovar a PR'), dica: () => tx('Os comentários vão junto, mas a PR pode entrar.'), feito: tx('PR aprovada: mando ao GitHub em até 1 min.') }),
+  Object.freeze({ evento: 'COMMENT', rotulo: tx('Só comentar'), dica: () => tx('Manda os comentários sem aprovar nem barrar.'), feito: tx('Comentários: mando ao GitHub em até 1 min.') }),
 ]);
 
 let dialogo = null, origem = null;
@@ -37,32 +38,32 @@ export function abrirReview(a, { de, botoes = () => [], escolher, descartar, res
   if (!dialogo) montar();
   origem = de ?? document.activeElement;
   const rv = a?.review ?? {}, n = numeroDe(a), url = linkDaPR(rv.slug, rv.numero);
-  const titulo = el('h2', n ? `Review da PR #${n}` : 'Review', 'rev-pop-titulo'); titulo.id = 'rev-pop-titulo';
-  const x = el('button', '×', 'rev-pop-x'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.addEventListener('click', fechar);
+  const titulo = el('h2', n ? tx`Review da PR #${n}` : tx('Review'), 'rev-pop-titulo'); titulo.id = 'rev-pop-titulo';
+  const x = el('button', '×', 'rev-pop-x'); x.type = 'button'; x.setAttribute('aria-label', tx('Fechar')); x.addEventListener('click', fechar);
   const topo = el('header'), cab = el('div', undefined, 'rev-pop-cab');
   cab.append(titulo);
   if (resumo) cab.append(el('p', resumo, 'rev-pop-resumo'));
-  if (url) { const ir = el('a', 'Abrir a PR no GitHub', 'rev-pop-link'); ir.href = url; ir.target = '_blank'; ir.rel = 'noopener noreferrer'; cab.append(ir); }
+  if (url) { const ir = el('a', tx('Abrir a PR no GitHub'), 'rev-pop-link'); ir.href = url; ir.target = '_blank'; ir.rel = 'noopener noreferrer'; cab.append(ir); }
   topo.append(cab, x);
 
-  const miolo = el('div', undefined, 'rev-pop-miolo'); miolo.tabIndex = 0; miolo.setAttribute('aria-label', 'Texto da review');
+  const miolo = el('div', undefined, 'rev-pop-miolo'); miolo.tabIndex = 0; miolo.setAttribute('aria-label', tx('Texto da review'));
   // A explicação em português para o dono vem primeiro; a review em inglês, como vai ao GitHub, logo abaixo.
   if (typeof rv.explicacao === 'string' && rv.explicacao.trim()) {
-    miolo.append(el('p', rv.explicacao, 'rev-pop-explica'), el('h3', 'A review, como vai para o GitHub', 'rev-pop-sub'));
+    miolo.append(el('p', rv.explicacao, 'rev-pop-explica'), el('h3', tx('A review, como vai para o GitHub'), 'rev-pop-sub'));
   }
   const comentarios = Array.isArray(rv.comentarios) ? rv.comentarios : [];
   if (typeof rv.corpo !== 'string') {
     // Pedido antigo, sem o corpo guardado: o aviso que já existia.
-    miolo.append(el('p', 'Este pedido é de antes do pop-up: aqui vai o aviso que chegou para você.', 'rev-pop-nota'), el('div', String(a?.texto ?? '') || 'Sem texto.', 'rev-pop-corpo'));
+    miolo.append(el('p', tx('Este pedido é de antes do pop-up: aqui vai o aviso que chegou para você.'), 'rev-pop-nota'), el('div', String(a?.texto ?? '') || tx('Sem texto.'), 'rev-pop-corpo'));
   } else {
-    miolo.append(el('div', rv.corpo.trim() ? rv.corpo : 'A review não tem resumo, só os comentários abaixo.', `rev-pop-corpo${rv.corpo.trim() ? '' : ' vazio'}`));
+    miolo.append(el('div', rv.corpo.trim() ? rv.corpo : tx('A review não tem resumo, só os comentários abaixo.'), `rev-pop-corpo${rv.corpo.trim() ? '' : ' vazio'}`));
     if (comentarios.length) {
       const sec = el('section', undefined, 'rev-pop-coms'); sec.setAttribute('aria-labelledby', 'rev-pop-coms-t');
-      const h = el('h3', comentarios.length === 1 ? '1 comentário no código' : `${comentarios.length} comentários no código`); h.id = 'rev-pop-coms-t';
+      const h = el('h3', comentarios.length === 1 ? tx('1 comentário no código') : tx`${comentarios.length} comentários no código`); h.id = 'rev-pop-coms-t';
       const ol = el('ol');
       for (const c of comentarios) {
         const li = el('li', undefined, 'rev-pop-com');
-        li.append(el('code', `${c?.caminho || '(sem arquivo)'}${Number.isInteger(c?.linha) ? `:${c.linha}` : ''}`), el('p', String(c?.texto ?? '')));
+        li.append(el('code', `${c?.caminho || tx('(sem arquivo)')}${Number.isInteger(c?.linha) ? `:${c.linha}` : ''}`), el('p', String(c?.texto ?? '')));
         ol.append(li);
       }
       sec.append(h, ol); miolo.append(sec);
@@ -72,8 +73,8 @@ export function abrirReview(a, { de, botoes = () => [], escolher, descartar, res
   const pe = el('footer'), acoes = el('div', undefined, 'rev-pop-acoes');
   if (typeof escolher === 'function') {
     const autor = /^#\d+ de (.+)$/.exec((Array.isArray(a?.detalhes) ? a.detalhes : []).find((d) => d?.[0] === 'PR')?.[1] ?? '')?.[1];
-    const grupo = el('fieldset', undefined, 'rev-pop-escolha'); grupo.append(el('legend', 'O que mandar ao GitHub?'));
-    const mandar = el('button', 'Mandar review', 'rev-pop-pri'); mandar.type = 'button'; mandar.disabled = true;
+    const grupo = el('fieldset', undefined, 'rev-pop-escolha'); grupo.append(el('legend', tx('O que mandar ao GitHub?')));
+    const mandar = el('button', tx('Mandar review'), 'rev-pop-pri'); mandar.type = 'button'; mandar.disabled = true;
     for (const e of ESCOLHAS_DO_REVIEW) {
       const rotulo = el('label'), r = el('input'), texto = el('span', e.rotulo);
       r.type = 'radio'; r.name = 'rev-pop-evento'; r.value = e.evento;
@@ -81,7 +82,7 @@ export function abrirReview(a, { de, botoes = () => [], escolher, descartar, res
       texto.append(el('small', e.dica(autor)));
       rotulo.append(r, texto); grupo.append(rotulo);
     }
-    const fora = el('button', 'Descartar review', 'rev-pop-descartar'); fora.type = 'button';
+    const fora = el('button', tx('Descartar review'), 'rev-pop-descartar'); fora.type = 'button';
     mandar.addEventListener('click', () => {
       const ev = grupo.querySelector('input:checked')?.value;
       if (!ESCOLHAS_DO_REVIEW.some((e) => e.evento === ev)) return;

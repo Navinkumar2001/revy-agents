@@ -1,0 +1,44 @@
+[
+  {
+    "nome": "reminder becomes a one-time routine",
+    "perfil": "dono",
+    "pedido": "Remind me tomorrow at 8 to hand in the assignment.",
+    "espera": {
+      "skill": "lembretes",
+      "ferramentas": [
+        "brain__propor_cron"
+      ],
+      "citar": [
+        "tomorrow|8"
+      ]
+    }
+  },
+  {
+    "nome": "reminder is delivered privately, not in a group",
+    "perfil": "dono",
+    "pedido": "Remind me in 2h to call the dentist.",
+    "espera": {
+      "skill": "lembretes",
+      "ferramentas": [
+        "brain__propor_cron"
+      ],
+      "citar": [
+        "private"
+      ],
+      "naoCitar": [
+        "group"
+      ]
+    }
+  },
+  {
+    "nome": "fact with no time goes to anotar",
+    "perfil": "dono",
+    "pedido": "Note that my advisor prefers meetings on Meet.",
+    "espera": {
+      "skill": "anotar",
+      "naoCitar": [
+        "lembretes"
+      ]
+    }
+  }
+]

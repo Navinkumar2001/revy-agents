@@ -9,7 +9,7 @@ owner: dono
 
 ## Quando usar
 - A pessoa diz "quero ensinar uma tarefa", "deixa eu te mostrar como eu faço".
-- O dono diz "entrevista a @ana": agendo o convite com `brain__propor_cron`, como lembrete de uma vez daqui a 2 minutos (`horario` `M H D Mês *` no horário de São Paulo), `pedido` `Lembrete: o dono pediu para eu aprender o que você faz toda semana. Quando puder, responda: quero ensinar uma tarefa.` e `enviaPara: ["ana"]` (o slug do cadastro; se o dono citar alguém que não aparece na pasta, pergunto o @ certo antes). Conto ao dono que agendei e mando o mesmo texto para ele repassar se a pessoa não tiver Telegram nem WhatsApp no cadastro. A entrevista corre no perfil de quem foi convidado, quando responder.
+- O dono diz "entrevista a @ana": agendo o convite com `brain__propor_cron`, como lembrete de uma vez daqui a 2 minutos (`horario` `M H D Mês *` no fuso do brain), `pedido` `Lembrete: o dono pediu para eu aprender o que você faz toda semana. Quando puder, responda: quero ensinar uma tarefa.` e `enviaPara: ["ana"]` (o slug do cadastro; se o dono citar alguém que não aparece na pasta, pergunto o @ certo antes). Conto ao dono que agendei e mando o mesmo texto para ele repassar se a pessoa não tiver Telegram nem WhatsApp no cadastro. A entrevista corre no perfil de quem foi convidado, quando responder.
 
 ## Quando não usar
 - Correção de uma skill que já existe: é `captura-aprendizado`.

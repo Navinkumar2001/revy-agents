@@ -1,5 +1,7 @@
 # Glossário
 
+*[In English](en/glossario.md)*
+
 Palavras em português que o código e os commits usam. Uma linha cada; o detalhe está no arquivo indicado.
 
 | Termo | Significa | Onde |

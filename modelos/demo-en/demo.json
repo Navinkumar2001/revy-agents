@@ -1,0 +1,783 @@
+{
+  "dono": "marina",
+  "modulos": ["rotinas", "fila"],
+  "pessoas": {
+    "marina": { "nome": "Marina Duarte", "dono": true },
+    "lucas": { "nome": "Lucas Prado" },
+    "bia": { "nome": "Bia Nunes" },
+    "rafael": { "nome": "Rafael Teles" },
+    "camila": { "nome": "Camila Rocha" },
+    "theo": { "nome": "Theo Martins" }
+  },
+  "agentes": [
+    {
+      "nome": "Billing",
+      "personagem": "financas",
+      "papel": "Fees",
+      "faz": "Tracks the firm's monthly fees: what came in, what is late and who to follow up with.",
+      "instrucoes": "Show the numbers before the conclusion.\nReminders are always friendly: the first one never mentions a late fee.\nNever send a reminder without Marina's yes.",
+      "contas": [],
+      "grupo": "Office"
+    },
+    {
+      "nome": "Taxes",
+      "personagem": "trabalho",
+      "papel": "Filings",
+      "grupo": "Office",
+      "faz": "Tracks due dates, filings and payments, and points out where a client is overpaying.",
+      "instrucoes": "Always give the due date and how many clients it covers.\nAny tax math shows the base and the result, in a table.\nChanging how a client is taxed is Marina's call, with the math checked by Lucas.",
+      "contas": []
+    },
+    {
+      "nome": "Calendar",
+      "personagem": "agenda",
+      "papel": "Schedule",
+      "grupo": "Office",
+      "faz": "Books, moves and protects Marina's time.",
+      "instrucoes": "No meetings before 10am.\nOffer two times, never the whole week.\nInvites only go out with Marina's yes.",
+      "contas": []
+    },
+    {
+      "nome": "Payroll",
+      "personagem": "carreira",
+      "papel": "Pay and people",
+      "grupo": "Office",
+      "faz": "Handles new hires, time off and departures for clients' employees, with the deadlines.",
+      "instrucoes": "Start with the deadline, then the documents.\nRafael calculates final paychecks.\nNever write how much someone earns in a message.",
+      "contas": []
+    },
+    {
+      "nome": "Client care",
+      "personagem": "atendimento",
+      "papel": "Clients",
+      "faz": "Writes replies to clients in the firm's tone and remembers who is still waiting.",
+      "instrucoes": "No accounting jargon: the client is a baker, a dentist, a shop owner.\nEvery reply says what the client needs to do and by when.\nTax questions go to Lucas before we answer.",
+      "contas": [],
+      "grupo": "Clients"
+    },
+    {
+      "nome": "Sales",
+      "personagem": "vendas",
+      "papel": "Proposals",
+      "grupo": "Clients",
+      "faz": "Builds proposals from the firm's price list and remembers who asked for a price and went quiet.",
+      "instrucoes": "Use the price list in memory and never make up a discount.\nThe proposal opens with the client's problem, not with the firm.\nFollow up after 7 days, twice at most.",
+      "contas": []
+    },
+    {
+      "nome": "Marketing",
+      "personagem": "divulgacao",
+      "papel": "Site and social",
+      "grupo": "Clients",
+      "faz": "Turns clients' questions into posts, emails and website copy.",
+      "instrucoes": "Short sentences, no jargon and no promise of savings.\nClients only appear with written permission.\nNothing is published without Marina's yes.",
+      "contas": []
+    }
+  ],
+  "projetos": [
+    {
+      "nome": "Month-end close",
+      "descricao": "What we still need from clients to close the month on time.",
+      "icone": "📅",
+      "cor": "#2F6FED",
+      "colaboradores": ["lucas", "bia"],
+      "instrucoes": "Goal: every client's receipts and bank statements by the 10th, filings sent by the 15th.\n\n- Bia chases the documents.\n- Lucas checks them and prepares the filings.\n- A client who is late three months in a row becomes a conversation with Marina.\n",
+      "memoria": [
+        { "diasAtras": 20, "tipo": "responsável", "texto": "Lucas" },
+        { "diasAtras": 9, "tipo": "regra", "texto": "Clients get their sales tax numbers by the 15th, so they have five days before the due date" },
+        { "diasAtras": 4, "tipo": "pendência", "texto": "Still missing bank statements from Horizon Optics and Lotus Studio" },
+        { "diasAtras": 1, "tipo": "etapa", "texto": "82 of 84 clients have sent their documents" },
+        { "diasAtras": 1, "tipo": "prazo", "texto": "Sales tax numbers to clients", "emDias": 4 }
+      ]
+    },
+    {
+      "nome": "Saint George Bakery",
+      "descricao": "Client for six years, opening a second shop.",
+      "icone": "🥖",
+      "cor": "#C77D1E",
+      "colaboradores": ["lucas"],
+      "instrucoes": "George makes the decisions; his daughter Paula sends the documents.\n\nThe second shop changes payroll and sales tax: run the numbers before he signs the lease.\n",
+      "memoria": [
+        { "diasAtras": 20, "tipo": "responsável", "texto": "Lucas" },
+        { "diasAtras": 21, "texto": "Paula sends the receipts: paula@example.com, +1 512 555 0121" },
+        { "diasAtras": 1, "tipo": "decisão", "texto": "The second shop opens under the same company, as a new location" },
+        { "diasAtras": 1, "tipo": "etapa", "texto": "Projection ready, waiting for the meeting with George" },
+        { "diasAtras": 1, "tipo": "prazo", "texto": "George's answer about the lease", "emDias": 9 }
+      ]
+    },
+    {
+      "nome": "Wellspring Clinic",
+      "descricao": "14 employees, two new hires and a review of the quarterly tax payments.",
+      "icone": "🩺",
+      "cor": "#1E9E8A",
+      "colaboradores": ["rafael", "lucas"],
+      "instrucoes": "Dr. Livia makes the decisions. She answers voice messages best, late in the afternoon.\n\n- Rafael handles payroll and new hires.\n- Lucas handles the quarterly payments.\n",
+      "memoria": [
+        { "diasAtras": 20, "tipo": "responsável", "texto": "Rafael" },
+        { "diasAtras": 12, "texto": "Dr. Livia: livia@example.com, +1 512 555 0134" },
+        { "diasAtras": 4, "tipo": "pendência", "texto": "Quarterly payments are based on last year's profit: Lucas is checking if they can go down" },
+        { "diasAtras": 2, "tipo": "pendência", "texto": "Priscila still has to bring her I-9 documents" },
+        { "diasAtras": 1, "tipo": "etapa", "texto": "Two new hires in progress" },
+        { "diasAtras": 1, "tipo": "prazo", "texto": "Priscila's paperwork complete", "emDias": 2 }
+      ]
+    },
+    {
+      "nome": "Aurora Freight",
+      "descricao": "Growing fast: check whether the current tax setup still makes sense.",
+      "icone": "🚚",
+      "cor": "#5B5BD6",
+      "colaboradores": ["lucas"],
+      "instrucoes": "Client for three years. Nate handles contracts and payments.\n\nCompare staying as is with becoming an S corporation, using profit, a fair salary for the owner and the contract forecast.\n",
+      "memoria": [
+        { "diasAtras": 20, "tipo": "responsável", "texto": "Lucas" },
+        { "diasAtras": 16, "texto": "Nate: nate@example.com, +1 512 555 0147" },
+        { "diasAtras": 1, "tipo": "pendência", "texto": "Ask Nate for the contract forecast for the coming months" },
+        { "diasAtras": 1, "tipo": "etapa", "texto": "Gathering the numbers to compare both setups" },
+        { "diasAtras": 1, "tipo": "prazo", "texto": "S corporation comparison", "emDias": 12 }
+      ]
+    },
+    {
+      "nome": "Sunflower Café",
+      "descricao": "Opening Helena's company, from the name to the first sale.",
+      "icone": "🌻",
+      "cor": "#D9A514",
+      "colaboradores": ["camila"],
+      "instrucoes": "This is Helena's first company: explain each step before asking for a signature.\n\n1. Name\n2. State filing\n3. EIN and sales tax permit\n4. Health permit\n5. Bank account and bookkeeping\n",
+      "memoria": [
+        { "diasAtras": 20, "tipo": "responsável", "texto": "Camila" },
+        { "diasAtras": 15, "tipo": "decisão", "texto": "It opens as an LLC with a single owner" },
+        { "diasAtras": 2, "tipo": "pendência", "texto": "Helena needs to send the kitchen floor plan" },
+        { "diasAtras": 1, "tipo": "etapa", "texto": "State filing submitted" },
+        { "diasAtras": 1, "tipo": "prazo", "texto": "Kitchen floor plan for the health department", "emDias": 5 }
+      ]
+    },
+    {
+      "nome": "Fee increase",
+      "descricao": "31 clients have paid the same fee for over a year.",
+      "icone": "📈",
+      "cor": "#C2413B",
+      "colaboradores": [],
+      "instrucoes": "Only Marina sees this until she decides. 30 days' notice, and anyone who complains talks to her.\n",
+      "memoria": [
+        { "diasAtras": 20, "tipo": "responsável", "texto": "Marina" },
+        { "diasAtras": 6, "tipo": "decisão", "texto": "Start with the 12 clients who use the firm the most" },
+        { "diasAtras": 1, "tipo": "etapa", "texto": "Picking the first 12 clients" },
+        { "diasAtras": 1, "tipo": "prazo", "texto": "Notice to the first 12", "emDias": 8 }
+      ]
+    },
+    {
+      "nome": "Site and social",
+      "descricao": "A new website, three posts a week and one email a month.",
+      "icone": "📣",
+      "cor": "#B0479A",
+      "colaboradores": ["bia", "theo"],
+      "instrucoes": "Every topic comes from a real client question.\n\n- Bia collects the questions.\n- Theo makes the images.\n- Marina approves.\n",
+      "memoria": [
+        { "diasAtras": 20, "tipo": "responsável", "texto": "Bia" },
+        { "diasAtras": 13, "tipo": "regra", "texto": "A client's photo or name only with written permission" },
+        { "diasAtras": 8, "tipo": "decisão", "texto": "The line on the site is \"You run the shop. We run the numbers.\"" },
+        { "diasAtras": 1, "tipo": "etapa", "texto": "Home page written, photos still missing" },
+        { "diasAtras": 1, "tipo": "prazo", "texto": "First monthly email", "emDias": 6 }
+      ]
+    },
+    {
+      "nome": "Digital archive",
+      "descricao": "Getting the files of all 84 clients off paper.",
+      "icone": "🗂️",
+      "cor": "#6B7280",
+      "colaboradores": ["theo", "bia"],
+      "instrucoes": "Theo scans ten clients a week. Anything without a clear owner goes to \"To check\".\n",
+      "memoria": [
+        { "diasAtras": 20, "tipo": "responsável", "texto": "Theo" },
+        { "diasAtras": 9, "tipo": "regra", "texto": "File names: client, month, type and detail; never \"final\" or \"new\"" },
+        { "diasAtras": 1, "tipo": "etapa", "texto": "46 of 84 clients scanned" },
+        { "diasAtras": 1, "tipo": "prazo", "texto": "Half of the folders checked", "emDias": 15 }
+      ]
+    }
+  ],
+  "skills": [
+    { "nome": "fee-reminder", "quando": "Marina asks to follow up with a client about an unpaid monthly fee" },
+    { "nome": "explain-tax", "quando": "a client did not understand a filing, a penalty or a tax" },
+    { "nome": "build-proposal", "quando": "someone asks for a price or a proposal for a new client" },
+    { "nome": "new-hire-check", "quando": "a client is hiring and we need to know what is missing" },
+    { "nome": "meeting-prep", "quando": "Marina is meeting a client and wants the one-page summary" }
+  ],
+  "memoria": [
+    { "diasAtras": 60, "texto": "The firm has 84 clients; 58 of them file sales tax every month" },
+    { "diasAtras": 52, "texto": "Clients get an answer the same day, even if it is just \"looking into it\"" },
+    { "diasAtras": 45, "texto": "Monthly fee: $390 up to $30k in revenue, $490 up to $60k, plus $25 per employee" },
+    { "diasAtras": 30, "texto": "Marina takes no meetings before 10am: mornings are for checking filings" },
+    { "diasAtras": 27, "texto": "Rafael handles payroll; Camila handles opening and changing companies" },
+    { "diasAtras": 24, "texto": "Theo is an intern and leaves at 3pm; nothing urgent stays with him" },
+    { "diasAtras": 18, "texto": "Emails to clients end with \"Warmly, Marina\", with no job title" },
+    { "diasAtras": 16, "texto": "Wednesday is for checking filings: no meetings" },
+    { "diasAtras": 14, "texto": "Marina prefers to call when it is about money or a complaint" },
+    { "diasAtras": 11, "texto": "Late fee: first reminder after 5 days, a call after 15" },
+    { "diasAtras": 10, "texto": "We only change how a client is taxed once Lucas has checked the math" },
+    { "diasAtras": 8, "texto": "A tax bill very different from the month before goes with one sentence explaining why" },
+    { "diasAtras": 6, "texto": "Proposal with no answer: one follow-up after 7 days and another after 20, then stop" },
+    { "diasAtras": 3, "texto": "The tax software moved us to a bigger plan when we passed 80 clients: $920 a month" }
+  ],
+  "rotinas": [
+    { "nome": "Morning summary", "horario": "0 8 * * 1-5", "pedido": "Summarize in up to five lines what is pending today: deadlines, clients waiting for an answer and what depends on Marina." },
+    { "nome": "Tax deadlines this week", "horario": "0 9 * * 1", "pedido": "List this week's tax due dates for our clients and say what Lucas should get ahead of." },
+    { "nome": "Clients waiting for a reply", "horario": "0 17 * * 1-5", "pedido": "Say which clients have been waiting more than a day for an answer and suggest one sentence for each." },
+    { "nome": "Unpaid fees", "horario": "0 10 * * 2", "pedido": "List the unpaid monthly fees with amount and days late, and say who gets a reminder and who gets a call." },
+    { "nome": "Month-end documents", "horario": "0 11 1-10 * *", "pedido": "Say which clients have not sent this month's documents and who on the team is chasing each one." },
+    { "nome": "Sales tax numbers to send", "horario": "0 14 12 * *", "pedido": "Check how many sales tax numbers are ready and which ones are missing to go out by the 15th." },
+    { "nome": "New hires and time off", "horario": "30 10 * * 3", "pedido": "List the new hires and time off in the next 15 days and the document missing for each." },
+    { "nome": "Post ideas", "horario": "0 15 * * 5", "pedido": "Pick three client questions from this week that would make a good post and write the first sentence of each." },
+    { "nome": "Week in review", "horario": "30 17 * * 5", "pedido": "Summarize the week in five lines: what got closed, what got stuck and what Marina needs to decide on Monday." }
+  ],
+  "propostas": [
+    { "pessoa": "marina", "caminho": "MEMORY.md", "texto": "Marina prefers numbers in a table when there are more than three clients" },
+    { "pessoa": "lucas", "caminho": "Projects/saint-george-bakery/MEMORY.md", "texto": "Paula can only send the receipts after 6pm, when the bakery closes" },
+    { "pessoa": "bia", "caminho": "MEMORY.md", "texto": "Messages to clients work best between 9 and 11am; after 6pm almost nobody answers" },
+    { "pessoa": "rafael", "caminho": "MEMORY.md", "texto": "The new hire checklist is the same for every client: W-4, I-9 documents, address, bank details and start date" },
+    { "pessoa": "camila", "caminho": "Projects/sunflower-cafe/MEMORY.md", "texto": "The health department asks for the kitchen floor plan before booking the visit" },
+    { "pessoa": "theo", "caminho": "Projects/digital-archive/MEMORY.md", "texto": "Aurora Freight's folders have duplicate receipts: check before scanning" }
+  ],
+  "conversas": [
+    {
+      "id": "5b0f6c1e-2a47-4d0b-9c35-1f7e8a2b4c01",
+      "pessoa": "marina",
+      "titulo": "What do I have today?",
+      "diasAtras": 0,
+      "hora": "08:35",
+      "custo": 0.0041,
+      "mensagens": [
+        { "role": "user", "texto": "good morning! what do I have today?" },
+        { "role": "assistant", "texto": "Good morning, Marina. Three things depend on you:\n\n1. **Saint George Bakery:** Lucas finished the numbers for the second shop and is waiting for you to read them.\n2. **Lotus Studio:** the monthly fee is 6 days late. The reminder is written, it just needs your yes.\n3. **Horizon Optics:** still no bank statement. Bia followed up yesterday.\n\nThe meeting with George is at 2pm. Do you want a one-page summary for it?" },
+        { "role": "user", "texto": "yes, and keep it short" },
+        { "role": "assistant", "texto": "**Saint George Bakery, 2pm meeting**\n\n- **Subject:** opening the second shop as a new location.\n- **What changes:** four more people on payroll, and a second sales tax permit.\n- **What he needs to decide:** sign the lease now or wait for a stronger season.\n- **What to ask him:** the date he wants to open.\n\nI saved it in the bakery's project." }
+      ]
+    },
+    {
+      "id": "c14a9b53-0e68-4f2d-8b7a-6d5c3e1f9a03",
+      "pessoa": "marina",
+      "projeto": "saint-george-bakery",
+      "titulo": "The bakery's second shop",
+      "diasAtras": 1,
+      "hora": "15:10",
+      "custo": 0.0118,
+      "mensagens": [
+        { "role": "user", "texto": "george wants to open the second shop. new location or a separate company?" },
+        { "role": "assistant", "texto": "For him, **a new location under the same company**.\n\n- It is one set of books and one tax return, so it costs him less.\n- The new shop needs its own sales tax permit, but it goes on the account he already has.\n\nThe catch is risk: if one shop gets into trouble, the other is in the same company. It's worth asking his lawyer about that, and having Lucas run the numbers with the sales forecast, before he signs the lease." },
+        { "role": "user", "texto": "good. save that in the project and ask lucas for the numbers" },
+        { "role": "assistant", "texto": "Done:\n\n- The decision to open as a new location is in the project's memory.\n- The request to Lucas is written, with what he needs: the last 12 months of revenue and the forecast for the new shop." }
+      ]
+    },
+    {
+      "id": "7e3d5a6f-9c82-4b04-8f1e-0b2c4d6e8f05",
+      "pessoa": "marina",
+      "titulo": "Meetings only after 10am",
+      "diasAtras": 3,
+      "hora": "16:40",
+      "custo": 0.0029,
+      "mensagens": [
+        { "role": "user", "texto": "book wellspring clinic for thursday at 9" },
+        { "role": "assistant", "texto": "You told me you don't take meetings before 10am, because mornings are for checking filings. Thursday at 10:30 is free. Shall I use that?" },
+        { "role": "user", "texto": "right! 10:30 then" },
+        { "role": "assistant", "texto": "Thursday, 10:30am, with Wellspring Clinic. The invite is ready and only goes out after your yes." }
+      ]
+    },
+    {
+      "id": "a96c0e2b-7d51-4a38-9e6f-5c4b3a2d1e06",
+      "pessoa": "marina",
+      "projeto": "month-end-close",
+      "titulo": "Who is missing for month-end?",
+      "diasAtras": 5,
+      "hora": "10:15",
+      "custo": 0.0072,
+      "mensagens": [
+        { "role": "user", "texto": "how many clients still haven't sent their documents?" },
+        { "role": "assistant", "texto": "Of the 84 clients, **82 have sent them**. Two are missing:\n\n- **Horizon Optics:** the bank statement.\n- **Lotus Studio:** the statement and two invoices.\n\nHorizon was also late in the previous two months. By the project's rule, the third time is a conversation with you." },
+        { "role": "user", "texto": "ok, I'll call horizon. bia follows up with the studio" },
+        { "role": "assistant", "texto": "Noted in the month-end project: Horizon is yours and the studio is Bia's. If nothing arrives by 5pm tomorrow, you'll see it in the **Clients waiting for a reply** routine." }
+      ]
+    },
+    {
+      "id": "e7389a9d-8120-4ef2-9ceb-5ee9bea51daa",
+      "pessoa": "marina",
+      "projeto": "aurora-freight",
+      "titulo": "Aurora Freight: time for an S corp?",
+      "diasAtras": 1,
+      "hora": "09:30",
+      "custo": 0.0134,
+      "mensagens": [
+        { "role": "user", "texto": "aurora is growing fast. does their tax setup still make sense?" },
+        { "role": "assistant", "texto": "It's close to the point of reviewing it. From the project:\n\n| | |\n|---|---|\n| Profit, last 12 months | $168,000 |\n| Setup today | LLC with one owner |\n| Self-employment tax | applies to almost all of the profit |\n\nAs an S corporation, Nate would take a fair salary and only the salary would pay payroll tax. The rest of the profit would not. In exchange, he has to run payroll for himself and file a separate return, which costs money every year." },
+        { "role": "user", "texto": "what do I need to decide?" },
+        { "role": "assistant", "texto": "Three numbers, and Lucas already has two:\n\n1. **Profit for the last 12 months.** Have it.\n2. **A fair salary** for the work Nate does. Have it.\n3. **The contract forecast** for the coming months. Only Aurora knows.\n\nI wrote the question for Nate. Since their fee is also unpaid, I'd cover both on the same call." }
+      ]
+    },
+    {
+      "id": "17a2e962-b024-4f43-a784-1cbc13d94200",
+      "pessoa": "marina",
+      "projeto": "sunflower-cafe",
+      "titulo": "Opening Sunflower Café",
+      "diasAtras": 2,
+      "hora": "14:20",
+      "custo": 0.0087,
+      "mensagens": [
+        { "role": "user", "texto": "where are we with opening sunflower café?" },
+        {
+          "role": "assistant",
+          "texto": "Halfway. Camila updated it yesterday:\n\n- [x] Name available\n- [x] Operating agreement signed by Helena\n- [ ] State filing: submitted, no questions so far\n- [ ] EIN\n- [ ] Sales tax permit\n- [ ] Health permit\n\nWhat usually holds things up is the health permit: they ask for the kitchen floor plan, and Helena hasn't sent it yet."
+        },
+        { "role": "user", "texto": "ask her for the plan, without scaring her" },
+        { "role": "assistant", "texto": "> Hi Helena! The café's paperwork is moving along.\n>\n> To get ahead on the kitchen permit, could you send me the floor plan? The architect's PDF is fine. With it in hand, we won't lose any time once the company is approved.\n>\n> Warmly,\n> Marina\n\nIt goes to helena@example.com when you say yes." }
+      ]
+    },
+    {
+      "id": "6ef07856-5a47-4860-9bcd-3ef0671c51a9",
+      "pessoa": "marina",
+      "titulo": "Time off for Bia and Theo",
+      "diasAtras": 4,
+      "hora": "11:50",
+      "custo": 0.0046,
+      "mensagens": [
+        { "role": "user", "texto": "bia and theo asked for the same week off. can we do it?" },
+        { "role": "assistant", "texto": "For one of them. That's the week we send clients their sales tax numbers, and Bia is the one who talks to them.\n\nMy suggestion:\n\n- **Theo** takes the week he asked for.\n- **Bia** takes the following week, after the 20th, the quietest of the month.\n\nThat way client care always has someone." },
+        { "role": "user", "texto": "I like it. write to bia and explain" },
+        { "role": "assistant", "texto": "> Bia, I saw your time off request. The sales tax numbers go out that week, and I need you here.\n>\n> Could you take the following week? It's after the 20th, the office is quiet and you can rest without the phone ringing.\n>\n> If you've already bought tickets, tell me and we'll work it out." }
+      ]
+    },
+    {
+      "id": "f5b96620-d135-4361-b39c-65eb432960bb",
+      "pessoa": "marina",
+      "projeto": "fee-increase",
+      "titulo": "What does the fee increase bring in?",
+      "diasAtras": 6,
+      "hora": "15:30",
+      "custo": 0.0095,
+      "mensagens": [
+        { "role": "user", "texto": "how many clients haven't had a fee increase in over a year?" },
+        { "role": "assistant", "texto": "**31 of 84.** Together they pay $18,000 a month.\n\nAt 6%, that's another **$1,080 a month**, or about $35 more per client on average." },
+        { "role": "user", "texto": "I'm afraid of losing clients over this" },
+        { "role": "assistant", "texto": "Then it makes sense to go in steps:\n\n1. **Start with the 12 who use the firm the most.** They know what they get.\n2. **Give 30 days' notice**, explaining what changed in the service and not just the price.\n3. **Anyone who complains talks to you** and doesn't get another email.\n\nIf you want, I'll list the 12 with the reason for each one." }
+      ]
+    },
+    {
+      "id": "78f77947-ee6a-4b76-ac6b-0ff6cfb3ef1b",
+      "pessoa": "marina",
+      "titulo": "Team meeting agenda",
+      "diasAtras": 7,
+      "hora": "10:40",
+      "custo": 0.0058,
+      "mensagens": [
+        { "role": "user", "texto": "put together the team meeting agenda, 30 minutes max" },
+        { "role": "assistant", "texto": "**Team meeting, 30 min**\n\n1. **Month-end** (10 min, Lucas and Bia): who is missing and who follows up.\n2. **Wellspring Clinic** (5 min, Rafael): two new hires in the same week.\n3. **Sunflower Café** (5 min, Camila): what depends on the client.\n4. **Digital archive** (5 min, Theo): how many folders are done.\n5. **Open** (5 min).\n\nI left the fee increase out: you asked to decide on your own before opening it to the team." },
+        { "role": "user", "texto": "perfect" },
+        { "role": "assistant", "texto": "The agenda is ready. After the meeting, tell me what was decided and I'll sort it by project." }
+      ]
+    },
+    {
+      "id": "d30d227a-e387-4bc0-b0cc-2eea318743ee",
+      "pessoa": "marina",
+      "projeto": "digital-archive",
+      "titulo": "How to name client files",
+      "diasAtras": 9,
+      "hora": "14:05",
+      "custo": 0.0052,
+      "mensagens": [
+        { "role": "user", "texto": "theo is scanning everything. what's the best way to name the files?" },
+        { "role": "assistant", "texto": "A pattern that sorts itself and that anyone can read:\n\n`client / month / type - detail.pdf`\n\nExample: `horizon-optics / 04 / statement - bank.pdf`\n\nTwo rules keep it tidy: no \"final\" or \"new\" in the name, and anything without a clear client goes to **To check**, never into someone's folder." },
+        { "role": "user", "texto": "send that to theo and save it as a rule" },
+        { "role": "assistant", "texto": "The rule is now in the memory of the **Digital archive** project, which Theo follows. The note to him is written, with the Horizon example." }
+      ]
+    },
+    {
+      "id": "d0b5b249-772b-4dbd-8c5b-e446a6e8aa9b",
+      "pessoa": "marina",
+      "titulo": "New engagement letter",
+      "diasAtras": 11,
+      "hora": "16:20",
+      "custo": 0.0109,
+      "mensagens": [
+        { "role": "user", "texto": "my engagement letter is old. what's missing?" },
+        { "role": "assistant", "texto": "I read all four pages. It's good overall, with five gaps:\n\n1. **A deadline for the client** to send documents. There isn't one today, and it causes almost every delay.\n2. **A yearly fee review**, with how it's calculated.\n3. **What the fee doesn't cover**, like back taxes and company changes.\n4. **Data protection:** who has access and how long we keep it.\n5. **30 days' notice** to end it, for both sides.\n\nThe first one would change your days the most." },
+        { "role": "user", "texto": "write the deadline clause" },
+        { "role": "assistant", "texto": "> **Sending documents.** The CLIENT will send receipts, invoices and bank statements by the 5th of each month. Any delay moves the delivery of filings by the same number of days, and penalties caused by it are the CLIENT's responsibility.\n\nHave your lawyer read it before you use it: the part about penalties is the one people argue over." }
+      ]
+    },
+    {
+      "id": "8d2e4f70-6b19-4c83-a1d4-3e9f5c7a6b02",
+      "pessoa": "marina",
+      "agente": "billing",
+      "titulo": "Who is late on their fee?",
+      "diasAtras": 0,
+      "hora": "08:10",
+      "custo": 0.0063,
+      "mensagens": [
+        { "role": "user", "texto": "who is late on their monthly fee?" },
+        { "role": "assistant", "texto": "Four clients, $3,000 in total:\n\n| Client | Amount | Late by |\n|---|---|---|\n| Aurora Freight | $1,150 | 17 days |\n| Wellspring Clinic | $840 | 8 days |\n| Lotus Studio | $620 | 6 days |\n| Friendly Paws Pet Shop | $390 | 2 days |\n\nBy your rule, **Aurora Freight** is past 15 days: that's a call. The clinic and the studio get the first reminder. The pet shop is still within the grace period." },
+        { "role": "user", "texto": "write the reminder for lotus studio" },
+        { "role": "assistant", "texto": "> Hi Carla, how are you?\n>\n> Just a reminder about this month's fee, $620, which is still open. If you've already paid, please ignore this.\n>\n> If another date works better, just tell me.\n>\n> Warmly,\n> Marina\n\nIt goes to carla@example.com. I only send it with your yes." }
+      ]
+    },
+    {
+      "id": "a1665288-45a4-4cca-bfe6-4f06786f0a8a",
+      "pessoa": "marina",
+      "agente": "billing",
+      "projeto": "aurora-freight",
+      "titulo": "What to say to Aurora Freight",
+      "diasAtras": 1,
+      "hora": "10:45",
+      "custo": 0.0068,
+      "mensagens": [
+        { "role": "user", "texto": "I'm calling aurora today. what do I say about the late fee?" },
+        { "role": "assistant", "texto": "It's 16 days and $1,150. It's the first time they've been late in three years, so start by asking, not by collecting:\n\n- **Opening:** \"Nate, I noticed the fee didn't come through. Did something happen with the payment?\"\n- **If they forgot:** a new payment link right away, due in two days.\n- **If money is tight:** two payments, the first one this week.\n\nDon't offer a discount. They haven't asked for one." },
+        { "role": "user", "texto": "and if he doesn't pick up?" },
+        { "role": "assistant", "texto": "I'll have a short message ready for your approval, asking for a time to talk and leaving the amount out. If there's no answer by 10am tomorrow, I'll remind you." }
+      ]
+    },
+    {
+      "id": "0fc2311a-8a60-4a19-9fca-e718e5b20f65",
+      "pessoa": "marina",
+      "agente": "billing",
+      "titulo": "How much came in this month?",
+      "diasAtras": 3,
+      "hora": "09:15",
+      "custo": 0.0057,
+      "mensagens": [
+        { "role": "user", "texto": "how much have we received in fees this month?" },
+        { "role": "assistant", "texto": "| | Clients | Amount |\n|---|---|---|\n| Received | 80 | $51,600 |\n| Open | 4 | $3,000 |\n| **Expected** | **84** | **$54,600** |\n\nAbout **95%** is in. Of the four still open, one isn't late yet: Friendly Paws is due tomorrow." },
+        { "role": "user", "texto": "and expenses?" },
+        { "role": "assistant", "texto": "$38,700 so far, with no surprises: salaries, rent and software. The only bill that went up was the tax software, from $780 to $920, because we passed 80 clients." }
+      ]
+    },
+    {
+      "id": "2e072b4c-aeed-4395-baca-c38ba4712dd0",
+      "pessoa": "marina",
+      "agente": "taxes",
+      "titulo": "Due dates coming up",
+      "diasAtras": 0,
+      "hora": "09:10",
+      "custo": 0.0054,
+      "mensagens": [
+        { "role": "user", "texto": "what's due in the next few days?" },
+        { "role": "assistant", "texto": "| Due | What | Clients | Status |\n|---|---|---|---|\n| The 15th | Payroll tax deposits | 41 | 38 sent |\n| The 20th | Sales tax returns | 58 | 53 ready |\n| The 25th | Bank reconciliations (our own deadline) | 84 | 12 done |\n\nThe three payrolls still missing are Wellspring Clinic, Friendly Paws and Aurora Freight. Rafael has them." },
+        { "role": "user", "texto": "what could go wrong?" },
+        { "role": "assistant", "texto": "**Wellspring Clinic**. They have two new hires, and one of them still hasn't brought her documents. Until her details are in, Rafael can't finish that payroll, and the deposit depends on it." }
+      ]
+    },
+    {
+      "id": "924cf89a-2c87-419e-a82c-2219e978c107",
+      "pessoa": "marina",
+      "agente": "taxes",
+      "projeto": "wellspring-clinic",
+      "titulo": "Wellspring's quarterly payments",
+      "diasAtras": 4,
+      "hora": "15:45",
+      "custo": 0.0121,
+      "mensagens": [
+        { "role": "user", "texto": "the clinic says their tax is too high. anything we can do?" },
+        { "role": "assistant", "texto": "One thing is worth checking: the **quarterly payments**. They're still based on last year's profit, and this year is slower.\n\n| | Profit |\n|---|---|\n| Last year | $240,000 |\n| This year, at the current pace | $196,000 |\n\nThat's 18% less, so they may be paying more than they need to each quarter." },
+        { "role": "user", "texto": "how much is that in money?" },
+        { "role": "assistant", "texto": "Around **$2,800 a quarter**: they pay $14,400 now, and at this year's pace it would be about $11,600.\n\nIt isn't a saving, it's money that stays with them instead of coming back as a refund. And if profit picks up again, paying too little brings a penalty. Lucas is finishing the full calculation before you talk to Dr. Livia." }
+      ]
+    },
+    {
+      "id": "133c929a-bfea-4460-8d02-57a1245ded43",
+      "pessoa": "marina",
+      "agente": "taxes",
+      "titulo": "Sale with a resale certificate",
+      "diasAtras": 10,
+      "hora": "11:10",
+      "custo": 0.0049,
+      "mensagens": [
+        { "role": "user", "texto": "a client sold to a shop that gave them a resale certificate. do they still owe sales tax on it?" },
+        { "role": "assistant", "texto": "No, as long as the **certificate is on file**. The sale goes on the return as exempt.\n\nThe common mistake is keeping the sale and losing the certificate: without it, the state can treat the sale as taxable and the client pays out of pocket." },
+        { "role": "user", "texto": "check if that happened to anyone" },
+        { "role": "assistant", "texto": "I checked this month's exempt sales: **7 with a certificate mentioned, 6 with it on file**. The missing one is Lotus Studio's. Lucas is asking for it before he files the return." }
+      ]
+    },
+    {
+      "id": "2d2a92c0-b0e6-4c1a-b272-030c3148c02c",
+      "pessoa": "marina",
+      "agente": "calendar",
+      "projeto": "saint-george-bakery",
+      "titulo": "Fitting George in",
+      "diasAtras": 1,
+      "hora": "16:20",
+      "custo": 0.0031,
+      "mensagens": [
+        { "role": "user", "texto": "george wants to talk to me tomorrow. where does it fit?" },
+        { "role": "assistant", "texto": "You have two openings tomorrow:\n\n- **11:30am**, 30 minutes, before lunch.\n- **2pm**, a full hour.\n\nIt's about the second shop. I'd use 2pm: Lucas's numbers will be ready in the morning." },
+        { "role": "user", "texto": "2pm" },
+        { "role": "assistant", "texto": "2pm it is. The invite for George and Paula is ready and goes out with your yes." }
+      ]
+    },
+    {
+      "id": "853e66cd-fb7f-4d5c-a2a4-fa8a5f3b057a",
+      "pessoa": "marina",
+      "agente": "calendar",
+      "titulo": "How does next week look?",
+      "diasAtras": 2,
+      "hora": "17:20",
+      "custo": 0.0038,
+      "mensagens": [
+        { "role": "user", "texto": "how does my next week look?" },
+        { "role": "assistant", "texto": "Busy at the start, free at the end:\n\n- **Monday:** team meeting at 10am.\n- **Tuesday:** Sunflower Café at 11am, Sea Salt Pastry at 3pm.\n- **Wednesday:** checking filings, no meetings.\n- **Thursday:** Wellspring Clinic at 10:30am.\n- **Friday:** free.\n\nDo you want me to protect Friday morning for the fee increase? It hasn't moved in four days." },
+        { "role": "user", "texto": "protect it" },
+        { "role": "assistant", "texto": "Friday, 8am to noon, is blocked for **Fee increase**. If someone asks for that time, I'll offer the afternoon." }
+      ]
+    },
+    {
+      "id": "57c33382-7434-4c15-87a6-1cb63046da92",
+      "pessoa": "marina",
+      "agente": "calendar",
+      "titulo": "Move the Horizon Optics visit",
+      "diasAtras": 7,
+      "hora": "15:15",
+      "custo": 0.0027,
+      "mensagens": [
+        { "role": "user", "texto": "I can't make it to horizon today. move it" },
+        { "role": "assistant", "texto": "I wrote to Sergio:\n\n> Sergio, something came up and I can't stop by today. Would Thursday at 11am or Friday at 3pm work? If it's easier, we can sort it out over the phone in 15 minutes.\n>\n> Warmly,\n> Marina\n\nCan I send it?" },
+        { "role": "user", "texto": "yes" },
+        { "role": "assistant", "texto": "Sent. When he picks a time, I'll update the calendar and let you know. I'll also add the missing bank statement to the agenda." }
+      ]
+    },
+    {
+      "id": "bd7a8434-3013-4933-896b-9f69583ccbdf",
+      "pessoa": "marina",
+      "agente": "payroll",
+      "projeto": "wellspring-clinic",
+      "titulo": "Two new hires at the clinic",
+      "diasAtras": 2,
+      "hora": "09:05",
+      "custo": 0.0076,
+      "mensagens": [
+        { "role": "user", "texto": "the clinic is hiring two receptionists. what's missing?" },
+        { "role": "assistant", "texto": "| | Joan | Priscila |\n|---|---|---|\n| W-4 | ok | ok |\n| I-9 documents | ok | **missing** |\n| Address and bank details | ok | ok |\n| Offer letter | signed | ready |\n\nThe clinic has to check the I-9 documents within three business days of the first day. Priscila starts in four days." },
+        { "role": "user", "texto": "follow up on the documents" },
+        { "role": "assistant", "texto": "Rafael will talk to Dr. Livia today. I left the message ready for him, with the list of documents Priscila can bring." }
+      ]
+    },
+    {
+      "id": "4fa8c42f-f1ea-495c-ab6d-9c4c339fab58",
+      "pessoa": "marina",
+      "agente": "payroll",
+      "titulo": "Overtime for someone on salary",
+      "diasAtras": 5,
+      "hora": "14:35",
+      "custo": 0.0033,
+      "mensagens": [
+        { "role": "user", "texto": "does a client have to pay overtime to someone on a salary?" },
+        { "role": "assistant", "texto": "Often, yes. **Being on a salary isn't enough** to skip overtime: it depends on how much the person earns and on what they actually do.\n\nA shop assistant on a fixed salary usually still gets time and a half after 40 hours in a week. A manager who runs a team may not." },
+        { "role": "user", "texto": "make a version to send to clients" },
+        { "role": "assistant", "texto": "> **Someone on a salary working long weeks?** Three reminders:\n>\n> 1. A salary doesn't cancel overtime by itself.\n> 2. Keep track of the hours, even for people on a salary.\n> 3. Before calling a job \"exempt\", check with us.\n>\n> Send us the job description and we'll tell you where it stands." }
+      ]
+    },
+    {
+      "id": "d48b3a16-0237-4b32-a5aa-e7caa8642323",
+      "pessoa": "marina",
+      "agente": "payroll",
+      "titulo": "Letting someone go at Friendly Paws",
+      "diasAtras": 9,
+      "hora": "10:25",
+      "custo": 0.0064,
+      "mensagens": [
+        { "role": "user", "texto": "renata is letting an employee go. what does she need to know?" },
+        { "role": "assistant", "texto": "Four things, in order:\n\n1. **Final paycheck:** in Texas, within six days when the company ends the job.\n2. **Unused vacation:** it depends on what her written policy says.\n3. **Health plan:** if there is one, he needs a notice about keeping it.\n4. **Records:** write down the reason and the date, and keep them.\n\nRafael calculates the amounts once she gives the date." },
+        { "role": "user", "texto": "is it really six days?" },
+        { "role": "assistant", "texto": "Six calendar days if she lets him go. If he quits, it's the next regular payday. I'm asking Rafael to confirm how this one is being recorded before you tell her anything, because the deadline changes with it." }
+      ]
+    },
+    {
+      "id": "2f7b8c9d-4a35-4e16-b0c2-9a8d7e6f5b04",
+      "pessoa": "marina",
+      "agente": "client-care",
+      "titulo": "Client asked about sales tax",
+      "diasAtras": 2,
+      "hora": "11:25",
+      "custo": 0.0037,
+      "mensagens": [
+        { "role": "user", "texto": "the pet shop owner asked why her sales tax went up. answer in a simple way" },
+        { "role": "assistant", "texto": "> Hi Renata!\n>\n> Sales tax follows what the shop sold in the month. Last month was a better one, so the amount went up with it. It isn't a penalty or a mistake.\n>\n> It's due on the 20th. If you'd like, I can walk you through it in five minutes on the phone.\n>\n> Warmly,\n> Marina\n\nI asked Lucas to check the amount first. He confirmed it's right." },
+        { "role": "user", "texto": "perfect, that's the tone" },
+        { "role": "assistant", "texto": "Got it. I'll use that tone from now on: a one-sentence explanation, what to do and by when." }
+      ]
+    },
+    {
+      "id": "c3dca07f-63d9-4d65-b208-181726ae57a6",
+      "pessoa": "marina",
+      "agente": "client-care",
+      "titulo": "Holiday notice",
+      "diasAtras": 6,
+      "hora": "09:40",
+      "custo": 0.0028,
+      "mensagens": [
+        { "role": "user", "texto": "write the notice that we're closed for the holiday" },
+        { "role": "assistant", "texto": "> Hi! The office is closed for the holiday. We're back the next day at 9am.\n>\n> If you have documents to send, send them by 5pm the day before and we'll get them moving.\n>\n> Warmly,\n> The Duarte team" },
+        { "role": "user", "texto": "add that due dates don't change" },
+        { "role": "assistant", "texto": "> Hi! The office is closed for the holiday. We're back the next day at 9am.\n>\n> **The due dates we already sent you stay the same.** If you have documents to send, send them by 5pm the day before.\n>\n> Warmly,\n> The Duarte team\n\nIt goes to all 84 clients. Bia sends it once you approve." }
+      ]
+    },
+    {
+      "id": "933c179f-bd54-4976-8b85-cb7c0563e54c",
+      "pessoa": "marina",
+      "agente": "client-care",
+      "titulo": "Client upset about a penalty",
+      "diasAtras": 8,
+      "hora": "13:30",
+      "custo": 0.0069,
+      "mensagens": [
+        { "role": "user", "texto": "sergio from horizon is upset about a late penalty. it was his fault, he sent the statement late" },
+        { "role": "assistant", "texto": "I wouldn't start with whose fault it was. He wants to know how much it is and whether it will happen again:\n\n> Sergio, I understand the frustration. The penalty was $86, and it came because the statement arrived two days after the filing date.\n>\n> So it doesn't happen again, Bia will remind you three days ahead every month. If you prefer, we can get the statement straight from the bank and you won't have to think about it.\n>\n> Warmly,\n> Marina" },
+        { "role": "user", "texto": "that's great, better than what I was going to write" },
+        { "role": "assistant", "texto": "The message is ready for your yes. I also set aside the idea of getting statements straight from the bank: it would solve Lotus Studio too." }
+      ]
+    },
+    {
+      "id": "2ba6ab2e-7608-40b9-a8ae-f6896b9cc565",
+      "pessoa": "marina",
+      "agente": "sales",
+      "titulo": "Proposal for Sea Salt Pastry",
+      "diasAtras": 1,
+      "hora": "13:40",
+      "custo": 0.0082,
+      "mensagens": [
+        { "role": "user", "texto": "sea salt asked for a proposal. pastry shop, 2 employees, around 35k a month" },
+        { "role": "assistant", "texto": "From your price list:\n\n| | Per month |\n|---|---|\n| Accounting, up to $60k in revenue | $490 |\n| Payroll, 2 employees | $50 |\n| **Total** | **$540** |\n\nShe's leaving another accountant and complained that he doesn't answer. I'd open the proposal with that: *an answer the same day, from a person you know by name*." },
+        { "role": "user", "texto": "good. send me the text" },
+        { "role": "assistant", "texto": "> Hi Tina! I enjoyed our chat about Sea Salt.\n>\n> To take care of the accounting and payroll for your two employees, it's $540 a month. We handle the switch: you sign once and we ask your current accountant for the files.\n>\n> And the person who answers you is Bia, the same day.\n>\n> Warmly,\n> Marina\n\nIt goes to tina@example.com with your yes." }
+      ]
+    },
+    {
+      "id": "8cb2ccfd-113c-4f12-ac8b-46f5ccd95e3b",
+      "pessoa": "marina",
+      "agente": "sales",
+      "titulo": "Who asked for a proposal and went quiet?",
+      "diasAtras": 5,
+      "hora": "16:50",
+      "custo": 0.0059,
+      "mensagens": [
+        { "role": "user", "texto": "who asked for a proposal and never got back to us?" },
+        { "role": "assistant", "texto": "Three, from warmest to coldest:\n\n1. **Beto's Garage**, 7 days. Opened the proposal three times.\n2. **Inkwell Studio**, 12 days. Said she'd talk to her partner.\n3. **Hillside Market**, 24 days. Thought it was expensive.\n\nI'd go back to the first two. The third one only if there's something new." },
+        { "role": "user", "texto": "write to beto" },
+        { "role": "assistant", "texto": "> Beto, how are things? Any questions about the proposal?\n>\n> If it helps, the first step is free: I look at your last three filings and tell you whether you're paying the right amount.\n>\n> Warmly,\n> Marina" }
+      ]
+    },
+    {
+      "id": "cd5de2bf-1eb8-42ef-a346-c659c91719a3",
+      "pessoa": "marina",
+      "agente": "sales",
+      "titulo": "How much to charge an auto shop?",
+      "diasAtras": 12,
+      "hora": "14:50",
+      "custo": 0.0045,
+      "mensagens": [
+        { "role": "user", "texto": "auto shop, 4 employees, 50k a month. how much do I charge?" },
+        { "role": "assistant", "texto": "**$590 a month:** $490 for revenue up to $60k, plus $100 for payroll for four people.\n\nAn auto shop sells parts and labor, and sales tax can treat each one differently. It's more work than a shop of the same size." },
+        { "role": "user", "texto": "so I charge more?" },
+        { "role": "assistant", "texto": "I'd keep the $590 and say in the proposal that separating parts and labor is included. It's a selling point: a lot of shops get their sales tax wrong because nobody separates them." }
+      ]
+    },
+    {
+      "id": "80253b24-7e1a-4775-a156-475d1eb4c475",
+      "pessoa": "marina",
+      "agente": "marketing",
+      "projeto": "site-and-social",
+      "titulo": "Three posts for the week",
+      "diasAtras": 2,
+      "hora": "16:15",
+      "custo": 0.0071,
+      "mensagens": [
+        { "role": "user", "texto": "give me three post ideas for this week" },
+        { "role": "assistant", "texto": "All of them come from questions clients asked this month:\n\n1. **\"My sales tax went up. Is it a penalty?\"** No, it follows your sales. A 4-slide carousel.\n2. **\"I'm opening a second shop. Do I need another company?\"** A short video of you talking.\n3. **\"When do I have to send my documents?\"** One image with the month's calendar.\n\nThe first one usually gets the most replies, because every client has been there." },
+        { "role": "user", "texto": "write number 1" },
+        { "role": "assistant", "texto": "**Slide 1:** Did your sales tax go up?\n**Slide 2:** Relax, it's not a penalty.\n**Slide 3:** It follows what you sold. You sold more, so it went up too.\n**Slide 4:** Still not sure? Send it to us and we'll explain.\n\n**Caption:** Save this post for the next 20th." }
+      ]
+    },
+    {
+      "id": "974e877e-fbca-434e-b74d-64f17382f1e6",
+      "pessoa": "marina",
+      "agente": "marketing",
+      "projeto": "site-and-social",
+      "titulo": "Home page text",
+      "diasAtras": 8,
+      "hora": "10:55",
+      "custo": 0.0066,
+      "mensagens": [
+        { "role": "user", "texto": "the site looks like an old-school accountant. rewrite the opening" },
+        { "role": "assistant", "texto": "**Today:** \"Integrated accounting solutions with excellence and tradition.\"\n\nThree directions:\n\n1. **Accounting that answers the same day.**\n2. **You run the shop. We run the numbers.**\n3. **The accountant who speaks your language.**\n\nI'd pick the second: it says what each of us does, and it works for a bakery, a clinic or a pet shop." },
+        { "role": "user", "texto": "the second. and below it?" },
+        {
+          "role": "assistant",
+          "texto": "> You run the shop. We run the numbers.\n>\n> 84 small businesses in Austin leave their accounting, payroll and taxes with Duarte. You talk to a real person and get an answer the same day.\n>\n> **[Let's talk]**"
+        }
+      ]
+    },
+    {
+      "id": "ccc3220c-5997-48aa-93b2-3f7000b6477b",
+      "pessoa": "marina",
+      "agente": "marketing",
+      "projeto": "site-and-social",
+      "titulo": "The monthly client email",
+      "diasAtras": 13,
+      "hora": "09:35",
+      "custo": 0.0061,
+      "mensagens": [
+        { "role": "user", "texto": "should we do one email a month for clients? what goes in it?" },
+        { "role": "assistant", "texto": "Yes, and keep it short. Four blocks, always in the same order:\n\n1. **The month's dates**, in three lines.\n2. **One question answered**, taken from client care.\n3. **One client**, with a photo and what they sell.\n4. **What we need from you.**\n\nThe third one is what gets people to open it." },
+        { "role": "user", "texto": "start with saint george bakery" },
+        { "role": "assistant", "texto": "Good choice: six years as a client and a new shop on the way. I prepared three questions for Paula and a permission request for the photo. Without their ok, the block doesn't go out." }
+      ]
+    },
+    {
+      "id": "896240d5-5614-41c4-9f11-26d8b8fdd36e",
+      "pessoa": "lucas",
+      "projeto": "saint-george-bakery",
+      "titulo": "Numbers for the second shop",
+      "diasAtras": 1,
+      "hora": "16:55",
+      "custo": 0.0103,
+      "mensagens": [
+        { "role": "user", "texto": "marina asked for the bakery's numbers with the second shop. what do I need to gather?" },
+        { "role": "assistant", "texto": "From the project I already have the current shop's revenue. Two numbers are missing:\n\n- the new shop's **sales forecast**, month by month;\n- the **expected payroll**, since it's four more people.\n\nAsk Paula for both today and finish the numbers early tomorrow." },
+        { "role": "user", "texto": "she just sent them. finish it" },
+        { "role": "assistant", "texto": "I combined both shops, and the new one starts covering its own costs in the fourth month. The spreadsheet has three scenarios: sales as expected, 20% below and 20% above. In the weakest one it takes seven months. It's ready for Marina to read." }
+      ]
+    },
+    {
+      "id": "91403532-7e83-4050-b4a7-b341398ac2c6",
+      "pessoa": "bia",
+      "projeto": "month-end-close",
+      "titulo": "Following up on bank statements",
+      "diasAtras": 1,
+      "hora": "17:30",
+      "custo": 0.0034,
+      "mensagens": [
+        { "role": "user", "texto": "help me ask the optics shop and the studio for their statements again?" },
+        { "role": "assistant", "texto": "For **Lotus Studio**:\n\n> Hi Carla! I just need the bank statement to close your month. In your bank's app, open Statements and download the PDF. You can send it right here.\n\n**Horizon Optics** is with Marina now, but a reminder from you with the steps helps before her call." },
+        { "role": "user", "texto": "do the optics one too" },
+        { "role": "assistant", "texto": "> Hi Sergio! To file on time, I need the statement by tomorrow. If it's easier, take a photo of the screen and I'll work with that.\n\nIf he answers, tell me so I can take it off Marina's list." }
+      ]
+    },
+    {
+      "id": "3f9419c9-f690-4cb7-a7cc-c5fd7d44d5d0",
+      "pessoa": "rafael",
+      "projeto": "wellspring-clinic",
+      "titulo": "Document list for new hires",
+      "diasAtras": 3,
+      "hora": "14:10",
+      "custo": 0.0042,
+      "mensagens": [
+        { "role": "user", "texto": "I need a short list of documents to send the clinic" },
+        { "role": "assistant", "texto": "**For each new person:**\n\n- W-4 form\n- I-9 form and the documents that go with it\n- Address\n- Bank details for direct deposit\n- Start date\n\nThe I-9 is the one that runs late most often: the clinic has to check the documents within three business days of the first day." },
+        { "role": "user", "texto": "great, I'll use it with every client" },
+        { "role": "assistant", "texto": "Then it's worth making it a firm rule. I sent it to Marina as a suggestion to approve." }
+      ]
+    }
+  ],
+  "consumo": {
+    "marina": { "usd": 0.118, "respostas": 46, "turnos": 19, "tools": 31, "entrada": 214000, "saida": 28600, "cache": 612000 },
+    "lucas": { "usd": 0.064, "respostas": 25, "turnos": 11, "tools": 18, "entrada": 121000, "saida": 15200, "cache": 340000 },
+    "bia": { "usd": 0.041, "respostas": 22, "turnos": 12, "tools": 9, "entrada": 74000, "saida": 11800, "cache": 205000 },
+    "rafael": { "usd": 0.027, "respostas": 13, "turnos": 6, "tools": 8, "entrada": 52000, "saida": 6900, "cache": 131000 },
+    "camila": { "usd": 0.019, "respostas": 9, "turnos": 5, "tools": 4, "entrada": 37000, "saida": 5100, "cache": 88000 },
+    "theo": { "usd": 0.008, "respostas": 5, "turnos": 3, "tools": 2, "entrada": 16000, "saida": 2100, "cache": 41000 }
+  }
+}

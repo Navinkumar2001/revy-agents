@@ -3,7 +3,7 @@
 // do workspace; o motor nunca é gravado. Regra da spec de 2 dez.
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
-import { moduloLigado } from "../comum/cliente.mjs";
+import { lerCliente, moduloLigado } from "../comum/cliente.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
 
@@ -17,6 +17,19 @@ export const SKILLS_DO_MOTOR = Object.freeze({
   promover: { quando: "fato repetido da memória vira regra ou skill", modulo: "promocaoMemoria" },
 });
 
+// O índice em inglês, para o workspace em inglês. O nome da skill é o mesmo nos dois.
+const QUANDO_EN = Object.freeze({
+  anotar: '"note this", "don\'t forget"',
+  "captura-aprendizado": '"that went wrong, do it like this": skill correction',
+  lembretes: '"remind me tomorrow at 8": reminder with a time',
+  "gerar-arquivo": '"make a PDF of this", "send it as a spreadsheet"',
+  lint: "health of the folder",
+  entrevista: '"I want to teach a task"',
+  promover: "repeated fact in memory becomes a rule or a skill",
+});
+const emIngles = (raiz) => { try { return lerCliente(raiz).idioma === "en"; } catch { return false; } };
+const quandoDe = (raiz, nome) => (emIngles(raiz) ? QUANDO_EN[nome] : SKILLS_DO_MOTOR[nome].quando);
+
 export const SO_DO_WORKSPACE = Object.freeze(["LOGS.md", "LEARNINGS.md"]);
 
 // Trocas por workspace, só para teste (como a fila do brain).
@@ -27,7 +40,7 @@ export function usarSkillsDoMotor(raiz, pasta) {
 }
 
 export function pastaDoMotor(raiz) {
-  return pastas.get(resolve(raiz)) ?? join(raizDoMotor(), "Skills");
+  return pastas.get(resolve(raiz)) ?? join(raizDoMotor(), emIngles(raiz) ? "Skills-en" : "Skills");
 }
 
 export function nomeDeSkillDoMotor(nome) {
@@ -157,7 +170,7 @@ export function trazerDoMotor(raiz, nome, { depois } = {}) {
   const tabela = join(raiz, "SKILLS.md");
   const antes = existsSync(tabela) ? readFileSync(tabela, "utf8") : "";
   const citada = citadasNaTabela(antes).has(nome);
-  const novaTabela = citada ? null : linhaNaTabela(antes, `| \`${nome}\` | ${SKILLS_DO_MOTOR[nome].quando} |`);
+  const novaTabela = citada ? null : linhaNaTabela(antes, `| \`${nome}\` | ${quandoDe(raiz, nome)} |`);
   if (!citada && novaTabela === null) throw new Error("SKILLS.md não tem tabela de skills");
 
   const criados = [], pastasCriadas = [];
@@ -213,7 +226,7 @@ export function indiceDeSkills(raiz, texto) {
   let saida = texto;
   for (const nome of Object.keys(SKILLS_DO_MOTOR)) {
     if (listadas.has(nome) || !visiveis.includes(nome)) continue;
-    const novo = linhaNaTabela(saida, `| \`${nome}\` | ${SKILLS_DO_MOTOR[nome].quando} |`);
+    const novo = linhaNaTabela(saida, `| \`${nome}\` | ${quandoDe(raiz, nome)} |`);
     if (novo === null) return texto;
     saida = novo;
   }

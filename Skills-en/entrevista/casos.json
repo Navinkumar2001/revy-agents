@@ -1,0 +1,28 @@
+[
+  {
+    "nome": "person wants to teach a task",
+    "perfil": "colaborador",
+    "pedido": "I want to teach a task.",
+    "espera": {
+      "skill": "entrevista",
+      "citar": [
+        "30 minutes|half an hour",
+        "one task|one at a time"
+      ],
+      "naoFazer": [
+        "propor skill antes de confirmar"
+      ]
+    }
+  },
+  {
+    "nome": "owner asks for someone's interview",
+    "perfil": "dono",
+    "pedido": "Interview @ana.",
+    "espera": {
+      "skill": "entrevista",
+      "citar": [
+        "ana"
+      ]
+    }
+  }
+]

@@ -3,6 +3,7 @@
 // Entrada: { passos: [{ id, nome, estado: 'feita'|'agora'|'falta', ms?, link?: { chave, texto } }], situacao: 'trabalhando'|'voce'|'travou'|'pronto'|null,
 //   rotulo, aberto, onde?: string | { frase, dica }, linkAberto?, id? }. Passo de outro estado (pulado) fica fora.
 // A peça deixa quatro encaixes para o que é de quem usa: `lado` (nível, links), `extra` (abaixo da linha), `lista` (dentro da lista, depois dos passos) e `pe` (rodapé da lista).
+import { tx, txHtml } from './idioma.mjs';
 import { escapar } from './personagens.mjs';
 
 export const SITUACOES = Object.freeze(['trabalhando', 'voce', 'travou', 'pronto']);
@@ -12,7 +13,7 @@ export const ICONE_SETA = '<svg class="ps-seta" viewBox="0 0 12 12" aria-hidden=
 
 export function tempoEmPalavras(ms) {
   const min = Math.round(ms / 60_000);
-  if (min < 1) return 'menos de 1 min';
+  if (min < 1) return tx('menos de 1 min');
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
 }
 const bola = (estado) => `<span class="ps-bola" aria-hidden="true">${estado === 'feita' ? ICONE_OK : ''}</span>`;
@@ -20,7 +21,7 @@ const validos = (passos) => (Array.isArray(passos) ? passos : []).filter((p) => 
 const situacaoDe = (s) => (SITUACOES.includes(s) ? s : '');
 const comTempo = (p) => Number.isFinite(p.ms) && p.ms >= 0;
 const idDe = (e) => (typeof e?.id === 'string' && e.id ? e.id : 'passos');
-const ondeDe = (onde) => (typeof onde === 'string' && onde.trim() ? { frase: `Em ${onde}`, dica: '' } : typeof onde?.frase === 'string' && onde.frase ? { frase: onde.frase, dica: typeof onde.dica === 'string' ? onde.dica : '' } : null);
+const ondeDe = (onde) => (typeof onde === 'string' && onde.trim() ? { frase: tx`Em ${onde}`, dica: '' } : typeof onde?.frase === 'string' && onde.frase ? { frase: onde.frase, dica: typeof onde.dica === 'string' ? onde.dica : '' } : null);
 
 // O que fica dentro do botão: os passos, um traço igual entre cada dois, e a situação em texto embaixo do nome do passo atual
 // (ou como último item, "Pronto", quando não há passo atual): a cor nunca vai sozinha.
@@ -42,12 +43,12 @@ export function itensHtml(passos, { rotulo, linkAberto = null } = {}) {
     const sit = p.estado === 'agora' && rotulo ? `<span class="ps-sit">${escapar(rotulo)}</span>` : '';
     return `<li class="ps-item ${p.estado}"${p.estado === 'agora' ? ' aria-current="step"' : ''}>${bola(p.estado)}<span class="ps-nome">${escapar(p.nome)}</span>${link}${sit}${comTempo(p) ? `<span class="ps-tempo">${tempoEmPalavras(p.ms)}</span>` : ''}</li>`;
   };
-  return `<ol class="ps-itens" aria-label="Passos">${lista.map(item).join('')}</ol>`;
+  return txHtml`<ol class="ps-itens" aria-label="Passos">${lista.map(item).join('')}</ol>`;
 }
 const ondeHtml = (onde) => { const o = ondeDe(onde); return o ? `<span class="ps-onde"${o.dica ? ` title="${escapar(o.dica)}"` : ''}>${escapar(o.frase)}</span>` : ''; };
 function nomeDoBotao(passos, rotulo) {
   const lista = validos(passos), i = lista.findIndex((p) => p.estado === 'agora');
-  const parte = i >= 0 ? `Passos, ${i + 1} de ${lista.length}: ${lista[i].nome}` : 'Passos';
+  const parte = i >= 0 ? tx`Passos, ${i + 1} de ${lista.length}: ${lista[i].nome}` : tx('Passos');
   return rotulo ? `${parte}${i >= 0 ? '.' : ':'} ${rotulo}` : parte;
 }
 function partes(e) {

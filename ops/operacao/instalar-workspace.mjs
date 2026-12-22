@@ -16,6 +16,8 @@ import { definirPapel, donoDe, lerPessoas, registrar, sincronizar } from "../pes
 import { slugDaPessoa } from "../pessoas/pessoa-base.mjs";
 
 export const MODELO_WORKSPACE = join(raizDoMotor(), "modelos", "workspace");
+// Os mesmos arquivos em inglês (só os de texto; o que falta aqui vem do modelo). Para outro idioma: outra pasta ao lado.
+const NO_IDIOMA = (modelo, idioma) => `${modelo}-${idioma}`;
 
 // No modelo o arquivo se chama gitignore: com o ponto ele valeria dentro do próprio motor.
 const NOME_NA_COPIA = { gitignore: ".gitignore" };
@@ -43,11 +45,15 @@ function completarGitignore(destino, origem) {
 }
 
 // Copia só o que falta: arquivo editado ou semeado no workspace fica. Devolve os criados (relativos, com "/").
-export function copiarModelo(workspace, { modelo = MODELO_WORKSPACE } = {}) {
-  const criados = [];
+// Idioma dos textos: o do cliente.json do workspace; na instalação nova, REVY_IDIOMA (pt ou en) ou o do modelo.
+export function copiarModelo(workspace, { modelo = MODELO_WORKSPACE, pedido = process.env.REVY_IDIOMA?.trim() } = {}) {
+  const criados = [], config = join(workspace, "config", "cliente.json"), novo = !existsSync(config);
+  const escolhido = novo && ["pt", "en"].includes(pedido) ? pedido : null;
+  const idioma = escolhido ?? lerCliente(novo ? modelo : workspace).idioma;
   for (const rel of arquivosDoModelo(modelo)) {
     const relDestino = NOME_NA_COPIA[rel] ?? rel;
-    const origem = join(modelo, ...rel.split("/"));
+    const traduzido = join(NO_IDIOMA(modelo, idioma), ...rel.split("/"));
+    const origem = existsSync(traduzido) ? traduzido : join(modelo, ...rel.split("/"));
     const destino = join(workspace, ...relDestino.split("/"));
     if (existsSync(destino)) {
       if (relDestino === ".gitignore") completarGitignore(destino, origem);
@@ -57,6 +63,7 @@ export function copiarModelo(workspace, { modelo = MODELO_WORKSPACE } = {}) {
     copyFileSync(origem, destino);
     criados.push(relDestino);
   }
+  if (escolhido) gravarAtomico(config, readFileSync(config, "utf8").replace(/"idioma": "\w+"/, `"idioma": "${escolhido}"`));
   return criados;
 }
 

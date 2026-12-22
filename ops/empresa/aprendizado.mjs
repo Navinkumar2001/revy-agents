@@ -16,15 +16,15 @@ import { pastaDeEstado, PREAMBULO } from "../aprovacao/crons.mjs";
 import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { adicionar, lerPessoas, PERFIL_REFLEXAO } from "../pessoas/pessoa.mjs";
 import { CONVERSA_COM_WHATSAPP } from "../conexoes/whatsapp-pessoal/rastro.mjs";
+import { fuso } from "../comum/fuso.mjs";
 
-const FUSO = "America/Sao_Paulo";
 const DIA_MS = 24 * 60 * 60 * 1000;
 const MAX_CONVERSAS = 30, MAX_MSGS_POR_CONVERSA = 30, MAX_TEXTO_MSG = 600, MAX_PEDIDO = 40_000;
 export const MAX_CANDIDATOS = 5;
 // A colheita entregue vale uma semana para o "1, 3".
 export const VALIDADE_COLHEITA_MS = 7 * DIA_MS;
 
-const partes = (ms) => Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: FUSO, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", weekday: "short", hourCycle: "h23" }).formatToParts(new Date(ms)).map((p) => [p.type, p.value]));
+const partes = (ms) => Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: fuso(), year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", weekday: "short", hourCycle: "h23" }).formatToParts(new Date(ms)).map((p) => [p.type, p.value]));
 export const diaDe = (ms) => { const p = partes(ms); return `${p.year}-${p.month}-${p.day}`; };
 
 // Qual laço está devido agora, dado o que já rodou. Cada um roda uma vez no seu período.

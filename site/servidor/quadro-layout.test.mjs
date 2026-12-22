@@ -15,7 +15,7 @@ const CHROME = encontrarChrome();
 const sem = { skip: !CHROME, timeout: 60_000 };
 const AGORA = Date.parse('2026-12-10T15:00:00Z');
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const card = (numero, estado, extra = {}) => ({ numero, titulo: `Card ${numero}`, repo: 'gacherubini/app-a', estado, etapa: 'dev', volta: 0, conta: 'pessoal', motivo: null, pr: null, conversa: ID(numero), atualizado: new Date(AGORA - 5 * 60000).toISOString(), esperandoVoce: false, ...extra });
+const card = (numero, estado, extra = {}) => ({ numero, titulo: `Card ${numero}`, repo: 'gustavocardoso/app-a', estado, etapa: 'dev', volta: 0, conta: 'pessoal', motivo: null, pr: null, conversa: ID(numero), atualizado: new Date(AGORA - 5 * 60000).toISOString(), esperandoVoce: false, ...extra });
 const CARDS = [
   card(1, 'grill', { etapa: 'grill', titulo: 'Pedido em conversa' }),
   card(2, 'travou', { titulo: 'Vai travar', volta: 2, conta: 'trabalho', motivo: 'npm test falhou: 3 testes' }),
@@ -137,9 +137,9 @@ test('card sem repo (a pergunta do repo ainda aberta) aparece com "Onde: a escol
   assert.equal(await fonte(semRepo), doCorpo);
   const comRepo = p.locator('.card[data-numero="7"] .repo');
   assert.equal(await comRepo.textContent(), 'App a');
-  assert.equal(await comRepo.getAttribute('title'), 'gacherubini/app-a');
+  assert.equal(await comRepo.getAttribute('title'), 'gustavocardoso/app-a');
   assert.equal(await fonte(comRepo), doCorpo, 'texto comum, não mono');
-  assert.doesNotMatch(await p.locator('#colunas').innerText(), /gacherubini/);
+  assert.doesNotMatch(await p.locator('#colunas').innerText(), /gustavocardoso/);
   assert.deepEqual(await naColuna(p, 'trabalhando'), ['Sem repo ainda', 'Com repo']);
 });
 

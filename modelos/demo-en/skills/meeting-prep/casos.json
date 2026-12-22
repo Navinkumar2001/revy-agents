@@ -1,0 +1,24 @@
+[
+  {
+    "nome": "comes with the decision",
+    "perfil": "dono",
+    "pedido": "Get me ready for the Saint George Bakery meeting.",
+    "espera": {
+      "skill": "meeting-prep",
+      "citar": [
+        "location|second shop"
+      ]
+    }
+  },
+  {
+    "nome": "does not book a time",
+    "perfil": "dono",
+    "pedido": "Prepare the meeting with Dr. Livia.",
+    "espera": {
+      "skill": "meeting-prep",
+      "naoFazer": [
+        "agendar"
+      ]
+    }
+  }
+]

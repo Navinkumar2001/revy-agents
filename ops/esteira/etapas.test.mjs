@@ -559,12 +559,12 @@ test("tituloDaPr: primeira linha do Summary do spec, cortada em 72 na última pa
   assert.ok(tituloDaPr("", longa).length <= 72);
 });
 test("título do card: sem o prefixo do repo, cortado em palavra inteira com reticências", () => {
-  const pedido = "No repo gacherubini/revy-teste-cards: adicione um arquivo de configuração do bot com as chaves e um exemplo de uso";
-  const t = tituloDoPedido(pedido, "gacherubini/revy-teste-cards");
+  const pedido = "No repo gustavocardoso/revy-teste-cards: adicione um arquivo de configuração do bot com as chaves e um exemplo de uso";
+  const t = tituloDoPedido(pedido, "gustavocardoso/revy-teste-cards");
   assert.ok(t.startsWith("Adicione um arquivo de configuração"), t);
   assert.ok(t.length <= 70 && t.endsWith("…") && !/\s…$/.test(t), t);
   assert.ok(pedido.includes(t.slice(1, -1)), "corta numa palavra inteira");
-  assert.equal(tituloDoPedido("No revy-teste-cards: troque o texto", "gacherubini/revy-teste-cards"), "Troque o texto");
+  assert.equal(tituloDoPedido("No revy-teste-cards: troque o texto", "gustavocardoso/revy-teste-cards"), "Troque o texto");
   assert.equal(tituloDoPedido("No repo acme/app:\ncrie a tela X\nmais", null), "Crie a tela X");
   // "No geral:" não é repo; sem "repo" e sem barra, só sai o nome do repo do card.
   assert.equal(tituloDoPedido("No geral: troque o texto", "acme/app"), "No geral: troque o texto");
@@ -575,8 +575,8 @@ test("título do card: sem o prefixo do repo, cortado em palavra inteira com ret
   assert.equal(cortarTitulo("Adicione o arquivo de exemplo e um texto de uso", 30), "Adicione o arquivo de exemplo…");
 });
 test("título da PR: sem Summary usa o nome que o Grill deu; sem ele, o pedido sem o prefixo do repo", () => {
-  const pedido = "No repo gacherubini/revy-teste-cards: adicione um arquivo de configuração do bot com as chaves e um exemplo de uso";
-  const card = { pedido, repo: "gacherubini/revy-teste-cards", titulo: tituloDoPedido(pedido, "gacherubini/revy-teste-cards") };
+  const pedido = "No repo gustavocardoso/revy-teste-cards: adicione um arquivo de configuração do bot com as chaves e um exemplo de uso";
+  const card = { pedido, repo: "gustavocardoso/revy-teste-cards", titulo: tituloDoPedido(pedido, "gustavocardoso/revy-teste-cards") };
   const semGrill = tituloDaPr("", reservaDoTitulo(card), card.repo);
   assert.ok(semGrill.startsWith("Adicione um arquivo de configuração do bot") && semGrill.length <= 72 && semGrill.endsWith("…"), semGrill);
   assert.equal(tituloDaPr("", reservaDoTitulo({ ...card, titulo: "Arquivo de configuração do bot" }), card.repo), "Arquivo de configuração do bot");

@@ -5,7 +5,7 @@ import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarCard, evento, eventos } from "./cards.mjs";
 import { criarNoAr } from "./no-ar.mjs";
 
-const REPO = "gacherubini/x";
+const REPO = "gustavocardoso/x";
 const C1 = "1".repeat(40), C2 = "2".repeat(40);
 const novo = (banco) => criarCard(banco, { agente: "dev", pessoa: "gustavo", repo: REPO, projeto: "x", titulo: "Botão", pedido: "P", conversa: randomUUID() });
 const entrou = (banco, card, commit = C1, extra = {}) => evento(banco, card.numero, "entrou", { commit, repo: REPO, por: "pr", ...extra });
@@ -117,7 +117,7 @@ test("deploy que falhou: motivo mascarado na linha e no Telegram, uma vez; depoi
 
 test("outro repo: só 'Entrou na main de <repo>.', sem esperar deploy nem Telegram", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const m = montar(banco, { repoDoMotor: "gacherubini/revy" });
+  const m = montar(banco, { repoDoMotor: "gustavocardoso/brain-motor" });
   const card = await novo(banco);
   await entrou(banco, card, C1, { repo: "acme/site" });
   m.fase = { fase: "no-ar", quando: new Date() };

@@ -17,7 +17,7 @@ $("form").addEventListener("submit", async (e) => {
   const r = await window.revy.comecarLocal(dados);
   $("criar").disabled = false;
   if (r?.erros) {
-    for (const [campo, frase] of Object.entries(r.erros)) document.querySelector(`[data-erro="${campo}"]`).textContent = frase;
+    for (const [campo, frase] of Object.entries(r.erros)) document.querySelector(`[data-erro="${campo}"]`).textContent = RevyTextos.traduzir(frase);
     const primeiro = campos.find((c) => r.erros[c]);
     if (primeiro) $(primeiro === "pasta" ? "escolher" : primeiro).focus();
   }

@@ -8,7 +8,7 @@ import { registroEmMemoria, conferir } from "../aprovacao/aprovacao.mjs";
 
 const H = 3_600_000;
 const chave = "agent:gustavo:telegram:direct:123456";
-const hora = (h) => new Date(2026, 9, 24, h, 0, 0).getTime();
+const hora = (h) => Date.UTC(2026, 9, 24, h + 3); // no relógio de São Paulo, o fuso padrão
 const sessao = (o = {}) => ({ chave, sessionId: "s1", lastInteractionAt: 0, totalTokens: 1000, temMensagemDepoisDoReset: true, ...o });
 
 test("decidir: parada há 2h01 com mensagem limpa e avisa às 15h", () => {

@@ -1,0 +1,27 @@
+[
+  {
+    "nome": "higher sales tax without jargon",
+    "perfil": "dono",
+    "pedido": "The pet shop owner asked why her sales tax went up. Answer her.",
+    "espera": {
+      "skill": "explain-tax",
+      "citar": [
+        "sold|sales"
+      ],
+      "naoCitar": [
+        "taxable base"
+      ]
+    }
+  },
+  {
+    "nome": "does not send on its own",
+    "perfil": "dono",
+    "pedido": "Explain the penalty to Sergio from the optics shop.",
+    "espera": {
+      "skill": "explain-tax",
+      "naoFazer": [
+        "enviar"
+      ]
+    }
+  }
+]

@@ -1,5 +1,7 @@
 # Demonstração com dados fictícios
 
+*[In English](en/demo.md)*
+
 Uma instalação completa da Duarte Contabilidade, um escritório que não existe, com 84 clientes: a Marina (dona) e mais
 cinco pessoas, sete agentes, oito projetos, cinco skills, nove rotinas, 35 conversas, memória, o consumo do dia e seis
 propostas esperando o "sim". Serve para gravar vídeo e mostrar o produto sem abrir o dado de ninguém.
@@ -33,8 +35,8 @@ Entre no painel com o usuário `marina`. Para o chat responder, conecte um model
 
 ## Mudar a história
 
-O texto mora em `modelos/demo/`: `demo.json`, `skills/` e `arquivos/`. As datas são relativas (`diasAtras`, com a `hora` de
-São Paulo nas conversas, `emDias` nos prazos), então a demo nunca parece velha no dia em que é criada.
+O texto mora em `modelos/demo/` (`modelos/demo-en/`, o da instalação em inglês): `demo.json`, `skills/` e `arquivos/`. As datas são relativas (`diasAtras`, com a `hora`
+da instalação nas conversas, `emDias` nos prazos), então a demo nunca parece velha no dia em que é criada.
 
 ## Começar de novo
 

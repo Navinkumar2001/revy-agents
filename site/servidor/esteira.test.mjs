@@ -21,7 +21,7 @@ async function fixture(t, { ligado = true } = {}) {
   t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   // Fixture do cliente do dono: a esteira dele (o padrão do cliente.json é vazio).
-  const esteira = { donosMain: ['gacherubini'], orgsBarradas: ['AcmeLabs'], qaBarrado: ['AcmeLabs/repo-travado'] };
+  const esteira = { donosMain: ['gustavocardoso'], orgsBarradas: ['AcmeLabs'], qaBarrado: ['AcmeLabs/caixa-de-ferramentas'] };
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ ...(ligado && { modulos: { desenvolvedor: true } }), esteira }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { dono: true } }));
   definirSenha(raiz, 'gustavo', 'senha-do-gustavo-1'); definirSenha(raiz, 'ana', 'senha-da-ana-123');
@@ -335,7 +335,7 @@ test('respondendoAoDono: só a volta do dono com mensagens, vinda de um card pro
 
 test('card: com a PR pronta e só respondendo ao dono, as etapas seguem feitas e o card leva respondendo', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
-  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gacherubini/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'fazendo', etapa: 'dev', volta: 2, pr: 'https://github.com/gacherubini/app/pull/3', conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gustavocardoso/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'fazendo', etapa: 'dev', volta: 2, pr: 'https://github.com/gustavocardoso/app/pull/3', conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
   let eventosDoCard = [{ id: 1, card: 7, quando: 'q1', tipo: 'pr', dados: {} }, { id: 2, card: 7, quando: 'q2', tipo: 'volta', dados: { origem: 'dono', de: 'pr-pronta', itens: ['por que?'], ids: ['m1'] } }];
   const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoCard : [linha] }) };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
@@ -360,14 +360,14 @@ test('comandos: a rota saiu e dá 404 como qualquer rota desconhecida', async (t
   const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
-  const r = await post(url, '/api/esteira/comandos', dono, csrf, { projeto: 'app', repo: 'gacherubini/app', checagem: 'npm test', preparo: 'npm ci' });
+  const r = await post(url, '/api/esteira/comandos', dono, csrf, { projeto: 'app', repo: 'gustavocardoso/app', checagem: 'npm test', preparo: 'npm ci' });
   assert.equal(r.status, 404);
   assert.equal(existsSync(join(raiz, 'Projects', 'app', 'INSTRUCOES.md')), false);
 });
 
 test('card: devolve etapas, arquivos, pergunta aberta e podeMandarNaMain; sem pasta nada é criado', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
-  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gacherubini/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'pr-pronta', etapa: 'pr', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gustavocardoso/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'pr-pronta', etapa: 'pr', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
   // 12 avisos: o "já falham na main" duas vezes (fica a mais nova), um marcado interno e um antigo, sem marca, reconhecido pelo texto.
   const textos = ['a1', 'a2', 'Os testes que falharam já falham na main; segui.', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'Falta a skill x na VPS; a etapa dev roda sem ela.', 'Os testes que falharam já falham na main; segui.', 'nova'];
   const avisos = textos.map((texto, i) => ({ id: i + 1, card: 7, quando: `q${i + 1}`, tipo: 'aviso', dados: { texto, ...(texto === 'nova' && { interno: true }) } }));
@@ -734,7 +734,7 @@ test('decidir e retomar: CSRF, decisão fora de manter/descartar, e o repasse ao
 
 test('card: qa, review, prints, discordâncias pendentes e podeRetomar', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
-  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gacherubini/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'travou', etapa: 'dev', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gustavocardoso/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'travou', etapa: 'dev', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
   const achados = [{ achado: 'R1', motivo: 'm1', local: 'a.js', texto: 't1' }, { achado: 'R2', motivo: 'm2', local: 'b.js', texto: 't2' }];
   let eventosDoBanco = [{ id: 1, card: 7, tipo: 'discordancia', dados: { achados, volta: 0 } }, { id: 2, card: 7, tipo: 'decisao', dados: { achado: 'R1' } }];
   const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoBanco : [linha] }) };
@@ -782,7 +782,7 @@ test('print: prints/ ou o card como link simbólico dá 404', async (t) => {
 });
 
 const DESIGN = '<!doctype html><html><body><h1>Tela</h1><script>document.body.dataset.ok = 1</script></body></html>';
-const linhaDoCard = (extra = {}) => ({ numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gacherubini/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'spec-para-aprovar', etapa: 'aprovacao', volta: 0, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0, ...extra });
+const linhaDoCard = (extra = {}) => ({ numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gustavocardoso/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'spec-para-aprovar', etapa: 'aprovacao', volta: 0, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0, ...extra });
 const bancoComCard = (linha) => ({ consultar: async (sql, v) => ({ rows: /from esteira_eventos/.test(sql) ? [] : /where numero = \$1/.test(sql) ? (Number(v?.[0]) === linha.numero ? [linha] : []) : [linha] }) });
 async function comDesign(t) {
   const raiz = await fixture(t); await comAgenteDev(raiz);
@@ -1014,7 +1014,7 @@ test('card esperando conferir: todas as etapas feitas, mesmo com a etapa em dev 
 });
 
 // ---- Publicar agora: pular a espera de 10 min do deploy ----
-const MOTOR = 'gacherubini/revy', COMMIT = 'c'.repeat(40), TOPO = 'd'.repeat(40);
+const MOTOR = 'gustavocardoso/brain-motor', COMMIT = 'c'.repeat(40), TOPO = 'd'.repeat(40);
 const SOBE = new Date('2026-12-19T14:10:00Z');
 // Banco de memória: o card 7 e os eventos dele; o insert grava (como o evento() de verdade).
 function bancoDoPublicar({ repo = MOTOR, entrou = { commit: COMMIT, repo: MOTOR, por: 'pr' } } = {}) {

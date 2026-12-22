@@ -14,7 +14,7 @@ const SESSAO = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 
 function pasta(t) { const p = mkdtempSync(join(tmpdir(), 'rot-')); t.after(() => rmSync(p, { recursive: true, force: true })); return p; }
 const argv = (dir, extra = {}) => {
-  const a = { raiz: dir, entrada: 'gustavo', sessao: SESSAO, cron: 'rev-1', cwd: dir, repo: 'AcmeLabs/repo-travado', pr: '530', ...extra };
+  const a = { raiz: dir, entrada: 'gustavo', sessao: SESSAO, cron: 'rev-1', cwd: dir, repo: 'AcmeLabs/caixa-de-ferramentas', pr: '530', ...extra };
   return Object.entries(a).filter(([, v]) => v !== undefined).flatMap(([k, v]) => [`--${k}`, String(v)]);
 };
 const chamar = (args, entrada) => {
@@ -24,7 +24,7 @@ const chamar = (args, entrada) => {
 const bash = (command) => ({ tool_name: 'Bash', tool_input: { command } });
 
 test('hook: leitura passa (sai 0)', (t) => {
-  assert.equal(chamar(argv(pasta(t)), bash('gh pr view 1 --repo AcmeLabs/repo-travado')).status, 0);
+  assert.equal(chamar(argv(pasta(t)), bash('gh pr view 1 --repo AcmeLabs/caixa-de-ferramentas')).status, 0);
 });
 
 test('hook: negar sai 2 com o motivo no stderr', (t) => {
@@ -83,7 +83,7 @@ function montar() {
   });
   return { reg, esperar };
 }
-const ALVO = { slug: 'AcmeLabs/repo-travado', numero: 530 };
+const ALVO = { slug: 'AcmeLabs/caixa-de-ferramentas', numero: 530 };
 
 test('decidirComando: pedir abre pedido de rotina com o cartão do comando e, sem resposta, nega por prazo', async () => {
   const { reg, esperar } = montar();
@@ -200,7 +200,7 @@ test('lerArgumentos: devolve erro para argumento repetido ou valor faltando', ()
 
 test('hook: na rotina de review, aprovar e pedir mudanças negam (sai 2) e token segue negado', (t) => {
   const dir = pasta(t);
-  for (const c of ['gh pr review 530 --approve', 'gh pr review 530 --request-changes -b x', 'gh api -X POST repos/AcmeLabs/repo-travado/pulls/530/reviews -f event=APPROVE', 'gh auth token']) {
+  for (const c of ['gh pr review 530 --approve', 'gh pr review 530 --request-changes -b x', 'gh api -X POST repos/AcmeLabs/caixa-de-ferramentas/pulls/530/reviews -f event=APPROVE', 'gh auth token']) {
     assert.equal(chamar(argv(dir), bash(c)).status, 2, c);
   }
 });

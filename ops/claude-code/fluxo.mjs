@@ -8,6 +8,7 @@ import { nomeDoModelo } from "../agente/ajudantes.mjs";
 import { DO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { janelaAteCompactar } from "../agente/modelo.mjs";
 import { BUSCAR, USAR } from "../conexoes/composio-busca.mjs";
+import { fuso as fusoDaCasa } from "../comum/fuso.mjs";
 
 const ROTULOS = [
   [/^(Read|NotebookRead|ReadMcpResourceTool)$/, "Lendo arquivos"],
@@ -88,7 +89,7 @@ const janelaValida = (w) => {
   const uso = w?.utilization, renovaEm = w?.resetsAt;
   return Number.isFinite(uso) && uso >= 0 && uso <= 1 && Number.isFinite(renovaEm) ? { uso, renovaEm: renovaEm * 1000 } : null;
 };
-export function fraseDoLimite({ tipo, voltaEm, conta } = {}, { fuso = "America/Sao_Paulo" } = {}) {
+export function fraseDoLimite({ tipo, voltaEm, conta } = {}, { fuso = fusoDaCasa() } = {}) {
   let volta = "";
   if (Number.isFinite(voltaEm)) {
     const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: fuso, day: "numeric", month: "numeric", hour: "numeric", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(voltaEm)).map((x) => [x.type, x.value]));

@@ -32,6 +32,7 @@ import { criarCard, listarCards, mudar } from "../esteira/cards.mjs";
 import { escolhaDoCard } from "../esteira/config.mjs";
 import { projetoDoRepo } from "../esteira/pasta.mjs";
 import { criarLeitorDoDeploy } from "./estado-do-deploy.mjs";
+import { fuso } from "../comum/fuso.mjs";
 
 export const WORKFLOW = "suite-noturna.yml";
 export const PREFIXO_DO_TITULO = "Suíte noturna vermelha";
@@ -133,7 +134,7 @@ export const vermelha = (run) => VERMELHAS.has(String(run?.conclusion ?? ""));
 export function dataDoRun(run) {
   const d = new Date(run?.createdAt ?? NaN);
   if (Number.isNaN(d.getTime())) return "?";
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: fuso(), year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
 
 export const tituloDoCard = (run) => `${PREFIXO_DO_TITULO}: ${dataDoRun(run)}`;

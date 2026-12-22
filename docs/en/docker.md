@@ -1,0 +1,191 @@
+# Revy on Docker
+
+*[Em português](../docker.md)*
+
+The dashboard, the agents, the routines, the database and the backup, with one command. You need Docker with Compose 2
+(Docker Desktop on Windows and Mac), 4 GB of memory and 8 GB of disk.
+
+## Start
+
+In the engine's folder:
+
+```sh
+docker compose up -d           # the first time builds the image: about 5 minutes
+docker compose logs -f revy    # address, username and the initial password, shown only once
+```
+
+Open http://localhost:8787, sign in and connect a model in **Settings**: your Claude account or a DeepSeek key. The Claude
+program is downloaded in the background on the first start, and the dashboard works meanwhile. If the connection drops
+halfway, it tries again by itself.
+
+To change the password: `docker compose exec revy revy senha`.
+
+To choose things beforehand, put them in a `.env` file next to `compose.yml`:
+
+| Variable | What it is | Without it |
+| --- | --- | --- |
+| `REVY_DONO` | your name; becomes the dashboard username | `dono` |
+| `REVY_IDIOMA` | language of the dashboard and the agents: `en` or `pt` | `en` |
+| `REVY_EMAIL` | signs the workspace history | `<username>@revy.local` |
+| `REVY_SENHA` | dashboard password, 10 characters or more | Revy creates one |
+| `REVY_PORTA` | port on your computer | `8787` |
+| `REVY_NAVEGADOR` | `0` turns off Revy's browser, for machines short on memory | on |
+| `TZ` | time zone of the container; routines use the one in My profile | `America/Sao_Paulo` |
+
+The first four only count on the first start. After that, each person changes the language in **My profile**.
+
+## Revy's browser
+
+Revy has its own browser. You can see and use it in the dashboard, under your name, in **Screen**. Sign in there to the sites
+Revy should work on: the sessions are kept and shared by all agents. There is only one browser, so if you use the Screen
+while an agent is browsing, you share the page with it.
+
+Whoever signs in to the dashboard as the owner can use those sessions. Prefer accounts you would lend to an assistant.
+
+## The Developer agent
+
+In **Settings › GitHub**, click **Sign in to GitHub** and paste the code on the page that opens. With Claude connected too,
+the Developer downloads a repository, works on a separate copy and opens the PR from your account.
+
+Its code runs inside the container. It can't reach the rest of your computer, but it can reach what is in there: Revy's files
+and sessions. The image has Node 24, Python 3 and git. It can read and edit a project in another language, but it can only
+test it if you add that language to the image.
+
+## See it with made-up data
+
+```sh
+REVY_DEMO=1 REVY_PORTA=8788 docker compose -p revy-demo up -d
+docker compose -p revy-demo logs -f revy
+```
+
+This is a separate installation, at http://localhost:8788, with the story in [`demo.md`](demo.md). To delete only it:
+`docker compose -p revy-demo down -v`.
+
+## On a VPS
+
+The dashboard only answers its own machine. From yours, open a tunnel and use http://localhost:8787:
+
+```sh
+ssh -L 8787:127.0.0.1:8787 user@your-vps
+```
+
+Don't replace `127.0.0.1` in `compose.yml` to open the port to the internet: without HTTPS, the password travels in the clear.
+
+## Your own address, with HTTPS
+
+This lets you open it from your phone without the SSH tunnel. Whoever signs in as the owner has a terminal inside the
+container and the accounts you connected, so think about who guards the door.
+
+### Through Cloudflare Tunnel (recommended)
+
+No port is open on your machine, it also works on a computer at home, and Cloudflare Access asks for a sign-in before anyone
+reaches the password screen. You need a domain on Cloudflare.
+
+1. In Cloudflare's Zero Trust dashboard, create an Access application for `panel.example.com` that only accepts your email.
+   Do this before the tunnel, so the address is protected from the start.
+2. Create a tunnel, copy its token and point the public address `panel.example.com` to `http://localhost:8787`.
+3. In the `.env` next to `compose.yml`, then `docker compose up -d`:
+
+```sh
+REVY_DOMINIO=panel.example.com
+TUNNEL_TOKEN=<the token>
+```
+
+One token, one installation: with the same token in two places, Cloudflare splits the visits between them. If this terminal
+already has a `TUNNEL_TOKEN` in its environment, that one wins over the one in `.env`.
+
+### Directly on the VPS
+
+Revy gets and renews the certificate by itself. **The dashboard password is the only lock between the internet and everything
+in it**: use the one Revy created, or another long one that you use nowhere else. Too many wrong passwords block the address
+that tried them for one minute.
+
+1. On your domain, create an `A` record from `panel.example.com` to the VPS's IP, without the `AAAA`: over IPv6 Docker usually
+   hides the visitor's address, and one block would then apply to everybody.
+2. Open ports 80 and 443 in your provider's firewall.
+3. In the `.env`, then `docker compose up -d`:
+
+```sh
+REVY_DOMINIO=panel.example.com
+COMPOSE_FILE=compose.yml:compose.dominio.yml
+```
+
+If it doesn't open within two minutes, the reason is in the log:
+`docker compose exec revy tail -n 50 /home/revy/brain/.git/brain-servico-dominio.log` (for the tunnel, `-tunel.log`).
+
+Either way, http://localhost:8787 still works on the machine itself. To remove the address, delete those lines from `.env` and
+run `docker compose up -d`.
+
+## Day to day
+
+```sh
+docker compose stop             # stops; your data stays
+docker compose up -d            # starts
+ops/docker/atualizar.sh         # updates (below)
+docker compose exec revy tail -n 50 /home/revy/brain/.git/brain-servico-gateway.log   # or -painel, -timer, -backup
+```
+
+`docker compose down` doesn't delete anything either. **`docker compose down -v` deletes everything**, backups included.
+
+## Update
+
+On Linux and Mac, in the engine's folder:
+
+```sh
+ops/docker/atualizar.sh
+```
+
+It gets the code, builds the new image, saves a backup, swaps the containers and waits for Revy to answer. If something fails
+before the swap, the previous version keeps running. If the new version doesn't come up, it tells you where to look; the
+backup from before is in the `backups` volume, and the next run installs the fix as soon as there is one. The swap interrupts
+whatever the agents are doing.
+
+To update by itself every night, run `crontab -e` and add this line with the right folder. With no new version, nothing
+restarts; if Revy is stopped, it leaves it alone.
+
+```
+30 4 * * * /home/you/brain-motor/ops/docker/atualizar.sh >> "$HOME/revy-atualizar.log" 2>&1
+```
+
+On Windows, do it by hand: `docker compose exec revy revy backup`, then `git pull` and `docker compose up -d --build`.
+
+Building an image for each version takes disk space. Now and then, `docker builder prune` deletes the build leftovers,
+including those of your other projects.
+
+## Backup
+
+One a day, encrypted, in the `backups` volume: workspace, database, chats and sessions. It lives on the same computer, so copy
+it somewhere else, together with the key. Without the key, the backup can't be opened.
+
+```sh
+docker compose exec revy revy chave          # keep it in a password manager
+docker compose exec revy revy backup         # one now, without waiting for today's
+docker compose cp revy:/backups ./backups    # copies them to this folder
+```
+
+## Restore, or move to another computer
+
+On the new computer, with the engine's folder and the file in `./backups`:
+
+```sh
+docker compose stop revy        # if it is already running here
+chmod a+r backups/*.gbb         # Linux only: Revy reads the file as another user
+docker compose run --rm -v "$PWD/backups:/entrada:ro" revy restaurar /entrada/<file>.tgz.gbb
+docker compose up -d
+```
+
+It asks for the key. The dashboard username and password go back to the ones in the backup. If there is already an
+installation here, the command refuses; with `--substituir` at the end, it backs up what was there and puts the other in its
+place. The first start after that takes a few extra minutes.
+
+## The ready-made image
+
+It isn't published yet: it comes out when the repository opens, for regular PCs and for ARM (Apple silicon Macs, ARM VPSs).
+From then on, this line in `.env` replaces the minutes of building with a download of about 900 MB, and `atualizar.sh`
+downloads instead of building:
+
+```sh
+REVY_IMAGEM=ghcr.io/<repository owner>/revy:latest
+```
+
+With it, updating on Windows is `git pull`, `docker compose pull` and `docker compose up -d`.

@@ -755,7 +755,7 @@ test('rede de casa: PAINEL_HOST valida o IP e o login por IP da LAN funciona em 
  assert.equal(hospedeDoPainel({PAINEL_HOST:'0.0.0.0'}),'0.0.0.0'); assert.equal(hospedeDoPainel({PAINEL_HOST:'192.168.0.10'}),'192.168.0.10');
  assert.throws(()=>hospedeDoPainel({PAINEL_HOST:'painel.local; x'}),/PAINEL_HOST/);
  // Com o domínio público (túnel), o painel só pode escutar em loopback: aberto na rede, passaria por fora do Access.
- assert.equal(hospedeDoPainel({PAINEL_DOMINIO:'painel.exemplo.com.br'}),'127.0.0.1'); assert.equal(hospedeDoPainel({PAINEL_DOMINIO:'x.com.br',PAINEL_HOST:'127.0.0.1'}),'127.0.0.1'); assert.equal(hospedeDoPainel({PAINEL_DOMINIO:'x.com.br',PAINEL_HOST:'::1'}),'::1');
+ assert.equal(hospedeDoPainel({PAINEL_DOMINIO:'gustavobrain.exemplo.com.br'}),'127.0.0.1'); assert.equal(hospedeDoPainel({PAINEL_DOMINIO:'x.com.br',PAINEL_HOST:'127.0.0.1'}),'127.0.0.1'); assert.equal(hospedeDoPainel({PAINEL_DOMINIO:'x.com.br',PAINEL_HOST:'::1'}),'::1');
  assert.throws(()=>hospedeDoPainel({PAINEL_DOMINIO:'x.com.br',PAINEL_HOST:'0.0.0.0'}),/PAINEL_DOMINIO/); assert.throws(()=>hospedeDoPainel({PAINEL_DOMINIO:'x.com.br',PAINEL_HOST:'192.168.0.10'}),/PAINEL_DOMINIO/);
  // No container, quem limita ao próprio computador é a porta do compose: em loopback, ela não chegaria ao painel.
  assert.equal(hospedeDoPainel({PAINEL_DOMINIO:'x.com.br',PAINEL_HOST:'0.0.0.0',BRAIN_SUPERVISOR:'docker'}),'0.0.0.0');

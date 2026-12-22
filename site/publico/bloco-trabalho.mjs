@@ -5,6 +5,7 @@
 // As falas curtas do agente entre os passos (os eventos `texto`: "Rodando os testes do que mudou.", "Revisando o código.")
 // viram títulos de grupo e os passos seguintes entram nele. A fala curta que fecha um grupo ("Testes passaram.") vira o
 // selo dele. Sem nenhuma fala, o bloco é a lista simples de sempre.
+import { tx, txDado } from './idioma.mjs';
 import { fraseDoPasso, passoNaLista } from './cartao.mjs';
 import { rotuloDaEtapa } from './esteira-conversa.mjs';
 import { resumirComando } from './resumo-comando.mjs';
@@ -21,8 +22,8 @@ const RUIM = /\b(falhou|falharam|erro|erros|problemas?|não consegui|travou|recu
 export const resultadoBom = (t) => !RUIM.test(String(t ?? ''));
 
 const contar = (n, um, varios) => (n === 1 ? `1 ${um}` : `${n} ${varios}`);
-export const textoDosPassos = (n) => contar(n, 'passo', 'passos');
-export const textoDasFalhas = (n) => (n ? contar(n, 'falhou', 'falharam') : '');
+export const textoDosPassos = (n) => contar(n, tx('passo'), tx('passos'));
+export const textoDasFalhas = (n) => (n ? contar(n, tx('falhou'), tx('falharam')) : '');
 
 // `passos`: a lista do turno (passos.mjs), na ordem, com a `decisao` de cada um (passos.mjs, comDecisao): o passo que espera
 // o "sim" do dono (ou que ele recusou) não conta como falha. `fim`: o turno acabou. `resposta`: o texto da resposta gravada; o último
@@ -65,7 +66,7 @@ export function montarBloco(passos, { fim = false, resposta = '' } = {}) {
 }
 
 // A contagem no título do grupo: "6 passos"; o grupo atual ainda sem passo está "pensando"; o feito sem passo, nada.
-export const contaDoGrupo = (g) => (g.passos ? textoDosPassos(g.passos) : g.atual ? 'pensando' : '');
+export const contaDoGrupo = (g) => (g.passos ? textoDosPassos(g.passos) : g.atual ? tx('pensando') : '');
 
 // O passo como a pessoa lê: o comando de shell vira frase de gente ("Rodando testes · 3 arquivos", resumo-comando.mjs) e o
 // comando inteiro vai em `comando`, para o "ver comando" da linha. O Trace lê os passos crus e continua com o comando todo.
@@ -81,14 +82,14 @@ export function passoDeGente(p) {
 export function fraseViva(passos, { parcial = '' } = {}) {
   const lista = (Array.isArray(passos) ? passos : []).filter((p) => p && !p.comentario && !p.reinicio);
   const rodando = lista.findLast((p) => ehFerramenta(p) && p.ok === undefined);
-  if (rodando?.decisao) return { frase: 'Esperando seu sim…', detalhe: '' };
-  if (rodando && !rodando.modelo) { const p = passoDeGente(rodando); return { frase: `${p.comando ? p.rotulo : fraseDoPasso(p.rotulo)}…`, detalhe: typeof p.detalhe === 'string' ? p.detalhe : '', ...(p.gente && { gente: true }) }; }
-  if (String(parcial ?? '').trim()) return { frase: 'Escrevendo a resposta…', detalhe: '' };
+  if (rodando?.decisao) return { frase: tx('Esperando seu sim…'), detalhe: '' };
+  if (rodando && !rodando.modelo) { const p = passoDeGente(rodando); return { frase: `${txDado(p.comando ? p.rotulo : fraseDoPasso(p.rotulo))}…`, detalhe: typeof p.detalhe === 'string' ? p.detalhe : '', ...(p.gente && { gente: true }) }; }
+  if (String(parcial ?? '').trim()) return { frase: tx('Escrevendo a resposta…'), detalhe: '' };
   const ultimo = lista.findLast((p) => !p.divisor);
-  if (ultimo?.texto && ehFala(ultimo.texto)) return { frase: `${semPonto(ultimo.texto)}…`, detalhe: '' };
-  if (ultimo && ehFerramenta(ultimo) && ultimo.decisao?.estado === 'esperando') return { frase: 'Esperando seu sim…', detalhe: '' };
-  if (ultimo && ehFerramenta(ultimo) && falhou(ultimo)) return { frase: 'Um passo falhou; vendo o que fazer…', detalhe: '' };
-  return { frase: 'Pensando…', detalhe: '' };
+  if (ultimo?.texto && ehFala(ultimo.texto)) return { frase: `${semPonto(txDado(ultimo.texto))}…`, detalhe: '' };
+  if (ultimo && ehFerramenta(ultimo) && ultimo.decisao?.estado === 'esperando') return { frase: tx('Esperando seu sim…'), detalhe: '' };
+  if (ultimo && ehFerramenta(ultimo) && falhou(ultimo)) return { frase: tx('Um passo falhou; vendo o que fazer…'), detalhe: '' };
+  return { frase: tx('Pensando…'), detalhe: '' };
 }
 
 // Ícones dos passos (traço de 24px, sem preenchimento), pela frase do passo. Só constantes: entram por innerHTML.

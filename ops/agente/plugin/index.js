@@ -55,6 +55,9 @@ export default {
     // "Aprende com você": memória geral da pessoa (agente que não é a Revy) e, com a chave ligada, a instrução (ops/empresa/preferencias.mjs).
     const preferencias = import(pathToFileURL(join(MOTOR, "ops", "empresa", "preferencias.mjs")).href);
     preferencias.catch((erro) => api.logger?.error?.(`brain-tetos: preferências desligadas, ops/empresa/preferencias.mjs não carregou: ${erro?.message}`));
+    // Em que idioma responder (ops/agente/idioma.mjs): vazio em português.
+    const idiomas = import(pathToFileURL(join(MOTOR, "ops", "agente", "idioma.mjs")).href).catch(() => null);
+    const idiomaDoTurno = async (ctx) => { try { return (await idiomas).regraDeIdioma(WORKSPACE, pessoaDoCtx(await modulo("agente/agentes.mjs"), ctx)); } catch { return ""; } };
     const preferenciasDoTurno = async (ctx) => { try { return (await preferencias).contextoDePreferencias(WORKSPACE, entradaDoCtx(ctx)); } catch { return ""; } };
     // No WhatsApp vai junto o pedido de narrar as etapas (ops/agente/progresso-zap.mjs, NOTA_NARRACAO).
     const notaNarracao = import(pathToFileURL(join(MOTOR, "ops", "agente", "progresso-zap.mjs")).href).then((m) => m.NOTA_NARRACAO).catch(() => "");
@@ -100,7 +103,7 @@ export default {
     api.on("before_prompt_build", async (ev, ctx) => {
       try {
         const doZap = /^agent:[^:]+:whatsapp:/.test(String(ctx?.sessionKey ?? "")) && !ctx?.jobId;
-        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir), await regraDoTurno(ctx, ev), (await guia)?.guiaDoPerfil({ estado: ESTADO(), raiz: WORKSPACE, entrada: entradaDoCtx(ctx), chave: ctx?.sessionKey }) ?? "", doZap ? await notaNarracao : "", await preferenciasDoTurno(ctx), await avisoDeQuedaDoTurno(ctx)].filter(Boolean).join("\n\n");
+        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir), await regraDoTurno(ctx, ev), (await guia)?.guiaDoPerfil({ estado: ESTADO(), raiz: WORKSPACE, entrada: entradaDoCtx(ctx), chave: ctx?.sessionKey }) ?? "", doZap ? await notaNarracao : "", await preferenciasDoTurno(ctx), await idiomaDoTurno(ctx), await avisoDeQuedaDoTurno(ctx)].filter(Boolean).join("\n\n");
         return texto ? { appendSystemContext: texto } : undefined;
       } catch { return undefined; }
     });
@@ -321,7 +324,7 @@ export default {
       });
     // Pedido novo também vai por push para quem está sem o painel aberto (ops/operacao/push.mjs). Falhar aqui não muda a decisão.
     // Pedido de colaborador ou de um agente delegado: a conversa dele o dono não abre, então o aviso leva à Equipe (a página inicial), onde ele decide.
-    const avisarPorPush = (a, pessoa, pedido) => a.push.avisar(pessoa, { titulo: "Precisa da sua aprovação", corpo: `${pedido.titulo}${pedido.onde ? ` · ${pedido.onde}` : ""}`, url: pedido.aprovador || pedido.conversa ? "/" : pedido.sessao ? `/conversa?abrir=${encodeURIComponent(pedido.sessao)}` : "/conversa", tag: `aprov-${pedido.id}` })
+    const avisarPorPush = (a, pessoa, pedido) => a.push.avisar(pessoa, { ...a.avisoDoPedido(pedido), url: pedido.aprovador || pedido.conversa ? "/" : pedido.sessao ? `/conversa?abrir=${encodeURIComponent(pedido.sessao)}` : "/conversa", tag: `aprov-${pedido.id}` })
       .catch((e) => api.logger?.warn?.(`brain-tetos: push do pedido falhou: ${e?.message}`));
     aprovacao.catch((erro) => api.logger?.error?.(`brain-tetos: aprovação desligada, ops/aprovacao/aprovacao.mjs ou ops/comum/banco.mjs não carregou (ação com efeito fica barrada): ${erro?.message}`));
     // No gancho de tool o OpenClaw pode não mandar `channel`: o canal vem em `requester.channel`, e `channelId` pode

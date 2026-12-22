@@ -1,3 +1,4 @@
+import { tx } from './idioma.mjs';
 import { escapar as esc } from './personagens.mjs';
 // Espera do painel. Ação demorada de agente (criar, salvar, apagar): o anel girando e o texto da etapa que o servidor está
 // rodando, lido de GET /api/agentes/andamento. Tela carregando: o esqueleto (.osso-tela) dentro das regiões .carrega
@@ -6,7 +7,7 @@ import { escapar as esc } from './personagens.mjs';
 // Decorativo: quem informa é o texto ao lado. Parado (movimento reduzido), continua um arco com o ponto na ponta.
 export const anelHtml = (tamanho = 26) => `<svg class="anel" width="${tamanho}" height="${tamanho}" viewBox="0 0 40 40" aria-hidden="true"><circle class="anel-trilha" cx="20" cy="20" r="16"/><g class="anel-gira"><circle class="anel-arco" cx="20" cy="20" r="16" pathLength="100" stroke-dasharray="30 70" transform="rotate(-90 20 20)"/><circle class="anel-ponto" cx="20" cy="4" r="2.8" transform="rotate(108 20 20)"/></g></svg>`;
 
-const APOIO = { validar: 'O gateway confere a config inteira antes de ligar o agente.' };
+const APOIO = { validar: tx('O gateway confere a config inteira antes de ligar o agente.') };
 // getRandomValues funciona fora de https (randomUUID não); 32 hex cabe no formato que o servidor aceita.
 const novoPedido = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 

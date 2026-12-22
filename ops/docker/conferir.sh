@@ -9,7 +9,7 @@ export COMPOSE_FILE=compose.yml REVY_PORTA="${CONFERIR_PORTA:-8898}" REVY_DONO=t
 fim() {
   status=$?
   # A senha é a desta instalação, que some aqui, mas não precisa ficar no registro público.
-  if [ "$status" != 0 ]; then docker compose logs --no-color --tail 200 | grep -v 'senha:' || true; fi
+  if [ "$status" != 0 ]; then docker compose logs --no-color --tail 200 | grep -vE 'senha:|password:' || true; fi
   docker compose down -v --timeout 45 > /dev/null 2>&1 || true
   exit "$status"
 }
@@ -20,7 +20,7 @@ curl -fsS -o /dev/null "http://127.0.0.1:$REVY_PORTA/saude"
 echo "painel: ok"
 
 n=0
-until docker compose logs --no-color revy | grep -q 'agentes: prontos'; do
+until docker compose logs --no-color revy | grep -qE 'agentes: prontos|agents: ready'; do
   n=$((n + 1))
   if [ "$n" -gt 60 ]; then echo "os agentes não ficaram prontos em 5 minutos" >&2; exit 1; fi
   sleep 5

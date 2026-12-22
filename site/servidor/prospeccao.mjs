@@ -39,9 +39,6 @@ export const ehRotaPostProspeccao = (caminho) => caminho === ROTA_DECIDIR || cam
 
 // A rota das tools (/api/prospeccao/rodada/<execução>/tool) é do MCP, que roda na mesma máquina: só chega direto por loopback,
 // nunca pelo túnel nem por proxy (esses levam cabeçalhos de quem veio de fora).
-const LOOPBACK = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
-const CABECALHOS_DE_PROXY = ["cf-connecting-ip", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "forwarded"];
-export const ehLoopbackDireto = (pedido) => LOOPBACK.includes(pedido.socket?.remoteAddress) && !CABECALHOS_DE_PROXY.some((h) => pedido.headers?.[h] !== undefined);
 export const ROTA_TOOL = /^\/api\/prospeccao\/rodada\/(\d{1,15})\/tool$/;
 export const LIMITE_TOOL = 64 * 1024;
 

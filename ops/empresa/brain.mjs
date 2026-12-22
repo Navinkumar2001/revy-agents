@@ -34,11 +34,12 @@ import { memoriaProjetosLigada } from "./memoria-projetos.mjs";
 import { PESSOA_COLETA } from "../pessoas/pessoa-base.mjs";
 import { NIVEIS, NOME_ACAO, NOME_SKILL, comScriptDeclarado, validarCasos, rodarCasos, registrarAprovacao } from "../skills/scripts.mjs";
 import { checarProposta, chamarRevisor } from "../skills/scripts-checagem.mjs";
-import { revisarSkill, problemasDaSkill, validarCasoRegressao } from "../skills/skills.mjs";
+import { MARCADOR_VAZIO, revisarSkill, problemasDaSkill, temSecao, validarCasoRegressao } from "../skills/skills.mjs";
 import { arquivoDoMotor, indiceDeSkills, itensDoMotor, origemDaSkill, pastaSoComLog, skillsDoMotor, SO_DO_WORKSPACE, trazerDoMotor } from "../skills/skills-do-motor.mjs";
 import { paradas, repetidas } from "./limpeza.mjs";
 import { relativo, arquivoCrons, arquivoPessoas, PASTAS_INTERNAS } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { fuso } from "../comum/fuso.mjs";
 
 // O que um agente alcança. Área privada, fila, segredos e código ficam de fora
 // por não estarem aqui, e não por uma lista do que é proibido.
@@ -182,7 +183,7 @@ function exigirPessoa(pessoa) {
 }
 
 function dataDe(agora) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(agora));
+  return new Intl.DateTimeFormat("en-CA", { timeZone: fuso() }).format(new Date(agora));
 }
 
 function palavras(texto) {
@@ -649,13 +650,11 @@ function exigirId(id) {
   if (typeof id !== "string" || !/^[a-z0-9-]+$/.test(id)) throw new Error("id inválido");
 }
 
-const MARCADOR_APRENDIZADO = /^_?\(?o agente escreve aqui/i;
-
 // A linha de correção entra no fim da seção Aprendizados, antes da próxima seção.
 // O marcador "o agente escreve aqui" sai na primeira correção; repetir não duplica.
 function inserirAprendizado(texto, linha) {
   const linhas = texto.split(/\r?\n/);
-  const inicio = linhas.findIndex((l) => l.trim() === "## Aprendizados");
+  const inicio = linhas.findIndex((l) => temSecao(l, "Aprendizados"));
   if (inicio < 0) throw new Error("a skill não tem seção ## Aprendizados");
   const fimDaSecao = () => {
     let fim = inicio + 1;
@@ -663,7 +662,7 @@ function inserirAprendizado(texto, linha) {
     return fim;
   };
   for (let i = fimDaSecao() - 1; i > inicio; i--) {
-    if (MARCADOR_APRENDIZADO.test(linhas[i].trim())) linhas.splice(i, 1);
+    if (MARCADOR_VAZIO.test(linhas[i].trim())) linhas.splice(i, 1);
   }
   const fim = fimDaSecao();
   if (linhas.slice(inicio + 1, fim).some((l) => l.trim() === linha.trim())) return linhas.join("\n");

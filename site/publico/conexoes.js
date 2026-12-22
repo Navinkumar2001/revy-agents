@@ -2,6 +2,7 @@
 // resultado, a busca cai no catálogo completo (ligar-app.mjs). "Conectar" e "Adicionar personalizado" abrem o mesmo
 // ligar-app.mjs num diálogo. O que já está conectado (GET /api/estado) só marca o app como "Conectado": quem usa cada
 // conta, renomear e remover ficam no Mapa. O WhatsApp pessoal é o app "WhatsApp" do catálogo e abre no seu diálogo.
+import { tx } from './idioma.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
 import { esperarTela } from '/espera.mjs';
 import { criarPassoComposio } from '/composio-passo.mjs';
@@ -15,7 +16,7 @@ import { pronto as prontoDaConfig, partesDoGithub } from '/configuracoes-modelo.
 async function api(rota, corpo) {
   const token = await csrfDaRede();
   const r = await fetch(rota, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': token }, body: JSON.stringify(corpo || {}) });
-  if (r.status === 401) { location.href = '/entrar'; throw new Error('Sessão encerrada.'); }
+  if (r.status === 401) { location.href = '/entrar'; throw new Error(tx('Sessão encerrada.')); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.erro);
   return j;
@@ -67,15 +68,15 @@ function acaoDoGithub(a) {
   const pronto = prontoDaConfig(GH, github), { dev, agentes } = partesDoGithub(github);
   const parte = !pronto && (dev === 'pronto' || agentes === 'pronto');
   const link = elemento('a', undefined, pronto ? 'app-ja' : 'app-conectar'); link.href = PASSO_GH;
-  if (pronto) { link.textContent = 'Conectado'; link.setAttribute('aria-label', `${a.nome} conectado: ver o Desenvolvedor e os agentes`); }
-  else { link.innerHTML = MAIS; link.append(elemento('span', parte ? 'Completar' : 'Conectar')); link.setAttribute('aria-label', `${parte ? 'Completar' : 'Conectar'} ${a.nome}: Desenvolvedor e agentes`); }
+  if (pronto) { link.textContent = tx('Conectado'); link.setAttribute('aria-label', tx`${a.nome} conectado: ver o Desenvolvedor e os agentes`); }
+  else { link.innerHTML = MAIS; link.append(elemento('span', parte ? tx('Completar') : tx('Conectar'))); link.setAttribute('aria-label', tx`${parte ? tx('Completar') : tx('Conectar')} ${a.nome}: Desenvolvedor e agentes`); }
   // A linha do app é estreita: o que falta, curto (o passo de Configurações explica cada acesso).
-  return { link, desc: parte ? (dev === 'pronto' ? 'Falta: agentes' : 'Falta: Desenvolvedor') : null };
+  return { link, desc: parte ? (dev === 'pronto' ? tx('Falta: agentes') : tx('Falta: Desenvolvedor')) : null };
 }
 
 const ligados = () => new Set([...itens.map((f) => f.toolkit), ...soApps.map((f) => f.toolkit ?? f.id)]);
 // Onde há WhatsApp pessoal, o "WhatsApp" do catálogo é ele: o número da própria pessoa, não a API da Composio.
-const ZAP = 'whatsapp', DESC_ZAP = 'Seu número: os agentes que você escolher leem e respondem as suas conversas.';
+const ZAP = 'whatsapp', DESC_ZAP = tx('Seu número: os agentes que você escolher leem e respondem as suas conversas.');
 const marcaDoApp = (a) => `/marcas/composio/${a.id}.svg`;
 
 // A logo vem do servidor (a CSP não deixa buscar fora); sem logo, a inicial na pastilha.
@@ -97,19 +98,19 @@ function linhaApp(app, ja) {
   li.append(chipDoApp(a), txt);
   if (gh) li.append(gh.link);
   else if (zap && whatsapp.situacao() === 'ligada') {
-    const b = elemento('button', 'Conectado', 'app-ja'); b.type = 'button';
-    b.setAttribute('aria-label', 'WhatsApp conectado: escolher agentes ou desconectar');
+    const b = elemento('button', tx('Conectado'), 'app-ja'); b.type = 'button';
+    b.setAttribute('aria-label', tx('WhatsApp conectado: escolher agentes ou desconectar'));
     b.addEventListener('click', abrirZap);
     li.append(b);
   } else if (zap) {
-    const b = elemento('button', undefined, 'app-conectar'); b.type = 'button'; b.innerHTML = MAIS; b.append(elemento('span', 'Conectar'));
-    b.setAttribute('aria-label', 'Conectar WhatsApp');
+    const b = elemento('button', undefined, 'app-conectar'); b.type = 'button'; b.innerHTML = MAIS; b.append(elemento('span', tx('Conectar')));
+    b.setAttribute('aria-label', tx('Conectar WhatsApp'));
     b.addEventListener('click', abrirZap);
     li.append(b);
-  } else if (ja.has(a.id)) li.append(elemento('span', 'Conectado', 'app-ja'));
+  } else if (ja.has(a.id)) li.append(elemento('span', tx('Conectado'), 'app-ja'));
   else {
-    const b = elemento('button', undefined, 'app-conectar'); b.type = 'button'; b.innerHTML = MAIS; b.append(elemento('span', 'Conectar'));
-    b.setAttribute('aria-label', `Conectar ${a.nome}`);
+    const b = elemento('button', undefined, 'app-conectar'); b.type = 'button'; b.innerHTML = MAIS; b.append(elemento('span', tx('Conectar')));
+    b.setAttribute('aria-label', tx`Conectar ${a.nome}`);
     b.addEventListener('click', () => abrirLigar(() => ligar.ligar({ ...a, marca: marcaDoApp(a) })));
     li.append(b);
   }
@@ -150,9 +151,9 @@ function desenharCatalogo() {
   desenharPilulas();
   const { grupos, cabecalhos } = vistaDoCatalogo(catalogo, { termo, categoria: escolhida });
   if (!grupos.length) {
-    const vazio = elemento('div', undefined, 'catalogo-vazio'), b = elemento('button', `Procurar “${filtro.value.trim()}” no catálogo completo`, 'acao');
+    const vazio = elemento('div', undefined, 'catalogo-vazio'), b = elemento('button', tx`Procurar “${filtro.value.trim()}” no catálogo completo`, 'acao');
     b.type = 'button'; b.addEventListener('click', procurarFora);
-    vazio.append(elemento('p', catalogo.length ? `Nenhum app com “${filtro.value.trim()}” nesta lista.` : 'A lista de apps não carregou.'), b);
+    vazio.append(elemento('p', catalogo.length ? tx`Nenhum app com “${filtro.value.trim()}” nesta lista.` : tx('A lista de apps não carregou.')), b);
     b.hidden = filtro.value.trim().length < 2;
     caixa.replaceChildren(vazio);
     return;
@@ -165,7 +166,7 @@ function desenharCatalogo() {
       const h = elemento('h3'); h.id = id;
       h.append(`${g.categoria} `, elemento('span', String(g.apps.length), 'loja-conta'));
       ul.setAttribute('aria-labelledby', id); sec.append(h);
-    } else ul.setAttribute('aria-label', g.categoria === POPULARES ? 'Apps populares' : `Apps de ${g.categoria}`);
+    } else ul.setAttribute('aria-label', g.categoria === POPULARES ? tx('Apps populares') : tx`Apps de ${g.categoria}`);
     ul.classList.toggle('populares', !cabecalhos && g.categoria === POPULARES);
     sec.append(ul);
     return sec;
@@ -186,7 +187,7 @@ async function lerCatalogo() {
     ensinarNomes(catalogo);
   } catch {
     catalogo = [];
-    avisoCat.textContent = 'Não consegui carregar a lista de apps. Digite o nome e aperte Enter para procurar no catálogo completo.';
+    avisoCat.textContent = tx('Não consegui carregar a lista de apps. Digite o nome e aperte Enter para procurar no catálogo completo.');
   }
   desenharCatalogo();
 }
@@ -195,7 +196,7 @@ async function lerCatalogo() {
 const passo = document.getElementById('passo'), duas = document.getElementById('tela'), aviso = document.getElementById('aviso');
 function mostrarPasso(sim) {
   if (sim && !passo.querySelector('.passo-composio')) {
-    const h1 = document.createElement('h1'); h1.textContent = 'Conexões';
+    const h1 = document.createElement('h1'); h1.textContent = tx('Conexões');
     passo.append(h1, criarPassoComposio({ api, aoLigar: async ({ aviso: a } = {}) => { await atualizar(); aviso.textContent = a ?? ''; aviso.hidden = !a; } }));
   }
   if (!sim) passo.replaceChildren();

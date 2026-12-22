@@ -25,15 +25,16 @@ import { criarFila } from "../empresa/fila.mjs";
 import { criarProjeto, listarProjetos, slugDe } from "../empresa/projetos.mjs";
 import { donoDe, gravarPessoas, lerPessoas, registrar, sincronizar } from "../pessoas/pessoa.mjs";
 import { diarioNoBanco } from "./consumo.mjs";
-import { lerConteudo } from "./demo-conteudo.mjs";
+import { lerConteudo, pastaDaDemo } from "./demo-conteudo.mjs";
 import { criarGastos } from "./uso.mjs";
+import { instanteLocal } from "../comum/fuso.mjs";
 
 const DIA_MS = 24 * 3_600_000;
 const marcaDaDemo = (raiz) => join(raiz, "config", "demo.json");
 const textoDe = (arquivo) => (existsSync(arquivo) ? readFileSync(arquivo, "utf8") : "");
 
-// O horário de uma conversa, em São Paulo (sem horário de verão, sempre -03:00).
-export const quandoFoi = ({ diasAtras, hora }, agora) => Date.parse(`${diaDe(agora)}T${hora}:00-03:00`) - diasAtras * DIA_MS;
+// O horário de uma conversa, no fuso da instalação.
+export const quandoFoi = ({ diasAtras, hora }, agora) => instanteLocal(diaDe(agora), hora) - diasAtras * DIA_MS;
 
 // De que dia a história é contada: hoje, ou ontem se alguma conversa de hoje ainda não teria acontecido (demo criada
 // de madrugada). Anda a história inteira junto, para a ordem das conversas não mudar.
@@ -132,7 +133,7 @@ function commitar(raiz) {
   }
 }
 
-export async function semearDemo(raiz, { banco, agora = Date.now(), conteudo = lerConteudo(), git = true }) {
+export async function semearDemo(raiz, { banco, agora = Date.now(), conteudo = lerConteudo(pastaDaDemo(lerCliente(raiz).idioma)), git = true }) {
   await conferir(raiz, { banco, conteudo });
   usarFila(raiz, criarFila(async () => banco));
   ligarModulos(raiz, conteudo.modulos);

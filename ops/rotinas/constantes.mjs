@@ -1,13 +1,14 @@
 // Valores fixos das rotinas por evento, num lugar só.
 import { VALIDADE_ESCOLHA_MS } from "../aprovacao/escolha-do-sim.mjs";
+import { fuso } from "../comum/fuso.mjs";
 export { GUARDA_MS as VALIDADE_REVIEW_MS } from "../aprovacao/aprovacao.mjs";
 
 export const CONSULTA_MS = 15 * 60_000; // intervalo entre consultas de uma rotina (pedido do dono, 16 dez: 15 min)
-// A fonte só é consultada em dia útil, das 8h às 19h de Brasília (pedido do dono, 16 dez): de noite e no fim de semana
+// A fonte só é consultada em dia útil, das 8h às 19h da casa (pedido do dono, 16 dez): de noite e no fim de semana
 // nada entra na fila. O "manda" e o envio do que já está pronto não dependem disso.
-export const HORARIO_COMERCIAL = Object.freeze({ fuso: "America/Sao_Paulo", dias: [1, 2, 3, 4, 5], de: 8, ate: 19 });
+export const HORARIO_COMERCIAL = Object.freeze({ dias: [1, 2, 3, 4, 5], de: 8, ate: 19 });
 export function dentroDoHorarioComercial(agora, h = HORARIO_COMERCIAL) {
-  const partes = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: h.fuso, weekday: "short", hour: "numeric", hourCycle: "h23" })
+  const partes = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: h.fuso ?? fuso(), weekday: "short", hour: "numeric", hourCycle: "h23" })
     .formatToParts(new Date(agora)).map((p) => [p.type, p.value]));
   const dia = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(partes.weekday);
   const hora = Number(partes.hour);

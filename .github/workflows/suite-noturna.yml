@@ -82,6 +82,11 @@ jobs:
     # O teto do custo: 15 min no sem-tela, 35 no inteira (o `timeout` do passo corta a suíte 2 min antes e ela fica
     # vermelha). Concorrência 2: são 2 vCPUs, e com 4 a suíte ficou mais lenta (validação de 20 dez 2026).
     timeout-minutes: ${{ needs.decidir.outputs.modo == 'inteira' && 35 || 15 }}
+    # A inteira passou de 33 min em 22 dez 2026: vai em três partes, cada uma com um terço dos arquivos.
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: ${{ fromJSON(needs.decidir.outputs.modo == 'inteira' && '[1,2,3]' || '[1]') }}
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -100,6 +105,7 @@ jobs:
       BRAIN_DB_URL_TESTE: postgres://teste:teste@localhost:5432/brain_teste
       MODO: ${{ needs.decidir.outputs.modo }}
       TELA: ${{ needs.decidir.outputs.modo == 'inteira' }}
+      PARTE: ${{ matrix.parte }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -177,7 +183,8 @@ jobs:
           echo "modo ${MODO}: ${#arquivos[@]} arquivos de teste"
           if [ "${TELA}" = "true" ]; then teto=33m; else teto=13m; fi
           # Teste travado falha em 3 min em vez de comer a noite.
-          timeout "${teto}" node --test --test-concurrency=2 --test-timeout=180000 \
+          if [ "${TELA}" = "true" ]; then partes=3; else partes=1; fi
+          timeout "${teto}" node --test --test-concurrency=2 --test-timeout=180000 --test-shard="${PARTE}/${partes}" \
             --test-reporter=dot --test-reporter-destination=stdout \
             --test-reporter=tap --test-reporter-destination=saida/saida.tap \
             "${arquivos[@]}"
@@ -196,7 +203,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: suite-falhas-1
+          name: suite-falhas-${{ matrix.parte }}
           path: saida/falhas.txt
           retention-days: 7
           if-no-files-found: ignore

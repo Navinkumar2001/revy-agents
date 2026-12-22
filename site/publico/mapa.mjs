@@ -1,5 +1,6 @@
 // Mapa do painel em canvas: os mesmos nós em quatro vistas, com a troca animada entre elas.
 // Tudo que muda a sensação fica em T.
+import { tx } from './idioma.mjs';
 import { iconeFonte, marcaFonte } from './galaxia.mjs';
 import { PERSONAGENS } from './personagens.mjs';
 
@@ -27,7 +28,7 @@ export const passoDasRotinas = irmaos => Math.min(1.15, Math.PI / Math.max(1, ir
 // Só o que o estado sustenta: não existe vínculo registrado entre skill e pessoa ou cron.
 // O anel de dentro: AGENTES quando o estado traz agentes, PESSOAS no estado antigo. O ângulo do nó i de n é o mesmo
 // para o desenho, para a rotina que gira em volta dele e para o teste.
-export const rotuloDoAnel = estado => Array.isArray(estado.agentes) ? 'AGENTES' : 'PESSOAS';
+export const rotuloDoAnel = estado => Array.isArray(estado.agentes) ? tx('AGENTES') : tx('PESSOAS');
 export const anguloDoAnel = (i, n) => -Math.PI / 2 + ((i + .5) / Math.max(1, n)) * TAU;
 const RAIO_ROSTO = 19 / 15;   // o rosto pede mais chão que a letra
 const rostoDe = personagem => '/personagens/' + (PERSONAGENS.includes(personagem) ? personagem : 'revy') + '-rosto.png';   // desconhecido cai na Revy, como avatarHtml
@@ -87,7 +88,7 @@ function desenhoDaFonte(id, modelo, imagem) {
 
 export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
   const g = cv.getContext('2d'), RM = matchMedia('(prefers-reduced-motion:reduce)').matches;
-  let nos = [], elos = [], rotuloAnel = 'PESSOAS', pessoas = [], crons = [], skills = [], fontes = [], ordem = [], porChave = new Map();
+  let nos = [], elos = [], rotuloAnel = tx('PESSOAS'), pessoas = [], crons = [], skills = [], fontes = [], ordem = [], porChave = new Map();
   let gravarLi = false, tLi = -1e9;   // os data-* da lista acessível se renovam a cada 200 ms, não a cada quadro
   let W = 1, H = 1, base = 1, dens = 1, hex = null, vista = 'orbitas', giro = 0, vGiro = 0, curva = 1, agora = 0, luz = RM ? 1 : 0;
   let mov = !RM, nomes = null, filtro = null, sel = null, hov = null, foc = null, seguir = false, aberto = false, ox = 0, oy = 0, arr = null, primeira = true;
@@ -148,7 +149,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
       if (tipo === 'pessoa' && item.personagem && !n.rosto) { n.rosto = new Image(); n.rosto.src = rostoDe(item.personagem); }
       return n;
     };
-    const agente = pegar('agente', { id: 'agente', nome: estado.centro || 'Agente' });
+    const agente = pegar('agente', { id: 'agente', nome: estado.centro || tx('Agente') });
     rotuloAnel = rotuloDoAnel(estado); pessoas = (estado.agentes ?? estado.pessoas).map(p => pegar('pessoa', p)); fontes = estado.conexoes.map(f => pegar('fonte', f)); skills = estado.skills.map(s => pegar('skill', s)); crons = estado.crons.map(c => pegar('cron', c));
     const mudou = novo.size !== antes.size || [...novo.keys()].some(k => !antes.has(k));
     nos = [...novo.values()]; porChave = novo; ordem = [...pessoas, ...crons, ...skills, ...fontes];
@@ -196,13 +197,13 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
   function guias() {
     const [cx, cy] = tela(0, 0), k = cam.z * base, foco = sel || hov;
     g.lineWidth = 1; g.font = `600 ${Math.max(9, 10 * Math.sqrt(cam.z))}px ui-monospace,Consolas,monospace`; g.textAlign = 'center';
-    if (guia.orbitas > .01) for (const [r, rot, cor, tem] of [[125, rotuloAnel, COR.pessoa, pessoas.length], [raioRotinas(), 'ROTINAS', COR.cron, crons.length], [skills.length > 22 ? 321 : 295, 'SKILLS', COR.skill, skills.length], [430, 'FONTES', COR.fonte, fontes.length]]) {
+    if (guia.orbitas > .01) for (const [r, rot, cor, tem] of [[125, rotuloAnel, COR.pessoa, pessoas.length], [raioRotinas(), tx('ROTINAS'), COR.cron, crons.length], [skills.length > 22 ? 321 : 295, 'SKILLS', COR.skill, skills.length], [430, tx('FONTES'), COR.fonte, fontes.length]]) {
       // órbita sem nenhum nó fica tracejada e apagada: o lugar existe, só está vazio
       g.globalAlpha = guia.orbitas * (tem ? .16 : .08); g.strokeStyle = P.muted; if (!tem) g.setLineDash([3, 7]); g.beginPath(); g.arc(cx, cy, r * k, 0, TAU); g.stroke(); g.setLineDash([]);
       // AGENTES fica no topo do anel, como no mockup; se um rosto cobre o topo (anel cheio) ele sobe para cima dos rostos, depois desce para dentro do anel (abaixo dos nomes), e some se nem lá cabe
       const texto = rot.split('').join(' '), w = g.measureText(texto).width + 14;
       let ly = cy - r * k;
-      if (rot === 'AGENTES') {
+      if (rot === tx('AGENTES')) {
         const livre = y => circulos.every(c => retocaCirculo(cx - w / 2, y - 8, w, 16, c));
         const y = [cy - r * k, cy - r * k - 40, cy - (r - 76) * k].find(livre);
         anelBox = y === undefined ? null : { x: cx - w / 2, y: y - 8, w, h: 16 }; if (gravarLi) { if (anelBox) cv.dataset.anel = [anelBox.x, anelBox.y, w, 16].map(v => Math.round(v)).join(' '); else cv.removeAttribute('data-anel'); }

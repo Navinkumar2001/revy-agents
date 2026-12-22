@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { corpoDaSecao } from '../../ops/skills/skills.mjs';
 import { lerSkill } from './skills.mjs';
 
 // Pedidos de exemplo da tela de conversa vazia: a seção "Exemplos de pedido" de cada skill do
@@ -9,9 +10,9 @@ import { lerSkill } from './skills.mjs';
 export const MAX_EXEMPLOS = 4;
 
 function frases(conteudo) {
-  const secao = conteudo.match(/^## Exemplos de pedido\s*$([\s\S]*?)(?=^## |(?![\s\S]))/m);
+  const secao = corpoDaSecao(conteudo, 'Exemplos de pedido');
   if (!secao) return [];
-  return secao[1].split(/\r?\n/).map(l => l.match(/^\s*[-*]\s+(.+?)\s*$/)?.[1]).filter(Boolean);
+  return secao.split(/\r?\n/).map(l => l.match(/^\s*[-*]\s+(.+?)\s*$/)?.[1]).filter(Boolean);
 }
 
 function limpar(frase, dono) {

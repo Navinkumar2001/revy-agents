@@ -143,13 +143,13 @@ A tag tem de bater com a `version` do `package.json`: o job `versao` recusa se n
 
 ## O token `RELEASES_TOKEN`
 
-O workflow roda no `brain-motor` (privado) e publica no `revy-releases` (público). O token padrão do Actions só mexe no
+O workflow roda no repositório do motor e publica no `revy-releases` (público). O token padrão do Actions só mexe no
 próprio repositório, por isso o segredo. É um fine-grained PAT do dono, só com o `revy-releases` e só "Contents: Read
 and write" (Metadata read-only vem junto).
 
 - Criar: github.com › Settings › Developer settings › Fine-grained tokens › Generate new token
   (`https://github.com/settings/personal-access-tokens/new`).
-- Guardar: `brain-motor` › Settings › Secrets and variables › Actions › `RELEASES_TOKEN`.
+- Guardar: repositório do motor › Settings › Secrets and variables › Actions › `RELEASES_TOKEN`.
 - Venceu (o job `versao` ou `publicar` falha com 401/403): gerar outro igual e trocar o valor do segredo. Nada no código
   muda.
 

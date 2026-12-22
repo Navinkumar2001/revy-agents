@@ -1,5 +1,7 @@
 // Claude Code no seletor do Chat: rota por modelo e a bolinha de estado (logado / login expirou / binário ausente).
+import { tx } from './idioma.mjs';
 import { linhaDaJanela } from './limites-formato.mjs';
+import { FUSO } from './fuso.mjs';
 export const CLAUDE_CODE = 'claude-code';
 // O mesmo Claude Code com o DeepSeek do OpenCode Go: sem conta nem login (a chave fica na VPS), então sem bolinha e sem seletor de conta.
 export const CLAUDE_CODE_DEEPSEEK = 'claude-code-deepseek';
@@ -20,9 +22,9 @@ export const rotaDeCancelar = claudeCode => claudeCode ? '/api/claude-code/cance
 export const corpoDoClaudeCode = ({ texto, conversa, esforco, conta, anexos, modelo, agente, skill, projeto, resumo }) => ({ texto, conversa, ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }), ...(anexos?.length && { anexos }), ...(skill && { skill, chamada: true }), ...(projeto && { projeto }), ...(resumo && { resumo }), ...(modelo && modelo !== CLAUDE_CODE && { modelo }) });
 
 const ROTULOS = {
-  logado: ['logado', 'Claude conectado.'],
-  expirou: ['login expirou', 'O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.'],
-  ausente: ['não instalado', 'O Claude não está instalado. Avise quem instalou a Revy.'],
+  logado: ['logado', tx('Claude conectado.')],
+  expirou: [tx('login expirou'), tx('O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.')],
+  ausente: [tx('não instalado'), tx('O Claude não está instalado. Avise quem instalou a Revy.')],
 };
 // Estado desconhecido ou torto vale "login expirou" (mesma regra do servidor).
 export function bolinha(estado) {
@@ -34,18 +36,18 @@ export const podeEnviar = estado => estado?.estado === 'logado';
 
 // Uso de uma janela da conta, como o seletor mostra: "5h 34% · renova 21h". No mesmo dia vale a hora;
 // em outro dia, o dia. Leitura com mais de 1 h avisa há quanto tempo foi lida.
-const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-const emSaoPaulo = (ms, opcoes) => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', ...opcoes }).formatToParts(new Date(ms)).map((p) => [p.type, p.value]));
+const MESES = [tx('jan'), tx('fev'), tx('mar'), tx('abr'), tx('mai'), tx('jun'), tx('jul'), tx('ago'), tx('set'), tx('out'), tx('nov'), tx('dez')];
+const noFuso = (ms, opcoes) => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: FUSO, ...opcoes }).formatToParts(new Date(ms)).map((p) => [p.type, p.value]));
 export function textoDoLimite({ janela, lidoEm } = {}, { rotulo = '', agora = Date.now() } = {}) {
-  if (!janela || !Number.isFinite(janela.uso) || !Number.isFinite(janela.renovaEm)) return `${rotulo} sem dado`;
+  if (!janela || !Number.isFinite(janela.uso) || !Number.isFinite(janela.renovaEm)) return tx`${rotulo} sem dado`;
   const pct = Math.round(janela.uso * 100);
-  const r = emSaoPaulo(janela.renovaEm, { day: 'numeric', month: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
-  const hoje = emSaoPaulo(agora, { day: 'numeric', month: 'numeric', year: 'numeric' });
+  const r = noFuso(janela.renovaEm, { day: 'numeric', month: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
+  const hoje = noFuso(agora, { day: 'numeric', month: 'numeric', year: 'numeric' });
   const mesmoDia = r.day === hoje.day && r.month === hoje.month && r.year === hoje.year;
   const renova = mesmoDia ? `${Number(r.hour)}h${r.minute === '00' ? '' : r.minute}` : `${Number(r.day)} ${MESES[Number(r.month) - 1]}`;
   const horas = Math.floor((agora - lidoEm) / 3_600_000);
-  const lido = Number.isFinite(lidoEm) && agora - lidoEm > 3_600_000 ? ` · lido há ${horas} h` : '';
-  return `${rotulo} ${pct}% · renova ${renova}${lido}`;
+  const lido = Number.isFinite(lidoEm) && agora - lidoEm > 3_600_000 ? tx` · lido há ${horas} h` : '';
+  return tx`${rotulo} ${pct}% · renova ${renova}${lido}`;
 }
 
 // Qual conta a conversa usa: escolha à mão > skill > projeto > padrão geral > pessoal. Conta que sumiu do registro
@@ -58,9 +60,11 @@ export function contaDaConversa({ contas, padrao, escolhida, skill, projeto } = 
   const conta = pedidos.find((v) => nomes.has(v)) ?? 'pessoal';
   const i = pedidos.indexOf(conta);
   const perdida = (i === -1 ? pedidos : pedidos.slice(0, i)).find((v) => !nomes.has(v));
-  return { conta, aviso: perdida ? `A conta ${perdida} não existe mais; usando ${conta}.` : null };
+  return { conta, aviso: perdida ? tx`A conta ${perdida} não existe mais; usando ${conta}.` : null };
 }
 
+// A conta que já vem com a instalação se chama "pessoal" nos dados; as outras têm o nome que a pessoa deu.
+export const nomeDoLogin = (nome) => (nome === 'pessoal' ? tx('pessoal') : nome);
 // O uso da conta como o menu mostra: porcentagem inteira, ou null sem leitura (ou com a janela já renovada depois dela).
 export function usoDaConta(conta, agora = Date.now()) {
   const j = conta?.limites?.janelas ?? {}, pct = (w) => linhaDaJanela({ uso: w?.uso, vencida: Number.isFinite(w?.renovaEm) && w.renovaEm <= agora }, agora).usado ?? null;

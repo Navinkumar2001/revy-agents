@@ -2,6 +2,7 @@
 // Aqui só o cálculo (sem `document`); trace-janela.mjs desenha. Os dados vêm dos eventos do motor (ops/agente/passos.mjs e
 // ops/claude-code/fluxo.mjs) juntados em passos.mjs: cada passo com `ini` (ms depois do começo do turno) e `ms`, as chamadas
 // ao modelo e o resumo. Número que o motor não mediu não aparece: nada aqui inventa tempo, token ou custo.
+import { tx } from './idioma.mjs';
 import { decisaoDoPasso } from './passos.mjs';
 
 const MAX_MODELOS = 100;
@@ -19,7 +20,7 @@ export function tempoCurto(ms) {
   if (s < 10) return `${decimal(s)}s`;
   if (s < 59.5) return `${Math.round(s)}s`;
   const total = Math.round(s), min = Math.floor(total / 60), seg = total % 60;
-  if (min < 60) return seg ? `${min} min ${seg}s` : `${min} min`;
+  if (min < 60) return seg ? tx`${min} min ${seg}s` : `${min} min`;
   return `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
 }
 // 940, 55 mil, 158,1 mil, 1,2 mi.
@@ -125,16 +126,16 @@ export function montarTrace(m) {
 // "15,2 mil de entrada (14,5 mil do cache), 148 de saída": só o que o motor mediu; nada medido, texto vazio.
 export function tokensDaChamada(x) {
   const ent = entradaToda(x ?? {});
-  return [ent !== undefined && `${milhares(ent)} de entrada${x.cacheLido ? ` (${milhares(x.cacheLido)} do cache)` : ''}`, x?.saida !== undefined && `${milhares(x.saida)} de saída`].filter(Boolean).join(', ');
+  return [ent !== undefined && tx`${milhares(ent)} de entrada${x.cacheLido ? tx` (${milhares(x.cacheLido)} do cache)` : ''}`, x?.saida !== undefined && tx`${milhares(x.saida)} de saída`].filter(Boolean).join(', ');
 }
 
 // Resposta sem ferramenta (um "oi"): o cartão lista as chamadas ao modelo como passos, para ter "Ver passos" e o Trace como
 // qualquer outra resposta, de qualquer modelo e agente. Aceita as chamadas gravadas (trace.modelos) e as do turno ao vivo
 // (passos.mjs: `desde`, e `ms` só quando acabou). Não vão para o banco: saem do trace na hora de desenhar.
-export const ROTULO_MODELO = 'Chamada ao modelo';
+export const ROTULO_MODELO = tx('Chamada ao modelo');
 // A primeira linha do turno mandado pela tela, quando a espera foi medida (traceParaGravar).
-export const ROTULO_ESPERA = 'Preparando o agente';
-const DETALHE_ESPERA = 'do envio até o agente começar';
+export const ROTULO_ESPERA = tx('Preparando o agente');
+const DETALHE_ESPERA = tx('do envio até o agente começar');
 export function passosDoModelo(modelos) {
   return (Array.isArray(modelos) ? modelos : []).filter((x) => x && (naoNeg(x.ms) !== undefined || naoNeg(x.desde) !== undefined)).map((x) => {
     const ms = naoNeg(x.ms), detalhe = detalheDaChamada(x);
@@ -152,7 +153,7 @@ export function chamadasDoTrace(trace, ferramentas = 0) {
   if (ferramentas || !r || r.chamadas !== 1 || (r.ferramentas ?? 0) !== 0 || ms === undefined) return [];
   return [{ ini: 0, ms, ...so(r, CAMPOS_USO), doResumo: true }];
 }
-const detalheDaChamada = (x) => [tokensDaChamada(x), x.doResumo && 'tempo do turno inteiro'].filter(Boolean).join(' · ');
+const detalheDaChamada = (x) => [tokensDaChamada(x), x.doResumo && tx('tempo do turno inteiro')].filter(Boolean).join(' · ');
 
 // Tudo o que a chamada mandou ao modelo. `entrada` é só a parte nova, fora do cache (como no `usage` da Anthropic e do
 // OpenClaw): com cache, ela fica em 2 tokens por chamada, e somada sozinha dava "Tokens 32" num turno de 1,1 mi.
@@ -168,17 +169,17 @@ function numerosDo({ linhas, modelos, resumo, duracao, custo, medido }) {
   const cache = soma('cacheLido'), saida = soma('saida');
   const entrada = entradaToda({ entrada: soma('entrada'), cacheLido: cache, cacheEscrito: soma('cacheEscrito') });
   const tokens = entrada !== undefined || saida !== undefined ? (entrada ?? 0) + (saida ?? 0) : undefined;
-  const dica = `${milhares(entrada ?? 0)} de entrada${cache ? ` (${milhares(cache)} do cache)` : ''}${saida !== undefined ? ` e ${milhares(saida)} de saída.` : '. A saída não foi medida.'}`;
+  const dica = tx`${milhares(entrada ?? 0)} de entrada${cache ? tx` (${milhares(cache)} do cache)` : ''}${saida !== undefined ? tx` e ${milhares(saida)} de saída.` : tx('. A saída não foi medida.')}`;
   const chamadas = resumo.chamadas ?? (modelos.length || undefined);
   const tools = linhas.filter((l) => l.tipo !== 'modelo' && l.id !== 'espera');
   return [
-    { chave: 'duracao', rotulo: medido ? 'Duração' : 'Soma dos passos', valor: tempoCurto(duracao) },
-    Number.isFinite(custo) && custo > 0 && { chave: 'custo', rotulo: 'Custo', valor: dinheiro(custo) },
-    tokens !== undefined && { chave: 'tokens', rotulo: 'Tokens', valor: milhares(tokens), dica },
-    cache !== undefined && { chave: 'cache', rotulo: 'Entrada em cache', curto: 'Em cache', valor: milhares(cache) },
-    chamadas !== undefined && { chave: 'chamadas', rotulo: 'Chamadas ao modelo', curto: 'Modelo', valor: String(chamadas) },
-    { chave: 'ferramentas', rotulo: 'Chamadas de ferramenta', curto: 'Ferramentas', valor: String(tools.length) },
-    { chave: 'erros', rotulo: 'Erros', valor: String(tools.filter((l) => !l.ok).length), alerta: tools.some((l) => !l.ok) },
+    { chave: 'duracao', rotulo: medido ? tx('Duração') : tx('Soma dos passos'), valor: tempoCurto(duracao) },
+    Number.isFinite(custo) && custo > 0 && { chave: 'custo', rotulo: tx('Custo'), valor: dinheiro(custo) },
+    tokens !== undefined && { chave: 'tokens', rotulo: tx('Tokens'), valor: milhares(tokens), dica },
+    cache !== undefined && { chave: 'cache', rotulo: tx('Entrada em cache'), curto: tx('Em cache'), valor: milhares(cache) },
+    chamadas !== undefined && { chave: 'chamadas', rotulo: tx('Chamadas ao modelo'), curto: tx('Modelo'), valor: String(chamadas) },
+    { chave: 'ferramentas', rotulo: tx('Chamadas de ferramenta'), curto: tx('Ferramentas'), valor: String(tools.length) },
+    { chave: 'erros', rotulo: tx('Erros'), valor: String(tools.filter((l) => !l.ok).length), alerta: tools.some((l) => !l.ok) },
   ].filter(Boolean);
 }
 
@@ -191,4 +192,4 @@ export function filtrar(linhas, termo) {
 }
 
 // Memória do turno: "Memória: 1 salva" / "Memória: 3 salvas".
-export const rotuloDaMemoria = (n) => `Memória: ${n} ${n === 1 ? 'salva' : 'salvas'}`;
+export const rotuloDaMemoria = (n) => tx`Memória: ${n} ${n === 1 ? tx('salva') : tx('salvas')}`;

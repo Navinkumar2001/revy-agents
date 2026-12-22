@@ -2,6 +2,8 @@
 // #escolher-versao, #escolher-esforco e #escolher-conta continuam sendo o estado (conversa.js lê e escreve neles); aqui só se
 // desenha o botão e o menu a partir deles, e a escolha no menu vira um `change` no select, que segue o caminho de sempre (troca
 // com aviso, esteira).
+import { tx } from './idioma.mjs';
+import { nomeDoLogin } from './claude-code.mjs';
 import { familiaDoModelo, maiuscula } from './chat-forma.mjs';
 import { estadoDoRestante } from './limites-formato.mjs';
 
@@ -12,7 +14,7 @@ const ICONES = {
   outro: '<svg viewBox="0 0 24 24" class="ic-outro"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
 };
 // O nome de cada esforço, igual no seletor do chat, na gaveta, no Novo pedido do card e no Configurar da Prospecção.
-export const NOMES_DO_ESFORCO = Object.freeze({ off: 'sem raciocínio', minimal: 'mínimo', low: 'baixo', medium: 'médio', high: 'alto', xhigh: 'muito alto', max: 'máximo' });
+export const NOMES_DO_ESFORCO = Object.freeze({ off: tx('sem raciocínio'), minimal: tx('mínimo'), low: 'baixo', medium: tx('médio'), high: 'alto', xhigh: tx('muito alto'), max: tx('máximo') });
 export const iconeDoModelo = (ref, nome) => ICONES[familiaDoModelo(ref, nome)];
 const CERTO = '<svg viewBox="0 0 24 24" class="cv-menu-certo" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
 
@@ -77,7 +79,7 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selVersao, selEsfo
     caixa.hidden = !visivel || !selModelo.options.length;
     if (caixa.hidden) { fechar(); return; }
     // Nenhum que roda (todos apagados): o botão diz isso em vez de mostrar um modelo que não dá para usar.
-    const m = selModelo.selectedOptions[0] ?? { value: '', text: 'Sem modelo' }, e = selEsforco.selectedOptions[0], versao = selVersao?.selectedOptions[0];
+    const m = selModelo.selectedOptions[0] ?? { value: '', text: tx('Sem modelo') }, e = selEsforco.selectedOptions[0], versao = selVersao?.selectedOptions[0];
     const nome = versao ? `${m.text} ${versao.text}` : m.text;
     const ic = botao.querySelector('.cv-seletor-ic'); ic.innerHTML = iconeDoModelo(m.value, m.text);
     botao.querySelector('.cv-seletor-nome').textContent = nome;
@@ -86,12 +88,12 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selVersao, selEsfo
     // Marcado mas sem rodar (o modelo salvo no Configurar da Prospecção, sem a chave): o botão diz isso no lugar do esforço.
     const semUso = Boolean(m.dataset?.aviso);
     botao.classList.toggle('sem-uso', semUso);
-    botao.querySelector('.cv-seletor-esforco').textContent = semUso ? 'Não conectado' : temEsforco ? maiuscula(e.text) : '';
+    botao.querySelector('.cv-seletor-esforco').textContent = semUso ? tx('Não conectado') : temEsforco ? maiuscula(e.text) : '';
     botao.querySelector('.cv-seletor-ponto').hidden = !semUso && !temEsforco;
     const tudoFixo = fixo && (esforcoFixo || !temEsforco);
     botao.classList.toggle('fixo', tudoFixo);
-    const rotulo = `Modelo e esforço: ${nome}${semUso ? ', não conectado' : temEsforco ? `, ${e.text}` : ''}${tudoFixo ? '. Fixo neste card' : fixo ? '. Modelo fixo neste card' : ''}`;
-    botao.setAttribute('aria-label', rotulo); botao.title = tudoFixo ? 'Fixo neste card' : fixo ? 'Trocar o esforço' : 'Trocar o modelo e o esforço';
+    const rotulo = tx`Modelo e esforço: ${nome}${semUso ? tx(', não conectado') : temEsforco ? `, ${e.text}` : ''}${tudoFixo ? tx('. Fixo neste card') : fixo ? tx('. Modelo fixo neste card') : ''}`;
+    botao.setAttribute('aria-label', rotulo); botao.title = tudoFixo ? tx('Fixo neste card') : fixo ? tx('Trocar o esforço') : tx('Trocar o modelo e o esforço');
     desenharOpcoes({ listaModelos, listaVersoes, blocoVersoes, listaEsforcos, blocoEsforco }, fixo, esforcoFixo, temEsforco, () => fechar(true));
     for (const e of espelhos) desenharOpcoes(e, fixo, esforcoFixo, temEsforco, () => {});
     nota.textContent = notaTexto; nota.hidden = !notaTexto;
@@ -150,13 +152,13 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selVersao, selEsfo
     listaContas.setAttribute('role', travada ? 'group' : 'radiogroup');
     if (carregando) { listaContas.replaceChildren(ossoDaConta()); return; }
     redesenhar(listaContas, 'conta', contas.itens.map((c) => {
-      const marcada = c.nome === contas.escolhida, fala = (rotulo, uso) => `${rotulo} ${uso === null ? 'sem leitura' : `${uso}% usado`}`;
+      const marcada = c.nome === contas.escolhida, fala = (rotulo, uso) => (uso === null ? tx`${rotulo} sem leitura` : tx`${rotulo} ${uso}% usado`);
       const certo = no('span', 'cv-conta-certo'); if (marcada) certo.innerHTML = CERTO;
-      const partes = [no('span', 'cv-conta-nome', c.nome), certo, ...linhaDoUso('5 horas', c.cincoHoras), ...linhaDoUso('semana', c.semana)];
+      const partes = [no('span', 'cv-conta-nome', nomeDoLogin(c.nome)), certo, ...linhaDoUso(tx('5 horas'), c.cincoHoras), ...linhaDoUso(tx('semana'), c.semana)];
       let linha;
       if (travada) { linha = no('div', 'cv-conta'); linha.setAttribute('role', 'group'); linha.dataset.contaFixa = c.nome; linha.append(...partes); }
       else linha = radio(partes, marcada, false, () => mudar(selConta, c.nome), 'cv-conta', 'conta', c.nome);
-      linha.setAttribute('aria-label', `${c.nome}, ${fala('5 horas', c.cincoHoras)}, ${fala('semana', c.semana)}`);
+      linha.setAttribute('aria-label', `${nomeDoLogin(c.nome)}, ${fala(tx('5 horas'), c.cincoHoras)}, ${fala(tx('semana'), c.semana)}`);
       return linha;
     }));
   }
@@ -170,14 +172,14 @@ const no = (tag, classe, texto) => { const e = document.createElement(tag); if (
 // Uma janela da conta: o nome, a barra e a porcentagem usada, na mesma régua do cartão de limites (âmbar com 20% ou menos
 // sobrando, rosa em 100%). O número está sempre escrito: a cor nunca é o único sinal.
 function linhaDoUso(rotulo, uso) {
-  const barra = no('span', 'cv-conta-barra'), cheio = no('i'), pct = no('span', 'cv-conta-pct', uso === null ? 'sem leitura' : `${uso}%`);
+  const barra = no('span', 'cv-conta-barra'), cheio = no('i'), pct = no('span', 'cv-conta-pct', uso === null ? tx('sem leitura') : `${uso}%`);
   cheio.style.setProperty('--usado', `${uso ?? 0}%`); barra.append(cheio);
   barra.dataset.uso = pct.dataset.uso = estadoDoRestante(uso === null ? null : 100 - uso);
   return [no('span', 'cv-conta-janela', rotulo), barra, pct];
 }
 function ossoDaConta() {
   const linha = no('div', 'cv-conta cv-conta-osso');
-  linha.append(no('span', 'visually-hidden', 'Carregando as contas'), ...['nome', 'janela', 'barra', 'pct', 'janela', 'barra', 'pct'].map((parte) => no('span', `cv-osso cv-osso-${parte}`)));
+  linha.append(no('span', 'visually-hidden', tx('Carregando as contas')), ...['nome', 'janela', 'barra', 'pct', 'janela', 'barra', 'pct'].map((parte) => no('span', `cv-osso cv-osso-${parte}`)));
   return linha;
 }
 
@@ -192,10 +194,10 @@ export function seletorNoFormulario({ id, selModelo, selEsforco, nota = '' }) {
   const seta = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); seta.setAttribute('class', 'cv-seletor-seta'); seta.setAttribute('viewBox', '0 0 24 24'); seta.setAttribute('aria-hidden', 'true');
   const traco = document.createElementNS('http://www.w3.org/2000/svg', 'path'); traco.setAttribute('d', 'm6 9 6 6 6-6'); seta.append(traco);
   botao.append(ic, nome, ponto, esforco, seta);
-  menu.id = `${id}-menu`; menu.hidden = true; menu.setAttribute('role', 'dialog'); menu.setAttribute('aria-label', 'Modelo e esforço');
-  const tModelos = no('p', 'cv-menu-titulo', 'Modelo'), listaModelos = no('div', 'cv-menu-modelos');
+  menu.id = `${id}-menu`; menu.hidden = true; menu.setAttribute('role', 'dialog'); menu.setAttribute('aria-label', tx('Modelo e esforço'));
+  const tModelos = no('p', 'cv-menu-titulo', tx('Modelo')), listaModelos = no('div', 'cv-menu-modelos');
   tModelos.id = `${id}-t-modelos`; listaModelos.setAttribute('role', 'radiogroup'); listaModelos.setAttribute('aria-labelledby', tModelos.id);
-  const blocoEsforco = no('div', 'cv-menu-bloco-esforco'), tEsforco = no('p', 'cv-menu-titulo', 'Esforço'), listaEsforcos = no('div', 'cv-menu-esforcos');
+  const blocoEsforco = no('div', 'cv-menu-bloco-esforco'), tEsforco = no('p', 'cv-menu-titulo', tx('Esforço')), listaEsforcos = no('div', 'cv-menu-esforcos');
   tEsforco.id = `${id}-t-esforco`; listaEsforcos.setAttribute('role', 'radiogroup'); listaEsforcos.setAttribute('aria-labelledby', tEsforco.id);
   blocoEsforco.append(tEsforco, listaEsforcos);
   const notaEl = no('p', 'cv-menu-nota');

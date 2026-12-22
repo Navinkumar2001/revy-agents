@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MAGIC } from '../../ops/empresa/projetos.mjs';
 import { erro } from './skills.mjs';
+import { idiomaValido } from './idioma.mjs';
 import { lerJson } from '../../ops/comum/util.mjs';
 import { pastaPerfis } from "../../ops/comum/caminhos.mjs";
 
@@ -50,12 +51,19 @@ export function preferenciasDe(raiz, id) {
   return { tecnico: d.tecnico === true, escolhas };
 }
 
+// null: a pessoa não escolheu, e vale o cookie ou o idioma da instalação (idioma.mjs).
+export const idiomaEscolhido = (raiz, id) => { const v = lerPerfilJson(raiz, conferir(id)).idioma; return idiomaValido(v) ? v : null; };
+
 export function salvarPreferencias(raiz, id, dados) {
   conferir(id);
   const atual = lerPerfilJson(raiz, id), novo = { ...atual };
   if (dados?.tecnico !== undefined) {
     if (typeof dados.tecnico !== 'boolean') throw erro(400, 'Detalhes técnicos: ligado ou desligado.');
     novo.tecnico = dados.tecnico;
+  }
+  if (dados?.idioma !== undefined) {
+    if (!idiomaValido(dados.idioma)) throw erro(400, 'Escolha um idioma da lista.');
+    novo.idioma = dados.idioma;
   }
   if (dados?.escolha !== undefined) {
     const { agente, modelo, esforco } = dados.escolha ?? {};

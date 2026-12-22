@@ -9,12 +9,12 @@ test("linkDoCard usa o domínio sem espaços e em minúsculas; sem domínio dá 
 });
 
 test("textoDoAviso: uma linha só, motivo cortado em 200 com reticências, link no fim", () => {
-  const travou = { estado: "travou", titulo: "Somar", repo: "gacherubini/x", motivo: "a mesma falha 3 vezes" };
-  assert.equal(textoDoAviso(travou, { link: null }), "Travou: Somar (gacherubini/x): a mesma falha 3 vezes");
-  assert.equal(textoDoAviso({ ...travou, estado: "pr-pronta" }, { link: "https://p.com/c" }), "PR pronta: Somar (gacherubini/x) https://p.com/c");
+  const travou = { estado: "travou", titulo: "Somar", repo: "gustavocardoso/x", motivo: "a mesma falha 3 vezes" };
+  assert.equal(textoDoAviso(travou, { link: null }), "Travou: Somar (gustavocardoso/x): a mesma falha 3 vezes");
+  assert.equal(textoDoAviso({ ...travou, estado: "pr-pronta" }, { link: "https://p.com/c" }), "PR pronta: Somar (gustavocardoso/x) https://p.com/c");
   const longo = textoDoAviso({ ...travou, motivo: `linha um\n\n  linha   dois ${"x".repeat(400)}` }, {});
   assert.doesNotMatch(longo, /\n/);
-  assert.match(longo, /^Travou: Somar \(gacherubini\/x\): linha um linha dois x+…$/);
+  assert.match(longo, /^Travou: Somar \(gustavocardoso\/x\): linha um linha dois x+…$/);
   assert.equal(longo.split(": ").slice(2).join(": ").length, 201);
   assert.equal(textoDoAviso({ estado: "fazendo", titulo: "t", repo: "r" }, {}), null);
 });
@@ -158,10 +158,10 @@ test("plano e resposta: só para card ligado ao Telegram e só pelo bot do agent
 });
 
 test("push do card: evento e número, nunca o começo do pedido; o título só se é curto e não é o pedido; Telegram e sino iguais", async () => {
-  const pedido = "No repo gacherubini/revy-teste-cards: crie um arquivo ola.md com uma linha dizendo oi";
-  const rapido = { numero: 12, titulo: pedido.slice(0, 70), pedido, repo: "gacherubini/revy-teste-cards", estado: "pr-pronta", conversa: "c1", pessoa: "ana", agente: "zq-cards-8" };
+  const pedido = "No repo gustavocardoso/revy-teste-cards: crie um arquivo ola.md com uma linha dizendo oi";
+  const rapido = { numero: 12, titulo: pedido.slice(0, 70), pedido, repo: "gustavocardoso/revy-teste-cards", estado: "pr-pronta", conversa: "c1", pessoa: "ana", agente: "zq-cards-8" };
   assert.equal(tituloDoPushDoCard(rapido, "pr-pronta"), "PR pronta · card #12");
-  assert.equal(tituloDoPushDoCard({ ...rapido, titulo: "No repo gacherubini" }, "travou"), "Travou · card #12", "curto, mas é o começo do pedido");
+  assert.equal(tituloDoPushDoCard({ ...rapido, titulo: "No repo gustavocardoso" }, "travou"), "Travou · card #12", "curto, mas é o começo do pedido");
   assert.equal(tituloDoPushDoCard({ ...rapido, titulo: "Botão de exportar" }, "travou"), "Travou · card #12: Botão de exportar");
   assert.equal(tituloDoPushDoCard({ ...rapido, titulo: "Um título que passa bem dos quarenta caracteres" }, "plano"), "Plano para aprovar · card #12");
   const chamados = [], telegrama = [];
@@ -169,7 +169,7 @@ test("push do card: evento e número, nunca o começo do pedido; o título só s
   await a.depois({ estado: "fazendo" }, rapido);
   assert.equal(chamados[0].tituloDoPush, "PR pronta · card #12");
   assert.equal(chamados[0].titulo, `PR pronta: ${rapido.titulo}`, "o sino segue com o título de sempre");
-  assert.equal(telegrama[0], `PR pronta: ${rapido.titulo} (gacherubini/revy-teste-cards)`, "o Telegram segue igual");
+  assert.equal(telegrama[0], `PR pronta: ${rapido.titulo} (gustavocardoso/revy-teste-cards)`, "o Telegram segue igual");
 });
 
 test("foco: só o aviso de plano, pergunta, PR pronta ou travou pede o foco do Telegram; a fala do card e a linha solta não", async () => {

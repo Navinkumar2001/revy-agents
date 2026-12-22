@@ -1,5 +1,6 @@
 // Regras da lista de agentes da barra lateral, sem DOM: a ordem (a mesma da Equipe), o sinal de cada agente e as
 // conversas do agente aberto por dia. Quem desenha é trilho.js (agentes) e conversa.js (conversas).
+import { tx } from './idioma.mjs';
 import { horaCurta, meiaNoite, organizar } from './equipe-lista.mjs';
 
 // `esperando`: { id: pedidos esperando o sim }; `trabalhando`: Set de ids com turno em curso. Espera ganha de trabalhando.
@@ -11,7 +12,7 @@ export function agentesDaBarra({ agentes, aberto = null, esperando = {}, trabalh
   });
 }
 
-const DIAS = ['Hoje', 'Ontem', 'Antes'];
+const DIAS = [tx('Hoje'), tx('Ontem'), tx('Antes')];
 
 // Na ordem da lista (a do servidor, mais recente em cima). Hora: "09:47" em Hoje e Ontem, depois a da Equipe ("qui", "07/12").
 // Data ilegível: sem hora, em Antes.
@@ -20,7 +21,7 @@ export function conversasPorDia(conversas, agora = new Date()) {
   for (const conversa of conversas ?? []) {
     const d = new Date(conversa.quando);
     const dias = conversa.quando && !Number.isNaN(d.getTime()) ? Math.round((meiaNoite(agora) - meiaNoite(d)) / 86400000) : null;
-    const dia = dias === null || dias > 1 ? 'Antes' : dias === 1 ? 'Ontem' : 'Hoje';
+    const dia = dias === null || dias > 1 ? tx('Antes') : dias === 1 ? tx('Ontem') : tx('Hoje');
     grupos.get(dia).push({ conversa, hora: dias === null ? '' : horaCurta(d, dias === 1 ? d : agora) });
   }
   return DIAS.map((dia) => ({ dia, itens: grupos.get(dia) })).filter((g) => g.itens.length);

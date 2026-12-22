@@ -2,6 +2,7 @@
 // viva do topo: `node --test a b c` vira "Rodando testes · 3 arquivos". O comando inteiro continua no Trace e no "ver comando"
 // da linha. Só cálculo, sem `document`. Vale para todo agente: olha só o texto do comando.
 
+import { tx } from './idioma.mjs';
 const MAX_CRU = 60;
 const TESTE = /\.(test|spec)\.[cm]?[jt]sx?$/;
 
@@ -110,8 +111,8 @@ function ler(p) {
   }
   if (/^(grep|rg|find|fd|ag)$/.test(c0)) return { frase: 'Procurando nos arquivos', peso: 0 };
   if (/^(cat|head|tail|sed|less|wc|awk|jq|nl|stat|file)$/.test(c0) || c0 === 'ls') return { frase: 'Lendo arquivos', peso: 0 };
-  if (c0 === 'python3' || c0 === 'python') return { frase: 'Rodando um script', detalhe: ws.length > 1 && c1 !== '-' && c1 !== '-c' ? nome(c1) : 'Python', peso: 0 };
-  if (c0 === 'node' && (c1 === '-e' || c1 === '--eval' || c1 === '-p')) return { frase: 'Rodando um script', detalhe: 'Node', peso: 0 };
+  if (c0 === 'python3' || c0 === 'python') return { frase: 'Rodando um script', detalhe: ws.length > 1 && c1 !== '-' && c1 !== '-c' ? nome(c1) : tx('Python'), peso: 0 };
+  if (c0 === 'node' && (c1 === '-e' || c1 === '--eval' || c1 === '-p')) return { frase: 'Rodando um script', detalhe: tx('Node'), peso: 0 };
   if (/^(systemctl|journalctl|ps|pgrep|free|df|uptime|top)$/.test(c0)) return { frase: 'Olhando o servidor', peso: 0 };
   if (c0 === 'curl' || c0 === 'wget') return { frase: 'Chamando um endereço', peso: 0 };
   if (/^(rm|mkdir|cp|mv|touch|ln|chmod)$/.test(c0)) return { frase: 'Mexendo nos arquivos', peso: 0 };
@@ -124,8 +125,8 @@ function testesDe(arquivos, peso, frase = 'Rodando testes') {
 }
 function contarTestes(unicos, frase) {
   if (unicos.length === 1 && !/\*/.test(unicos[0])) return { frase, detalhe: nome(unicos[0]) };
-  if (unicos.some((a) => /\*/.test(a))) return { frase, detalhe: unicos.length === 1 ? nome(unicos[0]) : `${unicos.length} grupos de arquivos` };
-  return { frase, detalhe: `${unicos.length} arquivos` };
+  if (unicos.some((a) => /\*/.test(a))) return { frase, detalhe: unicos.length === 1 ? nome(unicos[0]) : tx`${unicos.length} grupos de arquivos` };
+  return { frase, detalhe: tx`${unicos.length} arquivos` };
 }
 
 // `cmd`: o comando como o passo o guardou. Devolve { frase, detalhe } (detalhe pode ser ''). Comando que nenhuma regra lê: a

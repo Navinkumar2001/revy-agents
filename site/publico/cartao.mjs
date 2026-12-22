@@ -1,28 +1,29 @@
 // Cartão de status de cada resposta do agente: estado, frase do momento e resumo, a partir dos passos do turno
 // (passos.mjs). Sem `document` aqui: conversa.js desenha. Spec: docs/superpowers/specs/2026-12-02-chat-legivel-design.md.
+import { tx } from './idioma.mjs';
 import { decisaoDoPasso, situacaoDaAprovacao } from './passos.mjs';
 
-export const PILULA = { trabalhando: 'Trabalhando', esperando: 'Esperando você', pronto: 'Pronto', erro: 'Deu erro', parado: 'Parado' };
+export const PILULA = { trabalhando: tx('Trabalhando'), esperando: tx('Esperando você'), pronto: tx('Pronto'), erro: tx('Deu erro'), parado: tx('Parado') };
 
 // Frase do passo (a mesma dos servidores: ops/agente/passos.mjs e ops/claude-code/fluxo.mjs) -> fonte no resumo.
 const FONTES = {
-  'Olhando a agenda': 'agenda',
-  'Lendo o e-mail': 'e-mail', 'Mandando o e-mail': 'e-mail',
+  'Olhando a agenda': tx('agenda'),
+  'Lendo o e-mail': tx('e-mail'), 'Mandando o e-mail': tx('e-mail'),
   'Olhando o GitHub': 'GitHub', 'Mexendo no GitHub': 'GitHub',
-  'Olhando o Linear': 'Linear',
+  'Olhando o Linear': tx('Linear'),
   'Olhando o LinkedIn': 'LinkedIn',
   // WhatsApp pessoal (ops/conexoes/whatsapp-pessoal/rastro.mjs): sem estar aqui, a linha virava "Trabalhando" com o rótulo em mono.
   'Olhando o seu WhatsApp': 'WhatsApp', 'Mandando a mensagem no WhatsApp': 'WhatsApp',
-  'Olhando o Drive': 'Drive',
-  'Lendo as anotações': 'anotações', 'Anotando': 'anotações', 'Anotando uma preferência': 'anotações',
-  'Olhando os lembretes': 'lembretes',
+  'Olhando o Drive': tx('Drive'),
+  'Lendo as anotações': tx('anotações'), 'Anotando': tx('anotações'), 'Anotando uma preferência': tx('anotações'),
+  'Olhando os lembretes': tx('lembretes'),
   'Propondo uma skill': 'skills',
-  'Lendo arquivos': 'arquivos', 'Editando arquivos': 'arquivos', 'Procurando nos arquivos': 'arquivos', 'Gerando o arquivo': 'arquivos',
-  'Rodando um comando': 'comandos', 'Lendo a saída de um comando': 'comandos', 'Acompanhando um comando': 'comandos', 'Parando um comando': 'comandos',
+  'Lendo arquivos': tx('arquivos'), 'Editando arquivos': tx('arquivos'), 'Procurando nos arquivos': tx('arquivos'), 'Gerando o arquivo': tx('arquivos'),
+  'Rodando um comando': tx('comandos'), 'Lendo a saída de um comando': tx('comandos'), 'Acompanhando um comando': tx('comandos'), 'Parando um comando': tx('comandos'),
   'Seguindo um procedimento': 'skills', 'Montando o plano': null, 'Perguntando a você': null,
   'Pesquisando na web': 'web', 'Lendo uma página': 'web',
-  'Usando o navegador': 'navegador',
-  'Pedindo à prospecção': 'prospecção', 'Olhando a prospecção': 'prospecção', 'Buscando lojas no Maps': 'prospecção', 'Escrevendo um rascunho': 'prospecção', 'Pesquisando o nicho': 'prospecção',
+  'Usando o navegador': tx('navegador'),
+  'Pedindo à prospecção': tx('prospecção'), 'Olhando a prospecção': tx('prospecção'), 'Buscando lojas no Maps': tx('prospecção'), 'Escrevendo um rascunho': tx('prospecção'), 'Pesquisando o nicho': tx('prospecção'),
   'Chamada ao modelo': null, 'Perguntando a um agente': null, 'Trabalhando': null, 'Procurando a ferramenta': null, 'Delegando uma parte': null, 'Esperando as partes': null, 'Organizando as tarefas': null,
 };
 // Rótulos gravados antes de 2 dez 2026 (histórico do banco).
@@ -82,10 +83,10 @@ const daTool = passos => (Array.isArray(passos) ? passos : []).filter(p => p && 
 export function fontesDoResumo(passos) {
   const feitos = daTool(passos);
   const fontes = [...new Set(feitos.map(p => fonteDoPasso(p.rotulo)).filter(Boolean))];
-  if (!fontes.length) return feitos.length === 1 ? '1 passo' : `${feitos.length} passos`;
+  if (!fontes.length) return feitos.length === 1 ? tx('1 passo') : tx`${feitos.length} passos`;
   if (fontes.length === 1) return fontes[0];
-  if (fontes.length <= 3) return `${fontes.slice(0, -1).join(', ')} e ${fontes.at(-1)}`;
-  return `${fontes.slice(0, 2).join(', ')} e mais ${fontes.length - 2}`;
+  if (fontes.length <= 3) return tx`${fontes.slice(0, -1).join(', ')} e ${fontes.at(-1)}`;
+  return tx`${fontes.slice(0, 2).join(', ')} e mais ${fontes.length - 2}`;
 }
 
 export function estadoDoCartao({ passos, fim, parado, aprovacoes, pergunta, agora }) {

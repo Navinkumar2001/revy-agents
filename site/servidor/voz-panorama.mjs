@@ -15,11 +15,11 @@ import { listarProjetos, podeVer } from '../../ops/empresa/projetos.mjs';
 import { contasDoRegistro, contasPermitidas, podeUsar } from '../../ops/conexoes/composio-donas.mjs';
 import { nomeDe } from './perfil.mjs';
 import { ehObjeto as objeto } from '../../ops/comum/util.mjs';
+import { fuso } from '../../ops/comum/fuso.mjs';
 
 export const LIMITE_CAMADA = 5000;
 export const LIMITE_TOTAL = 20000;
 export const TEMPO_FONTE_MS = 8000;
-const FUSO = 'America/Sao_Paulo';
 const CONTROLES = new RegExp('[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u2028\\u2029]', 'g');
 // Faltou conexão no app: a camada é pulada em silêncio (diferente de erro, que vira "indisponível").
 export class SemConexao extends Error {}
@@ -35,7 +35,7 @@ export function limitar(texto, max) {
   return `${(nl > max * 0.5 ? corte.slice(0, nl) : corte).trimEnd()}…`;
 }
 
-const data = (iso, opcoes) => { const ms = Date.parse(iso); return Number.isNaN(ms) ? '' : new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO, ...opcoes }).format(new Date(ms)); };
+const data = (iso, opcoes) => { const ms = Date.parse(iso); return Number.isNaN(ms) ? '' : new Intl.DateTimeFormat('pt-BR', { timeZone: fuso(), ...opcoes }).format(new Date(ms)); };
 const diaCurto = (iso) => data(iso, { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', '');
 const hora = (iso) => data(iso, { hour: '2-digit', minute: '2-digit' });
 const dia = (iso) => data(iso, { day: '2-digit', month: '2-digit' });

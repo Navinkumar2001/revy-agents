@@ -112,9 +112,11 @@ test("principal: sucesso 0; uso errado 2; sem terminal 2; Ctrl-C 130; erro 1, ca
 
 test("CLI sem terminal: sai 2 com a mensagem do terminal e não toca no .env", (t) => {
   const { raiz } = montar(t);
-  const r = spawnSync(process.execPath, [SCRIPT, "chave", "anthropic"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, BRAIN_RAIZ: raiz } });
-  assert.equal(r.status, 2);
-  assert.match(r.stderr, /sem terminal: rode `node ops\/agente\/modelos\.mjs chave anthropic`/);
+  for (const [REVY_IDIOMA, frase] of [["pt", "sem terminal: rode"], ["en", "no terminal: run"]]) {
+    const r = spawnSync(process.execPath, [SCRIPT, "chave", "anthropic"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, BRAIN_RAIZ: raiz, REVY_IDIOMA } });
+    assert.equal(r.status, 2);
+    assert.ok(r.stderr.includes(`${frase} \`node ops/agente/modelos.mjs chave anthropic\``), r.stderr);
+  }
   assert.equal(existsSync(join(raiz, ".env")), false);
 });
 

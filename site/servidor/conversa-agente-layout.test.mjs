@@ -531,7 +531,7 @@ const PERGUNTA = { id: 'p1', perguntas: [
   { question: 'Quais telas?', header: 'Telas', multiSelect: true, options: [{ label: 'Lista', description: '' }, { label: 'Detalhe', description: '' }] },
 ] };
 const CARD = (extra = {}, card = {}) => ({
-  card: { numero: 7, titulo: 'Fazer a tela X', repo: 'gacherubini/app-a', estado: 'fazendo', etapa: 'dev', conversa: ID(7), atualizado: '2026-12-10T15:00:00Z', pr: null, motivo: null, esperandoVoce: false, ...card },
+  card: { numero: 7, titulo: 'Fazer a tela X', repo: 'gustavocardoso/app-a', estado: 'fazendo', etapa: 'dev', conversa: ID(7), atualizado: '2026-12-10T15:00:00Z', pr: null, motivo: null, esperandoVoce: false, ...card },
   etapas: [{ etapa: 'grill', estado: 'feita' }, { etapa: 'produto', estado: 'feita' }, { etapa: 'design', estado: 'pulada' }, { etapa: 'aprovacao', estado: 'feita' }, { etapa: 'dev', estado: 'agora' }, { etapa: 'pr', estado: 'falta' }],
   arquivos: { decisoes: '- escolhi A', spec: '# Spec\n\nFazer a tela.' }, perguntaAberta: null, podeMandarNaMain: false, ...extra,
 });
@@ -909,10 +909,10 @@ test('esteira: Pedir mudança manda o texto para /api/esteira/mudar', sem, async
 });
 
 test('esteira: Mandar na main só existe quando o servidor permite', sem, async (t) => {
-  const sem_ = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ podeMandarNaMain: false }, { estado: 'pr-pronta', etapa: 'pr', pr: 'https://github.com/gacherubini/app-a/pull/3' }) }) });
+  const sem_ = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ podeMandarNaMain: false }, { estado: 'pr-pronta', etapa: 'pr', pr: 'https://github.com/gustavocardoso/app-a/pull/3' }) }) });
   await sem_.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
   assert.equal(await sem_.p.getByRole('button', { name: 'Mandar na main' }).count(), 0);
-  assert.equal(await sem_.p.locator('#faixa-esteira a.es-link').getAttribute('href'), 'https://github.com/gacherubini/app-a/pull/3');
+  assert.equal(await sem_.p.locator('#faixa-esteira a.es-link').getAttribute('href'), 'https://github.com/gustavocardoso/app-a/pull/3');
   assert.equal(await sem_.p.locator('#faixa-esteira a.es-link').innerText(), 'Ver as mudanças');
   const com = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ podeMandarNaMain: true }, { estado: 'pr-pronta', etapa: 'pr' }) }) });
   await com.p.getByRole('button', { name: 'Mandar na main' }).click();
@@ -1192,7 +1192,7 @@ test('esteira: na conversa do card, modelo, esforço e conta ficam travados com 
   assert.equal(await r.p.locator('#escolher-esforco option:checked').innerText(), 'máximo');
   await abrirPassos(r);
   assert.equal(await r.p.locator('#faixa-esteira .ps-onde').innerText(), 'Em App a');
-  assert.equal(await r.p.locator('#faixa-esteira .ps-onde').getAttribute('title'), 'gacherubini/app-a · projeto app-a');
+  assert.equal(await r.p.locator('#faixa-esteira .ps-onde').getAttribute('title'), 'gustavocardoso/app-a · projeto app-a');
   assert.match(await r.p.locator('#faixa-esteira .ps-onde').evaluate((e) => getComputedStyle(e).fontFamily), /Manrope/);
   assert.equal(r.gets.some((g) => g === '/api/esteira/opcoes'), false, 'o card traz o que precisa');
   // No menu do card, só a conta dele, sem botão.
@@ -1299,7 +1299,7 @@ test('esteira: os avisos do card aparecem como texto, do mais novo ao mais velho
 });
 
 test('esteira: o link da PR só vale para github.com', sem, async (t) => {
-  for (const pr of ['https://evil.example/gacherubini/app-a/pull/3', 'javascript:alert(1)', 'https://github.com.evil.example/x']) {
+  for (const pr of ['https://evil.example/gustavocardoso/app-a/pull/3', 'javascript:alert(1)', 'https://github.com.evil.example/x']) {
     const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({}, { estado: 'pr-pronta', etapa: 'pr', pr }) }) });
     await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
     assert.equal(await r.p.locator('#faixa-esteira a').count(), 0, pr);
@@ -1633,8 +1633,8 @@ test('fotos: a pergunta de desfazer no card travado, 1440 e 390, claro e escuro'
 });
 
 test('esteira: comentário de terceiro na PR aparece como texto, Ignorar faz POST em /api/esteira/comentario e o bloco passa a dizer Ignorado', sem, async (t) => {
-  const comentarios = [{ id: 'rc-1', autor: 'fulano', texto: '<img src=x onerror=alert(1)> ajuste isto', url: 'https://github.com/gacherubini/app-a/pull/3#rc-1', local: 'a.mjs:9' }];
-  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ comentarios }, { estado: 'pr-pronta', etapa: 'pr', pr: 'https://github.com/gacherubini/app-a/pull/3' }) }) });
+  const comentarios = [{ id: 'rc-1', autor: 'fulano', texto: '<img src=x onerror=alert(1)> ajuste isto', url: 'https://github.com/gustavocardoso/app-a/pull/3#rc-1', local: 'a.mjs:9' }];
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ comentarios }, { estado: 'pr-pronta', etapa: 'pr', pr: 'https://github.com/gustavocardoso/app-a/pull/3' }) }) });
   await r.p.locator('.es-comentario').waitFor();
   assert.match(await r.p.locator('.es-comentario').innerText(), /Comentário de fulano[\s\S]*<img src=x onerror=alert\(1\)> ajuste isto/);
   assert.equal(await r.p.locator('.es-comentario img').count(), 0);
@@ -1648,7 +1648,7 @@ test('esteira: comentário de terceiro na PR aparece como texto, Ignorar faz POS
 });
 // ---- Design: a aprovação é uma fala com o link da tela (aberta em outra aba, origem opaca) e o plano recolhido ----
 const DESIGN_TESTE = '<!doctype html><html><head><style>body{margin:0;font:16px system-ui;background:#f6f3ee}h1{margin:24px}</style></head><body><h1>Tela de teste</h1><script>document.body.dataset.rodou = "1"</script></body></html>';
-const LINHA_DO_CARD = { numero: 7, agente: 'desenvolvedor-2', pessoa: 'ana', repo: 'gacherubini/app-a', projeto: 'app-a', conta: null, titulo: 'Fazer a tela X', pedido: 'x', estado: 'spec-para-aprovar', etapa: 'aprovacao', volta: 0, sem_progresso: 0, conversa: ID(7), atualizado: '2026-12-10T15:00:00Z', limpo_em: null };
+const LINHA_DO_CARD = { numero: 7, agente: 'desenvolvedor-2', pessoa: 'ana', repo: 'gustavocardoso/app-a', projeto: 'app-a', conta: null, titulo: 'Fazer a tela X', pedido: 'x', estado: 'spec-para-aprovar', etapa: 'aprovacao', volta: 0, sem_progresso: 0, conversa: ID(7), atualizado: '2026-12-10T15:00:00Z', limpo_em: null };
 // Só a leitura do card 7 tem linha; o resto do painel lê vazio.
 const bancoDoCard = async () => ({ consultar: async (sql, v) => ({ rows: /from esteira_cards where numero = \$1/.test(sql) && Number(v?.[0]) === 7 ? [LINHA_DO_CARD] : [] }) });
 const PARA_APROVAR = { estado: 'spec-para-aprovar', etapa: 'aprovacao' };
@@ -2562,7 +2562,7 @@ test('gasto: card pronto ou concluído com dado ganha a linha apagada; sem dado,
 
 // ---- Passos: o trilho da conversa do card ----
 const ETAPAS_MS = [{ etapa: 'grill', estado: 'feita', ms: 180_000 }, { etapa: 'produto', estado: 'feita', ms: 360_000 }, { etapa: 'aprovacao', estado: 'feita' }, { etapa: 'dev', estado: 'agora', ms: 38 * 60_000 }, { etapa: 'qa', estado: 'falta' }, { etapa: 'review', estado: 'falta' }, { etapa: 'pr', estado: 'falta' }];
-const PR_URL = 'https://github.com/gacherubini/app-a/pull/3';
+const PR_URL = 'https://github.com/gustavocardoso/app-a/pull/3';
 
 test('passos: tocar no trilho abre a lista com o tempo, os links e "Em <lugar>"; Esc fecha e devolve o foco; o nível e a lista não ficam abertos juntos', sem, async (t) => {
   const r = await abrir(t, DO_CARD, { preparar: comNivel({ card: COM_NIVEL('normal', true, { etapas: ETAPAS_MS }) }) });
@@ -3372,7 +3372,8 @@ test('bloco no card: a etapa que roda é o bloco vivo com grupos; as feitas são
   assert.match(await bloco.locator('.cv-cartao-tempo').innerText(), /^1 min$/, 'conta do começo do turno no servidor');
   // Os grupos: a fala no título, o selo verde do resultado, a falha contada; só o atual aberto.
   const grupos = bloco.locator('.bt-grupo');
-  const nomes = await grupos.locator(':scope > summary').allInnerTexts().then((l) => l.map((x) => x.replace(/\s+/g, ' ').trim()));
+  // Um elemento no meio de uma troca devolve o texto sem os espaços do layout: lê até ele estar desenhado.
+  const nomes = await (await r.p.waitForFunction(() => { const l = [...document.querySelectorAll('.cv-msg.digitando .cv-cartao.bt.ao-vivo .bt-grupo > summary')]; return l.length >= 3 && l.every((x) => x.isConnected && x.getClientRects().length) && l.map((x) => x.innerText.replace(/\s+/g, ' ').trim()); })).jsonValue();
   assert.deepEqual(nomes, ['Rodando os testes do que mudou · 3 passos Testes passaram', 'Revisando o código · 3 passos 1 falhou', 'Dois testes falharam e nenhum toca no que mudei. Rodo os mesmos na main para ver se já falhavam antes · 3 passos']);
   assert.equal(await grupos.nth(0).locator('.bt-selo:not(.ruim)').count(), 1);
   assert.deepEqual(await grupos.evaluateAll((l) => l.map((d) => d.open)), [false, false, true]);
@@ -4891,9 +4892,10 @@ test('na hora: no card com a etapa rodando, a fala aparece já e ganha "Na fila"
   assert.equal(await r.p.locator('#conversa > .cv-msg.digitando').count(), 1, 'o bloco ao vivo é o "pensando": nada de outro');
   await r.p.evaluate(() => { [...document.querySelectorAll('#conversa > .cv-msg.user')].at(-1).dataset.marca = 'fala'; });
   r.p.segurado.soltar();
-  await r.p.locator('#conversa > .cv-msg.user.na-fila').waitFor();
-  assert.equal(await r.p.locator('#conversa > .cv-msg.user.na-fila').getAttribute('data-marca'), 'fala', 'o mesmo elemento ganhou a marca');
-  assert.match(await r.p.locator('#conversa > .cv-msg.user.na-fila').innerText(), /Na fila/);
+  // Tudo numa leitura só: em máquina lenta a releitura seguinte já tira o "Na fila".
+  const naFila = await (await r.p.waitForFunction(() => { const f = document.querySelector('#conversa > .cv-msg.user.na-fila'); return f && { marca: f.dataset.marca, texto: f.innerText }; })).jsonValue();
+  assert.equal(naFila.marca, 'fala', 'o mesmo elemento ganhou a marca');
+  assert.match(naFila.texto, /Na fila/);
   assert.equal((await telaDoEnvio(r.p, texto)).falas, 1);
   assert.deepEqual(r.erros, []);
 });

@@ -30,6 +30,7 @@ import { copiarModelo, donoDaInstalacao, garantirGit, identidadeDoGit, MODELO_WO
 import { PEDIDO_DE_REINICIO, PEDIDOS_DO_APP } from "../operacao/servico.mjs";
 import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 import { definirSenha, lerSenhas, MIN_SENHA, pedirSenhaNova } from "../pessoas/senha.mjs";
+import { noIdioma } from "./idioma.mjs";
 import { abrirGrupo, matarGrupo } from "./processos.mjs";
 
 const SEGREDOS = "/segredos", BACKUPS = "/backups";
@@ -49,11 +50,19 @@ export function criarSegredos(pasta = SEGREDOS) {
 
 const lerSenhaDoBanco = () => readFileSync(join(SEGREDOS, "banco"), "utf8").trim();
 
+// O idioma da instalação: o que já está gravado, senão REVY_IDIOMA, senão o do modelo do workspace.
+export function idiomaDaInstalacao(ws, env = process.env) {
+  if (temWorkspace(ws)) return lerCliente(ws).idioma;
+  const pedido = env.REVY_IDIOMA?.trim();
+  return ["pt", "en"].includes(pedido) ? pedido : lerCliente(MODELO_WORKSPACE).idioma;
+}
+
 // O shell do dono fica ligado: o que ele alcança é o container.
-function criarCliente(ws) {
+function criarCliente(ws, env) {
+  const idioma = idiomaDaInstalacao(ws, env);
   const modelo = JSON.parse(readFileSync(join(MODELO_WORKSPACE, "config", "cliente.json"), "utf8"));
   mkdirSync(join(ws, "config"), { recursive: true });
-  gravarAtomico(join(ws, "config", "cliente.json"), JSON.stringify({ ...modelo, terminal: true, ocultar: ["whatsapp"] }, null, 2) + "\n");
+  gravarAtomico(join(ws, "config", "cliente.json"), JSON.stringify({ ...modelo, idioma, terminal: true, ocultar: ["whatsapp"] }, null, 2) + "\n");
 }
 
 // REVY_NAVEGADOR=0 desliga a tela virtual e o Chromium dela, para máquina com pouca memória.
@@ -95,7 +104,7 @@ export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco })
   if (faltaSenha && escolhida && escolhida.length < MIN_SENHA) throw new Error(`REVY_SENHA precisa de pelo menos ${MIN_SENHA} caracteres. Mude no .env e suba de novo.`);
 
   const quem = quemEhODono(env);
-  if (!temWorkspace(ws)) criarCliente(ws);
+  if (!temWorkspace(ws)) criarCliente(ws, env);
   mostrarTela(ws, comNavegador(env));
   copiarModelo(ws);
   garantirGit(ws);
@@ -331,7 +340,7 @@ export async function restaurar({ ws, casa, arquivo, pedirChave, substituir = fa
 const USO = "uso: revy [subir | senha | backup | chave | restaurar <arquivo.gbb> [--substituir]]";
 
 async function principal([comando = "subir", ...resto]) {
-  const casa = homedir(), ws = raizDoWorkspace(), motor = raizDoMotor(), log = (linha) => console.log(linha);
+  const casa = homedir(), ws = raizDoWorkspace(), motor = raizDoMotor(), log = (linha) => console.log(noIdioma(idiomaDaInstalacao(ws), linha));
   const exigirInstalada = () => { if (!temWorkspace(ws)) throw new Error("a Revy ainda não foi instalada aqui: docker compose up -d"); };
   if (comando === "subir") return subir({ ws, casa, motor, log });
   if (comando === "segredos") return criarSegredos();
@@ -340,12 +349,12 @@ async function principal([comando = "subir", ...resto]) {
   if (comando === "chave") { exigirInstalada(); return log(lerVariaveis(ws).BACKUP_CHAVE); }
   const arquivo = resto.find((a) => !a.startsWith("--"));
   if (comando === "restaurar" && arquivo) {
-    const pedirChave = async () => process.env.BACKUP_CHAVE?.trim() || (await lerEscondido("Chave do backup: ")).trim();
+    const pedirChave = async () => process.env.BACKUP_CHAVE?.trim() || (await lerEscondido(noIdioma(idiomaDaInstalacao(ws), "Chave do backup: "))).trim();
     return restaurar({ ws, casa, arquivo: resolve(arquivo), pedirChave, substituir: resto.includes("--substituir"), log });
   }
   throw new Error(USO);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  principal(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exit(1); });
+  principal(process.argv.slice(2)).catch((e) => { console.error(noIdioma(idiomaDaInstalacao(raizDoWorkspace()), e.message)); process.exit(1); });
 }

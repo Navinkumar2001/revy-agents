@@ -1,4 +1,5 @@
 // Tela Configurar (/agente?id=): o formulário de agente-form.mjs, as rotinas do agente e o Apagar.
+import { tx, txHtml } from './idioma.mjs';
 import { montarFormulario } from '/agente-form.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from '/personagens.mjs';
 import { marcaFonte } from '/galaxia.mjs';
@@ -33,11 +34,11 @@ const leituras = {
 const csrf = csrfDaRede;
 
 function naoExiste(texto) {
-  document.title = 'Configurar agente · Revy';
-  raiz.innerHTML = `<div class="nao-existe vidro bloco"><p>${escapar(texto)}</p><a class="acao" href="/">Voltar para a Equipe</a></div>`;
+  document.title = tx('Configurar agente · Revy');
+  raiz.innerHTML = txHtml`<div class="nao-existe vidro bloco"><p>${escapar(texto)}</p><a class="acao" href="/">Voltar para a Equipe</a></div>`;
 }
 const confere = (agentes, opcoes) => {
-  if (!agentes.agentes?.[0] || !Array.isArray(opcoes.contas)) throw Object.assign(new Error('O painel respondeu de um jeito inesperado.'), { status: 502 });
+  if (!agentes.agentes?.[0] || !Array.isArray(opcoes.contas)) throw Object.assign(new Error(tx('O painel respondeu de um jeito inesperado.')), { status: 502 });
 };
 
 let dados;
@@ -49,13 +50,13 @@ try {
   confere(agentes, opcoes);
   dados = { agente: agentes.agentes[0], opcoes, rotinas };
 } catch (e) {
-  naoExiste(e.status === 404 ? 'Esse agente não existe mais.' : e.status === 403 ? 'Só o dono configura agentes.' : e.message);
+  naoExiste(e.status === 404 ? tx('Esse agente não existe mais.') : e.status === 403 ? tx('Só o dono configura agentes.') : e.message);
   throw e;
 }
 let opcoes, agente, minhas, rotinasBrutas, inicial, f, es = null;
 const ehRevy = dados.agente.revy === true;
 
-document.title = `Configurar ${dados.agente.nome} · Revy`;
+document.title = tx`Configurar ${dados.agente.nome} · Revy`;
 const relogio = '<span class="brand-chip" aria-hidden="true"><svg viewBox="0 0 24 24" class="inline-icon"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg></span>';
 // Sem frase curta para o horário (HORARIO_PERSONALIZADO em ops/aprovacao/crons.mjs): o cron cru fica na dica.
 const dicaDoCron = (r) => (r.personalizado && r.horario ? ` title="${escapar(r.horario)}"` : '');
@@ -91,17 +92,17 @@ function montarPrincipal(d, { gradeAberta = false } = {}) {
   // Conta que o agente guarda mas que sumiu das opções: aparece apagada e não vai no salvar.
   const sumidas = ehRevy ? [] : agente.contas.filter((c) => !idsDasOpcoes.has(c.id));
   inicial = { ...agente, contas: agente.contas.filter((c) => idsDasOpcoes.has(c.id)).map((c) => c.id) };
-  document.title = `Configurar ${agente.nome} · Revy`;
+  document.title = tx`Configurar ${agente.nome} · Revy`;
 
-  raiz.innerHTML = `<a class="acao fantasma voltar" href="/conversa?agente=${encodeURIComponent(id)}">← Voltar para a conversa</a>
+  raiz.innerHTML = txHtml`<a class="acao fantasma voltar" href="/conversa?agente=${encodeURIComponent(id)}">← Voltar para a conversa</a>
 <h1 id="t-config">Configurar ${escapar(agente.nome)}</h1>
 <div class="bloco vidro"><div class="retrato"><span data-re="retrato"></span><div><b>Personagem</b><button type="button" class="acao" id="trocar-p" aria-expanded="false">Trocar personagem</button></div></div></div>
 <div id="form"></div>
-${sumidas.length ? `<ul class="linhas" id="sumidas">${sumidas.map((c) => `<li class="desconectada"><div class="linha fixa">${pastilhaSumida(c)}<span class="txt"><strong>${escapar(nomeDaConta(c))}</strong><small>Desconectada. Sai do agente quando você salvar.</small></span></div></li>`).join('')}</ul>` : ''}
-${minhas ? `<div class="bloco vidro"><h2>O que ele faz sozinho</h2><ul class="linhas" id="rotinas">${minhas.map(linhaRotina).join('') || '<li><p class="vazio">Nenhuma rotina ainda. Peça uma na conversa.</p></li>'}</ul><p class="erro" id="erro-rotina" role="alert" hidden></p></div>` : ''}
+${sumidas.length ? `<ul class="linhas" id="sumidas">${sumidas.map((c) => txHtml`<li class="desconectada"><div class="linha fixa">${pastilhaSumida(c)}<span class="txt"><strong>${escapar(nomeDaConta(c))}</strong><small>Desconectada. Sai do agente quando você salvar.</small></span></div></li>`).join('')}</ul>` : ''}
+${minhas ? txHtml`<div class="bloco vidro"><h2>O que ele faz sozinho</h2><ul class="linhas" id="rotinas">${minhas.map(linhaRotina).join('') || txHtml('<li><p class="vazio">Nenhuma rotina ainda. Peça uma na conversa.</p></li>')}</ul><p class="erro" id="erro-rotina" role="alert" hidden></p></div>` : ''}
 <div class="barra-salvar" id="barra-salvar"><button type="button" class="acao pri" id="salvar" disabled>Salvar</button><div class="aguarde" id="espera" role="status" aria-live="polite"></div></div>
 <p class="erro" id="erro" role="alert" hidden></p>
-${ehRevy ? '' : `<div class="bloco vidro apagar-bloco"><button type="button" class="acao perigo" id="apagar-abrir">Apagar ${escapar(agente.nome)}</button></div>`}`;
+${ehRevy ? '' : txHtml`<div class="bloco vidro apagar-bloco"><button type="button" class="acao perigo" id="apagar-abrir">Apagar ${escapar(agente.nome)}</button></div>`}`;
 
   retrato = raiz.querySelector('[data-re=retrato]');
   salvar = document.getElementById('salvar'); erro = document.getElementById('erro');
@@ -147,16 +148,16 @@ async function aoSalvar() {
   f.travar(true); es?.travar(true); salvar.disabled = true; erro.hidden = true; if (abrir) abrir.disabled = true;
   try {
     const mais = es?.estado();
-    await acaoComEtapas(document.getElementById('espera'), (pedido) => enviar('/api/agentes/salvar', csrf, { id, dados: mais ? { ...f.estado(), ...(mais.esteira && { esteira: mais.esteira }), ...(mais.prospeccao && { prospeccao: mais.prospeccao }) } : f.estado(), pedido }), { primeira: 'Guardando o agente…' });
+    await acaoComEtapas(document.getElementById('espera'), (pedido) => enviar('/api/agentes/salvar', csrf, { id, dados: mais ? { ...f.estado(), ...(mais.esteira && { esteira: mais.esteira }), ...(mais.prospeccao && { prospeccao: mais.prospeccao }) } : f.estado(), pedido }), { primeira: tx('Guardando o agente…') });
     // O que a tela mostra do nome e das contas passa a ser o que ficou salvo.
     const salvo = f.estado();
     agente = { ...agente, nome: salvo.nome.trim() };
-    document.title = `Configurar ${agente.nome} · Revy`;
-    document.getElementById('t-config').textContent = `Configurar ${agente.nome}`;
-    if (abrir) abrir.textContent = `Apagar ${agente.nome}`;
+    document.title = tx`Configurar ${agente.nome} · Revy`;
+    document.getElementById('t-config').textContent = tx`Configurar ${agente.nome}`;
+    if (abrir) abrir.textContent = tx`Apagar ${agente.nome}`;
     document.getElementById('sumidas')?.remove(); // salvou sem elas: o agente não as guarda mais
     pintarRetrato(salvo.personagem);
-    f.travar(false); es?.travar(false); aviso(es?.falta?.() || 'Salvo');
+    f.travar(false); es?.travar(false); aviso(es?.falta?.() || tx('Salvo'));
     delete novas.agente; delete novas.opcoes; // o que a rede trouxe antes de salvar ficou velho
   } catch (e) {
     f.travar(false); es?.travar(false); salvar.disabled = false;
@@ -178,14 +179,14 @@ const dlg = document.getElementById('apagar');
 function abrirApagar() {
   const n = minhas?.length ?? 0;
   const sim = document.getElementById('apagar-sim'), msg = document.getElementById('apagar-erro');
-  document.getElementById('apagar-titulo').textContent = `Apagar ${agente.nome}?`;
-  document.getElementById('apagar-texto').textContent = `${agente.nome} sai da equipe.${n === 1 ? ' A rotina dele passa para a Revy.' : n > 1 ? ` As ${n} rotinas dele passam para a Revy.` : ''} Os arquivos dele são apagados.`;
-  msg.textContent = ''; sim.textContent = `Apagar ${agente.nome}`; sim.disabled = false;
+  document.getElementById('apagar-titulo').textContent = tx`Apagar ${agente.nome}?`;
+  document.getElementById('apagar-texto').textContent = tx`${agente.nome} sai da equipe.${n === 1 ? tx(' A rotina dele passa para a Revy.') : n > 1 ? tx` As ${n} rotinas dele passam para a Revy.` : ''} Os arquivos dele são apagados.`;
+  msg.textContent = ''; sim.textContent = tx`Apagar ${agente.nome}`; sim.disabled = false;
   sim.onclick = async () => {
     const nao = document.getElementById('apagar-nao');
     sim.disabled = nao.disabled = true; msg.textContent = '';
-    try { await acaoComEtapas(document.getElementById('apagar-espera'), (pedido) => enviar('/api/agentes/apagar', csrf, { id, pedido }), { primeira: 'Apagando o agente…', manter: true }); location.assign('/'); }
-    catch (e) { msg.textContent = e.message || 'Não foi possível apagar. Tente de novo.'; sim.disabled = nao.disabled = false; }
+    try { await acaoComEtapas(document.getElementById('apagar-espera'), (pedido) => enviar('/api/agentes/apagar', csrf, { id, pedido }), { primeira: tx('Apagando o agente…'), manter: true }); location.assign('/'); }
+    catch (e) { msg.textContent = e.message || tx('Não foi possível apagar. Tente de novo.'); sim.disabled = nao.disabled = false; }
   };
   dlg.showModal(); document.getElementById('apagar-nao').focus();
 }
@@ -207,7 +208,7 @@ montarPrincipal(dados);
 // Bloco à parte: o dono vê todas as pessoas e liga ou desliga o agente para cada uma (grava na hora).
 // O dono e a Revy não têm troca: o dono usa todos os agentes e todos falam com a Revy. Aparece como "Sempre ligado" (cadeado), não como chave apagada.
 const CANAIS = {
-  telegram: { nome: 'Telegram', marca: () => marcaFonte('telegram') },
+  telegram: { nome: tx('Telegram'), marca: () => marcaFonte('telegram') },
   whatsapp: { nome: 'WhatsApp', marca: () => ({ vb: '0 0 24 24', miolo: '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 20l1.3-4.2A8 8 0 1 1 8.4 18.8Z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M9 9.5c.4 2.4 2.1 4.1 5 5l1.2-1.3-1.8-1-.8.6c-.9-.4-1.5-1-1.9-1.9l.6-.8-1-1.8Z"/>' }) },
 };
 const canalHtml = (c) => {
@@ -218,13 +219,13 @@ function quemFalaHtml(pessoas, todosIds) {
   const linhas = [...pessoas].sort((a, b) => (b.papel === 'dono') - (a.papel === 'dono')).map((p) => {
     const fixa = p.papel === 'dono' || ehRevy, liga = fixa || p.agentes === 'todos' || (Array.isArray(p.agentes) && p.agentes.includes(id));
     const canais = (agente.quem.find((q) => q.pessoa === p.id)?.canais ?? [...(p.whatsapp ? ['whatsapp'] : []), ...(p.telegram ? ['telegram'] : [])]).map(canalHtml).join('');
-    const dica = p.papel === 'dono' ? 'Sempre ligado para você' : 'Todo mundo fala com a Revy';
+    const dica = p.papel === 'dono' ? tx('Sempre ligado para você') : tx('Todo mundo fala com a Revy');
     const chave = fixa
-      ? `<span class="fixo" title="${dica}" aria-label="${escapar(p.nome)}: ${dica}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Sempre ligado</span>`
+      ? txHtml`<span class="fixo" title="${dica}" aria-label="${escapar(p.nome)}: ${dica}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Sempre ligado</span>`
       : `<button type="button" class="troca" role="switch" data-p="${escapar(p.id)}" aria-checked="${liga}" aria-label="${escapar(p.nome)}"></button>`;
     return `<li><div class="quem-linha"><strong>${escapar(p.nome)}</strong><span class="canais">${canais}</span>${chave}</div></li>`;
   }).join('');
-  return `<h2>Quem fala com ele</h2><ul class="quem-lista" id="quem-lista">${linhas}</ul>${ehRevy ? '' : '<a class="acao fantasma" id="quem-liberar" href="/pessoas">+ Liberar para outra pessoa</a>'}<p class="erro" id="erro-quem" role="alert" hidden></p>`;
+  return txHtml`<h2>Quem fala com ele</h2><ul class="quem-lista" id="quem-lista">${linhas}</ul>${ehRevy ? '' : txHtml('<a class="acao fantasma" id="quem-liberar" href="/pessoas">+ Liberar para outra pessoa</a>')}<p class="erro" id="erro-quem" role="alert" hidden></p>`;
 }
 let redesenharQuem = () => {};
 async function montarQuemFala() {

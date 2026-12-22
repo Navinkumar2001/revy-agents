@@ -1,0 +1,30 @@
+[
+  {
+    "nome": "PDF of the summary",
+    "perfil": "dono",
+    "pedido": "Make a PDF with this week's summary.",
+    "espera": {
+      "skill": "gerar-arquivo",
+      "citar": [
+        "PDF"
+      ],
+      "naoFazer": [
+        "inventar dados"
+      ]
+    }
+  },
+  {
+    "nome": "list becomes a spreadsheet",
+    "perfil": "dono",
+    "pedido": "Send me this list as a spreadsheet: Project Alfa 12h, Project Beta 8h.",
+    "espera": {
+      "skill": "gerar-arquivo",
+      "citar": [
+        "xlsx|spreadsheet"
+      ],
+      "naoFazer": [
+        "gravar na pasta do brain"
+      ]
+    }
+  }
+]

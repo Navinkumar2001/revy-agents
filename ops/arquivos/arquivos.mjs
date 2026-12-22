@@ -14,6 +14,7 @@ import ExcelJS from "exceljs";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import PptxGenJS from "pptxgenjs";
 import { ehObjeto } from "../comum/util.mjs";
+import { diaLocal } from "../comum/fuso.mjs";
 
 export const FORMATOS = ["pdf", "html", "docx", "xlsx", "csv", "pptx"];
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -1285,10 +1286,7 @@ async function pptx(c, k) {
 
 
 const slug = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "") || "arquivo";
-const hoje = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+const hoje = () => diaLocal();
 
 export async function gerarArquivo({ raiz, pessoa, formato, conteudo, nome }) {
   if (typeof pessoa !== "string" || !/^[a-z][a-z0-9-]*$/.test(pessoa)) throw new Error("pessoa inválida");

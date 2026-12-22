@@ -1,16 +1,17 @@
 // Gaveta de ajustes do chat (gaveta-ajustes.mjs): o que ela mostra, sem `document`. A cor da conversa, o corpo do salvar das
 // instruções (o mesmo da tela Configurar) e as linhas de resumo, cada uma só quando há o que dizer.
+import { tx } from './idioma.mjs';
 import { rotuloDaEtapa } from './esteira-conversa.mjs';
 import { nomeDaConta } from './nomes-contas.mjs';
 
 export const CORES = Object.freeze([
-  { nome: 'Azul', cor: '#4f7df3' }, { nome: 'Violeta', cor: '#8b5cf6' }, { nome: 'Verde-mar', cor: '#14b8a6' }, { nome: 'Petróleo', cor: '#0ea5c6' },
-  { nome: 'Rosa', cor: '#e25c9e' }, { nome: 'Âmbar', cor: '#e0a020' }, { nome: 'Coral', cor: '#ef6b4d' }, { nome: 'Grafite', cor: '#8a8f98' },
+  { nome: tx('Azul'), cor: '#4f7df3' }, { nome: tx('Violeta'), cor: '#8b5cf6' }, { nome: 'Verde-mar', cor: '#14b8a6' }, { nome: tx('Petróleo'), cor: '#0ea5c6' },
+  { nome: tx('Rosa'), cor: '#e25c9e' }, { nome: tx('Âmbar'), cor: '#e0a020' }, { nome: tx('Coral'), cor: '#ef6b4d' }, { nome: tx('Grafite'), cor: '#8a8f98' },
 ]);
 const HEX = /^#[0-9a-f]{6}$/i;
 // Sem escolha: azul no agente que trabalha por cards, grafite no resto (a Revy incluída).
 export const corDoAgente = (a) => (typeof a?.cor === 'string' && HEX.test(a.cor) ? a.cor.toLowerCase() : a?.esteira ? '#4f7df3' : '#8a8f98');
-export const nomeDaCor = (cor) => CORES.find((c) => c.cor === String(cor).toLowerCase())?.nome ?? 'Outra';
+export const nomeDaCor = (cor) => CORES.find((c) => c.cor === String(cor).toLowerCase())?.nome ?? tx('Outra');
 
 // O salvar de /api/agentes/salvar com as instruções novas. Esteira, prospecção, papel, grupo, aprende e cor não vão: o servidor
 // mantém os gravados.
@@ -23,18 +24,18 @@ export function linhasDaGaveta(a, { rotinas = null } = {}) {
   const etapas = a?.esteira?.etapas;
   if (etapas && typeof etapas === 'object') {
     const ligadas = Object.entries(etapas).filter(([, v]) => v === true).map(([id]) => rotuloDaEtapa(id));
-    if (ligadas.length) linhas.push({ chave: 'trabalha', rotulo: 'Como ele trabalha', valor: ligadas.join(', ') });
+    if (ligadas.length) linhas.push({ chave: 'trabalha', rotulo: tx('Como ele trabalha'), valor: ligadas.join(', ') });
   }
   if (Array.isArray(rotinas)) {
     const n = rotinas.filter((r) => r?.agente === a.id || (a.revy && r?.agente == null)).length;
-    if (n) linhas.push({ chave: 'rotinas', rotulo: 'Rotinas', valor: contar(n, 'rotina', 'rotinas') });
+    if (n) linhas.push({ chave: 'rotinas', rotulo: tx('Rotinas'), valor: contar(n, tx('rotina'), tx('rotinas')) });
   }
   const contas = (a?.contas ?? []).map(nomeDaConta);
-  linhas.push({ chave: 'contas', rotulo: 'Contas', valor: contas.length ? contas.join(', ') : 'Nenhuma' });
-  linhas.push({ chave: 'canais', rotulo: 'Canais', valor: a?.telegram?.usuario ? `Telegram @${a.telegram.usuario}` : 'Só o painel' });
+  linhas.push({ chave: 'contas', rotulo: tx('Contas'), valor: contas.length ? contas.join(', ') : tx('Nenhuma') });
+  linhas.push({ chave: 'canais', rotulo: tx('Canais'), valor: a?.telegram?.usuario ? tx`Telegram @${a.telegram.usuario}` : tx('Só o painel') });
   const quem = (a?.quem ?? []).map((q) => q.nome).filter(Boolean);
-  linhas.push({ chave: 'quem', rotulo: 'Quem fala com ele', valor: quem.length ? quem.join(', ') : 'Só você' });
-  linhas.push({ chave: 'permissoes', rotulo: 'Permissões', valor: 'Acesso completo' });
+  linhas.push({ chave: 'quem', rotulo: tx('Quem fala com ele'), valor: quem.length ? quem.join(', ') : tx('Só você') });
+  linhas.push({ chave: 'permissoes', rotulo: tx('Permissões'), valor: tx('Acesso completo') });
   return linhas;
 }
 
@@ -43,9 +44,9 @@ export const cadernoDoAgente = (memoria, agenteId) => (Array.isArray(memoria?.ag
 
 // "Me avisar" (o push deste agente para quem está no painel; ops/operacao/aviso-de-agente.mjs). A ordem é a da tela.
 export const NIVEIS_DE_AVISO = Object.freeze([
-  { nivel: 'tudo', rotulo: 'Tudo', explica: 'Cada resposta pronta e cada novidade, como PR pronta ou no ar.' },
-  { nivel: 'precisa', rotulo: 'Quando precisar de você', explica: 'Só o que espera você: pergunta, plano para aprovar, PR pronta, travou.' },
-  { nivel: 'nada', rotulo: 'Nada', explica: 'Nenhum push deste agente. O sino e o Telegram continuam.' },
+  { nivel: 'tudo', rotulo: tx('Tudo'), explica: tx('Cada resposta pronta e cada novidade, como PR pronta ou no ar.') },
+  { nivel: 'precisa', rotulo: tx('Quando precisar de você'), explica: tx('Só o que espera você: pergunta, plano para aprovar, PR pronta, travou.') },
+  { nivel: 'nada', rotulo: tx('Nada'), explica: tx('Nenhum push deste agente. O sino e o Telegram continuam.') },
 ]);
 // Sem escolha gravada vale "Quando precisar de você", para todo agente (o mesmo NIVEL_PADRAO do servidor, aviso-de-agente.mjs).
 export const NIVEL_PADRAO_DE_AVISO = 'precisa';

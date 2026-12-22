@@ -1,13 +1,14 @@
 // O que a tela de criação e o servidor precisam concordar: o tipo pedido no endereço,
 // o horário que o formulário monta e o nome que uma skill pode ter. Sem DOM: roda no navegador e no teste.
+import { tx } from './idioma.mjs';
 export const MAX_NOME_ROTINA = 60;
 export const MAX_NOME_SKILL = 64;
 export const SLUG_SKILL = /^[a-z][a-z0-9-]*$/;
 // Valor do <select>, rótulo e o campo "dia da semana" do cron.
 export const DIAS = [
-  ['uteis', 'Dias úteis', '1-5'], ['todos', 'Todos os dias', '*'],
-  ['1', 'Toda segunda', '1'], ['2', 'Toda terça', '2'], ['3', 'Toda quarta', '3'], ['4', 'Toda quinta', '4'],
-  ['5', 'Toda sexta', '5'], ['6', 'Todo sábado', '6'], ['0', 'Todo domingo', '0'],
+  ['uteis', tx('Dias úteis'), '1-5'], ['todos', tx('Todos os dias'), '*'],
+  ['1', tx('Toda segunda'), '1'], ['2', tx('Toda terça'), '2'], ['3', tx('Toda quarta'), '3'], ['4', tx('Toda quinta'), '4'],
+  ['5', tx('Toda sexta'), '5'], ['6', tx('Todo sábado'), '6'], ['0', tx('Todo domingo'), '0'],
 ];
 
 export function tipoDeCriacao(busca) {

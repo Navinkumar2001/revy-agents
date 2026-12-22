@@ -50,7 +50,8 @@ import { criarLeitorGitHub } from '../../ops/esteira/vigia.mjs';
 import { enviosDoMotor } from '../../ops/aprovacao/envios-do-motor.mjs';
 import { criarRotasEsteira, ligarDespachante, ROTAS_POST_ESTEIRA } from './esteira.mjs';
 import { criarBuscas } from '../../ops/prospeccao/busca.mjs';
-import { LIMITE_TOOL, ROTA_TOOL, bancoDaProspeccao, criarRotasProspeccao, ehLoopbackDireto, ehRotaPostProspeccao } from './prospeccao.mjs';
+import { ehLoopbackDireto } from './loopback.mjs';
+import { LIMITE_TOOL, ROTA_TOOL, bancoDaProspeccao, criarRotasProspeccao, ehRotaPostProspeccao } from './prospeccao.mjs';
 import { retomarNoCanal } from './retomar.mjs';
 import { retomarPedido } from '../../ops/aprovacao/retomar-pedido.mjs';
 import { caminhoDaDecisao, confirmadosSemDono, daConversaDoZap, daSessao, decidir, pendentesDaPessoa, publica, publicaComReview, registroNoBanco, todasDoAgente } from '../../ops/aprovacao/aprovacao.mjs';
@@ -58,7 +59,9 @@ import { criarFontes } from './fontes.mjs';
 import { pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/pessoas/senha.mjs';
 import { editarMemoria, ensinarMemoria, esquecerMemoria, listarMemoria } from './memoria-dono.mjs';
-import { definirFoto, fotoDe, LIMITE_FOTO, lerPerfil, MAX_FOTO, nomeDe, preferenciasDe, removerFoto, salvarNome, salvarPreferencias } from './perfil.mjs';
+import { fusoDe, gravarFuso, semFusoEscolhido } from '../../ops/comum/fuso.mjs';
+import { cookieDoIdioma, idiomaDoPedido, idiomaValido, traduzirFrase, traduzirHtml, traduzirResposta } from './idioma.mjs';
+import { definirFoto, fotoDe, idiomaEscolhido, LIMITE_FOTO, lerPerfil, MAX_FOTO, nomeDe, preferenciasDe, removerFoto, salvarNome, salvarPreferencias } from './perfil.mjs';
 import { base64 } from '../../ops/empresa/projetos.mjs';
 import { FORMATOS, INLINE, localizarArquivo } from './arquivos.mjs';
 import { MAX_ANEXO, salvarAnexo } from './anexos.mjs';
@@ -184,9 +187,10 @@ const ESPECULACAO = JSON.stringify({
 // acendendo o item da página pedida. O item Tela já sai pronto daqui: visível para o dono, fora do HTML
 // para os outros. Decidir no navegador fazia o trilho pular a cada página e sumir com o item quando a checagem demorava.
 const TRILHO_ATIVO = { '/': 'equipe', '/mapa': 'mapa', '/conexoes': 'conexoes', '/configuracoes': 'configuracoes', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/memoria': 'memoria', '/vps': 'tela', '/whatsapp': 'whatsapp', '/rotinas': 'rotinas', '/quadro': 'equipe', '/prospeccao': 'equipe', '/agentes/novo': 'equipe', '/agente': 'equipe' };
-async function pagina(arquivo, caminho, dono = false, fila = false, rotinas = false, ocultar = []) {
-  const html = await readFile(resolve(PUBLICA, arquivo), 'utf8');
-  if (!html.includes('<!--trilho-->')) return html;
+async function pagina(arquivo, caminho, dono = false, fila = false, rotinas = false, ocultar = [], idioma = 'pt', raiz = null) {
+  // O fuso vai no <html>, como o idioma; `data-fuso-vazio` pede à página o do aparelho (instalação nova, só com o dono).
+  const html = (await readFile(resolve(PUBLICA, arquivo), 'utf8')).replace('<html lang="pt-BR"', `$& data-fuso="${fusoDe(raiz)}"${dono && semFusoEscolhido(raiz) ? ' data-fuso-vazio' : ''}`);
+  if (!html.includes('<!--trilho-->')) return traduzirHtml(idioma, html);
   let trilho = await readFile(resolve(PUBLICA, 'trilho.html'), 'utf8');
   // Itens só do dono (Tela, WhatsApp) levam data-dono; o de Propostas leva data-fila e só aparece com a fila de várias pessoas (ops/empresa/fila-multipessoa.mjs).
   trilho = dono ? trilho.replace(/(<a [^>]*) data-dono hidden>/g, '$1>') : trilho.replace(/^<a [^>]*data-dono.*\r?\n/gm, '');
@@ -198,7 +202,7 @@ async function pagina(arquivo, caminho, dono = false, fila = false, rotinas = fa
   // A versão do painel com que esta página saiu: a pílula "Nova versão do painel" compara com /api/versao-painel.
   trilho = trilho.replace('data-versao=""', `data-versao="${VERSAO.geral()}"`);
   const ativo = TRILHO_ATIVO[caminho];
-  return html.replace('<!--trilho-->', trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`));
+  return traduzirHtml(idioma, html.replace('<!--trilho-->', () => trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`)));
 }
 // O manifest e os ícones são buscados sem cookie pelo navegador, e a página de entrar usa a fonte e a malha; o service worker precisa da raiz
 // para valer no painel todo. Nada aqui tem dado.
@@ -566,6 +570,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     proteger(resposta);
     const terminar = (status, texto) => {
       resposta.statusCode = status;
+      // A página de endereço errado é texto puro, sem passar pelo json() que traduz.
+      if (texto === 'Página não encontrada.') texto = traduzirFrase(idioma(), texto);
       resposta.end(pedido.method === 'HEAD' ? undefined : texto);
     };
 
@@ -576,18 +582,25 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       return terminar(400, 'Caminho inválido.');
     }
 
-    const json = (status, valor) => { resposta.setHeader('Content-Type', 'application/json; charset=utf-8'); return terminar(status, JSON.stringify(valor)); };
+    const json = (status, valor) => { resposta.setHeader('Content-Type', 'application/json; charset=utf-8'); return terminar(status, JSON.stringify(traduzirResposta(idioma(), caminho, valor))); };
     const ir = (status, destino) => { resposta.setHeader('Location', destino); return terminar(status, ''); };
     const leitura = ['GET','HEAD'].includes(pedido.method);
     const token = cookieSessao(pedido.headers.cookie);
     const sessaoAtual = sessoes.get(token);
     const aberta = sessaoAtual?.validade > agora();
+    const publico = () => doTunel(pedido) || pedido.headers['x-forwarded-proto'] === 'https';
+    const idioma = () => {
+      let pessoa = null; try { pessoa = aberta ? idiomaEscolhido(raiz, sessaoAtual.pessoa ?? Object.entries(lerPessoas(raiz)).find(([, p]) => p?.dono === true)?.[0]) : null; } catch { /* sem pessoas.json: vale o cookie */ }
+      return idiomaDoPedido({ cookie: pedido.headers.cookie, pessoa, instalacao: lerCliente(raiz).idioma });
+    };
     try {
       if (caminho === '/entrar') {
         const pagina = async (status, aviso) => {
           resposta.setHeader('Content-Type', PUBLICOS[caminho][1]);
           const html = await readFile(resolve(PUBLICA, PUBLICOS[caminho][0]), 'utf8');
-          return terminar(status, html.replace('<!--erro-->', aviso ? `<p class="login-error" role="alert">${aviso}</p>` : ''));
+          const escolhido = new URLSearchParams(consulta).get('idioma'), id = idiomaValido(escolhido) ? escolhido : idioma();
+          if (id === escolhido) resposta.setHeader('Set-Cookie', cookieDoIdioma(id, publico()));
+          return terminar(status, traduzirHtml(id, html.replace('<!--erro-->', aviso ? `<p class="login-error" role="alert">${aviso}</p>` : '')).replace(`href="/entrar?idioma=${id}"`, `$& aria-current="true"`));
         };
         if (leitura) return aberta ? ir(302, '/') : pagina(200);
         if (pedido.method !== 'POST') { resposta.setHeader('Allow','GET, HEAD, POST'); return terminar(405, 'Método não permitido.'); }
@@ -607,8 +620,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         sessoes.set(nova, { pessoa: quem.pessoa, validade: agora() + SESSAO_MS });
         // Atrás do túnel o pedido chega por https: aí o cookie só trafega em conexão segura.
         // Pela internet o cookie só anda em https e nunca vai junto de pedido vindo de outro site.
-        const publico = doTunel(pedido) || pedido.headers['x-forwarded-proto'] === 'https';
-        resposta.setHeader('Set-Cookie', [`${COOKIE}=${nova}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSAO_MS / 1000}${publico ? '; Secure' : ''}`, `${COOKIE_VISTA}=${vistaDe(nova)}; SameSite=Lax; Path=/; Max-Age=${SESSAO_MS / 1000}${publico ? '; Secure' : ''}`]);
+        resposta.setHeader('Set-Cookie', [`${COOKIE}=${nova}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSAO_MS / 1000}${publico() ? '; Secure' : ''}`, `${COOKIE_VISTA}=${vistaDe(nova)}; SameSite=Lax; Path=/; Max-Age=${SESSAO_MS / 1000}${publico() ? '; Secure' : ''}`]);
         return ir(303, '/');
       }
       if (PUBLICOS[caminho] && leitura) {
@@ -903,7 +915,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             if (!eu) throw erro(503,'Nenhum dono cadastrado em config/pessoas.json.');
             const registro = lerPessoas(raiz)[eu] ?? {};
             resposta.setHeader('Cache-Control','no-store');
-            return json(200,{...lerPerfil(raiz,eu),...preferenciasDe(raiz,eu),papel:registro.dono === true ? 'dono' : 'colaborador',temSenha:Object.hasOwn(lerSenhas(raiz),eu),minSenha:MIN_SENHA,...(contasClaudeLigado() && ehDono() && {contasClaude:{padrao:lerContas(raiz).padrao,contas:await claudeCode.contas()}}),...(vozLigada() && ehDono() && {voz:{ajustes:lerVozDoCliente(raiz) ?? normalizarVoz(AJUSTES_PADRAO),opcoes:opcoesDaVoz()}}),csrf});
+            return json(200,{...lerPerfil(raiz,eu),...preferenciasDe(raiz,eu),idioma:idioma(),...(ehDono() && {fuso:fusoDe(raiz)}),papel:registro.dono === true ? 'dono' : 'colaborador',temSenha:Object.hasOwn(lerSenhas(raiz),eu),minSenha:MIN_SENHA,...(contasClaudeLigado() && ehDono() && {contasClaude:{padrao:lerContas(raiz).padrao,contas:await claudeCode.contas()}}),...(vozLigada() && ehDono() && {voz:{ajustes:lerVozDoCliente(raiz) ?? normalizarVoz(AJUSTES_PADRAO),opcoes:opcoesDaVoz()}}),csrf});
           }
           // O que o agente sabe do dono (USER.md, MEMORY.md): só o dono lê.
           if (caminho === '/api/perfil/memoria') {
@@ -912,11 +924,6 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             validador?.aquecer();
             resposta.setHeader('Cache-Control','no-store');
             return json(200,listarMemoria(raiz,sessaoAtual.pessoa ?? estadoDoAgente().dono));
-          }
-          if (caminho === '/api/perfil/uso') {
-            const eu = sessaoAtual.pessoa ?? estadoDoAgente().dono;
-            resposta.setHeader('Cache-Control','no-store');
-            return json(200,{mes:await gastos.porModelo(eu,{agora:agora()})});
           }
           if (caminho === '/api/perfil/foto') {
             const f = fotoDe(raiz,new URL(pedido.url,'http://localhost').searchParams.get('pessoa') ?? '');
@@ -1165,7 +1172,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{pendentes:comHorario,multipessoa:true});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(whatsappLigado(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(whatsappLigado(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/fuso','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
         // Voz: as cinco rotas só existem com o módulo ligado; desligado, caem no 404 de rota desconhecida.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
@@ -1313,7 +1320,18 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             const acao = caminho.slice(20), feito = acao === 'ensinar' ? ensinarMemoria(raiz,dados,hojeEmSaoPaulo(agora())) : acao === 'editar' ? editarMemoria(raiz,dados,eu) : esquecerMemoria(raiz,dados,eu);
             return json(200,{commit:await gravarNoGit(feito.mexidos),...(feito.item && {item:feito.item})});
           }
-          if (caminho === '/api/perfil/preferencias') return json(200,salvarPreferencias(raiz,eu,dados));
+          // O fuso é um só, da casa toda: rotina, lembrete e hora escrita. `soSeVazio`: a página preenchendo a instalação nova.
+          if (caminho === '/api/perfil/fuso') {
+            if (!ehDono()) throw erro(403,'Só o dono muda o fuso horário.');
+            if (dados?.soSeVazio === true && !semFusoEscolhido(raiz)) return json(200,{fuso:fusoDe(raiz)});
+            const commit = await gravarNoGit([gravarFuso(raiz,dados?.fuso)]);
+            return json(200,{fuso:fusoDe(raiz),commit});
+          }
+          if (caminho === '/api/perfil/preferencias') {
+            const salvas = salvarPreferencias(raiz,eu,dados);
+            if (dados?.idioma !== undefined) resposta.setHeader('Set-Cookie',cookieDoIdioma(dados.idioma,publico()));
+            return json(200,salvas);
+          }
           if (caminho === '/api/perfil/salvar') return json(200,salvarNome(raiz,eu,dados.nome));
           if (caminho === '/api/perfil/foto') return json(200,definirFoto(raiz,eu,base64(dados.base64,MAX_FOTO)));
           if (caminho === '/api/perfil/remover-foto') return json(200,removerFoto(raiz,eu));
@@ -1766,7 +1784,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         resposta.setHeader('Content-Type', 'application/json; charset=utf-8');
         renovarCanal(); renovarZap();
         const estado = await snapshot({ raiz, agora: agora(), buscar, ambiente: env ?? process.env, telegram: canal.estado, canalWhatsapp: zap.estado, estadoOpenClaw, contasComposio: contasComposio.vistas(sessaoAtual.pessoa ?? agente.estado(undefined).dono), pessoa: sessaoAtual.pessoa ?? agente.estado(undefined).dono });
-        return terminar(200, JSON.stringify(estado));
+        if (typeof estado.saude?.resumo === 'string') estado.saude = { ...estado.saude, resumo: traduzirFrase(idioma(), estado.saude.resumo), itens: (estado.saude.itens ?? []).map((i) => ({ ...i, nome: traduzirFrase(idioma(), i.nome), texto: traduzirFrase(idioma(), i.texto) })) };
+        // Nome só das fontes nossas: o das outras é o que a pessoa ligou.
+        const daCasa = new Set(['brain', 'modelo', 'navegador']);
+        if (Array.isArray(estado.conexoes)) estado.conexoes = estado.conexoes.map((c) => ({ ...c, ...(daCasa.has(c.id) && { nome: traduzirFrase(idioma(), c.nome) }), ...(c.nota && { nota: traduzirFrase(idioma(), c.nota) }) }));
+        return json(200, estado);
       }
       const marca = /^\/marcas\/composio\/([a-z0-9_]+)\.svg$/.exec(caminho);
       if (marca) {
@@ -1842,7 +1864,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/vps') resposta.setHeader('Content-Security-Policy', CSP_VPS);
         // Voz ligada e dono: a conversa pode abrir o WebSocket do Google. Desligado, a CSP é a de sempre.
         if (caminho === '/conversa' && vozLigada() && donoDaSessao(sessaoAtual)) resposta.setHeader('Content-Security-Policy', CSP_VOZ);
-        return terminar(200, VERSAO.marcar(await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && rotinasLigado(raiz), ocultar), caminho));
+        return terminar(200, VERSAO.marcar(await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && rotinasLigado(raiz), ocultar, idioma(), raiz), caminho));
       }
       // Arquivos voz*: com o módulo desligado são o mesmo 404 de arquivo que não existe.
       if (/^\/voz[-.]/.test(caminhoDecodificado(caminho)) && !vozLigada()) return terminar(404, 'Página não encontrada.');

@@ -1,10 +1,11 @@
+import { tx } from './idioma.mjs';
 import { PERSONAGENS } from '/personagens.mjs';
 import { pegarRapido } from '/pegar-rapido.mjs';
 // Memória (só o dono): o que o agente guarda sobre ele, com Editar, Esquecer (com Desfazer) e Ensinar.
 // Na estante, o caderno da pessoa (quem ela é e os fatos gerais), o da Revy (preferências que valem para todos) e o de cada agente que
 // anota sozinho ("Aprende com você"). Desligado, o caderno só abre pelo endereço, que Configurar traz.
 // O servidor monta a lista e dá um id a cada item; a tela só devolve o id e o texto que mostrou.
-const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const MESES = [tx('jan'), tx('fev'), tx('mar'), tx('abr'), tx('mai'), tx('jun'), tx('jul'), tx('ago'), tx('set'), tx('out'), tx('nov'), tx('dez')];
 const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };
 const dataCurta = (d, hoje = new Date()) => {
   const [a, m, dia] = d.split('-').map(Number);
@@ -50,9 +51,9 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
     else corpo.append(el('span', 'mem-texto', semCrase(item.texto)));
     const lado = el('div', 'mem-lado');
     if (data && item.data) { const t = el('time', 'mem-data', dataCurta(item.data)); t.dateTime = item.data; lado.append(t); }
-    const editar = el('button', 'mem-bt', 'Editar'), esquecer = el('button', 'mem-bt esquecer', 'Esquecer');
+    const editar = el('button', 'mem-bt', tx('Editar')), esquecer = el('button', 'mem-bt esquecer', tx('Esquecer'));
     editar.type = esquecer.type = 'button';
-    editar.setAttribute('aria-label', `Editar: ${semCrase(item.texto)}`); esquecer.setAttribute('aria-label', `Esquecer: ${semCrase(item.texto)}`);
+    editar.setAttribute('aria-label', tx`Editar: ${semCrase(item.texto)}`); esquecer.setAttribute('aria-label', tx`Esquecer: ${semCrase(item.texto)}`);
     editar.addEventListener('click', () => editando(li, item, { rotulo, data }));
     esquecer.addEventListener('click', () => esquecerItem(item, li));
     const acoes = el('span', 'mem-acoes'); acoes.append(editar, esquecer); lado.append(acoes);
@@ -62,8 +63,8 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
 
   function editando(li, item, opcoes) {
     const entrada = el('input', 'mem-edita'); entrada.value = item.texto; entrada.maxLength = 300;
-    entrada.setAttribute('aria-label', 'Texto do que sei');
-    const salvar = el('button', 'mem-bt forte', 'Salvar'), cancelar = el('button', 'mem-bt', 'Cancelar');
+    entrada.setAttribute('aria-label', tx('Texto do que sei'));
+    const salvar = el('button', 'mem-bt forte', tx('Salvar')), cancelar = el('button', 'mem-bt', tx('Cancelar'));
     salvar.type = cancelar.type = 'button';
     const erro = el('p', 'msg erro'); erro.setAttribute('role', 'alert');
     const novaLinha = () => { const n = linha(item, opcoes); li.replaceWith(n); return n; };
@@ -72,7 +73,7 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
       const texto = entrada.value.trim();
       if (!texto || texto === item.texto) return sair();
       salvar.disabled = true;
-      try { await pedir('/api/perfil/memoria/editar', { id: item.id, antes: item.texto, texto }); item.texto = texto; sair(); avisar('Corrigido.'); }
+      try { await pedir('/api/perfil/memoria/editar', { id: item.id, antes: item.texto, texto }); item.texto = texto; sair(); avisar(tx('Corrigido.')); }
       catch (e) { salvar.disabled = false; if (/mudou/.test(e.message)) return recarregar(e); erro.textContent = e.message; entrada.setAttribute('aria-invalid', 'true'); entrada.focus(); }
     };
     entrada.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); gravar(); } if (e.key === 'Escape') { e.preventDefault(); sair(); } });
@@ -92,9 +93,9 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
     li.hidden = true; item.saindo = true; recontar();
     // Trocou de caderno nesse meio tempo: a linha volta quando o caderno dela for desenhado de novo.
     const volta = () => { delete item.saindo; li.hidden = false; recontar(); if (!li.isConnected && !caderno.querySelector('.editando')) desenharCaderno(); };
-    avisar('Esquecido.', {
+    avisar(tx('Esquecido.'), {
       ms: 6000, focar: true,
-      acao: { texto: 'Desfazer', fazer: () => { volta(); li.querySelector('.mem-bt')?.focus(); } },
+      acao: { texto: tx('Desfazer'), fazer: () => { volta(); li.querySelector('.mem-bt')?.focus(); } },
       aoSumir: async motivo => {
         try {
           // Página saindo: o fetch normal pode ser cortado; keepalive termina o envio (a resposta ninguém lê).
@@ -104,7 +105,7 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
           for (const o of todos()) { const k = o.id.lastIndexOf(':'); if (o !== item && o.id.slice(0, k) === pref && Number(o.id.slice(k + 1)) > n) o.id = `${pref}:${Number(o.id.slice(k + 1)) - 1}`; }
           for (const lista of listas()) { const i = lista.indexOf(item); if (i >= 0) lista.splice(i, 1); }
           if (motivo !== 'saida') { li.remove(); recontar(); if (!caderno.querySelector('.editando')) desenharCaderno(); }
-        } catch (e) { volta(); if (motivo !== 'saida') avisar(/mudou/.test(e.message) ? e.message : 'Não consegui esquecer agora. Tente de novo.'); }
+        } catch (e) { volta(); if (motivo !== 'saida') avisar(/mudou/.test(e.message) ? e.message : tx('Não consegui esquecer agora. Tente de novo.')); }
       },
       voltarFoco: proximo,
     });
@@ -116,7 +117,7 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
   const daPessoa = () => [...dados.quem, ...dados.lembro, ...dados.areas.flatMap(a => a.itens)];
   const contagem = a => {
     const n = vivos(a ? a.itens : daPessoa()).length;
-    return n ? `${n} ${n === 1 ? 'anotação' : 'anotações'}` : 'em branco';
+    return n ? `${n} ${n === 1 ? tx('anotação') : tx('anotações')}` : tx('em branco');
   };
   // A grossura do caderno acompanha quantas anotações ele tem. O CSP barra style="": vai pelo CSSOM.
   const engrossar = (e, a) => e.style.setProperty('--folhas', Math.min(9, 2 + vivos(a ? a.itens : daPessoa()).length));
@@ -126,7 +127,7 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
 
   function capa(a) {
     const c = el('a', `capa ${cor(a)}`); c.href = endereco(a); c.dataset.caderno = a?.id ?? ''; c.draggable = false;
-    c.append(el('strong', null, a ? a.nome : 'Você'), el('small', null, contagem(a)));
+    c.append(el('strong', null, a ? a.nome : tx('Você')), el('small', null, contagem(a)));
     c.append(a ? bicho(a, 'capa-bicho') : el('span', 'capa-voce'));
     if (!a) c.lastChild.setAttribute('aria-hidden', 'true');
     engrossar(c, a);
@@ -160,7 +161,7 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
   function lista(itens, opcoes) {
     const vis = vivos(itens), ul = el('ul', 'mem-lista'); ul.append(...vis.slice(0, LIMITE).map(i => linha(i, opcoes)));
     if (vis.length <= LIMITE) return [ul];
-    const mais = el('button', 'mem-mais', `Ver as ${vis.length}`); mais.type = 'button';
+    const mais = el('button', 'mem-mais', tx`Ver as ${vis.length}`); mais.type = 'button';
     mais.addEventListener('click', () => { const resto = vis.slice(LIMITE).filter(i => !i.saindo).map(i => linha(i, opcoes)); ul.append(...resto); mais.remove(); resto[0]?.querySelector('.mem-bt').focus(); });
     return [ul, mais];
   }
@@ -175,13 +176,13 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
   }
 
   function paginasDaPessoa(esq, dir) {
-    const h = el('h2', null, 'Sobre você'); h.id = 'cad-titulo'; esq.append(h);
+    const h = el('h2', null, tx('Sobre você')); h.id = 'cad-titulo'; esq.append(h);
     const quem = vivos(dados.quem);
     if (quem.length) esq.append(...lista(dados.quem, { rotulo: true }));
-    else esq.append(el('p', 'cad-faz', 'O que eu souber de você fica aqui, e todos os seus agentes leem.'));
-    if (vivos(dados.lembro).length) dir.append(grupo('O que eu lembro', dados.lembro, 'Todos os seus agentes leem.'));
+    else esq.append(el('p', 'cad-faz', tx('O que eu souber de você fica aqui, e todos os seus agentes leem.')));
+    if (vivos(dados.lembro).length) dir.append(grupo(tx('O que eu lembro'), dados.lembro, tx('Todos os seus agentes leem.')));
     for (const area of dados.areas) if (vivos(area.itens).length) dir.append(grupo(area.nome, area.itens));
-    if (!dir.childElementCount) dir.append(emBranco(quem.length ? 'Nada anotado ainda' : 'Ainda não guardei nada sobre você', 'Conte algo no campo acima, ou siga conversando comigo: o que valer a pena, eu anoto.'));
+    if (!dir.childElementCount) dir.append(emBranco(quem.length ? tx('Nada anotado ainda') : tx('Ainda não guardei nada sobre você'), tx('Conte algo no campo acima, ou siga conversando comigo: o que valer a pena, eu anoto.')));
   }
 
   function paginasDoAgente(a, esq, dir) {
@@ -190,9 +191,9 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
     esq.append(bicho(a, 'cad-bicho'));
     const pe = el('div', 'cad-pe'); esq.append(pe);
     const b = el('button', 'troca'), txt = el('span'), nota = el('small'); b.type = 'button'; b.setAttribute('role', 'switch');
-    const nome = el('strong', null, 'Aprende com você'); nome.id = 'cad-aprende'; nota.id = 'cad-aprende-nota';
+    const nome = el('strong', null, tx('Aprende com você')); nome.id = 'cad-aprende'; nota.id = 'cad-aprende-nota';
     b.setAttribute('aria-labelledby', nome.id); b.setAttribute('aria-describedby', nota.id);
-    const pintar = () => { b.setAttribute('aria-checked', String(a.aprende)); nota.textContent = a.aprende ? 'Anota sozinho o jeito que você gosta e avisa na conversa.' : 'Não anota nada novo e sai da estante. O que já está aqui continua valendo.'; };
+    const pintar = () => { b.setAttribute('aria-checked', String(a.aprende)); nota.textContent = a.aprende ? tx('Anota sozinho o jeito que você gosta e avisa na conversa.') : tx('Não anota nada novo e sai da estante. O que já está aqui continua valendo.'); };
     b.addEventListener('click', async () => {
       if (b.getAttribute('aria-busy') === 'true') return;
       a.aprende = !a.aprende; pintar(); b.setAttribute('aria-busy', 'true');
@@ -201,16 +202,16 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
       b.removeAttribute('aria-busy');
     });
     pintar(); txt.append(nome, nota); pe.append(txt, b);
-    if (vivos(a.itens).length) { dir.append(grupo('O que aprendeu com você', a.itens, a.id === 'revy' ? 'Vale para todos os seus agentes.' : null)); return; }
-    const conversar = el('a', 'acao', `Conversar com ${a.nome}`); conversar.href = `/conversa?agente=${encodeURIComponent(a.id)}`;
-    dir.append(emBranco(`${a.nome} ainda não anotou nada`, 'Corrija na conversa, como “sem emoji” ou “mais curto”. Com a chave ligada, a anotação é feita e avisada na hora.', conversar));
+    if (vivos(a.itens).length) { dir.append(grupo(tx('O que aprendeu com você'), a.itens, a.id === 'revy' ? tx('Vale para todos os seus agentes.') : null)); return; }
+    const conversar = el('a', 'acao', tx`Conversar com ${a.nome}`); conversar.href = `/conversa?agente=${encodeURIComponent(a.id)}`;
+    dir.append(emBranco(tx`${a.nome} ainda não anotou nada`, tx('Corrija na conversa, como “sem emoji” ou “mais curto”. Com a chave ligada, a anotação é feita e avisada na hora.'), conversar));
   }
 
   function desenharCaderno() {
     const a = aberto(), folhas = el('div', 'cad-folhas'), esq = el('div', 'cad-pagina'), dir = el('div', 'cad-pagina');
     if (a) paginasDoAgente(a, esq, dir); else paginasDaPessoa(esq, dir);
     folhas.append(esq, dir); caderno.className = `caderno ${cor(a)}`; engrossar(caderno, a); caderno.replaceChildren(folhas);
-    document.title = `${a ? `${a.nome} · ` : ''}Memória · Revy`;
+    document.title = tx`${a ? `${a.nome} · ` : ''}Memória · Revy`;
   }
   // Com muitos agentes a estante rola de lado: a capa do caderno aberto fica à vista.
   const mostrarCapa = () => { const c = estante.querySelector('[aria-current]'); if (c) estante.scrollLeft = c.offsetLeft + c.offsetWidth / 2 - estante.clientWidth / 2; };
@@ -222,13 +223,13 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
   form.addEventListener('submit', async e => {
     e.preventDefault();
     const texto = campo.value.trim();
-    if (!texto) { aviso('Escreva o que devo saber.', true); return campo.focus(); }
+    if (!texto) { aviso(tx('Escreva o que devo saber.'), true); return campo.focus(); }
     const b = form.querySelector('button'); b.disabled = true;
     try {
       const r = await pedir('/api/perfil/memoria/ensinar', { texto });
       dados.lembro.unshift(r.item); campo.value = ''; aviso('');
       if (aberto()) history.pushState(null, '', endereco(null)); // o que se ensina aqui vale para todos: mostra onde ficou
-      desenhar(); avisar('Guardado. Vale para todos os seus agentes.');
+      desenhar(); avisar(tx('Guardado. Vale para todos os seus agentes.'));
     } catch (err) { aviso(err.message, true); campo.focus(); }
     b.disabled = false;
   });

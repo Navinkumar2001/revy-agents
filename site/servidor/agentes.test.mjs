@@ -348,7 +348,7 @@ test('estadoAgentes: a lista traz esteira só no agente que tem o bloco', async 
 test('estadoAgentes: a esteira aparece para o Desenvolvedor sem modelo e para o de modelo antigo, e a lista não traz modelo', async (t) => {
   const raiz = await fixture(t);
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: true } }));
-  const bloco = { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] };
+  const bloco = { repos: [{ repo: 'gustavocardoso/x', projeto: 'x' }] };
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
     novo: { nome: 'Novo', personagem: 'dev', faz: '', instrucoes: '', contas: [], esteira: bloco, criadoEm: '2026-12-01T00:00:00.000Z' },
     velho: { nome: 'Velho', personagem: 'dev', faz: '', instrucoes: '', modelo: 'openclaw', contas: [], esteira: bloco, criadoEm: '2026-12-02T00:00:00.000Z' },
@@ -361,7 +361,7 @@ test('estadoAgentes: a esteira aparece para o Desenvolvedor sem modelo e para o 
 // formulário não oferece a ideia "Desenvolver código". O bloco gravado fica.
 test('módulo desenvolvedor desligado: sem esteira na lista nem no agente, opções com desenvolvedor false', async (t) => {
   const raiz = await fixture(t);
-  const bloco = { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] };
+  const bloco = { repos: [{ repo: 'gustavocardoso/x', projeto: 'x' }] };
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
     dev: { nome: 'Dev', personagem: 'trabalho', faz: '', instrucoes: '', modelo: 'claude', contas: [], esteira: bloco, criadoEm: '2026-12-01T00:00:00.000Z' },
   } }));
@@ -409,7 +409,7 @@ test('módulo prospeccao: ligado o agente sai com tipo e bloco; desligado, comum
 test('opcoesDoAgente: traz skills e o padrão, sem projetos, comandos nem contas do Claude', async (t) => {
   const raiz = await fixture(t);
   await mkdir(join(raiz, 'Projects', 'x'), { recursive: true });
-  await writeFile(join(raiz, 'Projects', 'x', 'INSTRUCOES.md'), '# x\n\nRepo: gacherubini/x\nChecagem: `npm test`\n');
+  await writeFile(join(raiz, 'Projects', 'x', 'INSTRUCOES.md'), '# x\n\nRepo: gustavocardoso/x\nChecagem: `npm test`\n');
   const o = opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' });
   for (const k of ['projetos', 'comandos', 'contasClaude']) assert.equal(k in o, false, k);
   assert.deepEqual(o.skills.dev, ['implement', 'tdd', 'ponytail', 'diagnosing-bugs', 'receiving-code-review']);

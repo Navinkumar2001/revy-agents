@@ -70,6 +70,7 @@ test("motor com instalacao.json, sem variável nenhuma: recusa e não cria ~/.op
   // Cópia descartável do motor (só ops/): instalacao.json no motor de verdade mudaria o workspace dele.
   const motor = pastaTemp(t, "motor-");
   cpSync(join(raizDoMotor(), "ops"), join(motor, "ops"), { recursive: true });
+  cpSync(join(raizDoMotor(), "site"), join(motor, "site"), { recursive: true });
   const ws = montarWorkspace(t, {});
   mkdirSync(join(motor, "estado"));
   writeFileSync(join(motor, "estado", "instalacao.json"), JSON.stringify({ workspace: ws, dono: "ana" }));
@@ -119,6 +120,7 @@ test("modelo escolhido sem a chave dele: para com a variável que falta", { skip
 function motorComRuntimeFalso(t) {
   const motor = pastaTemp(t, "motor-");
   cpSync(join(raizDoMotor(), "ops"), join(motor, "ops"), { recursive: true });
+  cpSync(join(raizDoMotor(), "site"), join(motor, "site"), { recursive: true });
   cpSync(join(raizDoMotor(), "package.json"), join(motor, "package.json"));
   mkdirSync(join(motor, "node_modules", "pg"), { recursive: true }); // o config.mjs importa o pg sem abrir banco
   writeFileSync(join(motor, "node_modules", "pg", "index.js"), "module.exports = {};\n");

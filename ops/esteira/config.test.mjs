@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lerCliente } from "../comum/cliente.mjs";
 
-const regras = { donosMain: ["gacherubini"], orgsBarradas: ["AcmeLabs"] };
+const regras = { donosMain: ["gustavocardoso"], orgsBarradas: ["AcmeLabs"] };
 const status400 = (msg) => (e) => e.status === 400 && (!msg || e.message === msg);
 
 test("ETAPAS na ordem da esteira", () => assert.deepEqual(ETAPAS, ["grill", "produto", "design", "dev", "qa", "review", "seguranca"]));
@@ -45,11 +45,11 @@ test("etapa desconhecida dá 400; etapas parciais completam com o padrão", () =
   assert.equal(validarEsteira({ etapas: { qa: true } }).etapas.dev, true);
 });
 test("podeMandarNaMain: dono liberado, org barrada não, sem diferenciar maiúscula", () => {
-  assert.equal(podeMandarNaMain("gacherubini/x", regras), true);
-  assert.equal(podeMandarNaMain("AcmeLabs/repo-travado", regras), false);
-  assert.equal(podeMandarNaMain("AcmeLabs/foo", regras), false);
+  assert.equal(podeMandarNaMain("gustavocardoso/x", regras), true);
+  assert.equal(podeMandarNaMain("AcmeLabs/caixa-de-ferramentas", regras), false);
+  assert.equal(podeMandarNaMain("acmelabs/foo", regras), false);
   assert.equal(podeMandarNaMain("outro/x", regras), false);
-  assert.equal(podeMandarNaMain("gacherubini/x", { donosMain: ["gacherubini"], orgsBarradas: ["gacherubini"] }), false);
+  assert.equal(podeMandarNaMain("gustavocardoso/x", { donosMain: ["gustavocardoso"], orgsBarradas: ["gustavocardoso"] }), false);
 });
 test("ehOBrain: o brain injetado ou o definido; sem brain nada é o brain", () => {
   assert.equal(ehOBrain("Dono/Meu-Brain", { brain: "dono/meu-brain" }), true);
@@ -81,13 +81,13 @@ test("repoRecebePush: WRITE, MAINTAIN e ADMIN passam, público ou privado, de qu
   for (const p of ["WRITE", "MAINTAIN", "ADMIN"]) {
     assert.equal(repoRecebePush(alcance(p)), true, p);
     assert.equal(repoRecebePush(alcance(p, { privado: false })), true, `${p} público`);
-    assert.equal(repoRecebePush(alcance(p, { dono: "AcmeLabs", slug: "AcmeLabs/repo-travado" })), true, `${p} de org`);
+    assert.equal(repoRecebePush(alcance(p, { dono: "AcmeLabs", slug: "AcmeLabs/caixa-de-ferramentas" })), true, `${p} de org`);
   }
 });
 test("repoRecebePush: os dois repos reais da VPS (ADMIN e MAINTAIN, privados) recebem push", () => {
   const doGh = (j) => ({ ok: true, privado: j.isPrivate, dono: j.nameWithOwner.split("/")[0], permissao: j.viewerPermission, arquivado: j.isArchived, slug: j.nameWithOwner });
-  assert.equal(repoRecebePush(doGh({ isArchived: false, isPrivate: true, nameWithOwner: "gacherubini/esteira-teste", viewerPermission: "ADMIN" })), true);
-  assert.equal(repoRecebePush(doGh({ isArchived: false, isPrivate: true, nameWithOwner: "AcmeLabs/repo-travado", viewerPermission: "MAINTAIN" })), true);
+  assert.equal(repoRecebePush(doGh({ isArchived: false, isPrivate: true, nameWithOwner: "gustavocardoso/esteira-teste", viewerPermission: "ADMIN" })), true);
+  assert.equal(repoRecebePush(doGh({ isArchived: false, isPrivate: true, nameWithOwner: "AcmeLabs/caixa-de-ferramentas", viewerPermission: "MAINTAIN" })), true);
 });
 test("repoRecebePush: READ, TRIAGE, sem permissão, arquivado e alcance com erro não passam", () => {
   for (const p of ["READ", "TRIAGE", null, undefined, "", "write"]) assert.equal(repoRecebePush(alcance(p)), false, String(p));
@@ -112,7 +112,7 @@ test("repoValido: só dono/nome do GitHub; nada que vire opção, caminho ou out
   }
   for (const ruim of [null, undefined, 7, {}, ["a/b"]]) assert.equal(repoValido(ruim), null, String(ruim));
   assert.equal(repoValido(" acme/app "), "acme/app");
-  assert.equal(repoValido("AcmeLabs/repo-travado"), "AcmeLabs/repo-travado");
+  assert.equal(repoValido("AcmeLabs/caixa-de-ferramentas"), "AcmeLabs/caixa-de-ferramentas");
   assert.equal(repoValido("acme/.github"), "acme/.github");
   assert.equal(repoValido("a-b/c_d.e"), "a-b/c_d.e");
   assert.equal(repoValido(`${"a".repeat(39)}/${"b".repeat(100)}`), `${"a".repeat(39)}/${"b".repeat(100)}`);
@@ -218,15 +218,15 @@ test("esforcoDaEtapa: o ticket mecânico do Dev desce para médio, nunca sobe; n
 
 test("qaBarrado: repo da lista (sem diferenciar maiúscula) dá o motivo com o nome dele; fora da lista, null", () => {
   // Fixture do cliente do dono: o padrão do cliente.json é vazio.
-  const regras = { donosMain: ["gacherubini"], orgsBarradas: ["AcmeLabs"], qaBarrado: ["AcmeLabs/repo-travado"] };
-  assert.equal(qaBarrado("AcmeLabs/repo-travado", lerCliente(mkdtempSync(join(tmpdir(), "qa-barrado-"))).esteira), null, "sem cliente.json, nada barrado");
-  assert.equal(qaBarrado("AcmeLabs/repo-travado", regras), "O QA do repo-travado precisa do ambiente de teste na VPS (ponto 6 do spec de 8 dez), que ainda não existe. Quando existir, tire o repo de esteira.qaBarrado em config/cliente.json e clique em Retomar.");
-  assert.equal(qaBarrado("AcmeLabs/repo-travado", regras), qaBarrado("AcmeLabs/repo-travado", regras));
-  assert.equal(qaBarrado("gacherubini/x", regras), null);
+  const regras = { donosMain: ["gustavocardoso"], orgsBarradas: ["AcmeLabs"], qaBarrado: ["AcmeLabs/caixa-de-ferramentas"] };
+  assert.equal(qaBarrado("AcmeLabs/caixa-de-ferramentas", lerCliente(mkdtempSync(join(tmpdir(), "qa-barrado-"))).esteira), null, "sem cliente.json, nada barrado");
+  assert.equal(qaBarrado("acmelabs/caixa-de-ferramentas", regras), "O QA do caixa-de-ferramentas precisa do ambiente de teste na VPS (ponto 6 do spec de 8 dez), que ainda não existe. Quando existir, tire o repo de esteira.qaBarrado em config/cliente.json e clique em Retomar.");
+  assert.equal(qaBarrado("AcmeLabs/caixa-de-ferramentas", regras), qaBarrado("acmelabs/caixa-de-ferramentas", regras));
+  assert.equal(qaBarrado("gustavocardoso/x", regras), null);
   assert.equal(qaBarrado("AcmeLabs/outro", regras), null);
   assert.match(qaBarrado("Dono/Loja", { qaBarrado: ["dono/loja"] }), /^O QA do loja precisa do ambiente de teste na VPS \(ponto 6/);
-  assert.equal(qaBarrado("gacherubini/x", { qaBarrado: [] }), null);
-  assert.equal(qaBarrado("gacherubini/x", undefined), null);
+  assert.equal(qaBarrado("gustavocardoso/x", { qaBarrado: [] }), null);
+  assert.equal(qaBarrado("gustavocardoso/x", undefined), null);
   assert.equal(qaBarrado("", regras), null);
 });
 

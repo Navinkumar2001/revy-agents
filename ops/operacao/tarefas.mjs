@@ -9,6 +9,7 @@ import { arquivoCronsLog } from "../comum/caminhos.mjs";
 import { diaDe, limparFrase, registrarErro } from "../comum/erros.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { gravarAtomico, ehObjeto as objetoSimples } from "../comum/util.mjs";
+import { noFuso } from "../comum/fuso.mjs";
 
 const NOME = /^[a-z][a-z0-9-]{0,40}$/;
 const VARIAVEL = /^[A-Z][A-Z0-9_]*$/;
@@ -85,7 +86,7 @@ export function lerTarefas(raiz, { env = process.env, registrar = registrarErro 
   return { tarefas, invalidas };
 }
 
-const FORMATO_HORA = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const FORMATO_HORA = noFuso("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const horaLocal = (agora) => {
   const p = Object.fromEntries(FORMATO_HORA.formatToParts(new Date(agora)).map((x) => [x.type, x.value]));
   return `${p.hour}:${p.minute}`;

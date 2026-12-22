@@ -19,6 +19,7 @@ import { lerAgentes, PERSONAGENS, REVY } from "../agente/agentes.mjs";
 import { bancoPreguicoso, urlDoBanco } from "../comum/banco.mjs";
 import { registrarAviso } from "./avisos.mjs";
 import { criarPush } from "./push.mjs";
+import { tx } from "../comum/texto.mjs";
 
 export const NIVEIS = Object.freeze(["tudo", "precisa", "nada"]);
 export const NIVEL_PADRAO = "precisa";
@@ -45,7 +46,7 @@ export function quemAvisa(raiz, agente) {
   const id = agente ?? REVY;
   let a = null;
   try { a = lerAgentes(raiz)[id] ?? null; } catch { /* registro ilegível */ }
-  const nome = typeof a?.nome === "string" && a.nome.trim() ? a.nome.trim() : "O agente";
+  const nome = typeof a?.nome === "string" && a.nome.trim() ? a.nome.trim() : tx("O agente");
   const personagem = PERSONAGENS.includes(a?.personagem) ? a.personagem : REVY;
   return { id, nome, personagem };
 }
@@ -53,7 +54,7 @@ export function quemAvisa(raiz, agente) {
 // O corpo do push: título é o nome do agente, o corpo o que houve, o ícone o rosto dele. O texto da conversa nunca vai
 // (tela bloqueada): só o título curto que quem chama montou.
 export function formatoDoAviso(quem, { titulo, url, chave, tag = `agente-${chave}` }) {
-  return { titulo: quem.nome, corpo: curto(titulo), url, tag, icone: `/personagens/${quem.personagem}-rosto.png`, agente: quem.id };
+  return { titulo: quem.nome, corpo: curto(tx(titulo)), url, tag, icone: `/personagens/${quem.personagem}-rosto.png`, agente: quem.id };
 }
 
 // O nível do "Me avisar" no banco (avisos_preferencias). Banco fora ou sem a migração: vale o padrão, e gravar falha com 503.

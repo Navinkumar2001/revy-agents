@@ -1,6 +1,7 @@
 // Tela Rotinas (peça 11): a semana em 5 colunas (Hoje, Amanhã e os três dias seguintes), cada uma em Manhã / Tarde / Noite,
 // a faixa das que rodam o dia todo e a ficha lateral com o interruptor e a troca de horário. Só o dono chega aqui.
 // O DOM sai de createElement/textContent: nada que venha do servidor vira HTML.
+import { tx } from './idioma.mjs';
 import { DIAS } from '/criar.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import {
@@ -42,9 +43,9 @@ function icone(caminhos) {
 }
 
 async function resposta(r) {
-  if (r.status === 401) { location.href = '/entrar'; throw new Error('Entre novamente.'); }
+  if (r.status === 401) { location.href = '/entrar'; throw new Error(tx('Entre novamente.')); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(d.erro || 'Não foi possível concluir. Tente de novo.'), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(d.erro || tx('Não foi possível concluir. Tente de novo.')), { status: r.status });
   return d;
 }
 const buscar = (rota) => fetch(rota, { cache: 'no-store' }).then(resposta);
@@ -60,8 +61,8 @@ const rotinaDe = (id) => eventoDe(id) ?? dados?.rotinas.find((x) => x.id === id)
 function faixaDeEvento(r) {
   const li = elemento('li'), b = elemento('button', undefined, 'faixa');
   b.type = 'button'; b.dataset.rotina = r.id; b.dataset.foco = `${r.id}|evento`; b.dataset.ligada = String(r.ligada); b.dataset.evento = '';
-  const hora = elemento('span', undefined, 'faixa-hora'); hora.append(icone(RAIO), elemento('span', r.ligada ? 'A cada 15 min' : 'Parada'));
-  const u = !r.ligada ? { estado: 'desligada', texto: 'Desligada' } : r.ultimas?.[0]?.resultado === 'falha' ? ultimaFrase(r) : { estado: 'entregue', texto: 'Em dia' };
+  const hora = elemento('span', undefined, 'faixa-hora'); hora.append(icone(RAIO), elemento('span', r.ligada ? tx('A cada 15 min') : tx('Parada')));
+  const u = !r.ligada ? { estado: 'desligada', texto: tx('Desligada') } : r.ultimas?.[0]?.resultado === 'falha' ? ultimaFrase(r) : { estado: 'entregue', texto: tx('Em dia') };
   const ult = elemento('span', undefined, 'faixa-ultima'); ult.dataset.estado = u.estado; ult.append(bola(u.estado), elemento('span', u.texto));
   b.append(hora, elemento('span', r.nome, 'faixa-nome'), elemento('span', r.quando, 'faixa-dias'), ult);
   b.setAttribute('aria-label', `${r.nome}. ${r.quando}. ${u.texto}.`);
@@ -86,10 +87,10 @@ function avatar(pessoa) { const a = elemento('span', pessoaNome(pessoa)[0].toUpp
 function bola(estado) { const i = elemento('i', undefined, 'bola'); i.dataset.estado = estado; i.setAttribute('aria-hidden', 'true'); return i; }
 // A última vez em uma frase curta: "Entregue hoje às 09:00".
 function ultimaFrase(r) {
-  if (!r.ligada) return { estado: 'desligada', texto: 'Desligada' };
+  if (!r.ligada) return { estado: 'desligada', texto: tx('Desligada') };
   const u = r.ultimas[0];
-  if (!u) return { estado: 'nunca', texto: r.deUmaVez ? 'Ainda não tocou' : 'Ainda não rodou' };
-  return { estado: u.resultado, texto: `${PALAVRA[u.resultado] ?? 'Rodou'} ${quandoFoi(u.quando, dados.dia)}` };
+  if (!u) return { estado: 'nunca', texto: r.deUmaVez ? tx('Ainda não tocou') : tx('Ainda não rodou') };
+  return { estado: u.resultado, texto: `${PALAVRA[u.resultado] ?? tx('Rodou')} ${quandoFoi(u.quando, dados.dia)}` };
 }
 
 // ---- a semana ----
@@ -100,7 +101,7 @@ function faixaDoDia(r, h) {
   ult.append(bola(u.estado), elemento('span', u.texto));
   const dias = diasEmTexto(r, dados.dia, h);
   b.append(elemento('span', h.intervalo, 'faixa-hora'), elemento('span', r.nome, 'faixa-nome'), elemento('span', dias, 'faixa-dias'), ult);
-  b.setAttribute('aria-label', `${r.nome}${variasPessoas() ? `, de ${pessoaNome(r.pessoa)}` : ''}. ${dias}, ${h.intervalo.toLowerCase()}. ${u.texto}.`);
+  b.setAttribute('aria-label', `${r.nome}${variasPessoas() ? tx`, de ${pessoaNome(r.pessoa)}` : ''}. ${dias}, ${h.intervalo.toLowerCase()}. ${u.texto}.`);
   li.append(b);
   return li;
 }
@@ -119,8 +120,8 @@ function cartao(r, x, estado, dia, k) {
     f.append(elemento('span', frase)); texto.append(f);
   }
   b.append(elemento('span', x.texto, 'vez-hora'), texto);
-  const quando = k === 0 ? 'hoje' : k === 1 ? 'amanhã' : k === -1 ? 'ontem' : SEMANA[diaDaSemana(dia)];
-  b.setAttribute('aria-label', `${r.nome}${variasPessoas() ? `, de ${pessoaNome(r.pessoa)}` : ''}, ${quando} às ${x.texto}${frase ? `: ${frase}` : estado === 'previsto' ? ': ainda vai rodar' : ''}.`);
+  const quando = k === 0 ? tx('hoje') : k === 1 ? tx('amanhã') : k === -1 ? tx('ontem') : SEMANA[diaDaSemana(dia)];
+  b.setAttribute('aria-label', tx`${r.nome}${variasPessoas() ? tx`, de ${pessoaNome(r.pessoa)}` : ''}, ${quando} às ${x.texto}${frase ? `: ${frase}` : estado === 'previsto' ? tx(': ainda vai rodar') : ''}.`);
   li.append(b);
   return li;
 }
@@ -136,9 +137,9 @@ function coluna(dia, i, ctx) {
   cab.append(elemento('span', nomeDoDia(ctx.hoje, dia), 'coluna-nome'), elemento('span', sub, 'coluna-data'));
 
   const vezes = vezesDoDia(dados.rotinas, dia, ctx), corpo = elemento('div', undefined, 'coluna-corpo');
-  if (!vezes.length) corpo.append(elemento('p', 'Nada programado', 'vazio'));
+  if (!vezes.length) corpo.append(elemento('p', tx('Nada programado'), 'vazio'));
   let parte = null, ul = null, agoraPosto = k !== 0;
-  const linhaAgora = () => { const d = elemento('div', undefined, 'agora'); d.setAttribute('aria-hidden', 'true'); d.append(elemento('span', `Agora, ${horaSP(agoraIso())}`)); return d; };
+  const linhaAgora = () => { const d = elemento('div', undefined, 'agora'); d.setAttribute('aria-hidden', 'true'); d.append(elemento('span', tx`Agora, ${horaSP(agoraIso())}`)); return d; };
   for (const { r, x, estado } of vezes) {
     if (!agoraPosto && x.min > ctx.agoraMin) { corpo.append(linhaAgora()); agoraPosto = true; ul = null; }
     const p = parteDoDia(x.min);
@@ -159,7 +160,7 @@ function tira(dia, i, ctx) {
   if (falhou) b.dataset.falhou = '';
   const k = diasEntre(ctx.hoje, dia), d = new Date(`${dia}T12:00:00Z`).getUTCDate();
   b.append(elemento('span', k >= -1 && k <= 1 ? nomeDoDia(ctx.hoje, dia) : `${SEMANA_CURTA[diaDaSemana(dia)]} ${d}`, 'tira-nome'));
-  b.setAttribute('aria-label', `${nomeDoDia(ctx.hoje, dia)}, ${dataCurta(dia)}${falhou ? ', uma falhou' : ''}`);
+  b.setAttribute('aria-label', `${nomeDoDia(ctx.hoje, dia)}, ${dataCurta(dia)}${falhou ? tx(', uma falhou') : ''}`);
   b.addEventListener('click', () => { escolhido = i; redesenharSemana(); });
   return b;
 }
@@ -225,67 +226,67 @@ document.addEventListener('keydown', (e) => {
 const ficha = $('ficha-rotina');
 function textoLigada(r) {
   const p = $('ficha-liga-texto'); p.replaceChildren();
-  if (r.ligada) p.append(elemento('b', 'Ligada.'), ' Roda no horário abaixo.');
-  else p.append(elemento('b', 'Desligada.'), ' Não roda até você ligar de novo. O pedido e o horário ficam guardados.');
+  if (r.ligada) p.append(elemento('b', tx('Ligada.')), tx(' Roda no horário abaixo.'));
+  else p.append(elemento('b', tx('Desligada.')), tx(' Não roda até você ligar de novo. O pedido e o horário ficam guardados.'));
 }
 function proximaTexto(r) {
   const p = $('ficha-proxima'); p.replaceChildren();
-  if (!r.ligada) p.append('Sem próxima: está desligada.');
-  else if (r.proxima) p.append('Próxima: ', elemento('b', proximaEmPalavras(r.proxima, dados.dia)));
-  else p.append('Fora dos próximos 7 dias.');
+  if (!r.ligada) p.append(tx('Sem próxima: está desligada.'));
+  else if (r.proxima) p.append(tx('Próxima: '), elemento('b', proximaEmPalavras(r.proxima, dados.dia)));
+  else p.append(tx('Fora dos próximos 7 dias.'));
 }
 
 // "O que faz": o pedido e as ações com efeito, vindos de GET /api/rotinas/<id> (o pedido não vai na lista).
 function desenharFaz(r) {
   const alvo = $('ficha-faz');
-  if (!detalhe || detalhe.id !== r.id) { alvo.replaceChildren(elemento('p', detalhe?.falhou === r.id ? 'Não deu para ler o pedido agora.' : 'Carregando…')); return; }
+  if (!detalhe || detalhe.id !== r.id) { alvo.replaceChildren(elemento('p', detalhe?.falhou === r.id ? tx('Não deu para ler o pedido agora.') : tx('Carregando…'))); return; }
   const d = detalhe, faz = [elemento('p', d.pedido, 'pedido')];
-  if (d.projeto) faz.push(elemento('h4', 'Projeto'), elemento('p', d.projeto));
-  faz.push(elemento('h4', 'Ações com efeito'));
-  if (!d.acoes.length) faz.push(elemento('p', 'Nenhuma: só lê e responde. Uma ação nova vira pergunta antes.'));
+  if (d.projeto) faz.push(elemento('h4', tx('Projeto')), elemento('p', d.projeto));
+  faz.push(elemento('h4', tx('Ações com efeito')));
+  if (!d.acoes.length) faz.push(elemento('p', tx('Nenhuma: só lê e responde. Uma ação nova vira pergunta antes.')));
   else {
     const ul = elemento('ul');
     for (const a of d.acoes) {
-      const li = elemento('li'), regra = a.sim === 'nao' ? 'passa direto' : a.sim === 'liberada' ? 'passa sem "sim" para quem já recebeu; destinatário novo pergunta' : `pede "sim" a cada vez (${Math.min(a.aprovadas, 5)} de 5 aprovadas)`;
+      const li = elemento('li'), regra = a.sim === 'nao' ? 'passa direto' : a.sim === 'liberada' ? tx('passa sem "sim" para quem já recebeu; destinatário novo pergunta') : tx`pede "sim" a cada vez (${Math.min(a.aprovadas, 5)} de 5 aprovadas)`;
       li.append(elemento('code', a.tool), elemento('span', regra));
-      if (a.destinatarios.length) li.append(elemento('small', `Já recebeu: ${a.destinatarios.join(', ')}`));
+      if (a.destinatarios.length) li.append(elemento('small', tx`Já recebeu: ${a.destinatarios.join(', ')}`));
       ul.append(li);
     }
     faz.push(ul);
   }
-  if (d.versaoMudou) faz.push(elemento('p', 'O horário ou o pedido mudou depois da aprovação: as ações ficam puladas até um novo "sim".', 'aviso'));
+  if (d.versaoMudou) faz.push(elemento('p', tx('O horário ou o pedido mudou depois da aprovação: as ações ficam puladas até um novo "sim".'), 'aviso'));
   alvo.replaceChildren(...faz);
 }
 
 function textoEvento(r) {
   const p = $('ficha-liga-texto'); p.replaceChildren();
-  if (r.ligada) p.append(elemento('b', 'Ligada.'), ' Olha a cada 15 minutos, em dias úteis das 8h às 19h, e só trabalha quando chega algo novo.');
-  else p.append(elemento('b', 'Desligada.'), ' Não olha até você ligar de novo. O que vigia e o pedido ficam guardados.');
+  if (r.ligada) p.append(elemento('b', tx('Ligada.')), tx(' Olha a cada 15 minutos, em dias úteis das 8h às 19h, e só trabalha quando chega algo novo.'));
+  else p.append(elemento('b', tx('Desligada.')), tx(' Não olha até você ligar de novo. O que vigia e o pedido ficam guardados.'));
 }
 function notaConversa(texto) {
   const so = $('ficha-so-conversa');
-  so.replaceChildren(texto + ' ', Object.assign(elemento('a', 'Mudar pela conversa'), { href: '/conversa?de=rotinas' }));
+  so.replaceChildren(texto + ' ', Object.assign(elemento('a', tx('Mudar pela conversa')), { href: '/conversa?de=rotinas' }));
 }
 function olhouTexto(r) {
-  if (!r.olhou) return 'Ainda não olhou.';
+  if (!r.olhou) return tx('Ainda não olhou.');
   const olhou = typeof r.olhou === 'number' ? r.olhou : Date.parse(r.olhou);
-  if (!Number.isFinite(olhou)) return 'Ainda não olhou.';
+  if (!Number.isFinite(olhou)) return tx('Ainda não olhou.');
   const min = Math.max(0, Math.floor((Date.parse(agoraIso()) - olhou) / MINUTO));
-  return `Olhou há ${min} min.`;
+  return tx`Olhou há ${min} min.`;
 }
 function preencherEvento(r) {
   ficha.dataset.ligada = String(r.ligada);
   $('ficha-ico').replaceChildren(icone(RAIO));
   $('ficha-nome').textContent = r.nome;
-  $('ficha-quem').replaceChildren(`Rotina por evento · ${String(r.quem).replace(/^Quem faz:\s*/, '')}`);
+  $('ficha-quem').replaceChildren(tx`Rotina por evento · ${String(r.quem).replace(/^Quem faz:\s*/, '')}`);
   $('ficha-liga-caixa').hidden = false; $('ficha-uma-vez').hidden = true;
-  $('ficha-liga-rotulo').textContent = 'Vigiar';
+  $('ficha-liga-rotulo').textContent = tx('Vigiar');
   if (!salvando) { $('ficha-ligada').setAttribute('aria-checked', String(r.ligada)); textoEvento(r); }
   $('ficha-quando').textContent = r.quando; $('ficha-quando').removeAttribute('title');
-  $('ficha-proxima').replaceChildren(r.ligada ? olhouTexto(r) : 'Parada: não está olhando.');
+  $('ficha-proxima').replaceChildren(r.ligada ? olhouTexto(r) : tx('Parada: não está olhando.'));
   $('ficha-horario').hidden = true;
   const so = $('ficha-so-conversa'); so.hidden = false;
-  notaConversa('O que ela vigia só muda pela conversa.');
+  notaConversa(tx('O que ela vigia só muda pela conversa.'));
   const d = detalhe && detalhe.id === r.id ? detalhe : null;
   const canais = d && Array.isArray(d.canal) ? d.canal : [];
   $('ficha-canal').replaceChildren(...canais.map((c) => elemento('li', c, c === 'Destino inválido' ? 'invalido' : undefined)));
@@ -298,28 +299,28 @@ function preencherEvento(r) {
     const url = typeof u.url === 'string' && u.url.startsWith('https://github.com/') ? u.url : null;
     if (url) {
       const acoes = elemento('div', undefined, 'item-acoes');
-      const a = elemento('a', 'Abrir no GitHub');
+      const a = elemento('a', tx('Abrir no GitHub'));
       a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
       acoes.append(a); li.append(acoes);
     }
     return li;
-  }) : [elemento('li', 'Ainda não disparou.', 'nunca')]));
-  $('ficha-conversa').textContent = 'Mudar o que vigia ou quem recebe pela conversa';
+  }) : [elemento('li', tx('Ainda não disparou.'), 'nunca')]));
+  $('ficha-conversa').textContent = tx('Mudar o que vigia ou quem recebe pela conversa');
 }
 
 function preencherFicha(id) {
   const r = rotinaDe(id);
   if (!r) return;
   if (eventoDe(id)) return preencherEvento(r);
-  $('ficha-liga-rotulo').textContent = 'Rodar no horário';
-  $('ficha-conversa').textContent = 'Mudar o pedido ou quem recebe pela conversa';
-  notaConversa('Este horário só muda pela conversa.');
+  $('ficha-liga-rotulo').textContent = tx('Rodar no horário');
+  $('ficha-conversa').textContent = tx('Mudar o pedido ou quem recebe pela conversa');
+  notaConversa(tx('Este horário só muda pela conversa.'));
   ficha.dataset.ligada = String(r.ligada);
   $('ficha-ico').replaceChildren(icone(ICONE_FICHA[r.deUmaVez ? 'lembrete' : r.hoje === null ? 'faixa' : 'rotina']));
   $('ficha-nome').textContent = r.nome;
   const quem = $('ficha-quem'); quem.replaceChildren();
-  const tipo = r.deUmaVez ? 'Lembrete' : 'Rotina';
-  if (variasPessoas()) quem.append(avatar(r.pessoa), `${tipo} de ${pessoaNome(r.pessoa)}`); else quem.append(tipo);
+  const tipo = r.deUmaVez ? tx('Lembrete') : tx('Rotina');
+  if (variasPessoas()) quem.append(avatar(r.pessoa), tx`${tipo} de ${pessoaNome(r.pessoa)}`); else quem.append(tipo);
   $('ficha-liga-caixa').hidden = r.deUmaVez;
   $('ficha-uma-vez').hidden = !r.deUmaVez;
   if (!salvando) { $('ficha-ligada').setAttribute('aria-checked', String(r.ligada)); textoLigada(r); }
@@ -343,7 +344,7 @@ function preencherFicha(id) {
     const li = elemento('li'), ponto = elemento('i', undefined, 'ponto'); li.dataset.estado = u.resultado;
     ponto.append(icone(ICONE[u.resultado])); li.append(ponto, elemento('span', u.texto), elemento('time', passadoCurto(u.quando, dados.dia)));
     return li;
-  }) : [elemento('li', 'Ainda não rodou.', 'nunca')]));
+  }) : [elemento('li', tx('Ainda não rodou.'), 'nunca')]));
 }
 
 function abrirFicha(id, botao) {
@@ -403,7 +404,7 @@ chave.addEventListener('click', async () => {
   const evento = Boolean(eventoDe(aberta));
   const novo = !r.ligada;
   chave.setAttribute('aria-checked', String(novo)); chave.setAttribute('aria-busy', 'true'); travar(true);
-  $('ficha-liga-texto').textContent = novo ? 'Ligando…' : 'Desligando…'; $('ficha-erro').hidden = true;
+  $('ficha-liga-texto').textContent = novo ? tx('Ligando…') : tx('Desligando…'); $('ficha-erro').hidden = true;
   try {
     const d = await pedir('/api/rotinas/ligar', { id: r.id, ligada: novo });
     chave.removeAttribute('aria-busy'); travar(false);
@@ -412,7 +413,7 @@ chave.addEventListener('click', async () => {
     chave.removeAttribute('aria-busy'); travar(false);
     chave.setAttribute('aria-checked', String(r.ligada));
     if (evento) textoEvento(r); else textoLigada(r);
-    mostrarErro(`Não deu para ${novo ? 'ligar' : 'desligar'}: ${semPonto(e.message)}. A rotina continua ${r.ligada ? 'ligada' : 'desligada'}; tente de novo.`);
+    mostrarErro(tx`Não deu para ${novo ? 'ligar' : 'desligar'}: ${semPonto(e.message)}. A rotina continua ${r.ligada ? 'ligada' : 'desligada'}; tente de novo.`);
   }
 });
 
@@ -442,16 +443,16 @@ $('ficha-horario').addEventListener('submit', async (e) => {
   const r = rotinaDe(aberta), botao = $('ficha-salvar-horario');
   if (!r || salvando || botao.disabled) return;
   const hora = lerHora(), dias = $('ficha-dias').value;
-  botao.textContent = 'Salvando…'; botao.setAttribute('aria-busy', 'true'); travar(true); $('ficha-erro').hidden = true;
+  botao.textContent = tx('Salvando…'); botao.setAttribute('aria-busy', 'true'); travar(true); $('ficha-erro').hidden = true;
   try {
     const d = await pedir('/api/rotinas/horario', { id: r.id, hora, dias });
-    botao.textContent = 'Salvar horário'; botao.removeAttribute('aria-busy'); travar(false);
+    botao.textContent = tx('Salvar horário'); botao.removeAttribute('aria-busy'); travar(false);
     baseHorario = null;
     trocar(d.rotina);
-    mostrarAviso('Horário salvo. A próxima execução já segue o novo.', { ms: 4000 });
+    mostrarAviso(tx('Horário salvo. A próxima execução já segue o novo.'), { ms: 4000 });
   } catch (err) {
-    botao.textContent = 'Salvar horário'; botao.removeAttribute('aria-busy'); travar(false);
-    mostrarErro(`Não deu para salvar o horário: ${semPonto(err.message)}.`);
+    botao.textContent = tx('Salvar horário'); botao.removeAttribute('aria-busy'); travar(false);
+    mostrarErro(tx`Não deu para salvar o horário: ${semPonto(err.message)}.`);
   }
   if (document.activeElement === botao || document.activeElement === document.body) selHora.focus();
 });
@@ -460,7 +461,7 @@ $('ficha-horario').addEventListener('submit', async (e) => {
 $('ficha-apagar').addEventListener('click', () => {
   const r = rotinaDe(aberta);
   if (!r) return;
-  $('apagar-t').textContent = `Apagar "${r.nome}"?`;
+  $('apagar-t').textContent = tx`Apagar "${r.nome}"?`;
   $('ficha-pe').hidden = true; $('ficha-apagar-confirma').hidden = false; $('ficha-apagar-confirma').focus();
 });
 $('apagar-nao').addEventListener('click', () => { $('ficha-apagar-confirma').hidden = true; $('ficha-pe').hidden = false; $('ficha-apagar').focus(); });
@@ -474,7 +475,7 @@ $('apagar-sim').addEventListener('click', async () => {
     desenhar(); $('nova-rotina').focus();
   } catch (e) {
     $('ficha-apagar-confirma').hidden = true; $('ficha-pe').hidden = false;
-    mostrarErro(`Não deu para apagar: ${semPonto(e.message)}.`);
+    mostrarErro(tx`Não deu para apagar: ${semPonto(e.message)}.`);
   }
 });
 
@@ -490,7 +491,7 @@ async function carregar({ silenciosa = false } = {}) {
   lendo = true;
   if (!silenciosa) {
     $('rotinas-erro').hidden = true; $('rotinas-carregando').hidden = false; $('rotinas').setAttribute('aria-busy', 'true');
-    $('rotinas-status').textContent = 'Carregando as rotinas…';
+    $('rotinas-status').textContent = tx('Carregando as rotinas…');
   }
   try {
     const d = await buscar('/api/rotinas');

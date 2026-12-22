@@ -1,5 +1,7 @@
 {
   "nome": "Revy",
+  "idioma": "en",
+  "fuso": null,
   "local": true,
   "perfil": "revy",
   "prefixoUnits": "revy-",

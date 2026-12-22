@@ -3,6 +3,7 @@
 // solto na conversa (pedido do dono em 19 dez 2026: "tudo dentro do pensamento do bonequinho"). Na conversa ficam só o que
 // pede o dono: a pergunta, o aviso que só ele resolve, a PR pronta, o deploy e o "Li." que responde a ele.
 // Só cálculo, sem `document`: conversa.js desenha. Vale para todo agente: nada aqui olha nome de agente.
+import { tx } from './idioma.mjs';
 import { linhasDeAndamento } from './esteira-conversa.mjs';
 import { linhaDeResultado, resultadoBom } from './bloco-trabalho.mjs';
 
@@ -18,18 +19,18 @@ export function resultadoDoQa(criterios) {
   const lista = (Array.isArray(criterios) ? criterios : []).filter(Boolean);
   if (!lista.length) return null;
   const falhas = lista.filter((c) => !c.passou);
-  const texto = falhas.length ? `Testes: ${lista.length} ${plural(lista.length, 'critério', 'critérios')}, ${falhas.length} ${plural(falhas.length, 'falhou', 'falharam')}` : `Testes: ${lista.length} de ${lista.length} ${plural(lista.length, 'passou', 'passaram')}`;
-  const itens = [...falhas, ...lista.filter((c) => c.passou)].map((c) => ({ ok: Boolean(c.passou), titulo: `C${c.numero ?? ''} ${c.titulo ?? ''}`.trim(), texto: c.pendente ? [c.evidencia, 'conferir no ar'].filter(Boolean).join(' · ') : String(c.evidencia ?? '') }));
-  return { texto, ruim: falhas.length > 0, falhas: falhas.length, itens, selo: falhas.length ? `testes: ${falhas.length} ${plural(falhas.length, 'falhou', 'falharam')}` : '' };
+  const texto = falhas.length ? tx`Testes: ${lista.length} ${plural(lista.length, tx('critério'), tx('critérios'))}, ${falhas.length} ${plural(falhas.length, tx('falhou'), tx('falharam'))}` : tx`Testes: ${lista.length} de ${lista.length} ${plural(lista.length, tx('passou'), tx('passaram'))}`;
+  const itens = [...falhas, ...lista.filter((c) => c.passou)].map((c) => ({ ok: Boolean(c.passou), titulo: `C${c.numero ?? ''} ${c.titulo ?? ''}`.trim(), texto: c.pendente ? [c.evidencia, tx('conferir no ar')].filter(Boolean).join(' · ') : String(c.evidencia ?? '') }));
+  return { texto, ruim: falhas.length > 0, falhas: falhas.length, itens, selo: falhas.length ? tx`testes: ${falhas.length} ${plural(falhas.length, tx('falhou'), tx('falharam'))}` : '' };
 }
 // O resultado do Review: "Conferência: 2 problemas para corrigir" ou "Conferência: nada a corrigir"; os bloqueantes primeiro.
 export function resultadoDoReview(achados, existe = false) {
   const lista = (Array.isArray(achados) ? achados : []).filter(Boolean);
-  if (!lista.length) return existe ? { texto: 'Conferência: nada a corrigir', ruim: false, itens: [], selo: '' } : null;
+  if (!lista.length) return existe ? { texto: tx('Conferência: nada a corrigir'), ruim: false, itens: [], selo: '' } : null;
   const graves = lista.filter((a) => a.bloqueante), leves = lista.filter((a) => !a.bloqueante);
-  const texto = graves.length ? `Conferência: ${graves.length} ${plural(graves.length, 'problema', 'problemas')} para corrigir` : `Conferência: nada grave, ${leves.length} ${plural(leves.length, 'observação', 'observações')}`;
+  const texto = graves.length ? tx`Conferência: ${graves.length} ${plural(graves.length, tx('problema'), tx('problemas'))} para corrigir` : tx`Conferência: nada grave, ${leves.length} ${plural(leves.length, tx('observação'), tx('observações'))}`;
   const itens = [...graves, ...leves].map((a) => ({ ok: !a.bloqueante, titulo: [a.id, a.local].filter(Boolean).join(' '), texto: String(a.texto ?? '') }));
-  return { texto, ruim: graves.length > 0, itens, selo: graves.length ? `revisão: ${graves.length} ${plural(graves.length, 'problema', 'problemas')}` : '' };
+  return { texto, ruim: graves.length > 0, itens, selo: graves.length ? tx`revisão: ${graves.length} ${plural(graves.length, tx('problema'), tx('problemas'))}` : '' };
 }
 
 // Os itens do card que vão para dentro dos blocos, na ordem do tempo: { id, tipo, texto, ms, ruim, certo, itens?, prints?, selo? }.
@@ -79,7 +80,7 @@ export function distribuir(itens, blocos) {
 
 // O que o bloco recolhido mostra ao lado da contagem: o último resultado ruim dele ("testes: 1 falhou"). Verde não tem selo.
 export function seloDoBloco(itens) {
-  const selo = (x) => (!x.ruim ? '' : x.selo ? x.selo : x.tipo === 'linha' && /^Um teste falhou/.test(x.texto) ? 'testes falharam' : '');
+  const selo = (x) => (!x.ruim ? '' : x.selo ? x.selo : x.tipo === 'linha' && /^Um teste falhou/.test(x.texto) ? tx('testes falharam') : '');
   return (Array.isArray(itens) ? itens : []).map(selo).findLast(Boolean) ?? '';
 }
 

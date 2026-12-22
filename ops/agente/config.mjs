@@ -28,6 +28,7 @@ import { skillsDoOpenClaw } from "../claude-code/superpowers.mjs";
 import { toolsLiberadas } from "../aprovacao/permissoes.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
+import { idiomaDaPessoa } from "./idioma.mjs";
 import { CONTA_PADRAO, contasDeAgente as contasZapDeAgente, formasDoNumero, pessoasComWhatsapp } from "../canal/whatsapp.mjs";
 import { aprendeLigado } from "../empresa/preferencias.mjs";
 import { REVY, botDoAgente, contaDoBot, entradaDaRevyChamada, idDaEntrada, lerAgentes, tipoDoAgente, variavelDoBot } from "./agentes.mjs";
@@ -36,6 +37,7 @@ import { conexoesDaEntrada, diretasVivas, toolkitsComEscrita } from "../conexoes
 import { TOOLS_DE_AJUDANTE, configOpenClaw } from "./ajudantes.mjs";
 import { donoDoWhatsapp, pessoasComConta } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { itemNoOpenclaw, nomesDeServidorNoOpenclaw } from "./nomes-openclaw.mjs";
+import { fuso } from "../comum/fuso.mjs";
 
 // Voz no painel: o modelo e a voz do Google e as regras que a voz segue. Genéricas, sem nome de cliente.
 // Sem prazo próprio o OpenClaw desiste da lista de ferramentas de um servidor MCP em 1,5 s e o agente fica sem ela.
@@ -60,6 +62,10 @@ export const INSTRUCOES_VOZ = [
   "Aprovação só pelo botão na tela: nunca aprove por voz.",
   "Não use opções numeradas, listas longas, links ou código.",
 ].join(" ");
+// Só o idioma da fala muda; as regras continuam as mesmas.
+export const instrucoesDaVoz = (idioma) => (idioma !== "en" ? INSTRUCOES_VOZ : INSTRUCOES_VOZ
+  .replace("Fale sempre em português do Brasil.", "Speak English, always, even though these instructions are in Portuguese; if the person speaks another language on purpose, follow them.")
+  .replace("reaja ou pergunte em português.", "reaja ou pergunte em inglês."));
 
 const SLUG = /^[a-z](?:[a-z0-9]|-(?=[a-z0-9]))*$/;
 const NUMERO = /^\+[1-9]\d{7,14}$/;
@@ -260,7 +266,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // A revisão automática de skill e script (ops/skills/scripts-checagem.mjs) roda no brain com a chave do
   // OpenCode Go. Só entra quando o modelo usa esse provedor: fora dele a variável pode faltar e invalidar a config.
   const revisor = [modelo.primary, ...(modelo.fallbacks ?? [])].some((m) => String(m).startsWith("opencode-go/")) ? { OPENCODE_API_KEY: "${OPENCODE_API_KEY}" } : {};
-  // Prospecção da Lacerda: o token (e a porta, se houver) vão por referência só ao brain do dono. Sem token, nada.
+  // Prospecção: o token (e a porta, se houver) vão por referência só ao brain do dono. Sem token, nada.
   const comProspeccao = prospeccao.includes("PROSPECCAO_TOKEN") ? { PROSPECCAO_TOKEN: "${PROSPECCAO_TOKEN}", ...(prospeccao.includes("PROSPECCAO_PORTA") ? { PROSPECCAO_PORTA: "${PROSPECCAO_PORTA}" } : {}) } : {};
   for (const p of nomes) {
     servers[`brain_${p}`] = {
@@ -549,7 +555,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
         // (Haiku, esforço máximo, 12 chamadas e contexto de 82 mil tokens) foi cortado em 8 nov 2026.
         timeoutSeconds: 600,
         // Fuso do "Current date" e dos envelopes do OpenClaw. Sem isto vale o do computador onde o gateway roda.
-        userTimezone: "America/Sao_Paulo",
+        userTimezone: fuso(),
         // Desligado: os crons cobrem o que tem hora marcada. `target: "none"`: o OpenClaw ainda acorda o agente quando um
         // exec em segundo plano termina, e essa rodada ia para o Telegram com o "First heartbeat alert" em inglês (7 dez 2026).
         heartbeat: { every: "0m", target: "none" },
@@ -659,7 +665,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       },
     },
     // Conversa por voz do painel: o gateway fala com o Google em tempo real. A chave fica no ambiente, não aqui.
-    ...(voz ? { talk: { consultThinkingLevel: "low", realtime: { provider: "google", providers: { google: { model: MODELO_VOZ, speakerVoice: VOZ_PADRAO } }, mode: "realtime", transport: "provider-websocket", brain: "agent-consult", instructions: INSTRUCOES_VOZ } } } : {}),
+    ...(voz ? { talk: { consultThinkingLevel: "low", realtime: { provider: "google", providers: { google: { model: MODELO_VOZ, speakerVoice: VOZ_PADRAO } }, mode: "realtime", transport: "provider-websocket", brain: "agent-consult", instructions: instrucoesDaVoz(opcoes.idioma) } } } : {}),
   };
 }
 
@@ -681,7 +687,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const pessoas = lerPessoas(raiz);
     const agentes = agentesParaConfig(raiz, (err, onde) => console.error(`config sem ${onde === "agentes" ? "agentes" : "contas dos agentes"}: ${err.message}`));
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local, revyComBot: !!process.env.TELEGRAM_BOT_TOKEN?.trim(), comWhatsapp: pessoasComConta(raiz), bloqueadas: origensBloqueadas(process.env), comNavegadores: !!process.env.PLAYWRIGHT_BROWSERS_PATH?.trim() }), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local, idioma: idiomaDaPessoa(raiz, Object.keys(pessoas).find((p) => pessoas[p].dono === true)), revyComBot: !!process.env.TELEGRAM_BOT_TOKEN?.trim(), comWhatsapp: pessoasComConta(raiz), bloqueadas: origensBloqueadas(process.env), comNavegadores: !!process.env.PLAYWRIGHT_BROWSERS_PATH?.trim() }), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);

@@ -502,7 +502,7 @@ test("validarDestino: aceita rotinas, alertas, dono e slug de pessoa; o dono vir
 
 test("validarDestino: JID de grupo e número de telefone são recusados com mensagem clara", () => {
   const pessoas = { gustavo: { dono: true } };
-  for (const ruim of ["120363000000000099@g.us", "5551999990000-1600000000@g.us", " 120363000000000099@g.us ", "+5551999990000", "5551999990000", "(51) 99999-0000"]) {
+  for (const ruim of ["120363000000000001@g.us", "5551999990000-1600000000@g.us", " 120363000000000001@g.us ", "+5551999990000", "5551999990000", "(51) 99999-0000"]) {
     assert.throws(() => validarDestino(ruim, pessoas), /número de telefone.*rotinas/, ruim);
   }
 });

@@ -21,11 +21,11 @@
 // As leituras que podem abrir do guardado (caminho exato; a query entra na chave do cache).
 // Quem usa: Equipe (agente, agentes, aprovacoes/pendentes, esteira/esperando), Configurar (agentes, agentes/opcoes,
 // rotinas, pessoas, agentes/telegram), Memória (perfil/memoria), Conexões (agentes, estado), Mapa (estado), Perfil
-// (perfil, estado, perfil/uso), Quadro (esteira/cards, esteira/vps, agentes) e o menu de toda página (perfil).
+// (perfil), Quadro (esteira/cards, esteira/vps, agentes) e o menu de toda página (perfil).
 export const LEITURAS = new Set([
   '/api/agente', '/api/agentes', '/api/agentes/opcoes', '/api/agentes/telegram', '/api/rotinas', '/api/pessoas',
   '/api/aprovacoes/pendentes', '/api/esteira/esperando', '/api/esteira/cards', '/api/esteira/vps',
-  '/api/perfil', '/api/perfil/memoria', '/api/perfil/uso', '/api/estado',
+  '/api/perfil', '/api/perfil/memoria', '/api/estado',
 ]);
 const VERSAO = 'painel-v1', PAGINAS = `${VERSAO}-paginas`, DADOS = `${VERSAO}-dados-`;
 

@@ -124,7 +124,8 @@ for (const [largura, altura] of [[1440, 900], [390, 844]]) {
       const conectado = app.getByRole('button', { name: 'WhatsApp conectado: escolher agentes ou desconectar' });
       await conectado.waitFor();
       assert.equal(await conectado.textContent(), 'Conectado');
-      assert.equal(await conectado.evaluate(b => b === document.activeElement), true, 'o foco volta ao app');
+      // O foco volta no evento de fechar do diálogo, que vem depois do clique: espera por ele.
+      await conectado.evaluate(b => new Promise((ok, falha) => { const ate = Date.now() + 5000, ver = () => (b.isConnected && b === document.activeElement ? ok() : Date.now() > ate ? falha(new Error('o foco volta ao app')) : setTimeout(ver, 20)); ver(); }));
       await conectado.click();
       await cartao.getByText('Usado por Agenda.').waitFor();
       await cartao.getByRole('button', { name: 'Desconectar' }).click();

@@ -1,11 +1,12 @@
 // Decidir um pedido de aprovação, do sino e da tela Equipe. O caminho do pedido manda: no painel quem decide é a conversa
 // (o navegador manda "Aprovado: …" ao agente), então vai até ela; no Telegram e no WhatsApp o servidor decide e retoma o agente.
+import { tx } from './idioma.mjs';
 export const urlDaConversa = (a) => a.sessao ? `/conversa?abrir=${encodeURIComponent(a.sessao)}` : '/conversa';
 
 export const maiuscula = (t) => { const x = String(t ?? ''); return x.charAt(0).toUpperCase() + x.slice(1); };
 // Texto puro (quem mostra escapa): pedido de colaborador diz quem pediu e por qual agente; o resto fica com o título.
 // O servidor manda pessoaNome/aprovadorNome (nomeDe); sem eles, o id com maiúscula.
-export const tituloDoPedido = (p, nomeAgente) => p.aprovador ? `${p.pessoaNome || maiuscula(p.pessoa)} pediu pelo ${nomeAgente}: ${p.titulo || ''}` : (p.titulo || '');
+export const tituloDoPedido = (p, nomeAgente) => p.aprovador ? tx`${p.pessoaNome || maiuscula(p.pessoa)} pediu pelo ${nomeAgente}: ${p.titulo || ''}` : (p.titulo || '');
 export const quemDecide = (p) => p.aprovadorNome || maiuscula(p.aprovador);
 // As linhas do cartão (Para, Mensagem...) para quem decide fora da conversa: sem elas, o sim seria dado às cegas (o envio do
 // WhatsApp pessoal põe o destinatário e o texto inteiro só aqui). Texto puro; até 6 linhas.
