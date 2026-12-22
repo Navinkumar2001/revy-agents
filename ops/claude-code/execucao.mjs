@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
 import { COMPACTACAO, ambienteDoFilho, ambienteLivre, ambienteRestrito } from "./ambiente.mjs";
-import { JANELA_DE_COMPACTACAO } from "../agente/modelo.mjs";
+import { JANELA_DE_COMPACTACAO, modeloDoClaudeCode } from "../agente/modelo.mjs";
 import { ambienteDoAjudante } from "../agente/ajudantes.mjs";
 import { TEMPO_MAX_DO_TURNO_MS } from "./tempo-do-turno.mjs";
 
@@ -194,7 +194,7 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 
 // `binArgs` vai antes dos argumentos (os testes usam `node claude-falso.mjs`). O prompt vai pelo stdin: as flags
 // de lista (--allowedTools <tools...>) engoliriam um prompt posicional.
-// `modelo`: alias do card (--model); com `provedor` o modelo do card é ignorado.
+// `modelo`: alias do card (--model); sem ele, `modeloDoClaudeCode()` (o Opus mais novo); com `provedor` os dois são ignorados.
 // `provedor` ({ baseUrl, chave, modelo }): o Claude Code fala com outra API no formato da Anthropic (OpenCode Go). A chave
 // entra depois da limpeza do SEM_CHAVE e o token OAuth do painel sai, para nada cair na assinatura por engano.
 // `esteira`: o prompt vai como linha `user` e o stdin fica aberto até o último `result` (contagem acima de rodar). `aoControle({ enviar, interromper })`
@@ -253,11 +253,13 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
         writeFileSync(mcpArquivo, JSON.stringify(mcpConfig), { mode: 0o600 });
       } catch (e) { limparMcp(); return falha(e); }
     }
+    // Sem provedor e sem modelo pedido, o Opus mais novo (modeloDoClaudeCode); com provedor, só o modelo dele.
+    const modeloDoTurno = provedor ? (provedor.modelo ?? null) : (modelo ?? modeloDoClaudeCode());
     const comando = comandoDoClaude({
       bin, binArgs, teto, unidade, temSystemdRun, ambiente,
       args: restrito
-        ? argumentosRestritos({ sessao, tools, mcpConfig: mcpArquivo, settings, sistema, esforco, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null) })
-        : argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, entradaAberta, mcpConfig: mcpArquivo, pluginDirs, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null), sistema, ajudantes, ferramentas, parciais }),
+        ? argumentosRestritos({ sessao, tools, mcpConfig: mcpArquivo, settings, sistema, esforco, modelo: modeloDoTurno })
+        : argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, entradaAberta, mcpConfig: mcpArquivo, pluginDirs, modelo: modeloDoTurno, sistema, ajudantes, ferramentas, parciais }),
     });
     try { filho = spawn(comando.comando, comando.args, { cwd, env: comando.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: lideraGrupo() && comando.comando !== "systemd-run" }); } catch (e) { limparMcp(); return falha(e); }
     // Sem scope (desktop): o pid vai para quem precisa achar este claude se o painel cair (retomar-chat.mjs). No scope a subida

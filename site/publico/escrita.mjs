@@ -82,6 +82,7 @@ function porCursor(raiz, pecas, cursor) {
 //  alvo(texto): o texto todo que já chegou. O que já está na tela fica; só some o que o desenho novo não tem mais.
 //    `aberto`: ainda vem mais (o cursor espera no fim). `elemento`/`desenhar`: a fala mudou de lugar (o texto ao vivo virou a
 //    resposta gravada): os mesmos nós seguem para lá, do ponto em que estavam.
+//    `desde`: letras do texto que a pessoa já via em outro lugar (jaVisto): a escrita começa depois delas.
 //  terminar(): mostra tudo na hora. `revelado`: quantas letras estão na tela; só diminui se o texto inteiro ficar menor que isso.
 //  soltar(): para de escrever sem mostrar o resto (o texto saiu da tela); o próximo `alvo` continua dali.
 export function escreverAosPoucos(elemento, {
@@ -122,13 +123,14 @@ export function escreverAosPoucos(elemento, {
       aproveitar(pecas, novas);
       if (mudou) { elemento.removeAttribute('aria-busy'); elemento = o.elemento; }
       pecas = novas; total = somar(novas); texto = novo; aberto = o.aberto ?? false;
-      pos = reduzido ? total : Math.min(total, Math.max(pos, 1)); // a primeira letra entra já: balão vazio não aparece
+      pos = reduzido ? total : Math.min(total, Math.max(pos, o.desde ?? 0, 1)); // a primeira letra entra já: balão vazio não aparece
       pintar();
       if (pos < total) rodar(); else fechar();
     },
     terminar() { if (pos >= total && !rodando) return; pos = total; pintar(); fechar(); },
     soltar() { parar(); texto = null; elemento.removeAttribute('aria-busy'); },
     get revelado() { return Math.floor(pos); },
+    get inteiro() { return pos >= total; },
     get escrevendo() { return rodando; },
   };
   return escritor;
@@ -159,6 +161,14 @@ export function semPontaCrua(texto) {
   return [...linhas, fim].join('\n');
 }
 
+// O bloco ao vivo pode mostrar mais de um texto, um embaixo do outro. Quando um deles muda de fala, o outro já estava na tela:
+// quantas letras de `texto` a escrita `w` (ou o retrato dela) já mostrava. Escrever de novo o que a pessoa leu é piscar.
+export function jaVisto(w, texto) {
+  const antes = textoVisto(w?.texto), novo = textoVisto(texto), em = novo ? antes.indexOf(novo.slice(0, 40)) : -1;
+  return em < 0 ? 0 : Math.max(0, (w.inteiro ? antes.length : w.revelado) - em);
+}
+const retrato = (w) => (w ? { texto: w.texto, inteiro: w.inteiro, revelado: w.revelado } : null);
+
 const RECENTE_MS = 60_000;
 // As escritas da conversa. O escritor mora na fala (`_escrita`): a do turno em curso, no bloco ao vivo; quando a resposta gravada
 // entra no lugar dele, passa para ela.
@@ -183,19 +193,21 @@ export function criarEscritas({ cursor = () => null, aoTerminar = () => {}, docu
     if (!w.escrevendo) todas.delete(w);
   }
   // Em `corpo` (já desenhado inteiro), a fala `el` é escrita do ponto em que a mesma fala estava em `de`, ou do começo.
-  function corpoDe(el, corpo, texto, de) {
+  function corpoDe(el, corpo, texto, de, desde = 0) {
     let w = de?._escrita;
-    if (w && mesmaFala(w.texto, texto)) de._escrita = undefined; else w = novo(corpo, el);
+    if (w && mesmaFala(w.texto, texto)) { if (de !== el) de._visto = retrato(w); de._escrita = undefined; } else w = novo(corpo, el);
     w.fala = el; el._escrita = w;
-    escrever(w, texto, texto, { elemento: corpo, desenhar: () => corpo });
+    escrever(w, texto, texto, { elemento: corpo, desenhar: () => corpo, desde });
   }
   return {
     // O texto ao vivo do turno, em `elemento` (dentro da fala `fala`). `texto`: o que chegou; `desenhado`: o que se desenha dele.
     vivo(fala, elemento, texto, { desenhado = texto, aberto = false, desenhar }) {
       let w = fala._escrita;
       if (!String(desenhado ?? '').trim()) { if (w) { w.soltar(); todas.delete(w); } elemento.replaceChildren(); return; }
-      if (!w || !mesmaFala(w.texto, texto)) { w?.soltar(); todas.delete(w); elemento.replaceChildren(); w = fala._escrita = novo(elemento, fala); }
-      escrever(w, texto, desenhado, { elemento, aberto, desenhar });
+      let desde = 0;
+      if (!w || !mesmaFala(w.texto, texto)) { desde = jaVisto(w ?? fala._visto, texto); w?.soltar(); todas.delete(w); elemento.replaceChildren(); w = fala._escrita = novo(elemento, fala); }
+      fala._visto = undefined;
+      escrever(w, texto, desenhado, { elemento, aberto, desenhar, desde });
     },
     // `fala` vai receber os filhos de `nova` (a gravada, já desenhada). Se ela é o bloco ao vivo ou foi escrita aqui, o texto
     // continua de onde estava, mesmo que a escrita já tivesse alcançado o fim: só o que falta é escrito. Chamar antes da troca; a função devolvida, depois dela, repõe a seleção de quem copiava.
@@ -203,9 +215,10 @@ export function criarEscritas({ cursor = () => null, aoTerminar = () => {}, docu
       const w = fala._escrita, corpo = nova.querySelector(':scope > .cv-corpo'), texto = nova._texto;
       if (!fala.classList.contains('digitando') && !w?.escrevendo && !(w && mesmaFala(w.texto, texto))) { fala._escrita = undefined; return () => {}; }
       const repor = guardarSelecao(fala.querySelector('.cv-parcial') ?? fala.querySelector(':scope > .cv-corpo'));
+      const desde = jaVisto(w, texto);
       if (w && !mesmaFala(w.texto, texto)) { w.soltar(); todas.delete(w); fala._escrita = undefined; }
       // Sem texto nenhum (o bloco que só trabalhou), não há o que escrever.
-      if (corpo && String(texto ?? '').trim()) corpoDe(fala, corpo, texto, fala);
+      if (corpo && String(texto ?? '').trim()) corpoDe(fala, corpo, texto, fala, desde);
       return () => corpo && repor(corpo);
     },
     // Fala nova que acabou de entrar pronta na conversa. `de`: o bloco ao vivo, se era ele que a escrevia. `quando`: a hora dela;
@@ -215,7 +228,7 @@ export function criarEscritas({ cursor = () => null, aoTerminar = () => {}, docu
       if (!corpo || !String(texto ?? '').trim()) return;
       const segue = Boolean(de?._escrita) && mesmaFala(de._escrita.texto, texto);
       if (!segue && Number.isFinite(quando) && quando > 0 && Date.now() - quando > RECENTE_MS) return;
-      corpoDe(fala, corpo, texto, segue ? de : null);
+      corpoDe(fala, corpo, texto, segue ? de : null, segue ? 0 : jaVisto(de?._escrita, texto));
     },
     terminar(fala) { fala?._escrita?.terminar(); },
     terminarTudo,

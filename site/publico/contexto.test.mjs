@@ -42,17 +42,17 @@ test('barra: números do último uso e custo somado da conversa', () => {
   assert.deepEqual(barraDeContexto(msgs), {
     texto: 'Contexto 42 mil de 400 mil · 88% em cache · US$ 0,03 nesta conversa',
     partes: [{ tipo: 'contexto', valor: '42 mil', resto: 'de 400 mil' }, { tipo: 'cache', valor: '88%', resto: 'em cache' }, { tipo: 'custo', valor: 'US$ 0,03', resto: 'nesta conversa' }],
-    nivel: 'ok', fracao: 42000 / 400000, resumir: false,
+    nivel: 'ok', fracao: 42000 / 400000,
   });
-  // Perto do limite: vermelha e com o botão de resumir.
+  // Perto do limite: vermelha.
   const cheia = barraDeContexto([resp(0.5, { contexto: 350000, janela: 400000, cache: null })]);
   assert.equal(cheia.texto, 'Contexto 350 mil de 400 mil · US$ 0,50 nesta conversa');
-  assert.equal(cheia.nivel, 'critico'); assert.equal(cheia.resumir, true);
+  assert.equal(cheia.nivel, 'critico');
   assert.equal(barraDeContexto([resp(undefined, { contexto: 250000, janela: 400000, cache: 0 })]).nivel, 'alerta');
 });
 
 test('barra sem uso: só o custo; sem custo nem uso, nada', () => {
-  assert.deepEqual(barraDeContexto([{ role: 'user', texto: 'a' }, resp(0.002)]), { texto: 'US$ 0,0020 nesta conversa', partes: [{ tipo: 'custo', valor: 'US$ 0,0020', resto: 'nesta conversa' }], nivel: null, fracao: null, resumir: false });
+  assert.deepEqual(barraDeContexto([{ role: 'user', texto: 'a' }, resp(0.002)]), { texto: 'US$ 0,0020 nesta conversa', partes: [{ tipo: 'custo', valor: 'US$ 0,0020', resto: 'nesta conversa' }], nivel: null, fracao: null });
   assert.equal(barraDeContexto([{ role: 'user', texto: 'a' }, resp()]), null);
   assert.equal(barraDeContexto([]), null);
   // Sem janela, o contexto vai sem o "de".

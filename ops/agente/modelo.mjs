@@ -72,6 +72,14 @@ export const PADRAO_CONVERSA = { modelo: MODELOS[0].ref, esforco: 'max' };
 // Claude Code (binário oficial na VPS, assinatura do dono): fora de MODELOS de propósito. Não passa pelo gateway,
 // não entra na config nem no catálogo, e tem rota própria (/api/claude-code/*). Na tela ele é só "Claude": o motor não aparece.
 export const CLAUDE_CODE = { ref: 'claude-code', nome: 'Claude', esforcos: claude, padrao: 'high', contexto: 1000000 };
+// O modelo do `claude` da conta quando ninguém escolheu outro: o alias `opus`, que segue o Opus mais novo do CLI instalado
+// (22 dez 2026, 2.1.354: opus → claude-opus-5-6; sem --model a conta ficava no padrão dela, claude-opus-5-5). Basta
+// `claude update` para pegar o próximo. BRAIN_CLAUDE_MODELO troca o alias; "conta" roda sem --model (conta sem o Opus).
+export function modeloDoClaudeCode(env = process.env) {
+  const v = env.BRAIN_CLAUDE_MODELO?.trim();
+  if (!v) return 'opus';
+  return v === 'conta' ? null : v;
+}
 // O mesmo `claude` (worktree, portão, skills do superpowers), com um modelo do OpenCode Go no lugar do Claude. O OpenCode
 // Go fala a API Messages da Anthropic e valida o Claude Code como cliente; a chave vai em x-api-key (ANTHROPIC_API_KEY),
 // porque o Bearer (ANTHROPIC_AUTH_TOKEN) é recusado (medido em 7 dez 2026). Só aparece com OPENCODE_API_KEY no ambiente.

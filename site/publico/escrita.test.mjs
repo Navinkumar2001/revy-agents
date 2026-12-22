@@ -1,7 +1,7 @@
 // A escrita aos poucos com relógio, quadro e DOM de mentira.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { comOQueDisse, criarEscritas, escreverAosPoucos, mesmaFala, semPontaCrua, vigiarSubida } from './escrita.mjs';
+import { comOQueDisse, criarEscritas, escreverAosPoucos, jaVisto, mesmaFala, semPontaCrua, vigiarSubida } from './escrita.mjs';
 
 // ---- o mínimo de DOM que a escrita usa ----
 class No {
@@ -237,4 +237,15 @@ test('vigiarSubida: só o gesto para cima conta, por um instante', () => {
   const subindo = vigiarSubida({ scrollTop: 50, addEventListener: (k, f) => { ouvem[k] = f; } }, { agora: r.agora, aoSubir: () => vezes++ });
   ouvem.wheel({ deltaY: 5 }); assert.ok(!subindo()); ouvem.wheel({ deltaY: -5 }); assert.ok(subindo()); assert.equal(vezes, 1);
   r.andar(500, 500); assert.ok(!subindo());
+});
+
+test('dois textos no bloco ao vivo: o que muda de fala não faz o outro ser escrito de novo', () => {
+  const w = { texto: 'Li o arquivo inteiro.\n\nAgora vou **rodar** os testes.', inteiro: true, revelado: 0 };
+  assert.equal(jaVisto(w, 'Agora vou rodar os testes.'), 'Agora vou rodar os testes.'.length, 'já estava todo à vista');
+  assert.equal(jaVisto({ ...w, inteiro: false, revelado: 30 }, 'Agora vou rodar os testes.'), 30 - 'Li o arquivo inteiro. '.length, 'só o pedaço que já se via');
+  assert.equal(jaVisto({ ...w, inteiro: false, revelado: 5 }, 'Agora vou rodar os testes.'), 0);
+  assert.equal(jaVisto(w, 'Outra coisa.'), 0); assert.equal(jaVisto(null, 'x'), 0); assert.equal(jaVisto(w, ''), 0);
+  const r = relogio(), el = palco(), e = escreverAosPoucos(el, { desenhar, agora: r.agora, quadro: r.quadro, reduzido: false });
+  e.alvo('Agora vou rodar os testes.', { desde: 9 }); assert.equal(el.textContent, 'Agora vou');
+  r.andar(2000); assert.equal(el.textContent, 'Agora vou rodar os testes.');
 });

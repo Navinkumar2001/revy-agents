@@ -639,17 +639,18 @@ test('ajudantes: "Delegando uma parte" com o modelo em destaque e "Esperando as 
   assert.deepEqual(r.erros, []);
 });
 
-test('esteira: duas etapas no mesmo turno viram grupos, a última vem aberta, e o texto comprido fica em uma linha', sem, async (t) => {
+test('esteira: duas etapas no mesmo turno viram grupos, a última vem aberta; os textos compridos ficam à vista fora do bloco, e o de antes não sai para o seguinte entrar', sem, async (t) => {
   const passo = (id) => [{ tipo: 'passo', fase: 'inicio', id, rotulo: 'Rodando um comando', detalhe: id }, { tipo: 'passo', fase: 'fim', id, rotulo: 'Rodando um comando', ms: 5, ok: true }];
-  const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'grill' }, ...passo('a'), ...passo('b'), { tipo: 'etapa', etapa: 'dev' }, ...passo('c'), { tipo: 'texto', texto: `Relatório\n\n${'linha comprida '.repeat(60)}` }];
+  const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'grill' }, ...passo('a'), ...passo('b'), { tipo: 'etapa', etapa: 'dev' }, ...passo('c'), { tipo: 'texto', texto: `Relatório\n\n${'linha comprida '.repeat(60)}` }, ...passo('d'), { tipo: 'texto', texto: `Agora o resto.\n\n${'outra linha '.repeat(30)}` }];
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD(), passos }) });
   await abrirBloco(r.p);
   const dobras = r.p.locator('.bt-grupo');
   await dobras.nth(1).waitFor();
-  assert.deepEqual(await dobras.locator(':scope > summary').allInnerTexts().then((l) => l.map((x) => x.replace(/\s+/g, ' ').trim())), ['Entender · 2 passos', 'Fazer · 1 passo']);
+  assert.deepEqual(await dobras.locator(':scope > summary').allInnerTexts().then((l) => l.map((x) => x.replace(/\s+/g, ' ').trim())), ['Entender · 2 passos', 'Fazer · 2 passos']);
   assert.equal((await r.p.locator('.cv-msg.digitando .bt-etq').innerText()).trim(), 'Fazer ·', 'o topo diz a etapa que roda');
   assert.deepEqual(await dobras.evaluateAll((l) => l.map((d) => d.open)), [false, true]);
-  assert.equal(await r.p.locator('.cv-passo-longo').evaluate((d) => d.open), false);
+  assert.match(await r.p.locator('.cv-msg.digitando .cv-parcial').innerText(), /^Relatório\s[\s\S]*Agora o resto\./);
+  assert.doesNotMatch(await r.p.locator('.cv-cartao-dentro').innerText(), /Relatório|Agora o resto/, 'cada texto uma vez só');
   await foto(r.p, 'esteira-etapas.png');
   await dobras.nth(1).locator(':scope > summary').click();
   assert.deepEqual(await dobras.evaluateAll((l) => l.map((d) => d.open)), [false, false]);
@@ -1017,16 +1018,17 @@ test('esteira: mensagem com a etapa rodando fica "Na fila" até o agente ler; Es
   await r.p.keyboard.press('Escape');
   assert.deepEqual((await esperarPost(r, '/api/esteira/na-frente')).corpo, { numero: 7 });
   await fila.waitFor({ state: 'detached' });
-  const ouvindo = r.p.locator('.cv-msg.user.ouvindo');
-  assert.match(await ouvindo.innerText(), /Ele parou para te ouvir/);
+  // Sem aviso: a fala fica cheia e o "pensando" (o bloco ao vivo) logo embaixo dela.
+  await pensandoLogoDepois(r.p, 'olha isso antes');
+  assert.doesNotMatch(await r.p.locator('#conversa').innerText(), SEM_AVISO_DE_PARADA);
   await foto(r.p, 'esteira-ouvindo.png');
   assert.equal(r.posts.filter((x) => x.url === '/api/esteira/mensagem').length, 2, 'o Esc não manda a mensagem de novo');
-  // Um passo que ainda terminava não conta como resposta; a fala dele conta, e some o aviso.
+  // Um passo que ainda terminava não muda nada; a fala dele aparece embaixo da mensagem.
   estado.lote = [passo('b', 'fim'), { tipo: 'pensamento', texto: 'x' }]; estado.pos = 4;
   await r.p.waitForTimeout(1000);
-  assert.equal(await ouvindo.count(), 1);
+  await pensandoLogoDepois(r.p, 'olha isso antes');
   estado.lote = [{ tipo: 'texto', texto: 'Parei. Vou olhar isso.' }]; estado.pos = 5;
-  await ouvindo.waitFor({ state: 'detached' });
+  await r.p.waitForFunction(() => { const x = [...document.querySelectorAll('#conversa > .cv-msg.user')].at(-1); let y = x; while ((y = y.nextElementSibling)) if (y.textContent.includes('Parei. Vou olhar isso')) return true; return false; });
   assert.deepEqual(r.erros, []);
 });
 
@@ -1890,14 +1892,13 @@ test('modelos: no agente comum DeepSeek e Ember vão pelo gateway (cada um com o
   assert.deepEqual(r.erros, []);
 });
 
-test('Claude Code num agente inventado: skill e projeto vão no envio; Resumir aparece, vai pela rota dele e a conversa nova segue no Claude com o resumo', sem, async (t) => {
+test('Claude Code num agente inventado: skill e projeto vão no envio; perto de compactar, nada de contador nem de resumir: a conversa segue a mesma', sem, async (t) => {
   const json = (rota, corpo) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify(corpo) });
   const preparar = async (p) => {
     await p.route('**/api/skills/lista', (rota) => json(rota, { skills: [{ nome: 'anotar', titulo: 'Anotar', descricao: 'Anota o que pedir.' }] }));
     await p.route('**/api/projetos', (rota) => json(rota, { projetos: [{ slug: 'casa-lima', nome: 'Casa Lima', icone: 'C', cor: '#112233' }] }));
-    // Contexto quase cheio: a barra pede o resumo.
+    // Contexto quase cheio: a conversa compacta sozinha e o dono não vê nada disso (22 dez 2026).
     await p.route('**/api/claude-code/mensagem', (rota) => json(rota, { mensagem: 'feito', custo: null, modelo: 'claude-code', uso: { contexto: 190000, janela: 200000, cache: 0.5 }, escolha: { modelo: 'claude-code', esforco: 'high' } }));
-    await p.route('**/api/claude-code/resumir', (rota) => json(rota, { resumo: '- objetivo: orçar a obra', custo: null, modelo: 'claude-code', escolha: { modelo: 'claude-code', esforco: 'high' } }));
   };
   const r = await abrir(t, '/conversa?agente=zq-inventado', { preparar, maisAgentes: { 'zq-inventado': { personagem: 'ideias', instrucoes: '', contas: [], nome: 'Zq', faz: 'Testa', criadoEm: '2026-12-05T00:00:00Z' } } });
   await r.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
@@ -1915,21 +1916,18 @@ test('Claude Code num agente inventado: skill e projeto vão no envio; Resumir a
   await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.assistant').length >= 1);
   const envio = r.posts.find((x) => x.url === '/api/claude-code/mensagem').corpo;
   assert.deepEqual([envio.agente, envio.skill, envio.chamada, envio.projeto], ['zq-inventado', 'anotar', true, 'casa-lima']);
-  // Resumir: visível e ativo no Claude Code; o pedido vai à rota dele e a conversa nova abre no Claude, com o resumo.
-  await r.p.locator('#resumir').waitFor({ state: 'visible' });
-  assert.equal(await r.p.locator('#resumir').isDisabled(), false);
-  await r.p.locator('#resumir').click();
-  await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('objetivo: orçar a obra'));
-  const resumir = r.posts.find((x) => x.url === '/api/claude-code/resumir').corpo;
-  assert.equal(resumir.agente, 'zq-inventado'); assert.equal(resumir.conversa, envio.conversa); assert.equal('modelo' in resumir, false);
-  assert.equal(r.posts.some((x) => x.url === '/api/agente/resumir'), false);
-  assert.equal(await r.p.locator('#escolher-modelo').inputValue(), 'claude-code');
+  await r.p.waitForFunction(() => !document.querySelector('#enviar').hidden && !document.querySelector('.cv-msg.digitando'));
+  assert.equal(await r.p.getByText('Resumir e continuar').count(), 0);
+  assert.equal(await r.p.locator('#contexto').isVisible(), false, 'sem contador para quem não ligou os detalhes técnicos');
   await r.p.locator('#pedido').fill('segue');
   await r.p.locator('#enviar').click();
   await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.assistant').length >= 2);
   const segundo = r.posts.filter((x) => x.url === '/api/claude-code/mensagem')[1].corpo;
-  assert.notEqual(segundo.conversa, envio.conversa, 'conversa nova, sessão nova');
-  assert.equal(segundo.resumo, '- objetivo: orçar a obra');
+  assert.equal(segundo.conversa, envio.conversa, 'a mesma conversa, a mesma sessão');
+  // Com "Mostrar detalhes técnicos" ligado, o contador aparece na hora; o botão, nunca.
+  await r.p.evaluate(async () => (await import('/preferencias.mjs')).definirTecnico(true));
+  await r.p.locator('#contexto').waitFor({ state: 'visible' });
+  assert.equal(await r.p.getByText('Resumir e continuar').count(), 0);
   assert.equal(segundo.projeto, 'casa-lima');
   assert.deepEqual(r.erros, []);
 });
@@ -3914,7 +3912,7 @@ test('fila igual (card de agente inventado com esteira): clipe livre, a foto vai
   await deNovo.locator('.cv-fila-card').click();
   await deNovo.locator('.cv-fila-agora').click();
   assert.deepEqual((await esperarPost(r, '/api/esteira/na-frente')).corpo, { numero: 7 });
-  await r.p.locator('.cv-msg.user.ouvindo', { hasText: 'Botão azul' }).waitFor();
+  await pensandoLogoDepois(r.p, 'Botão azul');
   assert.equal(mensagens().length, 5, 'Rodar agora não manda a mensagem de novo');
   assert.equal(r.posts.some((x) => ['/api/agente/mensagem', '/api/claude-code/mensagem'].includes(x.url)), false, 'nada vai pelas rotas comuns');
   assert.deepEqual(r.erros, []);
@@ -4010,6 +4008,20 @@ test('meio do turno (Claude Code, agente inventado): a mensagem vai ao turno, fi
   assert.deepEqual(r.erros, []);
 });
 
+test('meio do turno: a mensagem mandada por outra aba, que esta não conhece, entra na conversa e no que esta aba grava', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrirOuvinte(t);
+  r.passos.lida('outra-1');
+  r.passos.respondeu('Entendi, vai com AZUL.', 'outra-1');
+  await r.p.locator('#conversa > .cv-msg.assistant:not(.digitando)', { hasText: 'Entendi, vai com AZUL.' }).waitFor();
+  r.soltar({ mensagem: 'Pronto. AZUL', noMeio: [{ id: 'outra-1', texto: 'Termine com AZUL', anexos: ['recebido-2026-12-22-foto.png'], quando: T }] });
+  await r.p.locator('.cv-msg.assistant', { hasText: 'Pronto. AZUL' }).waitFor();
+  assert.deepEqual(await ordem(r.p), ['eu: Arrume o README', 'ele: ', 'eu: Termine com AZUL', 'ele: Entendi, vai com AZUL.', 'ele: Pronto. AZUL']);
+  const salvo = r.posts.filter((x) => x.url === '/api/conversas/salvar').at(-1).corpo.mensagens;
+  assert.deepEqual(salvo.map((m) => m.texto), ['Arrume o README', '', 'Termine com AZUL', 'Entendi, vai com AZUL.', 'Pronto. AZUL'], 'gravar por cima não apaga a mensagem da outra aba');
+  assert.deepEqual(salvo[2].anexos?.map((a) => a.nome), ['recebido-2026-12-22-foto.png']);
+  assert.deepEqual(r.erros, []);
+});
+
 test('meio do turno: a página que abre com o turno rodando (F5) põe a mensagem lida embaixo do bloco de antes, e o fim não quebra', { ...sem, timeout: 90_000 }, async (t) => {
   const passos = passosDoMeio();
   passos.lida('m1');
@@ -4042,18 +4054,18 @@ test('meio do turno: Esc sem texto corta o passo para ele ler; Esc com texto cor
   await r.p.keyboard.press('Escape');
   // A conversa vem do POST do Enter (já gravado): r.frente só é preenchido depois que a rota responde.
   assert.deepEqual((await esperarPost(r, '/api/claude-code/na-frente')).corpo, { conversa: r.meio[0].conversa });
-  const ouvindo = r.p.locator('.cv-msg.user.ouvindo', { hasText: 'Use a versão 2' });
-  await ouvindo.waitFor();
-  assert.match(await ouvindo.innerText(), /Ele parou para te ouvir…/);
+  await pensandoLogoDepois(r.p, 'Use a versão 2');
+  assert.doesNotMatch(await r.p.locator('#conversa').innerText(), SEM_AVISO_DE_PARADA);
   await fotoDoMeio(r.p, 'meio-3-esc');
   r.passos.lida('m1');
-  await r.p.locator('.cv-msg.user.ouvindo').waitFor({ state: 'detached' });
-  // Esc com texto: vai com `agora`, e já entra como "parou para te ouvir".
+  await r.p.waitForTimeout(600);
+  await pensandoLogoDepois(r.p, 'Use a versão 2'); // o passo `lida` acha a leitura já feita
+  // Esc com texto: vai com `agora`, e já entra cheia, com o "pensando" embaixo.
   await r.p.locator('#pedido').fill('Pare e rode só o lint');
   await r.p.keyboard.press('Escape');
   for (let i = 0; i < 50 && r.meio.length < 2; i++) await r.p.waitForTimeout(50);
   assert.equal(r.meio[1].agora, true); assert.equal(r.meio[1].texto, 'Pare e rode só o lint');
-  await r.p.locator('.cv-msg.user.ouvindo', { hasText: 'Pare e rode só o lint' }).waitFor();
+  await pensandoLogoDepois(r.p, 'Pare e rode só o lint');
   assert.equal(r.posts.some((x) => x.url === '/api/claude-code/cancelar'), false, 'nada foi parado de vez');
   // Tirar: o aviso vai pelo mesmo caminho e a mensagem fica riscada.
   await r.p.locator('#pedido').fill('Mude o título');
@@ -4886,7 +4898,9 @@ test('botão de ir ao fim: cantos de 8px com o texto e só com a seta, que mede 
 // confere a cada mudança se ele segue visível como fala depois da primeira vez que apareceu.
 const vigiarTela = (p, texto = null) => p.evaluate((texto) => {
   const c = document.getElementById('conversa'), ponta = document.getElementById('esteira-ponta');
-  const v = window.__vigia = { saiu: [], mudancas: 0, sem: [], viu: false };
+  const v = window.__vigia = { saiu: [], mudancas: 0, sem: [], viu: false, entrou: [] };
+  // A animação de quem chega (`entra`) numa fala: o que já estava à vista e a toca de novo pisca, mesmo sem sair do DOM.
+  c.addEventListener('animationstart', (e) => { if (e.animationName === 'entra' && e.target.matches('.cv-msg')) v.entrou.push(nome(e.target)); });
   const nome = (n) => `${[...n.classList].join('.')}|${(n.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 60)}`;
   // Visível como fala: no texto ao vivo ou no corpo de uma fala, não só como título de um bloco de passos.
   const aVista = () => [...c.querySelectorAll('.cv-parcial, :scope > .cv-msg:not(.digitando) > .cv-corpo')].some((e) => e.innerText.includes(texto));
@@ -5033,6 +5047,7 @@ const vigiarOrdem = (p, fala, resposta) => p.evaluate(([fala, resposta]) => {
   olhar();
 }, [fala, resposta]);
 const ordemVista = (p) => p.evaluate(() => window.__ordem);
+const SEM_AVISO_DE_PARADA = /Ele parou para te ouvir|Parando…/;
 // A fala do dono está cheia (sem a marca da fila) e o "pensando" (o bloco ao vivo) é a próxima fala, visível.
 const pensandoLogoDepois = (p, fala) => p.waitForFunction((fala) => {
   const x = [...document.querySelectorAll('#conversa > .cv-msg.user')].find((d) => d.textContent.includes(fala));
@@ -5062,8 +5077,6 @@ for (const jeito of ['ele leu depois da resposta do envio', 'ele leu antes da re
     if (segurado) {
       await segurado.chegada;
       lote.push(...leu);
-      await r.p.waitForTimeout(1500);
-      console.log('DUMP', await r.p.evaluate(() => [...document.querySelector('#conversa').children].map((n) => `${n.className}|${n.dataset.meio ?? ''}|${n.dataset.corte ?? ''}|${n.textContent.slice(0, 40)}`).join('\n')));
       await pensandoLogoDepois(r.p, FALA);
       lote.push({ tipo: 'parcial', texto: RESPOSTA });
       await r.p.waitForTimeout(800);
@@ -5096,6 +5109,222 @@ for (const jeito of ['ele leu depois da resposta do envio', 'ele leu antes da re
     assert.deepEqual(r.erros, []);
   });
 }
+
+test('ordem na hora (card de agente inventado): duas falas lidas juntas ficam na ordem, cheias, com o bloco de antes em cima e um "pensando" só embaixo', { ...sem, timeout: 60_000 }, async (t) => {
+  const lote = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando um comando', detalhe: 'npm test' }];
+  const msgs = [falaT('user', 'Fazer a tela X', T)], estado = { card: CARD({}, { conversa: ID(42) }) };
+  const andamento = [{ conversa: ID(42), texto: 'prompt da etapa', agente: 'zq-obra-8', card: 7, etapa: 'dev', desde: T }];
+  let n = 0;
+  const r = await abrir(t, `/conversa?agente=zq-obra-8&abrir=${ID(42)}`, { andamento, extras: [CARD_INVENTADO], maisAgentes: DEV_INVENTADO, preparar: async (p) => {
+    await comMensagensDe(ID(42), estado, msgs)(p);
+    await p.route('**/api/agente/passos**', passosDoLote(lote));
+    await p.route('**/api/esteira/mensagem', (x) => { const id = `m${++n}`; msgs.push({ ...falaT('user', x.request().postDataJSON().texto, Date.now()), meio: id }); return x.fulfill({ json: { ok: true, entregue: true, id, card: estado.card.card } }); });
+  } });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  for (const texto of ['Primeira coisa', 'Segunda coisa']) { await r.p.locator('#pedido').fill(texto); await r.p.keyboard.press('Enter'); await r.p.locator('.cv-msg.user.na-fila', { hasText: texto }).waitFor(); }
+  lote.push({ tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Rodando um comando', ms: 900, ok: true }, { tipo: 'lida', id: 'm1' }, { tipo: 'lida', id: 'm2' }, { tipo: 'parcial', texto: 'Li as duas' });
+  await pensandoLogoDepois(r.p, 'Segunda coisa');
+  const linhas = () => r.p.locator('#conversa > .cv-msg').evaluateAll((ns) => ns.map((d) => (d.classList.contains('digitando') ? 'vivo' : d.classList.contains('user') ? d.textContent.trim() : 'bloco')));
+  assert.deepEqual(await linhas(), ['Fazer a tela X', 'bloco', 'Primeira coisa', 'Segunda coisa', 'vivo']);
+  assert.equal(await r.p.locator('.cv-msg.user.na-fila').count(), 0);
+  await vigiarTela(r.p);
+  estado.card = CARD({}, { conversa: ID(42), atualizado: '2026-12-10T15:06:00Z' });
+  await r.p.waitForTimeout(3500);
+  assert.deepEqual((await vigia(r.p)).saiu, []);
+  assert.deepEqual(await linhas(), ['Fazer a tela X', 'bloco', 'Primeira coisa', 'Segunda coisa', 'vivo']);
+  assert.deepEqual(r.erros, []);
+});
+
+// Prova de 22 dez, com o claude de verdade: a mensagem lida fechava o bloco e o texto longo que estava à vista sumia para dentro dele;
+// e, com uma etapa emendada na outra, o começo da seguinte apagava a última fala da anterior até a conversa ser relida.
+test('sem piscar: o texto longo fica à vista quando a mensagem do meio fecha o bloco e quando a etapa seguinte começa emendada', { ...sem, timeout: 60_000 }, async (t) => {
+  const LONGO = `Entendi: ${'a ponta do card era refeita a cada leitura, '.repeat(5)}e vou trocar isso.`, FIM = `Terminei: ${'troquei o redesenho por atualizar no lugar, '.repeat(5)}está pronto.`;
+  const desde = Date.now() - 20_000, passo = (id, fase) => ({ tipo: 'passo', fase, id, rotulo: 'Lendo arquivos', detalhe: `${id}.md`, t: desde + 2000, ...(fase === 'fim' && { ms: 50, ok: true }) });
+  const lote = [{ tipo: 'inicio', t: desde }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'texto', texto: LONGO }, passo('a', 'inicio')];
+  const msgs = [falaT('user', 'Fazer a tela X', desde - 90_000)], estado = { card: CARD({}, { conversa: ID(42) }) }, turnos = [];
+  const andamento = [{ conversa: ID(42), texto: 'prompt da etapa', agente: 'zq-obra-8', card: 7, etapa: 'dev', desde }];
+  let turno = lote; // o que "turno" devolve: o turno mais novo do arquivo
+  const r = await abrir(t, `/conversa?agente=zq-obra-8&abrir=${ID(42)}`, { andamento, movimento: true, extras: [CARD_INVENTADO], maisAgentes: DEV_INVENTADO, preparar: async (p) => {
+    await comMensagensDe(ID(42), estado, msgs)(p); await comTurnos(turnos)(p);
+    await p.route('**/api/agente/passos**', (x) => { const d = new URL(x.request().url()).searchParams.get('desde'); return x.fulfill({ json: { pos: lote.length, eventos: d === 'turno' ? turno : d === '-1' ? [] : lote.slice(Number(d)) } }); });
+    await p.route('**/api/esteira/mensagem', (x) => { msgs.push({ ...falaT('user', x.request().postDataJSON().texto, Date.now()), meio: 'm1' }); return x.fulfill({ json: { ok: true, entregue: true, id: 'm1', card: estado.card.card } }); });
+  } });
+  await r.p.locator('.cv-msg.digitando .cv-parcial', { hasText: 'Entendi:' }).waitFor();
+  await vigiarTela(r.p, 'Entendi:');
+  await r.p.locator('#pedido').fill('Qual é a capital?'); await r.p.keyboard.press('Enter');
+  await r.p.locator('.cv-msg.user.na-fila').waitFor(); await r.p.waitForTimeout(500);
+  await r.p.evaluate(() => { window.__vigia.entrou = []; });
+  lote.push(passo('a', 'fim'), { tipo: 'lida', id: 'm1' });
+  await pensandoLogoDepois(r.p, 'Qual é a capital?');
+  const linhas = () => r.p.locator('#conversa > .cv-msg').evaluateAll((ns) => ns.filter((d) => d.getClientRects().length).map((d) => (d.classList.contains('digitando') ? 'vivo' : d.textContent.includes('Entendi:') ? 'bloco com o texto' : d.textContent.includes('Terminei:') ? 'final' : d.classList.contains('user') ? 'dono' : 'outro')));
+  assert.deepEqual(await linhas(), ['dono', 'bloco com o texto', 'dono', 'vivo']);
+  assert.match(await r.p.locator('#conversa > .cv-msg.assistant:not(.digitando) .cv-cartao-frase').first().innerText(), /^Fazer · 1 passo$/, 'a etapa no nome, sem contar o começo dela');
+  await r.p.waitForTimeout(400);
+  assert.deepEqual((await vigia(r.p)).sem, []); assert.deepEqual((await vigia(r.p)).entrou, [], 'nada que já estava à vista esmaece e volta');
+  // A resposta a ela estava no bloco ao vivo e vira uma fala gravada: troca de elemento sem esmaecer.
+  const RESPOSTA = 'Resposta: é Brasília.\n\nSigo o trabalho de onde parei.';
+  lote.push({ tipo: 'texto', texto: RESPOSTA }, passo('b', 'inicio'));
+  await r.p.locator('.cv-msg.digitando .cv-parcial', { hasText: 'Resposta:' }).waitFor();
+  msgs.push(falaT('assistant', RESPOSTA, Date.now())); estado.card = CARD({}, { conversa: ID(42), atualizado: new Date().toISOString() });
+  await r.p.locator('#conversa > .cv-msg.assistant:not(.digitando)', { hasText: 'Resposta:' }).waitFor();
+  await r.p.waitForTimeout(400);
+  assert.deepEqual((await vigia(r.p)).entrou, []);
+  // O mesmo quando a releitura também traz um andamento de antes da mensagem: a conversa é acertada fala a fala (pintarFalas).
+  const OUTRA = 'Mais uma parte pronta.\n\nFalta conferir.';
+  lote.push(passo('b', 'fim'), { tipo: 'texto', texto: OUTRA }, passo('c', 'inicio'));
+  await r.p.locator('.cv-msg.digitando .cv-parcial', { hasText: 'Falta conferir.' }).waitFor();
+  msgs.splice(1, 0, { ...falaT('assistant', 'Vou começar.', desde + 1000), andamento: true }); msgs.push(falaT('assistant', OUTRA, Date.now()));
+  estado.card = CARD({}, { conversa: ID(42), atualizado: new Date().toISOString() });
+  await r.p.locator('#conversa > .cv-msg.assistant:not(.digitando)', { hasText: 'Falta conferir.' }).waitFor();
+  await r.p.waitForTimeout(400);
+  assert.deepEqual((await vigia(r.p)).entrou.filter((x) => x.includes('Falta conferir')), []);
+  // A última fala chega só como parcial; a etapa acaba e a seguinte começa no mesmo pedaço, antes de a conversa ser relida.
+  await vigiarTela(r.p, 'Terminei:');
+  lote.push({ tipo: 'parcial', texto: FIM });
+  await r.p.locator('.cv-msg.digitando .cv-parcial', { hasText: 'Terminei:' }).waitFor();
+  lote.push({ tipo: 'parcial', texto: '' }); // o fim do turno da etapa (claude-code.mjs): a fala gravada ainda não chegou
+  await r.p.waitForTimeout(900);
+  const fim = Date.now(); turnos.push({ desde, fim, eventos: [...lote, { tipo: 'fim', t: fim }] });
+  turno = [{ tipo: 'inicio', t: fim + 100 }, { tipo: 'etapa', etapa: 'qa' }, passo('q', 'inicio')];
+  andamento[0] = { ...andamento[0], etapa: 'qa', desde: fim + 100 };
+  lote.push({ tipo: 'fim', t: fim }, ...turno);
+  setTimeout(() => msgs.push(falaT('assistant', FIM, fim)), 300);
+  await r.p.locator('.cv-msg.digitando .bt-etq', { hasText: 'Testar' }).waitFor({ timeout: 10_000 });
+  await r.p.waitForTimeout(3500);
+  assert.deepEqual((await vigia(r.p)).sem, []); assert.deepEqual((await vigia(r.p)).entrou.filter((x) => x.includes('Terminei:')), []);
+  assert.deepEqual(await linhas(), ['dono', 'bloco com o texto', 'outro', 'dono', 'outro', 'outro', 'final', 'vivo']);
+  assert.deepEqual(r.erros, []);
+});
+
+test('sem piscar: a releitura do card traz a última fala antes de a tela ver o fim da etapa, e ela entra no bloco ao vivo', { ...sem, timeout: 60_000 }, async (t) => {
+  const FIM = 'Terminei a tela X e está tudo no lugar.', desde = Date.now() - 20_000;
+  const lote = [{ tipo: 'inicio', t: desde }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'parcial', texto: FIM }];
+  const msgs = [falaT('user', 'Fazer a tela X', desde - 90_000)], estado = { card: CARD({}, { conversa: ID(42) }) };
+  const andamento = [{ conversa: ID(42), texto: 'prompt da etapa', agente: 'zq-obra-8', card: 7, etapa: 'dev', desde }];
+  let acabou = false, segurar = false;
+  const r = await abrir(t, `/conversa?agente=zq-obra-8&abrir=${ID(42)}`, { andamento, extras: [CARD_INVENTADO], maisAgentes: DEV_INVENTADO, preparar: async (p) => {
+    await comMensagensDe(ID(42), estado, msgs)(p);
+    // O `fim` só aparece depois de a conversa já ter sido relida com a fala: a ordem que a tela real pegou.
+    await p.route('**/api/agente/passos**', (x) => { const d = new URL(x.request().url()).searchParams.get('desde'); return x.fulfill({ json: { pos: lote.length, eventos: d === 'turno' ? lote : d === '-1' ? [] : lote.slice(Number(d)) } }); });
+    await p.route('**/api/conversas?**', async (x) => { if (acabou && !segurar) { segurar = true; lote.push({ tipo: 'fim', t: Date.now() }); andamento.length = 0; } return x.fallback(); });
+  } });
+  await r.p.locator('.cv-msg.digitando .cv-parcial', { hasText: 'Terminei' }).waitFor();
+  await vigiarTela(r.p, 'Terminei');
+  await r.p.evaluate(() => { document.querySelector('.cv-msg.digitando').__vivo = true; });
+  msgs.push(falaT('assistant', FIM, Date.now())); estado.card = CARD({}, { conversa: ID(42), atualizado: new Date().toISOString() }); acabou = true;
+  await r.p.waitForFunction(() => !document.querySelector('.cv-msg.digitando'), null, { timeout: 10_000 });
+  await r.p.waitForTimeout(2500);
+  assert.equal(segurar, true, 'a conversa foi relida com a etapa ainda ao vivo na tela');
+  const v = await vigia(r.p); assert.deepEqual(v.sem, []); assert.deepEqual(v.saiu ?? [], []);
+  assert.equal(await r.p.locator('#conversa > .cv-msg.assistant').evaluateAll((ns) => ns.length === 1 && ns[0].__vivo === true), true, 'o mesmo elemento, uma vez só');
+  assert.deepEqual(r.erros, []);
+});
+
+test('sem piscar: a fala que entra no bloco ao vivo é maior que ele, e quem está no fim continua no fim, com o card ainda por reler', { ...sem, timeout: 60_000 }, async (t) => {
+  const FIM = Array.from({ length: 14 }, (_, i) => `Parágrafo ${i + 1} do que ficou pronto na tela X.`).join('\n\n'), desde = Date.now() - 20_000;
+  const lote = [{ tipo: 'inicio', t: desde }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo arquivos', detalhe: 'a.md', t: desde + 1000 }];
+  const msgs = [falaT('user', 'Fazer a tela X', desde - 90_000)], estado = { card: CARD({}, { conversa: ID(42) }) };
+  const andamento = [{ conversa: ID(42), texto: 'prompt da etapa', agente: 'zq-obra-8', card: 7, etapa: 'dev', desde }];
+  let demora = 0;
+  const r = await abrir(t, `/conversa?agente=zq-obra-8&abrir=${ID(42)}`, { largura: 390, altura: 844, andamento, extras: [CARD_INVENTADO], maisAgentes: DEV_INVENTADO, preparar: async (p) => {
+    await comMensagensDe(ID(42), estado, msgs)(p); await p.route('**/api/agente/passos**', passosDoLote(lote));
+    await p.route('**/api/esteira/card**', async (x) => { if (demora) await new Promise((ok) => setTimeout(ok, demora)); return x.fallback(); });
+  } });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor(); await r.p.waitForTimeout(500);
+  await r.p.evaluate(() => {
+    const c = document.getElementById('conversa'), v = window.__fim = [];
+    const olhar = () => { v.push(Math.round(c.scrollHeight - c.scrollTop - c.clientHeight)); requestAnimationFrame(olhar); }; requestAnimationFrame(olhar);
+  });
+  demora = 1500; msgs.push(falaT('assistant', FIM, Date.now())); lote.push({ tipo: 'fim', t: Date.now() }); andamento.length = 0;
+  await r.p.locator('#conversa > .cv-msg.assistant:not(.digitando)', { hasText: 'Parágrafo 14' }).waitFor();
+  await r.p.waitForTimeout(800);
+  assert.ok(Math.max(...await r.p.evaluate(() => window.__fim)) <= 60, 'nenhum quadro longe do fim');
+  assert.deepEqual(r.erros, []);
+});
+
+test('sem piscar: a própria peça da aprovação muda (o plano foi reescrito) e o campo de mudança segue com texto, cursor e foco', { ...sem, timeout: 60_000 }, async (t) => {
+  const estado = { card: CARD({}, { estado: 'spec-para-aprovar', etapa: 'aprovacao' }) };
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira(estado) });
+  await r.p.getByRole('button', { name: 'Pedir mudança' }).click();
+  const campo = r.p.locator('.es-mudanca textarea');
+  await campo.fill('Troque o botão azul pelo verde');
+  await campo.evaluate((e) => { e.focus(); e.setSelectionRange(6, 11); });
+  await vigiarTela(r.p);
+  estado.card = CARD({ arquivos: { decisoes: '- escolhi A', spec: '# Spec\n\nFazer a tela com o plano novo.' } }, { estado: 'spec-para-aprovar', etapa: 'aprovacao', atualizado: '2026-12-10T15:35:00Z' });
+  await r.p.locator('.es-plano', { hasText: 'plano novo' }).waitFor({ timeout: 8000 });
+  assert.deepEqual(await r.p.evaluate(() => { const e = document.activeElement; return { valor: e.value, ini: e.selectionStart, fim: e.selectionEnd }; }), { valor: 'Troque o botão azul pelo verde', ini: 6, fim: 11 });
+  assert.deepEqual((await vigia(r.p)).saiu, [], 'a peça muda no lugar');
+  // Os botões da peça redesenhada seguem agindo nela.
+  await r.p.locator('.es-mudanca').getByRole('button', { name: 'Fechar' }).click();
+  await campo.waitFor({ state: 'detached' });
+  await r.p.getByRole('button', { name: 'Pedir mudança' }).click();
+  await campo.waitFor();
+  assert.deepEqual(r.erros, []);
+});
+
+// Cada texto uma vez só: a fala de andamento que já é um balão não vira também o título de um grupo do bloco (ao vivo, com o turno
+// fechado e depois de recarregar). O mesmo texto curto num turno de antes não esconde o título do turno de agora.
+test('cada texto uma vez: ao vivo, depois de o turno fechar e depois de recarregar; o texto igual de um turno antigo não conta', { ...sem, timeout: 90_000 }, async (t) => {
+  const LONGO = `Achei a causa do pisca: ${'a ponta do card era refeita a cada leitura, '.repeat(5)}e vou trocar isso.`, CURTO = 'Rodando os testes.';
+  const desde = Date.now() - 20_000, passo = (id) => [{ tipo: 'passo', fase: 'inicio', id, rotulo: 'Lendo arquivos', detalhe: `${id}.md`, t: desde + 2000 }, { tipo: 'passo', fase: 'fim', id, rotulo: 'Lendo arquivos', ms: 50, ok: true }];
+  const lote = [{ tipo: 'inicio', t: desde }, { tipo: 'etapa', etapa: 'dev' }, ...passo('a'), { tipo: 'texto', texto: LONGO }];
+  const msgs = [falaT('user', 'Fazer a tela X', desde - 90_000), falaT('assistant', CURTO, desde - 80_000)], turnos = [], andamento = [{ ...ETAPA_RODANDO[0], desde }];
+  const estado = { card: CARD() };
+  const r = await abrir(t, DO_CARD, { andamento, preparar: juntos(comMensagens(estado, msgs), comTurnos(turnos), (p) => p.route('**/api/agente/passos**', passosDoLote(lote))) });
+  await r.p.locator('.cv-msg.digitando .cv-parcial', { hasText: 'Achei a causa' }).waitFor();
+  // Quantas vezes o texto está desenhado na conversa, com todo bloco de passos aberto.
+  const vezes = async (texto) => { await r.p.evaluate(() => { for (const d of document.querySelectorAll('#conversa .cv-cartao-passos')) d.open = true; }); await r.p.waitForTimeout(150);
+    return r.p.evaluate((texto) => { const w = document.createTreeWalker(document.querySelector('#conversa'), NodeFilter.SHOW_TEXT); let n, v = 0; while ((n = w.nextNode())) if (n.textContent.includes(texto) && n.parentElement.getClientRects().length) v++; return v; }, texto); };
+  assert.equal(await vezes('Achei a causa'), 1, 'ao vivo, no balão');
+  lote.push(...passo('b'));
+  msgs.push({ ...falaT('assistant', LONGO, Date.now()), andamento: true });
+  estado.card = CARD({}, { atualizado: '2026-12-10T15:51:00Z' });
+  await r.p.locator('#conversa > .cv-msg.assistant:not(.digitando)', { hasText: 'Achei a causa' }).waitFor({ timeout: 8000 });
+  assert.equal(await vezes('Achei a causa'), 1, 'gravada no meio do turno');
+  lote.push({ tipo: 'texto', texto: CURTO }, ...passo('c'));
+  await r.p.locator('.cv-msg.digitando .bt-grupo-nome', { hasText: 'Rodando os testes' }).waitFor({ timeout: 8000 });
+  const fim = Date.now();
+  lote.push({ tipo: 'texto', texto: 'Pronto, troquei.' }, { tipo: 'fim', t: fim });
+  msgs.push(falaT('assistant', 'Pronto, troquei.', fim)); turnos.push({ desde, fim: fim + 10, eventos: [...lote] }); andamento.splice(0);
+  estado.card = CARD({}, { estado: 'produto', etapa: 'produto', atualizado: '2026-12-10T15:52:00Z' });
+  await r.p.locator('#conversa > .cv-msg.digitando').waitFor({ state: 'detached', timeout: 15_000 });
+  await r.p.locator('#conversa > .cv-msg.assistant .cv-cartao').last().waitFor();
+  for (const quando of ['turno fechado', 'recarregada']) {
+    if (quando === 'recarregada') { await r.p.reload(); await r.p.locator('#conversa > .cv-msg.assistant .cv-cartao').last().waitFor(); }
+    assert.equal(await vezes('Achei a causa'), 1, quando);
+    assert.equal(await vezes('Pronto, troquei'), 1, quando);
+    assert.equal(await r.p.locator('#conversa > .cv-msg.assistant').last().locator('.bt-grupo-nome, .bt-selo', { hasText: 'Rodando os testes' }).count(), 1, `${quando}: o título do turno de agora fica, com o mesmo texto num balão antigo`);
+  }
+  assert.deepEqual(r.erros, []);
+});
+
+test('sem piscar (chat comum, agente inventado): uma releitura que muda só o que não se vê, e uma que muda uma fala, não refazem as outras nem pulam a leitura', { ...sem, timeout: 60_000 }, async (t) => {
+  const longa = (i) => `Resposta ${i}: ${'mais uma linha do relatório. '.repeat(20)}`;
+  const gravada = { id: ID(93), titulo: 'Caixa', agente: 'quitanda-do-zeca', mensagens: Array.from({ length: 16 }, (_, i) => falaT(i % 2 ? 'assistant' : 'user', i % 2 ? longa(i) : `Pedido ${i}`, T + i * 1000)) };
+  const r = await abrir(t, `/conversa?agente=quitanda-do-zeca&abrir=${ID(93)}`, { maisAgentes: INVENTADO, extras: [gravada] });
+  await r.p.locator('#conversa > .cv-msg').nth(15).waitFor();
+  await r.p.waitForTimeout(500);
+  await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = 700; c.dispatchEvent(new WheelEvent('wheel', { deltaY: -10 })); });
+  await r.p.waitForTimeout(300);
+  await vigiarTela(r.p);
+  const marcados = await marcarTela(r.p);
+  const naVista = () => r.p.evaluate(() => { const c = document.querySelector('#conversa'), topo = c.getBoundingClientRect().top; const d = [...c.querySelectorAll(':scope > .cv-msg')].find((x) => x.getBoundingClientRect().bottom > topo + 1); return [d.textContent.slice(0, 14), Math.round(d.getBoundingClientRect().top - topo)]; });
+  const antes = await naVista();
+  const reler = async () => { await r.p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await r.p.waitForTimeout(1200); };
+  gravada.mensagens = gravada.mensagens.map((m) => ({ ...m, texto: `${m.texto} \n` }));
+  await reler();
+  assert.equal(await marcadosNaTela(r.p), marcados);
+  assert.deepEqual((await vigia(r.p)).saiu, []);
+  assert.deepEqual(await naVista(), antes);
+  // A primeira resposta mudou de verdade em outro lugar: só ela troca, e quem lê mais embaixo não se mexe.
+  gravada.mensagens = gravada.mensagens.map((m, i) => (i === 1 ? { ...m, texto: 'Resposta curta agora.' } : m));
+  await reler();
+  await r.p.locator('#conversa', { hasText: 'Resposta curta agora.' }).waitFor();
+  assert.equal(await marcadosNaTela(r.p), marcados - 1);
+  assert.equal((await vigia(r.p)).saiu.length, 1);
+  assert.deepEqual(await naVista(), antes);
+  assert.deepEqual(r.erros, []);
+});
 
 // O chat comum (gateway e Claude Code), num agente de id inventado e na Revy: o turno termina, a conversa gravada é relida, e
 // nenhuma fala sai da tela; o texto ao vivo vira a resposta no mesmo elemento.

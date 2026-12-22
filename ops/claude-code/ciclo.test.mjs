@@ -113,7 +113,9 @@ test('brain: portão vermelho não junta; o commit fica só na branch da convers
   const p = await cl.preparar({ conversa: CONVERSA });
   skill(p.cwd, 'ruim', 'x\n');
   const r = await cl.fechar({ conversa: CONVERSA });
-  assert.equal(r.mudou, true); assert.equal(r.juntou, false); assert.match(r.erro, /lint falhou/);
+  assert.equal(r.mudou, true); assert.equal(r.juntou, false);
+  assert.equal(r.erro, `Não juntei no brain: lint falhou. O trabalho está salvo na branch ${p.branch}.`, 'uma linha, sem o relatório');
+  assert.match(r.detalhe, /Skills\/x: erro/, 'o relatório inteiro vai à parte, para o log');
   assert.ok(!existsSync(join(c.raiz, 'Skills', 'ruim', 'SKILL.md')));
   assert.match(git(c.raiz, 'log', '--format=%s', p.branch), /Update files/);
   // a próxima mensagem sem mudança nova ainda tenta juntar (o commit está adiante)
