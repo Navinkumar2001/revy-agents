@@ -72,6 +72,11 @@ test('a resposta da API sai traduzida, e o dado da pessoa fica como está', () =
   const card = { passos: [{ texto: 'Entrou na main.' }] };
   assert.deepEqual(traduzirResposta('en', '/api/esteira/x', card), card);
   assert.equal(traduzirResposta('pt', '/api/estado', card), card);
+  // O motivo do card travado é frase do painel, com a falta da etapa dentro; o resto do card segue como está.
+  const travado = { titulo: 'falta o qa.md', estado: 'travou', motivo: 'A etapa qa não fechou duas vezes: falta o qa.md.' };
+  assert.deepEqual(traduzirResposta('en', '/api/esteira/cards', { cards: [travado] }), { cards: [{ ...travado, motivo: 'The qa stage failed to finish twice: qa.md is missing.' }] });
+  const naFila = { estado: 'na-fila', motivo: 'limite da conta x' };
+  assert.deepEqual(traduzirResposta('en', '/api/esteira/cards', { cards: [naFila] }), { cards: [naFila] });
 });
 
 test('o que o servidor grava na conversa tem inglês: todo nome de passo, fase e linha do card', () => {
