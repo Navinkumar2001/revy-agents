@@ -3548,8 +3548,9 @@ async function conferirDoPrint(r) {
   await util.locator('.cv-passo-saida > summary').click();
   assert.equal(await util.locator('pre.cv-passo-cmd').innerText(), `$ ${UTIL}`);
   // O tempo do passo fica na ponta direita da linha.
-  const [linha, tempo] = await Promise.all([util.locator('.cv-passo-linha').boundingBox(), util.locator('.cv-passo-tempo').boundingBox()]);
-  assert.ok(Math.abs(linha.x + linha.width - (tempo.x + tempo.width)) <= 2, 'tempo alinhado à direita');
+  // Medidos juntos, dentro da página: o bloco vivo se redesenha e, entre duas medidas, o elemento já pode ter saído.
+  const folga = await vivo.evaluate((bloco) => { const li = bloco.querySelectorAll('.bt-grupo.atual .cv-passo')[1], [linha, tempo] = ['.cv-passo-linha', '.cv-passo-tempo'].map((c) => li.querySelector(c).getBoundingClientRect()); return tempo.width ? Math.abs(linha.right - tempo.right) : null; });
+  assert.ok(folga !== null && folga <= 2, `tempo alinhado à direita (${folga})`);
   assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(r.erros, []);
 }
