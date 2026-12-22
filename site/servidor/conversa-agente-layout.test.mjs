@@ -4757,6 +4757,44 @@ test('na hora: no card sem etapa rodando, a fala, o campo vazio e o "pensando" v
   assert.deepEqual(r.erros, []);
 });
 
+// Em produção (22 dez 2026): a conversa estava sendo relida quando a fala saiu. A leitura, tirada antes do envio, chegou depois, com
+// uma fala nova do agente e sem a do dono; a seguinte trazia a do dono e a desenhava de novo.
+for (const respondendo of [true, false]) test(`na hora: no card, a leitura que já vinha quando a fala saiu não a mostra duas vezes (${respondendo ? 'servidor testando' : 'card parado'})`, sem, async (t) => {
+  const msgs = MENSAGENS_T1(), estado = { card: PRONTO({ qa: null, review: null }) };
+  const r = await abrir(t, DO_CARD, { preparar: cardParado(estado, msgs, { entregue: false, respondendo, id: 'm-1' }) });
+  await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+  await r.p.locator('.cv-msg', { hasText: 'Plano pronto.' }).waitFor();
+  const texto = 'os testes passaram?';
+  // A próxima leitura da conversa sai já com a fala nova do agente e só chega depois do envio.
+  let soltar, saiu; const solta = new Promise((ok) => { soltar = ok; }), noAr = new Promise((ok) => { saiu = ok; });
+  await r.p.route((u) => new URL(u).pathname === '/api/conversas' && /agente=/.test(u), async (rota) => {
+    const resposta = await rota.fetch(), corpo = await resposta.json();
+    for (const c of corpo.conversas) if (c.id === ID(7)) c.mensagens = msgs.map((m) => ({ ...m }));
+    saiu(); await solta;
+    await rota.fulfill({ response: resposta, json: corpo });
+  }, { times: 1 });
+  msgs.push(falaT('assistant', 'Vou rodar os testes.', Date.now()));
+  estado.card.card.atualizado = '2026-12-10T15:20:00Z';
+  await noAr;
+  await r.p.locator('#pedido').fill(texto);
+  await r.p.locator('#pedido').press('Enter');
+  await r.p.segurado.chegada;
+  soltar();
+  await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'Vou rodar os testes.' }).waitFor({ timeout: 8000 });
+  r.p.segurado.soltar();
+  await esperarPost(r, '/api/esteira/mensagem');
+  estado.card.card.atualizado = '2026-12-10T15:21:00Z';
+  await r.p.waitForTimeout(3500);
+  assert.equal((await telaDoEnvio(r.p, texto)).falas, 1, 'uma fala só');
+  assert.deepEqual((await ordemT1(r.p)).filter((x) => x !== 'qa' && x !== 'review').slice(-2), ['Vou rodar os testes.', texto], 'na ordem da conversa gravada');
+  // A mesma frase de outro aparelho é outra mensagem: essa entra.
+  msgs.push(falaT('assistant', 'Passaram.', Date.now()), falaT('user', texto, Date.now()));
+  estado.card.card.atualizado = '2026-12-10T15:22:00Z';
+  await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'Passaram.' }).waitFor({ timeout: 8000 });
+  assert.equal((await telaDoEnvio(r.p, texto)).falas, 2, 'a repetida de verdade aparece');
+  assert.deepEqual(r.erros, []);
+});
+
 test('na hora: no card, o "pensando" da fala vira o bloco da etapa quando ela abre: o mesmo elemento, um só', sem, async (t) => {
   const msgs = MENSAGENS_T1(), estado = { card: PRONTO({ qa: null, review: null }), passos: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }] }, andamento = [];
   const r = await abrir(t, DO_CARD, { andamento, preparar: cardParado(estado, msgs, { entregue: false }) });
