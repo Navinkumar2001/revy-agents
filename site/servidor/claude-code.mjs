@@ -850,7 +850,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       await clonar({ nome, repo: card.repo, reposDir, executar, repoTravado, card: true, soLeitura });
       repo = { nome, repoTravado, slug: card.repo };
     }
-    const p = await ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero, ...(repo === null && { slug: card.repo }) });
+    const p = await ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero, ...(etapa !== 'resposta' && { etapa }), ...(repo === null && { slug: card.repo }) });
     const agente = card.agente;
     const proprio = (etapa === 'qa' || etapa === 'dev') && navegador?.saida && navegador?.perfil ? navegador : null;
     // O perfil é apagado no fim: só vale dentro de estado/esteira/ da raiz, nunca um caminho qualquer.

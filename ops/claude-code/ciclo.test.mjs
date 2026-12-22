@@ -1031,3 +1031,49 @@ test('salvarWip: commita o trabalho como "WIP: <título>" sem empurrar, e o work
   assert.equal(git(p.cwd, 'status', '--porcelain'), '');
   assert.equal(git(origem, 'branch', '--list', p.branch), '');
 });
+
+test('limparParadas guarda o que está solto antes de tirar a worktree: o Dev parado acha o trabalho na branch, e a volta dele conta como mudança', async (t) => {
+  let agora = Date.parse('2026-11-01T00:00:00Z');
+  const { cl, origem } = entrega(t, { extra: { agora: () => agora } });
+  const repo = { nome: 'crm', slug: 'gustavocardoso/crm' };
+  const p = await cl.preparar({ conversa: CONVERSA, repo, titulo: 'card', card: 7, etapa: 'dev' });
+  writeFileSync(join(p.cwd, '.gitignore'), '.env\n'); writeFileSync(join(p.cwd, '.env'), 'CHAVE=segredo\n'); writeFileSync(join(p.cwd, 'horas.txt'), 'trabalho\n');
+  agora += 8 * 86_400_000;
+  assert.deepEqual(await cl.limparParadas(), [p.cwd]);
+  assert.ok(!existsSync(p.cwd));
+  const volta = await cl.preparar({ conversa: CONVERSA, repo, card: 7, etapa: 'dev' });
+  assert.equal(readFileSync(join(volta.cwd, 'horas.txt'), 'utf8').trim(), 'trabalho');
+  assert.ok(!git(volta.cwd, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n').includes('.env'), 'o que o git ignora não vira commit');
+  assert.equal(git(origem, 'branch', '--list', p.branch), '', 'nada foi empurrado');
+  // O Dev retomado não mexe em mais nada: a volta conta como mudança, senão a esteira daria o pedido por só respondido.
+  assert.equal((await cl.commitarCard({ conversa: CONVERSA, resumo: 'x' })).mudou, true);
+  assert.equal((await cl.commitarCard({ conversa: CONVERSA, resumo: 'x' })).mudou, false, 'uma vez só');
+});
+
+test('limparParadas: o que o QA ou o Review deixou vai para um stash, não para a branch que passou na checagem', async (t) => {
+  let agora = Date.parse('2026-11-01T00:00:00Z');
+  const { cl } = entrega(t, { extra: { agora: () => agora } });
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card', card: 7, etapa: 'qa' });
+  const antes = git(p.cwd, 'rev-parse', 'HEAD'), principal = cl.estadoDe(CONVERSA).principal;
+  writeFileSync(join(p.cwd, 'sonda-do-qa.mjs'), '1\n');
+  agora += 8 * 86_400_000;
+  assert.deepEqual(await cl.limparParadas(), [p.cwd]);
+  assert.equal(git(principal, 'rev-parse', p.branch), antes);
+  assert.match(git(principal, 'stash', 'list'), /card 7 qa/);
+});
+
+test('limparParadas: sem conseguir guardar (conflito por resolver, identidade do git ausente), a worktree fica', async (t) => {
+  let agora = Date.parse('2026-11-01T00:00:00Z');
+  const { cl, c, clonar, outro } = entrega(t, { extra: { agora: () => agora } });
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card', card: 7, etapa: 'dev' });
+  writeFileSync(join(p.cwd, 'a.txt'), 'do card\n'); await cl.commitarCard({ conversa: CONVERSA, resumo: 'a' });
+  clonar(); writeFileSync(join(outro, 'a.txt'), 'da main\n'); git(outro, 'commit', '-qam', 'a'); git(outro, 'push', '-q', 'origin', 'main');
+  assert.deepEqual((await cl.trazerPadrao({ conversa: CONVERSA })).conflitos, ['a.txt']);
+  agora += 8 * 86_400_000;
+  assert.deepEqual(await cl.limparParadas(), [], 'marcador de conflito não vira commit');
+  writeFileSync(join(p.cwd, 'a.txt'), 'os dois\n'); writeFileSync(join(p.cwd, 'horas.txt'), 'trabalho\n');
+  rmSync(join(c.raiz, 'config', 'identidade-git.json'));
+  assert.deepEqual(await cl.limparParadas(), []);
+  assert.ok(existsSync(join(p.cwd, 'horas.txt')));
+  assert.equal(cl.estadoDe(CONVERSA).worktree, p.cwd);
+});

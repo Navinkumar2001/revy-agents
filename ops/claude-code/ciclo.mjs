@@ -225,8 +225,9 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // repo: null (brain) ou { nome, repoTravado?, slug? } (`repoTravado`: repo só leitura). Devolve onde o Claude roda.
   // `pr`: { numero, head, url } já conferida (pr-existente.mjs) quando o dono cita uma PR dele na conversa liberada.
   // `card`: número do card da esteira (rodarEtapa). Fica gravado: a rota comum recusa a conversa dali em diante.
+  // `etapa`: a do card que vai rodar; diz ao limparParadas o que fazer com o que ficar solto na worktree.
   // `slug`: o repo esperado quando `repo` é null (card do brain); o push do card confere o remoto contra ele.
-  async function preparar({ conversa, repo = null, titulo = "", pr = null, card = null, slug = null }) {
+  async function preparar({ conversa, repo = null, titulo = "", pr = null, card = null, slug = null, etapa = null }) {
     const id = idCurto(conversa);
     let e = ler(conversa) ?? { conversa: String(conversa).toLowerCase(), sessao: String(conversa).toLowerCase(), iniciada: false, criada: agora(), titulo: String(titulo).replace(/\s+/g, " ").trim().slice(0, 70) };
     if (e.nome !== undefined && repo && e.nome !== repo.nome) repo = { nome: e.nome, repoTravado: e.repoTravado }; // o repo fica fixo na conversa
@@ -235,6 +236,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const esperado = repo?.slug ?? slug;
     if (esperado && !e.slug) e.slug = esperado;
     if (card != null) e.card = card;
+    if (etapa) e.etapa = etapa;
     if (!e.titulo) e.titulo = String(titulo).replace(/\s+/g, " ").trim().slice(0, 70);
     if (typeof e.pr === "string") { e.prAberta = e.pr; delete e.pr; } // estado antigo: e.pr era o link da PR rascunho
     e.ultima = agora();
@@ -558,7 +560,10 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       if (conflitos.length) return { mudou: false, conflitos };
       await commitar(e, resumo, titulo);
       const depois = (await exigirWt(e, ["rev-parse", "HEAD"])).trim();
-      if (depois === antes) return { mudou: false };
+      // O que a limpeza guardou (guardarAntesDeTirar) nunca passou pela checagem: conta uma vez como mudança desta volta.
+      const guardado = e.guardado === true;
+      if (guardado) { delete e.guardado; gravar(e); }
+      if (depois === antes && !guardado) return { mudou: false };
       return { mudou: true, commit: (await exigirWt(e, ["rev-parse", "--short=7", "HEAD"])).trim() };
     } catch (erro) { return { mudou: false, erro: String(erro?.message ?? erro) }; }
   }
@@ -804,7 +809,23 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } catch (erro) { return { guardou: false, erro: String(erro?.message ?? erro) }; }
   }
 
-  // Worktree de conversa sem mensagem há 7 dias sai; a branch fica.
+  // A worktree vai sair com `--force`: o que está solto nela (Parar, `claude` que caiu) vira antes um commit só na branch da conversa,
+  // como no `guardar`. O que o QA ou o Review de um card deixou vai para um stash: a branch segue sendo o que passou na checagem.
+  // Lança se não deu para guardar, e aí a worktree fica.
+  async function guardarAntesDeTirar(e) {
+    conferirPonteiro(e);
+    const junta = await juntando(e);
+    if (!junta && !(await exigirWt(e, ["status", "--porcelain"])).length) return;
+    if (junta && comMarcador(e, await emConflito(e)).length) throw new Error("há conflito por resolver");
+    if (e.card != null && (e.etapa === "qa" || e.etapa === "review")) {
+      await exigirWt(e, ["stash", "push", "-u", "-m", `card ${e.card} ${e.etapa} parado`], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
+      return;
+    }
+    await commitar(e, PARADO);
+    if (e.card != null) e.guardado = true;
+  }
+
+  // Worktree de conversa sem mensagem há 7 dias sai; a branch fica, com o que estava solto guardado nela.
   async function limparParadas() {
     const removidas = [];
     let nomes = []; try { nomes = readdirSync(pastaEstado).filter((n) => n.endsWith(".json")); } catch { return removidas; }
@@ -813,6 +834,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       if (!e.worktree || agora() - (e.ultima ?? 0) < DIAS_PARADA * DIA) continue;
       if (existsSync(e.worktree)) {
         soltarLinks(e.worktree);
+        try { await guardarAntesDeTirar(e); }
+        catch (x) { console.error(`Claude Code: a worktree ${e.worktree} fica, não guardei o que há nela: ${x?.message ?? x}`); continue; }
         const r = await git(e.principal ?? raiz, ["worktree", "remove", "--force", e.worktree]);
         if (r.status !== 0) continue;
       }

@@ -5,7 +5,7 @@ Roda o `claude` oficial para o painel (Claude Code no chat), para a esteira e pa
 ## Entradas
 
 - `execucao.mjs`: spawn do `claude -p` com saída `stream-json`; `fluxo.mjs` traduz os eventos em passos do painel.
-- `ciclo.mjs`: uma branch e uma worktree por conversa; ao fim de cada mensagem que mudou algo, lint e testes, depois commit.
+- `ciclo.mjs`: uma branch e uma worktree por conversa; ao fim de cada mensagem que mudou algo, lint e testes, depois commit. Antes de a limpeza de 7 dias tirar uma worktree, o que está solto nela vira commit local (ou stash, no QA e no Review de um card); sem conseguir guardar, ela fica.
 - `permissoes.mjs`, `trava.mjs`, `trava-hook.mjs`, `git-seguro.mjs`: o que o `claude` pode fazer e as travas de push e de repos protegidos.
 - `ajudantes-hook.mjs`: com o módulo `subagentes`, o chat ganha `Agent`; o hook nega o 5º ajudante aberto na conversa,
   `Agent` dentro de ajudante e `run_in_background`. Regra e modelo do ajudante em `ops/agente/ajudantes.mjs`.
