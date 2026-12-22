@@ -9,7 +9,7 @@ import { CONTA as CONTA_ZAP, lerSituacoes } from '../../ops/conexoes/whatsapp-pe
 import { whatsappEscondido } from './whatsapp-pessoal.mjs';
 import { canalDoAlerta } from '../../ops/operacao/alerta.mjs';
 import { validarIntegracoes } from '../../ops/conexoes/integracoes.mjs';
-import { lerModelo } from '../../ops/agente/modelo.mjs';
+import { lerModelo, provedoresConectados } from '../../ops/agente/modelo.mjs';
 import { lerMcpsDoWorkspace } from '../../ops/agente/mcps-workspace.mjs';
 import { lerErros } from '../../ops/comum/erros.mjs';
 import { lerTetos, tetoDe, usoDoDia, validarTetos } from '../../ops/operacao/consumo.mjs';
@@ -497,20 +497,22 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
   const zapFalhando = chaves.includes('gateway:whatsapp');
   const zapInstavel = chaves.some(c => c.startsWith('gateway:') && c !== 'gateway:whatsapp');
 
-  const agente = foraDoAr ? ['problema', 'Fora do ar. Avise o dono.']
-    : instavel ? ['atencao', 'Iniciando ou instável. Se continuar assim, avise o dono.']
+  const agente = foraDoAr ? ['problema', 'Fora do ar. Se não voltar em alguns minutos, reinicie a Revy.']
+    : instavel ? ['atencao', 'Iniciando ou instável. Se continuar assim, reinicie a Revy.']
+    // De pé, mas sem chave que o gateway use: o Telegram e as rotinas não têm modelo para responder.
+    : !provedoresConectados(ambiente).length ? ['atencao', 'Falta a chave do DeepSeek: o Telegram e as rotinas não respondem sem ela.']
     : ['ok', 'Respondendo'];
   // A consulta só lista o que está falhando: sem falha não prova conexão viva, por isso o texto não diz "Conectado".
   // Com o agente fora do ar ou instável, nem isso dá para dizer.
-  const telegram = !String(ambiente.TELEGRAM_BOT_TOKEN ?? '').trim() ? ['atencao', 'Ainda não configurado. Avise o dono.']
+  const telegram = !String(ambiente.TELEGRAM_BOT_TOKEN ?? '').trim() ? ['sem-informacao', 'Não configurado. É opcional.']
     : foraDoAr ? ['sem-informacao', 'Sem informação']
-    : telegramFalhando ? ['problema', 'Sem conexão com o Telegram. Avise o dono.']
+    : telegramFalhando ? ['problema', 'Sem conexão com o Telegram. Confira o bot em Configurações.']
     : instavel ? ['sem-informacao', 'Sem informação']
     // `canal` é o que o painel leu do próprio Telegram (site/servidor/telegram.mjs), quando o conferiu:
     // aí dá para afirmar. Sem ele, vale só a ausência de falha.
-    : canal?.conectado === true && !donoComTelegram ? ['atencao', 'Conectado, mas falta cadastrar o Telegram do dono. Avise o dono.']
+    : canal?.conectado === true && !donoComTelegram ? ['atencao', 'Conectado, mas falta parear o Telegram do dono em Configurações.']
     : canal?.conectado === true ? ['ok', canal.ultimoEnvio ? `Conectado. Último aviso enviado em ${dataHora(Date.parse(canal.ultimoEnvio))}` : 'Conectado']
-    : canal?.conectado === false ? ['problema', 'Sem resposta do Telegram. Avise o dono.']
+    : canal?.conectado === false ? ['problema', 'Sem resposta do Telegram. Confira o bot em Configurações.']
     : ['ok', 'Sem falha detectada'];
   // `canalWhatsapp` é o estado que o painel leu do próprio canal, quando o conferiu (site/servidor/canal-whatsapp.mjs).
   const ESTADO_ZAP = { conectado: 'ok', desconectado: 'problema', reconectando: 'atencao', indisponivel: 'atencao' };
@@ -521,9 +523,9 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
     : ['ok', 'Sem falha detectada'];
   const minutos = batida === null ? 0 : Math.floor((agora - batida) / 60000);
   const rotinas = batida === null ? ['atencao', 'Ainda não foram ligadas.']
-    : chaves.includes('timer') ? ['problema', `Paradas desde ${dataHora(batida)}. Avise o dono.`]
+    : chaves.includes('timer') ? ['problema', `Paradas desde ${dataHora(batida)}. Reinicie a Revy.`]
     : ['ok', `Última verificação há ${minutos < 1 ? 'menos de 1' : minutos} min`];
-  const avisos = avisosLigados ? ['ok', 'Ligados'] : ['atencao', 'Ainda não configurados.'];
+  const avisos = avisosLigados ? ['ok', 'Ligados'] : ['sem-informacao', 'Não configurados. São opcionais e chegam pelo Telegram ou por e-mail.'];
   // config/cliente.json com erro (chaves "cliente:<campo>" do vigia). Só aparece com problema, e no topo da lista; o arquivo
   // ilegível ou o campo repos (trava dos repos só leitura desligada) são segurança: problema, não atenção.
   const campos = chaves.filter(c => c.startsWith('cliente:')).map(c => c.slice('cliente:'.length));
