@@ -126,10 +126,5 @@ export function criarGastos(abrirBanco) {
       );
       return { mes: Number(r.mes), claudeMes: Number(r.claude), conversa: Number(r.conversa) };
     },
-    // O mês da pessoa por modelo, para o Meu perfil.
-    async porModelo(pessoa, { agora = Date.now() } = {}) {
-      const { rows } = await q("select modelo, sum(custo) as usd, count(*) as respostas from gastos where pessoa = $1 and criado >= $2 group by modelo order by usd desc", [pessoa, inicioDoMes(agora)]);
-      return rows.map((r) => ({ modelo: r.modelo, usd: Number(r.usd), respostas: Number(r.respostas) }));
-    },
   };
 }

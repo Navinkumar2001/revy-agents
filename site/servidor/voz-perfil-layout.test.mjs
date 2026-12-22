@@ -1,4 +1,4 @@
-// A seção "Voz" do Meu perfil no navegador (peça 9, Task 7b): resumo, formulário, salvar, só o dono com o módulo ligado,
+// O Meu perfil e a linha "Conversa por voz" no navegador (peça 9, Task 7b): resumo, formulário, salvar, só o dono com o módulo ligado,
 // 1440 e 390 px. Servidor real, workspace temporário, nada de rede. Fotos: VOZ_FOTOS=<pasta>.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,7 +33,7 @@ async function subir(t, { modulos = { voz: true }, voz } = {}) {
 }
 let navegadorUnico;
 test.after(async () => { await navegadorUnico?.close(); });
-async function abrir(t, { pessoa = 'ana', largura = 1440, altura = 900, rotas = {}, ...opcoes } = {}) {
+async function abrir(t, { pessoa = 'ana', largura = 1440, altura = 900, rotas = {}, permissao, ...opcoes } = {}) {
   const srv = await subir(t, opcoes);
   const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: pessoa, senha: `senha-da-${pessoa}-123` }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
@@ -42,6 +42,7 @@ async function abrir(t, { pessoa = 'ana', largura = 1440, altura = 900, rotas = 
   const ctx = await navegadorUnico.newContext({ viewport: { width: largura, height: altura }, locale: 'pt-BR', reducedMotion: 'reduce' });
   t.after(() => ctx.close());
   await ctx.addCookies([{ name: nome, value: valor, url: srv.url }]);
+  if (permissao) await ctx.addInitScript((v) => { Object.defineProperty(Notification, 'permission', { get: () => v }); Notification.requestPermission = async () => v; }, permissao);
   const p = await ctx.newPage();
   const pedidos = []; p.on('request', (r) => pedidos.push(new URL(r.url()).pathname));
   for (const [padrao, f] of Object.entries(rotas)) await p.route(padrao, f);
@@ -54,11 +55,11 @@ const foto = async (p, nome) => { if (!FOTOS) return; mkdirSync(FOTOS, { recursi
 
 test('resumoDaVoz: nome, modo e voz numa linha; sem nome diz Sem nome', () => {
   const opcoes = { modos: [{ id: 'debochado', nome: 'Debochado' }, { id: 'direto', nome: 'Direto' }] };
-  assert.equal(resumoDaVoz(VOZ, opcoes), 'Jarvis · Debochado · voz Charon');
-  assert.equal(resumoDaVoz({ ...VOZ, nome: '', modo: 'direto', voz: 'Kore' }, opcoes), 'Sem nome · Direto · voz Kore');
+  assert.equal(resumoDaVoz(VOZ, opcoes), 'Jarvis, debochado, voz Charon');
+  assert.equal(resumoDaVoz({ ...VOZ, nome: '', modo: 'direto', voz: 'Kore' }, opcoes), 'Sem nome, direto, voz Kore');
 });
 
-test('desligado: o /perfil é o mesmo HTML, sem a seção Voz e sem pedir voz-perfil.js', sem, async (t) => {
+test('desligado: o /perfil é o mesmo HTML, sem a linha Voz e sem pedir voz-perfil.js', sem, async (t) => {
   const desligado = await abrir(t, { modulos: {} });
   assert.equal(await desligado.p.locator('#voz-bloco').count(), 0);
   assert.ok(!desligado.pedidos.some((x) => x.includes('voz-perfil')));
@@ -70,7 +71,7 @@ test('desligado: o /perfil é o mesmo HTML, sem a seção Voz e sem pedir voz-pe
   assert.equal((await fetch(desligado.url + '/voz-perfil.js', { headers: { cookie: desligado.cookie } })).status, 404);
 });
 
-test('colaborador: nada de seção Voz mesmo com o módulo ligado', sem, async (t) => {
+test('colaborador: nada da linha Voz mesmo com o módulo ligado', sem, async (t) => {
   const r = await abrir(t, { pessoa: 'bia', voz: VOZ });
   assert.equal(await r.p.locator('#voz-bloco').count(), 0);
   assert.ok(!r.pedidos.some((x) => x.includes('voz-perfil')));
@@ -80,7 +81,7 @@ test('dono: resumo, Editar abre o formulário, Salvar grava e atualiza o resumo;
   const r = await abrir(t, { voz: VOZ });
   const { p } = r;
   await p.locator('#voz-resumo').waitFor();
-  assert.equal(await p.locator('#voz-resumo').textContent(), 'Jarvis · Debochado · voz Charon');
+  assert.equal(await p.locator('#voz-resumo').textContent(), 'Jarvis, debochado, voz Charon');
   assert.equal(await p.locator('#voz-form').evaluate((n) => getComputedStyle(n).display), 'none');
   await foto(p, 'perfil-voz-resumo-1440.png');
   await p.locator('#voz-editar').click();
@@ -92,7 +93,7 @@ test('dono: resumo, Editar abre o formulário, Salvar grava e atualiza o resumo;
   // Cancelar descarta a edição
   await p.locator('#v-nome').fill('Outro');
   await p.locator('#voz-cancelar').click();
-  assert.equal(await p.locator('#voz-resumo').textContent(), 'Jarvis · Debochado · voz Charon');
+  assert.equal(await p.locator('#voz-resumo').textContent(), 'Jarvis, debochado, voz Charon');
   // Editar de novo, trocar e salvar
   await p.locator('#voz-editar').click();
   assert.equal(await p.locator('#v-nome').inputValue(), 'Jarvis');
@@ -104,7 +105,7 @@ test('dono: resumo, Editar abre o formulário, Salvar grava e atualiza o resumo;
   await p.locator('#v-res').selectOption('normais');
   await p.getByLabel('E-mail').uncheck();
   await p.locator('#voz-form button[type="submit"]').click();
-  await p.waitForFunction(() => document.querySelector('#voz-resumo').textContent === 'Fênix · Formal · voz Kore');
+  await p.waitForFunction(() => document.querySelector('#voz-resumo').textContent === 'Fênix, formal, voz Kore');
   await p.locator('.toast', { hasText: 'Salvo. Vale a partir da próxima chamada.' }).waitFor();
   assert.equal(await p.locator('#voz-msg').textContent(), '');
   const arquivo = JSON.parse(await readFile(join(r.raiz, 'config', 'cliente.json'), 'utf8'));
@@ -134,7 +135,7 @@ test('celular 390 px: sem rolagem lateral, resumo e formulário', sem, async (t)
 test('sem a chave voz no arquivo: o formulário abre com os padrões (sem nome, direto, Charon)', sem, async (t) => {
   const r = await abrir(t);
   await r.p.locator('#voz-resumo').waitFor();
-  assert.equal(await r.p.locator('#voz-resumo').textContent(), 'Sem nome · Direto · voz Charon');
+  assert.equal(await r.p.locator('#voz-resumo').textContent(), 'Sem nome, direto, voz Charon');
 });
 
 test('perfil: sucesso vira aviso (toast) com role=status; erro e "Enviando" ficam na linha do crachá', sem, async (t) => {
@@ -159,7 +160,6 @@ test('perfil: sucesso vira aviso (toast) com role=status; erro e "Enviando" fica
   assert.equal(await semRolagem(p), true);
 });
 
-// Leitura que falha não é "nada usado": "Não consegui ler agora." com Tentar de novo; o erro cru não aparece.
 test('trocar senha com campo vazio: o erro aparece no formulário, não no balão do navegador', sem, async (t) => {
   const { p } = await abrir(t);
   await p.click('#senha-abrir');
@@ -178,43 +178,56 @@ test('trocar senha com campo vazio: o erro aparece no formulário, não no balã
   assert.equal(await p.locator('#s-atual').getAttribute('aria-invalid'), null);
 });
 
-test('Meu uso: leitura que falha diz "Não consegui ler agora" com Tentar de novo; depois de ler, "Nada usado" é outra frase', sem, async (t) => {
-  let falhar = true;
-  const responder = (corpo) => (r) => (falhar ? r.fulfill({ status: 500, json: { erro: 'connect ECONNREFUSED 127.0.0.1:5432' } }) : r.fulfill({ json: corpo }));
-  const { p } = await abrir(t, { modulos: {}, rotas: {
-    '**/api/estado': responder({ consumo: { pessoas: [{ id: 'ana', hoje: { usd: 0, porModelo: [] } }] } }),
-    '**/api/perfil/uso': responder({ mes: [] }),
-  } });
-  for (const id of ['#hoje-total', '#mes-total']) await p.locator(id, { hasText: 'Não consegui ler agora.' }).waitFor();
-  assert.equal(await p.getByRole('button', { name: 'Tentar de novo' }).count(), 2);
-  assert.equal(await p.getByText('ECONNREFUSED').count(), 0, 'o erro do servidor não vira texto da tela');
-  assert.equal(await p.getByText(/Sem leitura/).count(), 0);
-  // Tentar de novo pelo teclado e falhar de novo: o foco vai para o botão novo, não para o body.
-  await p.locator('#hoje-total + .tentar').focus();
-  await p.keyboard.press('Enter');
-  await p.waitForFunction(() => document.activeElement?.matches('#hoje-total + .tentar'), null, { timeout: 5000 });
-  falhar = false;
-  await p.getByRole('button', { name: 'Tentar de novo' }).first().click();
-  await p.locator('#hoje-total', { hasText: 'Nada usado hoje.' }).waitFor();
-  await p.locator('#mes-total', { hasText: 'Nada usado este mês.' }).waitFor();
-  assert.equal(await p.getByRole('button', { name: 'Tentar de novo' }).count(), 0);
-  await foto(p, 'perfil-uso-lido-1440.png');
+test('trocar senha: o erro fica embaixo do campo errado, também na senha curta e na repetição diferente', sem, async (t) => {
+  const { p } = await abrir(t);
+  await p.click('#senha-abrir');
+  const minimo = await p.locator('#senha-minimo').textContent();
+  assert.match(minimo, /^Pelo menos \d+ letras ou números\.$/);
+  const enviar = async (nova, conf) => { await p.fill('#s-atual', 'senha-da-ana-123'); await p.fill('#s-nova', nova); await p.fill('#s-conf', conf); await p.locator('#senha-form [type=submit]').click(); };
+  const onde = () => p.evaluate(() => [document.querySelector('#senha-msg').previousElementSibling.id, document.activeElement.id, document.activeElement.getAttribute('aria-invalid')]);
+  await enviar('abc', 'abc');
+  assert.match(await p.locator('#senha-msg').textContent(), /precisa de pelo menos/);
+  assert.deepEqual(await onde(), ['s-nova', 's-nova', 'true']);
+  await enviar('uma-senha-nova-456', 'outra-senha-nova-456');
+  assert.equal(await p.locator('#senha-msg').textContent(), 'As duas senhas novas não são iguais.');
+  assert.deepEqual(await onde(), ['s-conf', 's-conf', 'true']);
+  await enviar('uma-senha-nova-456', 'uma-senha-nova-456');
+  await p.locator('.toast', { hasText: 'Senha trocada.' }).waitFor();
+  assert.equal(await p.locator('#senha-form').isVisible(), false);
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'senha-abrir', 'o foco volta para o botão');
 });
 
-test('Meu uso: /api/estado com 200 mas hoje: null (o servidor não leu o uso) também é "Não consegui ler agora"', sem, async (t) => {
-  const { p } = await abrir(t, { modulos: {}, rotas: {
-    '**/api/estado': (r) => r.fulfill({ json: { avisos: ['consumo: uso indisponível'], consumo: { pessoas: [{ id: 'ana', hoje: null }] } } }),
-    '**/api/perfil/uso': (r) => r.fulfill({ json: { mes: [] } }),
-  } });
-  await p.locator('#hoje-total', { hasText: 'Não consegui ler agora.' }).waitFor();
-  assert.equal(await p.locator('#hoje-total + .tentar').textContent(), 'Tentar de novo');
-  assert.equal(await p.getByText(/Sem leitura|Nada usado hoje/).count(), 0, 'falha de leitura não parece vazio');
+for (const [permissao, frase, botao] of [['default', /^Desligados/, true], ['granted', /^Ligados/, false], ['denied', /^Bloqueados/, false]]) {
+  test(`avisos no celular com a permissão ${permissao}`, sem, async (t) => {
+    const { p } = await abrir(t, { modulos: {}, permissao });
+    await p.locator('#push-estado', { hasText: frase }).waitFor();
+    assert.equal(await p.locator('#push-ligar').isVisible(), botao);
+  });
+}
+
+test('avisos no celular: ativar que falha diz isso e deixa o botão para tentar de novo', sem, async (t) => {
+  const { p } = await abrir(t, { modulos: {}, permissao: 'default', rotas: { '**/sw.js': (r) => r.abort() } });
+  await p.click('#push-ligar');
+  await p.locator('#push-estado.erro', { hasText: 'Não consegui ativar agora. Tente de novo.' }).waitFor();
+  assert.equal(await p.locator('#push-ligar').isEnabled(), true);
 });
 
-test('Meu uso do colaborador: sem a coluna Hoje (o consumo do dia é só do dono), nada de "sem leitura"', sem, async (t) => {
-  const { p } = await abrir(t, { pessoa: 'bia', modulos: {}, rotas: { '**/api/perfil/uso': (r) => r.fulfill({ json: { mes: [] } }) } });
-  await p.locator('#mes-total', { hasText: 'Nada usado este mês.' }).waitFor();
-  await p.waitForFunction(() => document.getElementById('hoje-total').closest('.uso-col').hidden);
-  assert.equal(await p.locator('#hoje-total').isVisible(), false);
-  assert.equal(await p.getByText(/Sem leitura|Não consegui/).count(), 0);
+test('Idioma: é a primeira preferência, e trocar deixa o painel em inglês', sem, async (t) => {
+  const { p } = await abrir(t, { voz: VOZ });
+  await p.locator('#voz-bloco').waitFor();
+  assert.deepEqual(await p.locator('main h3').allTextContents(), ['Idioma', 'Avisos no celular', 'Conversa por voz', 'Detalhes técnicos', 'Senha do painel']);
+  await p.selectOption('#idioma', 'en');
+  await p.locator('h2', { hasText: 'Preferences' }).waitFor();
+  assert.equal(await p.locator('#idioma').inputValue(), 'en');
+  assert.equal(await p.locator('#voz-resumo').textContent(), 'Jarvis, cheeky, voice Charon');
+});
+
+test('o perfil não mostra nem pede o uso, para o dono e para o colaborador', sem, async (t) => {
+  for (const pessoa of ['ana', 'bia']) {
+    const { p, pedidos } = await abrir(t, { pessoa, modulos: {} });
+    await p.locator('#push-estado', { hasText: /\w/ }).waitFor();
+    assert.doesNotMatch(await p.locator('main').innerText(), /US\$|Meu uso/);
+    assert.ok(!pedidos.includes('/api/perfil/uso'));
+    assert.equal(await p.locator('#p-papel').textContent(), pessoa === 'ana' ? 'Dono' : 'Colaborador');
+  }
 });
