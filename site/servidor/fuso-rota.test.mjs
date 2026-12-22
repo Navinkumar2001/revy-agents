@@ -23,7 +23,7 @@ async function subir(t, cliente) {
     const r = await fetch(`${url}/entrar`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: quem, senha: `senha-da-${quem}-123` }) });
     const cookie = r.headers.get('set-cookie').split(';')[0], perfil = await (await fetch(`${url}/api/perfil`, { headers: { cookie } })).json();
     return {
-      perfil, html: async () => (await fetch(`${url}/perfil`, { headers: { cookie } })).text(),
+      perfil, errada: async () => (await fetch(`${url}/nao-existe`, { headers: { cookie } })).text(), html: async () => (await fetch(`${url}/perfil`, { headers: { cookie } })).text(),
       salvar: async (dados) => { const x = await fetch(`${url}/api/perfil/fuso`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': perfil.csrf }, body: JSON.stringify(dados) }); return { status: x.status, ...await x.json() }; },
     };
   };
@@ -51,4 +51,11 @@ test('trocar o fuso: só o dono, só fuso que existe; instalação antiga segue 
   for (const fuso of ['Marte/Base', '', null, 7]) assert.equal((await ana.salvar({ fuso })).status, 400);
   assert.deepEqual(await cliente(), { nome: 'Casa', modulos: { pessoas: true } });
   assert.equal((await ana.salvar({ fuso: 'America/New_York' })).fuso, 'America/New_York');
+});
+
+test('endereço errado: o aviso sai no idioma da instalação', async (t) => {
+  for (const [idioma, aviso] of [['en', 'Page not found.'], ['pt', 'Página não encontrada.']]) {
+    const { entrar } = await subir(t, { nome: 'Casa', idioma, modulos: { pessoas: true } });
+    assert.equal(await (await entrar('ana')).errada(), aviso);
+  }
 });
