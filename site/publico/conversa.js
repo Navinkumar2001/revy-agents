@@ -15,7 +15,7 @@ import { semFormatoDoPainel } from './formato-do-painel.mjs';
 import { inscreverPush } from './push.js';
 import { atalhoDeEnvio, criarFilas, ehConversaOcupada, ESPERA_OCUPADA_MS, jaLeu, tentarDeNovo } from './fila-envio.mjs';
 import { itemDaFila, dicaRodarAgora } from './fila-lista.mjs';
-import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, corpoDoResumoClaudeCode, ehClaudeCode, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotaDoResumo, rotuloDaConta, usaConta } from './claude-code.mjs';
+import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
@@ -202,8 +202,6 @@ function controles() {
   // Parar já pedido: o botão espera a resposta (o Claude Code salva o que estava feito antes de responder).
   $('cancelar').disabled = Boolean(emCurso.get(conversa)?.cancelado) || (parandoCard !== null && parandoCard === conversa);
   $('escolher-projeto').disabled = ocupada();
-  $('resumir').disabled = ocupada();
-  $('resumir').textContent = emCurso.get(conversa)?.resumindo ? 'Resumindo…' : 'Resumir e continuar em conversa nova';
   for (const b of document.querySelectorAll('.cv-sugestoes button')) b.disabled = !livre;
   $('gravar').hidden = !audioLigado;
   $('chat-form').title = !audioLigado ? audioMotivo : '';
@@ -675,10 +673,11 @@ function fecharTroca(confirmar = false) {
 }
 // Contexto acima da caixa de texto: último turno, cache e custo da conversa (site/publico/contexto.mjs).
 // O número vai em destaque e o resto apagado; o leitor de tela recebe a frase inteira.
+// O contador do contexto é detalhe técnico: a conversa compacta sozinha perto de 400 mil e segue a mesma, então quem não ligou
+// "Mostrar detalhes técnicos" não o vê (pedido do dono, 22 dez 2026).
 function pintarContexto() {
-  const b = barraDeContexto(atuais), caixa = $('contexto');
+  const b = tecnicoLigado() ? barraDeContexto(atuais) : null, caixa = $('contexto');
   caixa.hidden = !b;
-  $('resumir').hidden = !b?.resumir || somenteLeitura || Boolean(cardAtual) || agenteApagado;
   if (!b) return;
   caixa.dataset.nivel = b.nivel ?? '';
   caixa.title = b.texto;
@@ -3226,7 +3225,7 @@ function esperandoNoMeio(id) { return itensNoMeio(id).filter(x => !x.lida && !x.
 // O gateway (os outros modelos, `ouve`) também ouve: a mensagem vai ao turno em curso e ele a lê na próxima fronteira entre
 // ferramentas (site/servidor/agente.mjs, mensagemNoMeio). Lá não há como cortar só o passo: o Rodar agora e o Esc param o turno
 // (chat.abort) e a mensagem roda em seguida, como o próximo turno.
-function ouveNoMeio(id) { const t = emCurso.get(id); return Boolean((t?.claudeCode || t?.ouve) && t.card === undefined && !t.cancelado && !t.resumindo); }
+function ouveNoMeio(id) { const t = emCurso.get(id); return Boolean((t?.claudeCode || t?.ouve) && t.card === undefined && !t.cancelado); }
 const rotaNoMeio = (id) => (emCurso.get(id)?.claudeCode ? '/api/claude-code/no-meio' : '/api/agente/no-meio');
 const cortaNoMeio = (id) => emCurso.get(id)?.claudeCode === true;
 // A que o Claude lê entre um passo e outro não espera a vez numa fila: ele a lê no próximo passo.
@@ -4161,32 +4160,6 @@ function marcarRotina(div, r) {
   div.classList.add('cv-da-rotina');
   div.querySelector('.cv-corpo')?.prepend(elemento('span', `Rotina · ${r.nome}`, 'cv-resumo-rotulo cv-rotina-rotulo'));
 }
-// A partir de 85% do contexto: o agente resume na sessão atual (cache) e a conversa nova abre com o resumo.
-async function resumirEContinuar() {
-  if (ocupada() || somenteLeitura || !agente?.disponivel) return;
-  const id = conversa, abortar = new AbortController(), anterior = { projeto: projetoAtual, modelo: modeloAtual, esforco: esforcoAtual };
-  emCurso.set(id, { abortar, resumindo: true }); controles(); renderHist(); $('chat-erro').hidden = true;
-  let r;
-  // No Claude Code o resumo sai da sessão dele, na conta da conversa; a conversa nova abre no mesmo modelo e começa outra sessão.
-  const corpo = ehClaudeCode(modeloAtual)
-    ? corpoDoResumoClaudeCode({ conversa: id, conta: usaConta(modeloAtual) && contasLigadas() ? contaPara(null).conta : undefined, modelo: modeloAtual, agente: agenteId })
-    : { conversa: id, ...daConversa(), ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) };
-  try { r = await pedir(rotaDoResumo(modeloAtual), corpo, abortar.signal); }
-  catch (e) { if (conversa === id) erroDoChat(e.name === 'AbortError' ? 'Pedido cancelado.' : e.message); return; }
-  finally { emCurso.delete(id); controles(); renderHist(); }
-  // O custo do resumo fica nele; o uso não, porque é o da sessão antiga.
-  const item = { role: 'assistant', texto: r.resumo, resumo: true, ...custoValido(r) };
-  const modelo = r.escolha?.modelo ?? anterior.modelo, esforco = r.escolha?.esforco ?? anterior.esforco;
-  // A pessoa foi para outra conversa: a continuação entra na lista sem tirá-la de onde está.
-  if (conversa !== id) { const novoId = crypto.randomUUID(); salvarEntrada({ id: novoId, titulo: tituloDe([item]), quando: new Date().toISOString(), projeto: anterior.projeto ?? undefined, modelo: modelo ?? undefined, esforco: esforco ?? undefined, mensagens: [item] }); prontas.add(novoId); renderHist(); return; }
-  nova();
-  projetoAtual = anterior.projeto; pintarProjeto();
-  usarModelo(modelo, esforco);
-  atuais.push(item);
-  marcarResumo(desenhar('assistant', item.texto, false, null, [], item.custo != null ? { valor: item.custo, modelo: item.modelo } : null));
-  if (r.aviso) erroDoChat(r.aviso);
-  inicio(); persistir(); pintarContexto(); rolar(true);
-}
 const custoValido = m => ({ ...(Number.isFinite(m.custo) && { custo: m.custo }), ...(typeof m.modelo === 'string' && /^[a-z0-9./-]{1,80}$/i.test(m.modelo) && { modelo: m.modelo }) });
 function retomar(id) {
   if (id === conversa) return;
@@ -4340,9 +4313,9 @@ function pararTurno({ seguir = false } = {}) {
   }
   t.cancelado = true; controles();
   const id = conversa;
-  const enviado = t.resumindo ? Promise.resolve(null) : pedir(rotaDeCancelar(t.claudeCode), { conversa }).catch(e => { erroDoChat(e.message); return null; });
+  const enviado = pedir(rotaDeCancelar(t.claudeCode), { conversa }).catch(e => { erroDoChat(e.message); return null; });
   // O agente devolve 499 e não tem o que esperar: corta já.
-  if (!t.claudeCode || t.resumindo) { t.abortar?.abort(); return; }
+  if (!t.claudeCode) { t.abortar?.abort(); return; }
   // O Claude Code responde ao parar, depois de salvar o que estava feito (e diz onde): espera essa resposta, com um
   // limite. Se ele já terminou e está no lint, teste e junção (`fechando`), não há o que parar: segue esperando o fim.
   enviado.then(r => {
@@ -4392,7 +4365,7 @@ $('escolher-modelo').addEventListener('change', e => {
   pedirTroca(e.target.value); if (ehClaudeCode(e.target.value)) { atualizarEstadoClaudeCode(); atualizarEscrita(); }
 });
 $('troca-sim').addEventListener('click', () => fecharTroca(true));
-$('resumir').addEventListener('click', resumirEContinuar);
+document.addEventListener('vb-tecnico', pintarContexto);
 $('troca-nao').addEventListener('click', () => fecharTroca(false));
 $('troca-modelo').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); fecharTroca(false); } });
 $('escolher-esforco').addEventListener('change', e => {
