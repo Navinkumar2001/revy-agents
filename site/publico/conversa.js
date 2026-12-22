@@ -13,7 +13,7 @@ import { lerPergunta, opcaoEscolhida } from './pergunta.mjs';
 import { lerBlocos } from './blocos.mjs';
 import { semFormatoDoPainel } from './formato-do-painel.mjs';
 import { inscreverPush } from './push.js';
-import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, jaLeu, tentarDeNovo } from './fila-envio.mjs';
+import { atalhoDeEnvio, criarFilas, ehConversaOcupada, ESPERA_OCUPADA_MS, jaLeu, tentarDeNovo } from './fila-envio.mjs';
 import { itemDaFila, dicaRodarAgora } from './fila-lista.mjs';
 import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, corpoDoResumoClaudeCode, ehClaudeCode, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotaDoResumo, rotuloDaConta, usaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, usd, usoValido } from './contexto.mjs';
@@ -3602,6 +3602,7 @@ async function enviar(evento, daFila) {
       return;
     }
     tentativasOcupada.delete(id);
+    if (!daFila && ehConversaOcupada(e) && await entrarNoTurnoEmCurso(id, { texto, skill, anexos, usuario })) { for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa); return; }
     // As do meio não valem num turno que falhou: voltam para a fila, que para.
     fecharNoMeio(id, { falhou: true });
     // A pergunta fica na conversa, sem resposta, com o motivo e "Tentar de novo" (pintarMandar): nada do que o dono escreveu
@@ -3614,6 +3615,26 @@ async function enviar(evento, daFila) {
     const tinha = conversa === id ? atuais.length : hist.itens.find(x => x.id === id)?.mensagens.length ?? 0;
     if (e.name !== 'AbortError') recuperar(id, tinha, texto);
   } finally { segurarSeParou(id, turno); renderHist(); controles(); if (conversa === id) { focarSemTeclado(); pintarFila(); } setTimeout(() => seguirFila(id), 0); }
+}
+// O servidor recusou porque a conversa já responde a outro envio (de outra tela, ou desta antes de recarregar), e esta tela não
+// sabia. Não é falha: a tela passa a mostrar o turno em curso e a mensagem entra nele, como qualquer uma mandada no meio.
+// Volta false, sem mexer em nada, quando o servidor não tem esse turno em andamento.
+async function entrarNoTurnoEmCurso(id, { texto, skill, anexos, usuario }) {
+  let lido;
+  try { lido = await pedir('/api/agente/andamento'); } catch { return false; }
+  if (emCurso.has(id) || !lido.andamento?.some(t => t.conversa === id && t.card === undefined && (t.agente ?? null) === agenteId)) return false;
+  // A conversa gravada pode ter falas que esta tela não viu; sem banco, fica a da tela, sem a fala que acabou de ser recusada.
+  const salva = (await lerHist(agenteId, true)).itens.find(x => x.id === id);
+  if (emCurso.has(id)) return false;
+  hist.itens = hist.itens.map(x => (x.id !== id ? x : salva ?? (x.mensagens.at(-1)?.role === 'user' ? { ...x, mensagens: x.mensagens.slice(0, -1) } : x)));
+  if (conversa === id) { atuais.pop(); usuario?.remove(); }
+  await adotarAndamento(lido);
+  const entrada = hist.itens.find(x => x.id === id);
+  if (conversa === id && entrada) mostrar(entrada);
+  if (ouveNoMeio(id) && !skill) await enviarNoMeio(id, { texto, anexos });
+  else { filas.por(id, { texto, skill, anexos: anexos.map(a => ({ salvo: a.nome, formato: a.formato, bytes: a.bytes })) }); pintarFila(); }
+  if (conversa === id) rolar(true);
+  return true;
 }
 // O motivo que vai ao pé da pergunta sem resposta: a frase do servidor, sem o "Tente novamente" (o botão está ao lado).
 function motivoDaFalha(e) {
