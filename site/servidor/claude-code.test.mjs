@@ -902,6 +902,29 @@ test('enviar com claude-code-ember: mesmo caminho do DeepSeek, com o id do Ember
   await assert.rejects(sem.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', modelo: 'claude-code-ember' }), (e) => e.status === 503 && /OPENCODE_API_KEY/.test(e.message));
 });
 
+test('gasto: o turno na chave do OpenCode conta uma vez, somando os processos dele, mesmo quando falha; assinatura e modelo sem preço não contam', async (t) => {
+  const raiz = pasta(t), gastos = [];
+  const gasto = { entrada: 1_000_000, cacheLido: 1_000_000, cacheEscrito: 0, saida: 1_000_000 };
+  let resultados = [];
+  const cc = criarClaudeCode({ raiz, env: { OPENCODE_API_KEY: 'sk-teste' }, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: logado, ciclo: { ...cicloFalso(), estadoDe: () => ({ iniciada: true }), iniciou: () => {}, preparar: async () => ({ cwd: '/w', branch: 'b', ub: false, primeira: false, escrita: true }) },
+    rodar: async (o) => ({ ...(await ok(o)), gasto, ...resultados.shift() }) });
+  cc.contarGasto(async (g) => { gastos.push(g); throw new Error('sem banco'); });
+  const enviar = (modelo) => cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', modelo });
+  const r = await enviar('claude-code-deepseek');
+  assert.equal(r.custo, null, 'a tela segue sem mostrar custo por mensagem');
+  const umTurno = 0.15 + 0.003 + 0.6;
+  assert.deepEqual(gastos.map((g) => [g.pessoa, g.conversa, g.modelo, Number(g.custo.toFixed(6))]), [['ana', CONVERSA, 'opencode-go/deepseek-v4.1-flash', umTurno]]);
+  // A sessão que sumiu recomeça: dois processos, uma linha só.
+  resultados = [{ erro: 'No conversation found with session ID' }, {}];
+  await enviar('claude-code-deepseek');
+  assert.equal(gastos.length, 2); assert.equal(Number(gastos[1].custo.toFixed(6)), 2 * umTurno);
+  resultados = [{ erro: 'API Error: 500' }];
+  await assert.rejects(enviar('claude-code-deepseek'));
+  assert.equal(gastos.length, 3);
+  await enviar('claude-code'); await enviar('claude-code-ember');
+  assert.equal(gastos.length, 3);
+});
+
 test('enviar com claude-code-deepseek sem OPENCODE_API_KEY é 503; modelo estranho é 400', async (t) => {
   const raiz = pasta(t);
   const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: {}, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: ok });

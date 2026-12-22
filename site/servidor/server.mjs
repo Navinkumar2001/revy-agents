@@ -365,6 +365,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     lerGateway: lerGateway ?? ((t) => turnoNoGateway({ estado: estadoDosPassos(), entrada: t.entrada ?? t.dono, conversa: t.conversa.toLowerCase(), desde: t.desde })),
     ...esperasDaRetomada,
   });
+  // O Claude Code nasce antes do servidor (iniciar): o gasto dele na chave do OpenCode entra no Consumo por aqui.
+  claudeCode?.contarGasto?.((g) => gastos.registrar(g));
   // Uma conversa responde num motor por vez: a trava de cada motor só vê o próprio, e a pessoa pode trocar de modelo com um turno
   // no meio. Vale da entrada na rota até a resposta estar gravada, e guarda o agente do turno. Em memória: o reinício a solta, e o
   // turno que ele cortou fica com a retomada. A mensagem no meio do turno entra por outra rota (no-meio) e não passa aqui.

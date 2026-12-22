@@ -50,6 +50,7 @@ import { fraseDoLimite, criarFluxo } from '../../ops/claude-code/fluxo.mjs';
 import { criarVagas } from '../../ops/claude-code/vagas.mjs';
 import { criarFalhas } from './falhas.mjs';
 import { executar } from '../../ops/claude-code/proc.mjs';
+import { custoDaChamada } from '../../ops/operacao/consumo.mjs';
 import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PROVEDORES_CLAUDE_CODE, SEM_CHAVE_DO_DEEPSEEK, ehClaudeCode, ehClaudeCodeOpencode } from '../../ops/agente/modelo.mjs';
 import { erro, validarTexto } from './skills.mjs';
 import { MAX_ANEXOS, NOME_GERADO, levarFotosAoAgente } from './anexos.mjs';
@@ -239,6 +240,19 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // Claude Code (DeepSeek): a chave do OpenCode, e o provedor que o `rodar` usa no lugar da conta.
   const chaveDoOpencode = () => env[PROVEDORES_CLAUDE_CODE[CLAUDE_CODE_DEEPSEEK.ref].chave]?.trim() || null;
   const provedorDoOpencode = (chave, ref) => ({ ...PROVEDORES_CLAUDE_CODE[ref], chave });
+  // O custo estimado de cada turno na chave do OpenCode (na assinatura não há: ela não cobra por resposta) vai a quem o painel
+  // pôs em `contarGasto`, para o Consumo. Chat, retomada, rotina e Telegram passam todos por aqui.
+  let aoGastar = null;
+  const contarGasto = (fn) => { aoGastar = fn; };
+  // Soma os processos de um turno (`contar`) e grava uma linha no fim (`gravar`). Sem preço na tabela, não grava.
+  function gastoDoTurno({ pessoa, conversa, modelo }) {
+    let custo = 0;
+    const ref = ehClaudeCodeOpencode(modelo) ? `opencode-go/${PROVEDORES_CLAUDE_CODE[modelo].modelo}` : null;
+    return {
+      contar(r) { const g = ref ? r?.gasto : null; if (g) custo += custoDaChamada(ref, { input: g.entrada, output: g.saida, cacheRead: g.cacheLido, cacheWrite: g.cacheEscrito }) ?? 0; return r; },
+      async gravar() { if (custo > 0 && aoGastar) { try { await aoGastar({ pessoa, conversa, modelo: ref, custo }); } catch { /* sem banco: o turno já foi */ } } },
+    };
+  }
   // Conta e provedor de um turno (chat, resumo e etapa do card). Não lança nem mexe em disco: sem a chave do OpenCode volta
   // `{ semChave: true }` e quem chama decide o erro (o 503 do chat, o Error da etapa). DeepSeek e Ember rodam sem conta
   // (`conta: null`), sem login nem limite da assinatura. `preparar()` cria a pasta da conta (ou a do OpenCode) e devolve o
@@ -489,6 +503,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     const aoEvento = (e) => { const antes = meio.evento(e); if (antes) gravarEvento(antes); gravarEvento(e); };
     // Execução do agente de Prospecção (token do MCP): fecha logo que o claude acaba e, sem falta, no finally.
     let execProsp = null, notaDoCartao = null;
+    const gasto = gastoDoTurno({ pessoa, conversa: id, modelo });
     const soltarExecucao = async (estado) => { if (execProsp) { const e = execProsp; execProsp = null; try { await fecharExecucao(prospeccaoDoPainel.banco, e.id, estado); } catch (err) { console.error(`Painel: não fechei a execução da prospecção: ${err?.message ?? err}`); } } };
     try {
       // Repo: o da conversa (fixo desde a primeira mensagem) ou o que a mensagem cita; sem nenhum, o brain.
@@ -607,7 +622,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         ...(ouvirNoMeio && { entradaAberta: true, aoControle: lerNoMeio, aoLida: leu }),
         ...(typeof aoProcesso === 'function' && { aoProcesso }),
         // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
-        aoSessao: () => ciclo.iniciou(id), ...troca });
+        aoSessao: () => ciclo.iniciou(id), ...troca }).then(gasto.contar, (e) => { gasto.contar(e); throw e; });
       // Mensagem do meio lida e sem resposta (semRespostaNoMeio): mais um turno na mesma sessão, só para responder a ela. Os passos
       // dele entram no bloco ao vivo; o texto não (o parcial tomaria o lugar da resposta final na tela): ele volta em
       // `respostaAoMeio` e entra na conversa logo depois da final (troca-do-turno.mjs, conversa.js concluir). Falhar aqui não
@@ -742,7 +757,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     } catch (e) {
       falhas.anotar(pessoa, id, e?.message ?? String(e));
       throw e;
-    } finally { entrada.ouvindo = false; passo({ tipo: 'fim' }); soltarTrava(trava, entrada); soltarVaga(); await soltarExecucao('interrompida').catch(() => {}); }
+    } finally { entrada.ouvindo = false; passo({ tipo: 'fim' }); soltarTrava(trava, entrada); soltarVaga(); await soltarExecucao('interrompida').catch(() => {}); await gasto.gravar(); }
   }
 
   // Mensagem do dono com o turno do Claude Code em curso nesta conversa: vai ao stdin do processo e entra na próxima pausa entre
@@ -806,6 +821,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const doResumo = { dono: pessoa, conversa: id, texto: '', resumo: true, desde: agora(), parar, fase: 'rodando', conta, esforco: null, modelo, agente: null };
     ocupados.set(trava, doResumo);
     let r;
+    const gasto = gastoDoTurno({ pessoa, conversa: id, modelo });
     try {
       r = await rodar({ bin, binArgs, cwd: salvo.cwd, texto: PEDIDO_DE_RESUMO, sessao: id, primeira: false, settings: configuracaoRestrita([]), ferramentas: '', livre: false, leitura: true, mcpConfig: null, sistema: null, provedor, sinal: parar.signal, ...(envConta && { env: envConta }) });
     } catch (e) {
@@ -813,7 +829,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       if (e?.limite) throw erro(429, fraseDaConta(e.limite));
       console.error(`Painel: o resumo do Claude Code falhou: ${e?.message ?? e}`);
       throw erro(502, 'O agente não conseguiu resumir. Tente de novo.');
-    } finally { soltarTrava(trava, doResumo); soltarVaga(); }
+    } finally { soltarTrava(trava, doResumo); soltarVaga(); gasto.contar(r); await gasto.gravar(); }
     if (r?.erro) {
       if (r.limite) throw erro(429, fraseDaConta(r.limite));
       if (SEM_CONVERSA.test(r.erro)) throw erro(409, 'O Claude não achou a sessão desta conversa. Resuma à mão ou continue nela.');
@@ -1049,5 +1065,5 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     return promessa;
   }
 
-  return { ciclo, vagas, estado, enviar, mensagemNoMeio, naFrente, resumir, rodarEtapa, rodarRotina, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, limpar: () => ciclo.limparParadas() };
+  return { ciclo, vagas, contarGasto, estado, enviar, mensagemNoMeio, naFrente, resumir, rodarEtapa, rodarRotina, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, limpar: () => ciclo.limparParadas() };
 }

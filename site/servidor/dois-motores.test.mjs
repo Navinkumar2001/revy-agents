@@ -33,7 +33,7 @@ async function subir(t, { gateway = async () => 'do gateway', claude = async () 
   if (modulos) writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos }));
   usarFila(raiz, filaEmMemoria()); definirSenha(raiz, 'ana', 'senha-de-ana-123');
   const claudeCode = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: async () => ({ estado: 'logado', dica: '' }), ciclo: cicloFalso(), historico: async () => [],
-    rodar: async (o) => { o.aoSessao?.(); return { texto: 'do claude', erro: null, sessao: o.sessao, custo: 0, uso: null, ...(await claude(o)) }; } });
+    rodar: async (o) => { o.aoSessao?.(); return { texto: 'do claude', erro: null, sessao: o.sessao, custo: 0, uso: null, ...(await claude(o)) }; }, env: { OPENCODE_API_KEY: 'chave-de-teste' } });
   const s = criarServidor({ raiz, senha: 'x', env: { OPENCODE_API_KEY: 'chave-de-teste' }, agente: criarAgente({ raiz, perguntar: gateway, env: {} }), claudeCode, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, ...opcoes });
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
   t.after(async () => { s.closeAllConnections(); await new Promise((r) => s.close(r)); rmSync(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
@@ -103,4 +103,12 @@ test('apagar um agente com card aberto dá 409 com o número do card; com os car
   assert.deepEqual(await a.post('/api/agentes/apagar', { id: 'zq-um' }), { status: 409, corpo: { erro: 'Zq Um ainda tem o card 21 aberto. Termine ou cancele o card antes de apagar.' } });
   estado = 'feito';
   assert.equal((await a.post('/api/agentes/apagar', { id: 'zq-um' })).status, 200);
+});
+
+test('a resposta do DeepSeek pelo Claude Code entra nos gastos do painel', async (t) => {
+  const linhas = [];
+  const a = await subir(t, { claude: async () => ({ gasto: { entrada: 1000, cacheLido: 0, cacheEscrito: 0, saida: 1000 } }), gastos: { registrar: async (g) => { linhas.push(g); }, resumo: async () => ({ mes: 0, claudeMes: 0, conversa: 0 }) } });
+  assert.equal((await a.post(CLAUDE, { texto: 'um', conversa: CONVERSA, modelo: 'claude-code-deepseek' })).status, 200);
+  assert.equal((await a.post(CLAUDE, { texto: 'dois', conversa: CONVERSA })).status, 200);
+  assert.deepEqual(linhas.map((l) => ({ ...l, custo: Number(l.custo.toFixed(8)) })), [{ pessoa: 'ana', conversa: CONVERSA, modelo: 'opencode-go/deepseek-v4.1-flash', custo: 0.00075 }]);
 });
