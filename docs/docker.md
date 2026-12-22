@@ -111,7 +111,7 @@ COMPOSE_FILE=compose.yml:compose.dominio.yml
 ```
 
 Se não abrir em dois minutos, o motivo está no registro:
-`docker compose exec revy tail -n 50 /home/revy/brain/.git/brain-servico-dominio.log` (no túnel, `-tunel.log`).
+`docker compose exec revy revy registro dominio` (no túnel, `tunel`).
 
 Nos dois jeitos, http://localhost:8787 continua valendo na própria máquina. Para tirar o endereço, apague as linhas do
 `.env` e rode `docker compose up -d`.
@@ -122,7 +122,7 @@ Nos dois jeitos, http://localhost:8787 continua valendo na própria máquina. Pa
 docker compose stop             # para; os dados ficam
 docker compose up -d            # liga
 ops/docker/atualizar.sh         # atualiza (abaixo)
-docker compose exec revy tail -n 50 /home/revy/brain/.git/brain-servico-gateway.log   # ou -painel, -timer, -backup
+docker compose exec revy revy registro gateway   # as últimas linhas de um serviço: gateway, painel, timer, backup
 ```
 
 `docker compose down` também não apaga nada. **`docker compose down -v` apaga tudo**, inclusive os backups.
@@ -154,7 +154,8 @@ as de outros projetos seus.
 
 ## Backup
 
-Um por dia, cifrado, no volume `backups`: workspace, banco, conversas e logins. Ele mora no mesmo computador, então copie
+Um por dia, cifrado, no volume `backups`: workspace, banco, conversas e logins. Se o dia já tem o seu, o que você pede ou o
+que a atualização faz vai para uma pasta `extra-<data e hora>`, sem cobrir o primeiro; ficam os 5 últimos. O backup mora no mesmo computador, então copie
 para outro lugar, junto com a chave. Sem a chave, o backup não abre.
 
 ```sh
@@ -173,6 +174,9 @@ chmod a+r backups/*.gbb         # só no Linux: a Revy lê o arquivo como outro 
 docker compose run --rm -v "$PWD/backups:/entrada:ro" revy restaurar /entrada/<arquivo>.tgz.gbb
 docker compose up -d
 ```
+
+No Windows, use o PowerShell, sem a linha do `chmod`. No Git Bash, rode antes `export MSYS_NO_PATHCONV=1`: sem isso ele troca
+`/entrada` por uma pasta do Windows, e a Revy responde que não achou o arquivo.
 
 Ela pede a chave. O usuário e a senha do painel voltam a ser os do backup. Se já existe uma instalação aqui, o comando
 recusa; com `--substituir` no fim, ele guarda um backup do que havia e põe o outro no lugar. A primeira subida depois

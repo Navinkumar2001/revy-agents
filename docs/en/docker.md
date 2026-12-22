@@ -111,7 +111,7 @@ COMPOSE_FILE=compose.yml:compose.dominio.yml
 ```
 
 If it doesn't open within two minutes, the reason is in the log:
-`docker compose exec revy tail -n 50 /home/revy/brain/.git/brain-servico-dominio.log` (for the tunnel, `-tunel.log`).
+`docker compose exec revy revy registro dominio` (for the tunnel, `tunel`).
 
 Either way, http://localhost:8787 still works on the machine itself. To remove the address, delete those lines from `.env` and
 run `docker compose up -d`.
@@ -122,7 +122,7 @@ run `docker compose up -d`.
 docker compose stop             # stops; your data stays
 docker compose up -d            # starts
 ops/docker/atualizar.sh         # updates (below)
-docker compose exec revy tail -n 50 /home/revy/brain/.git/brain-servico-gateway.log   # or -painel, -timer, -backup
+docker compose exec revy revy registro gateway   # a service's last lines: gateway, painel (dashboard), timer, backup
 ```
 
 `docker compose down` doesn't delete anything either. **`docker compose down -v` deletes everything**, backups included.
@@ -154,7 +154,9 @@ including those of your other projects.
 
 ## Backup
 
-One a day, encrypted, in the `backups` volume: workspace, database, chats and sessions. It lives on the same computer, so copy
+One a day, encrypted, in the `backups` volume: workspace, database, chats and sessions. If today already has one, the backup
+you ask for, or the one an update makes, goes to an `extra-<date and time>` folder without replacing the first; the last 5
+stay. The backup lives on the same computer, so copy
 it somewhere else, together with the key. Without the key, the backup can't be opened.
 
 ```sh
@@ -173,6 +175,9 @@ chmod a+r backups/*.gbb         # Linux only: Revy reads the file as another use
 docker compose run --rm -v "$PWD/backups:/entrada:ro" revy restaurar /entrada/<file>.tgz.gbb
 docker compose up -d
 ```
+
+On Windows, use PowerShell and skip the `chmod` line. In Git Bash, run `export MSYS_NO_PATHCONV=1` first: otherwise it turns
+`/entrada` into a Windows folder, and Revy answers that it couldn't find the file.
 
 It asks for the key. The dashboard username and password go back to the ones in the backup. If there is already an
 installation here, the command refuses; with `--substituir` at the end, it backs up what was there and puts the other in its
