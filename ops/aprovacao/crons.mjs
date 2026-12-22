@@ -359,19 +359,21 @@ export async function entregarResposta({ raiz, c, texto, enviar, registrar, falh
 export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar, cadastrada, orcamentoMs = ORCAMENTO_PADRAO_MS, relogio = Date.now, rotinas, chat }) {
   const estado = arquivoDeEstado(raiz);
   let anterior;
-  let pendentes = [];
+  let pendentes = [], cortada = null;
   try {
     const lido = JSON.parse(readFileSync(estado, "utf8"));
     anterior = lido.ultimaRodada;
     if (Array.isArray(lido.adiados)) pendentes = lido.adiados;
+    if (typeof lido.emCurso === "string") cortada = lido.emCurso;
   } catch {
     // Sem arquivo ou truncado (queda de energia): vale como primeira rodada.
   }
-  // Gravado antes de rodar: um cron lento ou quebrado não se repete na rodada seguinte.
-  gravarAtomico(estado, JSON.stringify({ ultimaRodada: agora }));
+  // Gravado antes de rodar: um cron lento ou quebrado não se repete na rodada seguinte. E gravado de novo a cada um que
+  // começa, com os que faltam (`adiados`) e o que está no ar (`emCurso`): se a rodada morrer no meio, a próxima sabe dos dois.
+  const anotarEstado = (faltam = [], emCurso) => gravarAtomico(estado, JSON.stringify({ ultimaRodada: agora, ...(faltam.length && { adiados: faltam }), ...(emCurso && { emCurso }) }));
   const rodados = [];
   const falhas = [];
-  if (!Number.isFinite(anterior)) return { rodados, falhas, adiados: 0 };
+  if (!Number.isFinite(anterior)) { anotarEstado(); return { rodados, falhas, adiados: 0 }; }
 
   const registrar = (linha) => { mkdirSync(dirname(arquivoCronsLog(raiz)), { recursive: true }); appendFileSync(arquivoCronsLog(raiz), JSON.stringify({ quando: new Date(agora).toISOString(), ...linha }) + "\n"); };
   // Falha de cron também vai para o registro de erros (ops/comum/erros.mjs); "nada a enviar" e "sem canal" não são erro.
@@ -379,7 +381,9 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
   // Horário inválido (entrada antiga ou editada à mão) falha só aquele cron.
   const lista = [];
   // Rotina de gatilho não tem horário: quem a roda é o passo rotinas-evento do timer.
-  const todos = lerCrons(raiz).filter(rotinaLigada).filter((c) => !c.gatilho);
+  let existentes;
+  try { existentes = lerCrons(raiz); } catch (err) { anotarEstado(pendentes, cortada); throw err; }
+  const todos = existentes.filter(rotinaLigada).filter((c) => !c.gatilho);
   // Os adiados da rodada anterior vão primeiro; quem também casou na janela nova roda uma vez só.
   lista.push(...todos.filter((c) => pendentes.includes(c.id)));
   for (const c of todos) {
@@ -393,14 +397,24 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
       anotar(c, "horário inválido");
     }
   }
+  anotarEstado(lista.map((c) => c.id));
+  // A que estava no ar quando a rodada anterior morreu pode já ter mandado mensagem ou mexido em algo: não roda de novo sozinha.
+  const parada = existentes.find((c) => c.id === cortada);
+  if (parada) {
+    registrar({ id: parada.id, pessoa: parada.pessoa, erro: "parou no meio" });
+    falhas.push({ id: parada.id, erro: "a rodada morreu com ela no ar", causa: "parou no meio" });
+    anotar(parada, "parou no meio");
+    registrarAviso(raiz, { tipo: "alerta", titulo: parada.nome || parada.pedido, texto: tx`A rotina "${parada.nome || parada.pedido}" parou no meio, porque o servidor reiniciou. Ela não rodou de novo: veja se o que ela ia fazer ficou pronto.`, agora });
+  }
   if (lista.length && typeof cadastrada !== "function") throw new Error("rodarDevidos: falta cadastrada(pessoa)");
   const inicio = relogio();
   const adiados = [];
-  for (const c of lista) {
+  for (const [i, c] of lista.entries()) {
     if (relogio() - inicio >= orcamentoMs) {
       adiados.push(c.id);
       continue;
     }
+    anotarEstado(lista.slice(i + 1).map((x) => x.id), c.id);
     if (!cadastrada(c.pessoa)) {
       registrar({ id: c.id, pessoa: c.pessoa, erro: "pessoa não cadastrada" });
       falhas.push({ id: c.id, erro: "pessoa não cadastrada", causa: "pessoa removida" });
@@ -476,10 +490,8 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
       falhas.push({ id: c.id, erro: err.message, causa: "aviso da rotina falhou" });
     }
   }
-  if (adiados.length) {
-    registrar({ adiados });
-    gravarAtomico(estado, JSON.stringify({ ultimaRodada: agora, adiados }));
-  }
+  if (adiados.length) registrar({ adiados });
+  anotarEstado(adiados);
   return { rodados, falhas, adiados: adiados.length };
 }
 

@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { lerErros } from "../comum/erros.mjs";
 import { PREAMBULO, casa, descreverHorario, devidos, eDeUmaVez, execucoesDoDia, lerCrons, removerCron, rodarDevidos, rotinaLigada, ultimasExecucoes, validarCron, validarDestino, validarHorario } from "./crons.mjs";
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
@@ -781,4 +781,24 @@ test("rotina que passa do tempo registra 'passou do tempo', não falha do gatewa
   const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => { throw new Error("passou do tempo: a rotina não terminou em 15 min"); }, enviar: async () => {} });
   assert.equal(res.falhas[0].causa, "passou do tempo e foi cortada");
   assert.ok(log(r).some((l) => l.id === "lenta" && l.erro === "passou do tempo e foi cortada"));
+});
+
+// A rodada é morta (reinício do servidor) com a primeira rotina no ar: as outras duas não podem sumir, e a que estava no meio
+// pode já ter mandado mensagem, então não repete.
+test("rodarDevidos: rodada morta no meio: as que faltavam rodam na próxima e a que estava no ar vira falha com aviso, sem repetir", async () => {
+  const r = repo();
+  gravar(r, [cron({ id: "c1", nome: "Primeira" }), cron({ id: "c2" }), cron({ id: "c3" })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const morta = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import { rodarDevidos } from ${JSON.stringify(pathToFileURL(SCRIPT).href)};
+    await rodarDevidos({ raiz: ${JSON.stringify(r)}, cadastrada: () => true, agora: ${T1}, enviar: async () => {}, perguntar: async () => process.exit(9) });`], { encoding: "utf8" });
+  assert.equal(morta.status, 9, morta.stderr);
+  const rodaram = [];
+  const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1 + MIN, perguntar: async () => "oi", enviar: async () => {}, rotinas: { marcar: async (_, c) => { rodaram.push(c.id); }, encerrar: async () => {} } });
+  assert.deepEqual(rodaram, ["c2", "c3"]);
+  assert.deepEqual(res.falhas.map((f) => [f.id, f.causa]), [["c1", "parou no meio"]]);
+  assert.ok(log(r).some((l) => l.id === "c1" && l.erro === "parou no meio"));
+  assert.match(lerAvisos(r).avisos.filter((a) => a.tipo === "alerta").map((a) => a.texto).join(), /"Primeira" parou no meio.*não rodou de novo/);
+  const depois = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1 + 2 * MIN, perguntar: async () => assert.fail("rodou de novo") });
+  assert.deepEqual(depois, { rodados: [], falhas: [], adiados: 0 });
 });
