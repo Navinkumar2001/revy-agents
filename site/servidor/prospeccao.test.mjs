@@ -17,7 +17,7 @@ import { criarPendencia, decidirPendencia } from "../../ops/prospeccao/pendencia
 import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho } from "../../ops/prospeccao/nichos.mjs";
 import { novaVersao } from "../../ops/prospeccao/textos.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../../ops/testes/banco-teste.mjs";
-import { bancoDaProspeccao, criarRotasProspeccao, ehLoopbackDireto, ehRotaPostProspeccao } from "./prospeccao.mjs";
+import { bancoDaProspeccao, criarRotasProspeccao, ehRotaPostProspeccao } from "./prospeccao.mjs";
 import { abrirExecucao, fecharExecucao } from "../../ops/prospeccao/rodadas.mjs";
 import { criarServidor } from "./server.mjs";
 
@@ -575,14 +575,6 @@ test("rota das tools: módulo desligado dá 404, e o agente vem da execução, n
   const negado = await ver(alheio);
   assert.equal(negado.status, 404);
   assert.match((await negado.json()).erro, /lead não encontrado/);
-});
-
-test("ehLoopbackDireto: loopback sem cabeçalho de proxy", () => {
-  const p = (remoteAddress, headers = {}) => ({ socket: { remoteAddress }, headers });
-  assert.equal(ehLoopbackDireto(p("127.0.0.1")), true);
-  assert.equal(ehLoopbackDireto(p("::ffff:127.0.0.1")), true);
-  assert.equal(ehLoopbackDireto(p("192.168.0.9")), false);
-  assert.equal(ehLoopbackDireto(p("127.0.0.1", { "cf-connecting-ip": "1.1.1.1" })), false);
 });
 
 test("pendências do sino: aprovar o nicho o ativa, decidir de novo dá 409 e colaborador leva 403", comBanco, async (t) => {
