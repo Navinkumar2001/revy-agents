@@ -4008,6 +4008,20 @@ test('meio do turno (Claude Code, agente inventado): a mensagem vai ao turno, fi
   assert.deepEqual(r.erros, []);
 });
 
+test('meio do turno: a mensagem mandada por outra aba, que esta não conhece, entra na conversa e no que esta aba grava', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrirOuvinte(t);
+  r.passos.lida('outra-1');
+  r.passos.respondeu('Entendi, vai com AZUL.', 'outra-1');
+  await r.p.locator('#conversa > .cv-msg.assistant:not(.digitando)', { hasText: 'Entendi, vai com AZUL.' }).waitFor();
+  r.soltar({ mensagem: 'Pronto. AZUL', noMeio: [{ id: 'outra-1', texto: 'Termine com AZUL', anexos: ['recebido-2026-12-22-foto.png'], quando: T }] });
+  await r.p.locator('.cv-msg.assistant', { hasText: 'Pronto. AZUL' }).waitFor();
+  assert.deepEqual(await ordem(r.p), ['eu: Arrume o README', 'ele: ', 'eu: Termine com AZUL', 'ele: Entendi, vai com AZUL.', 'ele: Pronto. AZUL']);
+  const salvo = r.posts.filter((x) => x.url === '/api/conversas/salvar').at(-1).corpo.mensagens;
+  assert.deepEqual(salvo.map((m) => m.texto), ['Arrume o README', '', 'Termine com AZUL', 'Entendi, vai com AZUL.', 'Pronto. AZUL'], 'gravar por cima não apaga a mensagem da outra aba');
+  assert.deepEqual(salvo[2].anexos?.map((a) => a.nome), ['recebido-2026-12-22-foto.png']);
+  assert.deepEqual(r.erros, []);
+});
+
 test('meio do turno: a página que abre com o turno rodando (F5) põe a mensagem lida embaixo do bloco de antes, e o fim não quebra', { ...sem, timeout: 90_000 }, async (t) => {
   const passos = passosDoMeio();
   passos.lida('m1');

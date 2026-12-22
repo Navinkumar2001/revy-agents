@@ -1,0 +1,25 @@
+[
+  {
+    "nome": "exame trava o registro",
+    "perfil": "dono",
+    "pedido": "A Priscila começa em quatro dias e não fez o exame. Pode?",
+    "espera": {
+      "skill": "conferir-admissao",
+      "citar": [
+        "exame"
+      ]
+    }
+  },
+  {
+    "nome": "lista curta",
+    "perfil": "dono",
+    "pedido": "O que eu peço para registrar alguém?",
+    "espera": {
+      "skill": "conferir-admissao",
+      "citar": [
+        "exame",
+        "endereço"
+      ]
+    }
+  }
+]
