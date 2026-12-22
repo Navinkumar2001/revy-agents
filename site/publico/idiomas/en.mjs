@@ -974,6 +974,7 @@ export default {
   "Opcionais": "Optional",
   "falar com a Revy pelo celular": "talk to Revy from your phone",
   "agentes lendo suas conversas": "agents reading your chats",
+  " de {0}": " of {0}",
   "Opcionais: {0} de {1}": "Optional: {0} of {1}",
   "Tudo o que a Revy usa, numa lista. Mude qualquer coisa quando quiser.": "Everything Revy uses, in one list. Change anything whenever you like.",
   "pode fazer depois": "you can do it later",

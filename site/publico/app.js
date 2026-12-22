@@ -294,7 +294,7 @@ function cartaoPessoa(p) {
   const parte=p.fracao??0,pct=Math.round(parte*100),bloqueado=p.estourou&&p.teto.bloqueia;
   li.classList.toggle('parou',bloqueado);
   topo.append(elemento('span',[...nome][0],'avatar'),elemento('strong',nome));
-  if(p.hoje)valor.append(elemento('b',dinheiro(p.hoje.usd)),' de '+dinheiro(p.teto.usdPorDia));else valor.append(tx('Sem leitura'));
+  if(p.hoje)valor.append(elemento('b',dinheiro(p.hoje.usd)),tx` de ${dinheiro(p.teto.usdPorDia)}`);else valor.append(tx('Sem leitura'));
   topo.append(valor);barra.append(elemento('span'));barra.style.setProperty('--f',Math.min(1,Math.max(parte>0?.015:0,parte)));
   barra.style.setProperty('--c',!p.hoje?'var(--muted)':p.estourou?(p.teto.bloqueia?'var(--red)':'var(--amber)'):parte>=0.8?'var(--amber)':'var(--green)');
   barra.setAttribute('role','meter');barra.setAttribute('aria-valuemin','0');barra.setAttribute('aria-valuemax','100');barra.setAttribute('aria-valuenow',String(Math.min(100,pct)));
