@@ -333,3 +333,45 @@ test("banco que cai logo depois de criar o card: nem o travar grava, e o tique a
   await ate(() => m.chamadas.length === 1);
   assert.equal(m.chamadas[0].etapa, "grill");
 });
+
+test("duas mensagens no card travado: um turno de cada vez, e a segunda é respondida logo depois da primeira", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let juntos = 0, pico = 0; const soltar = [];
+  const m = montar(t, banco, { rodar: async (o) => { juntos++; pico = Math.max(pico, juntos); await new Promise((ok) => soltar.push(ok)); juntos--; return { texto: `resposta ${o.texto.match(/> (.*)/)[1]}`, erro: null }; } });
+  const c = await cardEm(m, banco, { estado: "travou", motivo: "freio" });
+  await m.esteira.mensagem({ numero: c.numero, texto: "um" }); await ate(() => soltar.length === 1);
+  await m.esteira.mensagem({ numero: c.numero, texto: "dois" }); await m.esteira.tique(); await new Promise((r) => setTimeout(r, 50));
+  assert.equal(soltar.length, 1, "a segunda espera a primeira acabar");
+  soltar[0](); await ate(() => soltar.length === 2); soltar[1](); await m.esteira.ocioso();
+  assert.equal(pico, 1);
+  assert.deepEqual(m.falas.filter((f) => f.role === "assistant").map((f) => f.texto), ["resposta um", "resposta dois"]);
+  assert.equal(m.chamadas.length, 2);
+});
+
+test("mensagem que o tique acha sem resposta (o painel reiniciou): o turno corre à parte, sem segurar o despachante", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let soltar;
+  const m = montar(t, banco, { rodar: async (o) => (o.etapa === "resposta" ? new Promise((ok) => { soltar = () => ok({ texto: "foi o freio", erro: null }); }) : nunca()) });
+  const c = await cardEm(m, banco, { estado: "travou", motivo: "freio" });
+  await evento(banco, c.numero, "mensagem", { id: "m1", texto: "o que houve?", entregue: false });
+  const outro = await cardEm(m, banco);
+  await Promise.race([m.esteira.tique(), new Promise((_, nao) => setTimeout(() => nao(new Error("o tique ficou preso na resposta")), 3000))]);
+  await ate(() => soltar && m.chamadas.some((x) => x.card.numero === outro.numero));
+  soltar(); await ate(async () => (await tipos(banco, c.numero, "respondida")).length === 1);
+});
+
+test("card travado sem vaga no computador: a mensagem ganha uma linha só, não abre outro claude, e é respondida quando a vaga libera", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let livres = 0;
+  const vagas = { livres: () => livres, esperar: () => {}, tentar: () => (livres > 0 ? (livres--, () => { livres++; }) : null) };
+  const m = montar(t, banco, { vagas, rodar: async () => ({ texto: "foi o freio", erro: null }) });
+  const c = await cardEm(m, banco, { estado: "travou", motivo: "freio" });
+  await m.esteira.mensagem({ numero: c.numero, texto: "o que houve?" });
+  await m.esteira.ocioso(); await m.esteira.tique(); await m.esteira.tique(); await m.esteira.ocioso();
+  assert.equal(m.chamadas.length, 0);
+  assert.deepEqual((await tipos(banco, c.numero, "andamento")).map((e) => e.dados.texto), ["Li. Já te respondo."]);
+  livres = 1;
+  await m.esteira.tique(); await m.esteira.ocioso();
+  assert.equal(m.falas.at(-1).texto, "foi o freio");
+  assert.equal(livres, 1, "a vaga voltou");
+});

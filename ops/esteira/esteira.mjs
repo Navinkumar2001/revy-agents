@@ -424,7 +424,7 @@ export function criarEsteira({
   // Avisa quando o commit de um card entrou em produção; sem o leitor do deploy não há o que olhar.
   const noAr = deploy ? criarNoAr({ banco, deploy, avisos, agora }) : null;
   const vivas = new Map();
-  // Respostas a card parado em andamento (numero:idDaMensagem): a mesma mensagem não abre dois turnos.
+  // Cards parados com uma resposta em andamento: um turno por card, e a mensagem que chega no meio espera ele acabar.
   const respondendoParado = new Set();
   // Cards com uma resposta entre etapas em curso (responderEntreEtapas): uma por vez. numero -> { id da mensagem, acabou }.
   const respondendoAgora = new Map();
@@ -1630,23 +1630,33 @@ export function criarEsteira({
   // Card parado que espera o dono (travado, plano para aprovar): diz uma vez que leu e o que falta dele.
   async function dizerOQueFalta(card, lidos) {
     // Travado: o dono recebe uma resposta de verdade (um agente que vê o card), nunca "toque em Retomar" sem resposta.
-    if (card.estado === "travou") return responderParado(card, lidos);
+    // À parte: o turno leva minutos, e quem chama é o tique.
+    if (card.estado === "travou") { responderAParte(card, lidos); return; }
     const chave = `li-parado-${pendentes(lidos).at(-1)?.id}`;
     if (lidos.some((e) => e.tipo === "andamento" && e.dados?.chave === chave)) return;
     await dizer(card.numero, chave, card.estado === "spec-para-aprovar" ? LI.plano : discordanciasAbertas(lidos).length ? LI.decidir : LI.travou);
   }
 
+  const responderAParte = (card, lidos) => acompanhar(responderParado(card, lidos).catch((e) => console.error(`esteira: card ${card.numero} sem resposta: ${e?.message ?? e}`)));
   // Card que não tem processo rodando (travado): um turno só de resposta, com o card à vista (estado, motivo, eventos, pasta). Ele
   // não mexe em arquivo nem no repo. Se o dono pediu para seguir, a última linha do agente é RETOMAR_NA_RESPOSTA e o card retoma;
   // pergunta nunca retoma sozinha. Sem agente (falhou, limite, vazio), a resposta é a fixa: o motivo e o que dá para fazer.
   async function responderParado(card, lidos) {
     const abertas = pendentes(lidos);
     if (!abertas.length) return;
-    const chave = `${card.numero}:${abertas.at(-1).id}`;
-    if (respondendoParado.has(chave) || vivas.has(card.numero) || fechando(card.numero)) return;
-    respondendoParado.add(chave);
+    if (respondendoParado.has(card.numero) || vivas.has(card.numero) || fechando(card.numero)) return;
+    respondendoParado.add(card.numero);
     const ids = abertas.map((x) => x.id);
+    // A vaga global, como a de uma etapa. Sem ela, a linha diz que leu (uma vez) e o tique tenta de novo (atenderParados).
+    const soltarVaga = vagas ? vagas.tentar() : () => {};
+    let solta = !soltarVaga;
+    const soltarAVaga = () => { if (!solta) { solta = true; soltarVaga(); vagaLiberou(); } };
     try {
+      if (!soltarVaga) {
+        const chave = `li-${ids.at(-1)}`;
+        if (!lidos.some((e) => e.tipo === "andamento" && e.dados?.chave === chave)) await dizer(card.numero, chave, LI.jaRespondo);
+        return;
+      }
       const pasta = pastaDeTrabalho(raiz, card.numero);
       const recentes = lidos.filter((e) => e.tipo !== "mensagem" && e.tipo !== "gasto").slice(-15)
         .map((e) => `- ${e.tipo}: ${mascarar(JSON.stringify(e.dados ?? {}), segredos()).slice(0, 300)}`).join("\n");
@@ -1661,6 +1671,7 @@ export function criarEsteira({
       ].join("\n\n");
       let fala = "", retomarAgora = false;
       let texto = await turnoDeResposta(card, pedido, pasta);
+      soltarAVaga(); // antes do Retomar: a etapa que ele abre precisa dela
       // O dono parou a resposta: as mensagens dela não voltam a ser respondidas sozinhas; a próxima dele reabre a conversa.
       if (texto === null) { await anotar(card.numero, "respondida", { ids, parado: true }); return; }
       if (texto.endsWith(RETOMAR_NA_RESPOSTA)) { retomarAgora = true; texto = texto.slice(0, -RETOMAR_NA_RESPOSTA.length).trim(); }
@@ -1675,7 +1686,10 @@ export function criarEsteira({
         try { await retomar({ numero: card.numero, texto: abertas.map((x) => x.texto).join("\n\n"), mostrar: false }); }
         catch (e) { await naConversa(card, "assistant", `Não consegui retomar agora: ${e?.message ?? e}`); }
       }
-    } finally { respondendoParado.delete(chave); }
+    } finally { soltarAVaga(); respondendoParado.delete(card.numero); }
+    // A mensagem que chegou durante o turno: outra resposta, só se o card segue parado e há mensagem que esta não viu.
+    const [atual, depois] = [await lerCard(banco, card.numero), await eventos(banco, card.numero)];
+    if (atual?.estado === "travou" && pendentes(depois).some((x) => !ids.includes(x.id))) return responderParado(atual, depois);
   }
 
   // Um turno só de resposta, só leitura, numa sessão nova, com o card à vista no pedido. "" quando falha ou não diz nada; null
@@ -2543,7 +2557,7 @@ export function criarEsteira({
       const m = { id: randomUUID(), texto: completo };
       await naConversa(card, "user", texto, anexos);
       await evento(banco, numero, "mensagem", { id: m.id, texto: m.texto, entregue: false });
-      acompanhar(eventos(banco, numero).then((lidos) => responderParado(card, lidos)).catch((e) => console.error(`esteira: card ${numero} sem resposta: ${e?.message ?? e}`)));
+      responderAParte(card, await eventos(banco, numero));
       return { entregue: false, respondendo: true };
     }
     if (card.estado === "spec-para-aprovar") {
