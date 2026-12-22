@@ -24,7 +24,7 @@ To choose things beforehand, put them in a `.env` file next to `compose.yml`:
 
 | Variable | What it is | Without it |
 | --- | --- | --- |
-| `REVY_DONO` | your name; becomes the dashboard username | `dono` |
+| `REVY_DONO` | your name; becomes the dashboard username | `owner`, or `dono` with `REVY_IDIOMA=pt` |
 | `REVY_IDIOMA` | language of the dashboard and the agents: `en` or `pt` | `en` |
 | `REVY_EMAIL` | signs the workspace history | `<username>@revy.local` |
 | `REVY_SENHA` | dashboard password, 10 characters or more | Revy creates one |

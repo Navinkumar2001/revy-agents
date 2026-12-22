@@ -79,9 +79,9 @@ function mostrarTela(ws, sim) {
 }
 
 // A dona da demo é a da história (modelos/demo). `nome` vai nos commits e vira o usuário do painel.
-function quemEhODono(env) {
+function quemEhODono(env, idioma) {
   if (env.REVY_DEMO === "1") return { nome: "Marina Duarte", dono: "marina", email: "marina@exemplo.com.br" };
-  const nome = env.REVY_DONO?.trim() || "dono", dono = donoDaInstalacao({ dono: nome });
+  const nome = env.REVY_DONO?.trim() || (idioma === "en" ? "owner" : "dono"), dono = donoDaInstalacao({ dono: nome });
   return { nome, dono, email: env.REVY_EMAIL?.trim() || `${dono}@revy.local` };
 }
 
@@ -105,7 +105,7 @@ export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco })
   // Antes de criar qualquer coisa: senão a segunda tentativa acharia uma instalação pela metade.
   if (faltaSenha && escolhida && escolhida.length < MIN_SENHA) throw new Error(`REVY_SENHA precisa de pelo menos ${MIN_SENHA} caracteres. Mude no .env e suba de novo.`);
 
-  const quem = quemEhODono(env);
+  const quem = quemEhODono(env, idiomaDaInstalacao(ws, env));
   if (!temWorkspace(ws)) criarCliente(ws, env);
   mostrarTela(ws, comNavegador(env));
   copiarModelo(ws);

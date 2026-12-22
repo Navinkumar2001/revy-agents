@@ -19,7 +19,7 @@ function pasta(t) {
 
 test("primeira subida: workspace pronto, dono com senha gerada, banco pela rede e chave de backup", async (t) => {
   const ws = join(pasta(t), "brain");
-  const r = await prepararWorkspace(ws, { env: {}, senhaDoBanco: "abc123" });
+  const r = await prepararWorkspace(ws, { env: { REVY_IDIOMA: "pt" }, senhaDoBanco: "abc123" });
   assert.equal(r.dono, "dono");
   assert.match(r.senhaNova, /^[A-Za-z0-9_-]{16,}$/);
   assert.ok(quemEntra(ws, "dono", r.senhaNova));
@@ -40,6 +40,8 @@ test("o idioma: inglês sem pedido, o da REVY_IDIOMA na primeira subida, e depoi
   const en = join(pasta(t), "brain"), pt = join(pasta(t), "brain");
   await prepararWorkspace(en, { env: {}, senhaDoBanco: "abc123" });
   await prepararWorkspace(pt, { env: { REVY_IDIOMA: "pt" }, senhaDoBanco: "abc123" });
+  assert.equal(donoDe(lerPessoas(en)), "owner", "a instalação em inglês não nasce com um usuário em português");
+  assert.equal(donoDe(lerPessoas(pt)), "dono");
   assert.equal(lerCliente(en).idioma, "en");
   assert.equal(lerCliente(pt).idioma, "pt");
   assert.equal(idiomaDaInstalacao(pt, { REVY_IDIOMA: "en" }), "pt");

@@ -24,7 +24,7 @@ Para escolher antes, ponha num arquivo `.env` ao lado do `compose.yml`:
 
 | Variável | O que é | Sem ela |
 | --- | --- | --- |
-| `REVY_DONO` | seu nome; vira o usuário do painel | `dono` |
+| `REVY_DONO` | seu nome; vira o usuário do painel | `owner`, ou `dono` com `REVY_IDIOMA=pt` |
 | `REVY_IDIOMA` | idioma do painel e dos agentes: `en` ou `pt` | `en` |
 | `REVY_EMAIL` | assina o histórico do workspace | `<usuário>@revy.local` |
 | `REVY_SENHA` | senha do painel, 10 caracteres ou mais | a Revy gera uma |
