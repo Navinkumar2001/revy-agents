@@ -2572,11 +2572,11 @@ function botaoConfirmado(texto, confirmar, classe, aoConfirmar) {
 }
 // Guarda o que a pessoa já marcou ou escreveu na pergunta (e no pedido de mudança) para o repintar da leitura não apagar.
 function estadoDosCampos() {
-  const campos = [...$('esteira-ponta').querySelectorAll('.es-mudanca textarea, .es-discorda input, .es-retomar input')];
+  const campos = [...$('esteira-ponta').querySelectorAll('.es-mudanca textarea, .es-discorda input')];
   return { numero: numeroPintado, valores: campos.map(c => ({ n: c.name || 'mudanca', v: c.value, marcado: c.checked, t: c.type })) };
 }
 function restaurarCampos(antes, raiz) {
-  for (const c of raiz.querySelectorAll('.es-mudanca textarea, .es-discorda input, .es-retomar input')) {
+  for (const c of raiz.querySelectorAll('.es-mudanca textarea, .es-discorda input')) {
     const nome = c.name || 'mudanca';
     for (const x of antes.valores) {
       if (x.n !== nome) continue;
@@ -2696,9 +2696,8 @@ function desenharEsteira() {
   }
   // Travado pela pergunta de desfazer: ela mesma diz o que houve e é a ação (o Retomar, que vale como Desfazer, sai da frente).
   const travouPergunta = card.estado === 'travou' && temPerguntaAberta(conversa);
-  if (card.estado === 'travou' && !travouPergunta) poe('travou', card.parado
-    ? elemento('p', 'Você parou o card. Escreva o que ele deve fazer, ou toque em Retomar para ele seguir de onde parou.', 'es-nota')
-    : elemento('p', `Travou: ${card.motivo || 'sem motivo registrado'}`, 'es-aviso'));
+  // Parado pelo dono: o "Parado a pedido" da conversa já conta; embaixo fica só o Retomar.
+  if (card.estado === 'travou' && !card.parado && !travouPergunta) poe('travou', elemento('p', `Travou: ${card.motivo || 'sem motivo registrado'}`, 'es-aviso'));
   // QA e Review: os arquivos do card já lidos pelo servidor; o HTML vem escapado de esteira-conversa.mjs.
   const html = (trecho) => { if (!trecho) return null; const t = document.createElement('template'); t.innerHTML = trecho; return t.content.firstElementChild; };
   // Aberto ou fechado e "Ver todos" são escolha da pessoa, guardada por card, etapa e rodada: a repintura de 3 s não a desfaz,
@@ -2752,8 +2751,7 @@ function desenharEsteira() {
   }
   if (card.estado === 'travou' && c.podeRetomar && !travouPergunta) {
     const f = html(retomarHtml());
-    if (antes.numero === card.numero) restaurarCampos(antes, f);
-    f.addEventListener('submit', e => { e.preventDefault(); const texto = f.querySelector('input').value.trim(); agirNoCard('/api/esteira/retomar', texto ? { texto } : {}); });
+    f.querySelector('button').addEventListener('click', () => agirNoCard('/api/esteira/retomar', {}));
     poe('retomar', f);
   }
   if (card.estado === 'cancelado') poe('cancelado', elemento('p', 'Card cancelado.', 'es-nota'));

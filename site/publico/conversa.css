@@ -778,7 +778,7 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .es-achado .es-etiqueta{width:calc(92*var(--u))}
 .es-discorda{display:grid;gap:calc(8*var(--u));padding:calc(10*var(--u)) 0;border-top:1px solid var(--line)}
 .es-discorda-q,.es-discorda-motivo{margin:0;font-size:calc(14*var(--u));line-height:1.5;overflow-wrap:anywhere}
-.es-retomar{display:grid;gap:calc(8*var(--u))}
+.es-retomar{display:flex;flex-wrap:wrap;align-items:center;gap:calc(6*var(--u)) calc(12*var(--u));color:var(--text-muted);font-size:calc(13.5*var(--u))}
 @media (max-width:520px){.es-achado{flex-direction:column;gap:calc(4*var(--u))}.es-achado .es-etiqueta{width:auto}}
 
 /* Esteira: a aprovação é uma fala do agente. A tela vai por link; o plano fica recolhido (aberto só quando não há tela). */

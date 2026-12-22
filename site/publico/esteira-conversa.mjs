@@ -128,9 +128,9 @@ export function discordanciaHtml({ achado, motivo, local = '', texto = '' }) {
   return `<form class="es-discorda" data-achado="${id}" novalidate><p class="es-discorda-q"><strong>${id}</strong>${local ? ` <code>${escapar(local)}</code>` : ''}${texto ? ` ${escapar(texto)}` : ''}</p><p class="es-discorda-motivo"><span class="es-etiqueta">O Dev discorda</span> ${escapar(motivo ?? '')}</p><label class="es-outro"><span>Por quê</span><input type="text" name="porque-${id}" maxlength="4000" autocomplete="off" placeholder="Opcional"></label><div class="es-acoes"><button type="button" class="es-secundario" data-decisao="manter">Manter achado</button><button type="button" class="es-secundario" data-decisao="descartar">Descartar achado</button></div></form>`;
 }
 
-// [Retomar] de um card travado sem discordância pendente; o texto é opcional.
+// [Retomar] de um card parado ou travado sem discordância pendente. Para mudar algo, a pessoa escreve no campo da conversa.
 export function retomarHtml() {
-  return '<form class="es-retomar" novalidate><label class="es-outro"><span>O que mudar</span><input type="text" name="retomar" maxlength="4000" autocomplete="off" placeholder="Opcional"></label><div class="es-acoes"><button type="submit" class="primary-button">Retomar</button></div></form>';
+  return '<div class="es-retomar"><button type="button" class="es-secundario">Retomar</button><span>ou escreva abaixo o que mudar</span></div>';
 }
 
 // Comentário de terceiro na PR (o vigia o grava; o dono decide). Tudo escapado; o link só vale para https://github.com/.

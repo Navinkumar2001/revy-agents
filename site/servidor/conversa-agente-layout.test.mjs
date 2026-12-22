@@ -919,7 +919,7 @@ test('esteira: com a etapa rodando, a conversa mostra os passos ao vivo; Parar p
   await r.p.locator('#cancelar').click();
   assert.deepEqual((await esperarPost(r, '/api/esteira/parar')).corpo, { numero: 7 });
   // O card fica parado esperando você: a peça diz "Parado", a ponta diz o que fazer e oferece o Retomar. Nada foi cancelado.
-  await r.p.locator('#esteira-ponta .es-nota', { hasText: 'Você parou o card' }).waitFor();
+  await r.p.locator('#esteira-ponta .es-retomar', { hasText: 'ou escreva abaixo o que mudar' }).waitFor();
   assert.match(await r.p.locator('#faixa-esteira').innerText(), /Parado/);
   assert.doesNotMatch(await r.p.locator('#faixa-esteira').innerText(), /Travou/);
   assert.equal(await r.p.locator('#esteira-ponta').getByRole('button', { name: 'Retomar' }).isVisible(), true);
@@ -959,7 +959,7 @@ test('esteira: depois do Parar, o bloco do Fazer fica na conversa com os passos,
   assert.match(await r.p.locator('#conversa > .cv-msg.assistant:not(.digitando)').last().innerText(), /Parado a pedido\./);
   if (!(await bloco.locator('.cv-cartao-passos').evaluate((e) => e.open))) await bloco.locator('.cv-cartao-topo').click();
   assert.match(await bloco.locator('.cv-cartao-dentro').innerText(), /Rodando testes/, 'o passo que já tinha aparecido continua');
-  await r.p.locator('#esteira-ponta .es-nota', { hasText: 'Você parou o card' }).waitFor();
+  await r.p.locator('#esteira-ponta .es-retomar', { hasText: 'ou escreva abaixo o que mudar' }).waitFor();
   await foto(r.p, 'esteira-parado-com-bloco.png');
   assert.deepEqual(r.erros, []);
 });
@@ -3720,7 +3720,7 @@ test('fotos: card parado, Cancelar card no menu e renomear, claro e escuro, 1440
     await foto(rodando.p, `cancelar-no-menu-${sufixo}`);
     // Parado: espera você, com a nota e o Retomar.
     const parado = await abrir(t, DO_CARD, { largura, altura, preparar: async (p) => { await escuro(p); await stubEsteira({ card: PARADO })(p); } });
-    await parado.p.locator('#esteira-ponta .es-nota', { hasText: 'Você parou o card' }).waitFor();
+    await parado.p.locator('#esteira-ponta .es-retomar', { hasText: 'ou escreva abaixo o que mudar' }).waitFor();
     await foto(parado.p, `card-parado-${sufixo}`);
     // Renomear na barra (no celular, a barra é a gaveta).
     const r = await abrir(t, `/conversa?agente=financas&abrir=${ID(3)}`, { largura, altura, preparar: escuro });
