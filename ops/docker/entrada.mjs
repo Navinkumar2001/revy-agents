@@ -2,7 +2,8 @@
 // O que a imagem da Revy roda (Dockerfile, compose.yml; guia: docs/docker.md). Prepara o workspace com as funções do
 // instalador e mantém os serviços de pé com o supervisor do app de desktop: no container não há systemd.
 //
-//   revy subir                                  o padrão: prepara o que falta, migra o banco e liga os serviços
+//   revy subir                                  o CMD da imagem: prepara o que falta, migra o banco e liga os serviços. Sem
+//                                               comando nenhum mostra o uso: `exec revy revy` subiria tudo uma segunda vez
 //   revy senha                                  troca a senha do painel, no terminal
 //   revy backup                                 faz um backup agora, em /backups (sozinho, um por dia)
 //   revy chave                                  mostra a chave que abre os backups
@@ -372,7 +373,7 @@ export async function restaurar({ ws, casa, arquivo, pedirChave, substituir = fa
 
 const USO = "uso: revy [subir | senha | backup | chave | registro <serviço> | terminal <ligar | desligar> | restaurar <arquivo.gbb> [--substituir]]";
 
-async function principal([comando = "subir", ...resto]) {
+async function principal([comando, ...resto]) {
   const casa = homedir(), ws = raizDoWorkspace(), motor = raizDoMotor(), log = (linha) => console.log(noIdioma(idiomaDaInstalacao(ws), linha));
   const exigirInstalada = () => { if (!temWorkspace(ws)) throw new Error("a Revy ainda não foi instalada aqui: docker compose up -d"); };
   if (comando === "subir") return subir({ ws, casa, motor, log });

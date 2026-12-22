@@ -247,3 +247,8 @@ test("terminal: desligar tira o shell e a subida seguinte não o devolve", async
   assert.equal(lerCliente(ws).terminal, true);
   assert.throws(() => mudarTerminal(ws, "talvez"), /uso: revy terminal/);
 });
+
+test("revy sem comando mostra o uso e não sobe os serviços outra vez", (t) => {
+  const rodar = () => execFileSync(process.execPath, [join(import.meta.dirname, "entrada.mjs")], { env: { ...process.env, BRAIN_WORKSPACE: join(pasta(t), "brain") }, encoding: "utf8", stdio: "pipe", timeout: 20_000 });
+  assert.throws(rodar, (e) => e.status === 1 && /revy <?.*terminal/s.test(e.stderr));
+});
