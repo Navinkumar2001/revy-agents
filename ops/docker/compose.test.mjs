@@ -19,6 +19,17 @@ test("a única porta aberta é a do painel, e só para o próprio computador", (
   assert.deepEqual(portas, ['- "127.0.0.1:${REVY_PORTA:-8787}:8787"']);
 });
 
+test("com domínio: só as portas do HTTPS a mais, e o Caddy diz ao painel o IP de quem acessa", () => {
+  const dominio = ler("compose.dominio.yml");
+  assert.deepEqual(dominio.match(/^\s+- .*$/gm).map((l) => l.trim()), ['- "80:80"', '- "443:443"']);
+  assert.match(dominio, /REVY_CADDY: "1"/);
+  const caddy = ler("ops/docker/Caddyfile");
+  // Sem esta linha quem acessa mandaria o próprio cabeçalho e fugiria do bloqueio de senha errada.
+  assert.match(caddy, /header_up CF-Connecting-IP \{remote_host\}/);
+  assert.match(caddy, /reverse_proxy 127\.0\.0\.1:8787/);
+  assert.match(caddy, /admin off/);
+});
+
 test("o container não alcança o Docker nem ganha privilégio", () => {
   for (const proibido of ["docker.sock", "privileged", "cap_add", "network_mode: host", "pid: host"]) assert.ok(!compose.includes(proibido), proibido);
   assert.match(servicos.revy, /cap_drop: \[ALL\]/);

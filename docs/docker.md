@@ -49,6 +49,51 @@ ssh -L 8787:127.0.0.1:8787 usuario@sua-vps
 
 Não troque o `127.0.0.1` do `compose.yml` para abrir a porta na internet: sem HTTPS, a senha passa aberta.
 
+## Um endereço seu, com HTTPS
+
+Para abrir do celular, sem o túnel SSH. Quem entra no painel como dono tem um terminal dentro do container e as contas que
+você conectou, então escolha com calma quem fica na porta.
+
+### Pelo Cloudflare Tunnel (recomendado)
+
+Nenhuma porta fica aberta na sua máquina, funciona também num computador de casa, e o Cloudflare Access pede um login antes
+de alguém chegar à tela de senha. Precisa de um domínio na Cloudflare.
+
+1. No painel Zero Trust da Cloudflare, crie uma aplicação do Access para `painel.exemplo.com.br` que só aceite o seu
+   e-mail. Faça antes do túnel, para o endereço já nascer protegido.
+2. Crie um túnel, copie o token e aponte o endereço público `painel.exemplo.com.br` para `http://localhost:8787`.
+3. No `.env`, ao lado do `compose.yml`, e depois `docker compose up -d`:
+
+```sh
+REVY_DOMINIO=painel.exemplo.com.br
+TUNNEL_TOKEN=<o token>
+```
+
+Um token, uma instalação: com o mesmo token em duas, a Cloudflare divide as visitas entre elas. Se este terminal já tem um
+`TUNNEL_TOKEN` no ambiente, é ele que vale, e não o do `.env`.
+
+### Direto na VPS
+
+A Revy tira e renova o certificado sozinha. **A senha do painel é a única tranca entre a internet e tudo o que está nele**:
+use a que a Revy gerou, ou outra longa que só exista aqui. Senha errada demais bloqueia por um minuto o endereço de quem
+tentou.
+
+1. No seu domínio, crie um registro `A` de `painel.exemplo.com.br` para o IP da VPS, sem o `AAAA`: por IPv6 o Docker
+   costuma esconder o endereço de quem acessa, e um bloqueio valeria para todo mundo.
+2. Libere as portas 80 e 443 no firewall do provedor.
+3. No `.env`, e depois `docker compose up -d`:
+
+```sh
+REVY_DOMINIO=painel.exemplo.com.br
+COMPOSE_FILE=compose.yml:compose.dominio.yml
+```
+
+Se não abrir em dois minutos, o motivo está no registro:
+`docker compose exec revy tail -n 50 /home/revy/brain/.git/brain-servico-dominio.log` (no túnel, `-tunel.log`).
+
+Nos dois jeitos, http://localhost:8787 continua valendo na própria máquina. Para tirar o endereço, apague as linhas do
+`.env` e rode `docker compose up -d`.
+
 ## Dia a dia
 
 ```sh
@@ -88,6 +133,5 @@ disso demora uns minutos a mais.
 
 ## O que ainda não vem
 
-- Endereço próprio com HTTPS.
 - O navegador em que os agentes usam os seus logins, e o agente Desenvolvedor (falta o `gh` na imagem).
 - Imagem pronta para baixar: por enquanto ela é montada na sua máquina.

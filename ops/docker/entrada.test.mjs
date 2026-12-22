@@ -9,7 +9,7 @@ import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 import { quemEntra } from "../pessoas/senha.mjs";
 import { PEDIDOS_DO_APP } from "../operacao/servico.mjs";
-import { ambienteDosServicos, atenderPedidos, criarSegredos, prepararWorkspace, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
+import { ambienteDosServicos, atenderPedidos, criarSegredos, enderecoPublico, prepararWorkspace, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
 
 function pasta(t) {
   const base = mkdtempSync(join(tmpdir(), "docker-"));
@@ -82,6 +82,43 @@ test("os serviços não recebem a senha do painel, e acham o Claude na casa", ()
 test("o container roda os serviços do app e mais o backup, que confere se já tem o de hoje", () => {
   const nomes = SERVICOS_DO_CONTAINER({ ws: "/x" }).map((s) => s.nome);
   for (const n of ["painel", "gateway", "timer", "timer-lento", "vigia", "whatsapp-pessoal", "backup"]) assert.ok(nomes.includes(n), n);
+});
+
+test("endereço público: o domínio, e quem o atende", () => {
+  assert.deepEqual(enderecoPublico({}), { dominio: null, servico: null });
+  assert.deepEqual(enderecoPublico({ REVY_DOMINIO: " https://Painel.Exemplo.com.br/ ", TUNNEL_TOKEN: "t" }), { dominio: "painel.exemplo.com.br", servico: "tunel" });
+  assert.deepEqual(enderecoPublico({ REVY_DOMINIO: "painel.exemplo.com.br", REVY_CADDY: "1" }), { dominio: "painel.exemplo.com.br", servico: "dominio" });
+  // Um proxy da própria pessoa: o painel aceita o endereço, e nada mais sobe aqui.
+  assert.deepEqual(enderecoPublico({ REVY_DOMINIO: "painel.exemplo.com.br", TUNNEL_TOKEN: " " }), { dominio: "painel.exemplo.com.br", servico: null });
+});
+
+test("endereço público: o que não funcionaria é recusado com o motivo", () => {
+  for (const REVY_DOMINIO of ["painel", "painel.exemplo.com:8443", "painel.exemplo.com/x", "10.0.0.1", "a b.com", "x.com {"]) assert.throws(() => enderecoPublico({ REVY_DOMINIO, REVY_CADDY: "1" }), /REVY_DOMINIO.*painel\.exemplo/, REVY_DOMINIO);
+  assert.throws(() => enderecoPublico({ TUNNEL_TOKEN: "t" }), /falta o REVY_DOMINIO/);
+  assert.throws(() => enderecoPublico({ REVY_CADDY: "1" }), /falta o REVY_DOMINIO/);
+  // Com os dois, o Caddy abriria um caminho por fora do Access do túnel.
+  assert.throws(() => enderecoPublico({ REVY_DOMINIO: "x.com", REVY_CADDY: "1", TUNNEL_TOKEN: "t" }), /um dos dois/);
+});
+
+test("o domínio vai para o painel a cada subida, e sai quando a pessoa o tira", async (t) => {
+  const ws = join(pasta(t), "brain"), subir = (env) => prepararWorkspace(ws, { env, senhaDoBanco: "x" });
+  await assert.rejects(subir({ REVY_DOMINIO: "x" }), /REVY_DOMINIO/);
+  assert.ok(!existsSync(ws), "recusa antes de criar qualquer coisa");
+  await subir({ REVY_DOMINIO: "painel.exemplo.com.br", TUNNEL_TOKEN: "segredo-do-tunel" });
+  assert.equal(lerVariaveis(ws).PAINEL_DOMINIO, "painel.exemplo.com.br");
+  assert.ok(!readFileSync(join(ws, ".env"), "utf8").includes("segredo-do-tunel"));
+  await subir({});
+  assert.ok(!lerVariaveis(ws).PAINEL_DOMINIO);
+});
+
+test("só o serviço do endereço público sobe, e só o túnel recebe o token dele", () => {
+  const nomes = (servico) => SERVICOS_DO_CONTAINER({ ws: "/x", servico }).map((s) => s.nome);
+  assert.ok(!nomes(null).some((n) => ["tunel", "dominio"].includes(n)));
+  assert.ok(nomes("tunel").includes("tunel") && !nomes("tunel").includes("dominio"));
+  assert.ok(nomes("dominio").includes("dominio") && !nomes("dominio").includes("tunel"));
+  const env = (nome) => ambienteDosServicos({ PATH: "/usr/bin", TUNNEL_TOKEN: "t" }, { ws: "/casa/brain", casa: "/casa", nome });
+  assert.equal(env("tunel").TUNNEL_TOKEN, "t");
+  for (const n of ["painel", "gateway", "dominio"]) assert.ok(!("TUNNEL_TOKEN" in env(n)), n);
 });
 
 test("pedidos: o de reinício só sai da pasta depois de atendido; o de subida, antes", async (t) => {

@@ -1,0 +1,15 @@
+# O HTTPS do próprio container (compose.dominio.yml; guia: docs/docker.md). O certificado sai e se renova sozinho, e fica
+# no volume `casa`. O domínio vem do .env do workspace, onde ops/docker/entrada.mjs o grava.
+{
+	admin off
+	persist_config off
+	grace_period 3s
+}
+
+{$PAINEL_DOMINIO} {
+	header Strict-Transport-Security max-age=31536000
+	reverse_proxy 127.0.0.1:8787 {
+		# O painel tira daqui o IP do bloqueio de senha errada (server.mjs, doTunel). O que vier de fora é trocado.
+		header_up CF-Connecting-IP {remote_host}
+	}
+}

@@ -757,6 +757,8 @@ test('rede de casa: PAINEL_HOST valida o IP e o login por IP da LAN funciona em 
  // Com o domínio público (túnel), o painel só pode escutar em loopback: aberto na rede, passaria por fora do Access.
  assert.equal(hospedeDoPainel({PAINEL_DOMINIO:'painel.exemplo.com.br'}),'127.0.0.1'); assert.equal(hospedeDoPainel({PAINEL_DOMINIO:'x.com.br',PAINEL_HOST:'127.0.0.1'}),'127.0.0.1'); assert.equal(hospedeDoPainel({PAINEL_DOMINIO:'x.com.br',PAINEL_HOST:'::1'}),'::1');
  assert.throws(()=>hospedeDoPainel({PAINEL_DOMINIO:'x.com.br',PAINEL_HOST:'0.0.0.0'}),/PAINEL_DOMINIO/); assert.throws(()=>hospedeDoPainel({PAINEL_DOMINIO:'x.com.br',PAINEL_HOST:'192.168.0.10'}),/PAINEL_DOMINIO/);
+ // No container, quem limita ao próprio computador é a porta do compose: em loopback, ela não chegaria ao painel.
+ assert.equal(hospedeDoPainel({PAINEL_DOMINIO:'x.com.br',PAINEL_HOST:'0.0.0.0',BRAIN_SUPERVISOR:'docker'}),'0.0.0.0');
  const {raiz}=await fixture(t); const {url}=await subir(t,raiz,'uma-senha');
  const {request}=await import('node:http'); const porta=new URL(url).port;
  const post=(headers)=>new Promise((ok,erro)=>{const r=request({host:'127.0.0.1',port:porta,path:'/entrar',method:'POST',headers:{'content-type':'application/x-www-form-urlencoded',...headers}},res=>{res.resume();res.on('end',()=>ok(res));});r.on('error',erro);r.end('usuario=dono&senha=uma-senha');});

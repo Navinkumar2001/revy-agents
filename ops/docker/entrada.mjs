@@ -63,8 +63,20 @@ function quemEhODono(env) {
   return { nome, dono, email: env.REVY_EMAIL?.trim() || `${dono}@revy.local` };
 }
 
+// { dominio, servico }: o endereço na internet e quem o atende aqui dentro, "tunel" (Cloudflare) ou "dominio" (o Caddy, com
+// compose.dominio.yml). Domínio sem nenhum dos dois é de quem tem o próprio proxy na máquina.
+export function enderecoPublico(env = process.env) {
+  const dominio = String(env.REVY_DOMINIO ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  const tunel = Boolean(env.TUNNEL_TOKEN?.trim()), caddy = env.REVY_CADDY === "1";
+  if (dominio && !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/.test(dominio)) throw new Error("REVY_DOMINIO é só o nome, sem porta nem caminho, como painel.exemplo.com.br. Mude no .env e suba de novo.");
+  if ((tunel || caddy) && !dominio) throw new Error("falta o REVY_DOMINIO, o endereço do painel na internet, como painel.exemplo.com.br. Ponha no .env e suba de novo.");
+  if (tunel && caddy) throw new Error("TUNNEL_TOKEN e compose.dominio.yml ao mesmo tempo: escolha um dos dois. Com os dois, daria para entrar por fora da proteção do túnel.");
+  return { dominio: dominio || null, servico: tunel ? "tunel" : caddy ? "dominio" : null };
+}
+
 // Devolve { dono, senhaNova }: a senha gerada nesta subida, para mostrar uma vez, ou null.
 export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco }) {
+  const { dominio } = enderecoPublico(env);
   const existente = temWorkspace(ws) ? donoDe(lerPessoas(ws)) : null;
   const faltaSenha = !existente || !Object.hasOwn(lerSenhas(ws), existente);
   const escolhida = env.REVY_SENHA || "";
@@ -84,6 +96,7 @@ export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco })
   definirVariavel(ws, "BRAIN_DB_URL", `postgres://brain:${senhaDoBanco}@banco:5432/brain`);
   definirVariavel(ws, "BRAIN_DB_PORTA", "5432");
   definirVariavel(ws, "PAINEL_PORT", String(PORTA_DO_PAINEL));
+  definirVariavel(ws, "PAINEL_DOMINIO", dominio);
   definirVariavel(ws, "BACKUP_DESTINO", BACKUPS);
   if (!lerVariaveis(ws).BACKUP_CHAVE) definirVariavel(ws, "BACKUP_CHAVE", randomBytes(32).toString("base64"));
   await prepararEnv(ws, { livre: async () => true });
@@ -137,17 +150,19 @@ async function instalarClaude({ casa, motor, log }) {
 
 // ---- serviços ----
 
-export const SERVICOS_DO_CONTAINER = ({ ws }) => [
+export const SERVICOS_DO_CONTAINER = ({ ws, servico = null }) => [
   ...SERVICOS_DO_APP,
+  ...(servico ? [{ nome: servico, sempre: true }] : []),
   {
     nome: "backup", aCadaMs: HORA_MS, atrasoMs: HORA_MS / 6, limiteMs: HORA_MS,
     se: () => faltaBackupDeHoje(configDoBackup({ ...lerVariaveis(ws), BRAIN_PERFIL: lerCliente(ws).perfil ?? "" })),
   },
 ];
 
-export function ambienteDosServicos(base, { ws, casa, motor = raizDoMotor() }) {
-  const { REVY_SENHA: _, ...env } = base;
-  return { ...ambienteComRaizes(ws, { env, motor }), PATH: `${join(casa, ".local", "bin")}:${base.PATH}`, BRAIN_SUPERVISOR: "docker" };
+// Quem tem o token do túnel atende pelo endereço do painel: só o serviço dele o recebe, e não o shell dos agentes.
+export function ambienteDosServicos(base, { ws, casa, motor = raizDoMotor(), nome }) {
+  const { REVY_SENHA: _, TUNNEL_TOKEN, ...env } = base;
+  return { ...ambienteComRaizes(ws, { env, motor }), ...(nome === "tunel" && { TUNNEL_TOKEN }), PATH: `${join(casa, ".local", "bin")}:${base.PATH}`, BRAIN_SUPERVISOR: "docker" };
 }
 
 // O que o motor deixou em estado/servicos-pedidos (servico.mjs): <nome>.reiniciar e <nome>, para subir.
@@ -167,12 +182,11 @@ export async function atenderPedidos(ws, supervisor) {
   }));
 }
 
-function ligarServicos({ ws, casa, motor, log }) {
+function ligarServicos({ ws, casa, motor, servico, log }) {
   rmSync(join(ws, PEDIDOS_DO_APP), { recursive: true, force: true }); // pedido de antes da parada não vale mais
-  const env = ambienteDosServicos(process.env, { ws, casa, motor });
   const supervisor = criarSupervisor({
-    servicos: SERVICOS_DO_CONTAINER({ ws }),
-    iniciar: (nome) => abrirGrupo(process.execPath, [join(motor, "ops", "operacao", "servico.mjs"), "rodar", nome, "--raiz", ws], { cwd: ws, env }),
+    servicos: SERVICOS_DO_CONTAINER({ ws, servico }),
+    iniciar: (nome) => abrirGrupo(process.execPath, [join(motor, "ops", "operacao", "servico.mjs"), "rodar", nome, "--raiz", ws], { cwd: ws, env: ambienteDosServicos(process.env, { ws, casa, motor, nome }) }),
     matar: matarGrupo,
     // As rodadas do timer sobem a cada minuto: no log ficam só as quedas e o que passou do limite.
     log: (linha) => { if (!/: subiu \(pid/.test(linha)) log(linha); },
@@ -188,6 +202,7 @@ function ligarServicos({ ws, casa, motor, log }) {
 }
 
 async function subir({ ws, casa, motor, log }) {
+  const { dominio, servico } = enderecoPublico();
   const { dono, senhaNova } = await prepararWorkspace(ws, { senhaDoBanco: lerSenhaDoBanco() });
   const banco = await abrirBanco(ws);
   try {
@@ -195,7 +210,7 @@ async function subir({ ws, casa, motor, log }) {
     if (process.env.REVY_DEMO === "1") await semear(ws, banco, log);
   } finally { await banco.fechar().catch(() => {}); }
 
-  const servicos = ligarServicos({ ws, casa, motor, log });
+  const servicos = ligarServicos({ ws, casa, motor, servico, log });
   for (const sinal of ["SIGTERM", "SIGINT"]) process.once(sinal, async () => { log("parando"); await servicos.desligar(); process.exit(0); });
   instalarClaude({ casa, motor, log }).catch((e) => log(`Claude: ${e.message}`));
 
@@ -204,6 +219,7 @@ async function subir({ ws, casa, motor, log }) {
   const registro = (nome) => `docker compose exec revy tail -n 50 ${join(ws, ".git", `brain-servico-${nome}.log`)}`;
   if (!(await esperar(() => responde(`http://127.0.0.1:${PORTA_DO_PAINEL}/saude`, (r) => r.status === 200), 120_000))) return log(`o painel não respondeu; veja: ${registro("painel")}`);
   log(`painel: http://localhost:${process.env.REVY_PORTA || PORTA_DO_PAINEL}`);
+  if (dominio) log(`na internet: https://${dominio}   (${servico ? `se não abrir em 2 minutos: ${registro(servico)}` : "sem TUNNEL_TOKEN nem compose.dominio.yml, quem o atende é um proxy seu"})`);
   log(`usuário: ${dono}`);
   log(senhaNova ? `senha: ${senhaNova}   (aparece só desta vez; para trocar: docker compose exec revy revy senha)` : "senha: a que você já tem (para trocar: docker compose exec revy revy senha)");
   const gateway = lerVariaveis(ws).BRAIN_GATEWAY_PORTA;

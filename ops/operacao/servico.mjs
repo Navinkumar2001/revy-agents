@@ -62,11 +62,12 @@ const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 // O que cada serviço roda. O primeiro argumento de bash e node é script do motor (vira caminho absoluto em `rodar`;
 // o cwd é o workspace). `bash: true` é script do Git Bash; `cloudflared: true`
 // é o túnel (no Windows lê o config.yml, no Linux o TUNNEL_TOKEN do .env); `direto` é um programa
-// chamado como está (a tela virtual do Linux); o resto é node com o .env.
+// chamado como está (a tela virtual do Linux, o Caddy do container); o resto é node com o .env.
 const SERVICOS = {
   gateway: { bash: true, args: ["ops/agente/gateway.sh"] },
   painel: { args: ["site/servidor/server.mjs"] },
   tunel: { cloudflared: true, args: ["tunnel", "--no-autoupdate", "run"] },
+  dominio: { direto: "caddy", args: ["run", "--config", "/etc/caddy/Caddyfile"] }, // só no container: ops/docker/Caddyfile
   xvfb: { direto: "Xvfb", args: [":99", "-screen", "0", "1440x900x24"] },
   novnc: { bash: true, args: ["ops/operacao/novnc.sh"] },
   navegador: { args: ["ops/operacao/navegador-vps.mjs"] },

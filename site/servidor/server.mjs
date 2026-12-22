@@ -1893,6 +1893,8 @@ export function hospedeDoPainel(env = process.env) {
   if (!host) return '127.0.0.1';
   if (!isIP(host)) throw new Error('PAINEL_HOST inválido');
   // Com PAINEL_DOMINIO o painel é público pelo túnel + Access, que chega por loopback: escutar na rede passaria por fora do Access.
+  // No container isso é papel do compose.yml, que publica a porta só para a própria máquina; em loopback ela não chegaria aqui.
+  if (env.BRAIN_SUPERVISOR === 'docker') return host;
   if (String(env.PAINEL_DOMINIO ?? '').trim() && !['127.0.0.1', '::1'].includes(host)) throw new Error('PAINEL_HOST fora do loopback com PAINEL_DOMINIO: o painel público só escuta em 127.0.0.1');
   return host;
 }
