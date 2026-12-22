@@ -773,8 +773,11 @@ function rolar(forcar = false) {
 // Conteúdo que chega depois (markdown, imagem, cartão de proposta, prévia, opções) muda a altura sem passar por rolar():
 // quem está no fim continua no fim. Quem subiu para ler fica onde está. O ResizeObserver pega o que cresce; o que entra
 // na lista pega o MutationObserver (o primeiro aviso do ResizeObserver de um nó recém-movido nem sempre vem).
+let mudouEm = -Infinity; // quando algo da conversa mudou de tamanho pela última vez
+const crescendo = () => escritas.escrevendo || performance.now() - mudouEm < 400;
 function fixarNoFim() {
   const c = $('conversa');
+  mudouEm = performance.now();
   if (manterAncora()) return;
   if (!grudado || escrevendo() || c.scrollHeight - c.scrollTop - c.clientHeight < 1) return;
   c.scrollTo({ top: c.scrollHeight, behavior: 'instant' });
@@ -4712,12 +4715,13 @@ $('gravar').addEventListener('click', gravar);
 // a posição parece longe do fim sem ninguém ter subido; e a rolagem animada passa por posições longe do fim a caminho dele.
 // Nos dois casos o topo não diminuiu, então a conversa continua presa ao fim. E o topo também diminui sem ninguém subir: um bloco
 // se recolhe, ou a área encolhe, e o navegador o traz para trás. Então só vale com um gesto, ou sem nada ter mudado de tamanho.
-// Com a fala sendo escrita, a conversa volta ao fim a cada quadro: o gesto para cima solta na hora, mesmo perto do fim.
+// Com a fala sendo escrita, ou qualquer coisa crescendo, a conversa volta ao fim a cada quadro e cancela a rolagem que o gesto
+// começou: o gesto para cima solta na hora, mesmo perto do fim.
 let ultimoTopo = 0, ultimoTamanho = '';
-const subindo = vigiarSubida($('conversa'), { aoSubir: () => { if (escritas.escrevendo) grudado = false; } });
+const subindo = vigiarSubida($('conversa'), { aoSubir: () => { if (crescendo()) grudado = false; } });
 $('conversa').addEventListener('scroll', () => {
   const c = $('conversa'), topo = c.scrollTop, perto = pertoDoFim(), tamanho = `${c.scrollHeight}/${c.clientHeight}`;
-  if (perto && !(escritas.escrevendo && subindo())) grudado = true; else if (topo < ultimoTopo - 1 && (subindo() || tamanho === ultimoTamanho)) grudado = false;
+  if (perto && !(crescendo() && subindo())) grudado = true; else if (topo < ultimoTopo - 1 && (subindo() || tamanho === ultimoTamanho)) grudado = false;
   ultimoTopo = topo; ultimoTamanho = tamanho;
   $('rolar-fim').hidden = grudado; if (grudado) $('rolar-fim').classList.remove('novo');
 }, { passive: true });

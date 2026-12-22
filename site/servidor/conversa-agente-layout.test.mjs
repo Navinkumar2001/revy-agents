@@ -3317,7 +3317,8 @@ test('bloco no card: a etapa que roda é o bloco vivo com grupos; as feitas são
   assert.match(await bloco.locator('.cv-cartao-tempo').innerText(), /^1 min$/, 'conta do começo do turno no servidor');
   // Os grupos: a fala no título, o selo verde do resultado, a falha contada; só o atual aberto.
   const grupos = bloco.locator('.bt-grupo');
-  const nomes = await grupos.locator(':scope > summary').allInnerTexts().then((l) => l.map((x) => x.replace(/\s+/g, ' ').trim()));
+  // Um elemento no meio de uma troca devolve o texto sem os espaços do layout: lê até ele estar desenhado.
+  const nomes = await (await r.p.waitForFunction(() => { const l = [...document.querySelectorAll('.cv-msg.digitando .cv-cartao.bt.ao-vivo .bt-grupo > summary')]; return l.length >= 3 && l.every((x) => x.isConnected && x.getClientRects().length) && l.map((x) => x.innerText.replace(/\s+/g, ' ').trim()); })).jsonValue();
   assert.deepEqual(nomes, ['Rodando os testes do que mudou · 3 passos Testes passaram', 'Revisando o código · 3 passos 1 falhou', 'Dois testes falharam e nenhum toca no que mudei. Rodo os mesmos na main para ver se já falhavam antes · 3 passos']);
   assert.equal(await grupos.nth(0).locator('.bt-selo:not(.ruim)').count(), 1);
   assert.deepEqual(await grupos.evaluateAll((l) => l.map((d) => d.open)), [false, false, true]);
@@ -4832,9 +4833,10 @@ test('na hora: no card com a etapa rodando, a fala aparece já e ganha "Na fila"
   assert.equal(await r.p.locator('#conversa > .cv-msg.digitando').count(), 1, 'o bloco ao vivo é o "pensando": nada de outro');
   await r.p.evaluate(() => { [...document.querySelectorAll('#conversa > .cv-msg.user')].at(-1).dataset.marca = 'fala'; });
   r.p.segurado.soltar();
-  await r.p.locator('#conversa > .cv-msg.user.na-fila').waitFor();
-  assert.equal(await r.p.locator('#conversa > .cv-msg.user.na-fila').getAttribute('data-marca'), 'fala', 'o mesmo elemento ganhou a marca');
-  assert.match(await r.p.locator('#conversa > .cv-msg.user.na-fila').innerText(), /Na fila/);
+  // Tudo numa leitura só: em máquina lenta a releitura seguinte já tira o "Na fila".
+  const naFila = await (await r.p.waitForFunction(() => { const f = document.querySelector('#conversa > .cv-msg.user.na-fila'); return f && { marca: f.dataset.marca, texto: f.innerText }; })).jsonValue();
+  assert.equal(naFila.marca, 'fala', 'o mesmo elemento ganhou a marca');
+  assert.match(naFila.texto, /Na fila/);
   assert.equal((await telaDoEnvio(r.p, texto)).falas, 1);
   assert.deepEqual(r.erros, []);
 });
