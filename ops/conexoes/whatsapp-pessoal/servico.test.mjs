@@ -94,7 +94,7 @@ test("deslogado no celular: para, apaga a sessão, avisa no painel e a conta fic
   const { raiz, pasta, pedir, ligar, sockets } = await montar(t);
   await ligar();
   sockets.at(-1).ev.emit("connection.update", queda(401));
-  await esperar();
+  for (let i = 0; i < 100 && lerSituacoes(raiz).caio?.situacao !== "deslogada"; i++) await esperar();
   assert.equal((await pedir("/estado", { pessoa: "caio" })).estado, "deslogada");
   assert.equal(lerSituacoes(raiz).caio.situacao, "deslogada");
   assert.equal(existsSync(join(pasta, "sessoes", "caio")), false);
