@@ -831,3 +831,17 @@ test("rodarDevidos: meses parado olha só a última semana, e cada rotina aparec
   const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => assert.fail("rodou atrasada") });
   assert.deepEqual(res.falhas.map((f) => f.id), ["c1"]);
 });
+
+test("rodarDevidos: a rotina desligada (ou apagada) no meio da rodada não roda; religada, roda no horário seguinte", async () => {
+  const r = repo(), pedidos = [];
+  const um = cron(), dois = cron({ id: "c2", pedido: "do agente apagado" }), tres = cron({ id: "c3", pedido: "sumiu" });
+  gravar(r, [um, dois, tres]);
+  const rodar = (agora, noMeio) => rodarDevidos({ raiz: r, agora, cadastrada: SIM, enviar: async () => {}, perguntar: async (_p, texto) => { pedidos.push(texto.split("\n").at(-1)); noMeio?.(); return "feito"; } });
+  await rodar(T0);
+  await rodar(T1, () => gravar(r, [um, { ...dois, ligada: false, veioDe: "Zeca" }]));
+  assert.equal(pedidos.length, 1);
+  gravar(r, [{ ...dois, veioDe: "Zeca" }]);
+  await rodar(T1 + 24 * 60 * MIN - 30 * MIN); await rodar(T1 + 24 * 60 * MIN);
+  assert.equal(pedidos.length, 2);
+  assert.match(pedidos[1], /do agente apagado/);
+});

@@ -58,8 +58,10 @@ export function slugDoNome(nome, existentes = []) {
     .replace(/[^a-z0-9]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 40).replace(/-$/, "");
   if (!base) base = "agente";
   else if (!/^[a-z]/.test(base)) base = `agente-${base}`;
-  let slug = base;
-  for (let n = 2; existentes.includes(slug); n++) slug = `${base}-${n}`;
+  // 40 já com o prefixo e o sufixo: o banco de conversas recusa id maior que 41 (ops/empresa/conversas.mjs).
+  const cortar = (max) => base.slice(0, max).replace(/-$/, "");
+  let slug = cortar(40);
+  for (let n = 2; existentes.includes(slug); n++) slug = `${cortar(40 - `-${n}`.length)}-${n}`;
   return slug;
 }
 

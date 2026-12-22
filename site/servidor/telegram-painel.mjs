@@ -245,7 +245,7 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
       resposta = String(r?.mensagem ?? "").trim() || tx("(sem texto)");
     } catch (e) {
       pronto = true; clearTimeout(demora);
-      const ocupado = e?.status === 409 || (e?.status === 503 && !/logad|login|chave/i.test(e?.message ?? ""));
+      const ocupado = e?.status === 409 || (e?.status === 503 && e.fixo !== true);
       const motivo = ocupado ? tx("Estou ocupado com outra execução agora. Tente de novo em alguns minutos.") : e?.status === 429 ? tx("A conta do Claude chegou ao limite. Tente mais tarde.") : tx`Não consegui responder: ${String(e?.message ?? "erro").slice(0, 200)}`;
       await enviarPeloAgente(agente, motivo).catch(() => {});
       return;

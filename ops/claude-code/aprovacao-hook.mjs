@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // Hook PreToolUse do Claude Code para as tools de conexão (composio e logins diretos): pede o "sim" pelo mesmo registro do
 // OpenClaw e espera. Uso: node aprovacao-hook.mjs --raiz <dir> --estado <dir> --entrada <e> --sessao <uuid> --conexoes a,b
+// Turno de rotina leva também --rotina <id> --rotina-versao <versão>: o que a pessoa aprovou nela passa sem outro "sim".
 // Os argumentos vêm do comando do hook (permissoes.mjs), nunca do JSON de entrada.
 // Fail-closed: negar é sair com 2 e o motivo no stderr; exceção, entrada ilegível, banco fora ou argumento faltando também negam.
 import { ESPERA_MS, esperarAprovacao, servidorDaTool } from "./aprovacao-espera.mjs";
 import { registroNoBanco } from "../aprovacao/aprovacao.mjs";
+import { lerCrons } from "../aprovacao/crons.mjs";
 import { bancoPreguicoso } from "../comum/banco.mjs";
 import { registrarPasso } from "../agente/passos.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
@@ -37,6 +39,7 @@ process.stdin.on("end", async () => {
     const r = await esperarAprovacao({
       registro: registroNoBanco(bancoPreguicoso({ raiz })), entrada, sessao, tool, params: e.tool_input ?? {},
       pessoas: lerPessoas(raiz), lerAgentes: () => lerAgentes(raiz), raiz, conexoes,
+      rotina: { id: arg("rotina"), versao: arg("rotina-versao") }, lerCrons: () => lerCrons(raiz),
       // `pedido` é publica(): o `tipo` dele (do pedido) vem antes, para o do evento valer (aprovacao.mjs eventoDaAprovacao).
       // `passo`: a chamada que o pedido segura, para o painel mostrar "esperando seu sim" nela (e "recusado" se for o caso).
       aoPedido: (pedido) => registrarPasso(estado, sessao, { ...pedido, tipo: "aprovacao", ...(typeof e.tool_use_id === "string" && e.tool_use_id && { passo: e.tool_use_id.slice(0, 120) }) }),

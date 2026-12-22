@@ -1,7 +1,9 @@
 // Histórico das conversas no banco (spec do banco, seção 2): cada pessoa vê só as dela.
-// O painel manda a conversa inteira a cada mudança e a última gravação vence. Conversa do Telegram
-// entra pelo timer (canal 'telegram') e no painel é só leitura. "Apagar" só esconde.
+// O painel manda as mensagens que ele tem a cada mudança, e elas se juntam às do banco (juntar-mensagens.mjs): gravar da tela
+// nunca apaga o que ela não conhecia. Conversa do Telegram entra pelo timer (canal 'telegram') e no painel é só leitura.
+// "Apagar" só esconde.
 import { erro as falha } from "../comum/util.mjs";
+import { juntarDados, planejar } from "./juntar-mensagens.mjs";
 
 export const MAX_HIST = 20, MAX_MSGS = 100;
 const MAX_TEXTO = 200_000, MAX_DADOS = 64_000, MAX_TITULO = 80;
@@ -12,7 +14,7 @@ const CONTA = /^[a-z0-9][a-z0-9-]{0,30}$/; // o mesmo nome de ops/claude-code/co
 // Linhas do banco -> o formato que o painel guardava no navegador.
 function montar(conversas, mensagens) {
   const por = new Map(conversas.map((c) => [c.id, { id: c.id, titulo: c.titulo, quando: c.atualizada.toISOString(), projeto: c.projeto ?? undefined, canal: c.canal, modelo: c.modelo ?? undefined, esforco: c.esforco ?? undefined, contaClaude: c.conta_claude ?? undefined, agente: c.agente ?? undefined, ...(c.titulo_proprio && { tituloProprio: true }), mensagens: [] }]));
-  for (const m of mensagens) por.get(m.conversa)?.mensagens.push({ ...m.dados, role: m.papel, texto: m.texto });
+  for (const m of mensagens) { const { daTela: _, ...dados } = m.dados; por.get(m.conversa)?.mensagens.push({ ...dados, role: m.papel, texto: m.texto }); }
   return [...por.values()];
 }
 
@@ -58,7 +60,7 @@ export async function ultimasPorAgente(banco, pessoa) {
 // Confere o que veio do navegador: o banco só guarda o que o painel sabe desenhar.
 export function validar(entrada) {
   if (!entrada || typeof entrada !== "object") throw falha(400, "Conversa inválida.");
-  const { id, titulo = "", projeto = null, modelo = null, esforco = null, contaClaude = null, agente = null, mensagens } = entrada;
+  const { id, titulo = "", projeto = null, modelo = null, esforco = null, contaClaude = null, agente = null, mensagens, tirar = [] } = entrada;
   if (typeof id !== "string" || !UUID.test(id)) throw falha(400, "Conversa inválida.");
   if (typeof titulo !== "string") throw falha(400, "Título inválido.");
   if (projeto !== null && projeto !== undefined && (typeof projeto !== "string" || !SLUG.test(projeto))) throw falha(400, "Projeto inválido.");
@@ -67,16 +69,61 @@ export function validar(entrada) {
   if (contaClaude !== null && (typeof contaClaude !== "string" || !CONTA.test(contaClaude))) throw falha(400, "Conta do Claude inválida.");
   if (agente !== null && (typeof agente !== "string" || !SLUG.test(agente))) throw falha(400, "Agente inválido.");
   if (!Array.isArray(mensagens) || mensagens.length > MAX_MSGS) throw falha(400, "Mensagens inválidas.");
+  if (!Array.isArray(tirar) || tirar.length > MAX_MSGS || tirar.some((t) => typeof t !== "string" || t.length > MAX_TEXTO)) throw falha(400, "Mensagens inválidas.");
   const linhas = mensagens.map((m, ordem) => {
     if (!m || typeof m !== "object" || !["user", "assistant"].includes(m.role) || typeof m.texto !== "string" || m.texto.length > MAX_TEXTO) throw falha(400, "Mensagens inválidas.");
-    const { role, texto, ...dados } = m;
+    const { role, texto, daTela: _, ...dados } = m;
     if (JSON.stringify(dados).length > MAX_DADOS) throw falha(400, "Mensagem grande demais.");
     return { ordem, papel: role, texto, dados };
   });
-  return { id: id.toLowerCase(), titulo: titulo.replace(/\s+/g, " ").trim().slice(0, MAX_TITULO), projeto: projeto || null, modelo, esforco, contaClaude, agente: agente === "revy" ? null : agente, linhas };
+  return { id: id.toLowerCase(), titulo: titulo.replace(/\s+/g, " ").trim().slice(0, MAX_TITULO), projeto: projeto || null, modelo, esforco, contaClaude, agente: agente === "revy" ? null : agente, linhas, tirar };
 }
 
-export async function salvar(banco, pessoa, entrada) {
+// `daTela` (hora): a mensagem veio da tela antes de o servidor registrar a mesma troca, como no Parar, em que ela não espera a
+// resposta. Por JANELA_DA_TELA o `registrar` completa essa linha em vez de repetir. Não sai de `listar`.
+const JANELA_DA_TELA = 2 * 60_000;
+const canonico = (v) => (Array.isArray(v) ? v.map(canonico) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonico(v[k])])) : v);
+const iguais = (a, b) => JSON.stringify(canonico(a)) === JSON.stringify(canonico(b));
+
+// Grava o plano de `planejar`, só o que mudou. A linha da conversa já está travada pelo upsert de quem chama.
+async function gravarPlano(q, id, banco, chegou, { lista, saem }, { servidor = false } = {}) {
+  const pares = lista.filter((x) => x.i !== undefined && x.j !== undefined);
+  const { rows } = pares.length ? await q("select ordem, dados from mensagens where conversa = $1 and ordem = any($2::int[])", [id, pares.map((x) => banco[x.i].ordem)]) : { rows: [] };
+  const inteiros = new Map(rows.map((r) => [r.ordem, r.dados])), mudam = [], movem = [], entram = [];
+  let ultima = (banco[0]?.ordem ?? 0) - 1;
+  lista.forEach((x, k) => {
+    const s = chegou[x.j], respondida = lista[k + 1]?.papel === "assistant";
+    if (x.i === undefined) { ultima += 1; entram.push({ ...s, ordem: ultima, dados: servidor ? s.dados : { ...s.dados, daTela: Date.now() } }); return; }
+    const d = banco[x.i];
+    if (s) {
+      const antes = inteiros.get(d.ordem), dados = juntarDados(antes, s.dados), texto = x.texto ?? d.texto;
+      // Parou quando a resposta já estava inteira no banco: ela fica como completa.
+      if (x.texto === d.texto && s.texto !== d.texto && antes.parado !== true && !d.texto.includes("_Parado a pedido")) delete dados.parado;
+      // Sem resposta: a tela marca a pergunta que falhou; com a resposta logo depois, a marca não vale mais.
+      if (servidor || (respondida && s.dados.naoLida !== true)) { delete dados.naoLida; delete dados.motivo; }
+      else if (s.dados.naoLida === true && !respondida) { dados.naoLida = true; if (s.dados.motivo) dados.motivo = s.dados.motivo; }
+      if (servidor) delete dados.daTela;
+      if (texto !== d.texto || !iguais(antes, dados)) mudam.push({ ordem: d.ordem, texto, dados });
+    }
+    if (d.ordem > ultima) ultima = d.ordem; else { ultima += 1; movem.push({ de: d.ordem, para: ultima }); }
+  });
+  if (saem.length) await q("delete from mensagens where conversa = $1 and ordem = any($2::int[])", [id, saem.map((i) => banco[i].ordem)]);
+  if (mudam.length) await q("update mensagens m set texto = x.texto, dados = x.dados from jsonb_to_recordset($2::jsonb) as x(ordem int, texto text, dados jsonb) where m.conversa = $1 and m.ordem = x.ordem", [id, JSON.stringify(mudam)]);
+  if (movem.length) {
+    // Em dois passos, pelo negativo: a chave (conversa, ordem) não pode repetir no meio da troca.
+    await q("update mensagens m set ordem = -x.para - 1 from jsonb_to_recordset($2::jsonb) as x(de int, para int) where m.conversa = $1 and m.ordem = x.de", [id, JSON.stringify(movem)]);
+    await q("update mensagens set ordem = -ordem - 1 where conversa = $1 and ordem < 0", [id]);
+  }
+  if (entram.length) await q(
+    "insert into mensagens (conversa, ordem, papel, texto, dados) select $1, x.ordem, x.papel, x.texto, x.dados from jsonb_to_recordset($2::jsonb) as x(ordem int, papel text, texto text, dados jsonb)",
+    [id, JSON.stringify(entram)],
+  );
+}
+// Os campos pesados ficam no banco: o alinhamento só precisa do texto e das marcas.
+const LEVES = "ordem, papel, texto, dados - '{passos,trace,prints,pensamento,aprovacoes}'::text[] as dados";
+
+// `inteira`: troca tudo pelo que veio. Só para quem é dono da conversa inteira (a demonstração), nunca para a tela.
+export async function salvar(banco, pessoa, entrada, { inteira = false } = {}) {
   const c = validar(entrada);
   return banco.transacao(async (q) => {
     // Conversa de outra pessoa ou do Telegram não muda: o update não casa e nada volta.
@@ -88,11 +135,9 @@ export async function salvar(banco, pessoa, entrada) {
       [c.id, pessoa, c.titulo, c.projeto, c.modelo, c.esforco, c.contaClaude, c.agente],
     );
     if (!rows.length) throw falha(404, "Conversa não encontrada.");
-    await q("delete from mensagens where conversa = $1", [c.id]);
-    if (c.linhas.length) await q(
-      "insert into mensagens (conversa, ordem, papel, texto, dados) select $1, x.ordem, x.papel, x.texto, x.dados from jsonb_to_recordset($2::jsonb) as x(ordem int, papel text, texto text, dados jsonb)",
-      [c.id, JSON.stringify(c.linhas)],
-    );
+    if (inteira) await q("delete from mensagens where conversa = $1", [c.id]);
+    const { rows: gravadas } = await q(`select ${LEVES} from mensagens where conversa = $1 order by ordem`, [c.id]);
+    await gravarPlano(q, c.id, gravadas, c.linhas, planejar(gravadas, c.linhas, { tirar: c.tirar }));
     return { id: c.id, quando: rows[0].atualizada.toISOString() };
   });
 }
@@ -101,8 +146,9 @@ export async function salvar(banco, pessoa, entrada) {
 const tituloDe = (texto) => { const t = texto.replace(/\s+/g, " ").trim(); return t ? t.slice(0, 40) + (t.length > 40 ? "…" : "") : "Conversa"; };
 
 // O servidor grava a troca assim que o agente responde, sem esperar o navegador: celular com a tela
-// apagada ou aba fechada perdia a conversa. Acrescenta no fim; o próximo salvar do painel regrava tudo
-// com passos e prints. Conversa de outra pessoa ou do Telegram não muda e volta null.
+// apagada ou aba fechada perdia a conversa. Acrescenta no fim; o próximo salvar do painel completa as linhas
+// com passos e prints. O que a tela gravou antes (o Parar) ou ficou sem resposta (`naoLida`) no fim da conversa é
+// completado, não repetido. Conversa de outra pessoa ou do Telegram não muda e volta null.
 // `opcoes.titulo` vale só ao criar: a conversa aberta por uma rotina já nasce com o nome dela (o `titulo` da entrada é
 // ignorado aqui, como sempre foi).
 export async function registrar(banco, pessoa, entrada, { titulo = null } = {}) {
@@ -116,6 +162,14 @@ export async function registrar(banco, pessoa, entrada, { titulo = null } = {}) 
       [c.id, pessoa, (typeof titulo === "string" && titulo.replace(/\s+/g, " ").trim().slice(0, MAX_TITULO)) || tituloDe(c.linhas.find((l) => l.papel === "user")?.texto ?? ""), c.projeto, c.modelo, c.esforco, c.contaClaude, c.agente],
     );
     if (!rows.length) return null;
+    const { rows: ultimas } = await q(`select * from (select ${LEVES} from mensagens where conversa = $1 order by ordem desc limit ${MAX_MSGS}) x order by ordem`, [c.id]);
+    const solta = (m) => (m.papel === "user" && m.dados.naoLida === true) || Date.now() - m.dados.daTela < JANELA_DA_TELA;
+    const fim = ultimas.slice(ultimas.findLastIndex((m) => !solta(m)) + 1);
+    if (fim.length) {
+      const plano = planejar(fim, c.linhas, { servidor: true });
+      // Sobrou resposta da tela que não é a desta troca: é outra troca com a mesma pergunta, e esta entra inteira no fim.
+      if (plano.pares && !plano.sozinhas.some((m) => m.papel === "assistant")) { await gravarPlano(q, c.id, fim, c.linhas, plano, { servidor: true }); return { id: c.id }; }
+    }
     if (c.linhas.length) await q(
       `insert into mensagens (conversa, ordem, papel, texto, dados)
        select $1, coalesce((select max(ordem) from mensagens where conversa = $1), -1) + 1 + x.ordem, x.papel, x.texto, x.dados

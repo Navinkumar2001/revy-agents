@@ -42,6 +42,11 @@ export const eDeUmaVez = (c) => {
 };
 // Desligada pela tela de rotinas (peça 11): fica no arquivo e não roda. Sem o campo, ligada.
 export const rotinaLigada = (c) => c?.ligada !== false;
+// A rotina como está no arquivo agora, ou null se saiu ou foi desligada: a rodada lê a lista uma vez e pode levar minutos, e
+// nesse meio-tempo a pessoa desliga uma ou apaga o agente dela.
+export function rotinaAgora(raiz, id) {
+  try { return lerCrons(raiz).find((c) => c.id === id && rotinaLigada(c)) ?? null; } catch { return null; }
+}
 // A última execução de cada cron, em palavras, pelo crons.log. Sem isto o agente dizia "não rodou" de uma rotina
 // que rodou e respondeu NADA A ENVIAR (11 nov 2026), e propunha outra no lugar.
 export function ultimasExecucoes(raiz) {
@@ -451,12 +456,14 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
   if (lista.length && typeof cadastrada !== "function") throw new Error("rodarDevidos: falta cadastrada(pessoa)");
   const inicio = relogio();
   const adiados = [];
-  for (const [i, c] of lista.entries()) {
+  for (const [i, { id }] of lista.entries()) {
     if (relogio() - inicio >= orcamentoMs) {
-      adiados.push(c.id);
+      adiados.push(id);
       continue;
     }
-    anotarEstado(lista.slice(i + 1).map((x) => x.id), c.id);
+    const c = rotinaAgora(raiz, id);
+    if (!c) continue;
+    anotarEstado(lista.slice(i + 1).map((x) => x.id), id);
     if (!cadastrada(c.pessoa)) {
       registrar({ id: c.id, pessoa: c.pessoa, erro: "pessoa não cadastrada" });
       falhas.push({ id: c.id, erro: "pessoa não cadastrada", causa: "pessoa removida" });

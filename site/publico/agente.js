@@ -180,7 +180,7 @@ function abrirApagar() {
   const n = minhas?.length ?? 0;
   const sim = document.getElementById('apagar-sim'), msg = document.getElementById('apagar-erro');
   document.getElementById('apagar-titulo').textContent = tx`Apagar ${agente.nome}?`;
-  document.getElementById('apagar-texto').textContent = tx`${agente.nome} sai da equipe.${n === 1 ? tx(' A rotina dele passa para a Revy.') : n > 1 ? tx` As ${n} rotinas dele passam para a Revy.` : ''} Os arquivos dele são apagados.`;
+  document.getElementById('apagar-texto').textContent = tx`${agente.nome} sai da equipe.${n === 1 ? tx(' A rotina dele passa para a Revy, desligada, e só volta a rodar se você ligar.') : n > 1 ? tx` As ${n} rotinas dele passam para a Revy, desligadas, e só voltam a rodar se você ligar.` : ''} Os arquivos dele são apagados.`;
   msg.textContent = ''; sim.textContent = tx`Apagar ${agente.nome}`; sim.disabled = false;
   sim.onclick = async () => {
     const nao = document.getElementById('apagar-nao');

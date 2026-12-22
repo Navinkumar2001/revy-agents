@@ -27,6 +27,7 @@ import { configMcpMemoria } from '../../ops/claude-code/memoria-mcp.mjs';
 import { configMcpRotina } from '../../ops/claude-code/rotina-mcp.mjs';
 import { configMcpEquipe } from '../../ops/claude-code/equipe-mcp.mjs';
 import { regraDeIdioma } from '../../ops/agente/idioma.mjs';
+import { notaDoNome } from '../../ops/agente/nome-do-agente.mjs';
 import { contextoParaClaudeCode, quemAprende } from '../../ops/empresa/preferencias.mjs';
 import { mcpDaEntrada } from '../../ops/claude-code/conexoes-mcp.mjs';
 import { idDaEntrada, lerAgentes, REVY, tipoDoAgente } from '../../ops/agente/agentes.mjs';
@@ -50,6 +51,7 @@ import { fraseDoLimite, criarFluxo } from '../../ops/claude-code/fluxo.mjs';
 import { criarVagas } from '../../ops/claude-code/vagas.mjs';
 import { criarFalhas } from './falhas.mjs';
 import { executar } from '../../ops/claude-code/proc.mjs';
+import { custoDaChamada } from '../../ops/operacao/consumo.mjs';
 import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PROVEDORES_CLAUDE_CODE, SEM_CHAVE_DO_DEEPSEEK, ehClaudeCode, ehClaudeCodeOpencode } from '../../ops/agente/modelo.mjs';
 import { erro, validarTexto } from './skills.mjs';
 import { MAX_ANEXOS, NOME_GERADO, levarFotosAoAgente } from './anexos.mjs';
@@ -60,6 +62,7 @@ import { LIMITE as LIMITE_DE_AJUDANTES, orientacao } from '../../ops/agente/ajud
 import { esquecerAjudantes, pastaDosAjudantes } from '../../ops/claude-code/ajudantes-pasta.mjs';
 import { semFormatoDoPainel } from '../publico/formato-do-painel.mjs';
 import { AVISO_RETOMOU, lerNotaDoHistorico } from './historico-da-conversa.mjs';
+import { criarVisto, ehTrabalho, trocaDe } from './visto-por-motor.mjs';
 
 // `alvo` fica abaixo de `base` (não é a própria base nem sai dela por ..).
 const dentroDe = (base, alvo) => { const r = relative(resolve(base), resolve(alvo)); return r !== '' && r !== '..' && !r.startsWith(`..${sep}`) && !isAbsolute(r); };
@@ -195,6 +198,7 @@ const CAMPOS_DO_ERRO = ['cancelado', 'limite', 'janelas', 'gasto'];
 export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null, historico = null }) {
   const bin = binario ?? BINARIO(env);
   ciclo ??= criarCiclo({ raiz, reposDir, agora, env });
+  const visto = criarVisto({ raiz });
   const ocupados = new Map();
   // Cada turno solta só a trava que ele mesmo pegou (a entrada é o token): o finally de um não apaga a de outro.
   const soltarTrava = (trava, dono) => { if (ocupados.get(trava) === dono) ocupados.delete(trava); };
@@ -240,6 +244,19 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // Claude Code (DeepSeek): a chave do OpenCode, e o provedor que o `rodar` usa no lugar da conta.
   const chaveDoOpencode = () => env[PROVEDORES_CLAUDE_CODE[CLAUDE_CODE_DEEPSEEK.ref].chave]?.trim() || null;
   const provedorDoOpencode = (chave, ref) => ({ ...PROVEDORES_CLAUDE_CODE[ref], chave });
+  // O custo estimado de cada turno na chave do OpenCode (na assinatura não há: ela não cobra por resposta) vai a quem o painel
+  // pôs em `contarGasto`, para o Consumo. Chat, retomada, rotina e Telegram passam todos por aqui.
+  let aoGastar = null;
+  const contarGasto = (fn) => { aoGastar = fn; };
+  // Soma os processos de um turno (`contar`) e grava uma linha no fim (`gravar`). Sem preço na tabela, não grava.
+  function gastoDoTurno({ pessoa, conversa, modelo }) {
+    let custo = 0;
+    const ref = ehClaudeCodeOpencode(modelo) ? `opencode-go/${PROVEDORES_CLAUDE_CODE[modelo].modelo}` : null;
+    return {
+      contar(r) { const g = ref ? r?.gasto : null; if (g) custo += custoDaChamada(ref, { input: g.entrada, output: g.saida, cacheRead: g.cacheLido, cacheWrite: g.cacheEscrito }) ?? 0; return r; },
+      async gravar() { if (custo > 0 && aoGastar) { try { await aoGastar({ pessoa, conversa, modelo: ref, custo }); } catch { /* sem banco: o turno já foi */ } } },
+    };
+  }
   // Conta e provedor de um turno (chat, resumo e etapa do card). Não lança nem mexe em disco: sem a chave do OpenCode volta
   // `{ semChave: true }` e quem chama decide o erro (o 503 do chat, o Error da etapa). DeepSeek e Ember rodam sem conta
   // (`conta: null`), sem login nem limite da assinatura. `preparar()` cria a pasta da conta (ou a do OpenCode) e devolve o
@@ -306,6 +323,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const memoria = contextoParaClaudeCode(raiz, pessoa, agente || REVY);
       if (memoria) sistema = [sistema, memoria].filter(Boolean).join('\n\n');
     }
+    const nome = notaDoNome(raiz, agente);
+    if (nome) sistema = [sistema, nome].filter(Boolean).join('\n\n');
     const noIdioma = regraDeIdioma(raiz, pessoa);
     if (noIdioma) sistema = [sistema, noIdioma].filter(Boolean).join('\n\n');
     if (perfil.orientacao) sistema = [sistema, orientacao(perfil.orientacao)].filter(Boolean).join('\n\n');
@@ -326,8 +345,10 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // do navegador, da prospecção, da memória e da rotina, o hook de aprovação (com a entrada e a sessão da conversa) e o dos
   // ajudantes (`ajudantes`: `{ script, pasta, limite? }` ou null). Toda entrada escreve; o agente de Prospecção do chat tem a
   // configuração dele (`prospeccaoDoAgente`: `{ pastaDoAgente, raiz, mcp }`), sem terminal.
-  function settingsDaEntrada({ p, soLeitura, pessoa, agente, id, extras, ajudantes, prospeccaoDoAgente = null }) {
-    const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(extras.mcpConfig?.mcpServers.navegador), prospeccao: extras.prospeccao, aprende: extras.aprende, rotina: extras.rotina, equipe: extras.equipe, conexoes: extras.conexoes, aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, ajudantes, node: process.execPath, script: HOOK, reposDir };
+  function settingsDaEntrada({ p, soLeitura, pessoa, agente, id, extras, ajudantes, prospeccaoDoAgente = null, rotina = null }) {
+    // Turno de rotina: o hook confere a ação contra o que a pessoa aprovou nela. Id ou versão fora do formato: segue pedindo o "sim".
+    const daRotina = /^[a-z0-9-]{1,80}$/i.test(rotina?.id ?? '') && /^[0-9a-f]{1,64}$/.test(rotina?.versao ?? '') ? ['--rotina', rotina.id, '--rotina-versao', rotina.versao] : [];
+    const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(extras.mcpConfig?.mcpServers.navegador), prospeccao: extras.prospeccao, aprende: extras.aprende, rotina: extras.rotina, equipe: extras.equipe, conexoes: extras.conexoes, aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id, ...daRotina] }, ajudantes, node: process.execPath, script: HOOK, reposDir };
     return prospeccaoDoAgente ? configuracaoDoAgenteProspeccao({ ...sessao, ...prospeccaoDoAgente }) : configuracaoDaSessao({ ...sessao, escrita: true });
   }
 
@@ -406,7 +427,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // Retomada depois de o painel reiniciar (retomar-chat.mjs): `nota` vai antes do pedido (o andamento segue com o texto do dono);
   // `meioAntes` são as do meio do turno cortado, que entram na conversa antes da resposta, como lidas; `aoMeio(lista)` recebe as
   // do meio a cada mudança (chegou, foi lida), para o painel guardar o turno em curso em disco.
-  async function enviar({ texto, conversa, esforco, pessoa, conta = 'pessoal', anexos, modelo = CLAUDE_CODE.ref, agente = null, skill = null, chamada = false, projeto = null, resumo = null, ouvirNoMeio = false, nota: notaDeFora = null, meioAntes = [], aoMeio = null, aoProcesso = null }) {
+  async function enviar({ texto, conversa, esforco, pessoa, conta = 'pessoal', anexos, modelo = CLAUDE_CODE.ref, agente = null, skill = null, chamada = false, projeto = null, resumo = null, ouvirNoMeio = false, nota: notaDeFora = null, meioAntes = [], aoMeio = null, aoProcesso = null, rotina = null }) {
     let arquivos;
     ({ texto, arquivos } = conferirMensagem({ texto, anexos, pessoa }));
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
@@ -473,11 +494,16 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     const doMeio = (lidas) => entrada.meio.filter((m) => m.lida === lidas).map(({ id: idm, texto: t, anexos: a, quando }) => ({ id: idm, texto: t, ...(a.length && { anexos: a }), quando }));
     const cortesValidos = meio.cortesValidos;
     // `partes`: a troca na ordem do tempo, [{ fala } | { meio: id }], só quando alguma lida cortou o turno (server.mjs grava assim).
+    // O Claude chegou a trabalhar neste turno? Então leu a nota do outro motor, mesmo que o turno falhe ou pare depois.
+    let trabalhou = false;
     const comMeio = (r) => {
       const noMeio = doMeio(true), naoLidas = doMeio(false);
       const partes = noMeio.length ? partesDoTurno(cortesValidos(), r.mensagem ?? '').map((x) => (x.tipo === 'meio' ? { meio: x.id } : { fala: mascarar(separarResumo(x.texto).resposta, segredos()) })) : [];
       if (partes.length) partes[partes.findLastIndex((x) => 'fala' in x)].fala = r.mensagem ?? '';
-      return { ...r, ...(noMeio.length && { noMeio }), ...(naoLidas.length && { naoLidas }), ...(partes.length > 1 && { partes }) };
+      const saida = { ...r, ...(noMeio.length && { noMeio }), ...(naoLidas.length && { naoLidas }), ...(partes.length > 1 && { partes }) };
+      // O que sai do turno passa a faltar ao gateway (visto-por-motor.mjs).
+      visto.respondeu('claude', id, trocaDe(doDono, saida), segredos(), { emDia: !saida.parado || trabalhou });
+      return saida;
     };
     // A vaga global do processo `claude` sai logo antes do ocupados.set: daqui ao try não há throw, e o finally a solta.
     const soltarVaga = vagas.tentar();
@@ -485,9 +511,10 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     ocupados.set(trava, entrada);
     falhas.limpar(pessoa, id);
     const { passo, aoEvento: gravarEvento } = passosDoTurno(id);
-    const aoEvento = (e) => { const antes = meio.evento(e); if (antes) gravarEvento(antes); gravarEvento(e); };
+    const aoEvento = (e) => { trabalhou ||= ehTrabalho(e); const antes = meio.evento(e); if (antes) gravarEvento(antes); gravarEvento(e); };
     // Execução do agente de Prospecção (token do MCP): fecha logo que o claude acaba e, sem falta, no finally.
     let execProsp = null, notaDoCartao = null;
+    const gasto = gastoDoTurno({ pessoa, conversa: id, modelo });
     const soltarExecucao = async (estado) => { if (execProsp) { const e = execProsp; execProsp = null; try { await fecharExecucao(prospeccaoDoPainel.banco, e.id, estado); } catch (err) { console.error(`Painel: não fechei a execução da prospecção: ${err?.message ?? err}`); } } };
     try {
       // Repo: o da conversa (fixo desde a primeira mensagem) ou o que a mensagem cita; sem nenhum, o brain.
@@ -582,7 +609,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       } });
       const { mcpConfig, semNavegador } = extras;
       const sistema = [extras.sistema, notaDaPasta(pastaPropria)].filter(Boolean).join('\n\n');
-      const settingsDoTurno = soLeituraEm(settingsDaEntrada({ p, soLeitura, pessoa, agente, id, extras,
+      const settingsDoTurno = soLeituraEm(settingsDaEntrada({ p, soLeitura, pessoa, agente, id, extras, rotina,
         ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: pastaDosAjudantes(raiz) } : null,
         prospeccaoDoAgente: ehProspeccao ? { pastaDoAgente: pastaProspeccao, raiz, mcp: execProsp !== null } : null }), pastasLidas);
       const settings = ehAgente ? semReescreverOAgente(settingsDoTurno, pastaPropria) : settingsDoTurno;
@@ -598,6 +625,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // o texto e só desta conversa da pessoa (historico-da-conversa.mjs). Conversa nova não tem o que contar e segue igual.
       const doBanco = p.primeira ? await lerNotaDoHistorico(historico, { pessoa, conversa: id, atual: doDono, segredos: segredos() }) : null;
       if (doBanco) avisos.unshift(doBanco.nota);
+      // Sessão que existe: só o que foi dito no gateway desde a última resposta daqui.
+      const doOutro = doBanco ? null : visto.nota('claude', id, segredos());
+      if (doOutro) avisos.unshift(doOutro);
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       // O turno anterior desta conversa já fechou (Parar, painel reiniciado): os ajudantes dele que o hook ainda conta não existem.
       esquecerAjudantes(raiz, id);
@@ -606,7 +636,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         ...(ouvirNoMeio && { entradaAberta: true, aoControle: lerNoMeio, aoLida: leu }),
         ...(typeof aoProcesso === 'function' && { aoProcesso }),
         // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
-        aoSessao: () => ciclo.iniciou(id), ...troca });
+        aoSessao: () => ciclo.iniciou(id), ...troca }).then(gasto.contar, (e) => { gasto.contar(e); throw e; });
       // Mensagem do meio lida e sem resposta (semRespostaNoMeio): mais um turno na mesma sessão, só para responder a ela. Os passos
       // dele entram no bloco ao vivo; o texto não (o parcial tomaria o lugar da resposta final na tela): ele volta em
       // `respostaAoMeio` e entra na conversa logo depois da final (troca-do-turno.mjs, conversa.js concluir). Falhar aqui não
@@ -638,7 +668,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           // mensagens gravadas), com a nota de antes.
           const h = await lerNotaDoHistorico(historico, { pessoa, conversa: id, atual: doDono, segredos: segredos() });
           retomou = Boolean(h);
-          try { r = await rodarCom(true, `${[h?.nota ?? NOTA_RECOMECO, ...(nota && !avisos.includes(nota) ? [nota] : []), ...avisos].join('\n')}\n\n${texto}`); } finally { entrada.controle = null; }
+          try { r = await rodarCom(true, `${[h?.nota ?? NOTA_RECOMECO, ...(nota && !avisos.includes(nota) ? [nota] : []), ...(h ? avisos.filter((a) => a !== doOutro) : avisos)].join('\n')}\n\n${texto}`); } finally { entrada.controle = null; }
           // Se o claude não gravou a sessão nem agora, o próximo --resume falha de novo: o log diz onde ela devia estar.
           if (!r?.erro) console.error(`Painel: depois do recomeço da conversa ${id}, ${ondeEstaASessao({ configDir: pastaDeConfig(envConta), cwd: p.cwd, sessao: id })}.`);
         }
@@ -740,8 +770,9 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       return comMeio({ mensagem, custo: null, modelo, uso: r.uso, ...(conta && { conta }), ...(p.branch && { branch: p.branch }), ...(respostaAoMeio && { respostaAoMeio }) });
     } catch (e) {
       falhas.anotar(pessoa, id, e?.message ?? String(e));
+      if (trabalhou) visto.leu('claude', id);
       throw e;
-    } finally { entrada.ouvindo = false; passo({ tipo: 'fim' }); soltarTrava(trava, entrada); soltarVaga(); await soltarExecucao('interrompida').catch(() => {}); }
+    } finally { entrada.ouvindo = false; passo({ tipo: 'fim' }); soltarTrava(trava, entrada); soltarVaga(); await soltarExecucao('interrompida').catch(() => {}); await gasto.gravar(); }
   }
 
   // Mensagem do dono com o turno do Claude Code em curso nesta conversa: vai ao stdin do processo e entra na próxima pausa entre
@@ -805,6 +836,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const doResumo = { dono: pessoa, conversa: id, texto: '', resumo: true, desde: agora(), parar, fase: 'rodando', conta, esforco: null, modelo, agente: null };
     ocupados.set(trava, doResumo);
     let r;
+    const gasto = gastoDoTurno({ pessoa, conversa: id, modelo });
     try {
       r = await rodar({ bin, binArgs, cwd: salvo.cwd, texto: PEDIDO_DE_RESUMO, sessao: id, primeira: false, settings: configuracaoRestrita([]), ferramentas: '', livre: false, leitura: true, mcpConfig: null, sistema: null, provedor, sinal: parar.signal, ...(envConta && { env: envConta }) });
     } catch (e) {
@@ -812,7 +844,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       if (e?.limite) throw erro(429, fraseDaConta(e.limite));
       console.error(`Painel: o resumo do Claude Code falhou: ${e?.message ?? e}`);
       throw erro(502, 'O agente não conseguiu resumir. Tente de novo.');
-    } finally { soltarTrava(trava, doResumo); soltarVaga(); }
+    } finally { soltarTrava(trava, doResumo); soltarVaga(); gasto.contar(r); await gasto.gravar(); }
     if (r?.erro) {
       if (r.limite) throw erro(429, fraseDaConta(r.limite));
       if (SEM_CONVERSA.test(r.erro)) throw erro(409, 'O Claude não achou a sessão desta conversa. Resuma à mão ou continue nela.');
@@ -1050,5 +1082,5 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     return promessa;
   }
 
-  return { ciclo, vagas, estado, enviar, mensagemNoMeio, naFrente, resumir, rodarEtapa, rodarRotina, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, limpar: () => ciclo.limparParadas() };
+  return { ciclo, vagas, contarGasto, estado, enviar, mensagemNoMeio, naFrente, resumir, rodarEtapa, rodarRotina, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, limpar: () => ciclo.limparParadas() };
 }
