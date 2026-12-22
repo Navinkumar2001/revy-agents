@@ -13,17 +13,18 @@ import { criarServidor } from './server.mjs';
 
 const MIN = 60_000, T0 = Date.UTC(2026, 11, 22, 12, 0);
 
-// Relógio falso e contas de mentira: `passar(n)` anda n minutos, com um tique por minuto, como o painel faz.
-function montar({ contas = { pessoal: null, trabalho: null, 'opencode:go': null }, falha = new Set(), semLogin = new Set() } = {}) {
-  let t = T0;
+// Relógio falso e contas de mentira: `passar(n)` anda n minutos, com um tique por minuto, como o painel faz. Cada leitura leva
+// `demora` ms, como a de verdade; o tique que chega no meio de uma leitura é pulado. `desvio(n)`: quanto o tique n sai da hora.
+function montar({ demora = 5_000, desvio = () => 0, contas = { pessoal: null, trabalho: null, 'opencode:go': null }, falha = new Set(), semLogin = new Set() } = {}) {
+  let t = T0, minuto = 0;
   const lidas = [], lidoEm = { ...contas };
   const uso = criarUsoRecente({ agora: () => t });
   const leitura = criarLeituraDoUso({
     emUso: uso.emUso, agora: () => t,
     contas: async () => Object.keys(lidoEm).map((id) => ({ id, lidoEm: lidoEm[id], logada: !semLogin.has(id) })),
-    ler: async (id) => { lidas.push([id, (t - T0) / MIN]); if (falha.has(id)) throw new Error('fora do ar'); lidoEm[id] = t; },
+    ler: async (id) => { lidas.push([id, minuto]); t += demora; if (falha.has(id)) throw new Error('fora do ar'); lidoEm[id] = t; },
   });
-  const passar = async (minutos) => { for (let i = 0; i < minutos; i++) { t += MIN; await leitura.tique(); } };
+  const passar = async (minutos) => { for (let i = 0; i < minutos; i++) { const hora = T0 + ++minuto * MIN + desvio(minuto); if (hora < t) continue; t = hora; await leitura.tique(); } };
   // Uma resposta em curso: `acabar()` a termina.
   const responder = () => { let acabar; const fim = uso.durante(() => new Promise((ok) => { acabar = ok; })); return async () => { acabar(); await fim; }; };
   return { lidas, lidoEm, leitura, passar, responder, de: (id) => lidas.filter(([x]) => x === id).map(([, m]) => m) };
@@ -36,6 +37,24 @@ test('com uma resposta em curso, todas as contas e o OpenCode são lidos a cada 
   for (const id of ['pessoal', 'trabalho', 'opencode:go']) assert.deepEqual(m.de(id), [10, 20], id);
 });
 
+test('a leitura demorada não atrasa a seguinte: segue de 10 em 10 minutos, com o relógio do tique adiantado ou atrasado', async () => {
+  for (const demora of [0, 200, 5_000, 25_000, 60_000]) for (const desvio of [() => 0, (n) => (n % 20 ? 40 : -40)]) {
+    const m = montar({ demora, desvio });
+    m.responder();
+    await m.passar(41);
+    for (const id of ['pessoal', 'trabalho', 'opencode:go']) assert.deepEqual(m.de(id), [1, 11, 21, 31, 41], `${id}, ${demora} ms`);
+  }
+});
+
+test('leitura de fora (botão ou fim de resposta) depois da automática: a próxima espera 10 minutos inteiros dela', async () => {
+  const m = montar({ contas: { pessoal: null } });
+  m.responder();
+  await m.passar(5);
+  m.lidoEm.pessoal = T0 + 5.5 * MIN;
+  await m.passar(15);
+  assert.deepEqual(m.de('pessoal'), [1, 16], 'aos 15 minutos ela tinha 9 e meio');
+});
+
 test('sem uso não há leitura; depois da última resposta as leituras param, porque ler não conta como uso', async () => {
   const m = montar();
   await m.passar(8 * 60);
@@ -43,7 +62,7 @@ test('sem uso não há leitura; depois da última resposta as leituras param, po
   const acabar = m.responder();
   await m.passar(1); await acabar();
   await m.passar(8 * 60);
-  assert.deepEqual(m.de('pessoal'), [481], 'uma vez com a resposta em curso, e mais nenhuma na noite inteira');
+  assert.deepEqual(m.de('pessoal'), [481, 491], 'uma com a resposta em curso, outra 9 min e 45 s depois do fim dela, e mais nenhuma na noite inteira');
 });
 
 test('resposta curta, que começa e acaba entre dois tiques, também conta como uso por 10 minutos', async () => {
@@ -67,7 +86,7 @@ test('leitura que falha mantém o número antigo, não segura as outras e só é
   assert.deepEqual(m.de('pessoal'), [1, 11]);
   assert.deepEqual(m.de('trabalho'), [1, 11]);
   assert.equal(m.lidoEm.pessoal, velha);
-  assert.equal(m.lidoEm.trabalho, T0 + 11 * MIN);
+  assert.equal(m.lidoEm.trabalho, T0 + 11 * MIN + 10_000, 'a hora de quando a leitura acabou');
 });
 
 test('uma conta por vez, sem dois tiques ao mesmo tempo, e o tique nunca lança', async () => {
