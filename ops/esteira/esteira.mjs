@@ -403,6 +403,14 @@ function discordanciasDe(resultado, retorno) {
   return casadas;
 }
 
+// A instalação das dependências (`preparo`) que falhou por causa do computador, não do repo: o que faltou, em palavras, ou null.
+const SEM_REDE = /\b(?:ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|ERR_SOCKET_TIMEOUT)\b/;
+const SEM_DISCO = /\bENOSPC\b|no space left on device/i;
+function faltouNoComputador(r) {
+  if (r?.ok !== false || r.fase !== "preparo") return null;
+  return SEM_DISCO.test(r.saida) ? "acabou o espaço em disco" : SEM_REDE.test(r.saida) ? "a internet ou o servidor de pacotes não respondeu" : null;
+}
+
 export function criarEsteira({
   raiz, banco, claudeCode, ciclo, sincronizar, conversas, agora = () => Date.now(), registrarPasso = () => {},
   durante = (fn) => fn(), limites = { ler: lerLimites }, checagem = { rodarChecagem, checagemDoBrain }, base = { rodarNaBase }, env = process.env, home = homedir(),
@@ -1282,9 +1290,16 @@ export function criarEsteira({
     // Lote que não é o último: a checagem roda só os testes do que mudou desde a última verde; o último olha o card inteiro.
     const lote = loteDoCard(card);
     const desde = desdeDoCard(card, await eventos(banco, numero));
-    const r = await naFase(numero, "testes", (sinal) => checar(card, juntos(entrada?.parar.signal, sinal), () => dizer(numero, "testes", LINHAS.testes), { desde, despacho }));
+    const r = await naFase(numero, "testes", async (sinal) => {
+      const rodar = () => checar(card, juntos(entrada?.parar.signal, sinal), () => dizer(numero, "testes", LINHAS.testes), { desde, despacho });
+      const primeira = await rodar();
+      return faltouNoComputador(primeira) ? rodar() : primeira;
+    });
     if (r.travar) return travar(numero, r.travar, despacho);
     if (r.semMemoria) return travarSemChecagem(numero, `${FALTOU_MEMORIA} Feche o que não usa no computador e retome o card.`, despacho);
+    // O Dev não conserta a rede nem o disco: devolver a ele gastava três voltas e travava com um motivo que não era esse.
+    const faltou = faltouNoComputador(r);
+    if (faltou) return travarSemChecagem(numero, `Não consegui instalar as dependências do projeto: ${faltou}. Retome o card quando isso voltar.`, despacho);
     // Teste que falha às vezes (22 dez 2026: três voltas do Dev, 25 min cada, por três testes instáveis diferentes): os que caíram
     // rodam de novo, sozinhos. Passaram: segue como verde, com o aviso de quais foram.
     let instaveis = null;

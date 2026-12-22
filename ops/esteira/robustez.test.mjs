@@ -277,3 +277,33 @@ test("repo com a branch padrão master: a falha que ela já tem não volta ao De
   assert.deepEqual(refs, ["origin/master"]);
   assert.equal((await lerCard(banco, c.numero)).estado, "pr-pronta");
 });
+
+test("npm ci sem rede ou sem disco: a checagem repete uma vez; se passar, segue sem o Dev", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let n = 0;
+  const m = montar(t, banco, { checagem: { rodarChecagem: async () => (++n === 1 ? { ok: false, saida: "npm error code ETIMEDOUT", assinatura: "a", fase: "preparo", codigo: 1 } : { ok: true, saida: "ok", assinatura: "" }) } });
+  const c = await cardEm(m, banco);
+  await m.esteira.tique(); await m.esteira.ocioso();
+  assert.equal((await lerCard(banco, c.numero)).estado, "pr-pronta");
+  assert.equal(n, 2); assert.equal(m.chamadas.length, 1);
+});
+
+test("npm ci que falha duas vezes por rede: o card trava com o motivo de verdade; a falha de preparo que é do código segue ao Dev", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const [saida, frase] of [["npm error code ENOTFOUND registry.npmjs.org", /internet/], ["npm error ENOSPC: no space left on device", /disco/]]) {
+    let n = 0;
+    const m = montar(t, banco, { checagem: { rodarChecagem: async () => { n++; return { ok: false, saida, assinatura: "a", fase: "preparo", codigo: 1 }; } } });
+    const c = await cardEm(m, banco);
+    await m.esteira.tique(); await m.esteira.ocioso();
+    const depois = await lerCard(banco, c.numero);
+    assert.equal(depois.estado, "travou"); assert.match(depois.motivo, frase);
+    assert.equal(n, 2); assert.equal(m.chamadas.length, 1, "o Dev não foi chamado para uma falha que não é dele");
+    assert.equal((await tipos(banco, c.numero, "wip")).length, 1);
+  }
+  let n = 0;
+  const m = montar(t, banco, { rodar: async (_, vez) => (vez === 1 ? DEV : nunca()), checagem: { rodarChecagem: async () => { n++; return { ok: false, saida: "npm error `npm ci` can only install packages when your package.json and package-lock.json are in sync", assinatura: "a", fase: "preparo", codigo: 1 }; } } });
+  const c = await cardEm(m, banco);
+  await m.esteira.tique(); await m.esteira.ocioso();
+  assert.equal(n, 1); assert.equal((await lerCard(banco, c.numero)).estado, "na-fila");
+  assert.equal((await tipos(banco, c.numero, "volta")).at(-1).dados.origem, "checagem");
+});
