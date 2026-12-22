@@ -6,5 +6,5 @@ form.addEventListener("submit", async (e) => {
   e.preventDefault();
   erro.textContent = "";
   const resposta = await window.revy.salvarEndereco(campo.value);
-  if (!resposta.ok) erro.textContent = resposta.erro;
+  if (!resposta.ok) erro.textContent = RevyTextos.traduzir(resposta.erro);
 });

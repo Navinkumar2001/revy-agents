@@ -10,7 +10,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node
 import { join, resolve } from "node:path";
 import { lerIntegracoesAtivas } from "../conexoes/integracoes.mjs";
 import { scriptsDoCabecalho, validarCasos } from "./scripts.mjs";
-import { problemasDaSkill } from "./skills.mjs";
+import { corpoDaSecao, MARCADOR_VAZIO, problemasDaSkill } from "./skills.mjs";
 import { lerContas } from "../claude-code/contas.mjs";
 import { moduloLigado } from "../comum/cliente.mjs";
 import { moduloDesligado, nomeDeSkillDoMotor, origemDaSkill, pastaSoComLog, SO_DO_WORKSPACE } from "./skills-do-motor.mjs";
@@ -30,7 +30,6 @@ export const LIMITE_ENTRADA = 8.5 * 1024;
 
 const DATADO = /^\d{4}-\d{2}-\d{2}/;
 const FATO_COM_DATA = /^- \d{4}-\d{2}-\d{2}: \S/;
-const MARCADOR_VAZIO = /^_?\(?o agente escreve aqui/i;
 
 function ler(caminho) {
   return readFileSync(caminho, "utf8");
@@ -212,8 +211,7 @@ export function lint(raiz = RAIZ, { motor = raizDoMotor() } = {}) {
     for (const t of (fm.tools ?? "").split(",").map((s) => s.trim()).filter(Boolean)) {
       if (!tools.has(t)) tool(`\`${t}\` não consta no TOOLS.md`, rel(arq));
     }
-    const ap = texto.match(/^## Aprendizados\s*$([\s\S]*?)(?=^## |(?![\s\S]))/m);
-    const corpo = ap ? ap[1].trim() : "";
+    const corpo = (corpoDaSecao(texto, "Aprendizados") ?? "").trim();
     if (!corpo || MARCADOR_VAZIO.test(corpo)) vazio("Aprendizados vazio", rel(arq));
   }
 

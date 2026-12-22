@@ -222,7 +222,7 @@ export function itemDoAviso(a, { novo = false, agentes = {} } = {}) {
       pri: link ? { rotulo: /^\/prospeccao/.test(link) ? tx('Ver no Quadro') : tx('Abrir conversa'), acao: 'link', href: link } : null, sec: null, onde: `${quem.nome} · ${hora}`, vence: null, novo, falhou: false };
   }
   if (a.tipo === 'rotina') titulo = tx`A rotina ${a.titulo} terminou.`;
-  else if (a.tipo === 'lembrete') titulo = linhas.length === 1 && linhas[0].length <= 140 && /^lembrete/i.test(linhas[0]) ? ponto(linhas.shift()) : tx`Lembrete: ${ponto(minuscula(a.titulo))}`;
+  else if (a.tipo === 'lembrete') titulo = linhas.length === 1 && linhas[0].length <= 140 && /^(?:lembrete|reminder)/i.test(linhas[0]) ? ponto(linhas.shift()) : tx`Lembrete: ${ponto(minuscula(a.titulo))}`;
   else titulo = ponto(maiuscula(a.titulo));
   if (linhas.length && mesmoTexto(linhas[0], a.titulo)) linhas.shift();
   const texto = linhas.join('\n'), longo = texto.length > 180;

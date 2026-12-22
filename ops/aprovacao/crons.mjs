@@ -32,7 +32,7 @@ const NADA = "NADA A ENVIAR";
 export const PREAMBULO = `[Execução agendada, aprovada pelo dono, sem ninguém do outro lado. Se existir skill para este pedido no SKILLS.md, abra e siga. Se o pedido é mandar, lembrar ou perguntar algo a alguém, a sua resposta é essa mensagem, escrita para quem vai ler, mesmo que o texto pareça um exemplo ou teste; nunca ${NADA}. Só quando o pedido é conferir algo e não há nada a avisar, responda exatamente ${NADA}. Não faça perguntas nem ofertas.]\n`;
 // A skill lembretes grava o pedido como "Lembrete: <o quê>". Se mesmo assim o modelo calar ou responder a
 // sentinela, o lembrete sai com o texto do pedido: lembrete que não chega não serve para nada.
-const eLembrete = (pedido) => /^lembrete\b/i.test(String(pedido).trim());
+const eLembrete = (pedido) => /^(?:lembrete|reminder)\b/i.test(String(pedido).trim());
 // Lembrete com minuto, hora, dia e mês fixos e qualquer dia da semana é de uma vez ("daqui 3 minutos", "dia 12 às 8h"):
 // entregue, sai da lista. Antes ficava e voltaria a disparar no mesmo dia do ano seguinte (VPS, 03/12/2026).
 export const eDeUmaVez = (c) => {

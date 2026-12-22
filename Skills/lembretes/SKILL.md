@@ -15,7 +15,7 @@ A pessoa pede lembrete com tempo ("em 2h", "amanhã 8h", "segunda"). Entrada: pr
 - Rotina que roda uma skill todo dia: é rotina recorrente, proposta com `brain__propor_cron`.
 
 ## Passos
-1. Converto o prazo em um agendamento, sempre no fuso `America/Sao_Paulo`:
+1. Converto o prazo em um agendamento, sempre no fuso do brain (o da data e hora que recebo na conversa):
    - duração ("em 2h", "em 20 min") → disparo único naquele instante;
    - hora ("amanhã 8h", "segunda 9h") → disparo único, com minuto, hora, dia e mês fixos.
 2. Agendo com `brain__propor_cron`: pedido `Lembrete: <o quê>`, entrega no privado de quem pediu (`enviaPara` vazio: só quem pediu recebe). Depois de entregue, o lembrete sai da lista sozinho.
@@ -26,7 +26,7 @@ A pessoa pede lembrete com tempo ("em 2h", "amanhã 8h", "segunda"). Entrada: pr
 `Te lembro <quando>, no seu privado: <o quê>. Já está agendado.`
 
 ## Erros conhecidos
-- Fuso errado faz o lembrete cair na hora errada: sempre `America/Sao_Paulo`.
+- Fuso errado faz o lembrete cair na hora errada: sempre o do brain.
 - Lembrete sempre manda: o pedido começa com `Lembrete:` e a mensagem sai mesmo que o modelo responda vazio ou NADA A ENVIAR.
 - Lembrete de uma vez ("daqui 3 minutos", "dia 12 às 8h") leva minuto, hora, dia e mês fixos e `*` no dia da semana. Aniversário ou data que se repete todo ano vira rotina sem `Lembrete:` no começo, senão some depois da primeira vez.
 - Sem `brain__propor_cron` na sessão → aviso que não consigo agendar e peço para repetir o pedido com a hora clara.

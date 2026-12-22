@@ -15,6 +15,13 @@ import { noFuso } from "../comum/fuso.mjs";
 // proposta entrar na fila e pelo runner estático. Devolve todos os problemas de
 // uma vez, para quem propõe corrigir de uma só vez.
 const SECOES = ["Quando usar", "Quando não usar", "Passos", "Formato de saída", "Erros conhecidos", "Exemplos de pedido", "Casos de teste", "Aprendizados"];
+// A skill pode estar em inglês (Skills-en/ do motor, ou escrita num painel em inglês): o título de cada seção vale nas duas línguas.
+const EM_INGLES = { "Quando usar": "When to use", "Quando não usar": "When not to use", "Passos": "Steps", "Formato de saída": "Output format", "Erros conhecidos": "Known errors", "Exemplos de pedido": "Example requests", "Casos de teste": "Test cases", "Aprendizados": "Lessons learned" };
+const titulo = (secao) => `^## (?:${secao}|${EM_INGLES[secao]})\\s*$`;
+export const temSecao = (texto, secao) => new RegExp(titulo(secao), "m").test(texto);
+/** O texto de uma seção, sem o título; null se ela não existe. */
+export const corpoDaSecao = (texto, secao) => String(texto).match(new RegExp(`${titulo(secao)}([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, "m"))?.[1] ?? null;
+export const MARCADOR_VAZIO = /^_?\(?(?:o agente escreve aqui|the agent writes here)/i;
 const CRITERIOS = ["citar", "naoCitar", "fonte", "ferramentas", "naoFazer", "arquivo"];
 const SEGREDO = /(Bearer\s|\bsk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]|AIza[0-9A-Za-z_-]{20}|-----BEGIN|valor.?hora\s*[:=]\s*\d|sal[aá]rio\s*[:=]\s*\d)/i;
 
@@ -98,8 +105,8 @@ export function problemasDaSkill({ nome, conteudo, casos, contas }) {
   } else {
     if (fm.name !== nome) erros.push(`name ${fm.name ?? "(vazio)"} difere da pasta ${nome}`);
     const desc = fm.description ?? "";
-    if (!/usar para/i.test(desc)) erros.push('description sem "Usar para"');
-    if (!/n[ãa]o usar para/i.test(desc)) erros.push('description sem "Não usar para"');
+    if (!/usar para|(?<!not )\buse for\b/i.test(desc)) erros.push('description sem "Usar para"');
+    if (!/n[ãa]o usar para|do not use (?:for|to)\b/i.test(desc)) erros.push('description sem "Não usar para"');
     if (!fm.tools) erros.push("sem campo tools no frontmatter");
     if (!fm.owner) erros.push("sem campo owner no frontmatter");
     // Conta fora do registro é aviso, não erro: o lint é o portão do merge no brain, e na hora de rodar a regra da
@@ -114,11 +121,11 @@ export function problemasDaSkill({ nome, conteudo, casos, contas }) {
   }
 
   for (const secao of SECOES) {
-    if (!new RegExp(`^## ${secao}\\s*$`, "m").test(texto)) erros.push(`sem seção ## ${secao}`);
+    if (!temSecao(texto, secao)) erros.push(`sem seção ## ${secao}`);
   }
 
-  const exemplos = texto.match(/^## Exemplos de pedido\s*$([\s\S]*?)(?=^## |(?![\s\S]))/m);
-  const nExemplos = exemplos ? (exemplos[1].match(/^\s*-\s+\S/gm) ?? []).length : 0;
+  const exemplos = corpoDaSecao(texto, "Exemplos de pedido");
+  const nExemplos = exemplos ? (exemplos.match(/^\s*-\s+\S/gm) ?? []).length : 0;
   if (nExemplos < 3) erros.push(`poucos exemplos de pedido (${nExemplos}; mínimo 3)`);
   if (nExemplos > 5) erros.push(`exemplos de pedido demais (${nExemplos}; máximo 5)`);
 
