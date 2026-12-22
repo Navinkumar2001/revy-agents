@@ -146,12 +146,13 @@ test('nome fora da regra mostra o erro e não cria a conta', sem, async (t) => {
 });
 
 for (const largura of [1440, 390]) {
-  test(`Meu perfil a ${largura} px: "Mostrar detalhes técnicos" nasce desligado, liga por pessoa e continua depois de recarregar`, sem, async (t) => {
+  test(`Meu perfil a ${largura} px: "Detalhes técnicos" nasce desligado, liga por pessoa e continua depois de recarregar`, sem, async (t) => {
     const { p } = await abrir(t, { largura, modulos: {} });
     const chave = p.locator('#tec-troca');
     await chave.waitFor();
     assert.equal(await chave.getAttribute('aria-checked'), 'false');
-    assert.match(await chave.innerText(), /Mostrar detalhes técnicos/);
+    // O nome do interruptor é o título da linha: não há um segundo rótulo repetindo.
+    assert.equal(await p.getByRole('switch', { name: 'Detalhes técnicos' }).count(), 1);
     assert.ok(await semRolagem(p));
     await chave.click();
     await p.waitForFunction(() => document.getElementById('tec-troca').getAttribute('aria-checked') === 'true');

@@ -26,7 +26,7 @@ export function resumoDaConta(conta, { padrao, agora = Date.now() } = {}) {
 // `avisar(texto)`: o aviso (toast) de quando deu certo. A linha `cc-msg` fica para o erro.
 export function montarContas({ dados, pedir, antes, avisar = () => {} }) {
   let { padrao, contas } = dados;
-  const secao = el('section', 'bloco'); secao.id = 'contas-claude'; secao.setAttribute('aria-labelledby', 'contas-claude-titulo');
+  const secao = el('section', 'grupo'); secao.id = 'contas-claude'; secao.setAttribute('aria-labelledby', 'contas-claude-titulo');
   const h = el('h2', null, tx('Contas do Claude')); h.id = 'contas-claude-titulo';
   const lista = el('ul', 'cc-contas');
   const adicionar = botao(tx('+ Adicionar conta')); adicionar.id = 'cc-adicionar';
