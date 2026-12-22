@@ -316,6 +316,15 @@ A chave é o interruptor `.troca` de sempre, numa linha com título e uma frase 
 agente em `/memoria`), no fim do bloco "Quem ele é", em todo tipo de agente (o Desenvolvedor e a Prospecção também). Na
 conversa, a anotação é uma linha pequena e apagada (`.cv-anotei`) no fim da mensagem, no tom das fontes; nunca um cartão.
 
+### Melhorar com IA (Quem ele é)
+
+No cabeçalho de "Quem ele é" (Novo agente e Configurar, todo agente), o botão "Melhorar com IA", o mesmo de Projetos: brilho preenchido, borda `--line-forte`, fundo `--hover`, 44px de altura. Ele nunca fica desabilitado por falta de texto: sem nada em "O que ele faz" nem em "Instruções", uma frase sob "O que ele faz" diz o que escrever e o foco vai para lá.
+- **Espera:** o botão vira "Melhorando…" com o brilho girando, os dois campos ficam só leitura e, sob as Instruções, entram o anel, "Cancelar" e o esqueleto no formato da sugestão. Criar e Salvar seguem valendo para o texto da pessoa.
+- **Sugestão:** caixa (14px) com borda `--ink`, a única da tela, para não se confundir com os campos. "É isso que você quer?", os dois textos como texto puro (`textContent`), as Instruções com rolagem própria só quando passam da altura. "Usar este texto" é a ação principal, "Descartar" a discreta; embaixo de uma linha, "O que mudar?" com "Gerar outra" (Enter vale). Nada no texto da pessoa muda antes de ela aceitar.
+- **Passagem:** o único movimento forte. A caixa se desenrola das Instruções; ao usar, os dois campos acendem uma vez, a caixa de Instruções cresce (até 360px) e fica "Texto trocado." com "Desfazer", que some se ela editar. Com movimento reduzido, troca direto.
+- **Erro:** a mensagem do servidor em `role="alert"`, no lugar da sugestão (ou dentro dela, se já havia uma). O texto fica.
+- **Descarte:** aplicar modelo ou ideia, Criar ou Salvar cancelam o pedido e fecham a sugestão; resposta atrasada é ignorada.
+
 ### Cadernos (Memória)
 
 A Memória é uma estante de cadernos: o da pessoa ("Você", só quem ela é e os fatos gerais), o da Revy (preferências que valem

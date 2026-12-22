@@ -442,4 +442,11 @@ export default {
   "Ainda não foram ligadas.": "Not turned on yet.",
   "Ainda não configurados.": "Not set up yet.",
   "Rotinas automáticas": "Automatic routines",
+  "O nome passa de {0} caracteres.": "The name is over {0} characters.",
+  "O campo 'faz' passa de {0} caracteres.": "\"What it does\" is over {0} characters.",
+  "As instruções passa de {0} caracteres.": "The instructions are over {0} characters.",
+  "O que mudar passa de {0} caracteres.": "\"What should change\" is over {0} characters.",
+  "Sugestão anterior inválida.": "Invalid previous suggestion.",
+  "Escreva o que ele faz ou as instruções antes de pedir a melhoria.": "Write what it does or the instructions before asking for improvements.",
+  "Pedido cancelado.": "Request canceled.",
 };

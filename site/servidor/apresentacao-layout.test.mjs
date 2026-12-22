@@ -175,6 +175,32 @@ test('Descartar recusa pela rota do sino e o cartão vira nota; decidir no sino 
   assert.equal((await pendentes(r.raiz)).length, 0);
 });
 
+test('Criar mostra o anel e "Criando…" até o servidor responder; se falhar, o botão volta e o erro aparece', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=zq-inventado-7', { respostas: [`Proponho.\n\n${ROTINA}`], tema: 'escuro' });
+  await r.p.locator('#pedido').fill('quero as notícias'); await r.p.locator('#enviar').click();
+  const card = r.p.locator('.cv-rotina'), sim = card.locator('.cv-rotina-sim');
+  await sim.waitFor();
+  let soltar, falhar = true;
+  await r.p.route('**/api/fila/aprovar', async (rota) => { await new Promise((ok) => { soltar = ok; }); if (falhar) await rota.fulfill({ status: 503, contentType: 'application/json', body: '{"erro":"Não consegui criar agora."}' }); else await rota.continue(); });
+  const clicar = async () => {
+    await sim.click();
+    await card.locator('.cv-rotina-sim[aria-busy="true"] .anel').waitFor();
+    assert.equal(await sim.innerText(), 'Criando…');
+    assert.equal(await card.locator('button:disabled').count(), 2);
+    // Com o mouse em cima, o fundo segue claro: a letra escura continua legível.
+    assert.ok(await sim.evaluate((b) => { const luz = (cor) => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = cor; c.fillRect(0, 0, 1, 1); return c.getImageData(0, 0, 1, 1).data[0]; }; const e = getComputedStyle(b); return luz(e.backgroundColor) - luz(e.color) > 150; }), 'contraste');
+    // Voltar à aba no meio não troca o cartão.
+    await r.p.evaluate(() => dispatchEvent(new Event('focus'))); await r.p.waitForTimeout(200);
+    assert.equal(await sim.innerText(), 'Criando…');
+  };
+  await clicar(); await foto(r.p, 'rotina-criando-1440.png'); soltar();
+  await r.p.waitForFunction(() => document.querySelector('.cv-rotina-aviso')?.textContent === 'Não consegui criar agora.');
+  assert.equal(await sim.innerText(), 'Criar'); assert.equal(await card.locator('button:disabled').count(), 0);
+  falhar = false; await clicar(); soltar();
+  await r.p.locator('.cv-rotina-feita').waitFor();
+  assert.deepEqual(r.erros, []);
+});
+
 test('celular: cartões cabem na largura de 390', sem, async (t) => {
   const r = await abrir(t, '/conversa?agente=noticias', { respostas: [SAUDACAO, `Proponho.\n\n${ROTINA}`], largura: 390, altura: 844 });
   await r.p.locator('.cv-perg-opcao').first().waitFor();

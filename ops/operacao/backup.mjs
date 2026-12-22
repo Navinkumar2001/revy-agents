@@ -166,18 +166,24 @@ const dentroDe = (pasta, caminho) => {
 };
 
 // O que vai além do estado do OpenClaw, só o que existe: argumentos do tar no formato `-C <base> <caminho>`.
-// .env e estado/ do repositório; na casa, os logins do Claude Code (o de ~/.claude e o de cada conta em ~/.claude-contas/<nome>,
+// .env, estado/ e a pasta dos agentes de cada pessoa (fora do git: é onde eles guardam o que anotam) do repositório; na casa, os logins do Claude Code (o de ~/.claude e o de cada conta em ~/.claude-contas/<nome>,
 // só o .credentials.json: o histórico é o mesmo da pessoal) e do gh e o perfil do navegador (`navegador`, absoluto).
 // Os caminhos da casa ficam relativos a ela; um perfil fora da casa fica relativo à raiz do disco.
 // `workspaceInteiro`: no container o workspace não tem cópia no GitHub, então vai todo, e não só o .env e o estado/.
 export function extrasDoBackup({ raiz, casa, navegador, workspaceInteiro = false }) {
-  const doWorkspace = workspaceInteiro ? [[dirname(resolve(raiz)), basename(resolve(raiz))]] : [[resolve(raiz), ".env"], [resolve(raiz), "estado"]];
+  const doWorkspace = workspaceInteiro ? [[dirname(resolve(raiz)), basename(resolve(raiz))]] : [[resolve(raiz), ".env"], [resolve(raiz), "estado"], ...pastasDosAgentes(raiz)];
   const itens = [...doWorkspace, [casa, join(".claude", ".credentials.json")], ...loginsDasContas(casa), [casa, join(".config", "gh")]];
   if (navegador) {
     const abs = resolve(navegador);
     itens.push(dentroDe(casa, abs) ? [casa, relative(casa, abs)] : [parse(abs).root, relative(parse(abs).root, abs)]);
   }
   return itens.filter(([base, caminho]) => existsSync(join(base, caminho))).flatMap(([base, caminho]) => ["-C", base, caminho]);
+}
+
+function pastasDosAgentes(raiz) {
+  let pessoas;
+  try { pessoas = readdirSync(join(raiz, "privado"), { withFileTypes: true }); } catch { return []; }
+  return pessoas.filter((p) => p.isDirectory()).map((p) => [resolve(raiz), join("privado", p.name, "agentes")]);
 }
 
 function loginsDasContas(casa) {

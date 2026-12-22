@@ -106,7 +106,8 @@ ${ehRevy ? '' : txHtml`<div class="bloco vidro apagar-bloco"><button type="butto
 
   retrato = raiz.querySelector('[data-re=retrato]');
   salvar = document.getElementById('salvar'); erro = document.getElementById('erro');
-  f = montarFormulario({ raiz: document.getElementById('form'), opcoes, inicial, aoMudar: (e) => { pintarRetrato(e.personagem); salvar.disabled = false; } });
+  const melhorar = (corpo, sinal) => enviar('/api/agentes/melhorar', csrf, corpo, sinal);
+  f = montarFormulario({ raiz: document.getElementById('form'), opcoes, inicial, melhorar, aoMudar: (e) => { pintarRetrato(e.personagem); salvar.disabled = false; } });
   // O aoMudar do primeiro desenho não conta como mudança.
   salvar.disabled = true;
 
@@ -261,7 +262,7 @@ await montarQuemFala();
 const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function aplicarNovas() {
   if (novas.agente || novas.opcoes || novas.rotinas) {
-    const quieto = salvar.disabled && !raiz.contains(document.activeElement) && !raiz.querySelector('[aria-busy=true]') && !document.querySelector('dialog[open]');
+    const quieto = salvar.disabled && !raiz.contains(document.activeElement) && !raiz.querySelector('[aria-busy=true], .ai-sug:not([hidden])') && !document.querySelector('dialog[open]');
     if (quieto) {
       try {
         const a = novas.agente ?? { agentes: [agente] }, o = novas.opcoes ?? opcoes;

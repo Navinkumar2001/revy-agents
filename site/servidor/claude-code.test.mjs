@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { symlinkSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { criarClaudeCode, LIMITE_DE_AJUDANTES_DO_CARD } from './claude-code.mjs';
+import { criarClaudeCode, LIMITE_DE_AJUDANTES_DO_CARD, notaDaPasta } from './claude-code.mjs';
 import { LIMITE } from '../../ops/agente/ajudantes.mjs';
 import { criarVagas } from '../../ops/claude-code/vagas.mjs';
 import { TICKETS_JUNTOS_MAX, definirBrain } from '../../ops/esteira/config.mjs';
@@ -321,7 +321,7 @@ test('a nota da conversa liberada diz que o shell é livre, sem sandbox; no brai
     const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { textos[nome] = o.texto; return ok(o); }, ciclo });
     await cc.enviar({ texto: 'roda os testes', conversa: CONVERSA, pessoa: 'ana' });
   }
-  const comum = `[Painel: conversa do Claude Code. Você trabalha numa worktree própria (branch claude/7d4c1f0e) e tem shell livre na VPS como o usuário ${userInfo().username}, sem sandbox: systemctl --user, logs, .env, qualquer pasta pelo Bash (Read/Edit/Write só na worktree e na home). O servidor commita ao fim da mensagem; se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres>.`;
+  const comum = `[Painel: conversa do Claude Code. Você trabalha numa worktree própria (branch claude/7d4c1f0e) e tem shell livre na VPS como o usuário ${userInfo().username}, sem sandbox: systemctl --user, logs, .env, qualquer pasta pelo Bash (Read/Edit/Write só na worktree, na sua pasta e na home). O servidor commita ao fim da mensagem; se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres>.`;
   assert.ok(textos.brain.startsWith(comum), textos.brain);
   assert.ok(textos.brain.includes(' No brain, o painel roda lint, skills:teste e npm test e só junta na main se passarem; depois de juntar, o deploy automático sobe em até 1 min. Não diga que está pronto ou no ar: o painel acrescenta à resposta se juntou ou por que não juntou. As skills do superpowers valem, menos os passos de criar worktree, juntar branch ou abrir PR: isso é do painel.]'));
   assert.match(textos.outro, /As skills do superpowers valem, menos os passos de criar worktree, juntar branch ou abrir PR: isso é do painel\.\]$/m);
@@ -853,7 +853,7 @@ test('módulo subagentes: o chat ganha Agent, o hook e a orientação de modelo 
   await cc.enviar({ texto: 'oi', conversa: conversa(3), pessoa: 'ana', modelo: 'claude-code-deepseek' });
   const [desligado, assinatura, provedor] = chamadas;
   assert.equal(desligado.ajudantes, false);
-  assert.equal(desligado.sistema ?? null, null);
+  assert.match(desligado.sistema, /^## Sua pasta\n[^#]*$/, 'só a pasta dela, sem orientação de ajudantes');
   assert.ok(!desligado.settings.permissions.allow.includes('Agent'));
   for (const c of [assinatura, provedor]) {
     assert.equal(c.ajudantes, true);
@@ -956,12 +956,12 @@ test('enviar com a Revy: mcpConfig leva a Composio da Revy; com agente, o AGENTE
   assert.equal(chamadas[0].mcpConfig.mcpServers.composio.env.BRAIN_AGENTE, 'financas');
   assert.ok(chamadas[0].settings.permissions.allow.includes('mcp__composio__*'));
   await cc.enviar({ texto: 'oi', conversa: '8d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana', agente: 'revy' });
-  assert.equal(chamadas[1].sistema ?? null, null);
+  assert.equal(chamadas[1].sistema, notaDaPasta(join(raiz, 'privado', 'ana')));
   assert.equal(chamadas[1].mcpConfig.mcpServers.composio.env.BRAIN_AGENTE, 'revy');
   assert.equal(chamadas[1].mcpConfig.mcpServers.composio.env.BRAIN_PESSOA, 'ana');
   assert.ok(chamadas[1].settings.permissions.allow.includes('mcp__composio__*'));
   await cc.enviar({ texto: 'oi', conversa: '9d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana' });
-  assert.equal(chamadas[2].sistema ?? null, null);
+  assert.equal(chamadas[2].sistema, notaDaPasta(join(raiz, 'privado', 'ana')));
 });
 
 test('enviar com agente sem AGENTE.md em disco monta o texto do registro', async (t) => {
@@ -1866,8 +1866,10 @@ test('skill e projeto chegam ao Claude Code de um agente inventado: notas com ca
   // A ordem do gateway: projeto, depois a skill, depois o texto.
   assert.ok(texto.indexOf('do projeto "Casa Lima"') < texto.indexOf('chamou a skill'));
   // As pastas entram como --add-dir; a skill do projeto que não existe fica de fora.
-  assert.deepEqual(extraDirs, [join(raiz, 'Skills', 'anotar'), proj, join(raiz, 'Skills', 'orcar')]);
-  for (const p of extraDirs) for (const tool of ['Edit', 'Write']) {
+  const [dela, ...lidas] = extraDirs;
+  assert.match(dela, /privado[\\/]ana[\\/]agentes[\\/]/);
+  assert.deepEqual(lidas, [join(raiz, 'Skills', 'anotar'), proj, join(raiz, 'Skills', 'orcar')]);
+  for (const p of lidas) for (const tool of ['Edit', 'Write']) {
     const d = p.replace(/\\/g, '/'), u = /^([A-Za-z]):(.*)$/.exec(d), regra = `${tool}(${u ? `//${u[1].toLowerCase()}${u[2]}` : `/${d}`}/**)`;
     assert.ok(settings.permissions.deny.includes(regra), regra);
   }
@@ -1875,7 +1877,7 @@ test('skill e projeto chegam ao Claude Code de um agente inventado: notas com ca
   assert.match(sistema, /Seja breve/);
   // Sem skill nem projeto: nada de nota nem pasta a mais.
   await cc.enviar({ texto: 'oi', conversa: '8d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana', agente: AGENTE_INVENTADO });
-  assert.equal(chamadas[1].extraDirs, undefined);
+  assert.deepEqual(chamadas[1].extraDirs, [dela]);
   assert.doesNotMatch(chamadas[1].texto, /Skills\b|Projects|do projeto/);
   assert.equal(chamadas[1].settings.permissions.deny.some((r) => r.includes('Projects')), false);
 });
@@ -2046,4 +2048,37 @@ test('no container a nota diz onde o shell está e como reiniciar um serviço: l
   assert.match(chamadas[0].texto, /shell livre dentro do container da Revy/);
   assert.match(chamadas[0].texto, /servico\.mjs reiniciar/);
   assert.doesNotMatch(chamadas[0].texto, /na VPS|systemctl/);
+});
+
+// ---- Uma pasta por agente, a mesma nos dois motores ----
+test('pasta do agente: a do Claude Code é o workspace do OpenClaw, para agente comum inventado, de esteira e a Revy', async (t) => {
+  const raiz = pasta(t), chamadas = [];
+  mkdirSync(join(raiz, 'config'), { recursive: true });
+  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
+  const ficha = { nome: 'Zelador', personagem: 'ideias', faz: 'Cuida.', instrucoes: '', contas: [] };
+  const agentes = { 'zq-zelador-77': ficha, [INVENTADO]: { ...ficha, nome: 'Programa', esteira: { etapas: {} } } };
+  writeFileSync(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes }));
+  const entradas = montarConfig(lerPessoasDoRegistro(raiz), {}, undefined, {}, 1, false, {}, [], {}, false, true, agentesParaConfig(raiz)).agents.entries;
+  const cc = criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso() });
+  for (const [agente, entrada] of [['zq-zelador-77', 'ana--zq-zelador-77'], [INVENTADO, `ana--${INVENTADO}`], ['revy', 'ana'], [undefined, 'ana']]) {
+    await cc.enviar({ texto: 'anota', conversa: randomUUID(), pessoa: 'ana', agente });
+    const o = chamadas.at(-1), dela = join(entradas[entrada].workspace.replace('${BRAIN_WORKSPACE}', raiz));
+    assert.deepEqual(o.extraDirs, [dela], String(agente));
+    assert.ok(o.sistema.includes(notaDaPasta(dela)), String(agente));
+    assert.ok(existsSync(dela));
+    const trava = o.settings.permissions.deny.filter((r) => r.includes('AGENTE.md'));
+    assert.equal(trava.length, agente && agente !== 'revy' ? 2 : 0, 'o agente não reescreve as próprias instruções');
+  }
+});
+
+test('anexo no Claude Code: agente inventado recebe foto e PDF na pasta dele; a Revy, na da pessoa', async (t) => {
+  const raiz = raizDoCard(t), chamadas = [], nomes = ['recebido-2026-12-22-prato.png', 'recebido-2026-12-22-dieta.pdf'];
+  mkdirSync(join(raiz, 'privado', 'ana', 'arquivos'), { recursive: true });
+  for (const n of nomes) writeFileSync(join(raiz, 'privado', 'ana', 'arquivos', n), n);
+  const cc = criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso() });
+  await cc.enviar({ texto: 'veja', conversa: randomUUID(), pessoa: 'ana', agente: INVENTADO, anexos: nomes });
+  const dele = join(raiz, 'privado', 'ana', 'agentes', INVENTADO, 'arquivos');
+  for (const n of nomes) { assert.ok(chamadas[0].texto.includes(join(dele, n))); assert.equal(readFileSync(join(dele, n), 'utf8'), n); }
+  await cc.enviar({ texto: 'veja', conversa: randomUUID(), pessoa: 'ana', anexos: nomes });
+  assert.ok(chamadas[1].texto.includes(join(raiz, 'privado', 'ana', 'arquivos', nomes[0])));
 });
