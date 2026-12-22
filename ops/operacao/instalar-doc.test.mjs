@@ -69,3 +69,11 @@ test("todo sudo e todo enable-linger do INSTALAR.md vão para o terminal da pess
   assert.ok(comSenha.length > 0);
   for (const { codigo, antes } of comSenha) assert.match(antes, PESSOA, codigo);
 });
+
+// O guia em inglês é o mesmo roteiro: os mesmos comandos, na mesma ordem, e os mesmos códigos de saída.
+test("docs/en/install.md traz os mesmos comandos e códigos do INSTALAR.md", () => {
+  const ingles = readFileSync(join(raizDoMotor(), "docs", "en", "install.md"), "utf8");
+  const blocos = (md) => [...md.matchAll(/^```(?:bash|powershell)\n([\s\S]*?)^```/gm)].map(([, b]) => b.replace(/\s+#.*$/gm, "").trim());
+  assert.deepEqual(blocos(ingles), blocos(texto));
+  for (const [nome, codigo] of Object.entries(SAIDA)) if (codigo >= 10) assert.match(ingles, new RegExp("`" + codigo + "`"), nome);
+});

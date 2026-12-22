@@ -12,7 +12,7 @@ in Portuguese.
 The short way is Docker: [`docker.md`](docker.md), section "See it with made-up data". Without it:
 
 On your computer, not on the VPS. One copy of the engine installs a single workspace: use a fresh copy, with the prerequisites
-in section 2 of `INSTALAR.md`. If this computer already has another installation, the demo needs its own names; the installer
+in section 2 of [install.md](install.md). If this computer already has another installation, the demo needs its own names; the installer
 refuses and says what to change.
 
 ```sh
