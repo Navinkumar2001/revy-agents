@@ -1,7 +1,7 @@
 # A Revy no Docker
 
 O painel, os agentes, as rotinas, o banco e o backup, com um comando. Precisa do Docker com o Compose 2 (no Windows e no
-Mac, o Docker Desktop), 4 GB de memória e 6 GB de disco.
+Mac, o Docker Desktop), 4 GB de memória e 8 GB de disco.
 
 ## Subir
 
@@ -25,9 +25,27 @@ Para escolher antes, ponha num arquivo `.env` ao lado do `compose.yml`:
 | `REVY_EMAIL` | assina o histórico do workspace | `<usuário>@revy.local` |
 | `REVY_SENHA` | senha do painel, 10 caracteres ou mais | a Revy gera uma |
 | `REVY_PORTA` | porta no seu computador | `8787` |
+| `REVY_NAVEGADOR` | `0` desliga o navegador da Revy, para máquina com pouca memória | ligado |
 | `TZ` | fuso das rotinas | `America/Sao_Paulo` |
 
 As três primeiras só valem na primeira subida.
+
+## O navegador da Revy
+
+A Revy tem um navegador próprio, e você o vê e usa no painel, no menu do seu nome, em **Tela**. Entre ali nos sites em que
+ela deve trabalhar: os logins ficam guardados e valem para todos os agentes. É um navegador só, então quem mexe na Tela
+enquanto um agente navega divide a página com ele.
+
+Quem entra no painel como dono usa esses logins. Prefira contas que você emprestaria a um assistente.
+
+## O agente Desenvolvedor
+
+Em **Configurações › GitHub**, clique em **Entrar no GitHub** e cole o código na página que abre. Com o Claude também
+conectado, o Desenvolvedor baixa um repositório, trabalha numa cópia separada e abre o PR com a sua conta.
+
+O código dele roda dentro do container, sem alcançar o resto do seu computador, mas alcança o que está ali: os arquivos e os
+logins da Revy. A imagem traz Node 24, Python 3 e git. Um projeto em outra linguagem ele lê e edita, mas só testa se você a
+puser na imagem.
 
 ## Ver com dados fictícios
 
@@ -133,5 +151,4 @@ disso demora uns minutos a mais.
 
 ## O que ainda não vem
 
-- O navegador em que os agentes usam os seus logins, e o agente Desenvolvedor (falta o `gh` na imagem).
 - Imagem pronta para baixar: por enquanto ela é montada na sua máquina.
