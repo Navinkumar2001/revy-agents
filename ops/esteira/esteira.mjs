@@ -1212,12 +1212,12 @@ export function criarEsteira({
       return passouNaRepeticao(x, de.nomes) ? { falhas: de.nomes } : null;
     } catch { return null; }
   }
-  // A checagem do card falhou: roda em origin/main só os arquivos de teste que falharam (no `node --test`; senão o mesmo comando).
+  // A checagem do card falhou: roda na branch padrão do repo (origin/main, origin/master...) só os arquivos de teste que falharam (no `node --test`; senão o mesmo comando).
   // Devolve `{ falhas }` se a falha já existe lá, senão null.
-  async function rodarNaBaseDoCard(r, sinal) {
+  async function rodarNaBaseDoCard(card, r, sinal) {
     try {
       const arquivos = arquivosQueFalharam(r.linhasDeFalha ?? r.saida, r.comando);
-      const b = await base.rodarNaBase({ repoDir: r.cwd, ref: "origin/main", comando: r.comando, preparo: r.preparo, sinal, buscar: true, rodar: checagem.rodarChecagem, arquivos });
+      const b = await base.rodarNaBase({ repoDir: r.cwd, ref: `origin/${ciclo.estadoDe?.(card.conversa)?.padrao ?? "main"}`, comando: r.comando, preparo: r.preparo, sinal, buscar: true, rodar: checagem.rodarChecagem, arquivos });
       return falhaSoDaBase(r, b) ? { falhas: testesQueFalharam(b.linhasDeFalha ?? b.saida) } : null;
     } catch { return null; }
   }
@@ -1296,7 +1296,7 @@ export function criarEsteira({
     let daBase = null;
     // A base também é teste rodando (no 21 dez levou 20 min): fica na fase, e o Parar a corta.
     if (!r.ok && !ehOBrain(card.repo) && r.comando && r.cwd && !entrada?.parar.signal.aborted && !r.interrompida) {
-      daBase = await naFase(numero, "testes", (sinal) => rodarNaBaseDoCard(r, juntos(entrada?.parar.signal, sinal)));
+      daBase = await naFase(numero, "testes", (sinal) => rodarNaBaseDoCard(card, r, juntos(entrada?.parar.signal, sinal)));
       if (daBase) { r.ok = true; r.saida = ""; r.assinatura = ""; }
     }
     // A checagem pode levar até 20 min: quem perdeu o card nesse meio não grava nem o evento.

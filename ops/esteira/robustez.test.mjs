@@ -266,3 +266,14 @@ test("checagem morta por falta de memória: o card diz isso, sem devolver ao Dev
   // Retomar roda a checagem do que ficou, em vez de dar o pedido por respondido.
   assert.equal((await tipos(banco, c.numero, "wip")).length, 1);
 });
+
+test("repo com a branch padrão master: a falha que ela já tem não volta ao Dev", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const refs = [], falha = { ok: false, saida: "not ok 1 - velha", assinatura: "v", fase: "checagem" };
+  const m = montar(t, banco, { ciclo: { estadoDe: () => ({ worktree: "/wt", padrao: "master" }) }, checagem: { rodarChecagem: async () => falha },
+    base: { rodarNaBase: async (o) => { refs.push(o.ref); return o.ref === "origin/master" ? falha : null; } } });
+  const c = await cardEm(m, banco);
+  await m.esteira.tique(); await m.esteira.ocioso();
+  assert.deepEqual(refs, ["origin/master"]);
+  assert.equal((await lerCard(banco, c.numero)).estado, "pr-pronta");
+});

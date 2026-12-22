@@ -224,13 +224,13 @@ const guardar = (chave, p) => {
   while (cache.size > MAX_NO_CACHE) cache.delete(cache.keys().next().value);
 };
 
-// `buscar`: faz o `git fetch origin main` da base (teto de 60 s, respeita o `sinal`). `arquivos`: os arquivos de teste em que o
+// `buscar`: faz o `git fetch origin <branch>` do `ref` (origin/<branch padrão>) antes (teto de 60 s, respeita o `sinal`). `arquivos`: os arquivos de teste em que o
 // card falhou (arquivosQueFalharam); com eles, num `node --test`, a base roda só esses, um por vez, e guarda o resultado de cada
 // um por commit da base enquanto o processo vive: a mesma falha velha não roda de novo a cada volta.
 export async function rodarNaBase({ repoDir, ref, comando, preparo, sinal, rodar, buscar = false, arquivos = [] }) {
   let sha;
   try {
-    if (buscar) await git("git", ["fetch", "origin", "main"], { cwd: repoDir, timeout: TETO_DO_FETCH_MS, ...(sinal && { signal: sinal }) }).catch(() => {});
+    if (buscar) await git("git", ["fetch", "origin", ref.replace(/^origin\//, "")], { cwd: repoDir, timeout: TETO_DO_FETCH_MS, ...(sinal && { signal: sinal }) }).catch(() => {});
     sha = (await git("git", ["rev-parse", ref], { cwd: repoDir })).stdout.trim();
   } catch { return null; }
   if (sinal?.aborted) return null;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -257,4 +257,18 @@ test("rodarNaBase: o último card que desiste para a execução da base; o resul
     assert.equal(vistos.length, 2);
     tres.abort(); assert.equal(await p3, null);
   }
+});
+
+test("repo cuja branch padrão é a master: busca e compara com origin/master, não com origin/main", async (t) => {
+  const p = mkdtempSync(join(tmpdir(), "base-master-"));
+  t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const g = (cwd, ...a) => { const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@x.invalid", "-c", "commit.gpgsign=false", ...a], { cwd, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  const origem = join(p, "origem"), clone = join(p, "clone");
+  mkdirSync(origem); g(origem, "init", "-q", "-b", "master"); writeFileSync(join(origem, "a.test.mjs"), "1\n"); g(origem, "add", "-A"); g(origem, "commit", "-qm", "a");
+  g(p, "clone", "-q", origem, clone);
+  // A master anda no GitHub depois do clone: só o fetch dela mostra o commit novo.
+  writeFileSync(join(origem, "a.test.mjs"), "2\n"); g(origem, "commit", "-qam", "b");
+  let visto = null;
+  const r = await rodarNaBase({ repoDir: clone, ref: "origin/master", comando: "npm test", buscar: true, rodar: async ({ cwd }) => { visto = readFileSync(join(cwd, "a.test.mjs"), "utf8").trim(); return { ok: false, saida: "not ok 1 - a", assinatura: "x" }; } });
+  assert.equal(visto, "2"); assert.equal(r.ok, false);
 });
