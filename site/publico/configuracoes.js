@@ -88,7 +88,7 @@ const CORPO = {
   deepseek() {
     const via = st.cfg.deepseek.via, og = st.dsVia === 'opencode-go';
     if (via && !st.dsTrocar) return txHtml`<h2>DeepSeek</h2><p class="cx-por">Move a Revy, o Telegram e as rotinas.</p>${ok(tx`Chave ligada · ${via === 'opencode-go' ? tx('OpenCode Go') : tx('DeepSeek direto')}`)}${avisoOk()}<div>${btn('ds-trocar', tx('Trocar a chave'), 'acao')}</div>`;
-    return txHtml(`<h2>DeepSeek</h2><p class="cx-por">Move a Revy, o Telegram e as rotinas. Sem ele, a Revy não responde.</p>`)
+    return txHtml(`<h2>DeepSeek</h2><p class="cx-por">Move a Revy, o Telegram e as rotinas. Com o Claude ligado, o chat já funciona sem ele; o Telegram e as rotinas, não.</p>`)
       + txHtml`<div class="cx-escolha" role="group" aria-label="Onde você tem o DeepSeek">${[['opencode-go', tx('Assinatura OpenCode Go')], ['deepseek', tx('Direto no DeepSeek')]].map(([v, t]) => `<button type="button" class="pilula" data-a="via" data-v="${v}" aria-pressed="${st.dsVia === v}">${t}</button>`).join('')}</div>`
       + (og ? abrir(LINKS.opencode, tx('Abrir o OpenCode')) + lista([txHtml('Entre ou crie sua conta e assine o <strong>OpenCode Go</strong>.'), txHtml('Copie a sua <strong>chave de API</strong>.'), tx('Cole aqui embaixo.')])
         : abrir(LINKS.deepseek, tx('Abrir o DeepSeek')) + lista([tx('Entre ou crie sua conta e ponha crédito.'), txHtml('Clique em <strong>Create new API key</strong> e copie.'), tx('Cole aqui embaixo.')]))
@@ -187,7 +187,7 @@ function pintar({ focar = false, fundo = false } = {}) {
   if (zap?.elemento.isConnected) zap.elemento.remove();
   if (tg?.el.isConnected) tg.el.remove();
   let html;
-  if (k === 'fim') html = txHtml`<h2>Pronto por agora</h2><p class="cx-por">${pl.prontos === pl.total ? tx('Tudo o que a Revy precisa está ligado.') : tx`Faltam ${pl.total - pl.prontos} dos obrigatórios. Dá para voltar a qualquer passo.`}</p><ul class="cx-linhas">${linhasDoResumo()}</ul><div class="cx-pe">${btn('voltar', tx('Voltar'), 'acao fantasma')}${btn('concluir', tx('Concluir'), 'primary-button passo-ligar')}</div>`;
+  if (k === 'fim') html = txHtml`<h2>Pronto por agora</h2><p class="cx-por">${pl.prontos === pl.total ? tx('Tudo o que a Revy precisa está ligado.') : tx`Faltam ${pl.total - pl.prontos}. Para conversar, basta o Claude ou o DeepSeek; o resto pode ficar para depois.`}</p><ul class="cx-linhas">${linhasDoResumo()}</ul><div class="cx-pe">${btn('voltar', tx('Voltar'), 'acao fantasma')}${btn('concluir', tx('Concluir'), 'primary-button passo-ligar')}</div>`;
   else {
     const f = feito(k);
     html = CORPO[k]() + `<div class="cx-pe">${atual ? btn('voltar', tx('Voltar'), 'acao fantasma') : ''}${f ? '' : btn('pular', tx('Pular por agora'), 'acao fantasma')}${btn('seguir', tx('Continuar'), 'primary-button passo-ligar', f ? '' : ' disabled')}</div>`;

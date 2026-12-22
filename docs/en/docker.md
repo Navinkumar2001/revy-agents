@@ -14,9 +14,9 @@ docker compose up -d           # the first time builds the image: about 5 minute
 docker compose logs -f revy    # address, username and the initial password, shown only once
 ```
 
-Open http://localhost:8787, sign in and connect a model in **Settings**: your Claude account or a DeepSeek key. The Claude
-program is downloaded in the background on the first start, and the dashboard works meanwhile. If the connection drops
-halfway, it tries again by itself.
+Open http://localhost:8787, sign in and connect a model in **Settings**. Your Claude account is enough for the chat and the
+Developer; Telegram and routines need a DeepSeek key, which also runs the chat. The Claude program is downloaded in the
+background on the first start, and the dashboard works meanwhile. If the connection drops halfway, it tries again by itself.
 
 To change the password: `docker compose exec revy revy senha`.
 
