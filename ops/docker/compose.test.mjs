@@ -57,3 +57,7 @@ test("segredos e testes ficam fora da imagem", () => {
   const fora = ler(".dockerignore").split("\n");
   for (const p of [".git", "**/.env", "**/.env.*", "estado", "**/*.pem", "**/*.key", "**/*.test.mjs"]) assert.ok(fora.includes(p), p);
 });
+
+test("sem escolher nada a imagem é montada aqui; com REVY_IMAGEM, os dois serviços usam a publicada", () => {
+  for (const s of ["preparar", "revy"]) assert.match(servicos[s], /^    image: \$\{REVY_IMAGEM:-revy:local\}$/m, s);
+});
