@@ -47,9 +47,41 @@ Quem entra no painel como dono usa esses logins. Prefira contas que você empres
 Em **Configurações › GitHub**, clique em **Entrar no GitHub** e cole o código na página que abre. Com o Claude também
 conectado, o Desenvolvedor baixa um repositório, trabalha numa cópia separada e abre o PR com a sua conta.
 
-O código dele roda dentro do container, sem alcançar o resto do seu computador, mas alcança o que está ali: os arquivos e os
-logins da Revy. A imagem traz Node 24, Python 3 e git. Um projeto em outra linguagem ele lê e edita, mas só testa se você a
+O código dele roda dentro do container, com o alcance descrito logo abaixo. A imagem traz Node 24, Python 3 e git. Um projeto em outra linguagem ele lê e edita, mas só testa se você a
 puser na imagem.
+
+## O que os agentes alcançam
+
+No Docker o terminal dos agentes nasce **ligado**. Quem tem terminal roda comandos dentro do container **sem pedir o seu
+"sim"**. O "sim" vale para as ferramentas dos aplicativos conectados (mandar e-mail, criar evento); um comando que faça a mesma
+coisa por outro caminho não passa por ele.
+
+| Quem | Terminal |
+| --- | --- |
+| A sua Revy | sim, em toda conversa, no Telegram também |
+| O Claude, no chat de qualquer agente seu | sim. Ele também edita arquivos e faz commit; a Revy envia o resultado para a branch principal dos seus repositórios privados, ou abre um PR rascunho quando não dá |
+| O Desenvolvedor | sim, em cada etapa do card |
+| Os outros agentes que você cria, sem o Claude | não |
+| Colaboradores | nunca, nem navegador |
+
+Um comando alcança:
+
+- a pasta da Revy (`/home/revy`): memória, conversas, o `.env` com as chaves, os logins do Claude, do GitHub e do navegador;
+- os backups (`/backups`), a senha do banco e o próprio banco;
+- a internet e, pela rede, outros serviços do seu computador e da sua casa. No Docker Desktop isso inclui o que só escuta em
+  `127.0.0.1`.
+
+Não alcança as pastas do seu computador nem o controle do Docker: nada disso é montado no container, que roda sem root.
+
+Para desligar:
+
+```sh
+docker compose exec revy revy terminal desligar    # ligar, para voltar
+docker compose restart revy
+```
+
+Sem terminal, a sua Revy continua com as ferramentas, o navegador e o Telegram, mas só lê e grava arquivos na área dela; o
+Claude sai do chat e o Desenvolvedor não roda. Precisa então da chave do DeepSeek para conversar.
 
 ## Ver com dados fictícios
 

@@ -47,9 +47,41 @@ Whoever signs in to the dashboard as the owner can use those sessions. Prefer ac
 In **Settings › GitHub**, click **Sign in to GitHub** and paste the code on the page that opens. With Claude connected too,
 the Developer downloads a repository, works on a separate copy and opens the PR from your account.
 
-Its code runs inside the container. It can't reach the rest of your computer, but it can reach what is in there: Revy's files
-and sessions. The image has Node 24, Python 3 and git. It can read and edit a project in another language, but it can only
+Its code runs inside the container, with the reach described right below. The image has Node 24, Python 3 and git. It can read and edit a project in another language, but it can only
 test it if you add that language to the image.
+
+## What the agents can reach
+
+On Docker the agents' shell starts **on**. Whoever has it runs commands inside the container **without asking for your
+"yes"**. The "yes" covers the tools of your connected apps (sending an email, creating an event); a command that does the same
+thing another way doesn't go through it.
+
+| Who | Shell |
+| --- | --- |
+| Your Revy | yes, in every chat, Telegram included |
+| Claude, in the chat of any of your agents | yes. It also edits files and commits; Revy sends the result to the main branch of your private repositories, or opens a draft PR when it can't |
+| The Developer | yes, in every stage of a card |
+| Other agents you create, without Claude | no |
+| Team members | never, and no browser either |
+
+A command can reach:
+
+- Revy's folder (`/home/revy`): memory, chats, the `.env` with your keys, and the Claude, GitHub and browser sessions;
+- the backups (`/backups`), the database password and the database itself;
+- the internet and, over the network, other services on your computer and at home. On Docker Desktop that includes the ones
+  that only listen on `127.0.0.1`.
+
+It can't reach your computer's folders or control Docker: neither is mounted in the container, which doesn't run as root.
+
+To turn it off:
+
+```sh
+docker compose exec revy revy terminal desligar    # ligar turns it back on
+docker compose restart revy
+```
+
+Without the shell, your Revy keeps its tools, browser and Telegram, but only reads and writes files in its own area; Claude
+leaves the chat and the Developer doesn't run. You then need the DeepSeek key to chat.
 
 ## See it with made-up data
 
