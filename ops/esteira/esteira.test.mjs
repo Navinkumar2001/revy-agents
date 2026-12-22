@@ -4473,7 +4473,8 @@ test("mensagens em qualquer hora: cada uma tem uma resposta na conversa, e só u
     const perguntas = (txt) => [...new Set(txt.match(/pergunta \d+\?/g) ?? [])];
     const claude = async (o) => {
       await pausa(); // o worktree sendo preparado
-      let fila = [], fechada = false, textos = [], resposta = perguntas(o.texto);
+      // O que já teve resposta entre as etapas vem no pedido só como contexto: o agente não repete.
+      let fila = [], fechada = false, textos = [], resposta = perguntas(o.texto.replace(/\[Painel: entre a etapa anterior e esta[^\]]*\][\s\S]*?(?=\n\n|$)/, ""));
       const fala = (extra) => (resposta.length ? `Resposta: ${resposta.join(" ")}` : extra);
       o.aoControle({ enviar: (x) => { if (fechada) return false; fila.push(x); return true; }, interromper: () => {} });
       const le = () => { resposta = fila.splice(0).flatMap(perguntas); };
@@ -4494,7 +4495,9 @@ test("mensagens em qualquer hora: cada uma tem uma resposta na conversa, e só u
       return { texto: textos.at(-1), textos, erro: null };
     };
     let vez = 0;
-    const m = montar(t, banco, { etapas: TUDO, rodar: { dev: claude, qa: claude, review: claude },
+    const m = montar(t, banco, { etapas: TUDO, rodar: { dev: claude, qa: claude, review: claude,
+      // O turno que responde entre as etapas, ou com o servidor numa fase: também conta como resposta.
+      resposta: async (o) => { await pausa(); return fim(`Resposta: ${perguntas(o.texto).join(" ")}`); } },
       checagem: { rodarChecagem: async () => { await pausa(); return { ok: true, saida: "", assinatura: "" }; } },
       ciclo: { commitarCard: async () => { await pausa(); return { mudou: vez++ === 0 }; }, entregarCard: async () => { await pausa(); return { pr: PR }; } } });
     const card = await cardEm(m, banco);

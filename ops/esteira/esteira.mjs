@@ -51,6 +51,8 @@ export const PARADO_PELO_DONO = "Você parou o card.";
 export const faltaASkill = (nome) => `Falta a skill ${nome} para esta etapa. Atualize o app ou fale com quem o instalou.`;
 // A fala que o Parar grava na conversa do card: o mesmo texto do Parar do chat (cartao.mjs o reconhece como parado).
 const PARADO_NA_CONVERSA = "_Parado a pedido._";
+// Quanto a etapa que abre espera a resposta entre etapas que ainda está sendo escrita.
+const ESPERA_DA_RESPOSTA = 60_000;
 const NADA_RODANDO = "Não há etapa rodando neste card.";
 const PARADO_NA_MAIN = "_O envio para a main já estava acontecendo e não dá para cortar no meio: terminou, e nada mais roda neste card._";
 const PREFIXO_DO_REPO = "repo-";
@@ -402,8 +404,17 @@ export function criarEsteira({
   const vivas = new Map();
   // Respostas a card parado em andamento (numero:idDaMensagem): a mesma mensagem não abre dois turnos.
   const respondendoParado = new Set();
-  // Cards com uma resposta entre etapas em curso (responderEntreEtapas): uma por vez.
-  const respondendoAgora = new Set();
+  // Cards com uma resposta entre etapas em curso (responderEntreEtapas): uma por vez. numero -> { id da mensagem, acabou }.
+  const respondendoAgora = new Map();
+  // A etapa que abre espera essa resposta entrar antes de ler as mensagens: sem isso ela via a mesma ainda aberta e respondia de
+  // novo. Com teto: um turno de resposta preso não segura o card.
+  async function esperarResposta(numero) {
+    const emCurso = respondendoAgora.get(numero);
+    if (!emCurso) return;
+    let relogio;
+    await Promise.race([emCurso.acabou, new Promise((ok) => { relogio = setTimeout(ok, ESPERA_DA_RESPOSTA); })]);
+    clearTimeout(relogio);
+  }
   // numero -> os turnos só de resposta (turnoDeResposta) que rodam agora: o Parar os corta.
   const respostasVivas = new Map();
   // Contexto (tokens) da última chamada de cada sessão do claude, enquanto o processo do painel vive: a volta que retoma a
@@ -924,6 +935,7 @@ export function criarEsteira({
     const entrada = { numero, etapa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null, ...ouvidos() };
     vivas.set(numero, entrada);
     try {
+      await esperarResposta(numero);
       // O esforço vem do banco agora: o dono pode ter trocado no meio do card (trocarEsforco) e o `card` que chegou aqui ser de
       // antes. A etapa que abre usa o novo; a que já roda segue com o dela.
       const lido = await lerCard(banco, numero);
@@ -1531,10 +1543,11 @@ export function criarEsteira({
     return (await listarCards(banco, { estados: ["na-fila"] })).find((c) => c.numero < numero && !(c.retomarEm && new Date(c.retomarEm).getTime() > agora()))?.titulo ?? null;
   }
 
-  // Card pronto ou concluído com mensagem sem resposta: volta ao Dev com elas. null se nada mudou.
-  async function reabrirParaResponder(card, lidos) {
+  // Card pronto ou concluído com mensagem sem resposta: volta ao Dev com elas. null se nada mudou. `emCurso`: a mensagem que um
+  // turno de resposta já responde agora; ela não reabre o card.
+  async function reabrirParaResponder(card, lidos, emCurso = null) {
     const vezes = (id) => lidos.filter((e) => e.tipo === "volta" && e.dados?.ids?.includes(id)).length;
-    const abertas = pendentes(lidos), perdidas = abertas.filter((m) => vezes(m.id) >= MAX_REABERTURAS);
+    const abertas = pendentes(lidos).filter((m) => m.id !== emCurso), perdidas = abertas.filter((m) => vezes(m.id) >= MAX_REABERTURAS);
     if (perdidas.length) {
       await anotar(card.numero, "respondida", { ids: perdidas.map((m) => m.id), desistiu: true });
       await dizer(card.numero, "desisti", LI.desisti);
@@ -1635,7 +1648,8 @@ export function criarEsteira({
     if (respondendoAgora.has(numero) || fechando(numero) || (vivas.has(numero) && !noServidor(numero))) return false;
     if (card.retomarEm && new Date(card.retomarEm).getTime() > agora()) return false;
     if (vagas && vagas.livres() < 1) return false;
-    respondendoAgora.add(numero);
+    let acabou;
+    respondendoAgora.set(numero, { id: m.id, acabou: new Promise((ok) => { acabou = ok; }) });
     acompanhar((async () => {
       let soltarVaga = null, faltou = true;
       try {
@@ -1672,7 +1686,7 @@ export function criarEsteira({
           responderNoTelegram(atual, fala);
         }
       } finally {
-        respondendoAgora.delete(numero); soltarVaga?.();
+        respondendoAgora.delete(numero); acabou(); soltarVaga?.();
         if (faltou) await dizer(numero, `li-${m.id}`, linha).catch(() => {});
         despertar();
       }
@@ -1691,6 +1705,8 @@ export function criarEsteira({
         if (!card || card.estado === "cancelado") continue;
         // O dono parou o card: nada responde sozinho. A mensagem que ficou vai junto na próxima dele, ou no Retomar.
         if (card.estado === "travou" && card.motivo === PARADO_PELO_DONO) continue;
+        // Um turno já responde este card: a próxima volta vê o que sobrou.
+        if (respondendoAgora.has(card.numero)) continue;
         const lidos = await eventos(banco, card.numero);
         if (!pendentes(lidos).length) continue;
         if (card.estado === "pr-pronta" || card.estado === "conferir" || card.estado === "feito") await reabrirParaResponder(card, lidos);
@@ -2286,10 +2302,11 @@ export function criarEsteira({
     for (let i = 0; i < 5; i++) {
       const card = await lerCard(banco, numero);
       if (!card || card.estado === "cancelado") throw erro(409, CARD_CANCELADO);
+      const emCurso = respondendoAgora.get(numero)?.id; // antes de ler: a que acabar no meio ainda conta como em curso
       const lidos = await eventos(banco, numero);
       if (!pendentes(lidos).some((x) => x.id === m.id)) return { entregue: true };
       if ((card.estado === "pr-pronta" || card.estado === "conferir" || card.estado === "feito") && !mandando.has(numero)) {
-        if (!(await reabrirParaResponder(card, lidos))) continue;
+        if (!(await reabrirParaResponder(card, lidos, emCurso))) continue;
         const frente = await naFrenteDe(numero);
         if (frente) await dizer(numero, `li-${m.id}`, LI.atrasDe(frente));
         return { entregue: false, reaberta: true };
