@@ -7,6 +7,7 @@
 // Leitura velha do Claude (mais de 30 min, ou janela que renovou depois dela) é relida sozinha ao abrir o cartão, conta
 // por conta, por /api/limites/atualizar; o Atualizar relê todas. OpenCode: o Atualizar pede ?atualizar=1.
 import { tx } from './idioma.mjs';
+import { nomeDoLogin } from '/claude-code.mjs';
 import { linhaDaJanela, maisApertada, lidoHa, precisaLer, nomeDoProvedor } from '/limites-formato.mjs';
 import { tecnicoLigado } from '/preferencias.mjs';
 import { csrfDaRede } from '/pegar-rapido.mjs';
@@ -65,7 +66,7 @@ function pintarCartao(p) {
   const agora = Date.now(), lendo = leitura[p.id], varias = p.contas.length > 1, doMenu = contaDoMenu(p);
   const cab = el('div', 'lim-cab'), quem = el('div', 'lim-quem');
   quem.append(el('b', null, nomeDe(p)));
-  if (!varias && p.contas[0]?.conta) quem.append(el('small', null, tx`Conta ${p.contas[0].conta}`));
+  if (!varias && p.contas[0]?.conta) quem.append(el('small', null, tx`Conta ${nomeDoLogin(p.contas[0].conta)}`));
   else if (varias) quem.append(el('small', null, tx`${p.contas.length} contas`));
   const atualizar = el('button', 'lim-atualizar'); atualizar.type = 'button';
   atualizar.setAttribute('aria-label', tx`Atualizar os limites de ${nomeDe(p)}`); atualizar.title = tx('Atualizar');
@@ -84,16 +85,16 @@ function pintarCartao(p) {
     const bloco = el('section', 'lim-bloco');
     if (varias) {
       const t = el('div', 'lim-conta'), emUso = c.conta === p.padrao;
-      t.append(el('b', null, c.conta));
+      t.append(el('b', null, nomeDoLogin(c.conta)));
       if (emUso) t.append(el('span', 'lim-uso', tx('em uso')));
       // "Mostrar no menu": qual conta o item do trilho mostra. A marcada vira texto; as outras, um botão pequeno.
       const menu = el('button', 'lim-menu'); menu.type = 'button';
       menu.setAttribute('aria-pressed', String(c === doMenu));
       menu.textContent = c === doMenu ? tx('No menu') : tx('Mostrar no menu');
-      menu.setAttribute('aria-label', c === doMenu ? tx`A conta ${c.conta} é a que aparece no menu` : tx`Mostrar a conta ${c.conta} no menu`);
+      menu.setAttribute('aria-label', c === doMenu ? tx`A conta ${nomeDoLogin(c.conta)} é a que aparece no menu` : tx`Mostrar a conta ${nomeDoLogin(c.conta)} no menu`);
       menu.addEventListener('click', () => { if (c !== doMenu) escolherMenu(c.conta); });
       t.append(lendoEsta ? el('span', 'lim-lendo', tx('lendo…')) : menu);
-      bloco.append(t); bloco.setAttribute('aria-label', tx`Conta ${c.conta}${emUso ? tx(', em uso') : ''}`);
+      bloco.append(t); bloco.setAttribute('aria-label', tx`Conta ${nomeDoLogin(c.conta)}${emUso ? tx(', em uso') : ''}`);
     }
     if (!c.janelas.length) bloco.append(el('p', 'lim-vazio', lendoEsta ? tx('Lendo o uso desta conta…') : tx('Ainda sem leitura desta conta.')));
     else { const ul = el('ul', 'lim-janelas'); for (const j of c.janelas) ul.append(linhaDe(j, agora, varias)); bloco.append(ul); }
@@ -101,7 +102,7 @@ function pintarCartao(p) {
   }
   const pe = el('p', 'lim-lido'); pe.setAttribute('role', 'status');
   if (erroDe[p.id]) { pe.classList.add('erro'); pe.textContent = erroDe[p.id]; }
-  else if (lendo) pe.textContent = p.id === 'claude' && lendo.conta ? tx`Lendo a conta ${lendo.conta}…` : tx('Lendo agora…');
+  else if (lendo) pe.textContent = p.id === 'claude' && lendo.conta ? tx`Lendo a conta ${nomeDoLogin(lendo.conta)}…` : tx('Lendo agora…');
   else {
     const lidos = p.contas.map((c) => c.lidoEm).filter(Number.isFinite);
     pe.textContent = lidos.length ? lidoHa(Math.min(...lidos), agora) : '';

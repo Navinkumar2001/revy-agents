@@ -2672,4 +2672,6 @@ export default {
   "Fuso horário": "Time zone",
   "A hora das rotinas, dos lembretes e das conversas.": "The time used for routines, reminders and chats.",
   "Deste aparelho": "This device",
+  "pessoal": "personal",
+  "semana": "week",
 };

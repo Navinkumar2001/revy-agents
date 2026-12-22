@@ -60,7 +60,9 @@ export function contaDaConversa({ contas, padrao, escolhida, skill, projeto } = 
 }
 
 // A opção do seletor, no mesmo formato da barra lateral: "trabalho · 5 horas: 34% usado · semana: 65% usado"; janela sem leitura fica de fora.
+// A conta que já vem com a instalação se chama "pessoal" nos dados; as outras têm o nome que a pessoa deu.
+export const nomeDoLogin = (nome) => (nome === 'pessoal' ? tx('pessoal') : nome);
 export function rotuloDaConta(conta) {
   const j = conta?.limites?.janelas ?? {};
-  return [conta?.nome ?? '', textoUsado(tx('5 horas'), j.cincoHoras?.uso), textoUsado('semana', j.seteDias?.uso)].filter(Boolean).join(' · ');
+  return [nomeDoLogin(conta?.nome ?? ''), textoUsado(tx('5 horas'), j.cincoHoras?.uso), textoUsado(tx('semana'), j.seteDias?.uso)].filter(Boolean).join(' · ');
 }

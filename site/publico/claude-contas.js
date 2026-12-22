@@ -3,7 +3,7 @@
 // o painel mostra o link e o dono entra na conta certa no navegador. No PC dele o login termina sozinho e a linha
 // segue; na VPS ele cola o código que o Claude mostrar.
 import { tx } from './idioma.mjs';
-import { textoDoLimite } from './claude-code.mjs';
+import { nomeDoLogin, textoDoLimite } from './claude-code.mjs';
 import { esperarLoginDoClaude } from './claude-login-espera.mjs';
 
 const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };
@@ -121,7 +121,7 @@ export function montarContas({ dados, pedir, antes, avisar = () => {} }) {
       const r = resumoDaConta(c, { padrao });
       const li = el('li', 'cc-conta'); li.dataset.conta = c.nome;
       const topo = el('div', 'cc-topo');
-      const nome = el('b', 'cc-nome', c.nome);
+      const nome = el('b', 'cc-nome', nomeDoLogin(c.nome));
       const estado = el('span', `cc-estado${r.logada ? ' ok' : ''}`, `● ${r.estado}`);
       topo.append(nome, estado);
       if (r.padrao) topo.append(el('span', 'cc-padrao', tx('padrão')));

@@ -1,5 +1,6 @@
 import { idioma, locale, tx } from './idioma.mjs';
 import { dataDoTexto } from './fato-texto.mjs';
+import { nomeDoLogin } from './claude-code.mjs';
 import { mostrarAviso } from './toast.mjs';
 const $ = id => document.getElementById(id);
 const EXT = ['pdf', 'docx', 'xlsx', 'pptx', 'csv', 'txt', 'md', 'png', 'jpg', 'jpeg'];
@@ -109,7 +110,7 @@ function contasDoClaude() {
   $('conta-caixa').hidden = !contasClaude;
   if (!contasClaude) return;
   const sem = el('option', null, tx('Sem padrão')); sem.value = '';
-  $('p-conta').replaceChildren(sem, ...contasClaude.contas.map(c => { const o = el('option', null, c.nome); o.value = c.nome; return o; }));
+  $('p-conta').replaceChildren(sem, ...contasClaude.contas.map(c => { const o = el('option', null, nomeDoLogin(c.nome)); o.value = c.nome; return o; }));
 }
 
 function colheita(itens) {
