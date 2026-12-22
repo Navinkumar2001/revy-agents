@@ -4880,3 +4880,275 @@ test('botão de ir ao fim: cantos de 8px com o texto e só com a seta, que mede 
   await r.p.waitForFunction(() => { const c = document.getElementById('conversa'); return c.scrollHeight - c.scrollTop - c.clientHeight < 3; });
   assert.deepEqual(r.erros, []);
 });
+
+// ---- Tela sem piscar (21 dez, card 21): o que já está na tela fica; o novo só entra ou muda no lugar, em todo agente ----
+// O observador conta os elementos tirados da conversa e da ponta do card (mover também tira: sai e entra de novo). Com `texto`,
+// confere a cada mudança se ele segue visível na conversa depois da primeira vez que apareceu.
+const vigiarTela = (p, texto = null) => p.evaluate((texto) => {
+  const c = document.getElementById('conversa'), ponta = document.getElementById('esteira-ponta');
+  const v = window.__vigia = { saiu: [], mudancas: 0, sem: [], viu: false };
+  const nome = (n) => `${[...n.classList].join('.')}|${(n.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 60)}`;
+  const olhar = () => { if (!texto) return; v.mudancas++; if (c.innerText.includes(texto)) v.viu = true; else if (v.viu) v.sem.push(v.mudancas); };
+  new MutationObserver((ms) => {
+    for (const m of ms) if (m.type === 'childList' && (m.target === c || m.target === ponta)) for (const n of m.removedNodes) if (n.nodeType === 1 && !n.matches('.cv-quando')) v.saiu.push(nome(n));
+    olhar();
+  }).observe(c, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'open', 'class'] });
+  olhar();
+}, texto);
+const vigia = (p) => p.evaluate(() => window.__vigia);
+// Os elementos de agora ganham uma marca; depois, quantos dos marcados ainda estão na conversa (os mesmos objetos).
+const marcarTela = (p) => p.evaluate(() => { window.__marcados = [...document.querySelectorAll('#conversa > .cv-msg, #conversa > .es-relatorio, #conversa > .es-eco, #esteira-ponta > *')]; return window.__marcados.length; });
+const marcadosNaTela = (p) => p.evaluate(() => window.__marcados.filter((e) => e.isConnected).length);
+const CARD_CHEIO = (extra = {}) => PRONTO(RELATORIOS_ANTIGOS, {
+  andamento: [LINHA('a1', 'Rodando os testes do que mudou.', AGORA - 3_080_000), LINHA('a2', 'Testes passaram.', AGORA - 3_070_000)],
+  avisos: [{ texto: 'Falta a skill de deploy neste repo.', em: new Date(AGORA - 3_000_000).toISOString() }], ...extra,
+});
+
+test('sem piscar: o card relido a cada 3 s, sem mudança que se veja, não tira nem recoloca nada da conversa nem da ponta', { ...sem, timeout: 60_000 }, async (t) => {
+  const msgs = MENSAGENS_T1(), estado = { card: CARD_CHEIO() };
+  const r = await abrir(t, DO_CARD, { preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-review').waitFor();
+  await r.p.locator('.es-andamento').first().waitFor();
+  await r.p.waitForTimeout(500);
+  await vigiarTela(r.p);
+  const marcados = await marcarTela(r.p);
+  // Duas releituras sem nada novo, e duas com o card relido (a hora dele muda, o que se vê não).
+  await r.p.waitForTimeout(6500);
+  estado.card = CARD_CHEIO(); estado.card.card.atualizado = '2026-12-10T15:31:00Z';
+  await r.p.waitForTimeout(3500);
+  estado.card = CARD_CHEIO(); estado.card.card.atualizado = '2026-12-10T15:32:00Z';
+  await r.p.waitForTimeout(3500);
+  assert.deepEqual((await vigia(r.p)).saiu, []);
+  assert.equal(await marcadosNaTela(r.p), marcados);
+  assert.deepEqual(r.erros, []);
+});
+
+test('sem piscar: o card muda (etapa nova, relatório novo, aviso novo) e o que já estava fica o mesmo elemento; só o novo entra', { ...sem, timeout: 60_000 }, async (t) => {
+  const msgs = MENSAGENS_T1(), estado = { card: CARD_CHEIO({ relatorios: { qa: RELATORIOS_ANTIGOS.qa, review: null }, achados: [] }) };
+  const r = await abrir(t, DO_CARD, { preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-qa').waitFor();
+  await r.p.waitForTimeout(500);
+  await vigiarTela(r.p);
+  const marcados = await marcarTela(r.p);
+  estado.card = CARD_CHEIO({ avisos: [{ texto: 'Falta a skill de deploy neste repo.', em: new Date(AGORA - 3_000_000).toISOString() }, { texto: 'O gh pediu login de novo.', em: new Date(AGORA - 1000).toISOString() }] });
+  estado.card.card.atualizado = '2026-12-10T15:33:00Z';
+  await r.p.locator('.es-review').waitFor({ timeout: 8000 });
+  await r.p.locator('#esteira-ponta', { hasText: 'O gh pediu login de novo.' }).waitFor();
+  assert.equal(await marcadosNaTela(r.p), marcados, 'os que estavam continuam os mesmos');
+  assert.deepEqual((await vigia(r.p)).saiu, []);
+  assert.deepEqual(r.erros, []);
+});
+
+test('sem piscar: o campo de mudança guarda texto, cursor e foco depois de uma releitura com o card mudando', { ...sem, timeout: 60_000 }, async (t) => {
+  const estado = { card: CARD({}, { estado: 'spec-para-aprovar', etapa: 'aprovacao' }) };
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira(estado) });
+  await r.p.getByRole('button', { name: 'Pedir mudança' }).click();
+  const campo = r.p.locator('.es-mudanca textarea');
+  await campo.fill('Troque o botão azul pelo verde');
+  await campo.evaluate((e) => { e.focus(); e.setSelectionRange(6, 11); e.__antes = true; });
+  estado.card = CARD({ avisos: [{ texto: 'O gh pediu login de novo.', em: new Date().toISOString() }] }, { estado: 'spec-para-aprovar', etapa: 'aprovacao', atualizado: '2026-12-10T15:34:00Z' });
+  await r.p.locator('#esteira-ponta', { hasText: 'O gh pediu login de novo.' }).waitFor({ timeout: 8000 });
+  const agora = await r.p.evaluate(() => { const e = document.activeElement; return { mesmo: e.__antes === true, valor: e.value, ini: e.selectionStart, fim: e.selectionEnd }; });
+  assert.deepEqual(agora, { mesmo: true, valor: 'Troque o botão azul pelo verde', ini: 6, fim: 11 });
+  assert.deepEqual(r.erros, []);
+});
+
+test('sem piscar: trocar de conversa limpa a ponta do card de antes e mostra só a do novo', { ...sem, timeout: 60_000 }, async (t) => {
+  const estado = { card: CARD({ avisos: [{ texto: 'Aviso do card sete.', em: new Date().toISOString() }] }, { estado: 'travou', motivo: 'falta o repo' }) };
+  const r = await abrir(t, DO_CARD, { preparar: async (p) => {
+    await stubEsteira(estado)(p);
+    await p.route('**/api/esteira/card?**', (x) => {
+      const c = new URL(x.request().url()).searchParams.get('conversa');
+      const card = c === ID(8) ? CARD({ avisos: [{ texto: 'Aviso do card oito.', em: new Date().toISOString() }] }, { numero: 8, conversa: ID(8), titulo: 'Outro card', estado: 'travou', motivo: 'outro motivo' }) : estado.card;
+      return x.fulfill({ json: card });
+    });
+  } });
+  await r.p.locator('#esteira-ponta', { hasText: 'Aviso do card sete.' }).waitFor();
+  await r.p.locator('.hist-abrir', { hasText: 'Outro card' }).click();
+  await r.p.locator('#esteira-ponta', { hasText: 'Aviso do card oito.' }).waitFor();
+  assert.doesNotMatch(await r.p.locator('#conversa').innerText(), /card sete|falta o repo/);
+  assert.match(await r.p.locator('#esteira-ponta').innerText(), /outro motivo/);
+  assert.deepEqual(r.erros, []);
+});
+
+// O texto ao vivo do passo ("Entendi: …") fica na tela do começo ao fim, com releitura no meio, e vira a fala gravada no lugar.
+const ENTENDI = 'Entendi: o pisca-pisca e o "carrega uma coisa e troca por outra" acontecem em todos os agentes, não só na conversa do card.\n\nEntão a correção vale para todos.';
+const passosDoLote = (lote) => (rota) => {
+  const desde = new URL(rota.request().url()).searchParams.get('desde');
+  const de = desde === 'turno' ? 0 : desde === '-1' ? lote.length : Number(desde);
+  return rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ pos: lote.length, eventos: lote.slice(de) }) });
+};
+test('sem piscar: o "Entendi: …" do passo fica visível do começo ao fim, com a conversa relida no meio, e vira a fala gravada no mesmo lugar', { ...sem, timeout: 90_000 }, async (t) => {
+  const desde = Date.now() - 20_000;
+  const lote = [{ tipo: 'inicio', t: desde }, { tipo: 'etapa', etapa: 'grill' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo arquivos', detalhe: 'spec.md' }];
+  const msgs = [falaT('user', 'Fazer a tela X', desde - 60_000)], turnos = [], andamento = [{ ...ETAPA_RODANDO[0], etapa: 'grill', desde }];
+  const estado = { card: CARD({}, { estado: 'grill', etapa: 'grill' }) };
+  const r = await abrir(t, DO_CARD, { andamento, preparar: juntos(comMensagens(estado, msgs), comTurnos(turnos), (p) => p.route('**/api/agente/passos**', passosDoLote(lote))) });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  await vigiarTela(r.p, 'Entendi:');
+  await r.p.evaluate(() => { document.querySelector('#conversa > .cv-msg.digitando').__vivo = true; });
+  lote.push({ tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Lendo arquivos', ms: 300, ok: true }, { tipo: 'parcial', texto: ENTENDI.slice(0, 30) });
+  await r.p.locator('#conversa', { hasText: 'Entendi: o pisca-pisca' }).waitFor();
+  lote.push({ tipo: 'parcial', texto: ENTENDI.slice(0, 90) });
+  await r.p.waitForTimeout(600);
+  lote.push({ tipo: 'texto', texto: ENTENDI }, { tipo: 'passo', fase: 'inicio', id: 'b', rotulo: 'Lendo arquivos', detalhe: 'conversa.js' });
+  await r.p.waitForTimeout(800);
+  // A esteira grava uma fala de andamento e o card muda: a conversa é relida no meio do passo.
+  msgs.push({ ...falaT('assistant', 'Lendo a conversa.', Date.now()), andamento: true });
+  estado.card = CARD({}, { estado: 'grill', etapa: 'grill', atualizado: '2026-12-10T15:41:00Z' });
+  await r.p.waitForTimeout(3500);
+  // O passo fecha: a resposta é gravada, o turno também, e o card segue.
+  const fim = Date.now();
+  lote.push({ tipo: 'passo', fase: 'fim', id: 'b', rotulo: 'Lendo arquivos', ms: 200, ok: true }, { tipo: 'fim', t: fim });
+  msgs.push(falaT('assistant', ENTENDI, fim));
+  turnos.push({ desde, fim: fim + 10, eventos: [...lote] });
+  andamento.splice(0);
+  estado.card = CARD({}, { estado: 'produto', etapa: 'produto', atualizado: '2026-12-10T15:42:00Z' });
+  await r.p.locator('#conversa > .cv-msg.digitando').waitFor({ state: 'detached', timeout: 15_000 });
+  await r.p.waitForTimeout(3500);
+  const v = await vigia(r.p);
+  assert.equal(v.viu, true);
+  assert.deepEqual(v.sem, [], 'nenhuma mudança da tela sem o "Entendi:"');
+  const falas = await r.p.locator('#conversa > .cv-msg.assistant:not(.digitando)', { hasText: 'Entendi: o pisca-pisca' }).evaluateAll((l) => l.filter((e) => e.getClientRects().length).map((e) => e.__vivo === true));
+  assert.deepEqual(falas, [true], 'uma fala só, e é a mesma que estava ao vivo');
+  assert.deepEqual(r.erros, []);
+});
+
+// A ordem que o dono vê, a cada mudança da tela: a fala dele vem antes do texto que a responde.
+const vigiarOrdem = (p, fala, resposta) => p.evaluate(([fala, resposta]) => {
+  const c = document.getElementById('conversa');
+  const v = window.__ordem = { fora: [], parou: 0, mudancas: 0, viuResposta: false };
+  const olhar = () => {
+    v.mudancas++;
+    if (/Ele parou para te ouvir|Parando…/.test(c.innerText)) v.parou++;
+    const f = [...c.querySelectorAll(':scope > .cv-msg.user')].find((d) => d.textContent.includes(fala));
+    const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); let n, achou = null;
+    while ((n = w.nextNode())) if (n.textContent.includes(resposta) && n.parentElement.getClientRects().length) { achou = n; break; }
+    if (achou) v.viuResposta = true;
+    if (f && achou && !(f.compareDocumentPosition(achou) & Node.DOCUMENT_POSITION_FOLLOWING)) v.fora.push(v.mudancas);
+  };
+  new MutationObserver(olhar).observe(c, { childList: true, subtree: true, characterData: true });
+  olhar();
+}, [fala, resposta]);
+const ordemVista = (p) => p.evaluate(() => window.__ordem);
+// A fala do dono está cheia (sem a marca da fila) e o "pensando" (o bloco ao vivo) é a próxima fala, visível.
+const pensandoLogoDepois = (p, fala) => p.waitForFunction((fala) => {
+  const x = [...document.querySelectorAll('#conversa > .cv-msg.user')].find((d) => d.textContent.includes(fala));
+  if (!x || x.classList.contains('na-fila') || x.querySelector('.cv-fila-card')) return false;
+  let y = x.nextElementSibling; while (y && !y.matches('.cv-msg')) y = y.nextElementSibling;
+  return Boolean(y?.matches('.digitando') && y.getClientRects().length);
+}, fala, { timeout: 8000 });
+
+for (const jeito of ['ele leu depois da resposta do envio', 'ele leu antes da resposta do envio', 'Esc', 'sem o passo lida']) {
+  test(`ordem na hora (card, ${jeito}): a fala do dono vem antes da resposta desde o primeiro quadro, com o "pensando" logo embaixo, e a releitura não mexe`, { ...sem, timeout: 90_000 }, async (t) => {
+    const FALA = 'Sobre esse 2 aqui: a tela pisca', RESPOSTA = 'Entendi o 2: o pisca vem da repintura';
+    const lote = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando um comando', detalhe: 'npm test' }];
+    const msgs = [falaT('user', 'Fazer a tela X', T)], estado = { card: CARD() };
+    let segurado = null;
+    const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: async (p) => {
+      await comMensagens(estado, msgs)(p);
+      await p.route('**/api/agente/passos**', passosDoLote(lote));
+      const responder = (x) => { msgs.push({ ...falaT('user', x.request().postDataJSON().texto, Date.now()), meio: 'm1' }); return x.fulfill({ json: { ok: true, entregue: true, id: 'm1', card: estado.card.card } }); };
+      if (jeito.includes('antes')) segurado = await segurarRota(p, '/api/esteira/mensagem', responder);
+      else await p.route('**/api/esteira/mensagem', responder);
+    } });
+    await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+    await vigiarOrdem(r.p, FALA, RESPOSTA);
+    await r.p.locator('#pedido').fill(FALA); await r.p.keyboard.press('Enter');
+    await r.p.locator('#conversa > .cv-msg.user', { hasText: FALA }).waitFor();
+    const leu = [{ tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Rodando um comando', ms: 900, ok: true }, ...(jeito === 'sem o passo lida' ? [{ tipo: 'passo', fase: 'inicio', id: 'b', rotulo: 'Lendo arquivos' }] : [{ tipo: 'lida', id: 'm1' }])];
+    if (segurado) {
+      await segurado.chegada;
+      lote.push(...leu);
+      await pensandoLogoDepois(r.p, FALA);
+      lote.push({ tipo: 'parcial', texto: RESPOSTA });
+      await r.p.waitForTimeout(800);
+      segurado.soltar();
+    } else {
+      await r.p.locator('#conversa > .cv-msg.user.na-fila', { hasText: FALA }).waitFor();
+      if (jeito === 'Esc') { await r.p.locator('#pedido').focus(); await r.p.keyboard.press('Escape'); await esperarPost(r, '/api/esteira/na-frente'); }
+      else lote.push(...leu);
+      await pensandoLogoDepois(r.p, FALA);
+    }
+    lote.push({ tipo: 'parcial', texto: `${RESPOSTA}.` });
+    await r.p.waitForTimeout(600);
+    const dita = `${RESPOSTA}. Vou trocar o redesenho por atualizar no lugar.`;
+    lote.push({ tipo: 'texto', texto: dita }, { tipo: 'passo', fase: 'inicio', id: 'c', rotulo: 'Editando arquivos', detalhe: 'conversa.js' });
+    // A esteira grava a resposta na conversa (falar) e a tela relê.
+    msgs.push(falaT('assistant', dita, Date.now()));
+    await r.p.locator('#conversa > .cv-msg.assistant:not(.digitando)', { hasText: RESPOSTA }).waitFor({ timeout: 8000 });
+    await r.p.waitForTimeout(500);
+    // A conversa gravada relida (o card mudou) acha a mesma ordem: nada sai do lugar.
+    await vigiarTela(r.p);
+    const marcados = await marcarTela(r.p);
+    estado.card = CARD({}, { atualizado: '2026-12-10T15:05:00Z' });
+    await r.p.waitForTimeout(3500);
+    const o = await ordemVista(r.p);
+    assert.equal(o.viuResposta, true);
+    assert.deepEqual(o.fora, [], 'nenhum quadro com a resposta acima da fala');
+    assert.equal(o.parou, 0, 'sem "Ele parou para te ouvir" nem "Parando…"');
+    assert.deepEqual((await vigia(r.p)).saiu, []);
+    assert.equal(await marcadosNaTela(r.p), marcados);
+    assert.deepEqual(r.erros, []);
+  });
+}
+
+// O chat comum (gateway e Claude Code), num agente de id inventado e na Revy: o turno termina, a conversa gravada é relida, e
+// nenhuma fala sai da tela; o texto ao vivo vira a resposta no mesmo elemento.
+for (const [quem, agente, maisAgentes] of [['agente inventado', 'quitanda-do-zeca', INVENTADO], ['Revy', null, undefined]]) {
+  for (const modelo of ['gateway', 'claude-code']) {
+    test(`sem piscar: ${quem} no ${modelo}, o fim do turno e a releitura não tiram nenhuma fala, e o texto ao vivo vira a resposta no lugar`, { ...sem, timeout: 90_000 }, async (t) => {
+      const conv = ID(modelo === 'gateway' ? 91 : 92) , gravada = { id: conv, titulo: 'Caixa', agente: agente ?? undefined, mensagens: [falaT('user', 'Oi', T), falaT('assistant', 'Oi! Em que ajudo?', T + 1000)] };
+      const lote = [];
+      const caminho = agente ? `/conversa?agente=${agente}&abrir=${conv}` : `/conversa?abrir=${conv}`;
+      const r = await abrir(t, caminho, { maisAgentes, extras: [gravada], preparar: (p) => p.route('**/api/agente/passos**', passosDoLote(lote)) });
+      if (modelo === 'claude-code') { await r.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' }); await escolherNoMenu(r.p, 'modelo', 'claude-code'); }
+      let soltar; const solta = new Promise((ok) => { soltar = ok; });
+      const RESP = 'Fechei o caixa de hoje: entrou R$ 1.240 e saiu R$ 310.';
+      (modelo === 'gateway' ? r.travar : r.travarClaude)(async () => { await solta; return { mensagem: RESP }; });
+      await r.p.locator('#pedido').fill('fecha o caixa'); await r.p.keyboard.press('Enter');
+      await r.p.locator('#conversa > .cv-msg.digitando').waitFor();
+      lote.push({ tipo: 'inicio', t: Date.now() }, { tipo: 'parcial', texto: RESP.slice(0, 24) });
+      await r.p.locator('#conversa', { hasText: 'Fechei o caixa' }).waitFor();
+      await vigiarTela(r.p, 'Fechei o caixa');
+      await r.p.evaluate(() => { document.querySelector('#conversa > .cv-msg.digitando').__vivo = true; });
+      lote.push({ tipo: 'parcial', texto: RESP }, { tipo: 'fim', t: Date.now() });
+      await r.p.waitForTimeout(500);
+      // O servidor grava a troca (com um espaço a mais no fim, que ninguém vê) antes de responder.
+      gravada.mensagens = [...gravada.mensagens, falaT('user', 'fecha o caixa', Date.now()), falaT('assistant', `${RESP}\n`, Date.now())];
+      soltar();
+      await r.p.locator('#conversa > .cv-msg.digitando').waitFor({ state: 'detached' });
+      await r.p.waitForTimeout(400);
+      await r.p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await r.p.waitForTimeout(1500);
+      const v = await vigia(r.p);
+      assert.deepEqual(v.saiu, []);
+      assert.deepEqual(v.sem, []);
+      assert.deepEqual(await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'Fechei o caixa' }).evaluateAll((l) => l.map((e) => e.__vivo === true)), [true]);
+      assert.deepEqual(r.erros, []);
+    });
+  }
+}
+
+test('ordem na hora (Claude Code, agente inventado): a "Lida no próximo passo", quando lida, fica antes do texto que a responde desde o primeiro quadro', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrirOuvinte(t);
+  r.responderMeio(() => ({ entregue: true, id: `m${r.meio.length}` }));
+  const FALA = 'E o CHANGELOG também', RESPOSTA = 'Estou no README; o CHANGELOG entra já.';
+  await vigiarOrdem(r.p, FALA, RESPOSTA);
+  await r.p.locator('#pedido').fill(FALA); await r.p.keyboard.press('Enter');
+  await r.p.locator('.cv-msg.user.na-fila.no-meio').waitFor();
+  r.passos.lote.push({ tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Rodando um comando', ms: 900, ok: true }, { tipo: 'lida', id: 'm1' });
+  await pensandoLogoDepois(r.p, FALA);
+  r.passos.lote.push({ tipo: 'parcial', texto: RESPOSTA.slice(0, 18) });
+  await r.p.waitForTimeout(500);
+  r.passos.lote.push({ tipo: 'texto', texto: RESPOSTA }, { tipo: 'passo', fase: 'inicio', id: 'c', rotulo: 'Editando arquivos', detalhe: 'CHANGELOG.md' });
+  await r.p.waitForTimeout(800);
+  r.soltar({ mensagem: 'Arrumei os dois.', noMeio: [{ id: 'm1', texto: FALA, quando: T }] });
+  await r.p.locator('.cv-msg.assistant', { hasText: 'Arrumei os dois.' }).waitFor();
+  await r.p.waitForTimeout(500);
+  const o = await ordemVista(r.p);
+  assert.equal(o.viuResposta, true);
+  assert.deepEqual(o.fora, []);
+  assert.equal(o.parou, 0);
+  assert.deepEqual(r.erros, []);
+});
