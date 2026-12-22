@@ -55,8 +55,9 @@ export function lerTurnoNoGateway({ estado, entrada, conversa, desde, abrir, des
 
 // As mensagens do meio que o gateway já pôs na conversa do turno (agente.mjs, o chat.send com queueMode steer). O OpenClaw
 // 2026.9.6 grava cada mensagem do dono em transcript_events com `idempotencyKey` "<id do chat.send>:user"; a conduzida para
-// dentro do turno em curso leva `__openclaw.steerTargetRunId`. Devolve um Map id -> { conduzida }, só com os `ids` pedidos e só
-// depois de `desde`. Só leitura, como lerTurnoNoGateway.
+// dentro do turno em curso leva `__openclaw.steerTargetRunId`. Devolve um Map id -> { conduzida, antes }, só com os `ids` pedidos
+// e só depois de `desde`. `antes`: a fala inteira que o modelo tinha acabado de fechar, sem tool, quando a mensagem entrou (a de
+// antes de uma tool já é texto entre passos). O texto ao vivo não serve: ele é gravado a intervalos e perde o fim da fala. Só leitura, como lerTurnoNoGateway.
 export function lerMeioNoGateway({ estado, entrada, conversa, desde, ids, abrir, descomprimir }) {
   const achadas = new Map();
   const procurados = new Set((Array.isArray(ids) ? ids : []).filter((id) => typeof id === "string" && id));
@@ -69,13 +70,17 @@ export function lerMeioNoGateway({ estado, entrada, conversa, desde, ids, abrir,
       .get(`agent:${entrada}:explicit:${String(conversa).toLowerCase()}`);
     if (!janela) return achadas;
     const linhas = db.prepare("select event_json, event_zstd from transcript_events where session_id = ? and created_at >= ? order by seq").all(janela.session_id, desde - FOLGA_MS);
+    let antes = "";
     for (const l of linhas) {
       let ev;
       try { ev = JSON.parse(l.event_json ?? descomprimir(l.event_zstd).toString("utf8")); } catch { continue; }
       const m = ev?.message;
-      if (m?.role !== "user" || typeof m.idempotencyKey !== "string") continue;
+      if (!m) continue;
+      const fala = antes;
+      antes = m.role === "assistant" && !NAO_E_RESPOSTA.has(m.stopReason) ? textoDe(m) || "" : "";
+      if (m.role !== "user" || typeof m.idempotencyKey !== "string") continue;
       const id = m.idempotencyKey.replace(/:user$/, "");
-      if (procurados.has(id) && !achadas.has(id)) achadas.set(id, { conduzida: typeof m.__openclaw?.steerTargetRunId === "string" });
+      if (procurados.has(id) && !achadas.has(id)) achadas.set(id, { conduzida: typeof m.__openclaw?.steerTargetRunId === "string", ...(fala && { antes: fala }) });
     }
     return achadas;
   } finally {
