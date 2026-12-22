@@ -364,6 +364,17 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     lerGateway: lerGateway ?? ((t) => turnoNoGateway({ estado: estadoDosPassos(), entrada: t.entrada ?? t.dono, conversa: t.conversa.toLowerCase(), desde: t.desde })),
     ...esperasDaRetomada,
   });
+  // Uma conversa responde num motor por vez: a trava de cada motor só vê o próprio, e a pessoa pode trocar de modelo com um turno
+  // no meio. Vale da entrada na rota até a resposta estar gravada, e guarda o agente do turno. Em memória: o reinício a solta, e o
+  // turno que ele cortou fica com a retomada. A mensagem no meio do turno entra por outra rota (no-meio) e não passa aqui.
+  const conversasEmCurso = new Map();
+  const ocuparConversa = (quem, conversa, agente = null) => {
+    if (typeof conversa !== 'string') return () => {};
+    const chave = `${quem}:${conversa.toLowerCase()}`, turno = { agente };
+    if (conversasEmCurso.has(chave)) throw erro(503, OCUPADA);
+    conversasEmCurso.set(chave, turno);
+    return () => { if (conversasEmCurso.get(chave) === turno) conversasEmCurso.delete(chave); };
+  };
   // Esteira do Desenvolvedor (entrega 1): só existe com o módulo ligado na subida. Desligado, nada muda no painel.
   // Em produção `banco` é a função preguiçosa (ops/comum/banco.mjs); a esteira e as rotas dela esperam o objeto com `consultar`.
   // WhatsApp pessoal da tela Conexões (whatsapp-pessoal.mjs): o da própria pessoa, não o canal WhatsApp da Revy.
@@ -1651,7 +1662,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // Continuar do aviso de interrompido: as do meio que o agente não leu vão numa nota antes do pedido; a bolha fica só com o pedido.
           const notaContinuar = dados.continuar === true && typeof dados.conversa === 'string' ? notaDoContinuar(turnosDoChat.lerContinuar(quem,dados.conversa.toLowerCase())) : null;
           // O marcador de ocupado cobre a rota toda (envio, gravação e push): o deploy não reinicia o painel no meio.
-          const desfazerApresentacao = await comecarApresentacao(dados,motor,quem);
+          const soltarConversa = ocuparConversa(quem,dados.conversa,motor?.agente);
+          const desfazerApresentacao = await comecarApresentacao(dados,motor,quem).catch(e => { soltarConversa(); throw e; });
           // O turno em curso fica em disco até a troca ir para o banco, com as mensagens do meio (retomar-chat.mjs).
           const turno = desfazerApresentacao || typeof dados.conversa !== 'string' ? null : turnosDoChat.abrir({ motor:'claude-code', dono:quem, conversa:dados.conversa.toLowerCase(), agente:motor?.agente ?? null, texto:typeof dados.texto === 'string' ? dados.texto : '', ...(typeof dados.skill === 'string' && {skill:dados.skill,chamada:dados.chamada === true}), ...(Array.isArray(dados.anexos) && dados.anexos.length && {anexos:dados.anexos.filter(a => typeof a === 'string')}), ...(typeof dados.projeto === 'string' && {projeto:dados.projeto}), ...(typeof dados.resumo === 'string' && {resumo:dados.resumo}), modelo:modeloCC, esforco:typeof dados.esforco === 'string' ? dados.esforco : null, ...(conta && {conta}), ...(notaContinuar && {nota:notaContinuar}), podePropor:true, desde:agora(), comecou:agora() });
           const r = await durante(async () => {
@@ -1670,7 +1682,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             await proporDaFala(quem,motor,r.mensagem);
             avisoDeAgente.avisar({pessoa:quem,agente:motor?.agente ?? null,evento:'resposta',titulo:RESPONDEU,conversa:dados.conversa}).catch(() => {});
             return r;
-          }).catch(e => { desfazerApresentacao?.(); throw e; }).finally(() => turno?.fechar());
+          }).catch(e => { desfazerApresentacao?.(); throw e; }).finally(() => { turno?.fechar(); soltarConversa(); });
           resposta.setHeader('Cache-Control','no-store');
           return json(200,{...r,escolha:{modelo:modeloCC,esforco:dados.esforco ?? null,...(comConta && {conta,...(avisoConta && {avisoConta})})}});
         }
@@ -1703,7 +1715,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // Continuar do aviso de interrompido: as do meio que o agente não leu vão numa nota antes do pedido; a bolha fica só com o pedido.
           const notaContinuar = dados.continuar === true && typeof dados.conversa === 'string' ? notaDoContinuar(turnosDoChat.lerContinuar(quem,dados.conversa.toLowerCase())) : null;
           // O marcador de ocupado cobre a rota toda (envio, gastos, gravação e push): o deploy não reinicia o painel no meio.
-          const desfazerApresentacao = await comecarApresentacao(dados,motor,quem);
+          const soltarConversa = ocuparConversa(quem,dados.conversa,motor?.agente);
+          const desfazerApresentacao = await comecarApresentacao(dados,motor,quem).catch(e => { soltarConversa(); throw e; });
           // O turno em curso fica em disco até a troca ir para o banco: o painel que reiniciar no meio o retoma (retomar-chat.mjs).
           // A apresentação não: a marca dela volta sozinha em 10 min. `unidade`: o scope do CLI, que segue vivo sem o painel.
           const unidade = `brain-chat-${randomUUID()}`;
@@ -1726,7 +1739,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // Resposta pronta com a aba fechada ou o celular bloqueado: push. O texto não vai na notificação (tela bloqueada).
           if (typeof dados.conversa === 'string') avisoDeAgente.avisar({pessoa:quem,agente:motor?.agente ?? null,evento:'resposta',titulo:RESPONDEU,conversa:dados.conversa}).catch(() => {});
           return r;
-          }).catch(e => { desfazerApresentacao?.(); throw e; }).finally(() => turno?.fechar());
+          }).catch(e => { desfazerApresentacao?.(); throw e; }).finally(() => { turno?.fechar(); soltarConversa(); });
           return json(200,{...r,escolha,...(aviso && {aviso})});
         }
         // WhatsApp pessoal: só o dono, sempre o da própria sessão (whatsapp-pessoal.mjs).
@@ -1914,6 +1927,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   return servidor;
 }
 
+const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 const RETOMANDO = 'Esta conversa ainda está respondendo: o painel reiniciou e está retomando a resposta. Aguarde.';
 // O Parar de um turno retomado que ainda corre no gateway: parar o scope do CLI (agente.mjs) manda SIGTERM ao CLI, que aborta o
 // turno no gateway. Só o nome que o painel dá (brain-chat-<uuid>), só no linux.
