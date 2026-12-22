@@ -55,7 +55,7 @@ test("a memória entra com a data de quando o fato foi contado", { skip: semBanc
   await semearDemo(raiz, { banco, agora: AGORA, git: false });
   const memoria = readFileSync(join(raiz, "MEMORY.md"), "utf8");
   assert.match(memoria, /^- 2027-02-27.*primeiro lembrete com 5 dias.*\(via @marina\)/m);
-  assert.match(readFileSync(join(raiz, "Projects", "padaria-sao-jorge", "MEMORY.md"), "utf8"), /^- 2027-03-04 \[decisão.*filial/m);
+  assert.match(readFileSync(join(raiz, "Projects", "padaria-sao-jorge", "MEMORY.md"), "utf8"), /^- 2027-03-09 \[decisão.*filial/m);
 });
 
 test("conversas e gastos ficam na hora certa, a mais recente primeiro", { skip: semBanco }, async (t) => {

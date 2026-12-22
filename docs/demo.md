@@ -12,10 +12,10 @@ recusa e diz o que trocar.
 
 ```sh
 npm ci
-node ops/operacao/instalar.mjs --workspace ~/revy-demo --dono marina   # para no código que pede a senha
-node ops/operacao/instalar.mjs senha                                   # a senha do painel, no seu terminal
-node ops/operacao/demo.mjs --workspace ~/revy-demo                     # a história
-node ops/operacao/instalar.mjs                                         # sobe os serviços e diz o endereço do painel
+node ops/operacao/instalar.mjs --workspace "$HOME/revy-demo" --dono marina   # para no código que pede a senha
+node ops/operacao/instalar.mjs senha                                         # a senha do painel, no seu terminal
+node ops/operacao/demo.mjs --workspace "$HOME/revy-demo"                     # a história
+node ops/operacao/instalar.mjs                                               # sobe os serviços e diz o endereço do painel
 ```
 
 Entre no painel com o usuário `marina`. Para o chat responder, conecte um modelo em Configurações.

@@ -46,7 +46,7 @@
       "instrucoes": "Cliente do Simples Nacional. Quem decide é o Seu Jorge; quem manda os documentos é a filha, Paula.\n\nA segunda loja muda a faixa do Simples: simular antes de abrir a filial.\n",
       "memoria": [
         { "diasAtras": 21, "tipo": "contato", "texto": "Paula manda as notas: paula@exemplo.com.br, +55 11 90000-0021" },
-        { "diasAtras": 6, "tipo": "decisão", "texto": "A segunda loja abre como filial, no mesmo CNPJ raiz" }
+        { "diasAtras": 1, "tipo": "decisão", "texto": "A segunda loja abre como filial, no mesmo CNPJ raiz" }
       ]
     }
   ],
