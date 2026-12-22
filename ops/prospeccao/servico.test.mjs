@@ -61,7 +61,7 @@ async function montar(t, { modulo = true, respostasLigadas = true, liberado = fa
   };
   let encerrou = 0;
   const servico = criarServico({
-    raiz, casa, abrirBanco: async () => banco, abrirSocket, agora: () => relogio.agora, ociosoMs: 50, tiqueMs: HUGE, minutoMs: HUGE, esperaAckMs: 500, liberado,
+    raiz, casa, abrirBanco: async () => banco, abrirSocket, agora: () => relogio.agora, ociosoMs: HUGE, tiqueMs: HUGE, minutoMs: HUGE, esperaAckMs: 500, liberado,
     dizer: (x) => falas.push(x), telegram: async (a) => { telegrams.push(a); return true; }, donoDe: () => "ana", aoEncerrar: () => encerrou++, ...opcoes,
   });
   await servico.iniciar();
@@ -174,7 +174,7 @@ test("deslogado no celular: para, apaga a sessão e abre o aviso desconectado (s
 });
 
 test("desconectar tira a situação; sem sessão viva por um tempo o serviço sai e leva o servico.json", comBanco, async (t) => {
-  const { pasta, pedir, ligar, servico, encerrou } = await montar(t);
+  const { pasta, pedir, ligar, servico, encerrou } = await montar(t, { ociosoMs: 50 });
   await ligar();
   await pedir("/desconectar", { agente: "vendas" });
   assert.deepEqual(lerSituacoes(pasta), {});
