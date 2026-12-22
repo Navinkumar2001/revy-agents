@@ -1,8 +1,8 @@
 # A imagem pronta da Revy (Dockerfile), para quem sobe com `docker compose pull` em vez de montar: guia em docs/docker.md.
 # Vai para ghcr.io/<dono do repositório>/revy, com as etiquetas `latest` e a do commit, para amd64 e arm64.
 #
-# Desligado enquanto o repositório é privado: o push na main não roda nada e nenhuma imagem sai daqui. Abrir o repositório
-# liga sozinho. O que falta fazer à mão nesse dia, e o custo: .github/workflows/README.md.
+# Desligado: só publica com o repositório aberto E a variável PUBLICAR_IMAGEM = sim (Settings > Actions > Variables). A imagem
+# leva o Chrome for Testing e o Widevine, que não podem ser redistribuídos sem autorização: .github/workflows/README.md.
 #
 # Cada arquitetura é montada na própria máquina, sobe do zero (ops/docker/conferir.sh) e só então vai para o registro: o que
 # se publica é a mesma imagem que passou. A PR que mexe neste arquivo e o Run workflow montam e conferem, sem publicar.
@@ -24,11 +24,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  PUBLICAR: ${{ github.ref == 'refs/heads/main' && !github.event.repository.private }}
+  PUBLICAR: ${{ github.ref == 'refs/heads/main' && !github.event.repository.private && vars.PUBLICAR_IMAGEM == 'sim' }}
 
 jobs:
   montar:
-    if: github.event_name != 'push' || !github.event.repository.private
+    if: github.event_name != 'push' || (!github.event.repository.private && vars.PUBLICAR_IMAGEM == 'sim')
     strategy:
       matrix:
         include:
@@ -68,7 +68,7 @@ jobs:
   # `latest` só anda quando as duas arquiteturas passaram.
   juntar:
     needs: montar
-    if: github.ref == 'refs/heads/main' && !github.event.repository.private
+    if: github.ref == 'refs/heads/main' && !github.event.repository.private && vars.PUBLICAR_IMAGEM == 'sim'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

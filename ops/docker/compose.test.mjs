@@ -70,9 +70,9 @@ test("sem escolher nada a imagem é montada aqui; com REVY_IMAGEM, os dois servi
 const imagem = ler(".github/workflows/imagem.yml");
 // { job: texto do bloco }
 const jobs = Object.fromEntries(imagem.split(/^jobs:$/m)[1].split(/^  (?=[a-z]+:$)/m).slice(1).map((b) => [b.slice(0, b.indexOf(":")), b]));
-const SO_ABERTO = "github.ref == 'refs/heads/main' && !github.event.repository.private";
+const SO_ABERTO = "github.ref == 'refs/heads/main' && !github.event.repository.private && vars.PUBLICAR_IMAGEM == 'sim'";
 
-test("a imagem só é publicada a partir da main e com o repositório aberto", () => {
+test("a imagem só é publicada a partir da main, com o repositório aberto e a variável ligada", () => {
   assert.ok(imagem.includes(`PUBLICAR: \${{ ${SO_ABERTO} }}`));
   assert.ok(jobs.juntar.includes(`if: ${SO_ABERTO}`));
   const passos = jobs.montar.split(/^      - /m);
