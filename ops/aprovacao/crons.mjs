@@ -23,6 +23,7 @@ import { deslocamento, diaLocal, horaRepetida, instanteLocal, noFuso, fuso } fro
 import { tx } from "../comum/texto.mjs";
 
 const JANELA_MAX_MS = 60 * 60 * 1000;
+const NAO_RODOU = "não rodou, o servidor estava parado";
 const NADA = "NADA A ENVIAR";
 // Vai na frente de todo pedido agendado. Sem isto o modelo responde "já apontou, sem lembrete"
 // em vez da sentinela, e a pessoa receberia mensagem todo dia (medido em 10 out 2026).
@@ -168,33 +169,47 @@ export function descreverHorario(horario) {
 const FORMATO = noFuso("en-US", { hourCycle: "h23", minute: "numeric", hour: "numeric", day: "numeric", month: "numeric", weekday: "short" });
 const SEMANA = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
-export function casa(horario, data) {
-  const p = Object.fromEntries(FORMATO.formatToParts(data).map((x) => [x.type, x.value]));
-  const [min, hora, dia, mes, sem] = lerHorario(horario).lidos;
-  const diaSemana = SEMANA[p.weekday];
-  const noDia = dia.valores.has(Number(p.day));
+function casaCampos([min, hora, dia, mes, sem], { minuto, horas, diaDoMes, mesDoAno, diaSemana }) {
+  const noDia = dia.valores.has(diaDoMes);
   const naSemana = sem.valores.has(diaSemana) || (diaSemana === 0 && sem.valores.has(7));
   const diaOk = !dia.curinga && !sem.curinga ? noDia || naSemana : noDia && naSemana;
-  return min.valores.has(Number(p.minute)) && hora.valores.has(Number(p.hour)) && mes.valores.has(Number(p.month)) && diaOk;
+  return min.valores.has(minuto) && hora.valores.has(horas) && mes.valores.has(mesDoAno) && diaOk;
+}
+// `parede`: o relógio da casa escrito como se fosse UTC.
+const casaNaParede = (lidos, parede) => {
+  const p = new Date(parede);
+  return casaCampos(lidos, { minuto: p.getUTCMinutes(), horas: p.getUTCHours(), diaDoMes: p.getUTCDate(), mesDoAno: p.getUTCMonth() + 1, diaSemana: p.getUTCDay() });
+};
+// Na entrada do horário de verão a hora pulada não existe: a rotina dela roda no primeiro minuto que existe depois, este `t`.
+// Fora da virada `antes` e `depois` são iguais e a conta não faz nada.
+function casaPulada(lidos, t, antes, depois) {
+  for (let p = t + antes; p < t + depois; p += 60_000) if (casaNaParede(lidos, p)) return true;
+  return false;
+}
+
+export function casa(horario, data) {
+  const p = Object.fromEntries(FORMATO.formatToParts(data).map((x) => [x.type, x.value]));
+  const { lidos } = lerHorario(horario);
+  if (casaCampos(lidos, { minuto: Number(p.minute), horas: Number(p.hour), diaDoMes: Number(p.day), mesDoAno: Number(p.month), diaSemana: SEMANA[p.weekday] })) return true;
+  // A virada cai sempre em hora ou meia hora: nos outros minutos não há o que olhar.
+  if (Number(p.minute) % 30) return false;
+  const t = Math.floor(data.getTime() / 60_000) * 60_000;
+  return casaPulada(lidos, t, deslocamento(t - 60_000), deslocamento(t));
 }
 
 // Cada minuto do dia da casa que contém `agora` em que o horário casa, em ordem.
 // O deslocamento é lido de meia em meia hora, que é onde o horário de verão vira. O teste compara com casa(), que usa Intl.
 export function execucoesDoDia(horario, agora) {
-  const [min, hora, dia, mes, sem] = lerHorario(horario).lidos;
+  const { lidos } = lerHorario(horario);
   const inicio = instanteLocal(diaLocal(agora));
   const fim = instanteLocal(diaLocal(inicio + 36 * 3_600_000));
   const lista = [];
   let desloc = 0, repetida = false;
   for (let t = inicio; t < fim; t += 60000) {
-    if ((t - inicio) % 1_800_000 === 0) { desloc = deslocamento(t); repetida = horaRepetida(t); }
+    let antes = desloc;
+    if ((t - inicio) % 1_800_000 === 0) { antes = deslocamento(t - 60_000); desloc = deslocamento(t); repetida = horaRepetida(t); }
     if (repetida) continue;
-    const p = new Date(t + desloc);
-    const diaSemana = p.getUTCDay();
-    const noDia = dia.valores.has(p.getUTCDate());
-    const naSemana = sem.valores.has(diaSemana) || (diaSemana === 0 && sem.valores.has(7));
-    const diaOk = !dia.curinga && !sem.curinga ? noDia || naSemana : noDia && naSemana;
-    if (min.valores.has(p.getUTCMinutes()) && hora.valores.has(p.getUTCHours()) && mes.valores.has(p.getUTCMonth() + 1) && diaOk) lista.push(new Date(t).toISOString());
+    if (casaNaParede(lidos, t + desloc) || casaPulada(lidos, t, antes, desloc)) lista.push(new Date(t).toISOString());
   }
   return lista;
 }
@@ -206,6 +221,18 @@ export function devidos(crons, desde, ate) {
   for (let t = (Math.floor(inicio / 60000) + 1) * 60000; t <= ate; t += 60000) if (!horaRepetida(t)) minutos.push(new Date(t));
   return crons.filter((c) => minutos.some((m) => casa(c.horario, m)));
 }
+
+// A última hora da rotina em (desde, ate] que passou sem ninguém rodar, ou null. Olha no máximo uma semana para trás.
+const PERDIDA_MAX_MS = 7 * 24 * 3600_000;
+function ultimaPerdida(c, desde, ate) {
+  const inicio = Math.max(desde, ate - PERDIDA_MAX_MS);
+  for (let dia = instanteLocal(diaLocal(ate), "12:00"); dia > inicio - 24 * 3600_000; dia -= 24 * 3600_000) {
+    const vez = execucoesDoDia(c.horario, dia).map(Date.parse).findLast((t) => t > inicio && t <= ate);
+    if (vez) return vez;
+  }
+  return null;
+}
+const QUANDO_ERA = noFuso("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 // O agente da rotina (campo opcional): sem ele, ou com "revy", a rotina é da Revy da pessoa. Só o dono tem agentes,
 // e o agente precisa estar em config/agentes.json. Devolve o id (ou undefined, para a Revy) ou lança 400.
@@ -359,19 +386,21 @@ export async function entregarResposta({ raiz, c, texto, enviar, registrar, falh
 export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar, cadastrada, orcamentoMs = ORCAMENTO_PADRAO_MS, relogio = Date.now, rotinas, chat }) {
   const estado = arquivoDeEstado(raiz);
   let anterior;
-  let pendentes = [];
+  let pendentes = [], cortada = null;
   try {
     const lido = JSON.parse(readFileSync(estado, "utf8"));
     anterior = lido.ultimaRodada;
     if (Array.isArray(lido.adiados)) pendentes = lido.adiados;
+    if (typeof lido.emCurso === "string") cortada = lido.emCurso;
   } catch {
     // Sem arquivo ou truncado (queda de energia): vale como primeira rodada.
   }
-  // Gravado antes de rodar: um cron lento ou quebrado não se repete na rodada seguinte.
-  gravarAtomico(estado, JSON.stringify({ ultimaRodada: agora }));
+  // Gravado antes de rodar: um cron lento ou quebrado não se repete na rodada seguinte. E gravado de novo a cada um que
+  // começa, com os que faltam (`adiados`) e o que está no ar (`emCurso`): se a rodada morrer no meio, a próxima sabe dos dois.
+  const anotarEstado = (faltam = [], emCurso) => gravarAtomico(estado, JSON.stringify({ ultimaRodada: agora, ...(faltam.length && { adiados: faltam }), ...(emCurso && { emCurso }) }));
   const rodados = [];
   const falhas = [];
-  if (!Number.isFinite(anterior)) return { rodados, falhas, adiados: 0 };
+  if (!Number.isFinite(anterior)) { anotarEstado(); return { rodados, falhas, adiados: 0 }; }
 
   const registrar = (linha) => { mkdirSync(dirname(arquivoCronsLog(raiz)), { recursive: true }); appendFileSync(arquivoCronsLog(raiz), JSON.stringify({ quando: new Date(agora).toISOString(), ...linha }) + "\n"); };
   // Falha de cron também vai para o registro de erros (ops/comum/erros.mjs); "nada a enviar" e "sem canal" não são erro.
@@ -379,28 +408,55 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
   // Horário inválido (entrada antiga ou editada à mão) falha só aquele cron.
   const lista = [];
   // Rotina de gatilho não tem horário: quem a roda é o passo rotinas-evento do timer.
-  const todos = lerCrons(raiz).filter(rotinaLigada).filter((c) => !c.gatilho);
+  let existentes;
+  try { existentes = lerCrons(raiz); } catch (err) { anotarEstado(pendentes, cortada); throw err; }
+  const todos = existentes.filter(rotinaLigada).filter((c) => !c.gatilho);
   // Os adiados da rodada anterior vão primeiro; quem também casou na janela nova roda uma vez só.
   lista.push(...todos.filter((c) => pendentes.includes(c.id)));
+  const perdidas = [];
   for (const c of todos) {
     if (pendentes.includes(c.id)) continue;
     try {
       // Nunca roda um minuto anterior à própria aprovação.
-      lista.push(...devidos([c], Math.max(anterior, Date.parse(c.aprovadoEm) || 0), agora));
+      const desde = Math.max(anterior, Date.parse(c.aprovadoEm) || 0);
+      lista.push(...devidos([c], desde, agora));
+      // Mais de uma hora parado: o que passou da janela não roda atrasado, mas o dono fica sabendo.
+      const vez = desde < agora - JANELA_MAX_MS ? ultimaPerdida(c, desde, agora - JANELA_MAX_MS) : null;
+      if (vez) perdidas.push({ c, vez });
     } catch (err) {
       registrar({ id: c.id, pessoa: c.pessoa, erro: "horário inválido" });
       falhas.push({ id: c.id, erro: err.message, causa: "horário inválido" });
       anotar(c, "horário inválido");
     }
   }
+  anotarEstado(lista.map((c) => c.id));
+  // A que estava no ar quando a rodada anterior morreu pode já ter mandado mensagem ou mexido em algo: não roda de novo sozinha.
+  const parada = existentes.find((c) => c.id === cortada);
+  if (parada) {
+    registrar({ id: parada.id, pessoa: parada.pessoa, erro: "parou no meio", quando: new Date(anterior).toISOString() });
+    falhas.push({ id: parada.id, erro: "a rodada morreu com ela no ar", causa: "parou no meio" });
+    anotar(parada, "parou no meio");
+    registrarAviso(raiz, { tipo: "alerta", titulo: parada.nome || parada.pedido, texto: tx`A rotina "${parada.nome || parada.pedido}" parou no meio, porque o servidor reiniciou. Ela não rodou de novo: veja se o que ela ia fazer ficou pronto.`, agora });
+  }
+  // `quando` é a hora que ela perdeu: a tela junta por id e hora, e a mesma rotina pode rodar bem nesta rodada.
+  for (const { c, vez } of perdidas) {
+    registrar({ id: c.id, pessoa: c.pessoa, erro: NAO_RODOU, quando: new Date(vez).toISOString() });
+    falhas.push({ id: c.id, erro: NAO_RODOU, causa: NAO_RODOU });
+    anotar(c, NAO_RODOU);
+  }
+  if (perdidas.length) {
+    const quais = perdidas.map(({ c, vez }) => `"${c.nome || c.pedido.slice(0, 40)}" (${QUANDO_ERA.format(vez)})`).join(", ");
+    registrarAviso(raiz, { tipo: "alerta", titulo: tx("Rotinas que não rodaram"), texto: tx`O servidor ficou parado na hora destas rotinas: ${quais}. Elas não rodam atrasadas. Se ainda precisar, peça na conversa.`, agora });
+  }
   if (lista.length && typeof cadastrada !== "function") throw new Error("rodarDevidos: falta cadastrada(pessoa)");
   const inicio = relogio();
   const adiados = [];
-  for (const c of lista) {
+  for (const [i, c] of lista.entries()) {
     if (relogio() - inicio >= orcamentoMs) {
       adiados.push(c.id);
       continue;
     }
+    anotarEstado(lista.slice(i + 1).map((x) => x.id), c.id);
     if (!cadastrada(c.pessoa)) {
       registrar({ id: c.id, pessoa: c.pessoa, erro: "pessoa não cadastrada" });
       falhas.push({ id: c.id, erro: "pessoa não cadastrada", causa: "pessoa removida" });
@@ -476,10 +532,8 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
       falhas.push({ id: c.id, erro: err.message, causa: "aviso da rotina falhou" });
     }
   }
-  if (adiados.length) {
-    registrar({ adiados });
-    gravarAtomico(estado, JSON.stringify({ ultimaRodada: agora, adiados }));
-  }
+  if (adiados.length) registrar({ adiados });
+  anotarEstado(adiados);
   return { rodados, falhas, adiados: adiados.length };
 }
 

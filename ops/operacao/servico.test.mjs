@@ -626,3 +626,9 @@ test("rodar: o Caddy do container roda com o Caddyfile da imagem e o domínio do
   assert.deepEqual(visto.args, ["run", "--config", "/etc/caddy/Caddyfile"]);
   assert.equal(visto.env.PAINEL_DOMINIO, "painel.exemplo.com.br");
 });
+
+test("painel: falta de memória mata só o processo culpado, e não o serviço com todas as conversas; as outras units não mudam", () => {
+  const { service } = unitDoServico("painel", { ...UNIT, casa: "/h" });
+  assert.match(service, /\[Service\][^[]*\nOOMPolicy=continue\n[^[]*Restart=always/);
+  for (const nome of ["gateway", "timer", "prospeccao"]) assert.doesNotMatch(unitDoServico(nome, { ...UNIT, casa: "/h" }).service, /OOMPolicy/, nome);
+});

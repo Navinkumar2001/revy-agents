@@ -40,6 +40,7 @@ import { alvoDaConversa, alvoDaPessoa, enviarAPessoaNoTelegram, enviarPeloBotDoA
 import { REVY, idDaEntrada, pessoaDaEntrada } from "../agente/agentes.mjs";
 import { cuidarDasSessoes } from "../canal/sessoes.mjs";
 import { tx } from "../comum/texto.mjs";
+import { registrarAviso } from "./avisos.mjs";
 import { contaDoZapDaEntrada, enviarWhatsapp, numeroParaEnvio, pessoasComWhatsapp, whatsappAtivo, whatsappLigado } from "../canal/whatsapp.mjs";
 import { atualizarIndice } from "../empresa/busca.mjs";
 import { acaoDoTitulo, registroNoBanco } from "../aprovacao/aprovacao.mjs";
@@ -228,6 +229,7 @@ export function chatDoTimer(raiz, { abrirBanco = bancoPreguicoso({ raiz }) } = {
   return chatDasRotinas({ raiz, conversas: criarConversas(abrirBanco), fila: filaNoBanco(abrirBanco) });
 }
 
+const SIM_VELHO_MS = 24 * 3600_000, INSISTIR_MS = 3600_000;
 // O lado do timer das rotinas que não travam (ops/aprovacao/rotinas.mjs). Sem banco configurado não há vínculo:
 // a rotina roda como antes e o gancho barra toda ação com efeito.
 export function rotinasDoTimer(raiz, { enviar, abrirBanco = bancoPreguicoso({ raiz }) } = {}) {
@@ -246,21 +248,36 @@ export function rotinasDoTimer(raiz, { enviar, abrirBanco = bancoPreguicoso({ ra
     },
     // Rotina que parou esperando o "sim" de uma ação arriscada: aceito, o timer manda o "pode fazer" na
     // mesma sessão; recusado ou vencido, a rotina fica por isso.
-    async retomar(perguntar) {
+    // O vínculo só sai depois que o gateway responde: com ele fora do ar, a rodada seguinte tenta de novo, por até uma hora.
+    async retomar(perguntar, agora = Date.now()) {
       const retomadas = [];
+      let falhou = null;
       for (const v of await vinculos.esperando()) {
         const a = await registro.ler(v.aguardando);
         if (a?.estado === "pendente") continue;
-        await vinculos.apagar(v.sessao);
-        if (a?.estado !== "aceito") continue;
-        await vinculos.marcar(v.sessao, { id: v.cron, pessoa: v.pessoa });
+        if (a?.estado !== "aceito") { await vinculos.apagar(v.sessao); continue; }
         // A sessão mora na entrada do agente da rotina: a retomada precisa voltar a ela.
         let cron; try { cron = lerCrons(raiz).find((c) => c.id === v.cron); } catch { /* sem a lista, volta à Revy */ }
+        const desde = a.retomadoDesde ?? agora;
+        if (agora - a.decidido > SIM_VELHO_MS || agora - desde > INSISTIR_MS) {
+          await vinculos.apagar(v.sessao);
+          registrarAviso(raiz, { tipo: "alerta", titulo: cron?.nome || acaoDoTitulo(a.titulo), texto: tx`Você aprovou "${acaoDoTitulo(a.titulo)}", mas a rotina não conseguiu continuar a tempo. Não foi feito.`, agora });
+          continue;
+        }
+        // Outro processo usou ou venceu o pedido agora há pouco: a próxima rodada vê o estado novo.
+        if (!(await registro.trocar({ ...a, retomado: agora, retomadoDesde: desde }, "aceito"))) continue;
         const { agente } = agenteDaRotina(raiz, cron ?? { pessoa: v.pessoa });
         try { await perguntar(v.pessoa, `Aprovado: ${acaoDoTitulo(a.titulo)}. Pode fazer e terminar a rotina.`, v.sessao, agente); }
-        finally { await vinculos.encerrar(v.sessao).catch(() => {}); }
+        catch (e) {
+          falhou ??= e;
+          // Cortada por tempo já trabalhou meia hora: não repete.
+          if (!/^passou do tempo/.test(e?.message ?? "")) continue;
+        }
+        // A rotina pode ter parado de novo, esperando outro "sim": esse vínculo fica.
+        if ((await vinculos.daSessao(v.sessao))?.aguardando === v.aguardando) await vinculos.apagar(v.sessao);
         retomadas.push(v.cron);
       }
+      if (falhou) throw falhou;
       return retomadas;
     },
   };

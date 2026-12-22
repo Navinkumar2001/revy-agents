@@ -8,6 +8,7 @@ import { TETO_ESPERA_BUSCA_MS, buscasAbertasNoBanco, fecho, entradasDoGateway, g
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarOcupacao, painelOcupado } from "./ocupado.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
+import { temporarioDe } from "../comum/util.mjs";
 
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }).trim();
 const escrever = (raiz, rel, texto) => { mkdirSync(dirname(join(raiz, rel)), { recursive: true }); writeFileSync(join(raiz, rel), texto); };
@@ -663,7 +664,7 @@ test("caidos guarda o serviço que não voltou e o deploy bom seguinte tira", as
 
 test("erro ao gravar aplicando não impede o deploy", async (t) => {
   const c = montar(t), s = sistema();
-  const tmp = join(c.raiz, ".git", "brain-deploy.json.tmp");
+  const tmp = temporarioDe(join(c.raiz, ".git", "brain-deploy.json"));
   // Uma pasta no lugar do temporário faz toda gravação do estado falhar até o restart.
   const executar = (cmd, args, op) => {
     if (cmd === "systemctl" && args.includes("restart")) rmSync(tmp, { recursive: true, force: true });

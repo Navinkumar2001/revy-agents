@@ -10,11 +10,14 @@ export const NOME_DO_MARCADOR = "brain-painel-ocupado.json";
 export const arquivoDoMarcador = (pastaDeEstado) => join(pastaDeEstado, NOME_DO_MARCADOR);
 
 // `durante(fn)`: o arquivo existe enquanto houver pelo menos uma chamada em andamento.
-export function criarOcupacao(arquivo, { pid = process.pid, agora = () => Date.now() } = {}) {
+// `limparJa: false`: a sobra só sai em `limpar()`, depois que o painel ganha a porta (antes, o arquivo pode ser do que está rodando).
+export function criarOcupacao(arquivo, { pid = process.pid, agora = () => Date.now(), limparJa = true } = {}) {
   let andamento = 0;
   // Sobra de um painel anterior que caiu: este processo começa livre.
-  rmSync(arquivo, { force: true });
+  const limpar = () => rmSync(arquivo, { force: true });
+  if (limparJa) limpar();
   return {
+    limpar,
     async durante(fn) {
       if (andamento++ === 0) {
         try { writeFileSync(arquivo, JSON.stringify({ pid, desde: new Date(agora()).toISOString() })); } catch { /* sem o marcador o deploy só não espera */ }

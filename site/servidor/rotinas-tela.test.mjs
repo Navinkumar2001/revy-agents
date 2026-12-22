@@ -9,6 +9,7 @@ import { arquivoCrons, arquivoPessoas, relativo } from '../../ops/comum/caminhos
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { consultarFontes } from '../../ops/rotinas/rodada.mjs';
 import { filaEmMemoria } from '../../ops/rotinas/fila.mjs';
+import { temporarioDe } from '../../ops/comum/util.mjs';
 
 const CRU = JSON.stringify(CRONS, null, 2) + '\n';
 const lista = (raiz) => JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8'));
@@ -284,12 +285,12 @@ test('ligado: CSRF errado 403; lembrete 409 com a mensagem; id que não existe 4
 test('ligado: falha ao gravar vira 500 com texto fixo, sem o caminho do servidor', async (t) => {
   const raiz = ws(t);
   const { post } = await servidor(t, raiz);
-  mkdirSync(arquivoCrons(raiz) + '.tmp');
+  mkdirSync(temporarioDe(arquivoCrons(raiz)));
   const r = await post('/api/rotinas/ligar', { id: 'r1', ligada: false });
   assert.equal(r.status, 500);
   const corpo = await r.text();
   assert.deepEqual(JSON.parse(corpo), { erro: 'Não consegui gravar a rotina.' });
-  assert.ok(!corpo.includes(raiz) && !corpo.includes('crons.json.tmp'), corpo);
+  assert.ok(!corpo.includes(raiz) && !corpo.includes('crons.json'), corpo);
   assert.equal(readFileSync(arquivoCrons(raiz), 'utf8'), CRU);
 });
 

@@ -25,7 +25,7 @@ const SLUG = /^[a-z][a-z0-9-]{0,79}$/;
 const ERROS_CONHECIDOS = [
   'horário inválido', 'pessoa não cadastrada', 'projeto não encontrado', 'entrega falhou', 'consulta ao gateway falhou',
   'leitura da fonte falhou', 'gatilho inválido', 'executor inválido', 'entrega inválida', 'fonte do GitHub só do dono: não lida', 'item parou várias vezes',
-  'passou do tempo e foi cortada', 'conversa da rotina não abriu',
+  'passou do tempo e foi cortada', 'conversa da rotina não abriu', 'parou no meio', 'não rodou, o servidor estava parado',
 ];
 const MOTIVOS_SEM_ENTREGA = ['resposta vazia', 'sem canal de entrega'];
 const URL_DO_GITHUB = 'https://github.com/';

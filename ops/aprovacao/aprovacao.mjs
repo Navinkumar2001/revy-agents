@@ -26,6 +26,9 @@ import { locale, tx, txFrase } from "../comum/texto.mjs";
 export const VALIDADE_MS = 30 * 60 * 1000;
 // Depois do "sim", o agente tem este prazo para refazer a chamada.
 export const USO_MS = 10 * 60 * 1000;
+// `retomado`: quando o timer mandou a rotina continuar (rotinasDoTimer.retomar). Ele pode estar ocupado na hora do "sim", e o
+// prazo é do agente, não da fila do timer. Só o timer grava, e só em pedido de rotina.
+const simVale = (r, agora) => r.estado === "aceito" && agora - (r.retomado ?? r.decidido) <= USO_MS;
 // Registro decidido fica uma semana: o cartão no histórico do painel ainda mostra o desfecho.
 export const GUARDA_MS = 7 * 24 * 60 * 60 * 1000;
 export const ID_APROVACAO = /^[a-f0-9]{16}$/;
@@ -483,7 +486,7 @@ async function conferirUma(registro, { agente, chave, sessao, toolName, params, 
   const daConversa = (await todas(registro, agora)).filter((r) => r.agente === agente && r.hash === hash && (aprovador ? r.aprovador === aprovador : r.chave === chave && !r.aprovador));
   // Mensagem do WhatsApp pessoal: o sim vale só enquanto o destino e o texto forem os do cartão.
   const mesmoEnvio = (r) => !sim.envio || envioIgual(r.envio, sim.envio);
-  for (const aceita of daConversa.filter((r) => r.estado === "aceito" && agora - r.decidido <= USO_MS && mesmoEnvio(r))) {
+  for (const aceita of daConversa.filter((r) => simVale(r, agora) && mesmoEnvio(r))) {
     if (await registro.trocar({ ...aceita, estado: "usado", usado: agora }, "aceito")) return { passa: true, id: aceita.id };
   }
   const pendente = daConversa.find((r) => r.estado === "pendente" && mesmoEnvio(r));
@@ -811,7 +814,7 @@ export async function notaDosPedidosDelegados(registro, entrada, chave, agora = 
   if (!chave || typeof entrada !== "string") return "";
   const pessoa = pessoaDaEntrada(entrada);
   const abertos = (await todas(registro, agora)).filter((r) => r.conversa === chave && !r.aprovador && pessoaDaEntrada(r.agente ?? "") === pessoa
-    && (r.estado === "pendente" || (r.estado === "aceito" && agora - r.decidido <= USO_MS)));
+    && (r.estado === "pendente" || simVale(r, agora)));
   if (!abertos.length) return "";
   const linhas = abertos.slice(-3).map((r) => {
     const id = agenteDaEntrada(r.agente), nome = agentes[id]?.nome ?? id, via = typeof r.via === "string" && r.via ? r.via : id;
