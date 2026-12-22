@@ -58,6 +58,14 @@ REVY_DEMO=1 REVY_PORTA=8788 docker compose -p revy-demo up -d
 docker compose -p revy-demo logs -f revy
 ```
 
+No PowerShell do Windows:
+
+```powershell
+$env:REVY_DEMO="1"; $env:REVY_PORTA="8788"; docker compose -p revy-demo up -d
+Remove-Item Env:REVY_DEMO, Env:REVY_PORTA    # senão a sua Revy subiria como demo neste terminal
+docker compose -p revy-demo logs -f revy
+```
+
 É uma instalação à parte, em http://localhost:8788, com a história de [`demo.md`](demo.md). Para apagar só ela:
 `docker compose -p revy-demo down -v`.
 
