@@ -9,12 +9,12 @@ export const ID_CONTA = /^[A-Za-z0-9_-]{1,120}$/;
 const MARCA = randomBytes(6).toString("hex");
 export const temporarioDe = (arquivo) => `${arquivo}.${MARCA}.tmp`;
 
-// Grava num temporário ao lado e renomeia: quem lê nunca vê meio arquivo.
-export function gravarAtomico(arquivo, conteudo) {
+// Grava num temporário ao lado e renomeia: quem lê nunca vê meio arquivo. `modo`: 0o600 nos que guardam segredo.
+export function gravarAtomico(arquivo, conteudo, modo) {
   const temporario = temporarioDe(arquivo);
   mkdirSync(dirname(arquivo), { recursive: true });
   try {
-    writeFileSync(temporario, conteudo);
+    writeFileSync(temporario, conteudo, { mode: modo });
     renameSync(temporario, arquivo);
   } catch (e) {
     try { rmSync(temporario, { force: true }); } catch { /* vale o primeiro erro */ }

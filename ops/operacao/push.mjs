@@ -6,10 +6,10 @@
 // (a pessoa tirou a permissão ou trocou de aparelho) e é apagado. A presença é o ping do painel visível,
 // gravado na inscrição daquele aparelho: ele fica sem push por PRESENCA_MS (a página avisa sozinha) e
 // os outros aparelhos da pessoa recebem.
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname } from "node:path";
 import { arquivoConexao } from "../comum/caminhos.mjs";
+import { gravarAtomico } from "../comum/util.mjs";
 import { filaMultipessoa } from "../empresa/fila-multipessoa.mjs";
 import { lerFato } from "../empresa/fatos.mjs";
 import { memoriaProjetosLigada } from "../empresa/memoria-projetos.mjs";
@@ -28,9 +28,7 @@ export function chavesVapid(raiz) {
   const arquivo = arquivoConexao(raiz, "vapid");
   if (existsSync(arquivo)) return JSON.parse(readFileSync(arquivo, "utf8"));
   const chaves = webpush().generateVAPIDKeys();
-  mkdirSync(dirname(arquivo), { recursive: true });
-  writeFileSync(arquivo, JSON.stringify(chaves, null, 2) + "\n", { mode: 0o600 });
-  try { chmodSync(arquivo, 0o600); } catch { /* Windows: o modo não pega, a pasta já é fora do git */ }
+  gravarAtomico(arquivo, JSON.stringify(chaves, null, 2) + "\n", 0o600);
   return chaves;
 }
 

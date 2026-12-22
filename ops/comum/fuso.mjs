@@ -1,9 +1,10 @@
 // O fuso da instalação (config/cliente.json > fuso): vale para rotina, lembrete, aviso, teto por dia e toda hora escrita.
 // Sem o campo, São Paulo, que é como toda instalação nasceu. O arquivo é relido no máximo a cada 2 s: trocar no painel vale
 // para o gateway e para as rotinas sem reiniciar nada. Lê o JSON direto (cliente.mjs depende de erros.mjs, que usa este).
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { raizDoWorkspace } from "./raizes.mjs";
+import { gravarAtomico } from "./util.mjs";
 
 export const FUSO_PADRAO = "America/Sao_Paulo";
 export function fusoValido(v) {
@@ -29,7 +30,7 @@ export function gravarFuso(raiz, novo) {
   const arq = join(raiz, "config", "cliente.json");
   let atual = {};
   try { atual = JSON.parse(readFileSync(arq, "utf8")); } catch (e) { if (e.code !== "ENOENT") throw Object.assign(new Error("O config/cliente.json não está legível. Corrija o arquivo antes de salvar."), { status: 500 }); }
-  writeFileSync(arq, `${JSON.stringify({ ...atual, fuso: novo }, null, 2)}\n`);
+  gravarAtomico(arq, `${JSON.stringify({ ...atual, fuso: novo }, null, 2)}\n`);
   lido = null;
   return "config/cliente.json";
 }

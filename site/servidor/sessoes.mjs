@@ -2,8 +2,8 @@
 // O arquivo guarda só o sha256 do token: quem lê o disco não ganha um cookie válido.
 // Arquivo quebrado ou ausente vira lista vazia: no pior caso todo mundo entra de novo, como antes.
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { gravarAtomico } from '../../ops/comum/util.mjs';
 
 const hash = (token) => createHash('sha256').update(String(token)).digest('hex');
 
@@ -17,9 +17,7 @@ export function criarSessoes(arquivo, agora = () => Date.now()) {
 
   const gravar = () => {
     try {
-      mkdirSync(dirname(arquivo), { recursive: true });
-      writeFileSync(arquivo, JSON.stringify(Object.fromEntries(sessoes)), { mode: 0o600 });
-      chmodSync(arquivo, 0o600);
+      gravarAtomico(arquivo, JSON.stringify(Object.fromEntries(sessoes)), 0o600);
     } catch { /* sem disco a sessão vale só neste processo */ }
   };
 

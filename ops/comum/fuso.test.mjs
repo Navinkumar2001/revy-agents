@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cidadeDoFuso, deslocamento, diaLocal, fuso, fusoDe, fusoValido, gravarFuso, horaRepetida, instanteLocal, noFuso, semFusoEscolhido } from "./fuso.mjs";
@@ -68,4 +68,14 @@ test("a conta da tela é a mesma do servidor, com fuso de meia hora também", (t
     casaEm(t, { fuso: f });
     for (const ms of [Date.parse("2026-01-15T00:10:00Z"), Date.parse("2026-07-15T23:50:00Z")]) assert.equal(daTela(ms, f), deslocamento(ms), f);
   }
+});
+
+// Quem lê o cliente.json durante a gravação lia meio arquivo e caía no padrão, com módulos e agentes desligados.
+// O segundo nome do arquivo segura o conteúdo antigo: só muda se a gravação for por cima, no lugar de trocar o arquivo.
+test("gravar o fuso troca o cliente.json inteiro, nunca escreve por cima dele", (t) => {
+  const raiz = casaEm(t, { nome: "Casa" }), arq = join(raiz, "config", "cliente.json"), antes = readFileSync(arq, "utf8");
+  linkSync(arq, join(raiz, "antes.json"));
+  gravarFuso(raiz, "Europe/Lisbon");
+  assert.deepEqual(JSON.parse(readFileSync(arq, "utf8")), { nome: "Casa", fuso: "Europe/Lisbon" });
+  assert.equal(readFileSync(join(raiz, "antes.json"), "utf8"), antes);
 });
