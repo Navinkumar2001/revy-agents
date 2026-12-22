@@ -26,10 +26,11 @@ function cicloFalso() {
   };
 }
 // `gateway` e `claude`: o que cada motor falso faz no turno. Quem segura o turno devolve uma promessa.
-async function subir(t, { gateway = async () => 'do gateway', claude = async () => ({}), ...opcoes } = {}) {
+async function subir(t, { gateway = async () => 'do gateway', claude = async () => ({}), modulos = null, ...opcoes } = {}) {
   const raiz = mkdtempSync(join(tmpdir(), 'dois-motores-'));
   mkdirSync(join(raiz, 'config')); mkdirSync(join(raiz, 'estado'));
   writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } })); writeFileSync(join(raiz, 'MEMORY.md'), '# F\n');
+  if (modulos) writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos }));
   usarFila(raiz, filaEmMemoria()); definirSenha(raiz, 'ana', 'senha-de-ana-123');
   const claudeCode = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: async () => ({ estado: 'logado', dica: '' }), ciclo: cicloFalso(), historico: async () => [],
     rodar: async (o) => { o.aoSessao?.(); return { texto: 'do claude', erro: null, sessao: o.sessao, custo: 0, uso: null, ...(await claude(o)) }; } });
@@ -41,7 +42,7 @@ async function subir(t, { gateway = async () => 'do gateway', claude = async () 
   const auth = { cookie: entrada.headers.get('set-cookie').split(';')[0] };
   const csrf = (await (await fetch(url + '/api/agente', { headers: auth })).json()).csrf;
   const post = async (rota, corpo) => { const r = await fetch(url + rota, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) }); return { status: r.status, corpo: await r.json() }; };
-  return { raiz, post, claudeCode };
+  return { raiz, post };
 }
 // Segura só o primeiro turno que passa por ela.
 function porta(t) { let abrir, chegou, n = 0; const espera = new Promise((r) => { abrir = r; }), dentro = new Promise((r) => { chegou = r; }); t.after(() => abrir()); return { abrir, dentro, passar: async () => { if (n++) return; chegou(); await espera; } }; }
@@ -76,4 +77,30 @@ test('turno que falha, pedido recusado e turno parado também soltam a conversa 
   assert.equal((await a.post('/api/claude-code/cancelar', { conversa: CONVERSA })).status, 200);
   await parada;
   assert.equal((await a.post(GATEWAY, { texto: 'cinco', conversa: CONVERSA })).status, 200);
+});
+
+test('apagar um agente respondendo, em qualquer motor, dá 409 com frase simples; outro agente e o turno que acabou não seguram', async (t) => {
+  const criar = (nome) => ({ dados: { nome, personagem: 'revy', faz: '', instrucoes: '', contas: [] } });
+  for (const [rota, motor] of [[GATEWAY, 'gateway'], [CLAUDE, 'claude']]) {
+    const p = porta(t);
+    const a = await subir(t, { [motor]: async () => { await p.passar(); return motor === 'gateway' ? 'ok' : {}; }, regenerarConfig: async () => {} });
+    for (const nome of ['Zq Um', 'Zq Dois']) assert.equal((await a.post('/api/agentes/criar', criar(nome))).status, 200);
+    const turno = a.post(rota, { texto: 'um', conversa: CONVERSA, agente: 'zq-um' });
+    await p.dentro;
+    assert.deepEqual(await a.post('/api/agentes/apagar', { id: 'zq-um' }), { status: 409, corpo: { erro: 'Zq Um está trabalhando agora. Espere terminar ou pare a resposta antes de apagar.' } });
+    assert.equal((await a.post('/api/agentes/apagar', { id: 'zq-dois' })).status, 200);
+    p.abrir();
+    assert.equal((await turno).status, 200);
+    assert.equal((await a.post('/api/agentes/apagar', { id: 'zq-um' })).status, 200);
+  }
+});
+
+test('apagar um agente com card aberto dá 409 com o número do card; com os cards fechados, apaga', async (t) => {
+  let estado = 'pr-pronta';
+  const banco = { consultar: async (sql, valores) => ({ rows: /from esteira_cards where agente = \$1/.test(sql) && valores[0] === 'zq-um' ? [{ numero: 20, agente: 'zq-um', estado: 'cancelado' }, { numero: 21, agente: 'zq-um', estado }] : [] }) };
+  const a = await subir(t, { regenerarConfig: async () => {}, banco, esteira: {}, modulos: { desenvolvedor: true } });
+  assert.equal((await a.post('/api/agentes/criar', { dados: { nome: 'Zq Um', personagem: 'revy', faz: '', instrucoes: '', contas: [] } })).status, 200);
+  assert.deepEqual(await a.post('/api/agentes/apagar', { id: 'zq-um' }), { status: 409, corpo: { erro: 'Zq Um ainda tem o card 21 aberto. Termine ou cancele o card antes de apagar.' } });
+  estado = 'feito';
+  assert.equal((await a.post('/api/agentes/apagar', { id: 'zq-um' })).status, 200);
 });

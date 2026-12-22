@@ -582,6 +582,18 @@ test('POST /api/agentes/cor: o dono grava a cor da conversa (sem mexer no gatewa
   assert.equal((await cor(colab, { id: 'vendas', cor: '#e25c9e' })).status, 403);
 });
 
+test('apagar agente que está respondendo ou com card aberto: recusa (409) com a frase e nada muda; livre, apaga', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: { ...novo, nome: 'Zq Teste' }, regenerar: regenera() });
+  const antes = readFileSync(arquivoAgentes(raiz), 'utf8'), regenerar = regenera(), vistos = [];
+  const apagar = (trabalho) => aplicarAgente({ raiz, acao: 'apagar', id: 'zq-teste', regenerar, trabalho: async (id) => { vistos.push(id); return trabalho; } });
+  await assert.rejects(apagar({ respondendo: true }), (e) => e.status === 409 && e.message === 'Zq Teste está trabalhando agora. Espere terminar ou pare a resposta antes de apagar.');
+  await assert.rejects(apagar({ card: 21 }), (e) => e.status === 409 && e.message === 'Zq Teste ainda tem o card 21 aberto. Termine ou cancele o card antes de apagar.');
+  assert.equal(readFileSync(arquivoAgentes(raiz), 'utf8'), antes); assert.equal(regenerar.n, 0);
+  assert.equal((await apagar(null)).id, 'zq-teste');
+  assert.deepEqual(vistos, ['zq-teste', 'zq-teste', 'zq-teste']);
+});
+
 test('apagar agente com número de WhatsApp ligado: recusa (409) e nada muda; depois de desligar, apaga', async (t) => {
   const raiz = await oficina(t);
   await aplicarAgente({ raiz, acao: 'criar', dados: { ...novo, nome: 'Zq Teste' }, regenerar: regenera() });

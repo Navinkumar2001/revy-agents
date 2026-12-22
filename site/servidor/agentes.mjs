@@ -226,11 +226,15 @@ function devolverNasPessoas(raiz, arquivo, antes, id, depois) {
 // Apagar pede a config ANTES de sincronizar: o sincronizar apaga a pasta de trabalho do agente, e isso não volta.
 const NAO_SUBIU = 'Apagado, mas o gateway não subiu de novo. Confira o painel de serviços.';
 const RECUSA = { criar: 'O gateway recusou o agente novo; nada foi salvo.', salvar: 'O gateway recusou a mudança; nada foi salvo.', aprende: 'O gateway recusou a mudança; nada foi salvo.', apagar: 'O gateway recusou apagar o agente; nada foi apagado.' };
-async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Date.now(), env = process.env, pessoa, etapa }) {
+async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Date.now(), env = process.env, pessoa, trabalho = async () => null, etapa }) {
   if (acao !== 'criar' && !idValido(id)) throw erro(400, 'Agente inválido.');
   if (acao === 'apagar' && id === REVY) throw erro(400, 'A Revy não se apaga.');
   // Com número ligado, o chip ficaria conectado a uma conta que some da config: desconecta pelo painel antes.
   if (acao === 'apagar' && lerAgentes(raiz)[id]?.whatsapp === true) throw erro(409, `Desconecte o WhatsApp de ${lerAgentes(raiz)[id].nome ?? id} antes de apagar o agente.`);
+  // Trabalho no meio ficaria órfão: a resposta sem agente e o card sem quem o continue. Quem para é a pessoa, à vista dela.
+  const emCurso = acao === 'apagar' ? await trabalho(id) : null, nomeDele = emCurso && (lerAgentes(raiz)[id]?.nome ?? id);
+  if (emCurso?.card) throw erro(409, `${nomeDele} ainda tem o card ${emCurso.card} aberto. Termine ou cancele o card antes de apagar.`);
+  if (emCurso) throw erro(409, `${nomeDele} está trabalhando agora. Espere terminar ou pare a resposta antes de apagar.`);
   etapa('guardar');
   // A ficha da Revy só sabe das contas que mostrou: uma conta que ela não mostrou (sem dona, por exemplo) segue como estava.
   if (acao === 'salvar' && id === REVY && pessoa !== undefined && Array.isArray(dados?.contas)) {
