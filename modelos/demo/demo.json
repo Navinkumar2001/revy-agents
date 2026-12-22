@@ -1,0 +1,151 @@
+{
+  "dono": "marina",
+  "modulos": ["rotinas", "fila"],
+  "pessoas": {
+    "marina": { "nome": "Marina Duarte", "dono": true },
+    "lucas": { "nome": "Lucas Prado" },
+    "bia": { "nome": "Bia Nunes" }
+  },
+  "agentes": [
+    {
+      "nome": "Financeiro",
+      "personagem": "financas",
+      "papel": "Honorários",
+      "faz": "Acompanha os honorários do escritório: o que entrou, o que atrasou e quem cobrar.",
+      "instrucoes": "Mostre os números antes da conclusão.\nCobrança é sempre cordial: primeiro lembrete sem falar em multa.\nNunca mande cobrança sem o sim da Marina.",
+      "contas": []
+    },
+    {
+      "nome": "Atendimento",
+      "personagem": "atendimento",
+      "papel": "Clientes",
+      "faz": "Escreve as respostas para os clientes no tom do escritório e lembra quem ficou sem retorno.",
+      "instrucoes": "Escreva sem jargão contábil: o cliente é padeiro, dentista, lojista.\nToda resposta diz o que o cliente precisa fazer e até quando.\nDúvida fiscal vai para o Lucas antes de responder.",
+      "contas": []
+    }
+  ],
+  "projetos": [
+    {
+      "nome": "Fechamento do mês",
+      "descricao": "O que falta receber dos clientes para fechar a competência no prazo.",
+      "icone": "📅",
+      "cor": "#2F6FED",
+      "colaboradores": ["lucas", "bia"],
+      "instrucoes": "Meta: notas e extratos de todos os clientes até o dia 10, guias enviadas até o dia 15.\n\n- Bia cobra os documentos.\n- Lucas confere e gera as guias.\n- Cliente que atrasa três meses seguidos vira conversa da Marina.\n",
+      "memoria": [
+        { "diasAtras": 9, "tipo": "regra", "texto": "Guia do Simples sai para o cliente até o dia 15, para ele ter cinco dias até o vencimento" },
+        { "diasAtras": 4, "tipo": "pendência", "texto": "Faltam os extratos da Ótica Horizonte e do Studio Lótus" }
+      ]
+    },
+    {
+      "nome": "Padaria São Jorge",
+      "descricao": "Cliente há seis anos; abrindo a segunda loja.",
+      "icone": "🥖",
+      "cor": "#C77D1E",
+      "colaboradores": ["lucas"],
+      "instrucoes": "Cliente do Simples Nacional. Quem decide é o Seu Jorge; quem manda os documentos é a filha, Paula.\n\nA segunda loja muda a faixa do Simples: simular antes de abrir a filial.\n",
+      "memoria": [
+        { "diasAtras": 21, "tipo": "contato", "texto": "Paula manda as notas: paula@exemplo.com.br, +55 11 90000-0021" },
+        { "diasAtras": 6, "tipo": "decisão", "texto": "A segunda loja abre como filial, no mesmo CNPJ raiz" }
+      ]
+    }
+  ],
+  "memoria": [
+    { "diasAtras": 30, "texto": "Marina não marca reunião antes das 10h: a manhã é para conferir guias" },
+    { "diasAtras": 18, "texto": "E-mail para cliente termina com \"Um abraço, Marina\", sem cargo" },
+    { "diasAtras": 11, "texto": "Honorário atrasado: primeiro lembrete com 5 dias, ligação com 15" }
+  ],
+  "rotinas": [
+    { "nome": "Resumo da manhã", "horario": "0 8 * * 1-5", "pedido": "Resuma em até cinco linhas o que está pendente hoje: prazos, clientes esperando resposta e o que depende da Marina." },
+    { "nome": "Prazos fiscais da semana", "horario": "0 9 * * 1", "pedido": "Liste os vencimentos fiscais da semana para clientes do Simples Nacional e diga o que o Lucas precisa adiantar." },
+    { "nome": "Clientes sem resposta", "horario": "0 17 * * 1-5", "pedido": "Diga quais clientes estão há mais de um dia sem resposta e sugira uma frase para cada um." }
+  ],
+  "propostas": [
+    { "pessoa": "marina", "caminho": "MEMORY.md", "texto": "Marina prefere receber os números em tabela quando são mais de três clientes" },
+    { "pessoa": "lucas", "caminho": "Projects/padaria-sao-jorge/MEMORY.md", "texto": "A Paula só consegue mandar as notas depois das 18h, quando a padaria fecha" }
+  ],
+  "conversas": [
+    {
+      "id": "5b0f6c1e-2a47-4d0b-9c35-1f7e8a2b4c01",
+      "pessoa": "marina",
+      "titulo": "O que eu tenho hoje?",
+      "horasAtras": 2,
+      "custo": 0.0041,
+      "mensagens": [
+        { "role": "user", "texto": "bom dia! o que eu tenho hoje?" },
+        { "role": "assistant", "texto": "Bom dia, Marina. Três coisas dependem de você:\n\n1. **Padaria São Jorge:** o Lucas terminou a simulação da segunda loja e espera a sua leitura.\n2. **Studio Lótus:** o honorário está 6 dias atrasado. O lembrete está escrito, falta o seu sim.\n3. **Ótica Horizonte:** ainda não mandou o extrato. A Bia cobrou ontem.\n\nA reunião com o Seu Jorge é às 14h. Quer que eu prepare um resumo de uma página para ela?" },
+        { "role": "user", "texto": "quero, e curto" },
+        { "role": "assistant", "texto": "**Padaria São Jorge, reunião das 14h**\n\n- **Assunto:** abrir a segunda loja como filial.\n- **O que muda:** o faturamento das duas lojas soma, e a alíquota do Simples sobe de faixa.\n- **O que ele precisa decidir:** abrir já ou esperar a virada do ano-calendário.\n- **O que pedir a ele:** a previsão de vendas da loja nova.\n\nGuardei no projeto da padaria." }
+      ]
+    },
+    {
+      "id": "8d2e4f70-6b19-4c83-a1d4-3e9f5c7a6b02",
+      "pessoa": "marina",
+      "agente": "financeiro",
+      "titulo": "Quem está com honorário atrasado?",
+      "horasAtras": 5,
+      "custo": 0.0063,
+      "mensagens": [
+        { "role": "user", "texto": "quem está com honorário atrasado?" },
+        { "role": "assistant", "texto": "Quatro clientes, R$ 4.330 no total:\n\n| Cliente | Valor | Atraso |\n|---|---|---|\n| Transportes Aurora | R$ 1.650 | 17 dias |\n| Clínica Bem Viver | R$ 1.200 | 8 dias |\n| Studio Lótus | R$ 890 | 6 dias |\n| Pet Shop Amigo | R$ 590 | 2 dias |\n\nPela sua regra, a **Transportes Aurora** já passou dos 15 dias: é caso de ligação. A Clínica e o Studio recebem o primeiro lembrete. O Pet Shop ainda está no prazo de tolerância." },
+        { "role": "user", "texto": "escreve o lembrete do studio lótus" },
+        { "role": "assistant", "texto": "> Oi, Carla, tudo bem?\n>\n> Passando para lembrar do honorário deste mês, de R$ 890, que ficou em aberto. Se já pagou, pode desconsiderar.\n>\n> Se preferir outra data, é só me dizer.\n>\n> Um abraço,\n> Marina\n\nVai para carla@exemplo.com.br. Só envio com o seu sim." }
+      ]
+    },
+    {
+      "id": "c14a9b53-0e68-4f2d-8b7a-6d5c3e1f9a03",
+      "pessoa": "marina",
+      "projeto": "padaria-sao-jorge",
+      "titulo": "Segunda loja da padaria",
+      "horasAtras": 27,
+      "custo": 0.0118,
+      "mensagens": [
+        { "role": "user", "texto": "o seu jorge quer abrir a segunda loja. é melhor filial ou outra empresa?" },
+        { "role": "assistant", "texto": "Para o caso dele, **filial**.\n\n- Abrir outra empresa em nome dele não separa o limite do Simples: com o mesmo sócio, os faturamentos podem ser somados do mesmo jeito.\n- A filial usa o mesmo CNPJ raiz, então é uma contabilidade só, e custa menos para ele.\n\nO ponto de atenção é a alíquota: somando as duas lojas, ele deve mudar de faixa. Vale o Lucas simular com a previsão de vendas antes de assinar o ponto." },
+        { "role": "user", "texto": "boa. guarda isso no projeto e pede a simulação pro lucas" },
+        { "role": "assistant", "texto": "Feito:\n\n- A decisão pela filial está na memória do projeto.\n- O pedido da simulação está escrito para o Lucas, com o que ele precisa: faturamento dos últimos 12 meses e a previsão da loja nova." }
+      ]
+    },
+    {
+      "id": "2f7b8c9d-4a35-4e16-b0c2-9a8d7e6f5b04",
+      "pessoa": "marina",
+      "agente": "atendimento",
+      "titulo": "Cliente perguntou do DAS",
+      "horasAtras": 49,
+      "custo": 0.0037,
+      "mensagens": [
+        { "role": "user", "texto": "a dona do pet shop perguntou por que o DAS dela veio mais alto. responde de um jeito simples" },
+        { "role": "assistant", "texto": "> Oi, Renata!\n>\n> O DAS é calculado em cima do que a loja vendeu no mês. Como as vendas do mês passado foram melhores, a guia subiu junto. Não é multa nem erro.\n>\n> Ela vence no dia 20. Se quiser, eu te mostro a conta em cinco minutos por telefone.\n>\n> Um abraço,\n> Marina\n\nPedi para o Lucas conferir o valor antes. Ele confirmou que está certo." },
+        { "role": "user", "texto": "perfeito, é esse tom mesmo" },
+        { "role": "assistant", "texto": "Combinado. Vou usar esse tom nas próximas: explicação em uma frase, o que fazer e até quando." }
+      ]
+    },
+    {
+      "id": "7e3d5a6f-9c82-4b04-8f1e-0b2c4d6e8f05",
+      "pessoa": "marina",
+      "titulo": "Reuniões só depois das 10h",
+      "horasAtras": 74,
+      "custo": 0.0029,
+      "mensagens": [
+        { "role": "user", "texto": "marca a clínica bem viver pra quinta às 9" },
+        { "role": "assistant", "texto": "Você me disse que não marca reunião antes das 10h, porque a manhã é para conferir guias. Quinta às 10h30 está livre. Uso esse horário?" },
+        { "role": "user", "texto": "verdade! 10h30 então" },
+        { "role": "assistant", "texto": "Fica quinta, 10h30, com a Clínica Bem Viver. O convite está pronto e só sai depois do seu sim." }
+      ]
+    },
+    {
+      "id": "a96c0e2b-7d51-4a38-9e6f-5c4b3a2d1e06",
+      "pessoa": "marina",
+      "projeto": "fechamento-do-mes",
+      "titulo": "Quem falta para o fechamento?",
+      "horasAtras": 118,
+      "custo": 0.0072,
+      "mensagens": [
+        { "role": "user", "texto": "quantos clientes ainda não mandaram os documentos?" },
+        { "role": "assistant", "texto": "Dos 38 clientes, **36 já mandaram**. Faltam dois:\n\n- **Ótica Horizonte:** o extrato do banco.\n- **Studio Lótus:** o extrato e duas notas de serviço.\n\nA Ótica atrasou também nos dois meses anteriores. Pela regra do projeto, na terceira vez a conversa é com você." },
+        { "role": "user", "texto": "ok, a ótica eu ligo. a bia cobra o studio" },
+        { "role": "assistant", "texto": "Anotado no fechamento: a Ótica fica com você e o Studio com a Bia. Se até amanhã às 17h não chegar nada, eu aviso na rotina **Clientes sem resposta**." }
+      ]
+    }
+  ]
+}
