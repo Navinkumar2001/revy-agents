@@ -265,7 +265,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // A revisão automática de skill e script (ops/skills/scripts-checagem.mjs) roda no brain com a chave do
   // OpenCode Go. Só entra quando o modelo usa esse provedor: fora dele a variável pode faltar e invalidar a config.
   const revisor = [modelo.primary, ...(modelo.fallbacks ?? [])].some((m) => String(m).startsWith("opencode-go/")) ? { OPENCODE_API_KEY: "${OPENCODE_API_KEY}" } : {};
-  // Prospecção da Lacerda: o token (e a porta, se houver) vão por referência só ao brain do dono. Sem token, nada.
+  // Prospecção: o token (e a porta, se houver) vão por referência só ao brain do dono. Sem token, nada.
   const comProspeccao = prospeccao.includes("PROSPECCAO_TOKEN") ? { PROSPECCAO_TOKEN: "${PROSPECCAO_TOKEN}", ...(prospeccao.includes("PROSPECCAO_PORTA") ? { PROSPECCAO_PORTA: "${PROSPECCAO_PORTA}" } : {}) } : {};
   for (const p of nomes) {
     servers[`brain_${p}`] = {

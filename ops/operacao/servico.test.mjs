@@ -381,10 +381,6 @@ test("unit: env do workspace, script do motor, cwd no workspace", () => {
   assert.match(service, /Environment=BRAIN_WORKSPACE=\/w\n/);
 });
 
-test("lacerda avisa pelo avisar.mjs do motor", () => {
-  assert.match(unitDoServico("lacerda-prospeccao", { motor: "/m", workspace: "/w", node: "/n/node", casa: "/h" }).service, /\/m\/ops\/canal\/avisar\.mjs/);
-});
-
 test("units do systemd: o que fica de pé reinicia sempre, a cada 10 s, e liga no login", () => {
   for (const nome of ["gateway", "painel", "tunel", "xvfb", "novnc", "navegador"]) {
     const u = unitDoServico(nome, UNIT);
@@ -441,12 +437,12 @@ test("units do systemd: timers com o ritmo de cada rodada, todos Persistent, as 
 test("gerarUnits escreve os arquivos; o túnel só entra com TUNNEL_TOKEN no .env", { skip: process.platform === "win32" && "caminhos e permissões POSIX: roda na VPS e no Mac" }, () => {
   const raiz = mkdtempSync(join(tmpdir(), "brain-units-"));
   const nomes = (feitos) => feitos.map((f) => f.nome);
-  const sem = gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: join(raiz, "sem-clone") });
+  const sem = gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", deFora: join(raiz, "sem-clone") });
   assert.deepEqual(nomes(sem), ["gateway", "painel", "xvfb", "novnc", "navegador", "timer", "timer-lento", "vigia", "resumo", "backup", "deploy", "whatsapp-pessoal", "prospeccao"]);
   writeFileSync(join(raiz, ".env"), "TUNNEL_TOKEN=\nOUTRA=1\n");
-  assert.ok(!nomes(gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: join(raiz, "sem-clone") })).includes("tunel"));
+  assert.ok(!nomes(gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", deFora: join(raiz, "sem-clone") })).includes("tunel"));
   writeFileSync(join(raiz, ".env"), "TUNNEL_TOKEN=segredo\n");
-  const com = gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: join(raiz, "sem-clone") });
+  const com = gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", deFora: join(raiz, "sem-clone") });
   assert.deepEqual(nomes(com).slice(0, 3), ["gateway", "painel", "tunel"]);
   assert.deepEqual(readdirSync(join(raiz, "estado", "systemd")).sort(), [
     ...["gateway", "painel", "tunel", "xvfb", "novnc", "navegador", "whatsapp-pessoal", "prospeccao"].map((n) => `brain-${n}.service`),
@@ -456,60 +452,14 @@ test("gerarUnits escreve os arquivos; o túnel só entra com TUNNEL_TOKEN no .en
   assert.deepEqual(timer.arquivos.map((a) => a.slice(a.lastIndexOf("/") + 1)), ["brain-timer.service", "brain-timer.timer"]);
   assert.match(readFileSync(com[0].arquivos[0], "utf8"), /ExecStart=\/n\/node /);
   const saida = join(raiz, "outra");
-  assert.equal(gerarUnits({ workspace: raiz, motor: "/m", saida, node: "/n/node", lacerda: join(raiz, "sem-clone") })[0].arquivos[0], join(saida, "brain-gateway.service"));
-  assert.ok(!nomes(gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", comResumo: false, lacerda: join(raiz, "sem-clone") })).includes("resumo"));
+  assert.equal(gerarUnits({ workspace: raiz, motor: "/m", saida, node: "/n/node", deFora: join(raiz, "sem-clone") })[0].arquivos[0], join(saida, "brain-gateway.service"));
+  assert.ok(!nomes(gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", comResumo: false, deFora: join(raiz, "sem-clone") })).includes("resumo"));
 });
 
-// No Windows o join usa barra invertida (e a unit a escapa); a unit é de Linux, então comparo só com "/".
-const barras = (texto) => texto.replace(/\\+/g, "/");
-const LACERDA = { motor: "/r", workspace: "/w", node: "/home/g/.nvm/versions/node/v24/bin/node", lacerda: "/home/g/servicos/lacerda-tech", casa: "/home/g" };
-
-test("unit da Lacerda: roda o servidor da prospecção no clone, com as variáveis e o claude no PATH, sem segredo", () => {
-  const { timer, service: bruto } = unitDoServico("lacerda-prospeccao", LACERDA);
-  const service = barras(bruto);
-  assert.equal(timer, null);
-  assert.match(service, /WorkingDirectory=\/home\/g\/servicos\/lacerda-tech\n/);
-  assert.match(service, /ExecStart=\/home\/g\/\.nvm\/versions\/node\/v24\/bin\/node prospeccao\/servidor\.mjs\n/);
-  assert.match(service, /Environment=PROSPECCAO_PAINEL=nenhum\n/);
-  assert.match(service, /Environment=PROSPECCAO_AGENTE=openclaw\n/);
-  assert.match(service, /Environment=PROSPECCAO_CONSTRUTOR=claude\n/);
-  // O segredo e a sessão do WhatsApp ficam fora do clone (virada do DeepSeek, 02/12): sem estas linhas o servidor
-  // sobe sem PROSPECCAO_TOKEN e com a sessão vazia do clone.
-  assert.match(service, /EnvironmentFile=\/home\/g\/\.config\/lacerda-prospeccao\/env\n/);
-  assert.match(service, /Environment="?PROSPECCAO_SESSAO=\/home\/g\/\.local\/share\/lacerda-prospeccao\/wa-sessao"?\n/);
-  assert.match(service, /Environment="PROSPECCAO_AVISO_CMD=\/home\/g\/\.nvm\/versions\/node\/v24\/bin\/node \/r\/ops\/canal\/avisar\.mjs"\n/);
-  assert.match(service, /Environment="?PATH=\/home\/g\/\.nvm\/versions\/node\/v24\/bin:\/home\/g\/\.local\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin"?\n/);
-  assert.match(service, /Environment=TZ=America\/Sao_Paulo/);
-  assert.match(service, /Restart=always\nRestartSec=10\n/);
-  assert.match(service, /WantedBy=default\.target/);
-  assert.doesNotMatch(service, /--env-file|PROSPECCAO_TOKEN/);
-});
-
-test("unit da Lacerda: sem a pasta informada, o padrão é ~/servicos/lacerda-tech", () => {
-  const service = barras(unitDoServico("lacerda-prospeccao", { motor: "/r", workspace: "/w", node: "/n/node", casa: "/home/g" }).service);
-  assert.match(service, /WorkingDirectory=\/home\/g\/servicos\/lacerda-tech\n/);
-});
-
-test("gerarUnits: a unit da Lacerda só sai com o clone (prospeccao/servidor.mjs) e sem o prefixo brain-", () => {
-  const raiz = mkdtempSync(join(tmpdir(), "brain-units-"));
-  const clone = mkdtempSync(join(tmpdir(), "lacerda-"));
-  const nomes = (feitos) => feitos.map((f) => f.nome);
-  assert.ok(!nomes(gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: clone })).includes("lacerda-prospeccao"));
-  mkdirSync(join(clone, "prospeccao"));
-  writeFileSync(join(clone, "prospeccao", "servidor.mjs"), "");
-  const feitos = gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: clone });
-  const f = feitos.find((x) => x.nome === "lacerda-prospeccao");
-  assert.deepEqual(f.arquivos.map((a) => basename(a)), ["lacerda-prospeccao.service"]);
-  assert.ok(readFileSync(f.arquivos[0], "utf8").includes(`WorkingDirectory=${clone}\n`));
-  const cmds = comandosSystemd(feitos);
-  assert.ok(cmds.some((c) => c.startsWith("cp ") && c.includes("lacerda-prospeccao.service")));
-  assert.ok(cmds.includes("systemctl --user enable --now lacerda-prospeccao.service"));
-  assert.ok(cmds.includes("systemctl --user disable --now lacerda-prospeccao.service"));
-});
 
 test("comandosSystemd: copia, recarrega, liga o timer quando há e mantém de pé sem login", () => {
   const raiz = mkdtempSync(join(tmpdir(), "brain-units-"));
-  const cmds = comandosSystemd(gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: join(raiz, "sem-clone") }));
+  const cmds = comandosSystemd(gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", deFora: join(raiz, "sem-clone") }));
   const i = (c) => cmds.indexOf(c);
   assert.equal(cmds[0], "mkdir -p ~/.config/systemd/user");
   assert.ok(cmds.some((c) => c === `cp "${join(raiz, "estado", "systemd", "brain-vigia.timer")}" ~/.config/systemd/user/`));

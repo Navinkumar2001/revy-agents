@@ -446,8 +446,8 @@ const argumentoUnit = (v) => {
   return /[\s"'\\]/.test(t) ? `"${t.replace(/(["\\])/g, "\\$1")}"` : t;
 };
 
-export function unitDoServico(nome, { motor = raizDoMotor(), workspace = raizDoWorkspace(), node = process.execPath, lacerda, casa = homedir() } = {}) {
-  if (nome === UNIT_DE_FORA) return unitDeFora({ motor, workspace, node, lacerda, casa }, { ambienteDasRaizes, argumentoUnit, barra, paraUnit });
+export function unitDoServico(nome, { motor = raizDoMotor(), workspace = raizDoWorkspace(), node = process.execPath, deFora, casa = homedir() } = {}) {
+  if (nome === UNIT_DE_FORA) return unitDeFora({ motor, workspace, node, deFora, casa }, { ambienteDasRaizes, argumentoUnit, barra, paraUnit });
   const def = UNITS[nome];
   if (!def) throw new Error(`serviço desconhecido: ${nome} (use ${Object.keys(UNITS).join(", ")})`);
   const envFile = `--env-file=${posix.join(barra(workspace), ".env")}`;
@@ -495,12 +495,12 @@ function temTunelToken(workspace) {
 
 // Escreve as units em `saida` (padrão estado/systemd/). Não toca no systemd.
 // A de fora (ops/prospeccao/servico-de-fora.mjs) só entra com o clone dela no lugar e leva o nome sem prefixo.
-export function gerarUnits({ motor = raizDoMotor(), workspace = raizDoWorkspace(), saida = join(workspace, "estado", "systemd"), node = process.execPath, comResumo = process.env.BRAIN_RESUMO !== "off", lacerda, casa = homedir() }) {
+export function gerarUnits({ motor = raizDoMotor(), workspace = raizDoWorkspace(), saida = join(workspace, "estado", "systemd"), node = process.execPath, comResumo = process.env.BRAIN_RESUMO !== "off", deFora, casa = homedir() }) {
   mkdirSync(saida, { recursive: true });
   const comTunel = temTunelToken(workspace);
-  const comDeFora = temUnitDeFora({ lacerda, casa });
+  const comDeFora = temUnitDeFora({ deFora, casa });
   return [...Object.keys(UNITS), ...(UNIT_DE_FORA ? [UNIT_DE_FORA] : [])].filter((nome) => (nome !== "tunel" || comTunel) && (nome !== "resumo" || comResumo) && (nome !== UNIT_DE_FORA || comDeFora)).map((nome) => {
-    const u = unitDoServico(nome, { motor, workspace, node, lacerda, casa });
+    const u = unitDoServico(nome, { motor, workspace, node, deFora, casa });
     const arquivos = [["service", u.service], ["timer", u.timer]].filter(([, texto]) => texto).map(([tipo, texto]) => {
       const arquivo = join(saida, `${nome === UNIT_DE_FORA ? "" : UNIT_PREFIXO(workspace)}${nome}.${tipo}`);
       writeFileSync(arquivo, texto);

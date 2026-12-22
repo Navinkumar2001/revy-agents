@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Manda um aviso ao tópico "Alertas" do grupo no Telegram. Quem chama é outro serviço (o servidor
-// de prospecção da Lacerda), que roda este arquivo sem shell e sem --env-file, de outra pasta:
+// de prospecção), que roda este arquivo sem shell e sem --env-file, de outra pasta:
 //   node <raiz do brain>/ops/canal/avisar.mjs "<título>" "<texto>"
 // Por isso, como comando, ele carrega o .env do brain sozinho (sem sobrescrever o que já está no ambiente).
 // Sai 0 se enviou, 1 se não; na falha, uma linha curta no stderr.
