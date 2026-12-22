@@ -34,7 +34,7 @@ export function assinaturaDaFalha(saida) {
   return createHash("sha1").update(linhas.join("\n")).digest("hex").slice(0, 12);
 }
 
-// `sinal` (card cancelado): mata a árvore e volta como interrompida. `coletor`: recebe a saída inteira (coletorDeFalhas).
+// `sinal` (card cancelado ou parado): mata a árvore e volta como interrompida. `coletor`: recebe a saída inteira (coletorDeFalhas).
 function rodarComando(comando, { cwd, env, limiteMs, sinal, coletor = null }) {
   return new Promise((fim) => {
     if (sinal?.aborted) return fim({ codigo: null, saida: "", passou: false, abortado: true });
@@ -81,7 +81,7 @@ export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_
     const fase = comando === preparo && comando !== checagem ? "preparo" : "checagem";
     const coletor = fase === "checagem" ? coletorDeFalhas() : null;
     const r = await rodarComando(comando, { cwd, env, limiteMs: fimEm - Date.now(), sinal, coletor });
-    if (r.abortado) return { ok: false, saida: INTERROMPIDA, assinatura: INTERROMPIDA };
+    if (r.abortado) return { ok: false, saida: INTERROMPIDA, assinatura: INTERROMPIDA, interrompida: true };
     if (r.passou) return { ok: false, saida: TEMPO_ESGOTADO, assinatura: TEMPO_ESGOTADO, fase };
     acumulado = (acumulado + r.saida).slice(-MAX_SAIDA);
     const linhasDeFalha = coletor?.texto();
@@ -91,9 +91,11 @@ export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_
 }
 
 // Card do próprio workspace: a checagem é o portão do próprio brain, no mesmo formato.
-export async function checagemDoBrain({ cwd, raiz, portao = portaoPadrao }) {
-  const r = await portao({ cwd, raiz });
+// `sinal` (o Parar do dono): o portão mata o lint ou os testes em curso; volta como a checagem interrompida.
+export async function checagemDoBrain({ cwd, raiz, portao = portaoPadrao, sinal }) {
+  const r = await portao({ cwd, raiz, ...(sinal && { sinal }) });
   if (r.ok) return { ok: true, saida: "", assinatura: "" };
+  if (r.parado) return { ok: false, saida: INTERROMPIDA, assinatura: INTERROMPIDA, interrompida: true };
   const saida = String(r.erro ?? "").slice(-MAX_SAIDA);
   return { ok: false, saida, assinatura: assinaturaDaFalha(saida) };
 }

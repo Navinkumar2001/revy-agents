@@ -54,7 +54,7 @@ test("checagem abortada pelo sinal: mata a árvore e volta como interrompida", a
   const ini = Date.now();
   parar.abort();
   const r = await rodando;
-  assert.deepEqual(r, { ok: false, saida: "checagem interrompida", assinatura: "checagem interrompida" });
+  assert.deepEqual(r, { ok: false, saida: "checagem interrompida", assinatura: "checagem interrompida", interrompida: true });
   assert.ok(Date.now() - ini < 2000);
   const pid = Number(readFileSync(arq, "utf8"));
   await new Promise((ok) => setTimeout(ok, 200));
@@ -71,6 +71,14 @@ test("checagemDoBrain embrulha o portão", async () => {
   assert.equal(r.ok, false);
   assert.match(r.saida, /lint falhou/);
   assert.equal(r.assinatura, assinaturaDaFalha(r.saida));
+});
+
+test("checagemDoBrain com o Parar: o sinal chega ao portão e o parado volta como checagem interrompida", async () => {
+  const parar = new AbortController();
+  let visto = null;
+  const r = await checagemDoBrain({ cwd, sinal: parar.signal, portao: async (o) => { visto = o.sinal; return { ok: false, parado: true, erro: "parado pelo dono" }; } });
+  assert.equal(visto, parar.signal);
+  assert.equal(r.interrompida, true); assert.equal(r.ok, false);
 });
 
 test("node_modules por atalho: o preparo não esvazia o alvo", async (t) => {

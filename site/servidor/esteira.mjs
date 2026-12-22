@@ -267,7 +267,10 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       // As linhas do servidor, da mais velha à mais nova, e o que ele faz agora (`desde` em ms), entre um processo e outro.
       // `etapa`: a linha conta o trabalho de uma etapa (testes, QA, Review) e vai para dentro do bloco de trabalho.
       andamento: andamento.map((e) => ({ id: e.id, texto: e.dados.texto, quando: e.quando, ...(e.dados.link && { link: e.dados.link }), ...(linhaDaEtapa(e.dados.chave) && { etapa: true }) })),
-      fase: typeof fase?.texto === "string" ? fase : null,
+      fase: typeof fase?.texto === "string" ? { nome: fase.nome, texto: fase.texto, desde: fase.desde } : null,
+      // Há o que parar no card (a etapa, a fase do servidor, a fila, um turno de resposta): sem etapa ao vivo na tela, o Parar e o
+      // Esc da conversa vão por aqui (/api/esteira/parar, /api/esteira/na-frente).
+      podeParar: c.estado !== "cancelado" && esteira.podeParar?.(c.numero, c) === true,
       // Quantas vezes o card respondeu ao dono (eventos respondida). A resposta de quem só lê (card travado, na fila, entre etapas)
       // entra na conversa sem mudar o card: a tela relê as mensagens quando este número muda.
       respostas: todos.filter((e) => e.tipo === "respondida").length,
