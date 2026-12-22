@@ -37,6 +37,9 @@ const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_API_KEY"
 export function ambienteLivre(env = process.env) {
   const saida = {};
   for (const [k, v] of Object.entries(env)) if (typeof v === "string" && !SEM_CHAVE.includes(k)) saida[k] = v;
+  // Vale para o painel (a imagem Docker sobe com ela), não para o projeto em que o claude trabalha: com ela o `npm install` pula as
+  // devDependencies, e o app e os testes do repo não sobem.
+  if (saida.NODE_ENV === "production") delete saida.NODE_ENV;
   return { ...saida, ...COMPACTACAO };
 }
 
