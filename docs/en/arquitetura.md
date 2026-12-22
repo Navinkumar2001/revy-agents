@@ -44,8 +44,8 @@ Timer (routines)        ─► ops/operacao/timer.mjs ──► gateway      ▼
 | **Approval** | A tool with an effect outside the chat is blocked and the request is stored for 30 minutes. The owner accepts with the button or answers "yes"; the agent repeats the call and it passes once. Text from a page or from voice never approves. A team member's request goes to the owner, unless the owner turned on `agirSemAprovacao` for them: then they confirm it themselves. | `ops/aprovacao/aprovacao.mjs`, `ops/agente/plugin/` |
 | **Limits** | A maximum of tool calls per turn and of spending per person per day, in `config/tetos.json`. | `ops/operacao/consumo.mjs` |
 | **Helpers** | With the `subagentes` module, an agent can open up to 4 copies of itself, with exactly its own permissions. A helper never asks for approval and never opens another. Dashboard only. | `ops/agente/ajudantes.mjs` |
-| **Claude Code** | A chat starts read-only; it can write after Allow writing. `claude` itself never pushes or merges. | `ops/claude-code/` |
-| **Terminal** | `terminal: false` in `config/cliente.json` takes the shell away from the owner too, for engines on a personal machine. | `ops/comum/cliente.mjs` |
+| **Claude Code** | Owner only. Every chat can write from the first message and has a shell. At the end of each message the server commits and sends the work to the repository's default branch, or opens a draft PR when it can't; it never merges a PR. `claude` has no reason to push, and in the agents' chats the prompt tells it not to, but no permission blocks it. | `ops/claude-code/` |
+| **Terminal** | `terminal: false` in `config/cliente.json` takes the shell away from the owner too: Revy loses `exec`, Claude leaves the chat and the Developer stops. It is the default outside Docker; on Docker it starts `true` (`revy terminal desligar` turns it off). | `ops/comum/cliente.mjs` |
 
 ## Language
 

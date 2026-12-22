@@ -77,6 +77,12 @@ test("imagem montada na máquina: monta de novo em vez de baixar", (t) => {
   assert.deepEqual(r.mudou, ["compose build -q", BACKUP, SOBE, "image rm sha256:velha"]);
 });
 
+test("a montagem sai sem atestação: com ela a imagem teria outra identidade a cada rodada, e a Revy reiniciaria à toa", () => {
+  const texto = readFileSync(join(raizDoMotor(), "ops", "docker", "atualizar.sh"), "utf8");
+  const [antes] = texto.split("docker compose build");
+  assert.match(antes, /^export BUILDX_NO_DEFAULT_ATTESTATIONS=1$/m);
+});
+
 test("a Revy parada por quem manda nela continua parada", (t) => {
   const c = cenario(t, { parada: "1" }), r = c.rodar();
   assert.equal(r.status, 0, r.saida);

@@ -10,6 +10,7 @@ import { decidirPedido } from '/decidir-aprovacao.mjs';
 import { agruparColheita, resumoDaProposta, tipoDe } from '/fila-modelo.mjs';
 import { dispensado, versaoDe } from '/sino-dispensa.mjs';
 import { mostrarAviso } from '/toast.mjs';
+import { vigiarBanco } from '/aviso-banco.mjs';
 import { lerJunto } from '/leitura-junta.mjs';
 import { abrirReview, ESCOLHAS_DO_REVIEW } from '/review-popup.mjs';
 import { OBRIGATORIOS, contaNoPlacar, placar, pronto as prontoDaConfig } from '/configuracoes-modelo.mjs';
@@ -575,6 +576,7 @@ if (botao) {
   let pedidoDoCard;
   document.addEventListener('painel-sino', () => { clearTimeout(pedidoDoCard); pedidoDoCard = setTimeout(() => ler(), 250); });
   ler(true); ligar();
+  vigiarBanco();
   // Toque no push de proposta (`?fila` ou `?fila=<id>`): abre a gaveta (e o pop-up dela, com id) e tira o parâmetro do endereço.
   const pedido = new URLSearchParams(location.search);
   if (pedido.has('fila')) { const idProposta = pedido.get('fila') || undefined; pedido.delete('fila'); history.replaceState(null, '', location.pathname + (pedido.size ? `?${pedido}` : '') + location.hash); abrir(idProposta); }

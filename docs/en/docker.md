@@ -14,9 +14,9 @@ docker compose up -d           # the first time builds the image: about 5 minute
 docker compose logs -f revy    # address, username and the initial password, shown only once
 ```
 
-Open http://localhost:8787, sign in and connect a model in **Settings**: your Claude account or a DeepSeek key. The Claude
-program is downloaded in the background on the first start, and the dashboard works meanwhile. If the connection drops
-halfway, it tries again by itself.
+Open http://localhost:8787, sign in and connect a model in **Settings**. Your Claude account is enough for the chat and the
+Developer; Telegram and routines need a DeepSeek key, which also runs the chat. The Claude program is downloaded in the
+background on the first start, and the dashboard works meanwhile. If the connection drops halfway, it tries again by itself.
 
 To change the password: `docker compose exec revy revy senha`.
 
@@ -24,7 +24,7 @@ To choose things beforehand, put them in a `.env` file next to `compose.yml`:
 
 | Variable | What it is | Without it |
 | --- | --- | --- |
-| `REVY_DONO` | your name; becomes the dashboard username | `dono` |
+| `REVY_DONO` | your name; becomes the dashboard username | `owner`, or `dono` with `REVY_IDIOMA=pt` |
 | `REVY_IDIOMA` | language of the dashboard and the agents: `en` or `pt` | `en` |
 | `REVY_EMAIL` | signs the workspace history | `<username>@revy.local` |
 | `REVY_SENHA` | dashboard password, 10 characters or more | Revy creates one |
@@ -47,14 +47,54 @@ Whoever signs in to the dashboard as the owner can use those sessions. Prefer ac
 In **Settings › GitHub**, click **Sign in to GitHub** and paste the code on the page that opens. With Claude connected too,
 the Developer downloads a repository, works on a separate copy and opens the PR from your account.
 
-Its code runs inside the container. It can't reach the rest of your computer, but it can reach what is in there: Revy's files
-and sessions. The image has Node 24, Python 3 and git. It can read and edit a project in another language, but it can only
+Its code runs inside the container, with the reach described right below. The image has Node 24, Python 3 and git. It can read and edit a project in another language, but it can only
 test it if you add that language to the image.
+
+## What the agents can reach
+
+On Docker the agents' shell starts **on**. Whoever has it runs commands inside the container **without asking for your
+"yes"**. The "yes" covers the tools of your connected apps (sending an email, creating an event); a command that does the same
+thing another way doesn't go through it.
+
+| Who | Shell |
+| --- | --- |
+| Your Revy | yes, in every chat, Telegram included |
+| Claude, in the chat of any of your agents | yes. It also edits files and commits; Revy sends the result to the main branch of your private repositories, or opens a draft PR when it can't |
+| The Developer | yes, in every stage of a card |
+| Other agents you create, without Claude | no |
+| Team members | never, and no browser either |
+
+A command can reach:
+
+- Revy's folder (`/home/revy`): memory, chats, the `.env` with your keys, and the Claude, GitHub and browser sessions;
+- the backups (`/backups`), the database password and the database itself;
+- the internet and, over the network, other services on your computer and at home. On Docker Desktop that includes the ones
+  that only listen on `127.0.0.1`.
+
+It can't reach your computer's folders or control Docker: neither is mounted in the container, which doesn't run as root.
+
+To turn it off:
+
+```sh
+docker compose exec revy revy terminal desligar    # ligar turns it back on
+docker compose restart revy
+```
+
+Without the shell, your Revy keeps its tools, browser and Telegram, but only reads and writes files in its own area; Claude
+leaves the chat and the Developer doesn't run. You then need the DeepSeek key to chat.
 
 ## See it with made-up data
 
 ```sh
 REVY_DEMO=1 REVY_PORTA=8788 docker compose -p revy-demo up -d
+docker compose -p revy-demo logs -f revy
+```
+
+In PowerShell, on Windows:
+
+```powershell
+$env:REVY_DEMO="1"; $env:REVY_PORTA="8788"; docker compose -p revy-demo up -d
+Remove-Item Env:REVY_DEMO, Env:REVY_PORTA    # otherwise your own Revy would start as a demo in this terminal
 docker compose -p revy-demo logs -f revy
 ```
 
@@ -111,7 +151,7 @@ COMPOSE_FILE=compose.yml:compose.dominio.yml
 ```
 
 If it doesn't open within two minutes, the reason is in the log:
-`docker compose exec revy tail -n 50 /home/revy/brain/.git/brain-servico-dominio.log` (for the tunnel, `-tunel.log`).
+`docker compose exec revy revy registro dominio` (for the tunnel, `tunel`).
 
 Either way, http://localhost:8787 still works on the machine itself. To remove the address, delete those lines from `.env` and
 run `docker compose up -d`.
@@ -122,7 +162,7 @@ run `docker compose up -d`.
 docker compose stop             # stops; your data stays
 docker compose up -d            # starts
 ops/docker/atualizar.sh         # updates (below)
-docker compose exec revy tail -n 50 /home/revy/brain/.git/brain-servico-gateway.log   # or -painel, -timer, -backup
+docker compose exec revy revy registro gateway   # a service's last lines: gateway, painel (dashboard), timer, backup
 ```
 
 `docker compose down` doesn't delete anything either. **`docker compose down -v` deletes everything**, backups included.
@@ -154,13 +194,15 @@ including those of your other projects.
 
 ## Backup
 
-One a day, encrypted, in the `backups` volume: workspace, database, chats and sessions. It lives on the same computer, so copy
+One a day, encrypted, in the `backups` volume: workspace, database, chats and sessions. If today already has one, the backup
+you ask for, or the one an update makes, goes to an `extra-<date and time>` folder without replacing the first; the last 5
+stay. The backup lives on the same computer, so copy
 it somewhere else, together with the key. Without the key, the backup can't be opened.
 
 ```sh
 docker compose exec revy revy chave          # keep it in a password manager
 docker compose exec revy revy backup         # one now, without waiting for today's
-docker compose cp revy:/backups ./backups    # copies them to this folder
+docker compose cp revy:/backups/. ./backups  # copies them to this folder
 ```
 
 ## Restore, or move to another computer
@@ -173,6 +215,9 @@ chmod a+r backups/*.gbb         # Linux only: Revy reads the file as another use
 docker compose run --rm -v "$PWD/backups:/entrada:ro" revy restaurar /entrada/<file>.tgz.gbb
 docker compose up -d
 ```
+
+On Windows, use PowerShell and skip the `chmod` line. In Git Bash, run `export MSYS_NO_PATHCONV=1` first: otherwise it turns
+`/entrada` into a Windows folder, and Revy answers that it couldn't find the file.
 
 It asks for the key. The dashboard username and password go back to the ones in the backup. If there is already an
 installation here, the command refuses; with `--substituir` at the end, it backs up what was there and puts the other in its

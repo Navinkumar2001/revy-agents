@@ -17,6 +17,9 @@
 .eq-mais svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 @media(min-width:701px){.eq-topo{padding-right:28px}}
 #sem-modelo{margin-bottom:16px;padding:14px 16px;border-radius:14px;font-size:14px;line-height:1.5}
+#sem-modelo .aviso-acao{display:inline-flex;align-items:center;min-height:44px;margin-left:8px;padding:0 16px;border-radius:8px;background:var(--acao);color:var(--on-accent);font-weight:650;text-decoration:none;white-space:nowrap;vertical-align:middle}
+#sem-modelo .aviso-acao:hover{background:var(--azul)}
+#sem-modelo .aviso-acao:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 
 /* A Revy: uma superfície quieta, o personagem inteiro embaixo à direita, a última mensagem e o "Conversar"; a engrenagem no canto de cima. */
 .eq-principal{position:relative;min-height:128px;align-self:start;margin-bottom:28px;border-radius:24px;background:var(--surface);transition:background .2s}

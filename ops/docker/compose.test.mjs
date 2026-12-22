@@ -53,6 +53,10 @@ test("nenhuma senha escrita no compose nem na imagem", () => {
   assert.doesNotMatch(ler("Dockerfile"), /SENHA|TOKEN|CHAVE/);
 });
 
+test("os comandos da imagem executam mesmo se o commit perdeu a permissão (feito no Windows)", () => {
+  for (const linha of ler("Dockerfile").match(/^COPY .* \/usr\/local\/bin\/$/gm)) assert.match(linha, /--chmod=755/);
+});
+
 test("segredos e testes ficam fora da imagem", () => {
   const fora = ler(".dockerignore").split("\n");
   for (const p of [".git", "**/.env", "**/.env.*", "estado", "**/*.pem", "**/*.key", "**/*.test.mjs"]) assert.ok(fora.includes(p), p);

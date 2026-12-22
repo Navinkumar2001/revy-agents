@@ -81,7 +81,11 @@ const pegarCsrf = csrfDaRede;
     try {
       const dados = await r.json();
       const aviso = document.getElementById('sem-modelo'), texto = dados.agente?.aviso;
-      if (aviso) { aviso.textContent = texto ?? ''; aviso.hidden = !texto; }
+      if (!aviso) return;
+      aviso.textContent = texto ?? ''; aviso.hidden = !texto;
+      // Como no chat: o botão abre o assistente no passo que resolve (só o dono recebe avisoPasso).
+      const passo = dados.agente?.avisoPasso;
+      if (texto && ['claude', 'deepseek'].includes(passo)) { const a = document.createElement('a'); a.className = 'aviso-acao'; a.href = `/configuracoes?passo=${passo}`; a.textContent = tx('Conectar'); aviso.append(' ', a); }
     } catch {}
   };
   pegarRapido('/api/agente', avisar).then(avisar).catch(() => {});

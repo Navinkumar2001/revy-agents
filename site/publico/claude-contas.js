@@ -15,7 +15,7 @@ export function resumoDaConta(conta, { padrao, agora = Date.now() } = {}) {
   const chave = Object.hasOwn(ESTADOS, conta?.estado) ? conta.estado : 'expirou';
   const l = conta?.limites ?? {};
   return {
-    estado: ESTADOS[chave], logada: chave === 'logado', padrao: conta?.nome === padrao,
+    estado: chave === 'expirou' && conta?.nunca ? tx('ainda não entrou') : ESTADOS[chave], logada: chave === 'logado', padrao: conta?.nome === padrao,
     // Na ficha da conta o limite vem por extenso ("Limite de 5 horas: 34%"); o seletor da conversa usa o curto, "5 horas: 34%" (claude-code.mjs).
     uso: [textoDoLimite({ janela: l.janelas?.cincoHoras, lidoEm: l.lidoEm }, { rotulo: tx('Limite de 5 horas:'), agora }),
       textoDoLimite({ janela: l.janelas?.seteDias, lidoEm: l.lidoEm }, { rotulo: tx('Limite da semana:'), agora })],
@@ -73,10 +73,10 @@ export function montarContas({ dados, pedir, antes, avisar = () => {} }) {
     try { r = await pedir('/api/claude-contas/adicionar', { nome }); }
     catch (e) {
       // A conta nova entra no registro antes do link: se o link falhou, ela aparece mesmo assim, sem login.
-      if (!contas.some((c) => c.nome === nome) && /não mostrou o link|demorou para mostrar/.test(e.message)) { contas = [...contas, { nome, estado: 'expirou', limites: null }]; pintar(); }
+      if (!contas.some((c) => c.nome === nome) && /não mostrou o link|demorou para mostrar/.test(e.message)) { contas = [...contas, { nome, estado: 'expirou', nunca: true, limites: null }]; pintar(); }
       throw e;
     }
-    if (!contas.some((c) => c.nome === nome)) { contas = [...contas, { nome, estado: 'expirou', limites: null }]; pintar(); li = lista.querySelector(`[data-conta="${nome}"]`); }
+    if (!contas.some((c) => c.nome === nome)) { contas = [...contas, { nome, estado: 'expirou', nunca: true, limites: null }]; pintar(); li = lista.querySelector(`[data-conta="${nome}"]`); }
     painelDoLogin(li, nome, r.url);
   });
 
@@ -126,7 +126,7 @@ export function montarContas({ dados, pedir, antes, avisar = () => {} }) {
       topo.append(nome, estado);
       if (r.padrao) topo.append(el('span', 'cc-padrao', tx('padrão')));
       const botoes = el('div', 'cc-botoes');
-      if (!r.logada) { const b = botao(c.nome === 'pessoal' ? tx('Entrar') : tx('Entrar de novo')); b.addEventListener('click', () => entrar(li, c.nome)); botoes.append(b); }
+      if (!r.logada) { const b = botao(c.nome === 'pessoal' || c.nunca ? tx('Entrar') : tx('Entrar de novo')); b.addEventListener('click', () => entrar(li, c.nome)); botoes.append(b); }
       if (c.nome !== 'pessoal') {
         const ren = botao(tx('Renomear')); ren.addEventListener('click', () => renomear(li, c.nome));
         const rem = botao(tx('Remover'), 'cc-remover'); rem.addEventListener('click', () => remover(rem, c.nome));

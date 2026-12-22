@@ -1,4 +1,4 @@
-# A Revy num container. Guia: docs/docker.md; desenho: docs/superpowers/specs/2026-12-22-docker-compose-design.md
+# A Revy num container. Guia: docs/docker.md
 # O binário da imagem oficial traz uma permissão de arquivo (abrir porta baixa) que um container sem privilégio se recusa a
 # executar, e de que o Docker não precisa. Copiar a tira.
 FROM caddy:2.11.9-alpine AS caddy
@@ -45,7 +45,8 @@ COPY --chown=revy:revy ops/operacao/instalar-runtime.mjs ops/operacao/
 RUN npm_config_cache=/tmp/npm node -e "import('/app/ops/operacao/instalar-runtime.mjs').then((m) => console.log(m.instalarRuntime()))" && rm -rf /tmp/npm
 
 COPY --chown=revy:revy . .
-COPY ops/docker/revy ops/docker/chromium-revy /usr/local/bin/
+# --chmod: um commit feito no Windows perde a permissão de executar, e sem ela o container não sobe.
+COPY --chmod=755 ops/docker/revy ops/docker/chromium-revy /usr/local/bin/
 COPY ops/docker/Caddyfile /etc/caddy/Caddyfile
 
 ENV NODE_ENV=production \

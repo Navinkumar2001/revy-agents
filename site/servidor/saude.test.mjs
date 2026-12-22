@@ -9,7 +9,7 @@ import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 
 const AGORA = Date.parse('2026-10-10T15:00:00Z');
 const MIN = 60 * 1000;
-const TG = { TELEGRAM_BOT_TOKEN: '1:SEGREDO_TOKEN' };
+const TG = { TELEGRAM_BOT_TOKEN: '1:SEGREDO_TOKEN', OPENCODE_API_KEY: 'SEGREDO_CHAVE' };
 const EMAIL = { ...TG, ALERTA_PARA: 'gustavo@exemplo.com', ALERTA_SMTP_HOST: 'smtp.exemplo.com', ALERTA_SMTP_USUARIO: 'agente@exemplo.com', ALERTA_SMTP_SENHA: 'SEGREDO_SENHA' };
 
 // Pasta com git e a última rodada das rotinas `haMin` minutos atrás (null: nunca rodaram).
@@ -49,7 +49,7 @@ test('saúde: tudo funcionando', async t => {
 test('saúde: agente fora do ar deixa o Telegram sem informação', async t => {
   const s = await saude(t, { buscar: caido });
   assert.deepEqual(resumoDe(s).slice(0, 2), [
-    ['agente', 'problema', 'Fora do ar. Avise o dono.'],
+    ['agente', 'problema', 'Fora do ar. Se não voltar em alguns minutos, reinicie a Revy.'],
     ['telegram', 'sem-informacao', 'Sem informação'],
   ]);
   assert.equal(s.estado, 'problema');
@@ -61,7 +61,7 @@ test('saúde: Telegram sem conexão com o agente respondendo', async t => {
   const s = await saude(t, { buscar: falhando('telegram') });
   assert.deepEqual(resumoDe(s).slice(0, 2), [
     ['agente', 'ok', 'Respondendo'],
-    ['telegram', 'problema', 'Sem conexão com o Telegram. Avise o dono.'],
+    ['telegram', 'problema', 'Sem conexão com o Telegram. Confira o bot em Configurações.'],
   ]);
   assert.equal(s.resumo, 'Atenção: 1 problema');
 });
@@ -70,7 +70,7 @@ test('saúde: agente iniciando ou com outra parte falhando fica em atenção', a
   for (const buscar of [falhando(), falhando('startup-sidecars')]) {
     const s = await saude(t, { buscar });
     assert.deepEqual(resumoDe(s).slice(0, 2), [
-      ['agente', 'atencao', 'Iniciando ou instável. Se continuar assim, avise o dono.'],
+      ['agente', 'atencao', 'Iniciando ou instável. Se continuar assim, reinicie a Revy.'],
       ['telegram', 'sem-informacao', 'Sem informação'],
     ]);
     assert.equal(s.estado, 'atencao');
@@ -85,7 +85,7 @@ test('saúde: agente iniciando ou com outra parte falhando fica em atenção', a
 
 test('saúde: rotinas paradas mostram desde quando, no horário de São Paulo', async t => {
   const s = await saude(t, { haMin: 45 });
-  assert.deepEqual(resumoDe(s)[2], ['rotinas', 'problema', 'Paradas desde 10/10, 11:15. Avise o dono.']);
+  assert.deepEqual(resumoDe(s)[2], ['rotinas', 'problema', 'Paradas desde 10/10, 11:15. Reinicie a Revy.']);
   assert.equal(s.resumo, 'Atenção: 1 problema');
 });
 
@@ -103,8 +103,8 @@ test('saúde: rotinas que nunca rodaram', async t => {
 test('saúde: avisos não configurados (sem email e sem grupo do Telegram)', async t => {
   for (const ambiente of [TG, { ...EMAIL, ALERTA_SMTP_SENHA: ' ' }]) {
     const s = await saude(t, { ambiente });
-    assert.deepEqual(resumoDe(s)[3], ['avisos', 'atencao', 'Ainda não configurados.']);
-    assert.equal(s.resumo, 'Atenção: 1 problema');
+    assert.deepEqual(resumoDe(s)[3], ['avisos', 'sem-informacao', 'Não configurados. São opcionais e chegam pelo Telegram ou por e-mail.']);
+    assert.equal(s.resumo, 'Tudo funcionando');
   }
 });
 
@@ -116,7 +116,7 @@ test('saúde: os avisos ficam ligados com o grupo do Telegram, mesmo sem email',
   // Telegram sem o tópico alertas e sem email: nada chega.
   writeFileSync(arquivoPessoas(r), JSON.stringify({ gustavo: { dono: true, telegram: { id: 1, grupo: -100 } } }));
   const sem = (await snapshot({ raiz: r, agora: AGORA, buscar: pronto, ambiente: TG })).saude;
-  assert.deepEqual(resumoDe(sem)[3], ['avisos', 'atencao', 'Ainda não configurados.']);
+  assert.deepEqual(resumoDe(sem)[3], ['avisos', 'sem-informacao', 'Não configurados. São opcionais e chegam pelo Telegram ou por e-mail.']);
 });
 
 test('saúde: consulta que quebra de qualquer jeito vira problema, nunca exceção', async t => {
@@ -162,7 +162,7 @@ test('saúde: nenhum termo técnico chega à tela, em nenhum estado', async t =>
 test('saúde: o servidor repassa a consulta injetada e entrega o bloco em /api/estado', async t => {
   const { criarServidor } = await import('./server.mjs');
   const chamadas = [];
-  const s = criarServidor({ raiz: raiz(t), senha: 'uma-senha', agora: () => AGORA, buscar: async url => { chamadas.push(url); return pronto(); } });
+  const s = criarServidor({ raiz: raiz(t), senha: 'uma-senha', agora: () => AGORA, env: TG, buscar: async url => { chamadas.push(url); return pronto(); } });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   t.after(() => new Promise(r => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
@@ -176,10 +176,17 @@ test('saúde: o servidor repassa a consulta injetada e entrega o bloco em /api/e
   assert.ok(pagina.indexOf('data-s="consumo"') > 0 && pagina.indexOf('data-s="consumo"') < pagina.indexOf('data-s="saude"'));
 });
 
-test('saúde: Telegram sem token fica em atenção e sem pedir nada ao agente', async t => {
+test('saúde: Telegram sem token é opcional e não conta como problema', async t => {
   const s = await saude(t, { ambiente: { ...EMAIL, TELEGRAM_BOT_TOKEN: ' ' } });
-  assert.deepEqual(resumoDe(s)[1], ['telegram', 'atencao', 'Ainda não configurado. Avise o dono.']);
+  assert.deepEqual(resumoDe(s)[1], ['telegram', 'sem-informacao', 'Não configurado. É opcional.']);
+  assert.equal(s.resumo, 'Tudo funcionando');
+});
+
+test('saúde: instalação nova, sem modelo nem canais: só o modelo é pendência, e nada manda o dono avisar o dono', async t => {
+  const s = await saude(t, { ambiente: {} });
+  assert.deepEqual(resumoDe(s)[0], ['agente', 'atencao', 'Falta a chave do DeepSeek: o Telegram e as rotinas não respondem sem ela.']);
   assert.equal(s.resumo, 'Atenção: 1 problema');
+  for (const cenario of [{ ambiente: {} }, { buscar: caido }, { buscar: falhando('telegram') }, { haMin: 45 }]) assert.doesNotMatch(JSON.stringify(await saude(t, cenario)), /avise o dono/i);
 });
 
 test('com o estado do Telegram conferido pelo painel, o item afirma o que foi lido', async () => {
@@ -194,7 +201,7 @@ test('com o estado do Telegram conferido pelo painel, o item afirma o que foi li
   const item = async (telegram, buscar = pronto) => (await snapshot({ raiz, buscar, ambiente: TG, telegram })).saude.itens.find(i => i.id === 'telegram');
   assert.deepEqual(await item({ conectado: true, bot: 'gustavo_bot', ultimoEnvio: null }), { id: 'telegram', nome: 'Telegram', estado: 'ok', texto: 'Conectado' });
   assert.deepEqual(await item({ conectado: true, bot: 'gustavo_bot', ultimoEnvio: '2026-10-10T14:00:00Z' }), { id: 'telegram', nome: 'Telegram', estado: 'ok', texto: 'Conectado. Último aviso enviado em 10/10, 11:00' });
-  assert.deepEqual(await item({ conectado: false, bot: null, ultimoEnvio: null }), { id: 'telegram', nome: 'Telegram', estado: 'problema', texto: 'Sem resposta do Telegram. Avise o dono.' });
+  assert.deepEqual(await item({ conectado: false, bot: null, ultimoEnvio: null }), { id: 'telegram', nome: 'Telegram', estado: 'problema', texto: 'Sem resposta do Telegram. Confira o bot em Configurações.' });
   assert.equal((await item(undefined)).texto, 'Sem falha detectada');
   // Agente fora do ar manda: o que o painel leu antes não vale mais.
   assert.equal((await item({ conectado: true, bot: 'x', ultimoEnvio: null }, async () => { throw new Error('fora'); })).texto, 'Sem informação');
@@ -206,7 +213,7 @@ test('saúde: Telegram conectado mas sem o ID do dono cadastrado fica em atenç�
   writeFileSync(arquivoPessoas(raizSemId), JSON.stringify({ gustavo: { dono: true } }));
   const i = (await snapshot({ raiz: raizSemId, buscar: pronto, ambiente: TG, telegram: { conectado: true, bot: 'gustavo_bot', ultimoEnvio: null } })).saude.itens.find(x => x.id === 'telegram');
   assert.equal(i.estado, 'atencao');
-  assert.equal(i.texto, 'Conectado, mas falta cadastrar o Telegram do dono. Avise o dono.');
+  assert.equal(i.texto, 'Conectado, mas falta parear o Telegram do dono em Configurações.');
   rmSync(raizSemId, { recursive: true, force: true });
 });
 

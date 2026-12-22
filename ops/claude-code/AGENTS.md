@@ -23,8 +23,10 @@ Roda o `claude` oficial para o painel (Claude Code no chat), para a esteira e pa
 ## Invariantes
 
 - **Só assinatura.** Sem chave de API da Anthropic nem Agent SDK; `SEM_CHAVE` em `execucao.mjs` tira as chaves do ambiente do filho. Exceção documentada: `provedor`.
-- Toda conversa começa **só leitura**; escrita só depois do clique do dono em Liberar escrita.
-- O `claude` nunca empurra nem faz merge: quem empurra é o servidor, em `ciclo.mjs`. Na dúvida, as travas recusam.
+- Toda conversa **escreve** desde a primeira mensagem (decisão do dono, 19 dez 2026); não há mais modo só leitura.
+- Quem commita e empurra é o servidor, em `ciclo.mjs`, no fim da mensagem; ninguém faz merge de PR. No chat dos agentes
+  o prompt pede ao `claude` que não empurre, mas nenhuma permissão o barra (`LIVRE`, sem deny nem hook, em `permissoes.mjs`). As
+  travas de push valem na rotina por evento e no modo restrito.
 - Os hooks (aprovação, travas, ajudantes) rodam também dentro do ajudante; ele herda o modo da conversa. Com `provedor`,
   o ajudante fica preso ao modelo do provedor (`ambienteDoAjudante`): nunca um id da Anthropic no OpenCode.
 - Ambiente do filho por allowlist (`ambiente.mjs`): lint e teste podem rodar código escrito pelo modelo e não veem `.env`.

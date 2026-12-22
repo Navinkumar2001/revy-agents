@@ -9,7 +9,7 @@ import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 import { quemEntra } from "../pessoas/senha.mjs";
 import { PEDIDOS_DO_APP } from "../operacao/servico.mjs";
-import { idiomaDaInstalacao, ambienteDosServicos, atenderPedidos, criarSegredos, enderecoPublico, ESPERAS_DO_CLAUDE_MS, instalarClaude, ligarGitAoGithub, prepararWorkspace, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
+import { idiomaDaInstalacao, ambienteDosServicos, atenderPedidos, criarSegredos, destinoDoBackup, enderecoPublico, ESPERAS_DO_CLAUDE_MS, instalarClaude, lerRegistro, ligarGitAoGithub, mudarTerminal, podarExtras, prepararWorkspace, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
 
 function pasta(t) {
   const base = mkdtempSync(join(tmpdir(), "docker-"));
@@ -19,7 +19,7 @@ function pasta(t) {
 
 test("primeira subida: workspace pronto, dono com senha gerada, banco pela rede e chave de backup", async (t) => {
   const ws = join(pasta(t), "brain");
-  const r = await prepararWorkspace(ws, { env: {}, senhaDoBanco: "abc123" });
+  const r = await prepararWorkspace(ws, { env: { REVY_IDIOMA: "pt" }, senhaDoBanco: "abc123" });
   assert.equal(r.dono, "dono");
   assert.match(r.senhaNova, /^[A-Za-z0-9_-]{16,}$/);
   assert.ok(quemEntra(ws, "dono", r.senhaNova));
@@ -40,6 +40,8 @@ test("o idioma: inglês sem pedido, o da REVY_IDIOMA na primeira subida, e depoi
   const en = join(pasta(t), "brain"), pt = join(pasta(t), "brain");
   await prepararWorkspace(en, { env: {}, senhaDoBanco: "abc123" });
   await prepararWorkspace(pt, { env: { REVY_IDIOMA: "pt" }, senhaDoBanco: "abc123" });
+  assert.equal(donoDe(lerPessoas(en)), "owner", "a instalação em inglês não nasce com um usuário em português");
+  assert.equal(donoDe(lerPessoas(pt)), "dono");
   assert.equal(lerCliente(en).idioma, "en");
   assert.equal(lerCliente(pt).idioma, "pt");
   assert.equal(idiomaDaInstalacao(pt, { REVY_IDIOMA: "en" }), "pt");
@@ -209,4 +211,44 @@ test("restaurar recusa antes de pedir a chave: Revy de pé, e instalação que j
   mkdirSync(join(ws, "config"), { recursive: true });
   writeFileSync(join(ws, "config", "cliente.json"), "{}");
   await assert.rejects(restaurar({ ...base, dePe: async () => false }), /--substituir/);
+});
+
+test("o segundo backup do dia não cobre o primeiro, e dos extras ficam os 5 últimos", (t) => {
+  const base = pasta(t), agora = Date.parse("2026-12-22T15:30:00Z");
+  assert.equal(destinoDoBackup("revy", { pasta: base, agora }), base);
+  writeFileSync(join(base, "openclaw-revy-2026-12-22.tgz.gbb"), "x");
+  assert.equal(destinoDoBackup("revy", { pasta: base, agora }), join(base, "extra-2026-12-22T153000"));
+  assert.equal(destinoDoBackup("revy", { pasta: base, agora: agora + 86_400_000 }), base);
+  for (let h = 10; h < 17; h++) mkdirSync(join(base, `extra-2026-12-21T${h}0000`));
+  mkdirSync(join(base, "antes-de-restaurar-2026-12-01T000000"));
+  podarExtras({ pasta: base });
+  assert.deepEqual(readdirSync(base).sort(), ["antes-de-restaurar-2026-12-01T000000", ...[12, 13, 14, 15, 16].map((h) => `extra-2026-12-21T${h}0000`), "openclaw-revy-2026-12-22.tgz.gbb"]);
+});
+
+test("registro: o fim do que o serviço escreveu; nome errado diz quais existem e não lê outro arquivo", (t) => {
+  const ws = pasta(t);
+  mkdirSync(join(ws, ".git"));
+  writeFileSync(join(ws, ".git", "brain-servico-gateway.log"), Array.from({ length: 80 }, (_, i) => `linha ${i + 1}`).join("\n") + "\n");
+  writeFileSync(join(ws, ".git", "config"), "segredo");
+  const linhas = lerRegistro(ws, "gateway").split("\n");
+  assert.equal(linhas.length, 50);
+  assert.equal(linhas.at(-1), "linha 80");
+  for (const nome of [undefined, "../config", "nada"]) assert.throws(() => lerRegistro(ws, nome), /Com registro aqui: gateway/);
+});
+
+test("terminal: desligar tira o shell e a subida seguinte não o devolve", async (t) => {
+  const ws = join(pasta(t), "brain");
+  await prepararWorkspace(ws, { env: {}, senhaDoBanco: "abc123" });
+  const antes = lerCliente(ws);
+  assert.match(mudarTerminal(ws, "desligar"), /desligado/);
+  await prepararWorkspace(ws, { env: {}, senhaDoBanco: "abc123" });
+  assert.deepEqual({ ...lerCliente(ws) }, { ...antes, terminal: false });
+  mudarTerminal(ws, "ligar");
+  assert.equal(lerCliente(ws).terminal, true);
+  assert.throws(() => mudarTerminal(ws, "talvez"), /uso: revy terminal/);
+});
+
+test("revy sem comando mostra o uso e não sobe os serviços outra vez", (t) => {
+  const rodar = () => execFileSync(process.execPath, [join(import.meta.dirname, "entrada.mjs")], { env: { ...process.env, BRAIN_WORKSPACE: join(pasta(t), "brain") }, encoding: "utf8", stdio: "pipe", timeout: 20_000 });
+  assert.throws(rodar, (e) => e.status === 1 && /revy <?.*terminal/s.test(e.stderr));
 });
