@@ -37,7 +37,8 @@ const EN = {
   "rode no seu terminal: o valor é pedido sem eco": "run this in your own terminal: what you type isn't shown",
   "cancelado": "canceled",
   "BACKUP_CHAVE inválida: precisa ser 32 bytes em base64": "invalid backup key: it must be the 32 bytes in base64 that `revy chave` showed",
-  "arquivo não é um backup cifrado do brain": "this file isn't an encrypted Revy backup",
+  "arquivo cifrado incompleto": "the backup file is incomplete",
+  "não é um backup cifrado do brain (cabeçalho inválido)": "this isn't an encrypted Revy backup (invalid header)",
   "não foi possível decifrar: chave errada ou arquivo corrompido": "couldn't open the backup: wrong key or damaged file",
   "uso: revy [subir | senha | backup | chave | registro <serviço> | restaurar <arquivo.gbb> [--substituir]]": "usage: revy [subir (start) | senha (change password) | backup | chave (show the backup key) | registro <service> (show its log) | restaurar <file.gbb> [--substituir] (restore, replacing)]",
 };
