@@ -82,6 +82,7 @@ const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 // empurraria na branch padrão sem PR nem confirmação.
 export const DO_CARD = 'Essa conversa é de um card da esteira; fale pelo card.';
 // Login vencido, na frase do seletor do painel (site/publico/claude-code.mjs): quem lê está no painel, não no terminal.
+const SEM_LOGIN = 'O Claude ainda não está ligado. Entre na sua conta em Configurações, passo Claude.';
 const LOGIN_EXPIROU = 'O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.';
 const CHAVE_RECUSADA = 'O OpenCode recusou a chave (OPENCODE_API_KEY). Confira a assinatura do OpenCode Go e a chave no .env da VPS.';
 // Erro com frase de produto (falhaDoClaude, a falta da chave, o login): `paraODono` diz que a frase pode ir ao aviso mesmo
@@ -335,7 +336,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // os textos que contam como login diferem entre os dois. Volta `{ tipo: 'chave' | 'login' | 'outro', frase }`. O login que
   // falhou no resultado confere o estado da conta de novo, para a dica certa; `dica()` é a do login quando o rodar lançou.
   // O login que venceu: a conta com nome leva a dica dela; no app, a dica do app; no resto, a frase do seletor.
-  const fraseDoLogin = (conta, dica) => (ligado() && conta !== 'pessoal' ? `O login da conta ${conta} expirou. ${dica}` : dica === DICA_LOGIN_APP ? `O login do Claude expirou. ${dica}` : LOGIN_EXPIROU);
+  const fraseDoLogin = (conta, dica, nunca = false) => (nunca && conta === 'pessoal' && dica !== DICA_LOGIN_APP ? SEM_LOGIN : ligado() && conta !== 'pessoal' ? `O login da conta ${conta} expirou. ${dica}` : dica === DICA_LOGIN_APP ? `O login do Claude expirou. ${dica}` : LOGIN_EXPIROU);
   // `modelo`: o ref do turno; a frase diz o nome dele como o seletor mostra (o Ember que falhou não vira "o Claude"). O 4xx
   // definitivo do provedor (o modelo saiu do ar, o pedido não passa) é `tipo: 'modelo'`: repetir não resolve, a frase manda trocar.
   async function falhaDoClaude(falha, { lancou, deepseek, conta, dica, modelo }) {
@@ -431,7 +432,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     // Conversa de card (marcada pelo rodarEtapa no estado do ciclo), com ou sem etapa rodando: nunca pela rota comum.
     if (etapas.has(id) || ciclo.estadoDe(id)?.card != null) throw erro(409, DO_CARD);
     const login = deepseek ? { estado: 'logado', dica: '' } : await estado({ forcar: true, conta });
-    if (login.estado !== 'logado') throw doProduto(503, login.estado === 'ausente' ? login.dica : fraseDoLogin(conta, login.dica));
+    if (login.estado !== 'logado') throw doProduto(503, login.estado === 'ausente' ? login.dica : fraseDoLogin(conta, login.dica, login.nunca));
     // A conferência do login leva segundos: a conta pode ter sido removida nesse meio tempo, e prepararConta recriaria a
     // pasta. Daqui até o ocupados.set não há await, então remover depois disso já cai no 409 do emUso.
     if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
@@ -794,7 +795,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     if (etapas.has(id) || salvo?.card != null) throw erro(409, DO_CARD);
     if (!salvo?.iniciada || typeof salvo.cwd !== 'string' || !existsSync(salvo.cwd)) throw erro(409, 'Esta conversa ainda não tem o que resumir.');
     const login = deepseek ? { estado: 'logado', dica: '' } : await estado({ forcar: true, conta });
-    if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : fraseDoLogin(conta, login.dica));
+    if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : fraseDoLogin(conta, login.dica, login.nunca));
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
     const { envConta, provedor } = motor.preparar();
     const soltarVaga = vagas.tentar();

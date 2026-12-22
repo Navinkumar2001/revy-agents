@@ -784,6 +784,8 @@ export default {
   // claude-code.mjs
   "Claude conectado.": "Claude connected.",
   "login expirou": "sign-in expired",
+  "ainda não entrou": "not signed in yet",
+  "Entre na sua conta do Claude em Configurações.": "Sign in to your Claude account in Settings.",
   "O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.": "Your Claude sign-in expired. Sign in again under My profile, Claude accounts.",
   "não instalado": "not installed",
   "O Claude não está instalado. Avise quem instalou a Revy.": "Claude isn't installed. Tell whoever installed Revy.",
@@ -881,6 +883,7 @@ export default {
   "Uso ainda não lido": "Usage not read yet",
   "{0}% usado nas 5 horas": "{0}% used in the 5 hours",
   "Login expirou": "Sign-in expired",
+  "Ainda não entrou": "Not signed in yet",
   "Abrir o login do Claude": "Open the Claude sign-in page",
   "Entre na conta \"{0}\" na página que abriu e autorize.": "Sign in to the account \"{0}\" on the page that opened and authorize it.",
   "Se entrou direto, é só esperar: esta tela segue sozinha.": "If it went straight through, just wait: this screen moves on by itself.",

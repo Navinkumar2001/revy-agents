@@ -99,7 +99,7 @@ for (const largura of [1440, 390]) {
     const trabalho = p.locator('[data-conta="trabalho"]');
     await trabalho.locator('a').waitFor();
     assert.equal(await trabalho.locator('a').getAttribute('href'), 'https://claude.ai/oauth/authorize?conta=trabalho');
-    assert.match(await trabalho.textContent(), /login expirou/);
+    assert.match(await trabalho.textContent(), /ainda não entrou/);
     assert.ok(await semRolagem(p));
     await foto(p, `perfil-contas-login-${largura}.png`);
     await p.locator('#cc-codigo-trabalho').fill('codigo-certo-1');

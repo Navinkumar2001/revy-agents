@@ -596,6 +596,7 @@ export default {
   "O OpenCode recusou a chave (OPENCODE_API_KEY). Confira a assinatura do OpenCode Go e a chave no .env da VPS.": "OpenCode refused the key (OPENCODE_API_KEY). Check the OpenCode Go subscription and the key in the server's .env.",
   "O card não tem um repo válido: escolha o repo antes de rodar a etapa.": "The card has no valid repo: choose the repo before running the stage.",
   "O login da conta {0} expirou. {1}": "The sign-in for the {0} account expired. {1}",
+  "O Claude ainda não está ligado. Entre na sua conta em Configurações, passo Claude.": "Claude isn't connected yet. Sign in to your account in Settings, Claude step.",
   "O login do Claude expirou. {0}": "The Claude sign-in expired. {0}",
   "O servidor está ocupado com outros processos do Claude. Tente em instantes.": "The server is busy with other Claude processes. Try again in a moment.",
   "Veja o anexo.": "See the attachment.",

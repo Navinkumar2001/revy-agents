@@ -86,3 +86,8 @@ test('Claude Code leva skill, projeto e resumo como o chat do agente; agente de 
     { texto: 'oi', conversa: 'c', agente: 'zeta-inventado', skill: 'anotar', chamada: true, projeto: 'casa-lima', resumo: 'antes: x' });
   assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', skill: null, projeto: undefined, resumo: '' }), { texto: 'oi', conversa: 'c' });
 });
+
+test('bolinha: quem nunca entrou não lê "expirou"', () => {
+  const b = bolinha({ estado: 'expirou', nunca: true });
+  assert.equal(b.chave, 'expirou'); assert.equal(b.rotulo, 'ainda não entrou'); assert.match(b.dica, /Configurações/);
+});

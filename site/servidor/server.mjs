@@ -1089,7 +1089,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             ]);
             const logado = cc?.estado === 'logado' || Boolean(contas?.some(c => c.estado === 'logado'));
             return json(200,{
-              claude:{disponivel:claudeLigado,logado,dica:logado ? null : cc?.dica ?? null,contas:contas ? contas.map(c => ({nome:c.nome,estado:c.estado,uso:Number.isFinite(c.limites?.janelas?.cincoHoras?.uso) ? c.limites.janelas.cincoHoras.uso : null})) : null},
+              claude:{disponivel:claudeLigado,logado,dica:logado ? null : cc?.dica ?? null,contas:contas ? contas.map(c => ({nome:c.nome,estado:c.estado,...(c.nunca && {nunca:true}),uso:Number.isFinite(c.limites?.janelas?.cincoHoras?.uso) ? c.limites.janelas.cincoHoras.uso : null})) : null},
               deepseek:{via:provedorConectado('opencode-go',ambiente) ? 'opencode-go' : provedorConectado('deepseek',ambiente) ? 'deepseek' : null},
               composio:{ligada:composioLigada()},
               github,
