@@ -201,3 +201,34 @@ test('gateway (agente inventado): Esc com a mensagem esperando para o turno e el
   await foto(r.p, '5-gateway-esc.png');
   assert.deepEqual(r.erros, []);
 });
+
+// 22 dez 2026: o dono mandou "ok" numa tela, a outra não mostrava o turno rodando, e o segundo "ok" ficou como "Sem resposta:
+// Esta conversa ainda está respondendo". O recado não falhou: a tela passa a mostrar o turno em curso e a mensagem entra nele.
+for (const [motor, claudeCode] of [['gateway', false], ['Claude Code', true]]) {
+  test(`turno aberto em outra tela (${motor}, agente inventado): a tela mostra o turno e a mensagem entra nele, sem "Sem resposta"`, sem, async (t) => {
+    let conversa = null; const meio = [];
+    const r = await abrir(t, '/conversa?agente=zq-ouvinte-7', { preparar: async (p) => {
+      await p.route('**/api/agente/mensagem', (x) => { conversa = JSON.parse(x.request().postData()).conversa; return x.fulfill({ status: 503, json: { erro: 'Esta conversa ainda está respondendo. Aguarde ou abra outra.' } }); });
+      await p.route('**/api/agente/andamento', (x) => x.fulfill({ json: { falhas: [], andamento: conversa ? [{ conversa, texto: 'faz a demo', agente: 'zq-ouvinte-7', desde: T - 60_000, ouve: true, claudeCode }] : [] } }));
+      await p.route((u) => /\/api\/(agente|claude-code)\/no-meio$/.test(new URL(u).pathname), (x) => { meio.push([new URL(x.request().url()).pathname, JSON.parse(x.request().postData())]); return x.fulfill({ json: { entregue: true, id: 'm1' } }); });
+    } });
+    await r.p.locator('#pedido').fill('ok, pode ir'); await r.p.keyboard.press('Enter');
+    await r.p.locator('.cv-msg.user.na-fila', { hasText: 'ok, pode ir' }).waitFor();
+    await foto(r.p, `outra-tela-${claudeCode ? 'claude' : 'gateway'}.png`);
+    assert.equal(meio.length, 1); assert.equal(meio[0][0], claudeCode ? '/api/claude-code/no-meio' : '/api/agente/no-meio');
+    assert.deepEqual([meio[0][1].conversa, meio[0][1].texto], [conversa, 'ok, pode ir']);
+    assert.equal(await r.p.locator('.cv-msg.user', { hasText: 'faz a demo' }).count(), 1, 'a pergunta da outra tela aparece');
+    assert.equal(await r.p.locator('.cv-msg.digitando').count(), 1, 'o turno em curso aparece ao vivo');
+    assert.equal(await r.p.locator('.cv-msg.user', { hasText: 'ok, pode ir' }).count(), 1, 'uma vez só');
+    assert.equal(await r.p.getByText('Sem resposta').count(), 0);
+    assert.equal(await r.p.locator('#cancelar').isVisible(), true);
+    assert.deepEqual(r.erros, []);
+  });
+}
+
+test('conversa ocupada sem turno em andamento no servidor: segue como falha, com o motivo e Tentar de novo', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=zq-ouvinte-7', { preparar: (p) => p.route('**/api/agente/mensagem', (x) => x.fulfill({ status: 503, json: { erro: 'Esta conversa ainda está respondendo. Aguarde ou abra outra.' } })) });
+  await r.p.locator('#pedido').fill('oi'); await r.p.keyboard.press('Enter');
+  await r.p.getByText('Sem resposta').waitFor();
+  assert.equal(await r.p.locator('.cv-msg.user', { hasText: 'oi' }).count(), 1);
+});
