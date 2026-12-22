@@ -80,6 +80,17 @@ export function modeloDoClaudeCode(env = process.env) {
   if (!v) return 'opus';
   return v === 'conta' ? null : v;
 }
+// A versão que o dono escolheu viaja no ref: `claude-code:<versão>`, com o alias do `--model` do CLI. Os nomes soltos (`opus`...)
+// são os cards de antes de 11 dez, que rodam todas as etapas nele (ops/esteira/config.mjs): não são o Claude da assinatura daqui.
+export const VERSOES_DO_CLAUDE = Object.freeze(['opus', 'sonnet', 'haiku', 'fable']);
+export const nomeDaVersao = (versao) => `${CLAUDE_CODE.nome} ${versao[0].toUpperCase()}${versao.slice(1)}`;
+// O único lugar que diz se o ref é o Claude da assinatura (conta, login, limites): null se não é; `versao` null quando ninguém
+// escolheu, e aí vale modeloDoClaudeCode.
+export function versaoDoClaude(ref) {
+  if (ref === CLAUDE_CODE.ref) return { versao: null };
+  const versao = VERSOES_DO_CLAUDE.find((v) => ref === `${CLAUDE_CODE.ref}:${v}`);
+  return versao ? { versao } : null;
+}
 // O mesmo `claude` (worktree, portão, skills do superpowers), com um modelo do OpenCode Go no lugar do Claude. O OpenCode
 // Go fala a API Messages da Anthropic e valida o Claude Code como cliente; a chave vai em x-api-key (ANTHROPIC_API_KEY),
 // porque o Bearer (ANTHROPIC_AUTH_TOKEN) é recusado (medido em 7 dez 2026). Só aparece com OPENCODE_API_KEY no ambiente.
@@ -93,7 +104,7 @@ export const PROVEDOR_CLAUDE_CODE_EMBER = { ...OPENCODE_GO, modelo: EMBER_ID };
 export const PROVEDORES_CLAUDE_CODE = { [CLAUDE_CODE_DEEPSEEK.ref]: PROVEDOR_CLAUDE_CODE_DEEPSEEK, [CLAUDE_CODE_EMBER.ref]: PROVEDOR_CLAUDE_CODE_EMBER };
 export const ehClaudeCodeOpencode = (ref) => Object.hasOwn(PROVEDORES_CLAUDE_CODE, ref);
 export const SEM_CHAVE_DO_DEEPSEEK = `Este modelo precisa da ${OPENCODE_GO.chave} no .env da VPS.`;
-export const ehClaudeCode = (ref) => ref === CLAUDE_CODE.ref || ehClaudeCodeOpencode(ref);
+export const ehClaudeCode = (ref) => versaoDoClaude(ref) !== null || ehClaudeCodeOpencode(ref);
 export const temClaudeCodeDeepseek = (env = process.env) => Boolean(env[OPENCODE_GO.chave]?.trim());
 export const ehClaude = (ref) => String(ref).startsWith('anthropic/');
 export const provedorDe = (ref) => String(ref).split('/')[0];

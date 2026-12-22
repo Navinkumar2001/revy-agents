@@ -245,3 +245,15 @@ test('seletoresDosTipos: um seletor por tipo, e tipo desconhecido não existe (a
   const { seletoresDosTipos } = await import('./modelo.mjs');
   assert.deepEqual(Object.keys(seletoresDosTipos({ env: {}, claudeCode: true })), ['comum', 'desenvolvedor', 'prospeccao']);
 });
+
+test('versaoDoClaude: o Claude da assinatura com e sem versão; alias solto de card antigo, outro modelo e versão inventada são null', async () => {
+  const { versaoDoClaude, ehClaudeCode } = await import('./modelo.mjs');
+  assert.deepEqual(versaoDoClaude('claude-code'), { versao: null });
+  for (const v of ['opus', 'sonnet', 'haiku', 'fable']) {
+    assert.deepEqual(versaoDoClaude(`claude-code:${v}`), { versao: v });
+    assert.ok(ehClaudeCode(`claude-code:${v}`), v);
+    assert.equal(versaoDoClaude(v), null, 'card antigo');
+  }
+  for (const ref of ['claude-code:', 'claude-code:gpt-5', 'claude-code:Opus', 'claude-code:opus ', 'claude-code:--model', 'claude-code-deepseek', 'claude-code-ember', 'anthropic/claude-opus-5-5', null, undefined, 3, {}]) assert.equal(versaoDoClaude(ref), null, String(ref));
+  assert.equal(ehClaudeCode('claude-code:gpt-5'), false);
+});

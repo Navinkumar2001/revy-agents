@@ -19,7 +19,7 @@ import { listaSoLeitura, nomeDaPasta, remotoSoLeitura, slugSoLeitura } from '../
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
 import { configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspeccao, configuracaoRestrita, soLeituraEm } from '../../ops/claude-code/permissoes.mjs';
-import { fraseDaFalhaDefinitiva, nomeDoModelo } from './falha-do-modelo.mjs';
+import { contaSemOModelo, fraseDaFalhaDefinitiva, nomeDoModelo } from './falha-do-modelo.mjs';
 import { PEDIDO_DE_RESUMO, conferirResumo, notaDaSkill, notaDoProjeto, notaDoResumo, pastasDoContexto, projetoDaConversa, resumoDaResposta } from './contexto-da-conversa.mjs';
 import { NAVEGADORES, SOB_DEMANDA, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao, navegadoresDoLugar } from '../../ops/claude-code/navegadores.mjs';
 import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
@@ -49,7 +49,7 @@ import { fraseDoLimite, criarFluxo } from '../../ops/claude-code/fluxo.mjs';
 import { criarVagas } from '../../ops/claude-code/vagas.mjs';
 import { criarFalhas } from './falhas.mjs';
 import { executar } from '../../ops/claude-code/proc.mjs';
-import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PROVEDORES_CLAUDE_CODE, SEM_CHAVE_DO_DEEPSEEK, ehClaudeCode, ehClaudeCodeOpencode } from '../../ops/agente/modelo.mjs';
+import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PROVEDORES_CLAUDE_CODE, SEM_CHAVE_DO_DEEPSEEK, ehClaudeCode, ehClaudeCodeOpencode, versaoDoClaude } from '../../ops/agente/modelo.mjs';
 import { erro, validarTexto } from './skills.mjs';
 import { MAX_ANEXOS, NOME_GERADO } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
@@ -231,13 +231,14 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // `{ semChave: true }` e quem chama decide o erro (o 503 do chat, o Error da etapa). DeepSeek e Ember rodam sem conta
   // (`conta: null`), sem login nem limite da assinatura. `preparar()` cria a pasta da conta (ou a do OpenCode) e devolve o
   // ambiente e o provedor do `rodar`: o chat só a chama depois de conferir o login e a conta de novo.
+  // `versao`: a do Claude da assinatura que o ref pede (vai ao `--model`), ou null (o `rodar` usa a de fábrica).
   function motorDoTurno({ modelo, conta }) {
     const deepseek = ehClaudeCodeOpencode(modelo);
     const chave = deepseek ? chaveDoOpencode() : null;
     if (deepseek && !chave) return { semChave: true };
     const daConta = deepseek ? null : conta;
     return {
-      deepseek, conta: daConta,
+      deepseek, conta: daConta, versao: versaoDoClaude(modelo)?.versao ?? null,
       preparar: () => {
         if (daConta) prepararConta(daConta);
         return { envConta: deepseek ? { CLAUDE_CONFIG_DIR: prepararPastaDoOpencode(home) } : ambienteDaConta(daConta), provedor: deepseek ? provedorDoOpencode(chave, modelo) : null };
@@ -326,6 +327,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // definitivo do provedor (o modelo saiu do ar, o pedido não passa) é `tipo: 'modelo'`: repetir não resolve, a frase manda trocar.
   async function falhaDoClaude(falha, { lancou, deepseek, conta, dica, modelo }) {
     const nome = nomeDoModelo(modelo, env);
+    // Antes do login: o texto do CLI para a conta sem esse modelo também fala em /login.
+    const cru = (lancou ? falha?.message : falha?.erro) ?? '';
+    if (!deepseek && contaSemOModelo(cru)) return { tipo: 'modelo', frase: fraseDaFalhaDefinitiva(cru, modelo, env) };
     if (lancou) {
       const texto = falha?.message ?? '';
       if (deepseek && /api key|auth|401|403/i.test(texto)) return { tipo: 'chave', frase: CHAVE_RECUSADA };
@@ -360,7 +364,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   }
   const apelidos = () => { try { return JSON.parse(readFileSync(join(raiz, 'config', 'claude-repos.json'), 'utf8')); } catch { return {}; } };
 
-  // `modelo`: 'claude-code' (assinatura, pela conta) ou 'claude-code-deepseek' (OpenCode Go, sem conta nem login).
+  // `modelo`: 'claude-code' ou 'claude-code:<versão>' (assinatura, pela conta), ou 'claude-code-deepseek' (OpenCode Go, sem conta nem login).
   // `skill` (com `chamada`), `projeto` e `resumo`: as mesmas notas e conferências do chat no gateway (contexto-da-conversa.mjs),
   // com caminho absoluto; as pastas delas entram como --add-dir só de leitura.
   // Anexos: os mesmos do chat do agente (salvos por /api/arquivos/enviar). O Claude Code recebe o caminho absoluto e abre com Read.
@@ -402,7 +406,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     // DeepSeek: a chave do OpenCode no lugar do login; sem conta, sem limite de assinatura e com pasta própria (contas.mjs).
     const motor = motorDoTurno({ modelo, conta });
     if (motor.semChave) throw doProduto(503, SEM_CHAVE_DO_DEEPSEEK);
-    const { deepseek, guardarUso, fraseDaConta } = motor;
+    const { deepseek, versao, guardarUso, fraseDaConta } = motor;
     conta = motor.conta;
     if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
     const id = conversa.toLowerCase(), trava = `${pessoa}:${id}`;
@@ -576,7 +580,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // O turno anterior desta conversa já fechou (Parar, painel reiniciado): os ajudantes dele que o hook ainda conta não existem.
       esquecerAjudantes(raiz, id);
       let r, recomecou = false, retomou = Boolean(doBanco), semResposta = [];
-      const rodarCom = (primeira, pedido, troca = {}) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(!ehProspeccao && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}` }), ...((ehProspeccao || pastasLidas.length) && { extraDirs: [...(ehProspeccao ? [pastaProspeccao] : []), ...pastasLidas] }), pluginDirs: [PASTA_SUPERPOWERS], provedor, parciais: true, sinal: parar.signal, aoEvento, ...(envConta && { env: envConta }),
+      const rodarCom = (primeira, pedido, troca = {}) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(!ehProspeccao && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}` }), ...((ehProspeccao || pastasLidas.length) && { extraDirs: [...(ehProspeccao ? [pastaProspeccao] : []), ...pastasLidas] }), pluginDirs: [PASTA_SUPERPOWERS], ...(versao && { modelo: versao }), provedor, parciais: true, sinal: parar.signal, aoEvento, ...(envConta && { env: envConta }),
         ...(ouvirNoMeio && { entradaAberta: true, aoControle: lerNoMeio, aoLida: leu }),
         ...(typeof aoProcesso === 'function' && { aoProcesso }),
         // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
@@ -760,7 +764,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     if (!ehClaudeCode(modelo)) throw erro(400, 'Modelo indisponível para o Claude.');
     const motor = motorDoTurno({ modelo, conta });
     if (motor.semChave) throw erro(503, SEM_CHAVE_DO_DEEPSEEK);
-    const { deepseek, fraseDaConta } = motor;
+    const { deepseek, versao, fraseDaConta } = motor;
     conta = motor.conta;
     if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
     const id = conversa.toLowerCase(), trava = `${pessoa}:${id}`;
@@ -780,7 +784,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     ocupados.set(trava, doResumo);
     let r;
     try {
-      r = await rodar({ bin, binArgs, cwd: salvo.cwd, texto: PEDIDO_DE_RESUMO, sessao: id, primeira: false, settings: configuracaoRestrita([]), ferramentas: '', livre: false, leitura: true, mcpConfig: null, sistema: null, provedor, sinal: parar.signal, ...(envConta && { env: envConta }) });
+      r = await rodar({ bin, binArgs, cwd: salvo.cwd, texto: PEDIDO_DE_RESUMO, sessao: id, primeira: false, settings: configuracaoRestrita([]), ferramentas: '', livre: false, leitura: true, mcpConfig: null, sistema: null, ...(versao && { modelo: versao }), provedor, sinal: parar.signal, ...(envConta && { env: envConta }) });
     } catch (e) {
       if (e?.cancelado || parar.signal.aborted) throw erro(499, 'Pedido cancelado.');
       if (e?.limite) throw erro(429, fraseDaConta(e.limite));
@@ -812,7 +816,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     // chave a etapa falha (o card trava com a frase) antes de tocar em qualquer coisa: nunca cai na conta do Claude.
     const motor = motorDoTurno({ modelo: card.modelo, conta: card.conta ?? 'pessoal' });
     if (motor.semChave) throw new Error(SEM_CHAVE_DO_DEEPSEEK);
-    const { deepseek, conta, guardarUso } = motor;
+    const { deepseek, conta, versao, guardarUso } = motor;
     const { envConta, provedor } = motor.preparar();
     // O card do brain segue o fluxo de brain do ciclo (repo null), sem clonar o brain em reposDir; o slug vai à parte, para
     // o push do card conferir o remoto do brain contra ele. Os outros: pasta por dono (pastaDoRepo) e clone conferido.
@@ -865,10 +869,11 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     passo({ tipo: 'inicio' });
     passo({ tipo: 'etapa', etapa });
     // Modelo e esforço vêm do banco e vão ao argv: só o que a lista conhece passa. O Claude Code roda sem --model (como no
-    // chat) e o DeepSeek com o modelo do provedor; só o alias de um card antigo (opus, sonnet...) vai em --model.
-    const modeloClaude = !deepseek && aliasAntigo(card.modelo) ? card.modelo : null;
+    // chat) e o DeepSeek com o modelo do provedor; só a versão escolhida no pedido (claude-code:haiku) e o alias
+    // solto (card antigo, e o `sonnet` do modeloDaEtapa) vão em --model.
+    const modeloClaude = versao ?? (aliasAntigo(card.modelo) ? card.modelo : null);
     const esforco = CLAUDE_CODE.esforcos.includes(card.esforco) ? card.esforco : null;
-    const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: deepseek ? card.modelo : CLAUDE_CODE.ref, modeloClaude, esforco, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
+    const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: deepseek || versao ? card.modelo : CLAUDE_CODE.ref, modeloClaude, esforco, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
     etapas.set(id, registro);
     // Login expirado, chave recusada ou modelo fora do ar (4xx definitivo): o motivo do card leva a mesma frase do chat, no lugar
     // do texto cru do CLI. O resto (silêncio, tempo, limite, cancelamento, sessão sumida e qualquer outro erro) segue como era,

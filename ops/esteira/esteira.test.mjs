@@ -837,6 +837,20 @@ test("conta e modelo: sem conta no pedido, o card nasce no padrão do registro e
   await m.esteira.ocioso();
 });
 
+test("versão do Claude no pedido: fica gravada no card com a conta, e as perguntas seguem no Sonnet", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { contas: { padrao: "trabalho", contas: [{ nome: "pessoal" }, { nome: "trabalho" }] }, rodar: { grill: nunca } });
+  prepararPasta("trabalho", m.home);
+  await assert.rejects(m.esteira.criarCard({ ...PEDIDO, modelo: "claude-code:gpt-5" }), (e) => e.status === 400 && e.message === "Modelo inválido.");
+  const card = await m.esteira.criarCard({ ...PEDIDO, modelo: "claude-code:haiku" });
+  const gravado = await lerCard(banco, card.numero);
+  assert.deepEqual([gravado.modelo, gravado.esforco, gravado.conta], ["claude-code:haiku", "high", "trabalho"]);
+  await ate(() => m.chamadas.length === 1);
+  assert.equal(m.chamadas[0].card.modelo, "sonnet");
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
+});
+
 test("Claude Code (DeepSeek): o card nasce sem conta e com o esforço escolhido; sem a chave do OpenCode, 400 e nenhum card", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const sem = montar(t, banco, { contas: { padrao: "trabalho", contas: [{ nome: "pessoal" }, { nome: "trabalho" }] }, rodar: { grill: nunca }, env: {} });
