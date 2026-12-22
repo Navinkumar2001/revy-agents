@@ -984,3 +984,214 @@ test('Novo: modelo com algumaDas mostra até 4 marcas com "+N" e, sem nenhuma de
   assert.equal(await p.locator('#modelo-nota').textContent(), 'Este modelo usa Excel, Google Sheets, Notion ou Trello. Conecte um deles em Conexões.');
   assert.equal(await p.locator('[data-c=gmail_a]').getAttribute('aria-checked'), 'true');
 });
+
+// "Melhorar com IA" (agente-form.mjs): a rota do modelo é interceptada; `pedidos` guarda o que a tela mandou e `fila` as respostas na ordem.
+const SUGESTAO = {
+  faz: 'Conta as calorias do meu dia e me ajuda a chegar no shape que quero.',
+  instrucoes: 'Quando eu mandar foto ou descrição de um prato, estime as calorias e as proteínas e diga o quanto confia na conta.\n\nTodo dia:\n- some o que comi e me mostre quanto falta para a meta\n- às 21h, resuma o dia em 3 linhas\n\nAntes de começar, pergunte meu peso, altura, objetivo e o que não como.\nNão prometa resultado e não troque orientação de nutricionista ou médico.\nSe eu pedir uma dieta muito restritiva, avise do risco.',
+};
+const SEGUNDA = { faz: 'Conta minhas calorias, curto e direto.', instrucoes: 'Seja breve.\n- me avise às 22h' };
+const TEXTO = 'Conta calorias do meu dia e me ajuda a botar o shape';
+function iaFalsa(...fila) {
+  const pedidos = [];
+  return { pedidos, rotas: (ctx) => ctx.route('**/api/agentes/melhorar', async (r) => {
+    pedidos.push({ csrf: r.request().headers()['x-painel-csrf'], corpo: r.request().postDataJSON() });
+    const item = fila.length > 1 ? fila.shift() : fila[0] ?? { json: SUGESTAO };
+    if (item.segura) await item.segura;
+    await r.fulfill({ status: item.status ?? 200, json: item.json ?? SUGESTAO }).catch(() => {}); // cancelado: a rota já caiu
+  }) };
+}
+const valores = (p) => p.locator('[data-af=faz], [data-af=instrucoes]').evaluateAll((l) => l.map((e) => e.value));
+async function preencher(p) {
+  await p.locator('[data-af=nome]').fill('Nutricionista');
+  await p.locator('[data-af=faz]').fill(TEXTO);
+}
+const botaoIa = (p) => p.getByRole('button', { name: 'Melhorar com IA' });
+
+test('Melhorar: usar a sugestão troca os dois textos e a prévia, e Desfazer devolve exatamente o que havia', { skip: !CHROME, timeout: 60000 }, async t => {
+  const ia = iaFalsa();
+  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: ia.rotas });
+  await preencher(p);
+  await p.locator('[data-af=instrucoes]').fill('  seja direto\n');
+  await botaoIa(p).click();
+  const sug = p.locator('.ai-sug');
+  await sug.getByRole('heading', { name: 'É isso que você quer?' }).waitFor();
+  assert.deepEqual(await valores(p), [TEXTO, '  seja direto\n'], 'a sugestão não mexe no texto');
+  assert.equal(await sug.locator('[data-ai=sug-instrucoes]').textContent(), SUGESTAO.instrucoes);
+  assert.ok(ia.pedidos[0].csrf);
+  assert.deepEqual(ia.pedidos[0].corpo, { nome: 'Nutricionista', faz: TEXTO, instrucoes: '  seja direto\n' });
+  await sug.getByRole('button', { name: 'Usar este texto' }).click();
+  assert.deepEqual(await valores(p), [SUGESTAO.faz, SUGESTAO.instrucoes]);
+  assert.equal(await p.locator('.previa .faz').textContent(), SUGESTAO.faz);
+  assert.equal(await sug.isVisible(), false);
+  await p.locator('.ai-trocado').getByText('Texto trocado.').waitFor();
+  await p.getByRole('button', { name: 'Desfazer' }).click();
+  assert.deepEqual(await valores(p), [TEXTO, '  seja direto\n']);
+  assert.equal(await p.locator('.previa .faz').textContent(), TEXTO);
+  assert.equal(await p.locator('.ai-trocado').isVisible(), false);
+  await botaoIa(p).click();
+  await sug.getByRole('button', { name: 'Usar este texto' }).click();
+  await p.locator('[data-af=faz]').fill('Outra coisa');
+  assert.equal(await p.getByRole('button', { name: 'Desfazer' }).isVisible(), false, 'editou: o Desfazer some');
+});
+
+test('Melhorar: descartar fecha, não mexe no texto e o foco volta ao botão; texto do modelo nunca vira HTML', { skip: !CHROME, timeout: 60000 }, async t => {
+  const ia = iaFalsa({ json: { faz: '<img src=x onerror=alert(1)>', instrucoes: '<b>oi</b>' } });
+  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: ia.rotas });
+  await preencher(p);
+  await botaoIa(p).click();
+  await p.locator('.ai-sug').waitFor();
+  assert.equal(await p.locator('.ai-sug img, .ai-sug b').count(), 0);
+  await p.getByRole('button', { name: 'Descartar' }).click();
+  assert.equal(await p.locator('.ai-sug').isVisible(), false);
+  assert.deepEqual(await valores(p), [TEXTO, '']);
+  assert.equal(await p.evaluate(() => document.activeElement?.textContent.trim()), 'Melhorar com IA');
+});
+
+test('Melhorar: Gerar outra manda a sugestão anterior e o ajuste, pelo botão e pelo Enter', { skip: !CHROME, timeout: 60000 }, async t => {
+  const ia = iaFalsa({ json: SUGESTAO }, { json: SEGUNDA }, { json: SUGESTAO });
+  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: ia.rotas });
+  await preencher(p);
+  await botaoIa(p).click();
+  await p.locator('.ai-sug').waitFor();
+  const ajuste = p.getByLabel('O que mudar?');
+  await ajuste.fill('Mais curto, e me avise às 22h');
+  await p.getByRole('button', { name: 'Gerar outra' }).click();
+  await p.locator('[data-ai=sug-faz]', { hasText: SEGUNDA.faz }).waitFor();
+  assert.deepEqual(ia.pedidos[1].corpo, { nome: 'Nutricionista', faz: TEXTO, instrucoes: '', ajuste: 'Mais curto, e me avise às 22h', anterior: SUGESTAO });
+  await ajuste.fill('');
+  await ajuste.press('Enter');
+  await p.locator('[data-ai=sug-faz]', { hasText: SUGESTAO.faz }).waitFor();
+  assert.deepEqual(ia.pedidos[2].corpo, { nome: 'Nutricionista', faz: TEXTO, instrucoes: '', anterior: SEGUNDA });
+  assert.deepEqual(await valores(p), [TEXTO, '']);
+});
+
+test('Melhorar: sem nada escrito, diz o que escrever e leva o foco a "O que ele faz", sem chamar a IA', { skip: !CHROME, timeout: 60000 }, async t => {
+  const ia = iaFalsa();
+  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: ia.rotas });
+  assert.equal(await botaoIa(p).isDisabled(), false);
+  await botaoIa(p).click();
+  await p.locator('.ai-dica').getByText('Escreva aqui o que ele vai fazer, do seu jeito.').waitFor();
+  assert.equal(await p.evaluate(() => document.activeElement?.dataset.af), 'faz');
+  assert.equal(ia.pedidos.length, 0);
+  await p.locator('[data-af=faz]').fill('x');
+  assert.equal(await p.locator('.ai-dica').isVisible(), false);
+});
+
+test('Melhorar: espera com campos só leitura; erro mostra a mensagem do servidor, mantém o texto e a sugestão que já havia', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { segura, soltar } = segurar();
+  const ia = iaFalsa({ segura, status: 502, json: { erro: 'O modelo não respondeu. Tente de novo.' } }, { json: SUGESTAO }, { status: 503, json: { erro: 'A IA está ocupada.' } });
+  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: ia.rotas });
+  await preencher(p);
+  await botaoIa(p).click();
+  const botao = p.locator('[data-ai=melhorar]');
+  await p.locator('.ai-espera').waitFor();
+  assert.equal(await botao.getAttribute('aria-busy'), 'true');
+  assert.equal((await botao.textContent()).trim(), 'Melhorando…');
+  for (const c of ['faz', 'instrucoes']) assert.equal(await p.locator(`[data-af=${c}]`).getAttribute('readonly'), '', c);
+  assert.equal(await p.locator('#criar').isDisabled(), false, 'o Criar segue com o texto da pessoa');
+  await botao.click(); // clique repetido não abre outro pedido
+  soltar();
+  await p.locator('.ai-erro[role=alert]').getByText('O modelo não respondeu. Tente de novo.').waitFor();
+  assert.equal(ia.pedidos.length, 1);
+  assert.equal(await p.locator('.ai-espera').isVisible(), false);
+  assert.equal(await botao.getAttribute('aria-busy'), null);
+  assert.equal(await p.locator('[data-af=faz]').getAttribute('readonly'), null);
+  assert.deepEqual(await valores(p), [TEXTO, '']);
+  await botaoIa(p).click();
+  await p.locator('.ai-sug').waitFor();
+  assert.equal(await p.locator('.ai-erro').isVisible(), false);
+  await p.getByRole('button', { name: 'Gerar outra' }).click();
+  await p.locator('.ai-sug [role=alert]').getByText('A IA está ocupada.').waitFor();
+  assert.equal(await p.locator('[data-ai=sug-faz]').textContent(), SUGESTAO.faz);
+  assert.equal(await p.locator('.ai-sug').isVisible(), true);
+});
+
+test('Melhorar: cancelar, aplicar uma ideia no meio e Criar no meio descartam a resposta atrasada', { skip: !CHROME, timeout: 60000 }, async t => {
+  const a = segurar(), b = segurar(), c = segurar(), criar = segurar();
+  const ia = iaFalsa({ segura: a.segura }, { segura: b.segura }, { segura: c.segura });
+  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: async (ctx) => {
+    await ia.rotas(ctx);
+    await ctx.route('**/api/agentes/criar', async (r) => { await criar.segura; await r.fulfill({ status: 500, json: { erro: 'Não deu.' } }); });
+  } });
+  await preencher(p);
+  const semSugestao = async () => { await p.waitForTimeout(200); assert.equal(await p.locator('.ai-sug').isVisible(), false); assert.equal(await p.locator('.ai-espera').isVisible(), false); };
+  await botaoIa(p).click();
+  await p.getByRole('button', { name: 'Cancelar' }).and(p.locator('[data-ai=cancelar]')).click();
+  assert.equal(await p.locator('[data-af=faz]').getAttribute('readonly'), null);
+  assert.equal(await p.evaluate(() => document.activeElement?.dataset.ai), 'melhorar');
+  a.soltar(); await semSugestao();
+  assert.deepEqual(await valores(p), [TEXTO, '']);
+  await botaoIa(p).click();
+  await p.getByRole('button', { name: 'Acompanhar as vendas' }).click();
+  b.soltar(); await semSugestao();
+  assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Vendas');
+  await botaoIa(p).click();
+  await p.locator('#criar').click();
+  c.soltar(); await semSugestao();
+  criar.soltar();
+  await p.locator('#erro').getByText('Não deu.').waitFor();
+  assert.equal(await p.locator('[data-ai=melhorar]').isDisabled(), false);
+  assert.equal(await p.locator('[data-ai=melhorar]').getAttribute('aria-busy'), null);
+});
+
+test('Melhorar no Configurar: usar o texto habilita o Salvar e o salvar manda o texto novo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const ia = iaFalsa();
+  const { p, posts } = await subir(t, { caminho: '/agente?id=financas', rotas: ia.rotas });
+  await botaoIa(p).click();
+  await p.locator('.ai-sug').waitFor();
+  assert.equal(await p.locator('#salvar').isDisabled(), true);
+  assert.equal(ia.pedidos[0].corpo.nome, 'Finanças'); assert.ok(ia.pedidos[0].csrf);
+  await p.getByRole('button', { name: 'Usar este texto' }).click();
+  assert.equal(await p.locator('#salvar').isDisabled(), false);
+  await p.locator('#salvar').click();
+  await p.locator('.toast').getByText('Salvo').waitFor();
+  assert.equal(posts.find((x) => x.rota === 'salvar').corpo.dados.instrucoes, SUGESTAO.instrucoes);
+});
+
+test('Melhorar a 390: botão, espera, sugestão e texto trocado sem rolagem lateral, com alvos de 44px', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { segura, soltar } = segurar();
+  const ia = iaFalsa({ segura, json: { faz: 'a'.repeat(160), instrucoes: `${'palavralonga'.repeat(30)}\n${'- item da lista\n'.repeat(60)}` } });
+  const { p } = await subir(t, { caminho: '/agentes/novo', largura: 390, altura: 844, rotas: ia.rotas });
+  await preencher(p);
+  const alto = async (l) => (await l.boundingBox()).height;
+  assert.ok(await alto(botaoIa(p)) >= 44);
+  await botaoIa(p).click();
+  await p.locator('.ai-espera').waitFor();
+  assert.equal(await vaza(p), false, 'espera');
+  soltar();
+  await p.locator('.ai-sug').waitFor();
+  assert.equal(await vaza(p), false, 'sugestão');
+  for (const nome of ['Usar este texto', 'Gerar outra', 'Descartar']) assert.ok(await alto(p.getByRole('button', { name: nome })) >= 44, nome);
+  const longo = await p.locator('[data-ai=sug-instrucoes]').evaluate((e) => ({ h: e.clientHeight, sh: e.scrollHeight, tab: e.tabIndex }));
+  assert.ok(longo.h <= 360 && longo.sh > longo.h && longo.tab === 0, JSON.stringify(longo));
+  await p.getByRole('button', { name: 'Usar este texto' }).click();
+  assert.equal(await vaza(p), false, 'trocado');
+});
+
+// Prints das telas, só com AGENTE_FOTOS=<pasta>.
+test('Melhorar: prints', { skip: !CHROME || !process.env.AGENTE_FOTOS, timeout: 180000 }, async t => {
+  for (const [tema, largura, altura, escuro] of [['claro', 1440, 900, false], ['escuro', 1440, 900, true], ['claro', 390, 844, false]]) {
+    const { segura, soltar } = segurar();
+    const ia = iaFalsa({ segura });
+    const { p } = await subir(t, { caminho: '/agentes/novo', largura, altura, escuro, rotas: ia.rotas });
+    await preencher(p);
+    const foto = async (estado, alvo) => { await p.waitForTimeout(800); await p.locator(alvo).evaluate((e) => e.scrollIntoView({ block: 'center' })); await fotoAprende(p, `${tema}-${largura}-${estado}.png`); };
+    await p.locator('[data-af=faz]').blur();
+    await foto('1-repouso', '[data-af=faz]');
+    await botaoIa(p).click();
+    await foto('2-espera', '.ai-espera');
+    soltar();
+    await p.locator('.ai-sug').waitFor();
+    await foto('3-sugestao', '.ai-sug');
+    await p.locator('.ai-sug').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+    await p.locator('.af-bloco:has(.ai-sug)').screenshot({ path: join(process.env.AGENTE_FOTOS, `${tema}-${largura}-3b-bloco.png`) });
+    await p.getByRole('button', { name: 'Usar este texto' }).click();
+    await p.waitForTimeout(1000);
+    await foto('4-trocado', '.ai-trocado');
+  }
+  const { p } = await subir(t, { caminho: '/agente?id=financas', largura: 1440, rotas: iaFalsa().rotas });
+  await botaoIa(p).click();
+  await p.locator('.ai-sug').waitFor(); await p.waitForTimeout(800);
+  await p.screenshot({ path: join(process.env.AGENTE_FOTOS, 'claro-1440-5-configurar.png'), fullPage: true });
+});
