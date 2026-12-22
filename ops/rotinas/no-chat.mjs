@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { REVY, lerAgentes, tipoDoAgente } from "../agente/agentes.mjs";
-import { CLAUDE_CODE } from "../agente/modelo.mjs";
+import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, temClaudeCodeDeepseek } from "../agente/modelo.mjs";
 import { contaEfetiva, lerContas } from "../claude-code/contas.mjs";
 import { PREAMBULO, eDeUmaVez, entregarResposta, lerCrons, notaDoProjeto, removerCron, rotinaLigada } from "../aprovacao/crons.mjs";
 import { arquivoCronsLog } from "../comum/caminhos.mjs";
@@ -76,6 +76,17 @@ export function escolhaDoChat(raiz, agente) {
   return { modelo: CLAUDE_CODE.ref, esforco: "high", conta };
 }
 
+// Sem o Claude à mão (não instalado, sem login) e com a chave do OpenCode, a rotina roda no DeepSeek, como o chat do agente.
+// Só quando ninguém escolheu o Claude na ficha dele: a escolha da pessoa não muda sozinha.
+async function escolhaQueRoda(raiz, agente, { claudeCode, env }) {
+  const escolha = escolhaDoChat(raiz, agente);
+  if (escolha.modelo !== CLAUDE_CODE.ref || lerAgentes(raiz)[agente]?.prospeccao?.modelo || !temClaudeCodeDeepseek(env) || typeof claudeCode.estado !== "function") return escolha;
+  let login = null;
+  try { login = await claudeCode.estado({ forcar: true, conta: escolha.conta ?? "pessoal" }); } catch { /* sem saber do login: segue a escolha, e o envio diz o que falta */ }
+  if (!login || login.estado === "logado") return escolha;
+  return { modelo: CLAUDE_CODE_DEEPSEEK.ref, esforco: CLAUDE_CODE_DEEPSEEK.padrao, conta: null };
+}
+
 // Rotina de projeto: a mesma nota que o timer põe no pedido do gateway (rodarDevidos). Projeto que sumiu: sem nota.
 function notaDaRotina(raiz, c) {
   if (!c.projeto) return "";
@@ -122,7 +133,7 @@ export function criarRotinasNoChat({ raiz, fila, conversas, claudeCode, enviar, 
     try { mkdirSync(dirname(arquivoCronsLog(raiz)), { recursive: true }); appendFileSync(arquivoCronsLog(raiz), JSON.stringify({ quando: new Date(agora()).toISOString(), ...linha }) + "\n"); } catch { /* sem log, segue */ }
   };
   const anotar = (c, frase) => { try { registrarErro(raiz, { pessoa: /^[a-z][a-z0-9-]*$/.test(c.pessoa) ? c.pessoa : null, origem: "cron", tipo: "cron", frase, agora: agora() }); } catch { /* idem */ } };
-  const naConversa = (c, conversa, texto) => conversas.registrar(c.pessoa, { id: conversa, agente: c.agente, mensagens: [{ role: "assistant", texto, quando: agora() }] }).catch(() => null);
+  const naConversa = (c, conversa, texto, escolha = {}) => conversas.registrar(c.pessoa, { id: conversa, agente: c.agente, ...escolha, mensagens: [{ role: "assistant", texto, quando: agora() }] }).catch(() => null);
 
   async function falhar(c, prox, conversa, motivo) {
     await fila.concluir(c.id, prox.item, { estado: "falhou", motivo, agora: agora() });
@@ -139,13 +150,14 @@ export function criarRotinasNoChat({ raiz, fila, conversas, claudeCode, enviar, 
     const conversa = prox.dados?.conversa;
     if (typeof conversa !== "string" || !UUID.test(conversa)) return falhar(c, prox, null, "item sem conversa");
     if (prox.tentativas > MAX_TENTATIVAS) return falhar(c, prox, conversa, "parou no meio mais de uma vez");
-    const { modelo, esforco, conta } = escolhaDoChat(raiz, c.agente);
+    const { modelo, esforco, conta } = await escolhaQueRoda(raiz, c.agente, { claudeCode, env });
     let r;
     try {
       r = await durante(() => claudeCode.enviar({ texto: PREAMBULO + notaDaRotina(raiz, c) + c.pedido, conversa, esforco, pessoa: c.pessoa, conta: conta ?? undefined, modelo, agente: c.agente }));
     } catch (e) {
-      // Agente ocupado agora: tenta de novo daqui a pouco, sem gastar tentativa.
-      const ocupadoAgora = e?.status === 409 || (e?.status === 503 && !/logad|login|chave/i.test(e?.message ?? ""));
+      // Agente ocupado agora: tenta de novo daqui a pouco, sem gastar tentativa. O 503 `fixo` (sem Claude, sem login, sem
+      // chave: doProduto, site/servidor/claude-code.mjs) não passa sozinho e falha já.
+      const ocupadoAgora = e?.status === 409 || (e?.status === 503 && e.fixo !== true);
       if (ocupadoAgora && agora() - (prox.chegou ?? agora()) < DESISTE_DEPOIS_MS) {
         await fila.adiar(c.id, prox.item, { retomarEm: agora() + ESPERA_OCUPADO_MS, motivo: "agente ocupado", devolverTentativa: true });
         return "adiada";
@@ -153,7 +165,7 @@ export function criarRotinasNoChat({ raiz, fila, conversas, claudeCode, enviar, 
       return falhar(c, prox, conversa, e?.status === 429 ? "a conta do Claude chegou ao limite" : String(e?.message ?? "o Claude Code falhou").slice(0, 200));
     }
     const texto = String(r?.mensagem ?? "");
-    await naConversa(c, conversa, texto || "(sem texto)");
+    await naConversa(c, conversa, texto || "(sem texto)", { modelo, esforco });
     await fila.concluir(c.id, prox.item, { estado: "feito", agora: agora() });
     const falhas = [];
     const { entregas } = await entregarResposta({ raiz, c, texto, enviar, registrar: (linha) => log({ ...linha, conversa }), falhas, anotar, agora: agora(), conversa, env, avisar });
