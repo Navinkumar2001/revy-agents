@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readdir, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
 import { criarAgente } from './agente.mjs';
-import { nomeSeguro, notaDeAnexos, salvarAnexo, ehImagem, MAX_DIA } from './anexos.mjs';
+import { levarFotosAoAgente, nomeSeguro, notaDeAnexos, salvarAnexo, ehImagem, MAX_DIA } from './anexos.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 
 const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(32)]);
@@ -98,4 +99,66 @@ test('cota do dia: passou de 200 MB recebidos hoje, recusa; outro dia e outra pe
  assert.throws(() => salvarAnexo(raiz, 'ana', { nome: 'outra.png', base64: b64(PNG) }, dia), { status: 413, message: /cota volta amanhã/ });
  assert.equal(salvarAnexo(raiz, 'ana', { nome: 'outra.png', base64: b64(PNG) }, new Date('2026-10-19T12:00:00Z')).nome, 'recebido-2026-10-19-outra.png');
  assert.equal(salvarAnexo(raiz, 'bia', { nome: 'outra.png', base64: b64(PNG) }, dia).nome, 'recebido-2026-10-18-outra.png');
+});
+
+// O agente criado (pessoa--agente) roda preso a privado/<pessoa>/agentes/<agente>/: a foto tem de estar lá, no caminho que a nota diz.
+async function montarAgente(t) {
+ const raiz = await mkdtemp(join(tmpdir(), 'anexos-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+ await mkdir(join(raiz, 'config'), { recursive: true }); await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
+ const foto = salvarAnexo(raiz, 'ana', { nome: 'prato.png', base64: b64(PNG) }).nome, doc = salvarAnexo(raiz, 'ana', { nome: 'dieta.pdf', base64: b64(PDF) }).nome;
+ return { raiz, foto, doc, doAgente: (id) => join(raiz, 'privado/ana/agentes', id, 'arquivos') };
+}
+
+test('foto para agente criado: vai para a pasta dele, só a foto da mensagem, e a original fica', async t => {
+ const { raiz, foto, doc, doAgente } = await montarAgente(t);
+ const outra = salvarAnexo(raiz, 'ana', { nome: 'outra.png', base64: b64(PNG) }).nome;
+ let naHora;
+ const ag = criarAgente({ raiz, env: { OPENCODE_API_KEY: 'x' }, perguntar: async (...a) => { naHora = { pedido: a[1], bytes: await readFile(join(doAgente('zelador'), foto)) }; return 'ok'; } });
+ const mandar = () => ag.enviar({ texto: 'veja', conversa: CONVERSA, anexos: [foto, doc], entrada: 'ana--zelador', agente: 'zelador' });
+ await mandar(); await mandar(); // a mesma foto de novo não falha
+ assert.deepEqual(naHora.bytes, PNG);
+ assert.ok(naHora.pedido.includes(`- arquivos/${foto} (imagem)`));
+ assert.deepEqual(await readdir(doAgente('zelador')), [foto]); // nem a outra foto, nem o PDF (brain__ler_documento lê o da pessoa)
+ assert.deepEqual((await readdir(join(raiz, 'privado/ana/arquivos'))).sort(), [foto, doc, outra].sort());
+});
+
+test('foto para a Revy, chamada ou não: nada é copiado, a pasta dela é a da pessoa', async t => {
+ const { raiz, foto } = await montarAgente(t);
+ const ag = criarAgente({ raiz, env: { OPENCODE_API_KEY: 'x' }, perguntar: async () => 'ok' });
+ for (const entrada of [undefined, 'ana', 'ana--revy']) await ag.enviar({ texto: 'veja', conversa: CONVERSA, anexos: [foto], ...(entrada && { entrada }) });
+ assert.equal(existsSync(join(raiz, 'privado/ana/agentes')), false);
+});
+
+test('foto no meio do turno: também chega à pasta do agente criado', async t => {
+ const { raiz, foto, doAgente } = await montarAgente(t);
+ let ag;
+ const perguntar = async () => {
+  await ag.mensagemNoMeio({ conversa: CONVERSA, texto: 'e esta', anexos: [foto] });
+  assert.deepEqual(await readdir(doAgente('zelador')), [foto]);
+  return 'ok';
+ };
+ perguntar.ouveNoMeio = true;
+ ag = criarAgente({ raiz, env: { OPENCODE_API_KEY: 'x' }, perguntar, estadoPassos: () => join(raiz, 'estado'), lerMeio: async () => new Map(), intervaloDoMeio: 5 });
+ await ag.enviar({ texto: 'oi', conversa: CONVERSA, entrada: 'ana--zelador', agente: 'zelador', ouvirNoMeio: true });
+ assert.deepEqual(await readdir(doAgente('zelador')), [foto]);
+});
+
+test('levar a foto: entrada de outra pessoa ou torta não cria pasta; a foto trocada no mesmo nome chega nova', async t => {
+ const { raiz, foto, doAgente } = await montarAgente(t);
+ for (const entrada of ['bia--zelador', '../../fora--zelador', 'ana--../x', 'ana--Zelador']) assert.throws(() => levarFotosAoAgente(raiz, 'ana', entrada, [foto]), { status: 400 }, entrada);
+ assert.throws(() => levarFotosAoAgente(raiz, 'ana', 'ana--zelador', ['recebido-2026-12-22-sumiu.png']), { status: 400 });
+ assert.equal(existsSync(join(raiz, 'privado/ana/agentes')), false); assert.equal(existsSync(join(raiz, 'privado/bia')), false);
+ levarFotosAoAgente(raiz, 'ana', 'ana--zelador', [foto]);
+ const nova = Buffer.concat([PNG, Buffer.from('nova')]); await writeFile(join(raiz, 'privado/ana/arquivos', foto), nova);
+ levarFotosAoAgente(raiz, 'ana', 'ana--zelador', [foto]);
+ assert.deepEqual(await readFile(join(doAgente('zelador'), foto)), nova);
+ assert.deepEqual(await readdir(doAgente('zelador')), [foto]);
+});
+
+test('rota do chat: `entrada` e `agente` vindos do corpo não escolhem a pasta nem a entrada', async t => {
+ const { raiz, post, chamadas } = await subir(t);
+ const a = await (await post('/api/arquivos/enviar', { nome: 'print.png', base64: b64(PNG) })).json();
+ assert.equal((await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, anexos: [a.nome], entrada: '../../fora--zz' })).status, 200);
+ assert.equal(existsSync(join(raiz, 'privado/ana/agentes')), false);
+ assert.ok(!JSON.stringify(chamadas).includes('fora--zz'));
 });

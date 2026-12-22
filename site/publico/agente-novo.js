@@ -27,7 +27,8 @@ const vazio = document.getElementById('mdl-vazio'), aviso = document.getElementB
 const modelos = opcoes.modelos ?? [], LIMITE_BUSCA = 12;
 // O formulário abre em branco; um modelo só preenche. `modeloAtual` é o que vai em `modelo` no Criar (é ele que propõe a rotina).
 let modeloAtual = null, pendente = null;
-const f = montarFormulario({ raiz: form, opcoes, inicial: null, aoMudar: pintar });
+const melhorar = (corpo, sinal) => enviar('/api/agentes/melhorar', opcoes.csrf, corpo, sinal);
+const f = montarFormulario({ raiz: form, opcoes, inicial: null, aoMudar: pintar, melhorar });
 
 const abrirHtml = () => {
   const rostos = [...new Map(modelos.map((m) => [m.personagem, m])).values()].slice(0, 4);

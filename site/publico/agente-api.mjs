@@ -12,7 +12,7 @@ export const pegar = (url) => fetch(url, { cache: 'no-store' }).then(ler, semRes
 // se deu certo (erro depois do guardado fica com o guardado na tela).
 export const pegarGuardado = (url, aoAtualizar) => pegarRapido(url, (r) => ler(r).then(aoAtualizar, () => {})).then(ler, semResposta);
 // `csrf`: o valor ou uma função que o devolve (csrfDaRede).
-export const enviar = async (url, csrf, corpo) => {
+export const enviar = async (url, csrf, corpo, sinal) => {
   const token = typeof csrf === 'function' ? await csrf() : csrf;
-  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': token }, body: JSON.stringify(corpo) }).then(ler, semResposta);
+  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': token }, body: JSON.stringify(corpo), signal: sinal }).then(ler, semResposta);
 };

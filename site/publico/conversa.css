@@ -498,7 +498,13 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-rotina-pe button{min-height:calc(40*var(--u));border-radius:calc(10*var(--u));padding:calc(8*var(--u)) calc(18*var(--u));font:650 calc(13*var(--u)) Manrope,system-ui,sans-serif;cursor:pointer}
 .cv-rotina-sim{border:0;background:var(--claro);color:var(--bg)}
 .cv-rotina-nao{border:1px solid var(--line-forte);background:transparent;color:var(--ink)}
+/* O hover geral dos botões escurece o fundo: no botão claro a letra sumia. */
+.editor-page .cv-rotina-sim:hover,.editor-page .cv-skill-sim:hover{background:color-mix(in srgb,var(--claro) 88%,var(--bg));color:var(--bg)}
 .cv-rotina-pe button:disabled{opacity:.5;cursor:progress}
+.cv-rotina-pe button[aria-busy="true"]{opacity:1;display:inline-flex;align-items:center;gap:calc(8*var(--u))}
+.cv-rotina-pe .anel-trilha{stroke:currentColor;stroke-width:4;opacity:.25}
+.cv-rotina-pe .anel-arco{stroke:currentColor;stroke-width:4}
+.cv-rotina-pe .anel-ponto{fill:currentColor}
 .cv-rotina-pe button:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 .cv-rotina-dica{margin:0;font-size:calc(13*var(--u));color:var(--text-muted)}
 .cv-rotina-aviso{margin:0;font-size:calc(13*var(--u));color:var(--muted)}
