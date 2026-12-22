@@ -45,6 +45,7 @@
 /* modelo: a mesma lista do menu do campo, sem a caixa do menu */
 .gv-modelos{display:flex;flex-direction:column;gap:2px;margin:0 -8px}
 .gv .cv-menu-esforcos{padding:0}
+.gv .cv-menu-versoes{margin-inline:0}
 /* as linhas do agente */
 .gv-linhas{margin:0 -8px;padding:0;list-style:none}
 .gv-linha{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:8px;border:0;border-radius:10px;background:transparent;color:inherit;font:inherit;text-align:left;text-decoration:none;cursor:pointer;box-sizing:border-box}

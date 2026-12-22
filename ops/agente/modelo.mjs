@@ -157,7 +157,12 @@ const DO_CLAUDE_CODE = [CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, CLAUDE_CODE];
 // O que vem marcado numa conversa nova de quem só roda no Claude Code: o Desenvolvedor abre o card no Claude (o padrão da
 // esteira, ops/esteira/config.mjs); a Prospecção, no DeepSeek (o padrão do bloco dela, ops/prospeccao/config.mjs).
 const PADRAO_DO_TIPO = { desenvolvedor: CLAUDE_CODE.ref, prospeccao: CLAUDE_CODE_DEEPSEEK.ref };
-const itemDoSeletor = ({ ref, nome, esforcos, padrao, contexto, entrada = null }, aviso) => ({ ref, nome, esforcos: [...esforcos], padrao, contexto, entrada, disponivel: !aviso, aviso: aviso || null });
+const itemDoSeletor = ({ ref, nome, esforcos, padrao, contexto, entrada = null }, aviso, env) => ({ ref, nome, esforcos: [...esforcos], padrao, contexto, entrada, disponivel: !aviso, aviso: aviso || null, ...(ref === CLAUDE_CODE.ref && versoesDoSeletor(env)) });
+// Só o Claude da assinatura: as versões na ordem dos botões e a que vem marcada de fábrica (null: BRAIN_CLAUDE_MODELO fora das quatro).
+function versoesDoSeletor(env) {
+  const versoes = VERSOES_DO_CLAUDE.map((v) => ({ ref: `${CLAUDE_CODE.ref}:${v}`, nome: nomeDaVersao(v).slice(CLAUDE_CODE.nome.length + 1) }));
+  return { versoes, versaoPadrao: versoes[VERSOES_DO_CLAUDE.indexOf(modeloDoClaudeCode(env))]?.ref ?? null };
+}
 // Os dois sem a chave: um aviso só, que diz que a chave é a mesma.
 const juntarAvisos = (modelos) => {
   const semChave = modelos.filter((m) => m.aviso === AVISO_SEM_CHAVE_DEEPSEEK);
@@ -166,7 +171,7 @@ const juntarAvisos = (modelos) => {
 // `claudeCode`: o Claude Code existe neste painel (terminalLigado). `tipo`: o de tipoDoAgente ('comum' por padrão).
 export function seletorDoTipo(tipo = 'comum', { env = process.env, precos = {}, claudeCode = false } = {}) {
   if (TIPOS_SO_CLAUDE_CODE.includes(tipo)) {
-    const modelos = juntarAvisos(DO_CLAUDE_CODE.map((m) => itemDoSeletor({ ...m, nome: NOMES_DO_SELETOR[m === CLAUDE_CODE ? 'claude' : m === CLAUDE_CODE_EMBER ? 'ember' : 'deepseek'] }, ehClaudeCodeOpencode(m.ref) && !temClaudeCodeDeepseek(env) ? AVISO_SEM_CHAVE_DEEPSEEK : null)));
+    const modelos = juntarAvisos(DO_CLAUDE_CODE.map((m) => itemDoSeletor({ ...m, nome: NOMES_DO_SELETOR[m === CLAUDE_CODE ? 'claude' : m === CLAUDE_CODE_EMBER ? 'ember' : 'deepseek'] }, ehClaudeCodeOpencode(m.ref) && !temClaudeCodeDeepseek(env) ? AVISO_SEM_CHAVE_DEEPSEEK : null, env)));
     const marcado = modelos.find((m) => m.ref === PADRAO_DO_TIPO[tipo] && m.disponivel) ?? modelos.find((m) => m.disponivel);
     return { modelos, padrao: marcado ? { modelo: marcado.ref, esforco: marcado.padrao } : null };
   }
@@ -178,7 +183,7 @@ export function seletorDoTipo(tipo = 'comum', { env = process.env, precos = {}, 
   const modelos = juntarAvisos([
     doNome(NOMES_DO_SELETOR.deepseek) ? itemDoSeletor(doNome(NOMES_DO_SELETOR.deepseek)) : faltando(MODELOS[0].ref, NOMES_DO_SELETOR.deepseek, AVISO_SEM_CHAVE_DEEPSEEK),
     ...(FORA_DO_SELETOR.includes(ember) ? [] : [doNome(NOMES_DO_SELETOR.ember) ? itemDoSeletor(doNome(NOMES_DO_SELETOR.ember)) : faltando(ember, NOMES_DO_SELETOR.ember, AVISO_SEM_CHAVE_DEEPSEEK)]),
-    doNome(NOMES_DO_SELETOR.claude) ? itemDoSeletor(doNome(NOMES_DO_SELETOR.claude)) : faltando('anthropic/claude-sonnet-5-5', NOMES_DO_SELETOR.claude, AVISO_SEM_CLAUDE),
+    doNome(NOMES_DO_SELETOR.claude) ? itemDoSeletor(doNome(NOMES_DO_SELETOR.claude), null, env) : faltando('anthropic/claude-sonnet-5-5', NOMES_DO_SELETOR.claude, AVISO_SEM_CLAUDE),
   ]);
   // Sem chave do gateway, o primeiro que roda (o Claude), como a tela já fazia.
   const primeiro = modelos.find((m) => m.disponivel);

@@ -257,3 +257,19 @@ test('versaoDoClaude: o Claude da assinatura com e sem versão; alias solto de c
   for (const ref of ['claude-code:', 'claude-code:gpt-5', 'claude-code:Opus', 'claude-code:opus ', 'claude-code:--model', 'claude-code-deepseek', 'claude-code-ember', 'anthropic/claude-opus-5-5', null, undefined, 3, {}]) assert.equal(versaoDoClaude(ref), null, String(ref));
   assert.equal(ehClaudeCode('claude-code:gpt-5'), false);
 });
+
+test('seletorDoTipo: o Claude da assinatura leva as quatro versões e a de fábrica (BRAIN_CLAUDE_MODELO); os outros modelos e o Claude por chave, não', async () => {
+  const { seletorDoTipo } = await import('./modelo.mjs');
+  const VERSOES = [{ ref: 'claude-code:opus', nome: 'Opus' }, { ref: 'claude-code:sonnet', nome: 'Sonnet' }, { ref: 'claude-code:haiku', nome: 'Haiku' }, { ref: 'claude-code:fable', nome: 'Fable' }];
+  for (const tipo of ['comum', 'desenvolvedor', 'prospeccao']) {
+    const claudeCom = (env) => seletorDoTipo(tipo, { env: { OPENCODE_API_KEY: 'x', ...env }, claudeCode: true }).modelos;
+    const [deepseek, ember, claude] = claudeCom({});
+    assert.deepEqual(claude.versoes, VERSOES, tipo);
+    assert.equal(claude.versaoPadrao, 'claude-code:opus');
+    for (const m of [deepseek, ember]) assert.equal('versoes' in m, false, `${tipo} ${m.nome}`);
+    assert.equal(claudeCom({ BRAIN_CLAUDE_MODELO: 'sonnet' })[2].versaoPadrao, 'claude-code:sonnet');
+    for (const fora of ['conta', 'claude-opus-5-5']) assert.equal(claudeCom({ BRAIN_CLAUDE_MODELO: fora })[2].versaoPadrao, null, fora);
+  }
+  // Sem a assinatura, o Claude do agente comum roda pela chave: nada de versão.
+  assert.equal('versoes' in seletorDoTipo('comum', { env: { ANTHROPIC_API_KEY: 'y' }, claudeCode: false }).modelos[2], false);
+});

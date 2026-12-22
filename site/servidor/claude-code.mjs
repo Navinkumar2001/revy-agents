@@ -48,6 +48,7 @@ import { raizDoMotor } from '../../ops/comum/raizes.mjs';
 import { fraseDoLimite, criarFluxo } from '../../ops/claude-code/fluxo.mjs';
 import { criarVagas } from '../../ops/claude-code/vagas.mjs';
 import { criarFalhas } from './falhas.mjs';
+import { criarUsoRecente } from './leitura-do-uso.mjs';
 import { executar } from '../../ops/claude-code/proc.mjs';
 import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PROVEDORES_CLAUDE_CODE, SEM_CHAVE_DO_DEEPSEEK, ehClaudeCode, ehClaudeCodeOpencode, versaoDoClaude } from '../../ops/agente/modelo.mjs';
 import { erro, validarTexto } from './skills.mjs';
@@ -179,8 +180,10 @@ const CAMPOS_DO_ERRO = ['cancelado', 'limite', 'janelas', 'gasto'];
 
 // `historico(pessoa, conversa, { limite })`: as últimas mensagens da conversa no banco do painel (conversas.historico), para a
 // sessão que recomeça sem a de antes (historico-da-conversa.mjs). Sem ele, o recomeço segue sem histórico, como antes.
-export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null, historico = null }) {
+export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar: rodarDeFora = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null, historico = null }) {
   const bin = binario ?? BINARIO(env);
+  // Todo `claude` daqui (chat, resumo, etapa de card, rotina) conta como uso das contas; a leitura dos limites, não (leitura-do-uso.mjs).
+  const usoRecente = criarUsoRecente({ agora }), rodar = (pedido) => usoRecente.durante(() => rodarDeFora(pedido));
   ciclo ??= criarCiclo({ raiz, reposDir, agora, env });
   const ocupados = new Map();
   // Cada turno solta só a trava que ele mesmo pegou (a entrada é o token): o finally de um não apaga a de outro.
@@ -1027,5 +1030,5 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     return promessa;
   }
 
-  return { ciclo, vagas, estado, enviar, mensagemNoMeio, naFrente, resumir, rodarEtapa, rodarRotina, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, limpar: () => ciclo.limparParadas() };
+  return { ciclo, vagas, estado, enviar, mensagemNoMeio, naFrente, resumir, rodarEtapa, rodarRotina, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, usoRecente, limpar: () => ciclo.limparParadas() };
 }

@@ -1,7 +1,9 @@
-// O seletor único "✳ Claude · Alto ⌄" dentro do campo de mensagem (spec de 19 dez 2026). Os <select> #escolher-modelo e
-// #escolher-esforco continuam sendo o estado (conversa.js lê e escreve neles); aqui só se desenha o botão e o menu a
-// partir deles, e a escolha no menu vira um `change` no select, que segue o caminho de sempre (troca com aviso, esteira).
+// O seletor único "✳ Claude Opus · Alto ⌄" dentro do campo de mensagem (spec de 19 dez 2026). Os <select> #escolher-modelo,
+// #escolher-versao, #escolher-esforco e #escolher-conta continuam sendo o estado (conversa.js lê e escreve neles); aqui só se
+// desenha o botão e o menu a partir deles, e a escolha no menu vira um `change` no select, que segue o caminho de sempre (troca
+// com aviso, esteira).
 import { familiaDoModelo, maiuscula } from './chat-forma.mjs';
+import { estadoDoRestante } from './limites-formato.mjs';
 
 const ICONES = {
   claude: '<svg viewBox="0 0 24 24" class="ic-claude"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/></svg>',
@@ -14,9 +16,9 @@ export const NOMES_DO_ESFORCO = Object.freeze({ off: 'sem raciocínio', minimal:
 export const iconeDoModelo = (ref, nome) => ICONES[familiaDoModelo(ref, nome)];
 const CERTO = '<svg viewBox="0 0 24 24" class="cv-menu-certo" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
 
-// `onde`: os nós do HTML (conversa.html). `aoEscolher` roda depois de cada escolha (o menu pode fechar).
-export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaModelos, listaEsforcos, blocoEsforco, nota }) {
-  let descricao = () => '';
+// Os nós do HTML (conversa.html). Só o chat tem as versões do Claude (`selVersao`, `listaVersoes`, `blocoVersoes`) e as contas
+// (`selConta`, `listaContas`, `blocoConta`, `idadeConta`). `aoAbrir`: o menu acabou de abrir.
+export function ligarSeletor({ caixa, botao, menu, selModelo, selVersao, selEsforco, selConta, listaModelos, listaVersoes, blocoVersoes, listaEsforcos, blocoEsforco, listaContas, blocoConta, idadeConta, nota, aoAbrir = () => {} }) {
   const aberto = () => !menu.hidden;
   function fechar(focar = false) {
     if (!aberto()) return;
@@ -25,13 +27,17 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
   }
   function abrir() {
     if (botao.disabled) return;
+    // O espaço entre o cabeçalho e o campo, medido agora: o campo cresce com o texto.
+    menu.style.setProperty('--teto', `${Math.max(200, Math.round(caixa.getBoundingClientRect().top) - 80)}px`);
     menu.hidden = false; botao.setAttribute('aria-expanded', 'true');
-    (menu.querySelector('[role=radio][aria-checked=true]:not([aria-disabled=true])') ?? menu.querySelector('[role=radio]:not([aria-disabled=true])') ?? menu.querySelector('select'))?.focus();
+    (menu.querySelector('[role=radio][aria-checked=true]:not([aria-disabled=true])') ?? menu.querySelector('[role=radio]:not([aria-disabled=true])') ?? botao).focus();
+    aoAbrir();
   }
   const mudar = (sel, valor) => { if (sel.value === valor) return; sel.value = valor; sel.dispatchEvent(new Event('change', { bubbles: true })); };
-  function radio(rotulo, marcado, travado, aoClicar, classe) {
+  // `chave` e `valor`: o data-* que diz de quem é o botão (data-modelo, data-versao, data-esforco, data-conta).
+  function radio(rotulo, marcado, travado, aoClicar, classe, chave, valor) {
     const b = document.createElement('button');
-    b.type = 'button'; b.setAttribute('role', 'radio'); b.className = classe;
+    b.type = 'button'; b.dataset[chave] = valor; b.setAttribute('role', 'radio'); b.className = classe;
     b.setAttribute('aria-checked', String(marcado)); b.tabIndex = marcado ? 0 : -1;
     if (travado) b.setAttribute('aria-disabled', 'true');
     b.addEventListener('click', () => { if (!travado) aoClicar(); });
@@ -39,33 +45,42 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
     return b;
   }
   // Setas dentro de um grupo de rádios, como o leitor de tela espera.
-  const comSetas = (grupo) => grupo.addEventListener('keydown', (e) => {
+  const comSetas = (grupo) => { if (grupo.dataset.setas) return; grupo.dataset.setas = '1'; grupo.addEventListener('keydown', (e) => { // uma vez só: a gaveta espelha de novo a cada abertura
     const itens = [...grupo.querySelectorAll('[role=radio]:not([aria-disabled=true])')], i = itens.indexOf(document.activeElement);
     if (i < 0) return;
     const passo = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
     if (!passo) return;
     e.preventDefault(); itens[(i + passo + itens.length) % itens.length].focus();
-  });
-  comSetas(listaModelos); comSetas(listaEsforcos);
+  }); };
+  for (const grupo of [listaModelos, listaVersoes, listaEsforcos, listaContas]) if (grupo) comSetas(grupo);
+  // Redesenhar troca os botões: o foco volta para o mesmo item do grupo. Sem nenhum marcado, o Tab entra pelo primeiro.
+  function redesenhar(grupo, chave, nos) {
+    const valor = grupo.contains(document.activeElement) ? document.activeElement.dataset[chave] : undefined;
+    grupo.replaceChildren(...nos);
+    const itens = [...grupo.querySelectorAll('[role=radio]:not([aria-disabled=true])')];
+    if (itens.length && !itens.some((b) => b.tabIndex === 0)) itens[0].tabIndex = 0;
+    if (valor !== undefined) (itens.find((b) => b.dataset[chave] === valor) ?? itens.find((b) => b.tabIndex === 0))?.focus({ preventScroll: true });
+  }
   // Espelhos: a mesma escolha desenhada em outro lugar (a gaveta de ajustes). Mexer num repinta todos, porque o estado é o select.
   const espelhos = [];
   botao.addEventListener('click', () => (aberto() ? fechar() : abrir()));
   menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fechar(true); } });
-  document.addEventListener('click', (e) => { if (aberto() && !caixa.contains(e.target)) fechar(); });
+  // Escolher redesenha os botões: o clicado já saiu da página quando chega aqui, e não é um clique fora.
+  document.addEventListener('click', (e) => { if (aberto() && !caixa.contains(e.target) && e.target.isConnected) fechar(); });
   // Pinta botão e menu a partir dos selects. `visivel` false esconde tudo; `fixo` trava o modelo, que aparece como texto, e
   // `esforcoFixo` (igual a `fixo` se não vier) trava o esforço. No card aberto do Desenvolvedor só o modelo fica travado.
   let ultimo = {};
   function pintar(opcoes = ultimo) {
     ultimo = opcoes;
-    const { visivel = true, fixo = false, esforcoFixo = fixo, notaTexto = '', descreve } = opcoes;
-    if (descreve) descricao = descreve;
+    const { visivel = true, fixo = false, esforcoFixo = fixo, notaTexto = '' } = opcoes;
     for (const e of espelhos) e.raiz.hidden = !visivel || !selModelo.options.length;
     caixa.hidden = !visivel || !selModelo.options.length;
     if (caixa.hidden) { fechar(); return; }
     // Nenhum que roda (todos apagados): o botão diz isso em vez de mostrar um modelo que não dá para usar.
-    const m = selModelo.selectedOptions[0] ?? { value: '', text: 'Sem modelo' }, e = selEsforco.selectedOptions[0];
+    const m = selModelo.selectedOptions[0] ?? { value: '', text: 'Sem modelo' }, e = selEsforco.selectedOptions[0], versao = selVersao?.selectedOptions[0];
+    const nome = versao ? `${m.text} ${versao.text}` : m.text;
     const ic = botao.querySelector('.cv-seletor-ic'); ic.innerHTML = iconeDoModelo(m.value, m.text);
-    botao.querySelector('.cv-seletor-nome').textContent = m.text;
+    botao.querySelector('.cv-seletor-nome').textContent = nome;
     botao.classList.toggle('sem-modelo', !m.value);
     const temEsforco = Boolean(e) && !selEsforco.parentElement.hidden; // o rótulo do select é o que conversa.js esconde
     // Marcado mas sem rodar (o modelo salvo no Configurar da Prospecção, sem a chave): o botão diz isso no lugar do esforço.
@@ -75,17 +90,15 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
     botao.querySelector('.cv-seletor-ponto').hidden = !semUso && !temEsforco;
     const tudoFixo = fixo && (esforcoFixo || !temEsforco);
     botao.classList.toggle('fixo', tudoFixo);
-    const rotulo = `Modelo e esforço: ${m.text}${semUso ? ', não conectado' : temEsforco ? `, ${e.text}` : ''}${tudoFixo ? '. Fixo neste card' : fixo ? '. Modelo fixo neste card' : ''}`;
+    const rotulo = `Modelo e esforço: ${nome}${semUso ? ', não conectado' : temEsforco ? `, ${e.text}` : ''}${tudoFixo ? '. Fixo neste card' : fixo ? '. Modelo fixo neste card' : ''}`;
     botao.setAttribute('aria-label', rotulo); botao.title = tudoFixo ? 'Fixo neste card' : fixo ? 'Trocar o esforço' : 'Trocar o modelo e o esforço';
-    desenharOpcoes({ listaModelos, listaEsforcos, blocoEsforco }, fixo, esforcoFixo, temEsforco, () => fechar(true));
+    desenharOpcoes({ listaModelos, listaVersoes, blocoVersoes, listaEsforcos, blocoEsforco }, fixo, esforcoFixo, temEsforco, () => fechar(true));
     for (const e of espelhos) desenharOpcoes(e, fixo, esforcoFixo, temEsforco, () => {});
     nota.textContent = notaTexto; nota.hidden = !notaTexto;
     // Na gaveta a nota só aparece no card (modelo travado): fora dele a escolha vale como sempre.
     for (const e of espelhos) if (e.nota) { e.nota.textContent = fixo ? notaTexto : ''; e.nota.hidden = !fixo || !notaTexto; }
   }
   function desenharOpcoes(alvo, fixo, esforcoFixo, temEsforco, depoisDoEsforco) {
-    // Redesenhar troca os botões: quem estava com o foco num grupo volta para o marcado do mesmo grupo.
-    const foco = alvo.listaModelos.contains(document.activeElement) ? alvo.listaModelos : alvo.listaEsforcos.contains(document.activeElement) ? alvo.listaEsforcos : null;
     // O aviso igual em modelos seguidos (DeepSeek e Ember usam a mesma chave) aparece uma vez só, embaixo do último deles.
     const opcoes = [...selModelo.options];
     const avisoJunto = (o, i) => Boolean(o.dataset.aviso) && (opcoes[i - 1]?.dataset.aviso === o.dataset.aviso || opcoes[i + 1]?.dataset.aviso === o.dataset.aviso);
@@ -93,10 +106,8 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
       const ic = document.createElement('span'); ic.className = 'cv-menu-ic'; ic.setAttribute('aria-hidden', 'true'); ic.innerHTML = iconeDoModelo(o.value, o.text);
       const texto = document.createElement('span'); texto.className = 'cv-menu-texto';
       const nome = document.createElement('b'); nome.textContent = o.text; texto.append(nome);
-      // O que não roda leva o aviso do que falta no lugar da descrição (o mesmo texto em todo agente, vindo do servidor).
-      const aviso = o.dataset.aviso;
-      if (aviso) { if (!semAviso) { const s = document.createElement('span'); s.className = 'cv-menu-aviso'; s.textContent = aviso; texto.append(s); } }
-      else { const d = descricao(o.value); if (d) { const s = document.createElement('span'); s.textContent = d; texto.append(s); } }
+      // O que não roda leva embaixo o aviso do que falta (o mesmo texto em todo agente, vindo do servidor).
+      if (o.dataset.aviso && !semAviso) { const s = document.createElement('span'); s.className = 'cv-menu-aviso'; s.textContent = o.dataset.aviso; texto.append(s); }
       return [ic, texto];
     };
     // Modelo travado: só o do card, como texto (sem cara de botão nem de rádio).
@@ -106,39 +117,74 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
       const linha = document.createElement('div'); linha.className = 'cv-menu-modelo-fixo'; linha.dataset.modeloFixo = o?.value ?? '';
       if (o) linha.append(...linhaDoModelo(o));
       alvo.listaModelos.replaceChildren(linha);
-    } else alvo.listaModelos.replaceChildren(...opcoes.flatMap((o, i) => {
+    } else redesenhar(alvo.listaModelos, 'modelo', opcoes.flatMap((o, i) => {
       const junto = avisoJunto(o, i);
       const [ic, texto] = linhaDoModelo(o, junto);
       // O ✓ é do que vai rodar: o marcado que não roda fica sem ele (o botão já diz "Não conectado").
       const marcado = o.value === selModelo.value, certo = document.createElement('span'); certo.innerHTML = marcado && !o.dataset.aviso ? CERTO : '';
-      const b = radio([ic, texto, certo], marcado, fixo || selModelo.disabled || o.disabled, () => mudar(selModelo, o.value), 'cv-menu-item cv-menu-modelo-item');
-      b.dataset.modelo = o.value;
+      const b = radio([ic, texto, certo], marcado, fixo || selModelo.disabled || o.disabled, () => mudar(selModelo, o.value), 'cv-menu-item cv-menu-modelo-item', 'modelo', o.value);
       if (o.dataset.aviso) b.classList.add('sem-uso');
       if (!junto || opcoes[i + 1]?.dataset.aviso === o.dataset.aviso) return [b];
       const nota = document.createElement('p'); nota.className = 'cv-menu-aviso cv-menu-aviso-junto'; nota.textContent = o.dataset.aviso;
       return [b, nota];
     }));
+    // As versões do Claude, logo embaixo dele. Sem versão a escolher (outro modelo, card), a parte se recolhe.
+    if (alvo.blocoVersoes) {
+      const versoes = [...selVersao.options];
+      alvo.blocoVersoes.hidden = !versoes.length;
+      if (versoes.length) redesenhar(alvo.listaVersoes, 'versao', versoes.map((o) => radio([o.text], o.selected, false, () => mudar(selVersao, o.value), 'cv-menu-versao', 'versao', o.value)));
+    }
     const esforcos = [...selEsforco.options];
     alvo.blocoEsforco.hidden = !temEsforco || !esforcos.length;
-    alvo.listaEsforcos.replaceChildren(...esforcos.map((o) => {
-      const b = radio([maiuscula(o.text)], o.value === selEsforco.value, esforcoFixo || selEsforco.disabled, () => { mudar(selEsforco, o.value); pintar(); depoisDoEsforco(); }, 'cv-menu-esforco');
-      b.dataset.esforco = o.value;
-      return b;
-    }));
-    foco?.querySelector('[aria-checked=true]')?.focus({ preventScroll: true });
+    redesenhar(alvo.listaEsforcos, 'esforco', esforcos.map((o) => radio([maiuscula(o.text)], o.value === selEsforco.value, esforcoFixo || selEsforco.disabled, () => { mudar(selEsforco, o.value); pintar(); depoisDoEsforco(); }, 'cv-menu-esforco', 'esforco', o.value)));
   }
-  // `e`: { raiz, listaModelos, listaEsforcos, blocoEsforco, nota? }. Devolve como tirar.
-  function espelhar(e) { espelhos.push(e); comSetas(e.listaModelos); comSetas(e.listaEsforcos); pintar(); return () => espelhos.splice(espelhos.indexOf(e), 1); }
+  // As contas do Claude: `{ itens: [{ nome, cincoHoras, semana }], escolhida, fixa, idade }`, com cada janela em porcentagem usada
+  // ou null (sem leitura); 'carregando' guarda o lugar delas; null esconde a parte. Pintada à parte: a leitura nova que chega com
+  // o menu aberto não mexe no resto dele.
+  function pintarContas(contas) {
+    blocoConta.hidden = !contas;
+    if (!contas) return;
+    const carregando = contas === 'carregando', travada = carregando || contas.fixa;
+    idadeConta.textContent = carregando ? '' : contas.idade;
+    listaContas.setAttribute('aria-busy', String(carregando));
+    listaContas.setAttribute('role', travada ? 'group' : 'radiogroup');
+    if (carregando) { listaContas.replaceChildren(ossoDaConta()); return; }
+    redesenhar(listaContas, 'conta', contas.itens.map((c) => {
+      const marcada = c.nome === contas.escolhida, fala = (rotulo, uso) => `${rotulo} ${uso === null ? 'sem leitura' : `${uso}% usado`}`;
+      const certo = no('span', 'cv-conta-certo'); if (marcada) certo.innerHTML = CERTO;
+      const partes = [no('span', 'cv-conta-nome', c.nome), certo, ...linhaDoUso('5 horas', c.cincoHoras), ...linhaDoUso('semana', c.semana)];
+      let linha;
+      if (travada) { linha = no('div', 'cv-conta'); linha.setAttribute('role', 'group'); linha.dataset.contaFixa = c.nome; linha.append(...partes); }
+      else linha = radio(partes, marcada, false, () => mudar(selConta, c.nome), 'cv-conta', 'conta', c.nome);
+      linha.setAttribute('aria-label', `${c.nome}, ${fala('5 horas', c.cincoHoras)}, ${fala('semana', c.semana)}`);
+      return linha;
+    }));
+  }
+  // `e`: { raiz, listaModelos, listaVersoes, blocoVersoes, listaEsforcos, blocoEsforco, nota? }. Devolve como tirar.
+  function espelhar(e) { espelhos.push(e); for (const grupo of [e.listaModelos, e.listaVersoes, e.listaEsforcos]) comSetas(grupo); pintar(); return () => espelhos.splice(espelhos.indexOf(e), 1); }
   // O select pode mudar por fora (a troca com aviso volta atrás, a esteira escolhe): os espelhos acompanham.
-  for (const sel of [selModelo, selEsforco]) sel.addEventListener('change', () => { if (espelhos.length) queueMicrotask(() => pintar()); });
-  return { pintar, fechar, aberto, espelhar };
+  for (const sel of [selModelo, selVersao, selEsforco]) sel?.addEventListener('change', () => { if (espelhos.length) queueMicrotask(() => pintar()); });
+  return { pintar, pintarContas, fechar, aberto, espelhar };
+}
+const no = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto !== undefined) e.textContent = texto; return e; };
+// Uma janela da conta: o nome, a barra e a porcentagem usada, na mesma régua do cartão de limites (âmbar com 20% ou menos
+// sobrando, rosa em 100%). O número está sempre escrito: a cor nunca é o único sinal.
+function linhaDoUso(rotulo, uso) {
+  const barra = no('span', 'cv-conta-barra'), cheio = no('i'), pct = no('span', 'cv-conta-pct', uso === null ? 'sem leitura' : `${uso}%`);
+  cheio.style.setProperty('--usado', `${uso ?? 0}%`); barra.append(cheio);
+  barra.dataset.uso = pct.dataset.uso = estadoDoRestante(uso === null ? null : 100 - uso);
+  return [no('span', 'cv-conta-janela', rotulo), barra, pct];
+}
+function ossoDaConta() {
+  const linha = no('div', 'cv-conta cv-conta-osso');
+  linha.append(no('span', 'visually-hidden', 'Carregando as contas'), ...['nome', 'janela', 'barra', 'pct', 'janela', 'barra', 'pct'].map((parte) => no('span', `cv-osso cv-osso-${parte}`)));
+  return linha;
 }
 
 // O mesmo seletor num formulário (o modelo das rodadas no Configurar da Prospecção): os dois <select> do campo continuam sendo
 // o estado e o valor que o Salvar lê; aqui se monta o botão e o menu do chat em volta deles (estilo em seletor-modelo.css).
 // `id`: prefixo único na página. Devolve { caixa, botao, pintar }; quem chama põe a `caixa` no lugar do campo.
 export function seletorNoFormulario({ id, selModelo, selEsforco, nota = '' }) {
-  const no = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto !== undefined) e.textContent = texto; return e; };
   const caixa = no('div', 'seletor-modelo'), botao = no('button', 'cv-seletor'), menu = no('div', 'cv-menu cv-menu-modelo');
   botao.type = 'button'; botao.setAttribute('aria-haspopup', 'dialog'); botao.setAttribute('aria-expanded', 'false'); botao.setAttribute('aria-controls', `${id}-menu`);
   const ic = no('span', 'cv-seletor-ic'), nome = no('span', 'cv-seletor-nome'), ponto = no('span', 'cv-seletor-ponto', '·'), esforco = no('span', 'cv-seletor-esforco');

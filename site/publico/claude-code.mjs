@@ -1,11 +1,15 @@
 // Claude Code no seletor do Chat: rota por modelo e a bolinha de estado (logado / login expirou / binário ausente).
-import { textoUsado } from './limites-formato.mjs';
+import { linhaDaJanela } from './limites-formato.mjs';
 export const CLAUDE_CODE = 'claude-code';
 // O mesmo Claude Code com o DeepSeek do OpenCode Go: sem conta nem login (a chave fica na VPS), então sem bolinha e sem seletor de conta.
 export const CLAUDE_CODE_DEEPSEEK = 'claude-code-deepseek';
 export const CLAUDE_CODE_EMBER = 'claude-code-ember';
-export const ehClaudeCode = ref => ref === CLAUDE_CODE || ref === CLAUDE_CODE_DEEPSEEK || ref === CLAUDE_CODE_EMBER;
-export const usaConta = ref => ref === CLAUDE_CODE;
+// O Claude da assinatura: `claude-code`, ou `claude-code:<versão>` quando a pessoa escolheu Opus, Sonnet, Haiku ou Fable (quais
+// existem e qual vem de fábrica, o servidor diz no item do seletor: versaoDoClaude e versoesDoSeletor em ops/agente/modelo.mjs).
+export const usaConta = ref => ref === CLAUDE_CODE || (typeof ref === 'string' && ref.startsWith(`${CLAUDE_CODE}:`));
+export const ehClaudeCode = ref => usaConta(ref) || ref === CLAUDE_CODE_DEEPSEEK || ref === CLAUDE_CODE_EMBER;
+// O item da lista que roda este ref: o Claude é um item só e leva as versões dele.
+export const acharModelo = (lista, ref) => lista.find(m => m?.ref === ref || m?.versoes?.some(v => v.ref === ref));
 export const rotaDaMensagem = ref => ehClaudeCode(ref) ? '/api/claude-code/mensagem' : '/api/agente/mensagem';
 export const rotaDeCancelar = claudeCode => claudeCode ? '/api/claude-code/cancelar' : '/api/agente/cancelar';
 
@@ -57,8 +61,8 @@ export function contaDaConversa({ contas, padrao, escolhida, skill, projeto } = 
   return { conta, aviso: perdida ? `A conta ${perdida} não existe mais; usando ${conta}.` : null };
 }
 
-// A opção do seletor, no mesmo formato da barra lateral: "trabalho · 5 horas: 34% usado · semana: 65% usado"; janela sem leitura fica de fora.
-export function rotuloDaConta(conta) {
-  const j = conta?.limites?.janelas ?? {};
-  return [conta?.nome ?? '', textoUsado('5 horas', j.cincoHoras?.uso), textoUsado('semana', j.seteDias?.uso)].filter(Boolean).join(' · ');
+// O uso da conta como o menu mostra: porcentagem inteira, ou null sem leitura (ou com a janela já renovada depois dela).
+export function usoDaConta(conta, agora = Date.now()) {
+  const j = conta?.limites?.janelas ?? {}, pct = (w) => linhaDaJanela({ uso: w?.uso, vencida: Number.isFinite(w?.renovaEm) && w.renovaEm <= agora }, agora).usado ?? null;
+  return { nome: conta?.nome ?? '', cincoHoras: pct(j.cincoHoras), semana: pct(j.seteDias) };
 }

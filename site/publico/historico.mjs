@@ -14,7 +14,7 @@ export function arquivar(itens, entrada, { maxItens, maxMsgs, forcar = false }) 
 
 // Escolhas da conversa (modelo, esforço, conta do Claude, projeto) que a página recarregada precisa repor. Os mesmos
 // formatos que o servidor aceita em ops/empresa/conversas.mjs: o que não bate fica de fora e vale o padrão.
-const MODELO = /^[a-z0-9./-]{1,80}$/i, CONTA = /^[a-z0-9][a-z0-9-]{0,30}$/, PROJETO = /^[a-z0-9][a-z0-9-]{0,40}$/;
+const MODELO = /^[a-z0-9.:/-]{1,80}$/i, CONTA = /^[a-z0-9][a-z0-9-]{0,30}$/, PROJETO = /^[a-z0-9][a-z0-9-]{0,40}$/;
 function escolhasValidas({ modelo, esforco, conta, projeto } = {}) {
   return {
     ...(typeof modelo === 'string' && MODELO.test(modelo) && { modelo }),

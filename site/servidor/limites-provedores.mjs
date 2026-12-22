@@ -1,7 +1,7 @@
 // Quanto resta das assinaturas de modelo do dono, para o cartão de limite no pé do trilho (limites-cartao.mjs).
 // Claude: o uso que o Claude Code já grava por conta (ops/claude-code/limites.mjs), sem chamada nova.
 // OpenCode Go: GET /zen/go/v1/usage com a chave do plano, lido aqui no servidor (a chave nunca vai ao navegador),
-// com cache curto e timeout. Provedor sem leitura válida fica de fora: sem dado, o ícone some.
+// com timeout, e guardado aqui: pedir o uso devolve o guardado, e só `atualizar` (o botão, a leitura automática) relê. Provedor sem leitura válida fica de fora: sem dado, o ícone some.
 import { lerLimites as lerLimitesPadrao } from '../../ops/claude-code/limites.mjs';
 import { lerContas as lerContasPadrao } from '../../ops/claude-code/contas.mjs';
 import { join } from 'node:path';
@@ -61,9 +61,9 @@ export function janelasDoClaude(registro, agora = Date.now()) {
   return janelas.length ? janelas : null;
 }
 
-export function criarLimitesProvedores({ raiz, env = process.env, buscar = fetch, agora = () => Date.now(), lerLimites = lerLimitesPadrao, lerContas = lerContasPadrao, lerMenu = lerContaDoMenu, cacheMs = 3 * 60_000, minimoMs = 30_000, tempoMs = 10_000 } = {}) {
-  let cache = null; // { quando, valor: { janelas, lidoEm } | null }
-  let emVoo = null;
+export function criarLimitesProvedores({ raiz, env = process.env, buscar = fetch, agora = () => Date.now(), lerLimites = lerLimitesPadrao, lerContas = lerContasPadrao, lerMenu = lerContaDoMenu, minimoMs = 30_000, tempoMs = 10_000 } = {}) {
+  let guardado = null; // a última leitura boa do OpenCode: { janelas, lidoEm }
+  let tentadoEm = null, emVoo = null;
 
   async function lerOpencode() {
     const chave = env[CHAVE_OPENCODE]?.trim();
@@ -76,13 +76,15 @@ export function criarLimitesProvedores({ raiz, env = process.env, buscar = fetch
     } catch { return null; }
   }
 
-  // Cache de 3 min; "atualizar" relê se a última leitura tem mais de 30 s. Falha também fica no cache, para não martelar.
+  // Lê com "atualizar" (se a última tentativa tem mais de 30 s) ou uma vez, com o painel recém-iniciado. A que falha não apaga o
+  // número de antes. A janela que renovou depois da leitura sai sem medida, como a do Claude.
   async function opencode(atualizar) {
     if (!env[CHAVE_OPENCODE]?.trim()) return null;
-    const idade = cache ? agora() - cache.quando : Infinity;
-    if (cache && idade < (atualizar ? minimoMs : cacheMs)) return cache.valor;
-    emVoo ??= lerOpencode().then((valor) => { cache = { quando: agora(), valor }; return valor; }).finally(() => { emVoo = null; });
-    return emVoo;
+    if (tentadoEm === null || (atualizar && agora() - tentadoEm >= minimoMs)) {
+      emVoo ??= lerOpencode().then((valor) => { tentadoEm = agora(); guardado = valor ?? guardado; }).finally(() => { emVoo = null; });
+      await emVoo;
+    }
+    return guardado && { ...guardado, janelas: guardado.janelas.map((j) => (j.renovaEm !== null && j.renovaEm <= agora() ? { ...j, uso: null, vencida: true } : j)) };
   }
 
   function claude() {
@@ -106,5 +108,6 @@ export function criarLimitesProvedores({ raiz, env = process.env, buscar = fetch
     return { provedores, agora: agora() };
   }
 
-  return { ler };
+  // `opencode()`: quando ele foi lido, sem ler ({ lidoEm } ou null, sem a chave).
+  return { ler, opencode: () => (env[CHAVE_OPENCODE]?.trim() ? { lidoEm: guardado?.lidoEm ?? null } : null) };
 }

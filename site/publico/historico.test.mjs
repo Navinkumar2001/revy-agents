@@ -40,6 +40,7 @@ test('arquivar com forcar: troca de modelo, esforço ou conta salva mesmo com as
 
 test('escolhasDoAndamento: só o que é válido entra na conversa adotada', () => {
   assert.deepEqual(escolhasDoAndamento({ modelo: 'claude-code', esforco: 'max', conta: 'trabalho', projeto: 'obra' }), { modelo: 'claude-code', esforco: 'max', contaClaude: 'trabalho', projeto: 'obra' });
+  assert.deepEqual(escolhasDoAndamento({ modelo: 'claude-code:haiku' }), { modelo: 'claude-code:haiku' }, 'a versão do Claude volta com a página');
   assert.deepEqual(escolhasDoAndamento({ modelo: 'x y', esforco: 3, conta: 'Trabalho!', projeto: '../fora' }), {});
   assert.deepEqual(escolhasDoAndamento({}), {});
   assert.deepEqual(escolhasDoAndamento(null), {});

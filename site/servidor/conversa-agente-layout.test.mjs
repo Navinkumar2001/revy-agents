@@ -22,7 +22,7 @@ const escolherNoMenu = async (p, tipo, valor) => {
   await abrirSeletor(p); await p.locator(`#menu-modelo [data-${tipo}="${valor}"]`).click();
   if ((await p.locator('#seletor').getAttribute('aria-expanded')) === 'true') await p.keyboard.press('Escape');
 };
-const escolherConta = async (p, valor) => { await abrirSeletor(p); await p.locator('#escolher-conta').selectOption(valor); await p.keyboard.press('Escape'); };
+const escolherConta = async (p, valor) => { await abrirSeletor(p); await p.locator(`#lista-contas [data-conta="${valor}"]`).click(); await p.keyboard.press('Escape'); };
 const CHROME = encontrarChrome();
 const FOTOS = process.env.AGENTE_FOTOS;
 const sem = { skip: !CHROME, timeout: 60_000 };
@@ -445,6 +445,37 @@ test('troca de motor no seletor de uma conversa de agente: a linha avisa uma vez
   assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Finanças responde com Claude\.$/);
   await escolherNoMenu(r.p, 'modelo', 'opencode-go/deepseek-v4.1-flash');
   assert.equal(await r.p.locator('.cv-aviso-motor').count(), 2);
+  assert.deepEqual(r.erros, []);
+});
+
+test('versão do Claude no meio da conversa: recarregar mantém a dela, o envio vai nela, e o aviso de custo só para quem liga os detalhes técnicos', sem, async (t) => {
+  const uso = { contexto: 120000, janela: 200000, cache: 0.5 };
+  const extras = [{ id: ID(20), titulo: 'Em Sonnet', agente: 'financas', modelo: 'claude-code:sonnet', esforco: 'max', mensagens: [{ role: 'user', texto: 'oi' }, { role: 'assistant', texto: 'olá', uso }] }];
+  const r = await abrir(t, `/conversa?abrir=${ID(20)}`, { extras });
+  const nome = () => r.p.locator('.cv-seletor-nome').textContent(), marcada = () => r.p.locator('#lista-versoes [aria-checked=true]').textContent();
+  await r.p.waitForFunction(() => document.querySelector('.cv-seletor-nome').textContent === 'Claude Sonnet');
+  await r.p.reload();
+  await r.p.waitForFunction(() => document.querySelector('.cv-seletor-nome').textContent === 'Claude Sonnet');
+  // Sem os detalhes técnicos: troca na hora, sem pergunta e sem a linha de troca de motor.
+  await escolherNoMenu(r.p, 'versao', 'claude-code:opus');
+  assert.equal(await nome(), 'Claude Opus');
+  assert.equal(await r.p.locator('#troca-modelo').isVisible(), false);
+  assert.equal(await r.p.locator('.cv-aviso-motor').count(), 0);
+  // Com eles: desistir devolve a versão de antes; confirmar troca. O esforço fica.
+  await r.p.evaluate(async () => (await import('/preferencias.mjs')).definirTecnico(true));
+  await escolherNoMenu(r.p, 'versao', 'claude-code:haiku');
+  await r.p.locator('#troca-modelo').waitFor({ state: 'visible' });
+  assert.match(await r.p.locator('#troca-texto').textContent(), /^Trocar para Claude Haiku recomeça o cache/);
+  await r.p.locator('#troca-nao').click();
+  assert.equal(await nome(), 'Claude Opus'); assert.equal(await marcada(), 'Opus');
+  await escolherNoMenu(r.p, 'versao', 'claude-code:haiku');
+  assert.equal(await r.p.locator('#troca-sim').textContent(), 'Trocar para Claude Haiku');
+  await r.p.locator('#troca-sim').click();
+  assert.equal(await nome(), 'Claude Haiku');
+  assert.equal(await r.p.locator('#escolher-esforco').inputValue(), 'max');
+  await r.p.locator('#pedido').fill('segue'); await r.p.locator('#enviar').click();
+  await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.assistant').length >= 2);
+  assert.equal(r.claude[0].modelo, 'claude-code:haiku');
   assert.deepEqual(r.erros, []);
 });
 
@@ -1075,7 +1106,7 @@ test('esteira: Novo pedido usa o seletor da conversa (DeepSeek, Ember e Claude, 
   assert.equal(await r.p.locator('#enviar').isDisabled(), false);
   await r.p.locator('#enviar').click();
   await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
-  assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/criar').corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela X', conta: 'trabalho', modelo: 'claude-code', esforco: 'max' });
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/criar').corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela X', conta: 'trabalho', modelo: 'claude-code:opus', esforco: 'max' });
   assert.equal(r.posts.some((x) => x.url === '/api/agente/mensagem' || x.url === '/api/claude-code/mensagem'), false);
   assert.equal(r.gets.filter((g) => g === '/api/esteira/opcoes').length, 1);
   assert.deepEqual(r.erros, []);
@@ -1087,7 +1118,7 @@ test('esteira: Novo pedido sem mexer vai no Claude Code alto; no DeepSeek vai se
   await r.p.locator('#pedido').fill('Fazer a tela X');
   await r.p.locator('#enviar').click();
   const criar = await esperarPost(r, '/api/esteira/criar');
-  assert.deepEqual(criar.corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela X', conta: 'pessoal', modelo: 'claude-code', esforco: 'high' });
+  assert.deepEqual(criar.corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela X', conta: 'pessoal', modelo: 'claude-code:opus', esforco: 'high' });
   const ds = await abrir(t, '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) });
   await ds.p.locator('#escolher-modelo option[value="claude-code-deepseek"]').waitFor({ state: 'attached' });
   await escolherNoMenu(ds.p, 'modelo', 'claude-code-deepseek');
@@ -1156,6 +1187,12 @@ test('esteira: na conversa do card, modelo, esforço e conta ficam travados com 
   assert.equal(await r.p.locator('#faixa-esteira .ps-onde').getAttribute('title'), 'gacherubini/app-a · projeto app-a');
   assert.match(await r.p.locator('#faixa-esteira .ps-onde').evaluate((e) => getComputedStyle(e).fontFamily), /Manrope/);
   assert.equal(r.gets.some((g) => g === '/api/esteira/opcoes'), false, 'o card traz o que precisa');
+  // No menu do card, só a conta dele, sem botão.
+  await abrirSeletor(r.p);
+  assert.deepEqual(await r.p.locator('#lista-contas .cv-conta-nome').allInnerTexts(), ['trabalho']);
+  assert.equal(await r.p.locator('#lista-contas [role=radio], #lista-contas button').count(), 0);
+  assert.equal(await r.p.locator('#nota-modelo').innerText(), 'Fixo neste card.');
+  assert.equal(await r.p.locator('#lista-versoes').isVisible(), false);
   // DeepSeek: travado, e sem a pílula da conta.
   const ds = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: 'claude-code-deepseek', modeloNome: 'DeepSeek', esforco: 'low', conta: null }) }) });
   await ds.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
@@ -2891,9 +2928,19 @@ test('gaveta: modelo e esforço são os mesmos do campo, nos dois sentidos', sem
   assert.match(await r.p.locator('#seletor').getAttribute('aria-label'), /^Modelo e esforço: Claude/);
   await r.p.locator('#gv-esforcos [data-esforco="max"]').click();
   assert.equal(await r.p.locator('#escolher-esforco').inputValue(), 'max');
+  // As versões: as mesmas do menu, e mexer num lado muda o outro.
+  assert.deepEqual(await r.p.locator('#gv-versoes [role=radio]').allInnerTexts(), ['Opus', 'Sonnet', 'Haiku', 'Fable']);
+  await r.p.locator('#gv-versoes [data-versao="claude-code:fable"]').click();
+  assert.equal(await r.p.locator('.cv-seletor-nome').textContent(), 'Claude Fable');
+  await foto(r.p, 'gaveta-versoes-1440.png');
+  await r.p.keyboard.press('Escape');
+  await escolherNoMenu(r.p, 'versao', 'claude-code:sonnet');
+  await r.p.locator('#ajustes').click();
+  assert.equal(await r.p.locator('#gv-versoes [aria-checked=true]').innerText(), 'Sonnet');
   await r.p.keyboard.press('Escape');
   await escolherNoMenu(r.p, 'modelo', 'opencode-go/deepseek-v4.1-flash');
   await r.p.locator('#ajustes').click();
+  assert.equal(await r.p.locator('#gv-versoes').isVisible(), false);
   assert.equal(await r.p.locator('#gv-modelos [aria-checked=true]').getAttribute('data-modelo'), 'opencode-go/deepseek-v4.1-flash');
   assert.deepEqual(r.erros, []);
 });
