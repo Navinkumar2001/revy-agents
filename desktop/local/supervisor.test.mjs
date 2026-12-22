@@ -175,3 +175,17 @@ test("parado não religa: reiniciar e pedidos sob demanda depois do desligar nã
   await r.avancar(10 * 60_000);
   assert.equal(p.abertos.length, 1);
 });
+
+test("periódico com condição: a rodada só abre quando ela diz sim, e erro nela conta como não", async () => {
+  const r = relogio(), p = processos();
+  let resposta = () => false;
+  const s = criarSupervisor({ servicos: [{ nome: "backup", aCadaMs: 1000, atrasoMs: 1000, se: () => resposta() }], iniciar: p.iniciar, matar: p.matar, relogio: r });
+  s.ligar();
+  await r.avancar(2000);
+  resposta = () => { throw new Error("pasta sumiu"); };
+  await r.avancar(1000);
+  assert.equal(p.abertos.length, 0);
+  resposta = () => true;
+  await r.avancar(1000);
+  assert.equal(p.abertos.length, 1);
+});

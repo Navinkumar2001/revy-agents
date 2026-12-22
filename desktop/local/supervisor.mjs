@@ -71,10 +71,16 @@ export function criarSupervisor({ servicos = SERVICOS_DO_APP, iniciar, matar, re
     agendar(e, espera, () => ligado && abrir(e));
   }
 
+  // Condição de um periódico (o backup do container só roda se falta o de hoje). Erro nela conta como não.
+  function querRodar({ nome, se }) {
+    try { return se(); } catch (err) { log(`${nome}: não conferi se é hora: ${err.message}`); return false; }
+  }
+
   function rodada(e) {
     if (!ligado) return;
     agendar(e, e.def.aCadaMs, () => rodada(e));
     if (e.processo) return; // a anterior ainda roda
+    if (e.def.se && !querRodar(e.def)) return;
     abrir(e);
   }
 

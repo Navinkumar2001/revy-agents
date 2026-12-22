@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { acaoDaTarefa, acharBash, acharCloudflared, ehDoServico, ehGatewayOrfao, estado, gerarPlists, comandosLaunchd, plistDoServico, instalar, unitDoServico, gerarUnits, comandosSystemd, montarTarefas, reiniciar, remover, rodar, subir, xmlDaTarefa, PEDIDOS_DO_APP } from "./servico.mjs";
@@ -636,4 +636,29 @@ test("app de desktop: subir deixa o pedido na pasta que o app vigia, sem chamar 
   assert.equal(n.chamadas.length, 0);
   assert.deepEqual(readdirSync(join(raiz, PEDIDOS_DO_APP)), ["whatsapp-pessoal"]);
   rmSync(raiz, { recursive: true, force: true });
+});
+
+const DOCKER = { BRAIN_SUPERVISOR: "docker" };
+const raizNoDocker = (t) => { const raiz = mkdtempSync(join(tmpdir(), "servico-docker-")); t.after(() => rmSync(raiz, { recursive: true, force: true })); return raiz; };
+
+test("no Docker, reiniciar deixa o pedido, espera o supervisor atender e nunca chama o systemctl", (t) => {
+  const raiz = raizNoDocker(t), n = sistema(), pedido = join(raiz, PEDIDOS_DO_APP, "gateway.reiniciar");
+  let esperas = 0;
+  const dormir = () => { assert.ok(existsSync(pedido)); if (++esperas === 3) rmSync(pedido); };
+  assert.deepEqual(reiniciar(["gateway"], { raiz, plataforma: "linux", ambiente: DOCKER, executar: n.executar, dormir }), [{ nome: "gateway", mortos: [], subiu: true }]);
+  assert.equal(esperas, 3);
+  assert.equal(n.chamadas.length, 0);
+});
+
+test("no Docker, reinício que ninguém atende diz que não subiu e não fica para depois", (t) => {
+  const raiz = raizNoDocker(t);
+  assert.deepEqual(reiniciar(["gateway", "painel"], { raiz, plataforma: "linux", ambiente: DOCKER, executar: sistema().executar, dormir: () => {} }).map((r) => r.subiu), [false, false]);
+  assert.deepEqual(readdirSync(join(raiz, PEDIDOS_DO_APP)), []);
+});
+
+test("no Docker, subir deixa o pedido para o supervisor", (t) => {
+  const raiz = raizNoDocker(t), n = sistema();
+  assert.equal(subir("whatsapp-pessoal", { raiz, plataforma: "linux", executar: n.executar, ambiente: DOCKER }), true);
+  assert.equal(n.chamadas.length, 0);
+  assert.deepEqual(readdirSync(join(raiz, PEDIDOS_DO_APP)), ["whatsapp-pessoal"]);
 });

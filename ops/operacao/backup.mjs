@@ -43,7 +43,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, parse, relative, resolve } from "node:path";
+import { basename, dirname, join, parse, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { alertar } from "./alerta.mjs";
 import { configDaNuvem, enviarArquivo, falha, podarNuvem, sufixoDo } from "./nuvem.mjs";
@@ -52,6 +52,7 @@ import { perfilNavegador } from "../conexoes/navegador-mcp.mjs";
 import { cifrar, decifrar, validarChave } from "./cifra.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { containerDoBanco, lerCliente } from "../comum/cliente.mjs";
+import { noDocker } from "./servico.mjs";
 
 const MANTER_PADRAO = 14;
 // npm/ são os pacotes dos plugins: 1,2 GB e 92 mil arquivos nesta máquina (medido em 10 out 2026), tudo reinstalável.
@@ -121,14 +122,41 @@ export function pastaTemporaria(casa = homedir()) {
   return pasta;
 }
 
-export function despejarBanco({ container = containerDoBanco(lerCliente()), tmp = tmpdir(), rodar = (args) => spawnSync("docker", args, { timeout: TEMPO_MS, maxBuffer: 4 * 1024 * 1024 * 1024, windowsHide: true }) } = {}) {
-  // As conversas do WhatsApp pessoal ficam de fora (só a estrutura vai): são cópia de 90 dias do celular, e o backup sem
-  // BACKUP_CHAVE sai claro. A sessão do aparelho também não vai: mora fora de tudo o que o backup leva.
-  const r = rodar(["exec", container, "pg_dump", "-U", "brain", "-d", "brain", "--format=custom", "--exclude-table-data=whatsapp_pessoal_*"]);
-  if (r.status !== 0 || !r.stdout?.length) throw falha(`pg_dump do banco saiu com código ${r.status ?? "nenhum (docker ausente ou tempo esgotado)"}`);
+// As conversas do WhatsApp pessoal ficam de fora (só a estrutura vai): são cópia de 90 dias do celular, e o backup sem
+// BACKUP_CHAVE sai claro. A sessão do aparelho também não vai: mora fora de tudo o que o backup leva.
+const OPCOES_DO_DUMP = ["--format=custom", "--exclude-table-data=whatsapp_pessoal_*"];
+
+function guardarDump(r, tmp) {
+  if (r.status !== 0 || !r.stdout?.length) throw falha(`pg_dump do banco saiu com código ${r.status ?? "nenhum (programa ausente ou tempo esgotado)"}`);
   const pasta = mkdtempSync(join(tmp, "brain-dump-"));
   writeFileSync(join(pasta, NOME_DUMP), r.stdout, { mode: 0o600 });
   return pasta;
+}
+
+// Quem é o banco da URL, para pg_dump e pg_restore. A senha vai pelo ambiente: argumento aparece na lista de processos.
+export function acessoDaUrl(url) {
+  const u = new URL(url);
+  return {
+    args: ["-h", u.hostname, "-p", u.port || "5432", "-U", decodeURIComponent(u.username), "-d", decodeURIComponent(u.pathname.slice(1))],
+    env: { PGPASSWORD: decodeURIComponent(u.password) },
+  };
+}
+
+// Dentro do container da Revy não há docker para chamar: o pg_dump da imagem fala com o banco pela rede.
+export function despejarPorUrl({ url, tmp = tmpdir(), rodar = (args, env) => spawnSync("pg_dump", args, { env: { ...process.env, ...env }, timeout: TEMPO_MS, maxBuffer: 4 * 1024 * 1024 * 1024 }) }) {
+  const { args, env } = acessoDaUrl(url);
+  return guardarDump(rodar([...args, ...OPCOES_DO_DUMP], env), tmp);
+}
+
+export function despejarBanco({ container = containerDoBanco(lerCliente()), tmp = tmpdir(), rodar = (args) => spawnSync("docker", args, { timeout: TEMPO_MS, maxBuffer: 4 * 1024 * 1024 * 1024, windowsHide: true }) } = {}) {
+  return guardarDump(rodar(["exec", container, "pg_dump", "-U", "brain", "-d", "brain", ...OPCOES_DO_DUMP]), tmp);
+}
+
+// No container o backup não tem hora marcada: PC desligado às 2h30 faria pular o dia. De hora em hora o supervisor pergunta.
+const BACKUP_A_PARTIR = "02:30";
+export function faltaBackupDeHoje({ destino, perfil, agora = Date.now() }) {
+  const hora = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).format(agora);
+  return hora >= BACKUP_A_PARTIR && !listarBackups(destino, perfil).some((nome) => nome.includes(diaDe(agora)));
 }
 
 // Causa em texto fixo: é ela que vai para o alerta. O resto do erro (caminho, saída do tar) não sai daqui.
@@ -141,8 +169,10 @@ const dentroDe = (pasta, caminho) => {
 // .env e estado/ do repositório; na casa, os logins do Claude Code (o de ~/.claude e o de cada conta em ~/.claude-contas/<nome>,
 // só o .credentials.json: o histórico é o mesmo da pessoal) e do gh e o perfil do navegador (`navegador`, absoluto).
 // Os caminhos da casa ficam relativos a ela; um perfil fora da casa fica relativo à raiz do disco.
-export function extrasDoBackup({ raiz, casa, navegador }) {
-  const itens = [[resolve(raiz), ".env"], [resolve(raiz), "estado"], [casa, join(".claude", ".credentials.json")], ...loginsDasContas(casa), [casa, join(".config", "gh")]];
+// `workspaceInteiro`: no container o workspace não tem cópia no GitHub, então vai todo, e não só o .env e o estado/.
+export function extrasDoBackup({ raiz, casa, navegador, workspaceInteiro = false }) {
+  const doWorkspace = workspaceInteiro ? [[dirname(resolve(raiz)), basename(resolve(raiz))]] : [[resolve(raiz), ".env"], [resolve(raiz), "estado"]];
+  const itens = [...doWorkspace, [casa, join(".claude", ".credentials.json")], ...loginsDasContas(casa), [casa, join(".config", "gh")]];
   if (navegador) {
     const abs = resolve(navegador);
     itens.push(dentroDe(casa, abs) ? [casa, relative(casa, abs)] : [parse(abs).root, relative(parse(abs).root, abs)]);
@@ -163,7 +193,7 @@ function loginsDasContas(casa) {
 // cifrado para .tgz.gbb e apagado; na VPS (`plataforma` linux) sem chave não há backup. `casa` e `navegador`
 // (perfil do Chromium, absoluto) vêm de quem chama. No linux o tar GNU sai com 1 quando um arquivo muda ou some durante a
 // leitura (o Chromium do perfil está vivo): isso vale, 2 ou mais não. Em outras plataformas qualquer aviso é falha.
-export async function fazerBackup({ raiz, estado, destino, perfil = "", manter = MANTER_PADRAO, agora = Date.now(), executar = executarTar, despejar = null, chave = "", casa = homedir(), navegador = null, plataforma = process.platform, tmp = tmpdir() }) {
+export async function fazerBackup({ raiz, estado, destino, perfil = "", manter = MANTER_PADRAO, agora = Date.now(), executar = executarTar, despejar = null, chave = "", casa = homedir(), navegador = null, plataforma = process.platform, tmp = tmpdir(), workspaceInteiro = false }) {
   if (!chave && plataforma === "linux") throw falha("BACKUP_CHAVE ausente");
   if (chave) {
     try { validarChave(chave); } catch (err) { throw falha(err.message); }
@@ -194,7 +224,7 @@ export async function fazerBackup({ raiz, estado, destino, perfil = "", manter =
     writeFileSync(parcial, "", { mode: 0o600 });
     // Qualquer aviso do tar (arquivo que não abriu) conta como falha: backup sem a credencial não serve.
     const aoVivo = plataforma === "linux";
-    const feito = executar(["-czf", parcial, "-C", estado, ...(aoVivo ? ["--warning=no-file-changed", "--warning=no-file-removed"] : []), ...EXCLUIR_DENTRO.map((p) => `--exclude=${p}`), ...entradas, ...extrasDoBackup({ raiz, casa, navegador }), ...(dump ? ["-C", dump, NOME_DUMP] : [])]);
+    const feito = executar(["-czf", parcial, "-C", estado, ...(aoVivo ? ["--warning=no-file-changed", "--warning=no-file-removed"] : []), ...EXCLUIR_DENTRO.map((p) => `--exclude=${p}`), ...entradas, ...extrasDoBackup({ raiz, casa, navegador, workspaceInteiro }), ...(dump ? ["-C", dump, NOME_DUMP] : [])]);
     if (feito.status !== 0 && !(aoVivo && feito.status === 1)) throw falha(`tar saiu com código ${feito.status ?? "nenhum (tempo esgotado ou não encontrado)"}`);
     const lido = executar(["-tzf", parcial]);
     const quantas = lido.stdout.split("\n").filter(Boolean).length;
@@ -287,7 +317,9 @@ export async function rodadaDoBackup({ raiz, ambiente = process.env, casa, agora
   const container = ambiente.BRAIN_DB_CONTAINER?.trim() || containerDoBanco(lerCliente(raiz));
   try {
     tmp ??= pastaTemporaria(casa ?? homedir());
-    const r = await fazerBackup({ raiz, ...cfg, agora, executar, plataforma, tmp, casa, navegador: perfilDoNavegador(raiz, ambiente, casa), chave: ambiente.BACKUP_CHAVE?.trim() || "", despejar: despejar ?? (ambiente.BRAIN_DB_URL?.trim() ? () => despejarBanco({ container, tmp }) : null) });
+    const url = ambiente.BRAIN_DB_URL?.trim();
+    const dump = url ? () => (noDocker(ambiente) ? despejarPorUrl({ url, tmp }) : despejarBanco({ container, tmp })) : null;
+    const r = await fazerBackup({ raiz, ...cfg, agora, executar, plataforma, tmp, casa, navegador: perfilDoNavegador(raiz, ambiente, casa), chave: ambiente.BACKUP_CHAVE?.trim() || "", despejar: despejar ?? dump, workspaceInteiro: noDocker(ambiente) });
     return { status: "ok", ...r, ...(await copiarParaNuvem({ raiz, ambiente, cfg, arquivo: r.arquivo, agora, enviar, buscar })) };
   } catch (err) {
     const causa = err.causaFixa ? err.message : "erro inesperado";
