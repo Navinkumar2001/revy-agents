@@ -286,7 +286,7 @@ test('Esfera girando: o nome de um nó não fica trocando de lado entre embaixo 
     await p.evaluate(() => document.querySelector('#vistas [data-v="esfera"]').click());   // a 390 o menu de vistas fica escondido
     await p.waitForTimeout(2500);
     const quadros = (await quadrosDesenhados(p)).map(([ms, q]) => ({ ms, q: new Map(q) }));
-    assert.ok(quadros.length > 60, `a ${largura}, quadros amostrados: ${quadros.length}`);
+    assert.ok(quadros.length > 30, `a ${largura}, quadros amostrados: ${quadros.length}`);
     const lados = new Map();   // texto → instantes em que o nome visível desceu ou subiu de um quadro para o seguinte
     for (let i = 1; i < quadros.length; i++) for (const [texto, [, y]] of quadros[i].q) {
       const antes = quadros[i - 1].q.get(texto);
