@@ -4,6 +4,8 @@
 export const PADRAO = 'America/Sao_Paulo';
 const html = globalThis.document?.documentElement;
 export const FUSO = html?.dataset?.fuso || PADRAO;
+// O nome que ops/comum/fuso.mjs usa: o fila-modelo.mjs roda também no navegador, e aqui o './fuso.mjs' dele é este arquivo.
+export const fuso = () => FUSO;
 export const cidadeDe = (fuso) => (fuso === PADRAO ? 'São Paulo' : fuso.split('/').at(-1).replace(/_/g, ' '));
 export const CIDADE = cidadeDe(FUSO);
 
