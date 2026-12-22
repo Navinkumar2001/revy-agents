@@ -374,6 +374,11 @@ function persistir({ escolha = false } = {}) {
   }
   gravarHist(); renderHist();
 }
+// Mensagens não lidas que esta tela tirou da conversa e pôs na fila (Mandar, Tentar de novo, as do meio): o banco só apaga o que
+// o salvar diz; o que só falta na lista fica lá (ops/empresa/juntar-mensagens.mjs).
+const tiradas = new Map();
+const tirarDaConversa = (id, textos) => { if (textos.length) tiradas.set(id, [...(tiradas.get(id) ?? []), ...textos].slice(-MAX_MSGS)); };
+function levarTiradas(id) { const tirar = tiradas.get(id); tiradas.delete(id); return tirar ? { tirar } : {}; }
 function salvarEntrada(entrada, { forcar = false } = {}) {
   if (cartoes.has(entrada.id)) return;
   const r = arquivar(hist.itens, entrada, { maxItens: MAX_HIST, maxMsgs: MAX_MSGS, forcar });
@@ -381,7 +386,7 @@ function salvarEntrada(entrada, { forcar = false } = {}) {
   // A pergunta ainda sem resposta fica fora do banco: o servidor a grava junto com a resposta (conversas.registrar
   // acrescenta no fim), e gravá-la antes a deixaria duplicada.
   const mensagens = emCurso.has(entrada.id) && entrada.mensagens.at(-1)?.role === 'user' ? entrada.mensagens.slice(0, -1) : entrada.mensagens;
-  if (r.mudou && mensagens.length) enfileirar('/api/conversas/salvar', { id: entrada.id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, contaClaude: entrada.contaClaude ?? null, ...daConversa(), mensagens });
+  if (r.mudou && mensagens.length) enfileirar('/api/conversas/salvar', { id: entrada.id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, contaClaude: entrada.contaClaude ?? null, ...daConversa(), mensagens, ...levarTiradas(entrada.id) });
 }
 // Resposta (ou resumo) de uma conversa que não está na tela: entra na cópia dela da lista e vai para o banco.
 function anexarFora(id, mensagem) {
@@ -3600,6 +3605,7 @@ function fecharNoMeio(id, { lidas = null, falhou = false } = {}) {
   const voltam = itens.filter(x => !foi(x) && !x.tirada && !x.aviso && !x.adotada).map(x => ({ texto: x.texto, skill: null, anexos: x.anexos.map(a => ({ salvo: a.nome, formato: a.formato, bytes: a.bytes })) }));
   for (const x of itens) { if (!foi(x)) x.el?.remove(); else if (!x.lida) { x.lida = true; virarFala(id, x); } }
   for (const item of voltam.reverse()) { if (falhou) filas.devolver(id, item); else filas.adiantar(id, item); }
+  tirarDaConversa(id, voltam.map(x => x.texto));
   if (voltam.length && conversa === id) pintarFila();
   return itens.filter(foi).map(x => ({ id: x.id, role: 'user', texto: x.texto, quando: x.quando, ...(x.anexos.length && { anexos: x.anexos }) }));
 }
@@ -4293,7 +4299,7 @@ async function terminarRemoto(id, t, falha) {
     mensagens.push(...sobra);
     const entrada = { ...salva, mensagens };
     hist.itens = hist.itens.some(x => x.id === id) ? hist.itens.map(x => x.id === id ? entrada : x) : [entrada, ...hist.itens];
-    if (Object.keys(extra).length) enfileirar('/api/conversas/salvar', { id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, contaClaude: entrada.contaClaude ?? null, ...daConversa(), mensagens });
+    if (Object.keys(extra).length) enfileirar('/api/conversas/salvar', { id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, contaClaude: entrada.contaClaude ?? null, ...daConversa(), mensagens, ...levarTiradas(id) });
     // A resposta entra no bloco ao vivo, no mesmo lugar (turnoFechando): o texto que estava sendo escrito não some.
     if (conversa === id) await fecharNoLugar(id, t.pendente, () => { mostrar(entrada); inicio(); rolar(true); }); else { t.pendente.remove(); prontas.add(id); }
     const pedindo = extra.aprovacoes?.findLast(a => a.estado === 'pendente');
@@ -4462,7 +4468,7 @@ function pintarContinuar() {
 }
 // Mensagens do meio do turno que o agente não chegou a ler, gravadas pelo servidor depois da resposta (`naoLida`): a página que
 // esperava a resposta recarregou e não pôde pô-las na fila. Ficam no fim da conversa com Mandar, que as tira da conversa e as
-// põe na fila (saem uma por vez, como qualquer item). A página viva nunca as vê: ela as põe na fila e o salvar as tira do banco.
+// põe na fila (saem uma por vez, como qualquer item). A página viva nunca as vê: ela as põe na fila e o salvar diz ao banco para tirá-las (tirarDaConversa).
 // A pergunta de um turno que falhou também fica assim (`motivo`, marcarSemResposta): "Sem resposta", o motivo e Tentar de novo.
 // As duas voltam para a frente da fila, na ordem, e a fila anda (o dono pediu).
 function pintarMandar(falas) {
@@ -4478,7 +4484,7 @@ function pintarMandar(falas) {
     const id = conversa, saem = doFim.map(d => d._m);
     pe.remove();
     for (const d of doFim) d.remove();
-    atuais = atuais.filter(m => !saem.includes(m));
+    atuais = atuais.filter(m => !saem.includes(m)); tirarDaConversa(id, saem.map(m => m.texto));
     for (const m of [...saem].reverse()) filas.adiantar(id, { texto: m.texto, skill: m.skill ?? null, anexos: (m.anexos ?? []).map(a => ({ salvo: a.nome, formato: a.formato, bytes: a.bytes })) });
     soltarFila(id); if (filas.parada(id)) filas.retomar(id);
     $('chat-erro').hidden = true; falhas.delete(id);
