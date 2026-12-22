@@ -113,7 +113,7 @@ export const PAROU_PARA_OUVIR = '[Painel: o dono cortou o passo em curso para vo
 // curto (RESPONDA_O_MEIO). A regra é a mesma do chat e da etapa do card: meio-do-turno.mjs.
 // O recado que vai junto de cada mensagem do meio (OUVIU_NO_MEIO) também mora lá: o gateway (agente.mjs) manda o mesmo.
 export { CUTUCADA, OUVIU_NO_MEIO, RESPONDA_O_MEIO };
-const NOTA_PARADO ='[Painel: o turno anterior foi parado pelo dono no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa.]';
+const NOTA_PARADO ='[Painel: o turno anterior foi parado pelo dono no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa. Este aviso é só contexto: faça o que a mensagem abaixo pede. Só volte ao que parou se ela pedir.]';
 // Caminho absoluto: a worktree da conversa não é a pasta privado/ do dono, e o Read do Claude Code abre imagem e PDF.
 // As skills do superpowers mandam criar worktree, fazer merge e abrir PR (using-git-worktrees e
 // finishing-a-development-branch, que ficaram fora da cópia): aqui quem faz isso é o painel.

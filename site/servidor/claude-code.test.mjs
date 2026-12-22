@@ -535,7 +535,7 @@ test('parar: a resposta volta como parada e a próxima mensagem leva a nota do c
   cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' });
   assert.equal((await p).parado, true);
   await cc.enviar({ texto: 'segue', conversa: CONVERSA, pessoa: 'ana' });
-  assert.ok(textos.at(-1).includes('[Painel: o turno anterior foi parado pelo dono no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa.]'));
+  assert.ok(textos.at(-1).includes('[Painel: o turno anterior foi parado pelo dono no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa. Este aviso é só contexto: faça o que a mensagem abaixo pede. Só volte ao que parou se ela pedir.]'));
   assert.ok(textos.at(-1).endsWith('segue'));
   await cc.enviar({ texto: 'outra', conversa: CONVERSA, pessoa: 'ana' });
   assert.doesNotMatch(textos.at(-1), /turno anterior foi parado/);
