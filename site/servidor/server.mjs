@@ -48,7 +48,7 @@ import { criarAvisos } from '../../ops/esteira/avisos.mjs';
 import { criarLeitorDoDeploy } from '../../ops/operacao/estado-do-deploy.mjs';
 import { criarLeitorGitHub } from '../../ops/esteira/vigia.mjs';
 import { enviosDoMotor } from '../../ops/aprovacao/envios-do-motor.mjs';
-import { criarRotasEsteira, tiqueSeLigado, ROTAS_POST_ESTEIRA } from './esteira.mjs';
+import { criarRotasEsteira, ligarDespachante, ROTAS_POST_ESTEIRA } from './esteira.mjs';
 import { criarBuscas } from '../../ops/prospeccao/busca.mjs';
 import { LIMITE_TOOL, ROTA_TOOL, bancoDaProspeccao, criarRotasProspeccao, ehLoopbackDireto, ehRotaPostProspeccao } from './prospeccao.mjs';
 import { retomarNoCanal } from './retomar.mjs';
@@ -1938,15 +1938,14 @@ function iniciar() {
     claudeCode.limpar().catch(() => {});
     setInterval(() => claudeCode.limpar().catch(() => {}), 6 * 3600_000).unref();
     // Esteira (módulo desenvolvedor): os scopes órfãos já pararam acima; só então o recuperar reabre as etapas, e só depois
-    // o relógio do despachante começa. O servidor ao fechar para o relógio.
+    // o despachante começa (na hora, com o relógio de rede). O servidor ao fechar para os dois.
     if (servidor.esteira) {
       const esteira = servidor.esteira;
-      let relogio = null, fechado = false;
-      servidor.on('close', () => { fechado = true; clearInterval(relogio); });
+      let desligar = null, fechado = false;
+      servidor.on('close', () => { fechado = true; desligar?.(); });
       Promise.resolve().then(() => esteira.recuperar()).catch((e) => console.error(`Painel: a esteira não recuperou: ${e?.message ?? e}`)).then(() => {
         if (fechado) return;
-        relogio = setInterval(() => { tiqueSeLigado(esteira, raizDoPainel); }, 60_000);
-        relogio.unref();
+        desligar = ligarDespachante(esteira, raizDoPainel);
       });
     }
     // Prospecção: busca que o restart cortou vira interrompida e o container dela sai.

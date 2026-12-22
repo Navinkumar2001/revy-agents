@@ -101,6 +101,11 @@ const PAROU_PARA_OUVIR = "[Painel: o dono te interrompeu para ser ouvido. Largue
 const MAX_CONTEXTOS = 200;
 // Vezes que o card parado reabre por uma mesma mensagem. Passou disso (o Dev acaba sem falar nada), a esteira avisa e desiste.
 const MAX_REABERTURAS = 2;
+// O despachante na hora espera isto antes de olhar a fila: o que mudou junto (o card na fila, a vaga solta) entra numa volta só.
+const ESPERA_DA_FILA = 50;
+// A mensagem ao card na fila sem nada na frente não ganha linha: a etapa abre em segundos e a responde. Se ela não abrir neste
+// prazo (o computador ocupado com outras conversas, uma corrida rara), a mensagem é respondida como a de quem espera.
+export const PRAZO_DO_COMECO = 30_000;
 // Última linha que o agente da resposta escreve quando o dono pediu para o card parado seguir.
 const RETOMAR_NA_RESPOSTA = "[[RETOMAR]]";
 const PARADOS = ["pr-pronta", "conferir", "feito", "travou", "spec-para-aprovar"];
@@ -449,13 +454,41 @@ export function criarEsteira({
     })());
     return reabrindo;
   }
-  function vagaLiberou() { if (presos.size) reabrirAgora(); }
+  function vagaLiberou() { if (presos.size) reabrirAgora(); despertar(); }
+  // A fila anda na hora: quando um card entra na fila ou uma vaga libera (a etapa acabou, o processo fechou, a resposta entre
+  // etapas terminou), o despachante roda logo, sem esperar o relógio de 1 min, que fica de rede. `podeNaHora`: a conferência do
+  // painel (módulo ligado, Acesso completo), ligada por ele depois do recuperar (naHora); sem ela, só o relógio despacha. Uma volta
+  // por vez: o que pede outra no meio ganha mais uma (no máximo 3 seguidas, para um card que volta à fila na hora não girar
+  // sozinho). As regras de vagas e freios são as do despachar; a reserva sem await entre a conferência e a ocupação vale com o tique
+  // rodando junto.
+  let podeNaHora = null, despertando = null, despertarDeNovo = false;
+  // Cards que o despachante pegou e voltaram à fila com 409: só o tique os tenta de novo.
+  const voltaram = new Set();
+  function despertar() {
+    if (!podeNaHora) return null;
+    if (despertando) { despertarDeNovo = true; return despertando; }
+    despertando = acompanhar((async () => {
+      // Depois de quem chamou terminar o que é síncrono (soltar, o mudar que pôs o card na fila).
+      await new Promise((ok) => { setTimeout(ok, ESPERA_DA_FILA).unref?.(); });
+      try {
+        for (let i = 0; i < 3 && (i === 0 || despertarDeNovo); i++) {
+          despertarDeNovo = false;
+          if (!podeNaHora?.()) break;
+          await despacharFila(new Date(agora()), { naHora: true });
+        }
+      } catch (e) { console.error(`esteira: a fila não andou na hora: ${e?.message ?? e}`); }
+      finally { despertando = null; }
+    })());
+    return despertando;
+  }
   // Toda troca de estado do card passa por aqui: o aviso do Telegram sai quando o card ENTRA em pr-pronta ou travou (o estado de
   // antes vem do próprio UPDATE). O card já mudou; o envio não é esperado nem repetido, e a falha vira o evento aviso-falhou.
   const mudar = async (bancoDe, numero, campos, opcoes) => {
     const { calado, ...resto } = opcoes ?? {}; // calado: o card volta a pr-pronta sem novidade (só respondeu ao dono)
     const r = await mudarComAntes(bancoDe, numero, campos, resto);
     if (!r) return null;
+    // Entrou na fila: o despachante olha já.
+    if (r.depois.estado === "na-fila" && r.antes !== "na-fila") despertar();
     if (avisos && !calado && r.antes !== r.depois.estado && (r.depois.estado === "pr-pronta" || r.depois.estado === "travou")) {
       acompanhar(Promise.resolve().then(() => avisos.depois(r.antes, r.depois)).then(
         (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
@@ -776,7 +809,7 @@ export function criarEsteira({
       throw e;
     } finally {
       if (gasto) await anotar(card.numero, "gasto", { etapa, ms: Math.max(0, Math.round(agora() - desde)), ...gasto });
-      entrada.controle = null;
+      entrada.controle = null; entrada.rodou = true;
       const n = (rodando.get(card.numero) ?? 1) - 1;
       if (n > 0) rodando.set(card.numero, n); else rodando.delete(card.numero);
       if (soltarVaga) { soltarVaga(); vagaLiberou(); }
@@ -904,6 +937,9 @@ export function criarEsteira({
       const mensagens = lidos.filter((e, i) => e.tipo === "mensagem" && typeof e.dados?.texto === "string"
         && (e.dados.id ? abertas.includes(e.dados.id) && !naVolta.includes(e.dados.id) : i > desde)).map((e) => e.dados.texto);
       Object.assign(entrada, { noPedido: abertas, dadas: new Set(abertas), lidas: [...abertas] });
+      // As que um agente já respondeu entre esta etapa e a anterior (responderEntreEtapas): vão como contexto, não como pergunta.
+      const entre = new Set(lidos.slice(desde + 1).filter((e) => e.tipo === "respondida" && e.dados?.entreEtapas).flatMap((e) => e.dados.ids ?? []));
+      const jaRespondidas = lidos.slice(desde + 1).filter((e) => e.tipo === "mensagem" && entre.has(e.dados?.id) && typeof e.dados.texto === "string").map((e) => e.dados.texto);
       const descartados = etapa === "review" ? descartadosDe(lidos) : [];
       // Começo novo do QA ou do Review: a foto dos não rastreados do worktree; no fim, tudo que for novo desde ela sai.
       const conferencia = etapa === "qa" || etapa === "review";
@@ -983,7 +1019,8 @@ export function criarEsteira({
       let pedido = texto ?? (continua ? pedidoDeContinuacao({ card: gravado, motivo: continua, retorno, mensagens,
         ticket: doLote[0], tickets: doLote, ate: lote.fim, testes, estado }) : inicial);
       if (texto && mensagens.length) pedido += `\n\n${bloco}\n\n${blocoDeMensagens(etapa, mensagens, estado)}`;
-      const comRecados = (x) => (recados ? `${x}\n\n${recados}` : x);
+      const respondidas = jaRespondidas.length ? `[Painel: entre a etapa anterior e esta o dono escreveu isto, e ele já teve a resposta no chat. Não responda de novo; se pede alguma mudança, ela vale para esta etapa:\n${jaRespondidas.map((x) => `- ${x}`).join("\n")}]` : "";
+      const comRecados = (x) => [x, recados, respondidas].filter(Boolean).join("\n\n");
       const recomeco = texto ? `${inicial}\n\n${texto}` : inicial;
       rodada(gravado, etapa, entrada, { texto: comRecados(pedido), sessao, primeira: !(retomar && card.sessao), pasta, recomeco: comRecados(recomeco) });
       return gravado;
@@ -1470,7 +1507,8 @@ export function criarEsteira({
       await iniciar(card, etapa, { retomar: card.retomar, dono, substituir: reserva });
     } catch (e) {
       // Sem vaga (corrida rara): volta à fila. Outro erro: trava com o motivo.
-      if (e?.status === 409) await mudar(banco, card.numero, { estado: "na-fila" }, { despacho: dono }).catch(() => {});
+      // O despachante na hora não o pega de novo até o próximo tique: o que deu 409 agora daria de novo, em volta.
+      if (e?.status === 409) { voltaram.add(card.numero); await mudar(banco, card.numero, { estado: "na-fila" }, { despacho: dono }).catch(() => {}); }
       else await travar(card.numero, `Não consegui abrir a etapa ${etapa}: ${e?.message ?? e}`, dono).catch(() => {});
     } finally { soltar(reserva); }
   }
@@ -1555,12 +1593,14 @@ export function criarEsteira({
   }
 
   // Mensagem com o card andando e nenhum processo para lê-la: o "Li. Já te respondo." só se cumpria na próxima etapa. Agora um
-  // agente que vê o card responde já, só lendo. A mensagem segue pendente e vai também no pedido da próxima etapa (um pedido de
-  // mudança não se perde). Enquanto ele roda, o despachante não abre a etapa deste card (atender). Com processo vivo ou abrindo,
+  // agente que vê o card responde já, só lendo. Vale também para o card que espera na fila atrás de outro: a resposta não toma a
+  // vaga de quem está na frente (ele já roda; esta usa uma vaga livre do computador) e diz por que espera (`frente`). A resposta marca
+  // a mensagem como respondida (`entreEtapas`): a próxima etapa a recebe como já respondida, para fazer o que ela pede sem responder
+  // de novo. Enquanto ele roda, o despachante não abre a etapa deste card; quando acaba, a fila anda. Com processo vivo ou abrindo,
   // com o servidor fechando a etapa (commit, testes, PR, main: a linha diz o que ele faz e a etapa seguinte responde, como antes),
   // com o card no limite, sem vaga ou com outra resposta em curso neste card, false: fica a linha de antes. Se o turno não rodar
   // ou não disser nada, a `linha` (oQueEspera) vai no fim: ele nunca fica sem nada.
-  function responderEntreEtapas(card, m, linha) {
+  function responderEntreEtapas(card, m, linha, { frente = null } = {}) {
     const numero = card.numero;
     if (respondendoAgora.has(numero) || vivas.has(numero) || fechando(numero) || fase(numero)) return false;
     if (card.retomarEm && new Date(card.retomarEm).getTime() > agora()) return false;
@@ -1570,23 +1610,30 @@ export function criarEsteira({
       let soltarVaga = null, faltou = true;
       try {
         const atual = await lerCard(banco, numero);
-        if (!atual || !["fazendo", "grill"].includes(atual.estado)) { faltou = false; return; }
+        if (!atual || !["fazendo", "grill", "na-fila"].includes(atual.estado)) { faltou = false; return; }
         if (!pendentes(await eventos(banco, numero)).some((x) => x.id === m.id)) { faltou = false; return; }
         soltarVaga = vagas ? vagas.tentar() : () => {};
         if (!soltarVaga) return;
         const pasta = pastaDeTrabalho(raiz, numero);
+        const naFila = atual.estado === "na-fila";
         const pedido = [
           `[Painel: o card "${atual.titulo}" está em andamento e nenhum agente o lê agora. O dono escreveu no chat dele e precisa de uma resposta já.]`,
           `Estado: ${atual.estado}. Etapa: ${atual.etapa ?? "?"}.`,
+          ...(naFila ? [`O card espera na fila: a etapa ${atual.etapa ?? "dev"} ainda não começou${frente ? ` e começa assim que o card "${frente}" terminar` : " e começa assim que houver vaga"}. Diga isso a ele se couber.`] : []),
           `A pasta do card (${pasta}) tem spec.md, decisoes.md e os relatórios; leia só o que precisar para responder.`,
           `O que o dono escreveu:\n> ${m.texto}`,
           "Responda em português, direto ao que ele escreveu, em texto simples e curto. Se é uma pergunta, responda. Se é um pedido, diga que ele vai junto para a próxima etapa do card, que o faz. NÃO altere arquivos, NÃO faça commit, NÃO rode nada que mude o repo: este turno só responde.",
         ].join("\n\n");
         const fala = mascarar(await turnoDeResposta(atual, pedido, pasta), segredos());
-        if (fala && (await naConversa(atual, "assistant", fala))) { faltou = false; responderNoTelegram(atual, fala); }
+        if (fala && (await naConversa(atual, "assistant", fala))) {
+          faltou = false;
+          await anotar(numero, "respondida", { ids: [m.id], entreEtapas: true });
+          responderNoTelegram(atual, fala);
+        }
       } finally {
         respondendoAgora.delete(numero); soltarVaga?.();
         if (faltou) await dizer(numero, `li-${m.id}`, linha).catch(() => {});
+        despertar();
       }
     })().catch((e) => console.error(`esteira: card ${numero} sem resposta: ${e?.message ?? e}`)));
     return true;
@@ -1619,9 +1666,16 @@ export function criarEsteira({
 
   async function despachar(t) {
     await atenderParados();
+    voltaram.clear();
+    await despacharFila(t);
+  }
+
+  // `naHora`: a volta do despertar (a fila andou fora do relógio): o card que acabou de voltar com 409 espera o tique.
+  async function despacharFila(t, { naHora = false } = {}) {
     const ms = t.getTime();
     for (const card of await listarCards(banco, { estados: ["na-fila"] })) {
       if (card.retomarEm && new Date(card.retomarEm).getTime() > ms) continue;
+      if (naHora && voltaram.has(card.numero)) continue;
       if ([...vivas.values()].some((v) => !v.comDono)) return;
       if (vagas && vagas.livres() < 1) return;
       const conta = card.conta ?? "pessoal";
@@ -2198,17 +2252,64 @@ export function criarEsteira({
         return { entregue: false, reaberta: true };
       }
       if (card.estado === "travou" || card.estado === "spec-para-aprovar") await dizerOQueFalta(card, lidos);
+      else if (card.estado === "na-fila") return naFila(card, m);
       else {
+        // A etapa deste card está abrindo (a reserva do despachante, ou o processo que ainda não começou): ela lê a mensagem no
+        // pedido, ou logo que abrir, e responde em segundos. Uma linha agora seria uma segunda resposta, logo antes da de verdade.
+        if (vaiLer(numero, m)) return { entregue: false, comecando: true };
         const linha = await oQueEspera(card);
-        // A pergunta aberta (Grill) se responde no cartão dela: ali a linha já diz o que fazer. Na fila a linha já é a resposta (já
-        // vou começar, começo depois de X, volto às H): a etapa abre e responde ela mesma, sem um processo a mais disputando a vaga
-        // de quem está na frente. Fora disso, sem fase do servidor, a resposta vem já, sem a linha.
-        if (linha !== LI.pergunta && card.estado !== "na-fila" && responderEntreEtapas(card, m, linha)) return { entregue: false, respondendo: true };
+        // A pergunta aberta (Grill) se responde no cartão dela: ali a linha já diz o que fazer. Fora disso, sem fase do servidor,
+        // a resposta vem já, sem a linha.
+        if (linha !== LI.pergunta && responderEntreEtapas(card, m, linha)) return { entregue: false, respondendo: true };
         await dizer(numero, `li-${m.id}`, linha);
       }
       return { entregue: false };
     }
     return { entregue: false };
+  }
+
+  // A rodada deste card vai ler a mensagem `m` sozinha: a reserva do despachante (o iniciar lê as pendentes depois do evento dela)
+  // ou a rodada cujo processo ainda não abriu e já a tem (no pedido ou na espera). Com o processo já acabado, não: o que sobra é
+  // o servidor fechando a etapa.
+  function vaiLer(numero, m) {
+    const e = vivas.get(numero);
+    if (!e || e.encerrada || fase(numero)) return false;
+    if (e.reserva) return typeof e.numero === "number";
+    return !e.rodou && !e.controle && Boolean(e.dadas?.has(m.id) || e.espera?.some((x) => x.id === m.id));
+  }
+
+  // Mensagem ao card na fila. Sem nada na frente e com vaga, a etapa abre agora (o despachante na hora) e é ela quem responde, no
+  // primeiro turno: nenhuma linha antes. Se ela não abrir no PRAZO_DO_COMECO, um agente que só lê responde. Com outro card na
+  // frente, a espera é de verdade: esse agente responde já, dizendo por que espera, sem tomar a vaga de quem está na frente. No
+  // limite da conta nada roda: fica a linha com a hora da volta, e a etapa responde quando abrir.
+  async function naFila(card, m) {
+    const numero = card.numero;
+    const linha = await oQueEspera(card);
+    if (card.retomarEm && new Date(card.retomarEm).getTime() > agora()) { await dizer(numero, `li-${m.id}`, linha); return { entregue: false }; }
+    if (linha === LI.jaComeco && podeNaHora?.() && !(vagas && vagas.livres() < 1)) {
+      despertar();
+      const t = temporizador.definir(() => { acompanhar(comecouOuResponde(numero, m)); }, PRAZO_DO_COMECO);
+      t?.unref?.();
+      return { entregue: false, comecando: true };
+    }
+    // Nada na frente sem a fila na hora (ou sem vaga agora): a etapa abre no próximo tique e responde; a linha diz isso.
+    const frente = linha === LI.jaComeco ? null : await naFrenteDe(numero);
+    if (frente && responderEntreEtapas(card, m, linha, { frente })) return { entregue: false, respondendo: true };
+    await dizer(numero, `li-${m.id}`, linha);
+    return { entregue: false };
+  }
+
+  // O prazo do começo venceu: se a etapa abriu ou a mensagem já teve resposta, nada; senão ela vai pelo caminho de quem espera.
+  async function comecouOuResponde(numero, m) {
+    try {
+      const card = await lerCard(banco, numero);
+      if (!card || card.estado !== "na-fila" || vivas.has(numero)) return;
+      if (!pendentes(await eventos(banco, numero)).some((x) => x.id === m.id)) return;
+      const linha = await oQueEspera(card);
+      if (card.retomarEm && new Date(card.retomarEm).getTime() > agora()) { await dizer(numero, `li-${m.id}`, linha); return; }
+      // A etapa não abriu sem nada na frente: um agente responde (o que segura não se sabe daqui).
+      if (!responderEntreEtapas(card, m, linha, { frente: await naFrenteDe(numero) })) await dizer(numero, `li-${m.id}`, linha);
+    } catch (e) { console.error(`esteira: card ${numero} sem resposta: ${e?.message ?? e}`); }
   }
 
   async function oQueEspera(card) {
@@ -2572,10 +2673,13 @@ export function criarEsteira({
   // por evento (ops/rotinas/executor-claude.mjs) espera, para não ter dois `claude` longos ao mesmo tempo (OOM de 7 dez).
   const segundoPlanoVivo = () => [...vivas.values()].some((v) => !v.comDono) || [...rodando.keys()].some((n) => !vivas.has(n));
   const fase = (numero) => fases.get(Number(numero)) ?? null;
+  // O painel liga a fila na hora depois do recuperar (site/servidor/esteira.mjs, ligarDespachante); `pode` diz se ele pode
+  // despachar agora (módulo ligado, Acesso completo). null desliga: só o relógio despacha.
+  const naHora = (pode) => { podeNaHora = typeof pode === "function" ? pode : null; if (podeNaHora) despertar(); };
   const perguntaAberta = (numero) => [...(perguntas.get(Number(numero))?.keys() ?? [])];
 
   return {
     criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, parar, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
-    mandarNaMain, conferido, trocarNivel, trocarEsforco, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, perguntaAberta,
+    mandarNaMain, conferido, trocarNivel, trocarEsforco, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, perguntaAberta, naHora,
   };
 }

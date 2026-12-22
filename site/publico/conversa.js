@@ -2411,7 +2411,7 @@ document.addEventListener('keydown', (e) => {
 const blocosEscolhidos = new Map(); // `numero:etapa:rodada` -> { aberto, todos }: o que a pessoa fez com o QA e o Review
 let planoEscolhido = null; // { numero, aberto }: o que a pessoa fez com o <details> do plano; só vale para o mesmo card
 // `pedindoMudanca`: false, ou a etapa a que o pedido de mudança volta ('produto' ou 'design').
-let cardAtual = null, relogioCard = null, assinaturaCard = '', atualizadoDoCard = null, arquivoAberto = null, pedindoMudanca = false;
+let cardAtual = null, relogioCard = null, assinaturaCard = '', atualizadoDoCard = null, respostasDoCard = null, arquivoAberto = null, pedindoMudanca = false;
 const cartoes = new Set(); // conversas que são de card: o servidor grava as mensagens delas, a página não salva
 // Conversa de um agente com esteira: 'carregando' até o GET do card voltar, 'erro' se ele falhou (não 404), 'nao' no 404.
 // Enquanto não é 'nao', o envio nunca cai na rota comum: ela empurraria na branch padrão sem PR (revisão final, I2).
@@ -2964,8 +2964,11 @@ async function atualizarCard(forcar = false) {
     r = null;
   }
   if (r) situacaoCard.set(id, 'card');
-  // O card andou: as mensagens novas e a ponta mudam juntas, numa pintura só.
-  const novo = r && cardAtual && atualizadoDoCard !== null && r.card.atualizado !== atualizadoDoCard ? await lerHist(agenteId, true) : null;
+  // O card andou: as mensagens novas e a ponta mudam juntas, numa pintura só. Sem etapa ao vivo, a resposta de quem só lê (card
+  // travado, na fila) entra na conversa sem mudar o card: o número de respostas dele avisa. Com etapa ao vivo, a resposta já vem
+  // pelos passos.
+  const respondeu = r && respostasDoCard !== null && r.respostas !== respostasDoCard && !emCurso.has(id);
+  const novo = r && cardAtual && atualizadoDoCard !== null && (r.card.atualizado !== atualizadoDoCard || respondeu) ? await lerHist(agenteId, true) : null;
   if (conversa !== id) return;
   if (novo) aplicarMensagens(id, novo);
   definirCard(r, forcar);
@@ -2979,7 +2982,7 @@ function definirCard(r, forcar = false) {
   if (!r) { clearInterval(relogioCard); relogioCard = null; arquivoAberto = null; pedindoMudanca = false; }
   else if (!relogioCard) relogioCard = setInterval(tiqueDoCard, 3000);
   if (ass !== assinaturaCard || mudouTudo || forcar) { assinaturaCard = ass; pintarEsteira(); } else controles();
-  if (r) atualizadoDoCard = dados.card.atualizado;
+  if (r) { atualizadoDoCard = dados.card.atualizado; respostasDoCard = Number.isFinite(dados.respostas) ? dados.respostas : null; }
   if (r && !ESTADOS_PARADOS.has(dados.card.estado) && !emCurso.has(conversa)) adotarAndamento();
 }
 async function tiqueDoCard() {
@@ -3047,7 +3050,7 @@ function acrescentar(novas) {
 // Trocou de conversa (abrir, retomar, nova): zera o card e vê se a nova é de card.
 function trocouConversa() {
   pintarPropostas({ trocou: true });
-  cardAtual = null; assinaturaCard = ''; atualizadoDoCard = null; arquivoAberto = null; pedindoMudanca = false; respondida = null;
+  cardAtual = null; assinaturaCard = ''; atualizadoDoCard = null; respostasDoCard = null; arquivoAberto = null; pedindoMudanca = false; respondida = null;
   clearInterval(relogioCard); relogioCard = null;
   pintarEsteira();
   if (esteiraDoAgente() && conversa && hist.itens.some(e => e.id === conversa)) atualizarCard(true);
