@@ -48,6 +48,7 @@ import { pastaDeEstado } from "../aprovacao/crons.mjs";
 import { ambienteLocal, comNaFrenteDoPath } from "../comum/ambiente-local.mjs";
 import { ambienteComRaizes, raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente, perfilDoOpenClaw } from "../comum/cliente.mjs";
+import { temUnitDeFora, UNIT_DE_FORA, unitDeFora } from "../prospeccao/servico-de-fora.mjs";
 
 // O perfil do OpenClaw dos serviços deste workspace. Na instalação local é só o do cliente.json: o BRAIN_PERFIL do shell
 // pode ser de outro brain do mesmo computador, e parar ou subir por ele atingiria o gateway do outro.
@@ -445,55 +446,8 @@ const argumentoUnit = (v) => {
   return /[\s"'\\]/.test(t) ? `"${t.replace(/(["\\])/g, "\\$1")}"` : t;
 };
 
-// ---- Prospecção da Lacerda ----
-// NÃO é um processo do brain: roda o servidor do clone do lacerda-tech (prospeccao/servidor.mjs), por isso a unit
-// não leva o prefixo dos serviços do brain e não passa por `servico.mjs rodar`. Fica fora de `rodar`, `reiniciar` e `estado`
-// (só olham UNITS e o prefixo): quem liga e reinicia é o systemctl, ver docs/operacao.md.
-const LACERDA_UNIT = "lacerda-prospeccao";
-const lacerdaDir = (lacerda, casa) => {
-  const dir = lacerda ?? process.env.LACERDA_DIR ?? join(casa, "servicos", "lacerda-tech");
-  return isAbsolute(dir) ? dir : resolve(dir);
-};
-
-function unitDaLacerda({ motor, workspace, node, lacerda, casa }) {
-  const dir = lacerdaDir(lacerda, casa);
-  // Desde a virada do DeepSeek (02/12) o segredo não fica no clone, que o agente lê: o env (PROSPECCAO_TOKEN,
-  // OPENCODE_API_KEY...) mora em ~/.config/lacerda-prospeccao/env e a sessão do WhatsApp em ~/.local/share. Sem
-  // o "-" no EnvironmentFile: faltando o arquivo, a unit não sobe, em vez de subir sem token.
-  const config = paraUnit(join(casa, ".config", "lacerda-prospeccao", "env"));
-  const sessao = paraUnit(join(casa, ".local", "share", "lacerda-prospeccao", "wa-sessao"));
-  // O aviso (PROSPECCAO_AVISO_CMD) é separado por espaço e rodado sem shell: caminho com espaço não funciona aqui.
-  const path = paraUnit([dirname(node), join(casa, ".local", "bin"), "/usr/local/bin", "/usr/bin", "/bin"].filter((p, i, t) => t.indexOf(p) === i).join(":"));
-  // O avisar.mjs é do motor e acha o .env e as pessoas pelo BRAIN_WORKSPACE, que o servidor passa ao filho.
-  const aviso = paraUnit(`${node} ${posix.join(barra(motor), "ops", "canal", "avisar.mjs")}`);
-  const quote = (v) => (/[\s"'\\]/.test(v) ? `"${v.replace(/(["\\])/g, "\\$1")}"` : v);
-  const service = `[Unit]
-Description=Servidor de prospecção da Lacerda (WhatsApp)
-
-[Service]
-Type=simple
-Environment=TZ=America/Sao_Paulo
-Environment=${quote(`PATH=${path}`)}
-Environment=PROSPECCAO_PAINEL=nenhum
-EnvironmentFile=${config}
-Environment=PROSPECCAO_AGENTE=openclaw
-Environment=PROSPECCAO_CONSTRUTOR=claude
-Environment=${quote(`PROSPECCAO_SESSAO=${sessao}`)}
-Environment=${quote(`PROSPECCAO_AVISO_CMD=${aviso}`)}
-${ambienteDasRaizes(motor, workspace)}
-WorkingDirectory=${paraUnit(dir)}
-ExecStart=${[node, "prospeccao/servidor.mjs"].map(argumentoUnit).join(" ")}
-Restart=always
-RestartSec=10
-
-[Install]
-WantedBy=default.target
-`;
-  return { service, timer: null };
-}
-
 export function unitDoServico(nome, { motor = raizDoMotor(), workspace = raizDoWorkspace(), node = process.execPath, lacerda, casa = homedir() } = {}) {
-  if (nome === LACERDA_UNIT) return unitDaLacerda({ motor, workspace, node, lacerda, casa });
+  if (nome === UNIT_DE_FORA) return unitDeFora({ motor, workspace, node, lacerda, casa }, { ambienteDasRaizes, argumentoUnit, barra, paraUnit });
   const def = UNITS[nome];
   if (!def) throw new Error(`serviço desconhecido: ${nome} (use ${Object.keys(UNITS).join(", ")})`);
   const envFile = `--env-file=${posix.join(barra(workspace), ".env")}`;
@@ -540,15 +494,15 @@ function temTunelToken(workspace) {
 }
 
 // Escreve as units em `saida` (padrão estado/systemd/). Não toca no systemd.
-// A da Lacerda só entra com o clone no lugar (senão ficaria em loop de falha) e leva o nome sem prefixo.
+// A de fora (ops/prospeccao/servico-de-fora.mjs) só entra com o clone dela no lugar e leva o nome sem prefixo.
 export function gerarUnits({ motor = raizDoMotor(), workspace = raizDoWorkspace(), saida = join(workspace, "estado", "systemd"), node = process.execPath, comResumo = process.env.BRAIN_RESUMO !== "off", lacerda, casa = homedir() }) {
   mkdirSync(saida, { recursive: true });
   const comTunel = temTunelToken(workspace);
-  const comLacerda = existsSync(join(lacerdaDir(lacerda, casa), "prospeccao", "servidor.mjs"));
-  return [...Object.keys(UNITS), LACERDA_UNIT].filter((nome) => (nome !== "tunel" || comTunel) && (nome !== "resumo" || comResumo) && (nome !== LACERDA_UNIT || comLacerda)).map((nome) => {
+  const comDeFora = temUnitDeFora({ lacerda, casa });
+  return [...Object.keys(UNITS), ...(UNIT_DE_FORA ? [UNIT_DE_FORA] : [])].filter((nome) => (nome !== "tunel" || comTunel) && (nome !== "resumo" || comResumo) && (nome !== UNIT_DE_FORA || comDeFora)).map((nome) => {
     const u = unitDoServico(nome, { motor, workspace, node, lacerda, casa });
     const arquivos = [["service", u.service], ["timer", u.timer]].filter(([, texto]) => texto).map(([tipo, texto]) => {
-      const arquivo = join(saida, `${nome === LACERDA_UNIT ? "" : UNIT_PREFIXO(workspace)}${nome}.${tipo}`);
+      const arquivo = join(saida, `${nome === UNIT_DE_FORA ? "" : UNIT_PREFIXO(workspace)}${nome}.${tipo}`);
       writeFileSync(arquivo, texto);
       return arquivo;
     });
