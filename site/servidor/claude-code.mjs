@@ -661,6 +661,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         throw doProduto(502, (await falhaDoClaude(e, { lancou: true, deepseek, conta, modelo, dica: () => login.dica })).frase);
       }
       entrada.fase = 'fechando';
+      // O Parar com o turno fechando corta o portão do brain (lint e testes, minutos); o push e a PR terminam (ciclo.fechar).
+      entrada.pararFecho = new AbortController();
       await soltarExecucao(r.erro ? 'interrompida' : 'pronta');
       ciclo.iniciou(id);
       if (r.erro) {
@@ -674,7 +676,12 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       guardarUso(r.janelas);
       // A última linha "Commit: ..." é o resumo para a mensagem do commit; não vai ao dono.
       const { resposta, resumo } = resumoDoTurno(r.textos?.length ? r.textos : [r.texto]);
-      const f = await ciclo.fechar({ conversa: id, resumo });
+      const f = await ciclo.fechar({ conversa: id, resumo, sinal: entrada.pararFecho.signal });
+      if (f.parado) {
+        ciclo.parou(id);
+        const nota = `_Parado a pedido nos testes do brain. O que já estava feito ficou salvo num commit na branch \`${f.branch ?? p.branch}\`; nada foi juntado na main. A próxima mensagem continua dali._`;
+        return comMeio({ mensagem: mascarar(`${resposta ? `${resposta}\n\n` : ''}${nota}`, segredos()), parado: true, custo: null, modelo, uso: r.uso, ...(conta && { conta }), ...(p.branch && { branch: p.branch }) });
+      }
       // Mensagem que chegou com o turno fechando abre outro turno no mesmo processo: cada um responde, e as falas vão juntas.
       // A fala de um turno que fechava quando a mensagem do meio chegou já fica no bloco de antes dela (partes-do-turno.mjs): não repete.
       const ditas = new Set(cortesValidos().filter((i) => i.tipo === 'lida' && i.parcial.trim()).map((i) => separarResumo(i.parcial).resposta.trim()));
@@ -963,8 +970,13 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   function cancelar({ conversa, pessoa }) {
     const t = ocupados.get(`${pessoa}:${String(conversa).toLowerCase()}`);
     if (!t) return false;
-    // Depois que o Claude terminou, o que resta é lint, teste e junção: não dá para cortar sem deixar a main pela metade.
-    if (t.fase === 'fechando') return { fechando: true };
+    // Depois que o Claude terminou, o que resta é lint, teste e junção. O lint e os testes param (o commit fica na branch e nada
+    // é juntado); a junção e o push, um passo só, terminam. Sem o controle (ainda abrindo o fechamento), o de antes.
+    if (t.fase === 'fechando') {
+      if (!t.pararFecho) return { fechando: true };
+      t.pararFecho.abort();
+      return true;
+    }
     t.parar.abort();
     return true;
   }

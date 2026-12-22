@@ -20,3 +20,16 @@ test("executar com `fim`: guarda só os últimos caracteres da saída", async ()
   assert.ok(r.stdout.endsWith("aFIM"));
   assert.equal(r.cortado, undefined);
 });
+
+// 21 dez 2026: o Parar do dono mata o comando e os filhos dele (os testes do brain sobem outros node).
+test("executar com `sinal`: o abort mata a árvore do comando e volta abortado", async () => {
+  const parar = new AbortController();
+  const neto = `require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" }); setTimeout(() => {}, 60000); console.log("subiu")`;
+  const inicio = Date.now();
+  const p = executar(process.execPath, ["-e", neto], { sinal: parar.signal, tempo: 60_000 });
+  setTimeout(() => parar.abort(), 400);
+  const r = await p;
+  assert.equal(r.abortado, true); assert.equal(r.status, null);
+  assert.ok(Date.now() - inicio < 15_000, "não espera o comando terminar");
+  assert.deepEqual(await executar(process.execPath, ["-e", "1"], { sinal: parar.signal }), { status: null, stdout: "", stderr: "", abortado: true });
+});

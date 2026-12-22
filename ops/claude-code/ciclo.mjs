@@ -117,7 +117,8 @@ function testesDoPortao(cwd) {
   };
   return ["ops", "site", "Skills", "mcps", "tarefas"].flatMap(achar);
 }
-export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar = executarPadrao }) {
+// `sinal` (o Parar do dono no chat): mata o lint ou os testes em curso e volta `{ ok: false, parado: true }`; nada é juntado.
+export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar = executarPadrao, sinal }) {
   // Ambiente por allowlist: o lint/teste pode ser código que o modelo escreveu; não vê .env nem GH_TOKEN.
   // Lint e skills são do motor (a worktree do workspace não tem ops/) e leem a worktree pelo BRAIN_WORKSPACE.
   const ambiente = () => ({ ...ambienteDoFilho(process.env), BRAIN_MOTOR: motor, BRAIN_WORKSPACE: cwd });
@@ -129,7 +130,8 @@ export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar 
       if (lock(cwd) !== null && lock(cwd) === lock(raiz)) {
         try { symlinkSync(join(raiz, "node_modules"), link, "junction"); criouLink = true; } catch (x) { return { ok: false, erro: `ligar node_modules falhou: ${x.message}` }; }
       } else {
-        const r = await executar(process.platform === "win32" ? "npm.cmd" : "npm", ["ci", "--no-audit", "--no-fund"], { cwd, tempo: 300_000, ambiente: ambiente() });
+        const r = await executar(process.platform === "win32" ? "npm.cmd" : "npm", ["ci", "--no-audit", "--no-fund"], { cwd, tempo: 300_000, ambiente: ambiente(), ...(sinal && { sinal }) });
+        if (sinal?.aborted) return { ok: false, parado: true, erro: "parado pelo dono" };
         if (r.status !== 0) return { ok: false, erro: `npm ci falhou:
 ${fim(r.stdout || r.stderr)}` };
       }
@@ -140,7 +142,9 @@ ${fim(r.stdout || r.stderr)}` };
       ["npm test", ["--test", ...testesDoPortao(cwd)], 600_000],
     ];
     for (const [nome, args, tempo] of etapas) {
-      const r = await executar(process.execPath, args, { cwd, tempo, ambiente: ambiente() });
+      if (sinal?.aborted) return { ok: false, parado: true, erro: "parado pelo dono" };
+      const r = await executar(process.execPath, args, { cwd, tempo, ambiente: ambiente(), ...(sinal && { sinal }) });
+      if (sinal?.aborted) return { ok: false, parado: true, erro: "parado pelo dono" };
       if (r.status !== 0) return { ok: false, erro: `${nome} falhou:
 ${fim(r.stdout || r.stderr)}` };
     }
@@ -762,7 +766,9 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
 
   // Depois de cada mensagem. Nunca lança: o erro volta no resultado para o Claude/painel dizerem.
   // `resumo`: a linha "Commit: ..." que o Claude deu (commit.mjs); vira mensagem do commit e título da PR rascunho.
-  async function fechar({ conversa, resumo = "" }) {
+  // `sinal` (o Parar do dono com o turno fechando): corta o portão do brain, que pode levar minutos. O commit fica na branch da
+  // conversa e nada é juntado (`parado`); o push e a PR dos outros repos são um passo só e terminam.
+  async function fechar({ conversa, resumo = "", sinal }) {
     const e = ler(conversa);
     if (!e || !e.worktree) return { mudou: false };
     try {
@@ -774,7 +780,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       if (e.nome === null) {
         // O portão olha o resultado da junção, não só a branch: traz o que entrou na branch da raiz para a worktree antes.
         const t = await trazerDaRaiz(e);
-        const p = t.ok ? await portao({ cwd: e.worktree, raiz, executar }) : t;
+        const p = t.ok ? await portao({ cwd: e.worktree, raiz, executar, ...(sinal && { sinal }) }) : t;
+        if (p.parado) return { mudou: true, ...aviso, parado: true, branch: e.branch };
         r = p.ok ? await juntarNoBrain(e) : { juntou: false, erro: `Não juntei no brain: ${p.erro}` };
       } else {
         r = e.repoTravado || e.pr ? await abrirOuAtualizarPR(e.worktree, e, resumo) : await enviarNaPadrao(e, resumo);

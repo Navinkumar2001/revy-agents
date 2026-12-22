@@ -488,6 +488,31 @@ test('portaoPadrao: lock diferente roda npm ci na worktree; falha do npm test no
   assert.equal(r.ok, false); assert.match(r.erro, /npm test falhou/); assert.match(r.erro, /quebrou/);
 });
 
+// 21 dez 2026: o Parar no fechamento corta o portão (testes de minutos); o commit fica na branch e nada vai para a main.
+test('portaoPadrao com o Parar: o passo em curso recebe o sinal, nenhum passo seguinte roda e volta parado', async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'portao-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  const raiz = join(tmp, 'raiz'), wt = join(tmp, 'wt');
+  for (const d of [raiz, wt]) { mkdirSync(d); writeFileSync(join(d, 'package-lock.json'), '{"a":1}'); }
+  mkdirSync(join(raiz, 'node_modules'));
+  const parar = new AbortController(), chamadas = [];
+  const r = await portaoPadrao({ cwd: wt, raiz, sinal: parar.signal, executar: (cmd, args, o) => { chamadas.push(o.sinal); parar.abort(); return Promise.resolve({ status: null, stdout: '', stderr: '', abortado: true }); } });
+  assert.deepEqual(r, { ok: false, parado: true, erro: 'parado pelo dono' });
+  assert.equal(chamadas.length, 1); assert.equal(chamadas[0], parar.signal);
+  assert.ok(!existsSync(join(wt, 'node_modules')), 'o link sai também quando para');
+});
+
+test('brain: fechar com o portão parado não junta; o commit fica na branch da conversa', async (t) => {
+  const c = tudo(t), parar = new AbortController();
+  const cl = ciclo(c, { portao: async (o) => { assert.equal(o.sinal, parar.signal); parar.abort(); return { ok: false, parado: true, erro: 'parado pelo dono' }; } });
+  const p = await cl.preparar({ conversa: CONVERSA });
+  mkdirSync(join(p.cwd, 'ops'), { recursive: true }); writeFileSync(join(p.cwd, 'ops', 'x.mjs'), 'export {};\n');
+  const r = await cl.fechar({ conversa: CONVERSA, sinal: parar.signal });
+  assert.equal(r.parado, true); assert.equal(r.branch, p.branch); assert.notEqual(r.juntou, true);
+  assert.ok(!existsSync(join(c.raiz, 'ops', 'x.mjs')), 'nada na main');
+  assert.equal(git(p.cwd, 'status', '--porcelain'), '', 'o que mudou está no commit da branch');
+});
+
 test('brain: duas mensagens na mesma conversa com o portão real: o link de node_modules nunca entra no commit', async (t) => {
   const c = tudo(t);
   writeFileSync(join(c.raiz, 'package-lock.json'), '{"a":1}'); git(c.raiz, 'add', '-A'); git(c.raiz, 'commit', '-q', '-m', 'lock');
