@@ -1270,3 +1270,24 @@ test('perguntar_ao_agente (MCP equipe): o passo diz a quem, o detalhe é o pedid
   const fim = f.linha(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'e1', content: [{ type: 'text', text: resposta }] }] } })).filter((e) => e.tipo === 'passo');
   assert.deepEqual(fim.map((e) => [e.rotulo, e.detalhe, e.saida]), [['Perguntei ao ZQ-B', 'quanto falta? · ZQ-B perguntou ao ZQ-C', resposta]]);
 });
+
+// Linhas do claude 2.1.355 (22 dez 2026): sessão retomada com tarefa em segundo plano que morreu com o processo anterior. Antes de
+// ler o pedido ele abre um turno vazio para o aviso dela, com `result` próprio. Fechar ali matava o turno de verdade em 10 s.
+const AVISO_DE_TAREFA = linha({ type: 'result', subtype: 'success', is_error: false, num_turns: 0, stop_reason: null, result: '', session_id: 's', queued_turn_count: 0, origin: { kind: 'task-notification' } });
+for (const modo of ['esteira', 'entradaAberta']) test(`${modo}: o result do aviso de tarefa parada, antes do pedido ser lido, não encerra o turno`, async (t) => {
+  const dir = pasta(t), registro = join(dir, 'r.jsonl'), eventos = [];
+  const roteiro = [{ escrever: AVISO_DE_TAREFA }, { dormir: 100 }, { esperarStdin: 'user' }, { dormir: 900 }, { escrever: linha({ type: 'assistant', message: { id: 'b', content: [{ type: 'text', text: 'feito' }] } }) },
+    { escrever: linha({ type: 'result', subtype: 'success', is_error: false, result: 'feito', session_id: 's', queued_turn_count: 0 }) }];
+  const r = await rodar({ bin: process.execPath, binArgs: [FALSO], cwd: dir, texto: 'pedido', sessao: 's', primeira: false, settings: {}, temSystemdRun: false, [modo]: true, silencioMax: 5000, esperaDoFechamento: 300,
+    env: { FALSO_CLAUDE: JSON.stringify({ roteiro, registro }) }, aoEvento: (e) => eventos.push(e) });
+  assert.equal(r.texto, 'feito'); assert.equal(r.erro, null);
+  assert.equal(JSON.parse(readFileSync(registro, 'utf8').trim()).fechou, true, 'fecha no result do pedido');
+  assert.equal(eventos.filter((e) => e.tipo === 'resumo').length, 1, 'o aviso não vira um turno na tela');
+});
+
+test('o result do aviso de tarefa depois de o pedido ser lido conta como sempre', async (t) => {
+  const dir = pasta(t);
+  const r = await rodar({ bin: process.execPath, binArgs: [FALSO], cwd: dir, texto: 'pedido', sessao: 's', primeira: false, settings: {}, temSystemdRun: false, esteira: true, silencioMax: 3000, esperaDoFechamento: 300,
+    env: { FALSO_CLAUDE: JSON.stringify({ roteiro: [{ esperarStdin: 'user' }, { escrever: AVISO_DE_TAREFA }] }) } });
+  assert.equal(r.texto, '');
+});
