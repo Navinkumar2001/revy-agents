@@ -14,7 +14,7 @@ export function quandoForOPainel(comecar, { raiz, env = process.env, intervalo =
   const url = urlDoBanco({ raiz, env });
   if (!url) { comecar(); return () => {}; }
   const esquema = String(env.BRAIN_DB_ESQUEMA ?? "");
-  let atual = null, comecou = false, fechado = false, relogio = null, avisou = false;
+  let atual = null, comecou = false, fechado = false, relogio = null, avisou = false, avisouBanco = false;
   const largar = (c) => { if (atual === c) atual = null; Promise.resolve(c.end()).catch(() => {}); };
   const depois = () => { if (fechado) return; clearTimeout(relogio); relogio = setTimeout(tentar, intervalo); relogio.unref?.(); };
   async function tentar() {
@@ -32,7 +32,10 @@ export function quandoForOPainel(comecar, { raiz, env = process.env, intervalo =
         largar(c); return depois();
       }
       if (!comecou) { comecou = true; comecar(); }
-    } catch { largar(c); depois(); }
+    } catch {
+      if (!comecou && !avisouBanco) { avisouBanco = true; avisar("Painel: o banco não respondeu; cards, rotinas e prospecção começam quando ele voltar."); }
+      largar(c); depois();
+    }
   }
   tentar();
   return () => { fechado = true; clearTimeout(relogio); if (atual) largar(atual); };

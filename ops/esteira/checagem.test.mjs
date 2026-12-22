@@ -119,7 +119,7 @@ test("a marca da checagem: o shell líder guarda o id na linha de comando, e o c
   assert.equal(comandoComMarca("npm test", null, "linux"), "npm test");
   assert.equal(comandoComMarca("npm test", "x\nrm -rf", "linux"), "npm test", "só id entra na linha");
   const pids = [];
-  const r = await rodarChecagem({ cwd, marca: "abc-1", aoProcesso: (p) => pids.push(p.pid), preparo: "node -e 0", checagem: 'node -e "console.log(7);process.exit(3)"' });
+  const r = await rodarChecagem({ cwd, escopo: { teto: "0" }, marca: "abc-1", aoProcesso: (p) => pids.push(p.pid), preparo: "node -e 0", checagem: 'node -e "console.log(7);process.exit(3)"' });
   assert.equal(r.codigo, 3); assert.match(r.saida, /7/);
   assert.equal(pids.length, 2); assert.ok(pids.every(Number.isInteger));
 });

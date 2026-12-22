@@ -570,7 +570,7 @@ test('portaoPadrao: worktree sem ops/ roda lint e skills do motor por caminho ab
   t.after(() => rmSync(wt, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   const motor = join(tmpdir(), 'motor-de-mentira');
   const chamadas = [];
-  const r = await portaoPadrao({ cwd: wt, motor, executar: async (cmd, args, o) => { chamadas.push({ cmd, args, o }); return { status: 0, stdout: '', stderr: '' }; } });
+  const r = await portaoPadrao({ cwd: wt, motor, escopo: { teto: '0' }, executar: async (cmd, args, o) => { chamadas.push({ cmd, args, o }); return { status: 0, stdout: '', stderr: '' }; } });
   assert.deepEqual(r, { ok: true });
   assert.equal(chamadas.length, 3);
   assert.equal(chamadas[0].args[0], join(motor, 'ops', 'skills', 'lint.mjs'));

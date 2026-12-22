@@ -519,15 +519,16 @@ test("subida do painel: a busca que o restart cortou vira interrompida", { ...co
   } finally { await p.parar(); }
 });
 
-test("subida do painel com o banco fora do ar: recuperar é chamado uma vez, avisa e o painel responde", { timeout: 60_000 }, async (t) => {
+test("subida do painel com o banco fora do ar: o painel responde, avisa uma vez e nada de fundo começa", { timeout: 60_000 }, async (t) => {
   // Porta 1: conexão recusada na hora.
   const p = await subirPainel(t, { BRAIN_DB_URL: "postgres://x:x@127.0.0.1:1/x" });
-  const avisos = () => p.saida.split("as buscas da prospecção não se recuperaram").length - 1;
+  const avisos = () => p.saida.split("o banco não respondeu; cards, rotinas e prospecção começam quando ele voltar").length - 1;
   try {
     await p.ate(() => avisos() > 0);
     assert.equal((await fetch(p.url + "/entrar")).status, 200);
     await new Promise((ok) => setTimeout(ok, 300));
     assert.equal(avisos(), 1, p.saida);
+    assert.doesNotMatch(p.saida, /não se recuperaram/);
     assert.equal(p.vivo(), true);
   } finally { await p.parar(); }
 });

@@ -690,7 +690,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     };
     try {
       const saiu = Date.now();
-      try { posPassos = lerPassos(await estadoDosPassos(), conversa, -1).pos; } catch { /* sem medida de tempo */ }
+      try { posPassos = lerPassos(await estadoDosPassos(), t.conversa, -1).pos; } catch { /* sem medida de tempo */ }
       const agenteId = String(entrada ?? atual.dono).trim().toLowerCase();
       if (t.ouvindo) {
         try { vigia = vigiarMeio({ t, estado: await estadoDosPassos(), conversa: conversa.toLowerCase(), agenteId, desde: saiu, pos: posPassos }); } catch { t.ouvindo = false; }
@@ -710,7 +710,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       const comoResposta = (b) => (typeof b === 'string' ? { texto: b, custo: null, modelo: null } : b);
       const bruta = await rodada(pedido, { unidade: typeof unidade === 'string' ? unidade : null, ...(semSessao && { semSessao }), doOutro: visto.nota('gateway', t.conversa, segredos()) });
       // Só números: nenhuma falha daqui muda a resposta (ops/operacao/tempos.mjs).
-      try { if (posPassos !== null) gravarTempo(raiz, tempoDoTurno({ saiu, voltou: Date.now(), eventos: lerPassos(await estadoDosPassos(), conversa, posPassos).eventos })); } catch { /* idem */ }
+      try { if (posPassos !== null) gravarTempo(raiz, tempoDoTurno({ saiu, voltou: Date.now(), eventos: lerPassos(await estadoDosPassos(), t.conversa, posPassos).eventos })); } catch { /* idem */ }
       // O falso dos testes devolve só o texto.
       let resposta = comoResposta(bruta);
       if (typeof resposta?.texto !== 'string' || !resposta.texto.trim()) throw new Error('resposta vazia');
