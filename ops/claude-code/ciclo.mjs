@@ -598,12 +598,20 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } catch (erro) { return { mudou: false, erro: String(erro?.message ?? erro) }; }
   }
 
+  // Card parado por 7 dias perde a worktree na limparParadas; a branch fica, então o preparar a recria.
+  async function comWorktree(e) {
+    if (e.worktree && existsSync(e.worktree)) return e;
+    try { await preparar({ conversa: e.conversa }); } catch (x) { throw new Error(`Não consegui recriar a worktree deste card: ${String(x?.message ?? x)}`); }
+    return ler(e.conversa);
+  }
+
   // Empurra a branch do card e abre a PR pronta (ou reaproveita a que já existe). Nunca merge, nunca enviarNaPadrao; no brain
   // vai pelo origin do brain, sem portão nem juntarNoBrain. Sem URL de PR volta { erro }: o card não vira pr-pronta.
   async function entregarCard({ conversa, titulo, corpo }) {
-    const e = ler(conversa);
-    if (!e?.worktree) return { erro: "Não achei a worktree deste card." };
+    let e = ler(conversa);
+    if (!e?.branch) return { erro: "Não achei a worktree deste card." };
     try {
+      e = await comWorktree(e);
       await commitar(e, titulo);
       // Entrega fora do repo (pasta do card): sem commit além da base não há PR a abrir (o GitHub a recusa). Sem ler a
       // base (ref sumida), segue para a PR como antes: o erro do gh é melhor que um "sem mudança" que não se conferiu.
@@ -714,11 +722,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const RECUSA = { erro: "Este repo não aceita envio direto na main." };
     let e = ler(conversa);
     if (!e?.branch) return { erro: "Não achei a worktree deste card." };
-    // Card parado em pr-pronta por 7 dias perde a worktree na limparParadas; a branch fica, então o preparar a recria.
-    if (!e.worktree || !existsSync(e.worktree)) {
-      try { await preparar({ conversa }); } catch (x) { return { erro: `Não consegui recriar a worktree deste card: ${String(x?.message ?? x)}` }; }
-      e = ler(conversa);
-    }
+    try { e = await comWorktree(e); } catch (x) { return { erro: x.message }; }
     if (e.repoTravado || ehSoLeitura(e.principal, soLeitura()) || ehSoLeitura(e.worktree, soLeitura())) return RECUSA;
     try {
       const dest = await (verificarDestino ?? ((x) => destinoPermitido(x, true)))(e);

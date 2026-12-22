@@ -1077,3 +1077,17 @@ test('limparParadas: sem conseguir guardar (conflito por resolver, identidade do
   assert.ok(existsSync(join(p.cwd, 'horas.txt')));
   assert.equal(cl.estadoDe(CONVERSA).worktree, p.cwd);
 });
+
+test('entregarCard: a worktree que a limpeza de 7 dias tirou volta da branch, e a PR abre', async (t) => {
+  let agora = Date.parse('2026-11-01T00:00:00Z');
+  const { cl, origem } = entrega(t, { extra: { agora: () => agora } });
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card', card: 7, etapa: 'dev' });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add m' });
+  agora += 8 * 86_400_000;
+  assert.deepEqual(await cl.limparParadas(), [p.cwd]);
+  const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x' });
+  assert.equal(r.pr, URL_PR, r.erro);
+  assert.match(git(origem, 'ls-tree', '--name-only', p.branch), /m\.txt/);
+  assert.match((await cl.entregarCard({ conversa: '99999999-8a52-4b7e-9d3a-1c2b3a4d5e6f', titulo: 'x', corpo: '' })).erro, /worktree/);
+});
