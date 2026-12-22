@@ -23,6 +23,7 @@ import { ambienteDoFilho } from "./ambiente.mjs";
 import { FALTOU_MEMORIA, comandoNoEscopo } from "./escopos.mjs";
 import { ehSoLeitura } from "./trava.mjs";
 import { pastaClaudeCode } from "../comum/caminhos.mjs";
+import { gravarAtomico } from "../comum/util.mjs";
 import { pegarTrava } from "../empresa/git-sync.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
@@ -190,7 +191,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       const d = ler(e.conversa);
       for (const k of ["navegador", "parado"]) { if (d && k in d) e[k] = d[k]; else delete e[k]; }
     }
-    mkdirSync(pastaEstado, { recursive: true }); writeFileSync(arquivo(e.conversa), JSON.stringify(e, null, 2));
+    gravarAtomico(arquivo(e.conversa), JSON.stringify(e, null, 2)); // meio arquivo perderia a branch da conversa
   };
   // `rede`: push/fetch precisam de credencial; o resto roda sem helper de credencial.
   // Todo git do servidor: hooks e fsmonitor desligados, e ambiente por allowlist (nada do .env).

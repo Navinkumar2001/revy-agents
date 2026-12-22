@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { criarCiclo, argumentosDoPushNaPadrao, portaoPadrao } from './ciclo.mjs';
@@ -1120,4 +1120,15 @@ test('entrouNaPadrao: diz o commit quando a branch do card está na main do orig
   assert.equal(await cl.entrouNaPadrao({ conversa: '99999999-8a52-4b7e-9d3a-1c2b3a4d5e6f' }), null);
   rmSync(origem, { recursive: true, force: true });
   await assert.rejects(cl.entrouNaPadrao({ conversa: CONVERSA }));
+});
+
+test('estado da conversa: gravação atômica, por troca de arquivo, sem truncar o que está em uso nem deixar sobra', async (t) => {
+  const { cl, c } = entrega(t);
+  await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card', card: 7 });
+  const pasta = pastaClaudeCode(c.raiz), arquivo = join(pasta, `${CONVERSA}.json`);
+  const antes = statSync(arquivo, { bigint: true }).ino;
+  await cl.preparar({ conversa: CONVERSA, etapa: 'dev' });
+  assert.notEqual(statSync(arquivo, { bigint: true }).ino, antes, 'o arquivo novo entrou no lugar do antigo, inteiro');
+  assert.equal(JSON.parse(readFileSync(arquivo, 'utf8')).etapa, 'dev');
+  assert.deepEqual(readdirSync(pasta).filter((n) => /tmp/.test(n)), []);
 });
