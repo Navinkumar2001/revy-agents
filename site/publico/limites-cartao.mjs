@@ -1,7 +1,7 @@
 // Cartão de limite: um item por assinatura de modelo (Claude, OpenCode Go) no pé da barra lateral, acima da pessoa:
 // a marca, a porcentagem usada da janela mais apertada e uma barrinha na cor do
 // estado. Passar o mouse, focar ou tocar abre o cartão de vidro ao lado, com uma linha por janela (sessão de 5h,
-// semana, mês). Dados de /api/limites (só o dono); sem dado, o item some.
+// semana, mês). Dados de /api/limites (só o dono); assinatura que o servidor não devolve não tem item.
 // Várias contas do Claude: o cartão lista todas, a padrão em cima marcada "em uso"; o item do trilho mostra a conta
 // que o dono escolheu em "Mostrar no menu" (gravada no servidor), ou a padrão.
 // Leitura velha (mais de 30 min, ou janela que renovou depois dela) é relida sozinha ao abrir o cartão: o Claude, conta por
@@ -208,7 +208,7 @@ async function atualizarProvedor(id, { todas, so = null }) {
   if (id !== 'claude') {
     leitura[id] = {}; pintarIcones();
     const r = await fetch('/api/limites?atualizar=1', { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
-    if (!aceitar(r)) erroDe[id] = 'Não consegui ler o OpenCode agora. Tente de novo em instantes.';
+    if (!aceitar(r) || !dados.provedores.find((x) => x.id === id)?.contas[0]?.lidoEm) erroDe[id] = 'Não consegui ler o OpenCode agora. Tente de novo em instantes.';
     leitura[id] = null; pintarIcones(); return;
   }
   const falhas = [];

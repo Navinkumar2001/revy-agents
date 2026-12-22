@@ -142,7 +142,7 @@ export function linhaDosTestes(testes) {
   const quais = testes.length
     ? `Antes de terminar, rode você mesmo, um arquivo por vez (\`node --test <arquivo>\`), os testes que a checagem do servidor vai rodar:\n${testes.map((t) => `- ${t}`).join("\n")}\nTeste ligado ao que você mudar (mesmo nome do arquivo ou que o importa) entra na checagem também.`
     : "Antes de terminar, rode você mesmo, um arquivo por vez (`node --test <arquivo>`), os testes ligados ao que você mudar (mesmo nome do arquivo ou que o importa): são esses que a checagem do servidor roda.";
-  return `${quais} Os de tela (\`*-layout.test.mjs\`) também rodam neste servidor, então precisam passar aqui.`;
+  return `${quais} Os de tela (\`*-layout.test.mjs\`) também rodam neste servidor, então precisam passar aqui. Eles abrem o Chrome e gastam muita memória: rode só os casos do que você mudou (\`node --test --test-name-pattern="<nome>" <arquivo>\`), nunca o arquivo inteiro nem dois ao mesmo tempo; a checagem roda o resto.`;
 }
 // Volta com mais de um ticket (um lote, loteAtual): um subagente por ticket, e a checagem uma vez só, no fim, pelo Dev.
 export function comoFazerOLote(de, ate) {
@@ -155,6 +155,8 @@ export function comoFazerOLote(de, ate) {
 }
 const LINHA_DO_COMMIT ="A última linha da sua resposta é `Commit: <resumo em inglês do que mudou, no imperativo, até 60 caracteres, sem as palavras Claude, painel ou panel>`.";
 const CONTE_O_QUE_FAZ = "Enquanto trabalha, fale com o dono em português simples, sem termos técnicos nem nome de arquivo: uma frase ao começar, dizendo o que vai fazer, e uma a cada parte que terminar. Nada de narrar comando.";
+// O que a etapa deixa rodando morre com o processo dela: a etapa que "espera terminar" depois de encerrar volta sem o arquivo e trava.
+const NADA_DEPOIS = "Nada roda depois que você encerra: comando em segundo plano é parado na hora, e ninguém o retoma. Espere cada comando terminar (até 10 minutos por comando) antes de encerrar. O que depende de muito tempo passando, confira com relógio falso ou intervalo encurtado, não esperando no relógio real.";
 // O dono muda o escopo depois do plano (card 10: "só o plano" no Grill, "faz a limpeza" depois): o spec antigo não pode
 // vencer a fala nova, senão o QA barra pelo critério velho e o Dev desfaz o que o dono pediu.
 const ESCOPO_DO_DONO = (spec, decisoes) => `Se o dono mudou o que é para fazer depois do plano (numa mensagem, na volta do card ou respondendo a uma pergunta sua), atualize ${spec} antes de implementar: reescreva ou retire os critérios que a fala nova contradiz e acrescente os novos. Registre a mudança em ${decisoes}, com a fala dele entre aspas e a data. A fala mais recente do dono vale mais que o spec antigo: se o QA ou o Review pedirem para desfazer o que ele pediu, não desfaça; atualize o spec e diga isso na resposta.`;
@@ -250,6 +252,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
           tela,
           `No fim, suba a app numa porta livre que não seja 8787, 18789 nem 6080, abra no navegador com 390px de largura e tire um print só, da parte que mudou, com browser_take_screenshot sem \`filename\`: ele cai em ${join(pasta, "prints")}; renomeie com mv para rapida-<curto>.png e pare o que você subiu. Se não der, diga em uma frase e siga.`,
         ] : []),
+        NADA_DEPOIS,
         CONTE_O_QUE_FAZ,
         LINHA_DO_COMMIT,
       ].join("\n");
@@ -264,6 +267,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       ...(linhaDosTestes(extras.testes) ? [linhaDosTestes(extras.testes)] : []),
       SEM_COMMIT,
       SEM_ATALHO,
+      NADA_DEPOIS,
       CONTE_O_QUE_FAZ,
       LINHA_DO_COMMIT,
     ].join("\n");
@@ -284,6 +288,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "- C2 [fail] <título curto> — evidence: <o que viu>",
       "Use `[pending]` no lugar de `[pass]` só no critério cujo \"Como verificar\" exige o ambiente no ar (bot no Telegram, rotina agendada, site publicado) e que você não consegue conferir daqui; na evidence diga o que verificou localmente e o que falta conferir no ar. Nunca use `[pending]` por preguiça: o que dá para verificar aqui é `[pass]` ou `[fail]`.",
       "Antes de terminar, pare o que você subiu.",
+      NADA_DEPOIS,
       CONTE_O_QUE_FAZ,
     ].join("\n");
   }
@@ -304,6 +309,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "- R2 [non-blocking] src/b.mjs:40 — <texto>",
       "Sem achado, escreva a linha `None.` na seção.",
       "Bloqueante é só o que quebra um critério de aceite, a checagem, segurança ou dado; estilo e gosto são não bloqueantes.",
+      NADA_DEPOIS,
       CONTE_O_QUE_FAZ,
     ];
     const desc = (extras.descartados ?? []).map(textoDoItem).filter(Boolean);

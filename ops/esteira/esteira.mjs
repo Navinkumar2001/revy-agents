@@ -22,7 +22,7 @@ import { erro, ehObjeto as objeto } from "../comum/util.mjs";
 import { comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, mudarComAntes, reposUsados } from "./cards.mjs";
 import { linkDoCard } from "./avisos.mjs";
 import { criarNoAr } from "./no-ar.mjs";
-import { arquivosQueFalharam, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
+import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, esforcosDoCard, nomeDoEsforco, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
@@ -47,6 +47,15 @@ export const PERGUNTA_DO_REPO = "Em qual repo é este pedido?";
 // O Parar do painel no card (o mesmo Parar de todo agente): o motivo marca o card parado pelo dono, que a tela mostra como
 // "Parado" e não como "Travou". O card espera a próxima mensagem ou o Retomar, na mesma sessão.
 export const PARADO_PELO_DONO = "Você parou o card.";
+// O dono aprova escrevendo ("top", "tá ótimo, pode fazer"): só quando a mensagem inteira é um sim. Qualquer palavra fora daqui (um
+// "só muda", um "mas", um "não") ou uma pergunta faz dela um pedido, que vai ao agente como sempre.
+const SIM = new Set("sim ok okay okey blz beleza top show perfeito perfeita otimo otima excelente massa fechado fechou aprovo aprova aprovado aprovada aprovar gostei adorei amei bom boa pode manda bora segue".split(" "));
+const JUNTO_DO_SIM = new Set("ta esta ficou muito bem demais assim isso e a o de da do agora ja ai entao tela plano fazer faz seguir mandar ver cara mano valeu obrigado obrigada tudo".split(" "));
+export function ehUmSim(texto) {
+  if (typeof texto !== "string" || texto.includes("?")) return false;
+  const palavras = texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  return palavras.length <= 8 && palavras.some((p) => SIM.has(p)) && palavras.every((p) => SIM.has(p) || JUNTO_DO_SIM.has(p));
+}
 // A trava sem a skill de abertura fala com quem usa o painel: nada de VPS nem de comando.
 export const faltaASkill = (nome) => `Falta a skill ${nome} para esta etapa. Atualize o app ou fale com quem o instalou.`;
 // A fala que o Parar grava na conversa do card: o mesmo texto do Parar do chat (cartao.mjs o reconhece como parado).
@@ -138,6 +147,7 @@ export const SEM_TESTES = "O repo não tem testes (nem script test no package.js
 export const NADA_LIGADO = "Nenhum teste cobre o que esta volta mudou: a checagem não rodou nada. O último ticket roda os testes do card inteiro.";
 const LIMITE_PEDIDO = 20_000;
 const LIMITE_MENSAGEM = 4000;
+const TETO_DA_REPETICAO_MS = 5 * 60_000;
 // O gh da VPS roda o CI de novo (`gh run rerun --failed`, escopo workflow): conferido na VPS em 11 dez, portão da entrega 4.
 export const RODAR_CI_DE_NOVO = true;
 const SEM_RERUN = "O gh da VPS não tem permissão para rodar o CI de novo; a falha voltou direto ao Dev.";
@@ -1184,6 +1194,15 @@ export function criarEsteira({
     const r = await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem, sinal });
     return { comando: cmds.checagem, preparo: cmds.preparo, cwd, ...r };
   }
+  // Poucos testes caíram: roda só eles mais uma vez, no código do card. Devolve `{ falhas }` se passaram, senão null.
+  async function repetirNoCard(r, sinal) {
+    const de = comandoParaRepetir(r);
+    if (!de) return null;
+    try {
+      const x = await checagem.rodarChecagem({ cwd: r.cwd, preparo: null, checagem: de.comando, tempoMs: TETO_DA_REPETICAO_MS, sinal });
+      return passouNaRepeticao(x, de.nomes) ? { falhas: de.nomes } : null;
+    } catch { return null; }
+  }
   // A checagem do card falhou: roda em origin/main só os arquivos de teste que falharam (no `node --test`; senão o mesmo comando).
   // Devolve `{ falhas }` se a falha já existe lá, senão null.
   async function rodarNaBaseDoCard(r, sinal) {
@@ -1237,6 +1256,13 @@ export function criarEsteira({
     const desde = desdeDoCard(card, await eventos(banco, numero));
     const r = await naFase(numero, "testes", (sinal) => checar(card, juntos(entrada?.parar.signal, sinal), () => dizer(numero, "testes", LINHAS.testes), { desde }));
     if (r.travar) return travar(numero, r.travar, despacho);
+    // Teste que falha às vezes (22 dez 2026: três voltas do Dev, 25 min cada, por três testes instáveis diferentes): os que caíram
+    // rodam de novo, sozinhos. Passaram: segue como verde, com o aviso de quais foram.
+    let instaveis = null;
+    if (!r.ok && !ehOBrain(card.repo) && r.comando && r.cwd && !entrada?.parar.signal.aborted && !r.interrompida) {
+      instaveis = await naFase(numero, "testes", (sinal) => repetirNoCard(r, juntos(entrada?.parar.signal, sinal)));
+      if (instaveis) { r.ok = true; r.saida = ""; r.assinatura = ""; }
+    }
     // Falha que a main também tem não é do card: confere contra origin/main e, se for só isso, segue como verde.
     let daBase = null;
     // A base também é teste rodando (no 21 dez levou 20 min): fica na fase, e o Parar a corta.
@@ -1249,7 +1275,8 @@ export function criarEsteira({
     const mudou = houveMudanca;
     // O HEAD que passou na checagem: o QA e o Review não podem mudá-lo.
     const cabeca = r.ok ? ((await ciclo.cabecaDoCard?.({ conversa: card.conversa })) ?? null) : null;
-    await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou, ...(cabeca && { cabeca }), ...(r.semTestes && { semTestes: true }), ...(r.nadaLigado && { nadaLigado: true }), ...(daBase && { base: { falhas: daBase.falhas } }) });
+    await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou, ...(cabeca && { cabeca }), ...(r.semTestes && { semTestes: true }), ...(r.nadaLigado && { nadaLigado: true }), ...(daBase && { base: { falhas: daBase.falhas } }), ...(instaveis && { instaveis: instaveis.falhas }) });
+    if (instaveis) await avisarSoNoCard(numero, `Passou na segunda vez; segui. Teste que falha às vezes: ${instaveis.falhas.join("; ").slice(0, 300)}`, { interno: true });
     if (daBase) await avisarSoNoCard(numero, "Os testes que falharam já falham na main; segui.", { interno: true });
     if (r.semTestes) await avisarSoNoCard(numero, SEM_TESTES, { interno: true });
     if (r.nadaLigado) await avisarSoNoCard(numero, NADA_LIGADO, { interno: true });
@@ -2424,6 +2451,12 @@ export function criarEsteira({
       return { entregue: false, respondendo: true };
     }
     if (card.estado === "spec-para-aprovar") {
+      // Um sim vale pelo Aprovar. Antes ele ia ao Design como pedido de mudança: a mesma tela era refeita e mostrada de novo.
+      if (!anexos.length && ehUmSim(texto)) {
+        await aprovar(numero);
+        await naConversa(card, "user", texto);
+        return { entregue: false, reaberta: true, aprovado: true };
+      }
       const etapa = existsSync(join(pastaDeTrabalho(raiz, numero), "design.html")) ? "design" : "produto";
       await pedirMudanca(numero, completo, { etapa, fala: texto, anexos });
       return { entregue: false, reaberta: true };

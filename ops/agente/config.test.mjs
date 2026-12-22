@@ -186,6 +186,10 @@ test("navegador do app de desktop ('local'): o adaptador com as origens bloquead
   assert.ok(sem.agents.entries.ana.tools.deny.includes("playwright__*"));
   const com = montarConfig(dono, {}, undefined, { lia: "local" }, Date.now(), true, {}, [], {}, false, true, {}, [], [], { bloqueadas, comNavegadores: true });
   assert.deepEqual(com.mcp.servers.playwright.env, { BRAIN_PESSOA: "lia", BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_NAVEGADOR: "local", BRAIN_NAVEGADOR_PERFIL: "${BRAIN_NAVEGADOR_PERFIL}", PLAYWRIGHT_BROWSERS_PATH: "${PLAYWRIGHT_BROWSERS_PATH}" });
+  // No container, o Chromium do serviço: as mesmas origens bloqueadas, porque ele roda ao lado do painel.
+  const servico = montarConfig(dono, {}, undefined, { lia: "servico" }, Date.now(), false, {}, [], {}, false, true, {}, [], [], { bloqueadas }).mcp.servers.playwright;
+  assert.deepEqual(servico.args.slice(1), ["--blocked-origins", bloqueadas]);
+  assert.deepEqual(servico.env, { BRAIN_PESSOA: "lia", BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_NAVEGADOR: "servico" });
   // Sem opcoes.bloqueadas, valem as portas padrão do painel e do gateway: o adaptador local nunca sobe sem lista.
   const padrao = montarConfig(dono, {}, undefined, { lia: "local" }).mcp.servers.playwright.args;
   assert.ok(padrao[2].split(";").includes("http://127.0.0.1:8787"));
@@ -211,7 +215,7 @@ test("a CLI liga o navegador quando o dono tem token no painel, e não o põe na
   const r = mkdtempSync(join(tmpdir(), "config-"));
   mkdirSync(pastaConexoes(r), { recursive: true }); mkdirSync(join(r, "config"), { recursive: true });
   writeFileSync(arquivoPessoas(r), JSON.stringify({ gustavo: { dono: true } }));
-  const env = { ...process.env }; delete env.PLAYWRIGHT_MCP_EXTENSION_TOKEN;
+  const env = { ...process.env }; delete env.PLAYWRIGHT_MCP_EXTENSION_TOKEN; delete env.BRAIN_NAVEGADOR;
   const rodar = () => JSON.parse(execFileSync("node", [join(import.meta.dirname, "config.mjs"), "--raiz", r], { encoding: "utf8", env }));
   assert.equal(rodar().mcp.servers.playwright, undefined);
   writeFileSync(arquivoConexao(r, "navegador"), JSON.stringify({ tokens: { gustavo: "SEGREDO-123456" } }));

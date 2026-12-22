@@ -1,7 +1,7 @@
 # A Revy no Docker
 
 O painel, os agentes, as rotinas, o banco e o backup, com um comando. Precisa do Docker com o Compose 2 (no Windows e no
-Mac, o Docker Desktop), 4 GB de memória e 6 GB de disco.
+Mac, o Docker Desktop), 4 GB de memória e 8 GB de disco.
 
 ## Subir
 
@@ -14,6 +14,7 @@ docker compose logs -f revy    # endereço, usuário e a senha inicial, que apar
 
 Abra http://localhost:8787, entre e conecte um modelo em **Configurações**: a sua conta do Claude ou uma chave do
 DeepSeek. O programa do Claude é baixado na primeira subida, em segundo plano; o painel funciona enquanto isso.
+Se a internet cair no meio, ela tenta de novo sozinha.
 
 Para trocar a senha: `docker compose exec revy revy senha`.
 
@@ -25,9 +26,27 @@ Para escolher antes, ponha num arquivo `.env` ao lado do `compose.yml`:
 | `REVY_EMAIL` | assina o histórico do workspace | `<usuário>@revy.local` |
 | `REVY_SENHA` | senha do painel, 10 caracteres ou mais | a Revy gera uma |
 | `REVY_PORTA` | porta no seu computador | `8787` |
+| `REVY_NAVEGADOR` | `0` desliga o navegador da Revy, para máquina com pouca memória | ligado |
 | `TZ` | fuso das rotinas | `America/Sao_Paulo` |
 
 As três primeiras só valem na primeira subida.
+
+## O navegador da Revy
+
+A Revy tem um navegador próprio, e você o vê e usa no painel, no menu do seu nome, em **Tela**. Entre ali nos sites em que
+ela deve trabalhar: os logins ficam guardados e valem para todos os agentes. É um navegador só, então quem mexe na Tela
+enquanto um agente navega divide a página com ele.
+
+Quem entra no painel como dono usa esses logins. Prefira contas que você emprestaria a um assistente.
+
+## O agente Desenvolvedor
+
+Em **Configurações › GitHub**, clique em **Entrar no GitHub** e cole o código na página que abre. Com o Claude também
+conectado, o Desenvolvedor baixa um repositório, trabalha numa cópia separada e abre o PR com a sua conta.
+
+O código dele roda dentro do container, sem alcançar o resto do seu computador, mas alcança o que está ali: os arquivos e os
+logins da Revy. A imagem traz Node 24, Python 3 e git. Um projeto em outra linguagem ele lê e edita, mas só testa se você a
+puser na imagem.
 
 ## Ver com dados fictícios
 
@@ -99,11 +118,36 @@ Nos dois jeitos, http://localhost:8787 continua valendo na própria máquina. Pa
 ```sh
 docker compose stop             # para; os dados ficam
 docker compose up -d            # liga
-git pull && docker compose up -d --build    # atualiza
+ops/docker/atualizar.sh         # atualiza (abaixo)
 docker compose exec revy tail -n 50 /home/revy/brain/.git/brain-servico-gateway.log   # ou -painel, -timer, -backup
 ```
 
 `docker compose down` também não apaga nada. **`docker compose down -v` apaga tudo**, inclusive os backups.
+
+## Atualizar
+
+No Linux e no Mac, na pasta do motor:
+
+```sh
+ops/docker/atualizar.sh
+```
+
+Ele traz o código, monta a imagem nova, guarda um backup, troca os containers e espera a Revy responder. Se algo falha antes
+da troca, a versão de antes continua de pé. Se a versão nova não ficar de pé, ele diz onde ver o motivo; o backup de antes
+está no volume `backups`, e a rodada seguinte instala o conserto assim que ele sair. A troca interrompe o que os agentes
+estiverem fazendo.
+
+Para atualizar sozinha toda madrugada, rode `crontab -e` e ponha esta linha, com a pasta certa. Sem versão nova, nada
+reinicia; com a Revy parada, ele não mexe em nada.
+
+```
+30 4 * * * /home/voce/brain-motor/ops/docker/atualizar.sh >> "$HOME/revy-atualizar.log" 2>&1
+```
+
+No Windows, faça à mão: `docker compose exec revy revy backup` e depois `git pull` e `docker compose up -d --build`.
+
+Montar a imagem a cada versão ocupa disco. De vez em quando, `docker builder prune` apaga as sobras de montagem, inclusive
+as de outros projetos seus.
 
 ## Backup
 
@@ -131,7 +175,14 @@ Ela pede a chave. O usuário e a senha do painel voltam a ser os do backup. Se j
 recusa; com `--substituir` no fim, ele guarda um backup do que havia e põe o outro no lugar. A primeira subida depois
 disso demora uns minutos a mais.
 
-## O que ainda não vem
+## A imagem pronta
 
-- O navegador em que os agentes usam os seus logins, e o agente Desenvolvedor (falta o `gh` na imagem).
-- Imagem pronta para baixar: por enquanto ela é montada na sua máquina.
+Ainda não está publicada: ela sai quando o repositório abrir, para PC comum e para ARM (Mac com chip da Apple, VPS ARM). A
+partir daí, esta linha no `.env` troca os minutos de montagem por um download de uns 900 MB, e o `atualizar.sh` passa a baixar em vez de
+montar:
+
+```sh
+REVY_IMAGEM=ghcr.io/<dono do repositório>/revy:latest
+```
+
+Com ela, no Windows, a atualização é `git pull`, `docker compose pull` e `docker compose up -d`.

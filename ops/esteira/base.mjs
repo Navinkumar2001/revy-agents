@@ -89,6 +89,34 @@ export function arquivosQueFalharam(saida, comando) {
   return doComando.filter((a) => falhas.some((f) => (f.arquivo && mesmoArquivo(f.arquivo, a)) || (ARQUIVO_DE_TESTE.test(f.nome) && mesmoArquivo(f.nome, a))));
 }
 
+// Teste que falha às vezes: poucos testes caíram (até MAX_PARA_REPETIR), todos com nome e arquivo. Devolve o comando que roda só
+// eles, ou null quando a falha é outra coisa (arquivo que não carrega, crash, muitas falhas, saída incompleta): essa não se repete.
+// O nome vai no filtro com letras, números e espaços; o resto vira `.`, que casa com qualquer caractere e não diz nada ao shell.
+export const MAX_PARA_REPETIR = 3;
+export function comandoParaRepetir(r) {
+  if (r?.ok !== false || r.fase === "preparo" || r.interrompida) return null;
+  const texto = r.linhasDeFalha ?? r.saida, falhas = falhasDaSaida(texto);
+  if (!falhas.length || falhas.length > MAX_PARA_REPETIR || falhas.some((f) => !f.arquivo || ARQUIVO_DE_TESTE.test(f.nome))) return null;
+  const n = resumoDeFalhas(texto);
+  if (n == null || n > falhasBrutas(texto).length) return null;
+  const arquivos = arquivosQueFalharam(texto, r.comando);
+  if (!falhas.every((f) => arquivos.some((a) => mesmoArquivo(f.arquivo, a)))) return null;
+  const nomes = [...new Set(falhas.map((f) => f.nome))];
+  const filtro = nomes.map((nome) => `^${nome.replace(/[^\p{L}\p{N} ]/gu, ".")}$`).join("|");
+  return { comando: `node --test --test-name-pattern="${filtro}" ${arquivos.join(" ")}`, nomes };
+}
+// Passou na repetição: verde e com cada teste que tinha caído na saída, como passado. O filtro que não acha nenhum teste também
+// sai verde (o node conta o arquivo), e isso não é prova.
+export function passouNaRepeticao(r, nomes) {
+  if (r?.ok !== true || !nomes?.length) return false;
+  const passaram = new Set();
+  for (const linha of String(r.saida ?? "").split(/\r?\n/)) {
+    const m = /^ok \d+ - (.+)$/.exec(linha.trim()) ?? /^✔ (.+?)(?: \(\d+(?:\.\d+)?m?s\))?$/.exec(linha.trim());
+    if (m) passaram.add(m[1].trim());
+  }
+  return nomes.every((n) => passaram.has(n));
+}
+
 // Tira do comando os `*.test.mjs` que não existem na base (teste novo do card). Sem nenhum arquivo de teste sobrando, null:
 // `node --test` sem argumento rodaria a suíte inteira.
 function comandoDaBase(comando, pasta) {

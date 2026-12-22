@@ -6,7 +6,7 @@
 // `terminal: false` tira o shell do dono: sem exec/process/Code Mode no agente, arquivos só na área privada e sem
 // Claude Code no Chat. Para rodar fora de uma VPS dedicada (o PC do cliente), onde o shell lê o disco todo.
 // `claudeSemTerminal: true` (app de desktop) devolve o Claude Code ao Chat mesmo com `terminal: false`, sem Bash e com
-// arquivos só na worktree da conversa (claudeNoChat; o modo sai em site/servidor/claude-code.mjs).
+// arquivos só na worktree da conversa e na pasta do agente (claudeNoChat; o modo sai em site/servidor/claude-code.mjs).
 // `local: true` marca a instalação no PC do cliente (sem VPS); `perfil` é o nome do perfil do OpenClaw (`~/.openclaw-<perfil>`),
 // que BRAIN_PERFIL, quando existe, sobrepõe; menos nos serviços da instalação local (ops/operacao/servico.mjs).
 // `repos` (ops/claude-code/so-leitura.mjs e repos.mjs): `soLeitura` são repos `dono/nome` de terceiros que o chat só lê (push

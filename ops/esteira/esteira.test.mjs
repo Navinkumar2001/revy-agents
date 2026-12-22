@@ -11,7 +11,7 @@ import { cardLigado, marcarFoco } from "../canal/telegram-cards.mjs";
 import { criarRotasEsteira } from "../../site/servidor/esteira.mjs";
 import { criarTelegramNoPainel } from "../../site/servidor/telegram-painel.mjs";
 import { criarAvisos } from "./avisos.mjs";
-import { corpoDaPR, criarEsteira, DESFAZER, PRAZO_DO_COMECO, faltaASkill, PARADO_PELO_DONO, JA_RESPONDIDA, MANTER, NADA_LIGADO, OUTRO_CARD, pendentes, PERGUNTA_DESFAZER, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, recomendadas, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
+import { corpoDaPR, criarEsteira, DESFAZER, ehUmSim, PRAZO_DO_COMECO, faltaASkill, PARADO_PELO_DONO, JA_RESPONDIDA, MANTER, NADA_LIGADO, OUTRO_CARD, pendentes, PERGUNTA_DESFAZER, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, recomendadas, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
 import { PASTA_SKILLS_DO_MOTOR } from "./skills-do-motor.mjs";
 import { criarVagas } from "../claude-code/vagas.mjs";
 import { LI } from "./voz.mjs";
@@ -2135,6 +2135,27 @@ test("falha que a main também tem segue como verde; falha só do card volta de 
   assert.equal((await lerCard(banco2, card2.numero)).volta, 1);
 });
 
+test("teste que falha às vezes: roda de novo sozinho; passou, o card segue sem volta e sem olhar a main; falhou de novo, volta ao Dev", { skip: semBanco }, async (t) => {
+  const caiu = { ok: false, saida: "ℹ fail 1", linhasDeFalha: "test at /srv/wt/ops/b.test.mjs:9:1\n✖ pisca (4ms)\nℹ fail 1", assinatura: "f" };
+  const detectar = () => ({ checagem: "node --test ops/a.test.mjs ops/b.test.mjs", preparo: "npm ci" });
+  for (const passa of [true, false]) {
+    const banco = await bancoDeTeste(t, { migrado: true });
+    let naBase = 0;
+    const m = montar(t, banco, { checar: [caiu, passa ? { ok: true, saida: "✔ pisca (3ms)\nℹ pass 1\nℹ fail 0", assinatura: "" } : caiu], base: { rodarNaBase: async () => { naBase++; return null; } }, detectar });
+    const card = await cardEm(m, banco);
+    semLinhaDeChecagem(m);
+    await rodada(m);
+    assert.equal(m.checagens[1].checagem, 'node --test --test-name-pattern="^pisca$" ops/b.test.mjs');
+    assert.equal(m.checagens[1].preparo, null, "as dependências já estão lá");
+    const ev = (await tipos(banco, card.numero, "checagem"))[0].dados;
+    assert.equal(ev.ok, passa);
+    assert.deepEqual(ev.instaveis, passa ? ["pisca"] : undefined);
+    assert.equal(naBase, passa ? 0 : 1);
+    assert.equal((await tipos(banco, card.numero, "volta")).length, passa ? 0 : 1);
+    assert.equal((await tipos(banco, card.numero, "aviso")).some((e) => e.dados.interno === true && /Teste que falha às vezes: pisca$/.test(e.dados.texto)), passa);
+  }
+});
+
 test("falha num node --test: a base recebe só os arquivos que falharam e compara pelas linhas de falha da saída inteira", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const pedidos = [];
@@ -3929,6 +3950,28 @@ test("mensagem com o plano esperando aprovação vale pelo Mudar o plano", { ski
   await ate(() => m.chamadas.length === 1);
   assert.equal(m.chamadas[0].etapa, "produto"); assert.match(m.chamadas[0].texto, /quero em PDF/);
   await m.esteira.ocioso();
+});
+
+test("ehUmSim: só quando a mensagem inteira é um sim", () => {
+  for (const x of ["top", "Top!", "sim", "ok 👍", "Tá ótimo, pode fazer", "perfeito", "ficou muito bom", "aprovado", "pode seguir", "gostei da tela, manda ver"]) assert.equal(ehUmSim(x), true, x);
+  for (const x of ["", "👍", "não", "top?", "pode mudar a cor", "Está bem legal. Só muda uma coisinha", "ok, mas troca o azul", "não ficou bom", "quero em PDF", "tela", "bom, e se fosse maior", "sim sim sim sim sim sim sim sim sim"]) assert.equal(ehUmSim(x), false, x);
+});
+
+test("um sim escrito com a tela esperando aprovação aprova: nada de Design de novo, e a fala fica na conversa", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: comTela(true) });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  assert.equal((await lerCard(banco, card.numero)).estado, "spec-para-aprovar");
+  const antes = m.chamadas.length;
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "top" }), { entregue: false, reaberta: true, aprovado: true });
+  const c = await lerCard(banco, card.numero);
+  assert.deepEqual([c.estado, c.etapa], ["na-fila", "dev"]);
+  assert.equal((await tipos(banco, card.numero, "aprovado")).length, 1);
+  assert.ok(m.regs.some(([, x]) => x.mensagens.some((y) => y.role === "user" && y.texto === "top")));
+  await rodada(m);
+  assert.equal(m.chamadas[antes].etapa, "dev");
+  assert.equal(m.chamadas.slice(antes).some((x) => x.etapa === "design" || x.etapa === "produto"), false);
 });
 
 test("mensagem com a tela esperando aprovação vai ao Design, sem o Produto", { skip: semBanco }, async (t) => {

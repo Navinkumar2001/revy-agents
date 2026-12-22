@@ -1656,29 +1656,36 @@ const ETAPAS_APROVACAO = [['grill', 'feita'], ['produto', 'feita'], ['design', '
 const comTela = (largura = 1440, altura = 900) => ({ largura, altura, banco: bancoDoCard, design: DESIGN_TESTE, preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Spec\n\nFazer a tela.', design: true, designVersao: 1 } }, PARA_APROVAR) }) });
 const PLANO_LONGO = '# Plano\n\n' + Array.from({ length: 60 }, (_, i) => `Passo ${i + 1}: fazer a parte ${i + 1} da tela.`).join('\n\n');
 const comPlanoLongo = (extra = {}) => ({ ...comTela(), preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: PLANO_LONGO, design: true, designVersao: 1 } }, PARA_APROVAR) }), ...extra });
-const botoesDaFala = (r) => r.p.locator('#esteira-ponta .es-aprovacao .cv-corpo > .es-aprovar').getByRole('button');
+const botoesDaFala = (r) => r.p.locator('#esteira-ponta .es-aprovacao .es-decidir > .es-acoes > button');
 
-test('design: com tela, a fala traz o link da tela, nenhum iframe, o plano recolhido e Aprovar por último, à direita', sem, async (t) => {
+test('design: com tela, a fala traz a miniatura isolada, o link da tela, o plano recolhido e Aprovar primeiro', sem, async (t) => {
   const r = await abrir(t, DO_CARD, comTela());
   const fala = r.p.locator('#esteira-ponta .es-aprovacao');
   await fala.waitFor();
   assert.match(await fala.innerText(), /A tela está pronta\. Dá uma olhada e me diz se posso fazer\./);
-  assert.equal(await r.p.locator('iframe').count(), 0);
+  // A miniatura é a tela de verdade, encolhida para caber, sem foco, clique nem acesso ao painel.
+  const mini = fala.locator('.es-mini iframe');
+  assert.deepEqual(await mini.evaluate((x) => [x.getAttribute('sandbox'), x.inert, x.getAttribute('src')]), ['allow-scripts', true, '/api/esteira/design?numero=7&v=1']);
+  assert.equal(await r.p.frameLocator('.es-mini iframe').locator('h1').textContent(), 'Tela de teste');
+  assert.equal(await r.p.frames().find((f) => /\/api\/esteira\/design/.test(f.url())).evaluate(() => self.origin), 'null');
+  const medida = await mini.evaluate((x) => { const a = x.getBoundingClientRect(), b = x.parentElement.getBoundingClientRect(); return [a.width - b.width, a.height - b.height].map(Math.abs); });
+  assert.ok(medida.every((d) => d <= 1), `a tela cabe inteira na miniatura: ${medida}`);
   assert.equal(await r.p.locator('#esteira-ponta .es-caixa').count(), 0);
   const link = fala.getByRole('link', { name: /Abrir a tela/ });
   assert.equal(await link.getAttribute('href'), '/api/esteira/design?numero=7&v=1');
   assert.equal(await link.getAttribute('target'), '_blank');
   assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
-  assert.match(await link.innerText(), /Abre em outra aba/);
-  // Linha preenchida, sem contorno.
-  assert.deepEqual(await link.evaluate((x) => { const c = getComputedStyle(x); return [c.borderTopWidth, c.textDecorationLine, c.display]; }), ['0px', 'none', 'grid']);
+  assert.equal(await link.getAttribute('aria-label'), 'Abrir a tela (abre em outra aba)');
+  // O clique em qualquer ponto da miniatura é o do link.
+  assert.equal(await mini.evaluate((x) => { const b = x.getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.classList.contains('es-tela'); }), true);
+  assert.deepEqual(await link.evaluate((x) => { const c = getComputedStyle(x); return [c.textDecorationLine, c.display]; }), ['none', 'flex']);
   assert.equal(await r.p.locator('details.es-plano').evaluate((d) => d.open), false);
   assert.equal(await r.p.getByRole('button', { name: 'Pedir mudança' }).count(), 0);
   assert.equal(await r.p.getByRole('button', { name: 'Mudar o spec' }).count(), 0);
-  // Fileira: secundário à esquerda, Aprovar por último, na ponta direita do texto.
-  assert.deepEqual(await botoesDaFala(r).allInnerTexts(), ['Mudar a tela', 'Aprovar']);
-  const corpo = await fala.locator('.cv-corpo').first().boundingBox(), aprovar = await r.p.getByRole('button', { name: 'Aprovar', exact: true }).boundingBox();
-  assert.ok(Math.abs(aprovar.x + aprovar.width - (corpo.x + corpo.width)) <= 2, 'Aprovar encosta na ponta direita');
+  // Fileira à esquerda, na linha do texto: Aprovar primeiro.
+  assert.deepEqual(await botoesDaFala(r).allInnerTexts(), ['Aprovar', 'Mudar a tela']);
+  const corpo = await fala.locator('.es-decidir').boundingBox(), aprovar = await r.p.getByRole('button', { name: 'Aprovar', exact: true }).boundingBox();
+  assert.ok(Math.abs(aprovar.x - corpo.x) <= 1, 'Aprovar começa na linha do texto');
   assert.equal(await r.p.locator('#esteira-ponta > .es-acoes').count(), 0);
   // "Mudar o plano" mora dentro do plano, depois do texto.
   await r.p.locator('details.es-plano summary').click();
@@ -1733,13 +1740,13 @@ test('design: o plano abre e fecha por escolha da pessoa, e a escolha sobrevive 
   assert.equal(await r.p.locator('details.es-plano').evaluate((d) => d.open), false);
 });
 
-test('design: sem tela, o plano vem aberto, a fala pergunta se pode fazer e a fileira só tem Pedir mudança e Aprovar', sem, async (t) => {
+test('design: sem tela, o plano vem aberto, a fala pergunta se pode fazer e a fileira só tem Aprovar e Pedir mudança', sem, async (t) => {
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ arquivos: { decisoes: '', spec: '# Plano', design: false } }, PARA_APROVAR) }) });
   await r.p.locator('.es-spec').waitFor();
   assert.match(await r.p.locator('#esteira-ponta .es-aprovacao').innerText(), /O plano está pronto\. Posso fazer\?/);
   assert.equal(await r.p.locator('details.es-plano').evaluate((d) => d.open), true);
   assert.equal(await r.p.locator('iframe, a.es-tela').count(), 0);
-  assert.deepEqual(await botoesDaFala(r).allInnerTexts(), ['Pedir mudança', 'Aprovar']);
+  assert.deepEqual(await botoesDaFala(r).allInnerTexts(), ['Aprovar', 'Pedir mudança']);
   assert.equal(await r.p.getByRole('button', { name: 'Mudar a tela' }).count(), 0);
   assert.equal(await r.p.getByRole('button', { name: 'Mudar o plano' }).count(), 0);
   assert.equal(r.gets.some((g) => g.startsWith('/api/esteira/design')), false);
@@ -4806,6 +4813,44 @@ test('na hora: no card sem etapa rodando, a fala, o campo vazio e o "pensando" v
   assert.equal(await r.p.locator('#conversa > .cv-msg.digitando').count(), 0, 'a resposta chegou: o "pensando" sai');
   const ordem = (await ordemT1(r.p)).filter((x) => x !== 'qa' && x !== 'review');
   assert.deepEqual(ordem.slice(-2), [texto, 'Troquei o verde por azul.']);
+  assert.deepEqual(r.erros, []);
+});
+
+// Em produção (22 dez 2026): a conversa estava sendo relida quando a fala saiu. A leitura, tirada antes do envio, chegou depois, com
+// uma fala nova do agente e sem a do dono; a seguinte trazia a do dono e a desenhava de novo.
+for (const respondendo of [true, false]) test(`na hora: no card, a leitura que já vinha quando a fala saiu não a mostra duas vezes (${respondendo ? 'servidor testando' : 'card parado'})`, sem, async (t) => {
+  const msgs = MENSAGENS_T1(), estado = { card: PRONTO({ qa: null, review: null }) };
+  const r = await abrir(t, DO_CARD, { preparar: cardParado(estado, msgs, { entregue: false, respondendo, id: 'm-1' }) });
+  await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+  await r.p.locator('.cv-msg', { hasText: 'Plano pronto.' }).waitFor();
+  const texto = 'os testes passaram?';
+  // A próxima leitura da conversa sai já com a fala nova do agente e só chega depois do envio.
+  let soltar, saiu; const solta = new Promise((ok) => { soltar = ok; }), noAr = new Promise((ok) => { saiu = ok; });
+  await r.p.route((u) => new URL(u).pathname === '/api/conversas' && /agente=/.test(u), async (rota) => {
+    const resposta = await rota.fetch(), corpo = await resposta.json();
+    for (const c of corpo.conversas) if (c.id === ID(7)) c.mensagens = msgs.map((m) => ({ ...m }));
+    saiu(); await solta;
+    await rota.fulfill({ response: resposta, json: corpo });
+  }, { times: 1 });
+  msgs.push(falaT('assistant', 'Vou rodar os testes.', Date.now()));
+  estado.card.card.atualizado = '2026-12-10T15:20:00Z';
+  await noAr;
+  await r.p.locator('#pedido').fill(texto);
+  await r.p.locator('#pedido').press('Enter');
+  await r.p.segurado.chegada;
+  soltar();
+  await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'Vou rodar os testes.' }).waitFor({ timeout: 8000 });
+  r.p.segurado.soltar();
+  await esperarPost(r, '/api/esteira/mensagem');
+  estado.card.card.atualizado = '2026-12-10T15:21:00Z';
+  await r.p.waitForTimeout(3500);
+  assert.equal((await telaDoEnvio(r.p, texto)).falas, 1, 'uma fala só');
+  assert.deepEqual((await ordemT1(r.p)).filter((x) => x !== 'qa' && x !== 'review').slice(-2), ['Vou rodar os testes.', texto], 'na ordem da conversa gravada');
+  // A mesma frase de outro aparelho é outra mensagem: essa entra.
+  msgs.push(falaT('assistant', 'Passaram.', Date.now()), falaT('user', texto, Date.now()));
+  estado.card.card.atualizado = '2026-12-10T15:22:00Z';
+  await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'Passaram.' }).waitFor({ timeout: 8000 });
+  assert.equal((await telaDoEnvio(r.p, texto)).falas, 2, 'a repetida de verdade aparece');
   assert.deepEqual(r.erros, []);
 });
 

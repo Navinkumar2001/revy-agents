@@ -49,11 +49,22 @@ export function criarSegredos(pasta = SEGREDOS) {
 
 const lerSenhaDoBanco = () => readFileSync(join(SEGREDOS, "banco"), "utf8").trim();
 
-// O shell do dono fica ligado: o que ele alcança é o container. "tela" é a do navegador, que a imagem ainda não traz.
+// O shell do dono fica ligado: o que ele alcança é o container.
 function criarCliente(ws) {
   const modelo = JSON.parse(readFileSync(join(MODELO_WORKSPACE, "config", "cliente.json"), "utf8"));
   mkdirSync(join(ws, "config"), { recursive: true });
-  gravarAtomico(join(ws, "config", "cliente.json"), JSON.stringify({ ...modelo, terminal: true, ocultar: ["tela", "whatsapp"] }, null, 2) + "\n");
+  gravarAtomico(join(ws, "config", "cliente.json"), JSON.stringify({ ...modelo, terminal: true, ocultar: ["whatsapp"] }, null, 2) + "\n");
+}
+
+// REVY_NAVEGADOR=0 desliga a tela virtual e o Chromium dela, para máquina com pouca memória.
+const comNavegador = (env) => env.REVY_NAVEGADOR !== "0";
+
+// O item Tela do painel acompanha o navegador; o resto do que a pessoa escondeu fica.
+function mostrarTela(ws, sim) {
+  const arquivo = join(ws, "config", "cliente.json"), cliente = JSON.parse(readFileSync(arquivo, "utf8"));
+  const atual = cliente.ocultar ?? [];
+  if (atual.includes("tela") !== sim) return;
+  gravarAtomico(arquivo, JSON.stringify({ ...cliente, ocultar: sim ? atual.filter((x) => x !== "tela") : ["tela", ...atual] }, null, 2) + "\n");
 }
 
 // A dona da demo é a da história (modelos/demo). `nome` vai nos commits e vira o usuário do painel.
@@ -85,6 +96,7 @@ export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco })
 
   const quem = quemEhODono(env);
   if (!temWorkspace(ws)) criarCliente(ws);
+  mostrarTela(ws, comNavegador(env));
   copiarModelo(ws);
   garantirGit(ws);
   const identidade = join(ws, "config", "identidade-git.json");
@@ -97,6 +109,7 @@ export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco })
   definirVariavel(ws, "BRAIN_DB_PORTA", "5432");
   definirVariavel(ws, "PAINEL_PORT", String(PORTA_DO_PAINEL));
   definirVariavel(ws, "PAINEL_DOMINIO", dominio);
+  definirVariavel(ws, "BRAIN_NAVEGADOR", comNavegador(env) ? "servico" : null);
   definirVariavel(ws, "BACKUP_DESTINO", BACKUPS);
   if (!lerVariaveis(ws).BACKUP_CHAVE) definirVariavel(ws, "BACKUP_CHAVE", randomBytes(32).toString("base64"));
   await prepararEnv(ws, { livre: async () => true });
@@ -106,6 +119,13 @@ export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco })
   const senhaNova = escolhida ? null : randomBytes(12).toString("base64url");
   definirSenha(ws, dono, senhaNova ?? escolhida);
   return { dono, senhaNova };
+}
+
+// O login do gh é o do git (o do Desenvolvedor, pelo painel). Na casa, e não na imagem: o git do servidor ignora a
+// configuração de sistema (ops/claude-code/git-seguro.mjs), e o backup não traz o .gitconfig.
+export function ligarGitAoGithub(casa) {
+  const r = spawnSync("git", ["config", "--file", join(casa, ".gitconfig"), "--replace-all", "credential.https://github.com.helper", "!gh auth git-credential", "gh auth git-credential"], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`não gravei o .gitconfig: ${r.stderr?.trim() || r.error?.code}`);
 }
 
 // O depends_on do compose espera o banco no `up`, mas não quando o Docker religa os containers sozinho.
@@ -123,8 +143,10 @@ async function semear(ws, banco, log) {
   try { await semearDemo(ws, { banco }); log("demo: a Duarte Contabilidade está pronta"); } catch (e) { log(`demo: ${e.message}`); }
 }
 
-// O Claude Code não vai na imagem: não é nosso para redistribuir. Baixa em segundo plano, numa versão fixa, para a casa.
-async function instalarClaude({ casa, motor, log }) {
+// O Claude Code não vai na imagem: não é nosso para redistribuir. Baixa em segundo plano, numa versão fixa, para a casa. São uns
+// 170 MB, e uma queda de rede no meio é comum (22 dez 2026, no Windows): tenta de novo sozinho, cada vez mais espaçado, até dar.
+export const ESPERAS_DO_CLAUDE_MS = [10_000, 60_000, 5 * 60_000, 15 * 60_000];
+export async function instalarClaude({ casa, motor, log, npm = rodarNpm, dormir = dormirDeVerdade }) {
   const versao = JSON.parse(readFileSync(join(motor, "package.json"), "utf8")).brain.claudeCode;
   const pasta = join(casa, ".local", "share", "claude-code"), pacote = join(pasta, "node_modules", "@anthropic-ai", "claude-code");
   const lerPacote = () => { try { return JSON.parse(readFileSync(join(pacote, "package.json"), "utf8")); } catch { return null; } };
@@ -139,9 +161,17 @@ async function instalarClaude({ casa, motor, log }) {
     p.on("error", (e) => ok({ status: 1, stdout: "", stderr: e.message }));
     p.on("close", (status) => ok({ status, stdout: "", stderr }));
   });
-  const r = await rodarNpm(["install", "--prefix", pasta, "--no-fund", "--no-audit", "--save-exact", `@anthropic-ai/claude-code@${versao}`], { cwd: pasta, executar });
-  const bin = lerPacote()?.bin?.claude;
-  if (r.status !== 0 || !bin) return log(`Claude: não baixou (${r.stderr.trim().split("\n").pop() || "sem detalhe"}); tento de novo na próxima subida`);
+  let bin;
+  for (let n = 1; ; n++) {
+    const r = await npm(["install", "--prefix", pasta, "--no-fund", "--no-audit", "--save-exact", `@anthropic-ai/claude-code@${versao}`], { cwd: pasta, executar });
+    bin = lerPacote()?.bin?.claude;
+    if (r.status === 0 && bin) break;
+    // O motivo é a primeira linha do erro que diz alguma coisa: em volta o npm põe código, pasta, comando e onde guardou o registro.
+    const motivo = String(r.stderr ?? "").split("\n").map((l) => l.replace(/^npm (error|ERR!)\s*/, "").trim()).find((l) => l && !/^(code|path|command|errno|syscall|signal)\b|complete log of this run/.test(l)) ?? "sem detalhe";
+    const espera = ESPERAS_DO_CLAUDE_MS[Math.min(n, ESPERAS_DO_CLAUDE_MS.length) - 1];
+    log(`Claude: o download não terminou; tento de novo sozinho em ${espera < 60_000 ? `${espera / 1000} s` : `${espera / 60_000} min`}. Se continuar, confira a internet e se há 1 GB livre no disco (${motivo})`);
+    await dormir(espera);
+  }
   mkdirSync(dirname(atalho), { recursive: true });
   rmSync(atalho, { force: true });
   symlinkSync(join(pacote, bin), atalho);
@@ -150,8 +180,9 @@ async function instalarClaude({ casa, motor, log }) {
 
 // ---- serviços ----
 
-export const SERVICOS_DO_CONTAINER = ({ ws, servico = null }) => [
+export const SERVICOS_DO_CONTAINER = ({ ws, servico = null, navegador = false }) => [
   ...SERVICOS_DO_APP,
+  ...(navegador ? ["xvfb", "novnc", "navegador"].map((nome) => ({ nome, sempre: true })) : []),
   ...(servico ? [{ nome: servico, sempre: true }] : []),
   {
     nome: "backup", aCadaMs: HORA_MS, atrasoMs: HORA_MS / 6, limiteMs: HORA_MS,
@@ -184,8 +215,10 @@ export async function atenderPedidos(ws, supervisor) {
 
 function ligarServicos({ ws, casa, motor, servico, log }) {
   rmSync(join(ws, PEDIDOS_DO_APP), { recursive: true, force: true }); // pedido de antes da parada não vale mais
+  // Depois de uma queda o Xvfb acharia a trava antiga com um pid que hoje é de outro processo, e não subiria.
+  for (const resto of ["/tmp/.X99-lock", "/tmp/.X11-unix/X99"]) rmSync(resto, { force: true });
   const supervisor = criarSupervisor({
-    servicos: SERVICOS_DO_CONTAINER({ ws, servico }),
+    servicos: SERVICOS_DO_CONTAINER({ ws, servico, navegador: comNavegador(process.env) }),
     iniciar: (nome) => abrirGrupo(process.execPath, [join(motor, "ops", "operacao", "servico.mjs"), "rodar", nome, "--raiz", ws], { cwd: ws, env: ambienteDosServicos(process.env, { ws, casa, motor, nome }) }),
     matar: matarGrupo,
     // As rodadas do timer sobem a cada minuto: no log ficam só as quedas e o que passou do limite.
@@ -204,6 +237,7 @@ function ligarServicos({ ws, casa, motor, servico, log }) {
 async function subir({ ws, casa, motor, log }) {
   const { dominio, servico } = enderecoPublico();
   const { dono, senhaNova } = await prepararWorkspace(ws, { senhaDoBanco: lerSenhaDoBanco() });
+  ligarGitAoGithub(casa);
   const banco = await abrirBanco(ws);
   try {
     await migrar(banco);
@@ -281,10 +315,10 @@ export async function restaurar({ ws, casa, arquivo, pedirChave, substituir = fa
     rmSync(dump);
     const perfil = lerCliente(workspace).perfil;
     trocarPasta(workspace, ws);
-    // Logins do Claude e do gh, com o caminho relativo à casa; o que sobra na raiz é o estado do OpenClaw.
-    for (const nome of [".claude", ".claude-contas", ".config"]) {
+    // Logins do Claude, do gh e do navegador, com o caminho relativo à casa; o que sobra na raiz é o estado do OpenClaw.
+    for (const nome of [".claude", ".claude-contas", ".config", ".local"]) {
       if (!existsSync(join(aberto, nome))) continue;
-      cpSync(join(aberto, nome), join(casa, nome), { recursive: true, force: true });
+      cpSync(join(aberto, nome), join(casa, nome), { recursive: true, force: true, verbatimSymlinks: true });
       rmSync(join(aberto, nome), { recursive: true, force: true });
     }
     trocarPasta(aberto, join(casa, `.openclaw${perfil ? `-${perfil}` : ""}`));

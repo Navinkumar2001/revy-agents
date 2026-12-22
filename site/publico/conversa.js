@@ -33,6 +33,7 @@ import { letraDaFonte, manchete, resumoDosPassos, separadorDeHora, tabelaEmCsv, 
 import { ligarSeletor, NOMES_DO_ESFORCO } from './seletor-modelo.mjs';
 import { ligarMenuMais } from './menu-mais.mjs';
 import { lidoHa } from './limites-formato.mjs';
+import { anelHtml } from './espera.mjs';
 import { ligarGaveta } from './gaveta-ajustes.mjs';
 import { corDoAgente } from './gaveta-dados.mjs';
 import { casarTurnos, mensagemAoVivo, rotuloDoTurno, turnoCortado, turnoGravavel } from './turnos.mjs';
@@ -1264,11 +1265,14 @@ function pintarRotina(card, estado, dados = {}) {
 }
 async function decidirRotina(card, acao) {
   const botoes = [...card.querySelectorAll('button')], aviso = card.querySelector('.cv-rotina-aviso');
+  // O botão clicado mostra o anel e o que está acontecendo até o servidor responder; no erro volta ao rótulo dele.
+  const clicado = card.querySelector(acao === 'criar' ? '.cv-rotina-sim' : '.cv-rotina-nao'), rotulo = clicado.textContent;
   botoes.forEach(b => { b.disabled = true; }); aviso.textContent = '';
+  clicado.setAttribute('aria-busy', 'true'); clicado.innerHTML = anelHtml(16); clicado.append(acao === 'criar' ? 'Criando…' : 'Descartando…');
   try {
     await pedir(`/api/fila/${acao === 'criar' ? 'aprovar' : 'recusar'}`, { id: card.dataset.id });
     pintarRotina(card, acao === 'criar' ? 'criada' : 'nao-criada', { nome: card._nome });
-  } catch (e) { aviso.textContent = e.message; botoes.forEach(b => { b.disabled = false; }); agendarRotinas(); }
+  } catch (e) { aviso.textContent = e.message; clicado.removeAttribute('aria-busy'); clicado.textContent = rotulo; botoes.forEach(b => { b.disabled = false; }); agendarRotinas(); }
 }
 // Skill proposta na conversa (módulo guardarSkill): o servidor já a pôs na fila (o sino mostra a mesma); aqui ela vira cartão
 // depois da fala do agente que a trouxe, com Aprovar e Ajustar. Nome, quando e conteúdo entram só por textContent. O módulo
@@ -2813,26 +2817,28 @@ function desenharEsteira() {
   if (eco) { const vivo = emCurso.get(conversa)?.pendente; porNoLugar(ecoDaPergunta(card, eco, falasAntes), 'eco', vivo?.isConnected ? vivo : ponta); }
   if (aberta) poe(`pergunta:${aberta.id}`, pintarPergunta(card, aberta, respostasDaPergunta(aberta), falasAntes));
   if (card.estado === 'spec-para-aprovar') {
-    // Uma fala do agente, sem caixa: a tela vai por link (abre em outra aba) e o plano fica num <details>, aberto só quando não há tela.
+    // Uma fala do agente, sem caixa: a miniatura da tela (o clique abre inteira, em outra aba), a decisão e o plano num <details>, aberto só quando não há tela.
     const comTela = arquivos?.design === true;
     const bloco = elemento('section', undefined, 'es-conversa es-aprovacao'); bloco.setAttribute('aria-label', comTela ? 'Tela e plano para aprovar' : 'Plano para aprovar');
     const { fala, corpo } = falaDoAgente(comTela ? 'A tela está pronta. Dá uma olhada e me diz se posso fazer.' : 'O plano está pronto. Posso fazer?');
-    if (comTela) corpo.append(html(designHtml(card.numero, arquivos.designVersao))); // escapado em esteira-conversa.mjs
+    const caixa = elemento('div', undefined, 'es-decidir'); corpo.append(caixa);
+    if (comTela) caixa.append(html(designHtml(card.numero, arquivos.designVersao))); // escapado em esteira-conversa.mjs
     const plano = elemento('details', undefined, 'es-plano'), resumo = elemento('summary', 'Ver o plano');
     plano.open = planoEscolhido?.numero === card.numero ? planoEscolhido.aberto : !comTela;
     resumo.addEventListener('click', () => { planoEscolhido = { numero: card.numero, aberto: !plano.open }; });
     const spec = elemento('div', undefined, 'es-spec'); renderTexto(spec, arquivos?.spec || 'O plano ainda não está na pasta do card.');
     plano.append(resumo, spec);
     // Abrir ou trocar o campo não repinta a ponta: o texto e o plano aberto ficam como estão.
-    const mudar = (etapa) => { pedindoMudanca = pedindoMudanca === etapa ? false : etapa; campoDeMudanca(corpo, comTela); };
+    const mudar = (etapa) => { pedindoMudanca = pedindoMudanca === etapa ? false : etapa; campoDeMudanca(caixa, comTela); };
     const pedido = (texto, etapa) => { const b = botaoDeAcao(texto, 'es-secundario', () => mudar(etapa)); b.dataset.mudar = etapa; return b; };
-    if (comTela) { const linha = elemento('div', undefined, 'es-acoes es-aprovar'); linha.append(pedido('Mudar o plano', 'produto')); plano.append(linha); }
-    corpo.append(plano);
-    const acoes = elemento('div', undefined, 'es-acoes es-aprovar');
-    acoes.append(comTela ? pedido('Mudar a tela', 'design') : pedido('Pedir mudança', 'produto'), botaoDeAcao('Aprovar', 'primary-button', () => agirNoCard('/api/esteira/aprovar')));
-    corpo.append(acoes);
+    if (comTela) { const linha = elemento('div', undefined, 'es-acoes'); linha.append(pedido('Mudar o plano', 'produto')); plano.append(linha); }
+    const acoes = elemento('div', undefined, 'es-acoes');
+    acoes.append(botaoDeAcao('Aprovar', 'primary-button', () => agirNoCard('/api/esteira/aprovar')), comTela ? pedido('Mudar a tela', 'design') : pedido('Pedir mudança', 'produto'));
+    // Com tela, o plano é o detalhe: vai na fileira, depois dos botões. Sem tela, ele é o que se lê: vem antes da decisão.
+    if (comTela) acoes.append(plano); else caixa.append(plano);
+    caixa.append(acoes);
     bloco.append(fala); poe('aprovacao', bloco);
-    campoDeMudanca(corpo, comTela, antes);
+    campoDeMudanca(caixa, comTela, antes);
   }
   const gasto = card.estado === 'pr-pronta' || card.estado === 'feito' ? linhaDeGasto(c.gasto, { tecnico: tecnicoLigado() }) : null;
   if (gasto) poe('gasto', elemento('p', gasto, 'es-gasto'));
@@ -3204,6 +3210,13 @@ function aplicarMensagens(id, novo) {
   }
   if (mudou) renderHist();
 }
+// A fala do dono que está na tela sem estar em `atuais`: uma leitura tirada antes do envio chegou depois e a deixou de fora. A
+// gravada é ela, não outra. Bolhas a mais que falas com o mesmo texto dizem que há uma assim; a mesma frase mandada de novo, não.
+function falaSolta(m) {
+  if (m.role !== 'user') return null;
+  const base = baseDaFala(m.role, m.texto), els = [...$('conversa').querySelectorAll(':scope > .cv-msg.user')].filter(el => el._base === base);
+  return els.length > atuais.filter(a => a.role === 'user' && baseDaFala(a.role, a.texto) === base).length ? els.findLast(el => !el._salva) ?? null : null;
+}
 function acrescentar(novas) {
   // Chegou fala do agente: o "pensando" da fala do dono já respondeu. Fala do dono (de outro aparelho) entra antes dele.
   if (novas.some(m => m.role === 'assistant')) tirarPensandoDoCard(conversa);
@@ -3215,7 +3228,9 @@ function acrescentar(novas) {
   if (trocandoEco) { respondida = null; $('conversa').querySelector(':scope > .es-eco')?.remove(); }
   try {
     for (const m of novas) {
+      const solta = falaSolta(m);
       atuais.push(m);
+      if (solta) { atualizarSalva(solta, m); continue; }
       const aVista = m.role === 'assistant' && emCurso.get(conversa)?.passos?.mostra?.(m.texto);
       // A resposta do passo que acabou de fechar é a fala ao vivo dele, no mesmo elemento (terminarEtapa).
       const fechando = turnoFechando.get(conversa);
@@ -4410,7 +4425,9 @@ function pintarFalas(msgs) {
     const k = chaves.findLast((c, i) => msgs[i].role === 'assistant' && !msgs[i].andamento && !tem.has(c));
     if (k) { f.el._lugar = k; f.el._vivo = true; atuaisNaTela.push(f.el); }
   }
-  const fim = vivo?.isConnected ? vivo : pensando?.isConnected ? pensando : $('esteira-ponta');
+  // A fala do dono que acabou de sair e a leitura ainda não traz: o que veio nela foi dito antes, e entra acima.
+  const saindo = [...c.querySelectorAll(':scope > .cv-msg.user')].find(el => el._base !== undefined && !el._salva && !bases.has(el._base));
+  const fim = vivo?.isConnected ? vivo : saindo ?? (pensando?.isConnected ? pensando : $('esteira-ponta'));
   const novas = [];
   const pares = msgs.map((m, i) => ({ m, k: chaves[i] }));
   const els = reconciliar(c, pares, { chave: x => x.k, atuais: atuaisNaTela, fim, criar: x => { const d = montarSalva(x.m); if (x.m.role === 'assistant' && emCurso.get(conversa)?.passos?.mostra?.(x.m.texto)) d.classList.add('sem-entrada'); novas.push([d, x.m]); return d; }, atualizar: (el, x) => atualizarSalva(el, x.m) });

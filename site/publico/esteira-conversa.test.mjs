@@ -153,13 +153,14 @@ test('discordanciaHtml: o motivo do Dev e os dois botões com data-decisao', () 
   assert.match(html, /Por quê/);
 });
 
-test('designHtml: só um link para a rota do design, em outra aba, sem iframe', () => {
+test('designHtml: a miniatura isolada e só para ver, e um link para a rota do design em outra aba', () => {
   const html = designHtml(7);
-  assert.doesNotMatch(html, /<iframe|<script|sandbox/);
+  assert.doesNotMatch(html, /<script|allow-same-origin/);
+  assert.match(html, /<iframe sandbox="allow-scripts" src="\/api\/esteira\/design\?numero=7"[^>]* inert>/);
   assert.match(html, /<a [^>]*href="\/api\/esteira\/design\?numero=7"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
   assert.equal((html.match(/<a /g) ?? []).length, 1);
   assert.match(texto(html), /Abrir a tela/);
-  assert.match(texto(html), /Abre em outra aba/);
+  assert.match(html, /aria-label="Abrir a tela \(abre em outra aba\)"/);
 });
 
 test('designHtml: a versão da tela entra no link, para ele mudar quando o Design reescreve; o número é escapado', () => {

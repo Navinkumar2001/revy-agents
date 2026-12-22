@@ -19,7 +19,10 @@ export const NAVEGADORES = Object.freeze([
 // Chromium do app, que abre na tela da pessoa.
 const DA_VPS = ["nenhum", "vps-playwright", "pc-playwright"];
 const DO_APP = ["nenhum", "local-playwright"];
-export const navegadoresDoLugar = (env = process.env) => NAVEGADORES.filter((n) => (noApp(env) ? DO_APP : DA_VPS).includes(n.id));
+// No container roda o mesmo serviço da VPS; o túnel do PC, não.
+const DO_CONTAINER = ["nenhum", "vps-playwright"];
+const noContainer = (env) => env.BRAIN_SUPERVISOR === "docker";
+export const navegadoresDoLugar = (env = process.env) => NAVEGADORES.filter((n) => (noApp(env) ? DO_APP : noContainer(env) ? DO_CONTAINER : DA_VPS).includes(n.id));
 export const navegadorPadrao = (env = process.env) => (noApp(env) ? "local-playwright" : "vps-playwright");
 // A escolha guardada na conversa, se vale onde o motor roda; senão (nada guardado, ou a escolha de outro lugar) o padrão.
 export const navegadorDaConversa = (guardado, env = process.env) => (navegadoresDoLugar(env).some((n) => n.id === guardado) ? guardado : navegadorPadrao(env));
@@ -118,7 +121,7 @@ export async function disponiveis({ env = process.env, sondar = sondarHttp } = {
     sondar(portaDoPc(env)),
   ]);
   return navegadoresDoLugar(env).map(({ id, nome }) => {
-    if (id === "vps-playwright" && !vpsOk) return { id, nome, ok: false, motivo: `Navegador da VPS desligado: ligue o serviço ${lerCliente().prefixoUnits}navegador.` };
+    if (id === "vps-playwright" && !vpsOk) return { id, nome, ok: false, motivo: noContainer(env) ? "Navegador desligado. Se o .env do compose tem REVY_NAVEGADOR=0, tire a linha e rode docker compose up -d." : `Navegador da VPS desligado: ligue o serviço ${lerCliente().prefixoUnits}navegador.` };
     if (id === "pc-playwright" && !pcOk) return { id, nome, ok: false, motivo: "PC desconectado: rode o navegador-pc no Windows." };
     return { id, nome, ok: true };
   });

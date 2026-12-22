@@ -27,7 +27,7 @@ export const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_A
 export const TOOLS = "Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch";
 export const TOOLS_LEITURA = "Read,Glob,Grep,Skill,ToolSearch";
 // Chat sem shell (app de desktop com `terminal: false` e `claudeSemTerminal`): as TOOLS menos o Bash. O --restricted prende
-// Read/Edit/Write à worktree da conversa; web e conexões vêm pelos MCPs da entrada. `null` = o cálculo de sempre (argumentos).
+// Read/Edit/Write à worktree da conversa e à pasta do agente; web e conexões vêm pelos MCPs da entrada. `null` = o cálculo de sempre (argumentos).
 export const TOOLS_SEM_SHELL = TOOLS.split(",").filter((t) => t !== "Bash").join(",");
 export const toolsDoChat = ({ semShell = false, leitura = false, ajudantes = false } = {}) =>
   semShell ? `${leitura ? TOOLS_LEITURA : TOOLS_SEM_SHELL}${ajudantes ? ",Agent" : ""}` : null;
@@ -341,7 +341,14 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
         }
       }
     };
-    const emitir = (l) => { controle(l); const eventos = fluxo.linha(l); if (!avisouSessao && fluxo.sessao()) { avisouSessao = true; try { aoSessao(fluxo.sessao()); } catch { /* idem */ } } for (const e of eventos) { try { aoEvento(e); } catch { /* o painel não derruba o turno */ } } };
+    // --resume de sessão com tarefa em segundo plano que morreu com o processo anterior: antes de ler o pedido, o claude abre um
+    // turno vazio para o aviso dela e dá um `result` só dele (`origin.kind: "task-notification"`). Não é a resposta ao pedido: não
+    // conta nem vai ao fluxo. Fechar ali cortava o turno de verdade no `esperaDoFechamento`.
+    const avisoDeTarefa = (l) => {
+      if (!emFluxo || !aLer.some((m) => m.id === null) || !l.includes('"task-notification"')) return false;
+      try { const o = JSON.parse(l); return o?.type === "result" && o.origin?.kind === "task-notification"; } catch { return false; }
+    };
+    const emitir = (l) => { if (avisoDeTarefa(l)) return; controle(l); const eventos = fluxo.linha(l); if (!avisouSessao && fluxo.sessao()) { avisouSessao = true; try { aoSessao(fluxo.sessao()); } catch { /* idem */ } } for (const e of eventos) { try { aoEvento(e); } catch { /* o painel não derruba o turno */ } } };
     filho.stdout.setEncoding("utf8");
     filho.stdout.on("data", (p) => { armar(); resto += p; let i; while ((i = resto.indexOf("\n")) >= 0) { emitir(resto.slice(0, i)); resto = resto.slice(i + 1); } });
     filho.stderr.on("data", (p) => { erros = (erros + p).slice(-2000); });

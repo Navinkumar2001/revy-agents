@@ -1,7 +1,8 @@
 // Quanto resta das assinaturas de modelo do dono, para o cartão de limite no pé do trilho (limites-cartao.mjs).
 // Claude: o uso que o Claude Code já grava por conta (ops/claude-code/limites.mjs), sem chamada nova.
 // OpenCode Go: GET /zen/go/v1/usage com a chave do plano, lido aqui no servidor (a chave nunca vai ao navegador),
-// com timeout, e guardado aqui: pedir o uso devolve o guardado, e só `atualizar` (o botão, a leitura automática) relê. Provedor sem leitura válida fica de fora: sem dado, o ícone some.
+// com timeout, e guardado aqui: pedir o uso devolve o guardado, e só `atualizar` (o botão, a leitura automática) relê. Com a chave e sem
+// leitura válida ele entra vazio, como a conta do Claude sem leitura: o item fica no trilho, com o Atualizar à mão. Sem a chave, some.
 import { lerLimites as lerLimitesPadrao } from '../../ops/claude-code/limites.mjs';
 import { lerContas as lerContasPadrao } from '../../ops/claude-code/contas.mjs';
 import { join } from 'node:path';
@@ -84,7 +85,8 @@ export function criarLimitesProvedores({ raiz, env = process.env, buscar = fetch
       emVoo ??= lerOpencode().then((valor) => { tentadoEm = agora(); guardado = valor ?? guardado; }).finally(() => { emVoo = null; });
       await emVoo;
     }
-    return guardado && { ...guardado, janelas: guardado.janelas.map((j) => (j.renovaEm !== null && j.renovaEm <= agora() ? { ...j, uso: null, vencida: true } : j)) };
+    if (!guardado) return { janelas: [], lidoEm: null };
+    return { ...guardado, janelas: guardado.janelas.map((j) => (j.renovaEm !== null && j.renovaEm <= agora() ? { ...j, uso: null, vencida: true } : j)) };
   }
 
   function claude() {

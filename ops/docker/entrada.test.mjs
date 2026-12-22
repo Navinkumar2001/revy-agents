@@ -9,7 +9,7 @@ import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 import { quemEntra } from "../pessoas/senha.mjs";
 import { PEDIDOS_DO_APP } from "../operacao/servico.mjs";
-import { ambienteDosServicos, atenderPedidos, criarSegredos, enderecoPublico, prepararWorkspace, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
+import { ambienteDosServicos, atenderPedidos, criarSegredos, enderecoPublico, ESPERAS_DO_CLAUDE_MS, instalarClaude, ligarGitAoGithub, prepararWorkspace, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
 
 function pasta(t) {
   const base = mkdtempSync(join(tmpdir(), "docker-"));
@@ -31,7 +31,8 @@ test("primeira subida: workspace pronto, dono com senha gerada, banco pela rede 
   assert.ok(env.OPENCLAW_GATEWAY_TOKEN);
   assert.equal(cliente.local, true);
   assert.equal(cliente.terminal, true);
-  assert.deepEqual([...cliente.ocultar], ["tela", "whatsapp"]);
+  assert.deepEqual([...cliente.ocultar], ["whatsapp"]);
+  assert.equal(env.BRAIN_NAVEGADOR, "servico");
   assert.equal(execFileSync("git", ["status", "--porcelain"], { cwd: ws, encoding: "utf8" }), "");
 });
 
@@ -59,6 +60,36 @@ test("REVY_SENHA curta: diz o mínimo e não cria nada", async (t) => {
 test("na demo a dona é a da história, diga o que disser REVY_DONO", async (t) => {
   const r = await prepararWorkspace(join(pasta(t), "brain"), { env: { REVY_DEMO: "1", REVY_DONO: "Ana" }, senhaDoBanco: "x" });
   assert.equal(r.dono, "marina");
+});
+
+// O erro de verdade de 22 dez 2026: o pacote grande caiu no meio, e o npm o deixou passar por ser opcional.
+const CAIU = `npm error code 1
+npm error path /home/revy/.local/share/claude-code/node_modules/@anthropic-ai/claude-code
+npm error command failed
+npm error command sh -c node -e "require('./install.cjs')"
+npm error [postinstall] Native package not found in full, because the disk is full or the download was cut off. Install again.
+npm error A complete log of this run can be found in: /home/revy/.npm/_logs/x-debug-0.log
+`;
+test("o Claude que não baixou inteiro é baixado de novo sozinho, com o motivo no registro", async (t) => {
+  const casa = pasta(t), motor = pasta(t), linhas = [], esperas = [];
+  writeFileSync(join(motor, "package.json"), JSON.stringify({ brain: { claudeCode: "1.2.3" } }));
+  let vez = 0;
+  const npm = async (args) => {
+    if (++vez <= 5) return { status: 1, stderr: CAIU };
+    const pacote = join(args[args.indexOf("--prefix") + 1], "node_modules", "@anthropic-ai", "claude-code");
+    mkdirSync(pacote, { recursive: true });
+    writeFileSync(join(pacote, "claude"), "");
+    writeFileSync(join(pacote, "package.json"), JSON.stringify({ version: "1.2.3", bin: { claude: "claude" } }));
+    return { status: 0, stderr: "" };
+  };
+  const instalar = () => instalarClaude({ casa, motor, log: (l) => linhas.push(l), npm, dormir: async (ms) => { esperas.push(ms); } });
+  await instalar();
+  assert.deepEqual(esperas, [...ESPERAS_DO_CLAUDE_MS, ESPERAS_DO_CLAUDE_MS.at(-1)], "espaça e não desiste");
+  assert.match(linhas[1], /tento de novo sozinho em 10 s\. .*\(\[postinstall\] Native package not found in full/);
+  assert.equal(linhas.at(-1), "Claude: pronto; entre na sua conta em Configurações");
+  assert.ok(existsSync(join(casa, ".local", "bin", "claude")));
+  await instalar();
+  assert.equal(vez, 6, "já instalado: não baixa outra vez");
 });
 
 test("segredos: cria uma vez, legível para o Postgres, e não troca", (t) => {
@@ -119,6 +150,33 @@ test("só o serviço do endereço público sobe, e só o túnel recebe o token d
   const env = (nome) => ambienteDosServicos({ PATH: "/usr/bin", TUNNEL_TOKEN: "t" }, { ws: "/casa/brain", casa: "/casa", nome });
   assert.equal(env("tunel").TUNNEL_TOKEN, "t");
   for (const n of ["painel", "gateway", "dominio"]) assert.ok(!("TUNNEL_TOKEN" in env(n)), n);
+});
+
+test("o git da casa usa o login do gh, uma vez só, e o que a pessoa pôs no .gitconfig fica", (t) => {
+  const casa = pasta(t), arquivo = join(casa, ".gitconfig");
+  writeFileSync(arquivo, "[core]\n\teditor = nano\n");
+  ligarGitAoGithub(casa);
+  ligarGitAoGithub(casa);
+  const texto = readFileSync(arquivo, "utf8");
+  assert.equal(texto.match(/gh auth git-credential/g).length, 1);
+  assert.match(texto, /credential "https:\/\/github\.com"/);
+  assert.match(texto, /editor = nano/);
+});
+
+test("REVY_NAVEGADOR=0 tira a tela, o Chromium e o item do painel; voltar atrás os devolve", async (t) => {
+  const ws = join(pasta(t), "brain"), DA_TELA = ["xvfb", "novnc", "navegador"];
+  const nomes = (navegador) => SERVICOS_DO_CONTAINER({ ws: "/x", navegador }).map((s) => s.nome);
+  assert.ok(DA_TELA.every((n) => nomes(true).includes(n)));
+  assert.ok(!DA_TELA.some((n) => nomes(false).includes(n)));
+  await prepararWorkspace(ws, { env: { REVY_NAVEGADOR: "0" }, senhaDoBanco: "x" });
+  assert.ok(lerCliente(ws).ocultar.includes("tela"));
+  assert.ok(!lerVariaveis(ws).BRAIN_NAVEGADOR);
+  // O que a pessoa escondeu por conta própria fica como está.
+  const arquivo = join(ws, "config", "cliente.json"), c = JSON.parse(readFileSync(arquivo, "utf8"));
+  writeFileSync(arquivo, JSON.stringify({ ...c, ocultar: ["tela", "telegram"] }));
+  await prepararWorkspace(ws, { env: {}, senhaDoBanco: "x" });
+  assert.deepEqual([...lerCliente(ws).ocultar], ["telegram"]);
+  assert.equal(lerVariaveis(ws).BRAIN_NAVEGADOR, "servico");
 });
 
 test("pedidos: o de reinício só sai da pasta depois de atendido; o de subida, antes", async (t) => {

@@ -6,7 +6,7 @@ services:
   # Roda uma vez: cria a senha do banco no volume `segredos`.
   preparar:
     build: .
-    image: revy:local
+    image: ${REVY_IMAGEM:-revy:local}
     command: segredos
     network_mode: none
     volumes:
@@ -31,7 +31,7 @@ services:
       retries: 30
 
   revy:
-    image: revy:local
+    image: ${REVY_IMAGEM:-revy:local}
     restart: unless-stopped
     init: true
     # Fixo, e diferente do nome do serviço (que as outras máquinas da rede usam para achar esta). O gateway guarda no estado
@@ -45,6 +45,7 @@ services:
       REVY_EMAIL: ${REVY_EMAIL:-}    # vai nos commits do workspace; só vale na primeira vez
       REVY_SENHA: ${REVY_SENHA:-}    # senha do painel (10 ou mais); vazia: a Revy gera uma e mostra no log
       REVY_DEMO: ${REVY_DEMO:-}      # 1 sobe com uma empresa inventada (docs/docker.md)
+      REVY_NAVEGADOR: ${REVY_NAVEGADOR:-1} # 0 desliga o navegador da Revy, para máquina com pouca memória
       REVY_PORTA: ${REVY_PORTA:-8787}
       REVY_DOMINIO: ${REVY_DOMINIO:-} # endereço na internet, com o túnel abaixo ou com o compose.dominio.yml
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:-} # token do Cloudflare Tunnel

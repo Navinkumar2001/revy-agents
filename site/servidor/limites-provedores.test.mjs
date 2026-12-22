@@ -76,13 +76,23 @@ test('OpenCode: leitura que falha mantém o número e a hora de antes; a janela 
   assert.equal(criarLimitesProvedores({ raiz: 'x', env: {}, agora: () => t }).opencode(), null, 'sem a chave, não há OpenCode para ler');
 });
 
-test('ler: sem chave, com erro ou resposta torta, o OpenCode some', async () => {
-  const base = { raiz: 'x', agora: () => agora, lerLimites: () => ({}), lerContas: () => ({ contas: [] }) };
+test('ler: sem chave, o OpenCode fica de fora e nada é lido', async () => {
   let chamou = false;
-  assert.deepEqual((await criarLimitesProvedores({ ...base, env: {}, buscar: async () => { chamou = true; } }).ler()).provedores, []);
+  const lim = criarLimitesProvedores({ raiz: 'x', agora: () => agora, lerLimites: () => ({}), lerContas: () => ({ contas: [] }), env: {}, buscar: async () => { chamou = true; } });
+  assert.deepEqual((await lim.ler()).provedores, []);
   assert.equal(chamou, false);
-  for (const buscar of [async () => resposta({ type: 'error' }, 401), async () => resposta({ oi: 1 }), async () => { throw new Error('timeout'); }]) {
-    assert.deepEqual((await criarLimitesProvedores({ ...base, env: { OPENCODE_API_KEY: 'k' }, buscar }).ler()).provedores, []);
+});
+
+test('OpenCode: a primeira leitura depois de reiniciar falha e o item fica, sem leitura; a consulta da tela não relê, o atualizar sim', async () => {
+  for (const falha of [async () => resposta({ type: 'error' }, 401), async () => resposta({ oi: 1 }), async () => { throw new Error('timeout'); }]) {
+    let t = agora, fora = true, pedidos = 0;
+    const lim = criarLimitesProvedores({ raiz: 'x', agora: () => t, lerLimites: () => ({}), lerContas: () => ({ contas: [] }), env: { OPENCODE_API_KEY: 'k' }, buscar: async () => { pedidos++; return fora ? falha() : resposta(corpoOk); } });
+    const vazio = [{ id: 'opencode', nome: 'OpenCode Go', contas: [{ conta: null, janelas: [], lidoEm: null }] }];
+    assert.deepEqual((await lim.ler()).provedores, vazio);
+    fora = false; t += 60_000;
+    assert.deepEqual((await lim.ler()).provedores, vazio);
+    assert.equal(pedidos, 1, 'sem uso, a aba aberta não lê');
+    assert.deepEqual((await lim.ler({ atualizar: true })).provedores[0].contas, [{ conta: null, janelas: [{ id: 'sessao', uso: 0.1, renovaEm: agora + h }], lidoEm: t }]);
   }
 });
 

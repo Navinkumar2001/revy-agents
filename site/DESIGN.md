@@ -178,7 +178,7 @@ A conversa lê como troca de mensagens, não como log:
 - **Sem resposta:** o turno que falha nunca tira a mensagem da conversa. A pergunta fica onde estava, com o tracejado `--warn` da mensagem não lida, e embaixo, à direita, um ponto `--warn`, "Sem resposta: <motivo>" (a frase do servidor, sem o "Tente novamente") e o botão cheio "Tentar de novo", que põe a pergunta na frente da fila. Item da fila que falha fica igual, e a fila para ("A fila parou depois de um erro."); várias seguidas dividem o mesmo pé ("Sem resposta para estas: …"). A marca vai ao banco: a conversa reaberta mostra o mesmo.
 - **Seletor:** `seletor-modelo.mjs`. Abre um menu com três partes, nesta ordem: **Modelo** (rádios com ícone e nome; com o Claude marcado, as versões Opus, Sonnet, Haiku e Fable logo abaixo dele, num trilho de 4 partes iguais, sem número de versão), **Esforço** em pílulas e **Conta**. Modelo, versão e conta trocam na hora e deixam o menu aberto; o esforço fecha. Versões e contas só existem com o Claude marcado e abrem e fecham no lugar em 0,2s (`.cv-dobra`), sem movimento quando reduzido.
   - **Conta:** uma linha por conta, com o nome inteiro, ✓ na escolhida e duas barras de 5px, "5 horas" e "semana", na mesma grade para comparar de olho. A porcentagem usada está sempre escrita. A barra é neutra (`--muted`); a partir de 80% ela e o número ficam em `--warn`, e em 100%, em `--error`. Sem leitura, ou com a janela já renovada, a barra fica vazia e diz "sem leitura": nunca um número velho. Ao lado do título, "Uso lido há 5 min" (com várias contas, a leitura mais antiga) ou "Lendo o uso…". Enquanto as contas chegam, o lugar delas fica guardado. No card, só a conta dele, sem cara de botão.
-  - **Leitura do uso:** com o Claude ou o OpenCode em uso, o servidor relê todas as contas a cada 10 minutos (`leitura-do-uso.mjs`); parado, não lê. O menu e o cartão de limites da barra lateral mostram o mesmo número e a mesma idade, atualizados a cada minuto; abrir um dos dois com leitura de mais de 30 minutos relê.
+  - **Leitura do uso:** com o Claude ou o OpenCode em uso, o servidor relê todas as contas a cada 10 minutos (`leitura-do-uso.mjs`); parado, não lê. O menu e o cartão de limites da barra lateral mostram o mesmo número e a mesma idade, atualizados a cada minuto; abrir um dos dois com leitura de mais de 30 minutos relê. Assinatura ligada e ainda sem leitura (a primeira falhou) mantém o item na barra, com "–" e o Atualizar.
   - **Tamanho:** o menu vai no máximo do campo até o cabeçalho; o que não cabe rola por dentro, com uma sombra no pé. No toque e até 520px, versões e contas têm 44px. O foco é desenhado por dentro do item. Setas andam no grupo, Enter ou espaço escolhe, Esc fecha.
   - **Sem frase de rodapé:** só o card diz algo ("Fixo neste card." ou "Modelo fixo neste card. O esforço vale a partir da próxima etapa.").
 
@@ -190,6 +190,10 @@ A conversa lê como troca de mensagens, não como log:
 Vale para todo agente no chat comum, nos dois motores. O turno em curso fica gravado em disco; o painel que sobe retoma sozinho.
 - **Retomou:** a página que estava aberta (ou a que abre depois) segue no mesmo bloco de trabalho, sem recomeçar a lista. Entre os passos de antes e os de depois entra uma linha só, em cinza e menor que um passo, com o ícone de voltar e a frase "O painel reiniciou. Retomei de onde parei." (ou "…O agente seguiu trabalhando.", quando o gateway terminou o turno sozinho). Na tela larga um traço tracejado completa a linha até a borda; abaixo de 600px o traço sai.
 - **Não deu:** a fala do agente vira o aviso de atenção do chat (borda e fundo `--warn`, o mesmo da troca de motor) com "O painel reiniciou no meio desta resposta e não consegui continuar sozinho." e, só na última mensagem e com nada rodando, o botão "Continuar" (cor de ação, 36px, 44px no toque). Continuar manda "Continue de onde parou.", e a bolha do dono diz só isso; as mensagens do meio que o agente não leu o servidor junta numa nota que não aparece. O botão sai e o aviso fica no histórico.
+
+### Aprovação da tela e do plano no card (22 dez 2026)
+
+Sem caixa em volta: a miniatura da própria tela (até 440u, 16:9, `.es-mini`), com "Abrir a tela ↗" no rodapé dela e o clique valendo na miniatura toda; embaixo, numa fileira à esquerda, Aprovar (cheio), Mudar a tela e "Ver o plano" em texto, que abre na linha de baixo. Botões em pílula. Sem tela, o plano vem aberto e antes dos botões. A miniatura é um iframe `sandbox="allow-scripts"` e `inert`: mostra, não recebe foco nem clique. Escrever um sim no campo ("top", "tá ótimo, pode fazer") vale pelo Aprovar (`ehUmSim` em `esteira.mjs`); qualquer outra coisa é pedido de mudança.
 
 ### Pedido de aprovação no chat (20 dez 2026)
 
@@ -317,6 +321,15 @@ Criar e editar projeto (`/projetos`) abre com o crachá: a pastilha grande (88px
 A chave é o interruptor `.troca` de sempre, numa linha com título e uma frase de explicação (link para o caderno do
 agente em `/memoria`), no fim do bloco "Quem ele é", em todo tipo de agente (o Desenvolvedor e a Prospecção também). Na
 conversa, a anotação é uma linha pequena e apagada (`.cv-anotei`) no fim da mensagem, no tom das fontes; nunca um cartão.
+
+### Melhorar com IA (Quem ele é)
+
+No cabeçalho de "Quem ele é" (Novo agente e Configurar, todo agente), o botão "Melhorar com IA", o mesmo de Projetos: brilho preenchido, borda `--line-forte`, fundo `--hover`, 44px de altura. Ele nunca fica desabilitado por falta de texto: sem nada em "O que ele faz" nem em "Instruções", uma frase sob "O que ele faz" diz o que escrever e o foco vai para lá.
+- **Espera:** o botão vira "Melhorando…" com o brilho girando, os dois campos ficam só leitura e, sob as Instruções, entram o anel, "Cancelar" e o esqueleto no formato da sugestão. Criar e Salvar seguem valendo para o texto da pessoa.
+- **Sugestão:** caixa (14px) com borda `--ink`, a única da tela, para não se confundir com os campos. "É isso que você quer?", os dois textos como texto puro (`textContent`), as Instruções com rolagem própria só quando passam da altura. "Usar este texto" é a ação principal, "Descartar" a discreta; embaixo de uma linha, "O que mudar?" com "Gerar outra" (Enter vale). Nada no texto da pessoa muda antes de ela aceitar.
+- **Passagem:** o único movimento forte. A caixa se desenrola das Instruções; ao usar, os dois campos acendem uma vez, a caixa de Instruções cresce (até 360px) e fica "Texto trocado." com "Desfazer", que some se ela editar. Com movimento reduzido, troca direto.
+- **Erro:** a mensagem do servidor em `role="alert"`, no lugar da sugestão (ou dentro dela, se já havia uma). O texto fica.
+- **Descarte:** aplicar modelo ou ideia, Criar ou Salvar cancelam o pedido e fecham a sugestão; resposta atrasada é ignorada.
 
 ### Cadernos (Memória)
 
