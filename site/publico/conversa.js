@@ -3165,6 +3165,13 @@ function aplicarMensagens(id, novo) {
   }
   if (mudou) renderHist();
 }
+// A fala do dono que está na tela sem estar em `atuais`: uma leitura tirada antes do envio chegou depois e a deixou de fora. A
+// gravada é ela, não outra. Bolhas a mais que falas com o mesmo texto dizem que há uma assim; a mesma frase mandada de novo, não.
+function falaSolta(m) {
+  if (m.role !== 'user') return null;
+  const base = baseDaFala(m.role, m.texto), els = [...$('conversa').querySelectorAll(':scope > .cv-msg.user')].filter(el => el._base === base);
+  return els.length > atuais.filter(a => a.role === 'user' && baseDaFala(a.role, a.texto) === base).length ? els.findLast(el => !el._salva) ?? null : null;
+}
 function acrescentar(novas) {
   // Chegou fala do agente: o "pensando" da fala do dono já respondeu. Fala do dono (de outro aparelho) entra antes dele.
   if (novas.some(m => m.role === 'assistant')) tirarPensandoDoCard(conversa);
@@ -3176,7 +3183,9 @@ function acrescentar(novas) {
   if (trocandoEco) { respondida = null; $('conversa').querySelector(':scope > .es-eco')?.remove(); }
   try {
     for (const m of novas) {
+      const solta = falaSolta(m);
       atuais.push(m);
+      if (solta) { atualizarSalva(solta, m); continue; }
       const aVista = m.role === 'assistant' && emCurso.get(conversa)?.passos?.mostra?.(m.texto);
       // A resposta do passo que acabou de fechar é a fala ao vivo dele, no mesmo elemento (terminarEtapa).
       const fechando = turnoFechando.get(conversa);
@@ -4370,7 +4379,9 @@ function pintarFalas(msgs) {
     const k = chaves.findLast((c, i) => msgs[i].role === 'assistant' && !msgs[i].andamento && !tem.has(c));
     if (k) { f.el._lugar = k; f.el._vivo = true; atuaisNaTela.push(f.el); }
   }
-  const fim = vivo?.isConnected ? vivo : pensando?.isConnected ? pensando : $('esteira-ponta');
+  // A fala do dono que acabou de sair e a leitura ainda não traz: o que veio nela foi dito antes, e entra acima.
+  const saindo = [...c.querySelectorAll(':scope > .cv-msg.user')].find(el => el._base !== undefined && !el._salva && !bases.has(el._base));
+  const fim = vivo?.isConnected ? vivo : saindo ?? (pensando?.isConnected ? pensando : $('esteira-ponta'));
   const novas = [];
   const pares = msgs.map((m, i) => ({ m, k: chaves[i] }));
   const els = reconciliar(c, pares, { chave: x => x.k, atuais: atuaisNaTela, fim, criar: x => { const d = montarSalva(x.m); if (x.m.role === 'assistant' && emCurso.get(conversa)?.passos?.mostra?.(x.m.texto)) d.classList.add('sem-entrada'); novas.push([d, x.m]); return d; }, atualizar: (el, x) => atualizarSalva(el, x.m) });
