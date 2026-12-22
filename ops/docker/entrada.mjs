@@ -143,8 +143,10 @@ async function semear(ws, banco, log) {
   try { await semearDemo(ws, { banco }); log("demo: a Duarte Contabilidade está pronta"); } catch (e) { log(`demo: ${e.message}`); }
 }
 
-// O Claude Code não vai na imagem: não é nosso para redistribuir. Baixa em segundo plano, numa versão fixa, para a casa.
-async function instalarClaude({ casa, motor, log }) {
+// O Claude Code não vai na imagem: não é nosso para redistribuir. Baixa em segundo plano, numa versão fixa, para a casa. São uns
+// 170 MB, e uma queda de rede no meio é comum (22 dez 2026, no Windows): tenta de novo sozinho, cada vez mais espaçado, até dar.
+export const ESPERAS_DO_CLAUDE_MS = [10_000, 60_000, 5 * 60_000, 15 * 60_000];
+export async function instalarClaude({ casa, motor, log, npm = rodarNpm, dormir = dormirDeVerdade }) {
   const versao = JSON.parse(readFileSync(join(motor, "package.json"), "utf8")).brain.claudeCode;
   const pasta = join(casa, ".local", "share", "claude-code"), pacote = join(pasta, "node_modules", "@anthropic-ai", "claude-code");
   const lerPacote = () => { try { return JSON.parse(readFileSync(join(pacote, "package.json"), "utf8")); } catch { return null; } };
@@ -159,9 +161,17 @@ async function instalarClaude({ casa, motor, log }) {
     p.on("error", (e) => ok({ status: 1, stdout: "", stderr: e.message }));
     p.on("close", (status) => ok({ status, stdout: "", stderr }));
   });
-  const r = await rodarNpm(["install", "--prefix", pasta, "--no-fund", "--no-audit", "--save-exact", `@anthropic-ai/claude-code@${versao}`], { cwd: pasta, executar });
-  const bin = lerPacote()?.bin?.claude;
-  if (r.status !== 0 || !bin) return log(`Claude: não baixou (${r.stderr.trim().split("\n").pop() || "sem detalhe"}); tento de novo na próxima subida`);
+  let bin;
+  for (let n = 1; ; n++) {
+    const r = await npm(["install", "--prefix", pasta, "--no-fund", "--no-audit", "--save-exact", `@anthropic-ai/claude-code@${versao}`], { cwd: pasta, executar });
+    bin = lerPacote()?.bin?.claude;
+    if (r.status === 0 && bin) break;
+    // O motivo é a primeira linha do erro que diz alguma coisa: em volta o npm põe código, pasta, comando e onde guardou o registro.
+    const motivo = String(r.stderr ?? "").split("\n").map((l) => l.replace(/^npm (error|ERR!)\s*/, "").trim()).find((l) => l && !/^(code|path|command|errno|syscall|signal)\b|complete log of this run/.test(l)) ?? "sem detalhe";
+    const espera = ESPERAS_DO_CLAUDE_MS[Math.min(n, ESPERAS_DO_CLAUDE_MS.length) - 1];
+    log(`Claude: o download não terminou; tento de novo sozinho em ${espera < 60_000 ? `${espera / 1000} s` : `${espera / 60_000} min`}. Se continuar, confira a internet e se há 1 GB livre no disco (${motivo})`);
+    await dormir(espera);
+  }
   mkdirSync(dirname(atalho), { recursive: true });
   rmSync(atalho, { force: true });
   symlinkSync(join(pacote, bin), atalho);

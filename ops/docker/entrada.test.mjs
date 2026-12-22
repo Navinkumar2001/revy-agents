@@ -9,7 +9,7 @@ import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 import { quemEntra } from "../pessoas/senha.mjs";
 import { PEDIDOS_DO_APP } from "../operacao/servico.mjs";
-import { ambienteDosServicos, atenderPedidos, criarSegredos, enderecoPublico, ligarGitAoGithub, prepararWorkspace, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
+import { ambienteDosServicos, atenderPedidos, criarSegredos, enderecoPublico, ESPERAS_DO_CLAUDE_MS, instalarClaude, ligarGitAoGithub, prepararWorkspace, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
 
 function pasta(t) {
   const base = mkdtempSync(join(tmpdir(), "docker-"));
@@ -60,6 +60,36 @@ test("REVY_SENHA curta: diz o mínimo e não cria nada", async (t) => {
 test("na demo a dona é a da história, diga o que disser REVY_DONO", async (t) => {
   const r = await prepararWorkspace(join(pasta(t), "brain"), { env: { REVY_DEMO: "1", REVY_DONO: "Ana" }, senhaDoBanco: "x" });
   assert.equal(r.dono, "marina");
+});
+
+// O erro de verdade de 22 dez 2026: o pacote grande caiu no meio, e o npm o deixou passar por ser opcional.
+const CAIU = `npm error code 1
+npm error path /home/revy/.local/share/claude-code/node_modules/@anthropic-ai/claude-code
+npm error command failed
+npm error command sh -c node -e "require('./install.cjs')"
+npm error [postinstall] Native package not found in full, because the disk is full or the download was cut off. Install again.
+npm error A complete log of this run can be found in: /home/revy/.npm/_logs/x-debug-0.log
+`;
+test("o Claude que não baixou inteiro é baixado de novo sozinho, com o motivo no registro", async (t) => {
+  const casa = pasta(t), motor = pasta(t), linhas = [], esperas = [];
+  writeFileSync(join(motor, "package.json"), JSON.stringify({ brain: { claudeCode: "1.2.3" } }));
+  let vez = 0;
+  const npm = async (args) => {
+    if (++vez <= 5) return { status: 1, stderr: CAIU };
+    const pacote = join(args[args.indexOf("--prefix") + 1], "node_modules", "@anthropic-ai", "claude-code");
+    mkdirSync(pacote, { recursive: true });
+    writeFileSync(join(pacote, "claude"), "");
+    writeFileSync(join(pacote, "package.json"), JSON.stringify({ version: "1.2.3", bin: { claude: "claude" } }));
+    return { status: 0, stderr: "" };
+  };
+  const instalar = () => instalarClaude({ casa, motor, log: (l) => linhas.push(l), npm, dormir: async (ms) => { esperas.push(ms); } });
+  await instalar();
+  assert.deepEqual(esperas, [...ESPERAS_DO_CLAUDE_MS, ESPERAS_DO_CLAUDE_MS.at(-1)], "espaça e não desiste");
+  assert.match(linhas[1], /tento de novo sozinho em 10 s\. .*\(\[postinstall\] Native package not found in full/);
+  assert.equal(linhas.at(-1), "Claude: pronto; entre na sua conta em Configurações");
+  assert.ok(existsSync(join(casa, ".local", "bin", "claude")));
+  await instalar();
+  assert.equal(vez, 6, "já instalado: não baixa outra vez");
 });
 
 test("segredos: cria uma vez, legível para o Postgres, e não troca", (t) => {
