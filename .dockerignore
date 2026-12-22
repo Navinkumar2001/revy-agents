@@ -1,0 +1,28 @@
+# Só o que a Revy usa em pé entra na imagem.
+.git
+.github
+**/node_modules
+runtime*
+estado
+.claude
+.playwright-mcp
+.superpowers
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.log
+**/*.test.mjs
+**/teste
+ops/testes
+docs
+landing
+backups
+Dockerfile
+compose.yml
+.dockerignore
+# do app de desktop, só o supervisor
+desktop/*
+!desktop/local
+desktop/local/*
+!desktop/local/supervisor.mjs

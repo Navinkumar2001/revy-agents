@@ -18,6 +18,9 @@ const DICA_AUSENTE_VPS = "O binário claude não está instalado na VPS (instale
 // App de desktop (BRAIN_SUPERVISOR=desktop): não há VPS nem terminal; o login e o Claude Code vêm do próprio app.
 export const DICA_LOGIN_APP = 'Entre no Claude: clique no ícone da Revy perto do relógio, escolha "Conectar contas" e depois a aba Claude.';
 const DICA_AUSENTE_APP = "O Claude Code ainda não foi baixado: feche a Revy pelo ícone perto do relógio (Sair) e abra de novo.";
+// No container (docs/docker.md) o Claude Code é baixado a cada subida em que falta, e o login é pelo painel.
+const DICA_LOGIN_DOCKER = "Entre na sua conta do Claude em Configurações.";
+const DICA_AUSENTE_DOCKER = "O Claude ainda está sendo baixado. Se não chegar em alguns minutos: docker compose restart revy.";
 const doApp = (ambiente) => ambiente.BRAIN_SUPERVISOR === "desktop";
 const TEMPO = 8000;
 
@@ -51,8 +54,9 @@ export async function versaoDoClaude({ executar = executarSimples, bin = BINARIO
 }
 
 export async function estadoDoClaude({ executar = executarSimples, bin = BINARIO(), agora = Date.now(), env, ambiente = process.env } = {}) {
-  const DICA_LOGIN = doApp(ambiente) ? DICA_LOGIN_APP : DICA_LOGIN_VPS;
-  const DICA_AUSENTE = doApp(ambiente) ? DICA_AUSENTE_APP : DICA_AUSENTE_VPS;
+  const [DICA_LOGIN, DICA_AUSENTE] = doApp(ambiente) ? [DICA_LOGIN_APP, DICA_AUSENTE_APP]
+    : ambiente.BRAIN_SUPERVISOR === "docker" ? [DICA_LOGIN_DOCKER, DICA_AUSENTE_DOCKER]
+      : [DICA_LOGIN_VPS, DICA_AUSENTE_VPS];
   let r;
   try { r = await executar(bin, ["auth", "status", "--json"], { env }); }
   catch (e) { return e?.code === "ENOENT" ? { estado: "ausente", dica: DICA_AUSENTE } : { estado: "expirou", dica: DICA_LOGIN }; }

@@ -654,9 +654,10 @@ export function parar(nomes, { raiz: raizDada, plataforma = process.platform, am
 
 // Mata a árvore de cada serviço e roda a tarefa de novo: com "ignorar a nova", o /Run sem matar antes não
 // faria nada. Sem nomes, os de longa duração (na instalação local não há túnel). Devolve uma linha por serviço.
-export function reiniciar(nomes = [], { raiz: raizDada, plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid, uid = process.getuid?.() ?? 501 } = {}) {
+export function reiniciar(nomes = [], { raiz: raizDada, plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid, uid = process.getuid?.() ?? 501, dormir = dormirParado } = {}) {
   const raiz = raizDada ?? raizDoWorkspace({ env: ambiente });
   const local = lerCliente(raiz).local;
+  if (noDocker(ambiente)) return reiniciarNoDocker(nomes.length ? nomes : ["gateway", "painel"], { raiz, dormir });
   if (plataforma !== "linux" && !(local && plataforma === "darwin")) exigirWindows(plataforma);
   const alvos = nomes.length ? nomes : LONGA_DURACAO.filter((n) => !local || CONJUNTO_LOCAL.includes(n));
   exigirServicos(alvos);
@@ -674,14 +675,34 @@ export function reiniciar(nomes = [], { raiz: raizDada, plataforma = process.pla
 
 // Os serviços são filhos do app de desktop (modo B), não tarefas do agendador.
 export const doApp = (ambiente = process.env) => ambiente.BRAIN_SUPERVISOR === "desktop";
-// Pedidos de subida para o app (WhatsApp pessoal): um arquivo vazio por serviço; o app vigia a pasta, apaga e sobe.
+// No container não há systemd: quem mantém os serviços de pé é o supervisor de ops/docker/entrada.mjs.
+export const noDocker = (ambiente = process.env) => ambiente.BRAIN_SUPERVISOR === "docker";
+// Pedidos de subida para o app ou o container (WhatsApp pessoal): um arquivo vazio por serviço; quem supervisiona vigia a pasta, apaga e sobe.
 export const PEDIDOS_DO_APP = join("estado", "servicos-pedidos");
+// No container o reinício também é pedido: <nome>.reiniciar, que sai da pasta quando a árvore velha acabou de morrer.
+export const PEDIDO_DE_REINICIO = ".reiniciar";
+const ESPERA_REINICIO_MS = 30_000, PASSO_REINICIO_MS = 200;
+
+// Espera como o `systemctl restart` espera. Pedido que ninguém atendeu sai: senão reiniciaria do nada mais tarde.
+function reiniciarNoDocker(nomes, { raiz, dormir }) {
+  exigirServicos(nomes);
+  const pasta = join(raiz, PEDIDOS_DO_APP);
+  mkdirSync(pasta, { recursive: true });
+  const pedidos = nomes.map((nome) => ({ nome, arquivo: join(pasta, nome + PEDIDO_DE_REINICIO) }));
+  for (const { arquivo } of pedidos) writeFileSync(arquivo, "");
+  for (let ms = 0; ms < ESPERA_REINICIO_MS && pedidos.some((p) => existsSync(p.arquivo)); ms += PASSO_REINICIO_MS) dormir(PASSO_REINICIO_MS);
+  return pedidos.map(({ nome, arquivo }) => {
+    const subiu = !existsSync(arquivo);
+    rmSync(arquivo, { force: true });
+    return { nome, mortos: [], subiu };
+  });
+}
 
 // Liga um serviço sem matar o que já roda: o systemd e o launchd não sobem o segundo, e a tarefa do Windows ignora a
 // nova rodada com uma de pé. É como o timer e o painel ligam o WhatsApp pessoal.
 export function subir(nome, { raiz = raizDoWorkspace(), plataforma = process.platform, executar = executarDeVerdade, uid = process.getuid?.() ?? 501, ambiente = process.env } = {}) {
   exigirServicos([nome]);
-  if (doApp(ambiente)) {
+  if (doApp(ambiente) || noDocker(ambiente)) {
     try {
       mkdirSync(join(raiz, PEDIDOS_DO_APP), { recursive: true });
       writeFileSync(join(raiz, PEDIDOS_DO_APP, nome), "");

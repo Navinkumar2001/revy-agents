@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { NOME_DUMP, configDoBackup, despejarBanco, fazerBackup, listarBackups, pastaTemporaria, restaurarBackup, rodadaDoBackup, ultimoBackup } from "./backup.mjs";
+import { NOME_DUMP, configDoBackup, despejarBanco, despejarPorUrl, extrasDoBackup, faltaBackupDeHoje, fazerBackup, listarBackups, pastaTemporaria, restaurarBackup, rodadaDoBackup, ultimoBackup } from "./backup.mjs";
 import { decifrar } from "./cifra.mjs";
 
 const AGORA = Date.parse("2026-10-10T15:00:00Z");
@@ -501,7 +501,6 @@ test("o dump e o .tgz claro ficam na home, fora do /tmp que o sandbox do Claude 
 });
 
 test("leva o login de cada conta do Claude em ~/.claude-contas, e só o .credentials.json", async () => {
-  const { extrasDoBackup } = await import("./backup.mjs");
   const { mkdtempSync: temp, mkdirSync: pasta, writeFileSync: escrever } = await import("node:fs");
   const { tmpdir: tmp } = await import("node:os");
   const { join: junto } = await import("node:path");
@@ -517,4 +516,40 @@ test("leva o login de cada conta do Claude em ~/.claude-contas, e só o .credent
   assert.ok(caminhos.includes(junto(".claude-contas", "trabalho", ".credentials.json")));
   assert.ok(!caminhos.some((c) => c.includes("sem-login")));
   assert.ok(!caminhos.some((c) => c.includes("projects")));
+});
+
+test("no Docker o dump sai pela URL, com a senha no ambiente e nunca nos argumentos", () => {
+  let args, env;
+  const pasta = despejarPorUrl({ url: "postgres://brain:se%40gredo@banco:5432/brain", tmp: mkdtempSync(join(tmpdir(), "url-")), rodar: (a, e) => { args = a; env = e; return { status: 0, stdout: Buffer.from("PGDMP") }; } });
+  assert.equal(readFileSync(join(pasta, NOME_DUMP), "utf8"), "PGDMP");
+  assert.deepEqual(args.slice(0, 8), ["-h", "banco", "-p", "5432", "-U", "brain", "-d", "brain"]);
+  assert.ok(args.includes("--exclude-table-data=whatsapp_pessoal_*"));
+  assert.equal(env.PGPASSWORD, "se@gredo");
+  assert.ok(!args.join(" ").includes("gredo"));
+  assert.throws(() => despejarPorUrl({ url: "postgres://brain:x@banco/brain", rodar: () => ({ status: 1, stdout: Buffer.alloc(0) }) }), /pg_dump/);
+});
+
+test("no Docker o workspace vai inteiro: ele não tem cópia no GitHub", async () => {
+  const c = cenario(), chave = randomBytes(32).toString("base64");
+  writeFileSync(join(c.raiz, "MEMORY.md"), "a memória");
+  writeFileSync(join(c.raiz, ".env"), "A=1\n");
+  assert.deepEqual(extrasDoBackup({ raiz: c.raiz, casa: c.casa, workspaceInteiro: true }).slice(0, 3), ["-C", c.base, "repo"]);
+  const ambiente = { BACKUP_DESTINO: c.destino, BACKUP_CHAVE: chave, BRAIN_SUPERVISOR: "docker" };
+  const r = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.casa, tmp: c.tmp, agora: AGORA, enviar: async () => {} });
+  assert.equal(r.status, "ok");
+  const volta = join(c.base, "volta");
+  await restaurarBackup({ arquivo: r.arquivo, pasta: volta, chave });
+  assert.equal(readFileSync(join(volta, "repo", "MEMORY.md"), "utf8"), "a memória");
+  assert.ok(existsSync(join(volta, "repo", ".env")) && !existsSync(join(volta, ".env")), "uma vez só");
+});
+
+test("faltaBackupDeHoje: só depois das 2h30 de São Paulo e sem o arquivo do dia, para o PC que estava desligado", () => {
+  const { destino } = cenario(), falta = (hora) => faltaBackupDeHoje({ destino, perfil: "", agora: Date.parse(`2026-10-10T${hora}:00-03:00`) });
+  assert.equal(falta("02:29"), false);
+  assert.equal(falta("02:30"), true);
+  assert.equal(falta("19:00"), true);
+  writeFileSync(join(destino, "openclaw-2026-10-09.tgz.gbb"), "x");
+  assert.equal(falta("19:00"), true);
+  writeFileSync(join(destino, "openclaw-2026-10-10.tgz.gbb"), "x");
+  assert.equal(falta("19:00"), false);
 });

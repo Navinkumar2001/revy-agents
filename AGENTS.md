@@ -32,6 +32,7 @@ Stack: Node 24, ESM (`.mjs`), `node:test`, Postgres (`pg`). Sem build, sem frame
 | `ops/conexoes/` | Composio, MCPs externos, navegador, fontes de coleta |
 | `ops/canal/` | Telegram, WhatsApp, avisos, sessões de conversa |
 | `ops/pessoas/` | pessoas do registro, papel dono/colaborador, senha, área privada |
+| `ops/docker/` | a imagem (`Dockerfile`, `compose.yml`): ponto de entrada `revy` e supervisor dos serviços |
 | `ops/operacao/` | `deploy.mjs`, `servico.mjs` (units), `timer.mjs`, `diagnostico.mjs`, backup, consumo |
 | `ops/skills/` | lint e testes de skills, scripts de skill |
 | `ops/comum/` | base compartilhada: `raizes.mjs`, `cliente.mjs`, `banco.mjs`, `caminhos.mjs`, `identidade.mjs` |

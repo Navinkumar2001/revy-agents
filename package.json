@@ -27,6 +27,7 @@
     "web-push": "3.6.7"
   },
   "brain": {
-    "openclaw": "2026.9.6"
+    "openclaw": "2026.9.6",
+    "claudeCode": "2.1.354"
   }
 }

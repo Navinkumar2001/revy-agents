@@ -1,0 +1,71 @@
+# A Revy inteira: `docker compose up -d` e, para ver o endereço e a senha, `docker compose logs revy`.
+# Guia: docs/docker.md. As variáveis podem ficar num .env ao lado deste arquivo.
+name: revy
+
+services:
+  # Roda uma vez: cria a senha do banco no volume `segredos`.
+  preparar:
+    build: .
+    image: revy:local
+    command: segredos
+    network_mode: none
+    volumes:
+      - segredos:/segredos
+
+  banco:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    depends_on:
+      preparar: { condition: service_completed_successfully }
+    environment:
+      POSTGRES_USER: brain
+      POSTGRES_DB: brain
+      POSTGRES_PASSWORD_FILE: /segredos/banco
+    volumes:
+      - banco:/var/lib/postgresql/data
+      - segredos:/segredos:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "brain", "-d", "brain"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  revy:
+    image: revy:local
+    restart: unless-stopped
+    init: true
+    # Fixo, e diferente do nome do serviço (que as outras máquinas da rede usam para achar esta). O gateway guarda no estado
+    # quem o abriu; com um nome novo a cada container, depois de uma queda ele esperaria 5 min achando que há outro de pé.
+    hostname: minha-revy
+    depends_on:
+      preparar: { condition: service_completed_successfully }
+      banco: { condition: service_healthy }
+    environment:
+      REVY_DONO: ${REVY_DONO:-}      # quem manda na instalação; só vale na primeira vez
+      REVY_EMAIL: ${REVY_EMAIL:-}    # vai nos commits do workspace; só vale na primeira vez
+      REVY_SENHA: ${REVY_SENHA:-}    # senha do painel (10 ou mais); vazia: a Revy gera uma e mostra no log
+      REVY_DEMO: ${REVY_DEMO:-}      # 1 sobe com uma empresa inventada (docs/docker.md)
+      REVY_PORTA: ${REVY_PORTA:-8787}
+      TZ: ${TZ:-America/Sao_Paulo}
+    ports:
+      - "127.0.0.1:${REVY_PORTA:-8787}:8787" # só este computador; nunca tire o 127.0.0.1 sem HTTPS na frente
+    volumes:
+      - casa:/home/revy
+      - segredos:/segredos:ro
+      - backups:/backups
+    shm_size: 512m
+    stop_grace_period: 40s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8787/saude"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 180s
+
+volumes:
+  banco:
+  casa:
+  segredos:
+  backups:

@@ -6,6 +6,8 @@ propostas esperando o "sim". Serve para gravar vídeo e mostrar o produto sem ab
 
 ## Subir
 
+O jeito curto é pelo Docker: [`docker.md`](docker.md), seção "Ver com dados fictícios". Sem ele:
+
 No seu computador, não na VPS. Uma cópia do motor instala um workspace só: use uma cópia nova, com os pré-requisitos da
 seção 2 do `INSTALAR.md`. Se este computador já tem outro brain instalado, a demo precisa de nomes próprios; o instalador
 recusa e diz o que trocar.

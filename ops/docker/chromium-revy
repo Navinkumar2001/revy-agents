@@ -1,0 +1,4 @@
+#!/bin/sh
+# O Chromium da imagem, para o motor (CHROME_PATH). Num container sem privilégio a caixa de areia dele não sobe, e o
+# /dev/shm padrão do Docker (64 MB) o derruba em página grande.
+exec "$(ls -d /ms-playwright/chromium-*/chrome-linux*/chrome | tail -n 1)" --no-sandbox --disable-dev-shm-usage "$@"
