@@ -3374,6 +3374,13 @@ function fecharNoMeio(id, { lidas = null, falhou = false } = {}) {
   if (voltam.length && conversa === id) pintarFila();
   return itens.filter(foi).map(x => ({ id: x.id, role: 'user', texto: x.texto, quando: x.quando, ...(x.anexos.length && { anexos: x.anexos }) }));
 }
+// As lidas que outra aba mandou: esta só as conhece pela resposta do servidor. Sem elas, gravar a troca apagaria a mensagem do dono.
+function comAsDeOutraAba(minhas, doServidor) {
+  const porId = new Map(minhas.map(m => [m.id, m])), delas = (Array.isArray(doServidor) ? doServidor : []).filter(m => typeof m?.id === 'string' && typeof m.texto === 'string');
+  const todas = delas.map(m => porId.get(m.id) ?? { id: m.id, role: 'user', texto: m.texto, ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.anexos?.length && { anexos: anexosValidos(m.anexos.map(a => (typeof a === 'string' ? { nome: a } : a))) }) });
+  const ids = new Set(delas.map(m => m.id));
+  return [...minhas.filter(m => !ids.has(m.id)), ...todas];
+}
 const lidasDoServidor = r => (Array.isArray(r?.noMeio) || Array.isArray(r?.naoLidas) ? new Set((r.noMeio ?? []).map(m => m.id)) : null);
 // A resposta a quem interrompeu o servidor grava na hora em que ela sai; se a leitura chegar antes da gravação, tenta mais uma vez.
 async function trazerResposta(id) {
@@ -3666,7 +3673,7 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   // As lidas no meio entram na conversa onde ele as leu (as partes do turno); as outras voltam à fila.
   const lidas = lidasDoServidor(r);
   if (lidas) lidasDoFim.set(id, lidas);
-  const doMeio = fecharNoMeio(id, { lidas });
+  const doMeio = comAsDeOutraAba(fecharNoMeio(id, { lidas }), r.noMeio);
   const cortado = e.cortes?.length > 0;
   const extra = passosValidos({ passos: e.passos.map(paraGravar), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - ((cortado && passos.inicioDaParte?.()) || (passos.desde?.() ?? Number(pendente.dataset.desde))), parado: r.parado === true });
   pendente.remove();
