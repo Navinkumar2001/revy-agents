@@ -3,6 +3,7 @@
 // painel tem o seu estado e a sua ação.
 // O servidor decide o que é verdade (estado, texto, QR); aqui só se escolhe o que mostrar. Segredo (token, QR, código de
 // pareamento) só passa por POST ou imagem do próprio painel: nunca em URL de rota, log ou texto da tela.
+import { tx, txHtml } from './idioma.mjs';
 import { escapar } from '/personagens.mjs';
 import { pegar, enviar } from '/agente-api.mjs';
 import { anelHtml } from '/espera.mjs';
@@ -27,8 +28,8 @@ export function numeroBonito(n) {
 const paraCampo = (n) => { const m = /^\+55(\d{2})(\d{4,5})(\d{4})$/.exec(n ?? ''); return m ? mascaraNumero(`${m[1]}${m[2]}${m[3]}`) : (n ?? ''); };
 
 // =============================== WhatsApp ===============================
-const etapas = (nome) => [['instalando', 'Preparando o WhatsApp'], ['gravando', 'Guardando o seu número'], ['reiniciando', `Reiniciando ${nome}`]];
-const TOM_ZAP = { conectado: ['ok', 'Conectado'], conectou: ['ok', 'Conectado'], reconectando: ['aviso', 'Reconectando'], desligado: ['neutro', 'Desligado'], desconectado: ['ruim', 'Desconectado'], expirou: ['aviso', 'Código expirado'], 'fora-do-ar': ['ruim', 'Fora do ar'], indisponivel: ['aviso', 'Indisponível'], erro: ['ruim', 'Com problema'], repetido: ['ruim', 'Número em outro agente'] };
+const etapas = (nome) => [['instalando', tx('Preparando o WhatsApp')], ['gravando', tx('Guardando o seu número')], ['reiniciando', tx`Reiniciando ${nome}`]];
+const TOM_ZAP = { conectado: ['ok', tx('Conectado')], conectou: ['ok', tx('Conectado')], reconectando: ['aviso', tx('Reconectando')], desligado: ['neutro', tx('Desligado')], desconectado: ['ruim', tx('Desconectado')], expirou: ['aviso', tx('Código expirado')], 'fora-do-ar': ['ruim', tx('Fora do ar')], indisponivel: ['aviso', tx('Indisponível')], erro: ['ruim', tx('Com problema')], repetido: ['ruim', tx('Número em outro agente')] };
 
 function montarWhatsapp({ id, nomeAgente, aviso, esconder }) {
   const p = painel({ id: 'whatsapp', nome: 'WhatsApp', marca: { vb: '0 0 24 24', miolo: MARCA_ZAP } });
@@ -38,35 +39,35 @@ function montarWhatsapp({ id, nomeAgente, aviso, esconder }) {
   let csrf = '', wa = null, modo = null, rodada = 0, numeroTxt = '', andamento = null, versao = 0, ultimoQr = 0;
 
   function vista() {
-    if (!wa) return { selo: ['neutro', 'Conferindo'], html: aguarde('Conferindo o WhatsApp…') };
-    if (wa.falhou) return { selo: ['aviso', 'Sem resposta'], html: `<h4 tabindex="-1" data-foco>Não consegui ler o WhatsApp agora</h4>${nota('Isto não muda nada no que já está ligado.')}<div class="canal-acoes"><button type="button" class="acao pri" data-a="reler">Tentar de novo</button></div>` };
+    if (!wa) return { selo: ['neutro', tx('Conferindo')], html: aguarde(tx('Conferindo o WhatsApp…')) };
+    if (wa.falhou) return { selo: ['aviso', tx('Sem resposta')], html: txHtml`<h4 tabindex="-1" data-foco>Não consegui ler o WhatsApp agora</h4>${nota(tx('Isto não muda nada no que já está ligado.'))}<div class="canal-acoes"><button type="button" class="acao pri" data-a="reler">Tentar de novo</button></div>` };
     if (modo === 'numero') return vistaNumero();
     if (modo === 'ligando') return vistaLigando();
     if (modo === 'qr') return vistaQr();
     const est = wa.estado;
-    const tom = TOM_ZAP[est] ?? ['neutro', 'Sem leitura'];
-    const sair = '<button type="button" class="acao fantasma perigo-txt" data-a="sair">Desconectar</button>';
+    const tom = TOM_ZAP[est] ?? ['neutro', tx('Sem leitura')];
+    const sair = txHtml('<button type="button" class="acao fantasma perigo-txt" data-a="sair">Desconectar</button>');
     if (est === 'desligado') {
-      return { selo: tom, html: `<h4 tabindex="-1" data-foco>Converse com ${escapar(nomeAgente)} pelo WhatsApp</h4>${nota(`${escapar(nomeAgente)} ganha um número próprio. Você conecta lendo um QR com o celular desse chip.`)}<div class="canal-acoes"><button type="button" class="acao pri" data-a="numero">Conectar</button></div>` };
+      return { selo: tom, html: txHtml`<h4 tabindex="-1" data-foco>Converse com ${escapar(nomeAgente)} pelo WhatsApp</h4>${nota(tx`${escapar(nomeAgente)} ganha um número próprio. Você conecta lendo um QR com o celular desse chip.`)}<div class="canal-acoes"><button type="button" class="acao pri" data-a="numero">Conectar</button></div>` };
     }
-    const seu = wa.numero ? `<dl class="canal-dados"><div><dt>Você fala de</dt><dd>${escapar(numeroBonito(wa.numero))}</dd></div></dl>` : '';
+    const seu = wa.numero ? txHtml`<dl class="canal-dados"><div><dt>Você fala de</dt><dd>${escapar(numeroBonito(wa.numero))}</dd></div></dl>` : '';
     if (est === 'conectado' || est === 'conectou') {
-      return { selo: tom, html: `<h4 tabindex="-1" data-foco>${escapar(wa.texto || `${nomeAgente} responde por lá`)}</h4>${seu}<div class="canal-acoes"><button type="button" class="acao" data-a="numero">Trocar número</button>${sair}</div>` };
+      return { selo: tom, html: txHtml`<h4 tabindex="-1" data-foco>${escapar(wa.texto || tx`${nomeAgente} responde por lá`)}</h4>${seu}<div class="canal-acoes"><button type="button" class="acao" data-a="numero">Trocar número</button>${sair}</div>` };
     }
     if (est === 'desconectado' || est === 'expirou' || est === 'repetido') {
-      const acao = { expirou: 'Gerar outro código', repetido: 'Conectar outro chip' }[est] ?? 'Conectar';
-      return { selo: tom, html: `<h4 tabindex="-1" data-foco>${escapar(wa.titulo || 'WhatsApp desconectado')}</h4>${seu}${nota(escapar(wa.texto || 'Leia um QR com o celular do chip para voltar.'))}<div class="canal-acoes"><button type="button" class="acao pri" data-a="qr">${acao}</button><button type="button" class="acao fantasma" data-a="numero">Trocar número</button></div>` };
+      const acao = { expirou: tx('Gerar outro código'), repetido: tx('Conectar outro chip') }[est] ?? tx('Conectar');
+      return { selo: tom, html: txHtml`<h4 tabindex="-1" data-foco>${escapar(wa.titulo || tx('WhatsApp desconectado'))}</h4>${seu}${nota(escapar(wa.texto || tx('Leia um QR com o celular do chip para voltar.')))}<div class="canal-acoes"><button type="button" class="acao pri" data-a="qr">${acao}</button><button type="button" class="acao fantasma" data-a="numero">Trocar número</button></div>` };
     }
     // reconectando, fora-do-ar, indisponivel, erro, qualquer outro: o servidor diz o que houve; aqui só se confere de novo.
-    return { selo: tom, html: `<h4 tabindex="-1" data-foco>${escapar(wa.titulo || 'WhatsApp')}</h4>${seu}${wa.texto ? nota(escapar(wa.texto)) : ''}<div class="canal-acoes"><button type="button" class="acao pri" data-a="reler">Verificar de novo</button>${est === 'reconectando' ? sair : '<button type="button" class="acao fantasma" data-a="numero">Trocar número</button>'}</div>` };
+    return { selo: tom, html: txHtml`<h4 tabindex="-1" data-foco>${escapar(wa.titulo || 'WhatsApp')}</h4>${seu}${wa.texto ? nota(escapar(wa.texto)) : ''}<div class="canal-acoes"><button type="button" class="acao pri" data-a="reler">Verificar de novo</button>${est === 'reconectando' ? sair : txHtml('<button type="button" class="acao fantasma" data-a="numero">Trocar número</button>')}</div>` };
   }
   function vistaNumero() {
     const aviso1 = wa.estado === 'desligado' || !wa.numero;
-    return { selo: ['neutro', 'Conectando'], html: `<h4 tabindex="-1" data-foco>De qual número você vai falar com ${escapar(nomeAgente)}?</h4>
+    return { selo: ['neutro', tx('Conectando')], html: txHtml`<h4 tabindex="-1" data-foco>De qual número você vai falar com ${escapar(nomeAgente)}?</h4>
 <label class="campo-m cn-numero">Seu número, com DDD<input type="tel" id="zap-numero" inputmode="tel" autocomplete="tel" placeholder="(51) 99999-0000" value="${escapar(numeroTxt)}"></label>
-<div class="canal-aviso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.5 20h19Z"/><path d="M12 10v4.5M12 17.5v.01"/></svg><p><strong>Use um chip só para ${escapar(nomeAgente)}.</strong> Nunca conecte aqui o seu WhatsApp pessoal, nem o chip de outro agente. ${aviso1 ? '' : 'Trocar o seu número não muda o chip do agente.'}</p></div>
+<div class="canal-aviso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.5 20h19Z"/><path d="M12 10v4.5M12 17.5v.01"/></svg><p><strong>Use um chip só para ${escapar(nomeAgente)}.</strong> Nunca conecte aqui o seu WhatsApp pessoal, nem o chip de outro agente. ${aviso1 ? '' : tx('Trocar o seu número não muda o chip do agente.')}</p></div>
 <p class="canal-nota">Pode levar alguns minutos para preparar. Você pode fechar a página.</p>
-<div class="canal-acoes"><button type="button" class="acao pri" data-a="ligar">${aviso1 ? 'Continuar' : 'Guardar número'}</button><button type="button" class="acao fantasma" data-a="voltar">Cancelar</button></div>` };
+<div class="canal-acoes"><button type="button" class="acao pri" data-a="ligar">${aviso1 ? tx('Continuar') : tx('Guardar número')}</button><button type="button" class="acao fantasma" data-a="voltar">Cancelar</button></div>` };
   }
   function etapasHtml() {
     const atual = ETAPAS.findIndex(([k]) => k === andamento?.etapa);
@@ -74,12 +75,12 @@ function montarWhatsapp({ id, nomeAgente, aviso, esconder }) {
     return `<ol class="cn-etapas">${li}</ol>${andamento?.texto ? `<p class="canal-nota">${escapar(andamento.texto)}</p>` : ''}`;
   }
   function vistaLigando() {
-    return { selo: ['neutro', 'Ligando'], html: `<h4 tabindex="-1" data-foco>Deixando o WhatsApp pronto</h4><div data-vivo role="status" aria-live="polite">${etapasHtml()}</div>${nota('Pode fechar a página: quando você voltar, ela continua daqui.')}` };
+    return { selo: ['neutro', tx('Ligando')], html: txHtml`<h4 tabindex="-1" data-foco>Deixando o WhatsApp pronto</h4><div data-vivo role="status" aria-live="polite">${etapasHtml()}</div>${nota(tx('Pode fechar a página: quando você voltar, ela continua daqui.'))}` };
   }
   function vistaQr() {
-    const sel = ['aviso', 'Esperando a leitura'];
-    if (versao === 0) return { selo: sel, html: `<h4 tabindex="-1" data-foco>Gerando o código</h4>${aguarde('Gerando o código…', 'Leva alguns segundos. Deixe o celular do chip por perto.')}` };
-    return { selo: sel, html: `<h4 tabindex="-1" data-foco>Leia o código com o celular do chip</h4><div class="canal-zap"><div class="canal-qr grande"><img data-qr src="${rota('/qr')}&v=${encodeURIComponent(versao)}" width="220" height="220" alt="Código para ler com a câmera do WhatsApp no celular do chip"></div><ol class="cn-passos"><li>Abra o WhatsApp no celular do chip.</li><li>Toque em <strong>Aparelhos conectados</strong> e depois em <strong>Conectar um aparelho</strong>.</li><li>Aponte a câmera para o código.</li></ol></div><div class="canal-acoes"><button type="button" class="acao fantasma" data-a="voltar">Cancelar</button></div>` };
+    const sel = ['aviso', tx('Esperando a leitura')];
+    if (versao === 0) return { selo: sel, html: txHtml`<h4 tabindex="-1" data-foco>Gerando o código</h4>${aguarde(tx('Gerando o código…'), tx('Leva alguns segundos. Deixe o celular do chip por perto.'))}` };
+    return { selo: sel, html: txHtml`<h4 tabindex="-1" data-foco>Leia o código com o celular do chip</h4><div class="canal-zap"><div class="canal-qr grande"><img data-qr src="${rota('/qr')}&v=${encodeURIComponent(versao)}" width="220" height="220" alt="Código para ler com a câmera do WhatsApp no celular do chip"></div><ol class="cn-passos"><li>Abra o WhatsApp no celular do chip.</li><li>Toque em <strong>Aparelhos conectados</strong> e depois em <strong>Conectar um aparelho</strong>.</li><li>Aponte a câmera para o código.</li></ol></div><div class="canal-acoes"><button type="button" class="acao fantasma" data-a="voltar">Cancelar</button></div>` };
   }
 
   const desenhar = (foco = false) => p.desenhar(vista(), foco);
@@ -104,12 +105,12 @@ function montarWhatsapp({ id, nomeAgente, aviso, esconder }) {
   async function ligar(botao) {
     const campo = p.corpo.querySelector('#zap-numero');
     numeroTxt = campo.value;
-    if (!soNumeros(numeroTxt)) { p.erro('Digite o número com DDD, por exemplo (51) 99999-0000.'); campo.focus(); return; }
-    p.erro(''); botao.disabled = campo.disabled = true; botao.textContent = 'Guardando…';
+    if (!soNumeros(numeroTxt)) { p.erro(tx('Digite o número com DDD, por exemplo (51) 99999-0000.')); campo.focus(); return; }
+    p.erro(''); botao.disabled = campo.disabled = true; botao.textContent = tx('Guardando…');
     try {
       const r = await enviar('/api/canal-whatsapp/ligar', csrf, corpo({ numero: numeroTxt.trim() }));
       andamento = r; modo = 'ligando'; desenhar(true); acompanhar(meu());
-    } catch (e) { botao.disabled = campo.disabled = false; botao.textContent = wa.numero ? 'Guardar número' : 'Continuar'; p.erro(e.message); campo.focus(); }
+    } catch (e) { botao.disabled = campo.disabled = false; botao.textContent = wa.numero ? tx('Guardar número') : tx('Continuar'); p.erro(e.message); campo.focus(); }
   }
   const soNumeros = (s) => s.replace(/\D/g, '').length >= 8;
   async function acompanhar(minha) {
@@ -124,7 +125,7 @@ function montarWhatsapp({ id, nomeAgente, aviso, esconder }) {
         const vivo = p.corpo.querySelector('[data-vivo]'); if (vivo) vivo.innerHTML = etapasHtml();
         continue;
       }
-      if (a.estado === 'falhou') { modo = 'numero'; numeroTxt = numeroTxt || paraCampo(wa?.numero); desenhar(true); p.erro(a.erro || 'Não deu certo. Tente de novo em alguns minutos.'); return; }
+      if (a.estado === 'falhou') { modo = 'numero'; numeroTxt = numeroTxt || paraCampo(wa?.numero); desenhar(true); p.erro(a.erro || tx('Não deu certo. Tente de novo em alguns minutos.')); return; }
       await depoisDeLigar(minha); return;
     }
   }
@@ -132,7 +133,7 @@ function montarWhatsapp({ id, nomeAgente, aviso, esconder }) {
     await ler(true);
     if (minha !== rodada) return;
     modo = null; andamento = null;
-    if (wa.estado === 'conectado' || wa.estado === 'reconectando') { desenhar(true); aviso('Número guardado'); return; }
+    if (wa.estado === 'conectado' || wa.estado === 'reconectando') { desenhar(true); aviso(tx('Número guardado')); return; }
     await gerarQr();
   }
   async function gerarQr() {
@@ -146,7 +147,7 @@ function montarWhatsapp({ id, nomeAgente, aviso, esconder }) {
       }
       if (minha !== rodada) return;
       mesclar(d); modo = null; versao = 0; ultimoQr = 0; desenhar(true);
-      if (d.estado === 'conectado' || d.estado === 'conectou') aviso('WhatsApp conectado');
+      if (d.estado === 'conectado' || d.estado === 'conectou') aviso(tx('WhatsApp conectado'));
     } catch (e) {
       if (minha !== rodada) return;
       modo = null; versao = 0; ultimoQr = 0; desenhar(true); p.erro(e.message);
@@ -154,15 +155,15 @@ function montarWhatsapp({ id, nomeAgente, aviso, esconder }) {
   }
   function sair() {
     confirmar({
-      titulo: 'Desconectar o WhatsApp?',
-      texto: `${nomeAgente} para de responder por lá até você ler um código novo. O seu número fica guardado para a próxima vez.`,
-      sim: 'Desconectar',
+      titulo: tx('Desconectar o WhatsApp?'),
+      texto: tx`${nomeAgente} para de responder por lá até você ler um código novo. O seu número fica guardado para a próxima vez.`,
+      sim: tx('Desconectar'),
       fazer: async () => {
         const r = await enviar('/api/canal-whatsapp/desconectar', csrf, corpo());
         // O servidor só desliga se o aparelho saiu mesmo; senão devolve o estado, e o canal continua ligado.
-        if (r.estado !== 'desligado') throw new Error(`O WhatsApp continua ligado. ${r.texto ?? 'Tente de novo em um minuto.'}`);
+        if (r.estado !== 'desligado') throw new Error(tx`O WhatsApp continua ligado. ${r.texto ?? tx('Tente de novo em um minuto.')}`);
         rodada++; modo = null; mesclar(r); desenhar(true);
-        if (r.aviso) aviso(r.aviso, { ms: 8000 }); else aviso('WhatsApp desconectado');
+        if (r.aviso) aviso(r.aviso, { ms: 8000 }); else aviso(tx('WhatsApp desconectado'));
       },
     });
   }
@@ -193,7 +194,7 @@ function montarWhatsapp({ id, nomeAgente, aviso, esconder }) {
 export function montarCanais({ id, nomeAgente, aviso, comWhatsapp = false }) {
   const sec = document.createElement('section');
   sec.className = 'onde-falar'; sec.id = 'onde-falar'; sec.setAttribute('aria-labelledby', 'onde-falar-t');
-  sec.innerHTML = `<div class="canais-cab"><h2 id="onde-falar-t">Onde falar com ${escapar(nomeAgente)}</h2><p>${comWhatsapp ? 'Ligue um canal ou os dois. Você escolhe por onde conversar.' : `Ligue o Telegram para conversar com ${escapar(nomeAgente)} pelo celular.`}</p></div><div class="canais-par"></div>`;
+  sec.innerHTML = `<div class="canais-cab"><h2 id="onde-falar-t">Onde falar com ${escapar(nomeAgente)}</h2><p>${comWhatsapp ? tx('Ligue um canal ou os dois. Você escolhe por onde conversar.') : tx`Ligue o Telegram para conversar com ${escapar(nomeAgente)} pelo celular.`}</p></div><div class="canais-par"></div>`;
   const par = sec.querySelector('.canais-par');
   const paineis = [];
   const escondidos = new Set();

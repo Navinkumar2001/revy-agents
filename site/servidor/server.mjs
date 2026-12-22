@@ -58,7 +58,8 @@ import { criarFontes } from './fontes.mjs';
 import { pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/pessoas/senha.mjs';
 import { editarMemoria, ensinarMemoria, esquecerMemoria, listarMemoria } from './memoria-dono.mjs';
-import { definirFoto, fotoDe, LIMITE_FOTO, lerPerfil, MAX_FOTO, nomeDe, preferenciasDe, removerFoto, salvarNome, salvarPreferencias } from './perfil.mjs';
+import { cookieDoIdioma, idiomaDoPedido, idiomaValido, traduzirFrase, traduzirHtml } from './idioma.mjs';
+import { definirFoto, fotoDe, idiomaEscolhido, LIMITE_FOTO, lerPerfil, MAX_FOTO, nomeDe, preferenciasDe, removerFoto, salvarNome, salvarPreferencias } from './perfil.mjs';
 import { base64 } from '../../ops/empresa/projetos.mjs';
 import { FORMATOS, INLINE, localizarArquivo } from './arquivos.mjs';
 import { MAX_ANEXO, salvarAnexo } from './anexos.mjs';
@@ -183,9 +184,9 @@ const ESPECULACAO = JSON.stringify({
 // acendendo o item da página pedida. O item Tela já sai pronto daqui: visível para o dono, fora do HTML
 // para os outros. Decidir no navegador fazia o trilho pular a cada página e sumir com o item quando a checagem demorava.
 const TRILHO_ATIVO = { '/': 'equipe', '/mapa': 'mapa', '/conexoes': 'conexoes', '/configuracoes': 'configuracoes', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/memoria': 'memoria', '/vps': 'tela', '/whatsapp': 'whatsapp', '/rotinas': 'rotinas', '/quadro': 'equipe', '/prospeccao': 'equipe', '/agentes/novo': 'equipe', '/agente': 'equipe' };
-async function pagina(arquivo, caminho, dono = false, fila = false, rotinas = false, ocultar = []) {
+async function pagina(arquivo, caminho, dono = false, fila = false, rotinas = false, ocultar = [], idioma = 'pt') {
   const html = await readFile(resolve(PUBLICA, arquivo), 'utf8');
-  if (!html.includes('<!--trilho-->')) return html;
+  if (!html.includes('<!--trilho-->')) return traduzirHtml(idioma, html);
   let trilho = await readFile(resolve(PUBLICA, 'trilho.html'), 'utf8');
   // Itens só do dono (Tela, WhatsApp) levam data-dono; o de Propostas leva data-fila e só aparece com a fila de várias pessoas (ops/empresa/fila-multipessoa.mjs).
   trilho = dono ? trilho.replace(/(<a [^>]*) data-dono hidden>/g, '$1>') : trilho.replace(/^<a [^>]*data-dono.*\r?\n/gm, '');
@@ -197,7 +198,7 @@ async function pagina(arquivo, caminho, dono = false, fila = false, rotinas = fa
   // A versão do painel com que esta página saiu: a pílula "Nova versão do painel" compara com /api/versao-painel.
   trilho = trilho.replace('data-versao=""', `data-versao="${VERSAO.geral()}"`);
   const ativo = TRILHO_ATIVO[caminho];
-  return html.replace('<!--trilho-->', trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`));
+  return traduzirHtml(idioma, html.replace('<!--trilho-->', () => trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`)));
 }
 // O manifest e os ícones são buscados sem cookie pelo navegador, e a página de entrar usa a fonte e a malha; o service worker precisa da raiz
 // para valer no painel todo. Nada aqui tem dado.
@@ -572,18 +573,30 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       return terminar(400, 'Caminho inválido.');
     }
 
-    const json = (status, valor) => { resposta.setHeader('Content-Type', 'application/json; charset=utf-8'); return terminar(status, JSON.stringify(valor)); };
+    // Só o que o servidor escreve para a pessoa (erro e aviso) é traduzido; dado dela passa como está.
+    const json = (status, valor) => {
+      resposta.setHeader('Content-Type', 'application/json; charset=utf-8');
+      const frases = valor && ['erro', 'aviso'].filter(c => typeof valor[c] === 'string');
+      return terminar(status, JSON.stringify(frases?.length ? { ...valor, ...Object.fromEntries(frases.map(c => [c, traduzirFrase(idioma(), valor[c])])) } : valor));
+    };
     const ir = (status, destino) => { resposta.setHeader('Location', destino); return terminar(status, ''); };
     const leitura = ['GET','HEAD'].includes(pedido.method);
     const token = cookieSessao(pedido.headers.cookie);
     const sessaoAtual = sessoes.get(token);
     const aberta = sessaoAtual?.validade > agora();
+    const publico = () => doTunel(pedido) || pedido.headers['x-forwarded-proto'] === 'https';
+    const idioma = () => {
+      let pessoa = null; try { pessoa = aberta ? idiomaEscolhido(raiz, sessaoAtual.pessoa ?? Object.entries(lerPessoas(raiz)).find(([, p]) => p?.dono === true)?.[0]) : null; } catch { /* sem pessoas.json: vale o cookie */ }
+      return idiomaDoPedido({ cookie: pedido.headers.cookie, pessoa, instalacao: lerCliente(raiz).idioma });
+    };
     try {
       if (caminho === '/entrar') {
         const pagina = async (status, aviso) => {
           resposta.setHeader('Content-Type', PUBLICOS[caminho][1]);
           const html = await readFile(resolve(PUBLICA, PUBLICOS[caminho][0]), 'utf8');
-          return terminar(status, html.replace('<!--erro-->', aviso ? `<p class="login-error" role="alert">${aviso}</p>` : ''));
+          const escolhido = new URLSearchParams(consulta).get('idioma'), id = idiomaValido(escolhido) ? escolhido : idioma();
+          if (id === escolhido) resposta.setHeader('Set-Cookie', cookieDoIdioma(id, publico()));
+          return terminar(status, traduzirHtml(id, html.replace('<!--erro-->', aviso ? `<p class="login-error" role="alert">${aviso}</p>` : '')).replace(`href="/entrar?idioma=${id}"`, `$& aria-current="true"`));
         };
         if (leitura) return aberta ? ir(302, '/') : pagina(200);
         if (pedido.method !== 'POST') { resposta.setHeader('Allow','GET, HEAD, POST'); return terminar(405, 'Método não permitido.'); }
@@ -603,8 +616,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         sessoes.set(nova, { pessoa: quem.pessoa, validade: agora() + SESSAO_MS });
         // Atrás do túnel o pedido chega por https: aí o cookie só trafega em conexão segura.
         // Pela internet o cookie só anda em https e nunca vai junto de pedido vindo de outro site.
-        const publico = doTunel(pedido) || pedido.headers['x-forwarded-proto'] === 'https';
-        resposta.setHeader('Set-Cookie', [`${COOKIE}=${nova}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSAO_MS / 1000}${publico ? '; Secure' : ''}`, `${COOKIE_VISTA}=${vistaDe(nova)}; SameSite=Lax; Path=/; Max-Age=${SESSAO_MS / 1000}${publico ? '; Secure' : ''}`]);
+        resposta.setHeader('Set-Cookie', [`${COOKIE}=${nova}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSAO_MS / 1000}${publico() ? '; Secure' : ''}`, `${COOKIE_VISTA}=${vistaDe(nova)}; SameSite=Lax; Path=/; Max-Age=${SESSAO_MS / 1000}${publico() ? '; Secure' : ''}`]);
         return ir(303, '/');
       }
       if (PUBLICOS[caminho] && leitura) {
@@ -886,7 +898,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             if (!eu) throw erro(503,'Nenhum dono cadastrado em config/pessoas.json.');
             const registro = lerPessoas(raiz)[eu] ?? {};
             resposta.setHeader('Cache-Control','no-store');
-            return json(200,{...lerPerfil(raiz,eu),...preferenciasDe(raiz,eu),papel:registro.dono === true ? 'dono' : 'colaborador',temSenha:Object.hasOwn(lerSenhas(raiz),eu),minSenha:MIN_SENHA,...(contasClaudeLigado() && ehDono() && {contasClaude:{padrao:lerContas(raiz).padrao,contas:await claudeCode.contas()}}),...(vozLigada() && ehDono() && {voz:{ajustes:lerVozDoCliente(raiz) ?? normalizarVoz(AJUSTES_PADRAO),opcoes:opcoesDaVoz()}}),csrf});
+            return json(200,{...lerPerfil(raiz,eu),...preferenciasDe(raiz,eu),idioma:idioma(),papel:registro.dono === true ? 'dono' : 'colaborador',temSenha:Object.hasOwn(lerSenhas(raiz),eu),minSenha:MIN_SENHA,...(contasClaudeLigado() && ehDono() && {contasClaude:{padrao:lerContas(raiz).padrao,contas:await claudeCode.contas()}}),...(vozLigada() && ehDono() && {voz:{ajustes:lerVozDoCliente(raiz) ?? normalizarVoz(AJUSTES_PADRAO),opcoes:opcoesDaVoz()}}),csrf});
           }
           // O que o agente sabe do dono (USER.md, MEMORY.md): só o dono lê.
           if (caminho === '/api/perfil/memoria') {
@@ -1302,7 +1314,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             const acao = caminho.slice(20), feito = acao === 'ensinar' ? ensinarMemoria(raiz,dados,hojeEmSaoPaulo(agora())) : acao === 'editar' ? editarMemoria(raiz,dados,eu) : esquecerMemoria(raiz,dados,eu);
             return json(200,{commit:await gravarNoGit(feito.mexidos),...(feito.item && {item:feito.item})});
           }
-          if (caminho === '/api/perfil/preferencias') return json(200,salvarPreferencias(raiz,eu,dados));
+          if (caminho === '/api/perfil/preferencias') {
+            const salvas = salvarPreferencias(raiz,eu,dados);
+            if (dados?.idioma !== undefined) resposta.setHeader('Set-Cookie',cookieDoIdioma(dados.idioma,publico()));
+            return json(200,salvas);
+          }
           if (caminho === '/api/perfil/salvar') return json(200,salvarNome(raiz,eu,dados.nome));
           if (caminho === '/api/perfil/foto') return json(200,definirFoto(raiz,eu,base64(dados.base64,MAX_FOTO)));
           if (caminho === '/api/perfil/remover-foto') return json(200,removerFoto(raiz,eu));
@@ -1824,7 +1840,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/vps') resposta.setHeader('Content-Security-Policy', CSP_VPS);
         // Voz ligada e dono: a conversa pode abrir o WebSocket do Google. Desligado, a CSP é a de sempre.
         if (caminho === '/conversa' && vozLigada() && donoDaSessao(sessaoAtual)) resposta.setHeader('Content-Security-Policy', CSP_VOZ);
-        return terminar(200, VERSAO.marcar(await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && rotinasLigado(raiz), ocultar), caminho));
+        return terminar(200, VERSAO.marcar(await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && rotinasLigado(raiz), ocultar, idioma()), caminho));
       }
       // Arquivos voz*: com o módulo desligado são o mesmo 404 de arquivo que não existe.
       if (/^\/voz[-.]/.test(caminhoDecodificado(caminho)) && !vozLigada()) return terminar(404, 'Página não encontrada.');

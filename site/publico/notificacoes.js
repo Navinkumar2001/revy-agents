@@ -4,6 +4,7 @@
 // As frases saem de sino-itens.mjs; aqui ficam a leitura, as decisões (mesmas rotas, CSRF e checagens de antes) e os pop-ups.
 // O × de cada item e o "Limpar" do cabeçalho só tiram do sino (sino-dispensa.mjs, guardado no servidor por item e versão):
 // não decidem nada, e o item segue decidível na conversa do agente ou em "Esperando você".
+import { locale, tx } from './idioma.mjs';
 import { decidirPedido } from '/decidir-aprovacao.mjs';
 import { agruparColheita, resumoDaProposta, tipoDe } from '/fila-modelo.mjs';
 import { dispensado, versaoDe } from '/sino-dispensa.mjs';
@@ -13,7 +14,7 @@ import { abrirReview, ESCOLHAS_DO_REVIEW } from '/review-popup.mjs';
 import { OBRIGATORIOS, contaNoPlacar, placar, pronto as prontoDaConfig } from '/configuracoes-modelo.mjs';
 import { itemDaConfiguracao, itemDoPedido, itemDoAvisoDeProspeccao, itemDoCardEsperando, cardNoSino, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaColheita, itemDaProposta, ordenar, montarItem, com } from '/sino-itens.mjs';
 const botao = document.getElementById('notif-botao'), contador = document.getElementById('notif-n');
-const TIPO_PROPOSTA = { 'skill nova': 'Nova skill', 'edição': 'Edição de arquivo', rotina: 'Nova rotina', linha: 'Linha para a memória', anexo: 'Anexo' };
+const TIPO_PROPOSTA = { 'skill nova': tx('Nova skill'), 'edição': tx('Edição de arquivo'), rotina: tx('Nova rotina'), linha: tx('Linha para a memória'), anexo: tx('Anexo') };
 function gruposDaColheita(g) {
   const mk = (tag, texto, classe) => { const n = document.createElement(tag); if (texto !== undefined) n.textContent = texto; if (classe) n.className = classe; return n; };
   const grupo = (classe, titulo, n, filhos, classeLista = 'col-itens') => {
@@ -22,17 +23,17 @@ function gruposDaColheita(g) {
   };
   const item = (forte, pequeno) => { const d = mk('div', undefined, 'col-item'); d.append(mk('b', forte)); if (pequeno) d.append(mk('small', pequeno)); return d; };
   const saida = [];
-  if (g.propostas.length) saida.push(grupo('propostas', 'Propostas para aprovar', g.propostas.length, g.propostas.map(p => item(p.alvo, [TIPO_PROPOSTA[p.tipo] ?? p.tipo, p.resumo].filter(Boolean).join(' · ')))));
-  if (g.erros.length) saida.push(grupo('erros', 'Erros que se repetem', g.erros.length, g.erros.map(e => item(e.nome, e.vezes + ' vezes · ' + e.pessoas + (e.pessoas === 1 ? ' pessoa' : ' pessoas') + ' · ' + e.periodo))));
-  if (g.skills.length) saida.push(grupo('skills', 'Skills que falharam no teste', g.skills.length, g.skills.map(s => item(s.nome, s.casos.length ? 'Caso: ' + s.casos.join('; ') : 'Falhou'))));
-  if (g.numeros.length) saida.push(grupo('numeros', 'Na semana', g.numeros.length, g.numeros.map(x => { const d = mk('div', undefined, 'col-numero'); d.append(mk('b', String(x.valor)), mk('span', x.rotulo)); return d; }), 'col-numeros'));
-  if (g.lint.length) saida.push(grupo('lint', 'Achados do lint', g.lint.length, g.lint.map(x => item(x.texto))));
+  if (g.propostas.length) saida.push(grupo('propostas', tx('Propostas para aprovar'), g.propostas.length, g.propostas.map(p => item(p.alvo, [TIPO_PROPOSTA[p.tipo] ?? p.tipo, p.resumo].filter(Boolean).join(' · ')))));
+  if (g.erros.length) saida.push(grupo('erros', tx('Erros que se repetem'), g.erros.length, g.erros.map(e => item(e.nome, e.vezes + tx(' vezes · ') + e.pessoas + (e.pessoas === 1 ? ' pessoa' : ' pessoas') + ' · ' + e.periodo))));
+  if (g.skills.length) saida.push(grupo('skills', tx('Skills que falharam no teste'), g.skills.length, g.skills.map(s => item(s.nome, s.casos.length ? tx('Caso: ') + s.casos.join('; ') : tx('Falhou')))));
+  if (g.numeros.length) saida.push(grupo('numeros', tx('Na semana'), g.numeros.length, g.numeros.map(x => { const d = mk('div', undefined, 'col-numero'); d.append(mk('b', String(x.valor)), mk('span', x.rotulo)); return d; }), 'col-numeros'));
+  if (g.lint.length) saida.push(grupo('lint', tx('Achados do lint'), g.lint.length, g.lint.map(x => item(x.texto))));
   if (g.outros.length) saida.push(mk('pre', g.outros.join('\n'), 'col-bruto'));
-  return saida.length ? saida : [mk('p', 'Nada para colher esta semana.')];
+  return saida.length ? saida : [mk('p', tx('Nada para colher esta semana.'))];
 }
 const resumoDaColheita = (g) => {
   const n = (k, um, varios) => g[k].length ? `${g[k].length} ${g[k].length === 1 ? um : varios}` : '';
-  return [n('propostas', 'proposta', 'propostas'), n('erros', 'erro que se repete', 'erros que se repetem'), n('skills', 'skill falhou no teste', 'skills falharam no teste')].filter(Boolean).join(', ');
+  return [n('propostas', 'proposta', 'propostas'), n('erros', tx('erro que se repete'), tx('erros que se repetem')), n('skills', tx('skill falhou no teste'), tx('skills falharam no teste'))].filter(Boolean).join(', ');
 };
 if (botao) {
   const el = (tag, texto, classe) => { const n = document.createElement(tag); if (texto !== undefined && texto !== null) n.textContent = texto; if (classe) n.className = classe; return n; };
@@ -86,9 +87,9 @@ if (botao) {
     contador.classList.toggle('n', n > 0); contador.classList.toggle('ponto', !n && novos > 0);
     contador.textContent = n ? (n > 9 ? '9+' : String(n)) : '';
     const partes = [];
-    if (n) partes.push(`${n} ${n === 1 ? 'coisa precisa' : 'coisas precisam'} de você`);
-    if (novos) partes.push(`${novos} ${novos === 1 ? 'aviso novo' : 'avisos novos'}`);
-    botao.setAttribute('aria-label', partes.length ? `Notificações: ${partes.join(' e ')}` : 'Notificações');
+    if (n) partes.push(tx`${n} ${n === 1 ? tx('coisa precisa') : tx('coisas precisam')} de você`);
+    if (novos) partes.push(`${novos} ${novos === 1 ? tx('aviso novo') : tx('avisos novos')}`);
+    botao.setAttribute('aria-label', partes.length ? tx`Notificações: ${partes.join(' e ')}` : tx('Notificações'));
     if (cabVoce) { cabVoce.querySelector('.notif-n').textContent = n ? String(n) : ''; cabVoce.querySelector('.notif-dica').hidden = n < 2; }
     if (vazio) vazio.hidden = n > 0 || feitos.size > 0;
     if (limpar) { limpar.hidden = !podeDispensar; limpar.disabled = !(n || feitos.size || avisosVisiveis().length || colheitaVisivel()); }
@@ -110,17 +111,17 @@ if (botao) {
     ocupar(li, true); avisar(li, '');
     try {
       const { ok, erro } = await decidirPedido(a, decisao, pegarCsrf, evento);
-      if (!ok) { avisar(li, erro || 'Não foi possível concluir.'); ocupar(li, false); setTimeout(ler, 1500); return; }
+      if (!ok) { avisar(li, erro || tx('Não foi possível concluir.')); ocupar(li, false); setTimeout(ler, 1500); return; }
       const texto = a.tipo === 'review'
-        ? (decisao === 'aceitar' ? ESCOLHAS_DO_REVIEW.find(e => e.evento === evento)?.feito : 'Review descartada. Nada vai ao GitHub; o rascunho fica lá.')
+        ? (decisao === 'aceitar' ? ESCOLHAS_DO_REVIEW.find(e => e.evento === evento)?.feito : tx('Review descartada. Nada vai ao GitHub; o rascunho fica lá.'))
         : m.feito?.[decisao];
-      resolver(m, texto || (decisao === 'aceitar' ? 'Aprovado.' : 'Recusado.'));
+      resolver(m, texto || (decisao === 'aceitar' ? tx('Aprovado.') : tx('Recusado.')));
       setTimeout(ler, 800);
-    } catch { avisar(li, 'O painel não respondeu.'); ocupar(li, false); }
+    } catch { avisar(li, tx('O painel não respondeu.')); ocupar(li, false); }
   }
   async function decidirProspeccao(id, decisao) {
     const r = await fetch('/api/prospeccao/pendencias/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify({ id, decisao }) });
-    return r.ok ? { ok: true } : { ok: false, erro: (await r.json().catch(() => ({}))).erro || 'Não foi possível concluir.', status: r.status };
+    return r.ok ? { ok: true } : { ok: false, erro: (await r.json().catch(() => ({}))).erro || tx('Não foi possível concluir.'), status: r.status };
   }
   async function decidirPendencia(m, decisao, li) {
     ocupar(li, true); avisar(li, '');
@@ -128,7 +129,7 @@ if (botao) {
       const r = await decidirProspeccao(m.pendencia.id, decisao);
       if (r.ok) { resolver(m, m.feito[decisao]); prospeccao = prospeccao.filter(x => x.id !== m.pendencia.id); return; }
       avisar(li, r.erro); if (r.status === 409) setTimeout(ler, 1500);
-    } catch { avisar(li, 'O painel não respondeu.'); }
+    } catch { avisar(li, tx('O painel não respondeu.')); }
     ocupar(li, false);
   }
   async function dispensar(m, x) {
@@ -137,8 +138,8 @@ if (botao) {
       const r = await fetch('/api/prospeccao/avisos/visto', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify({ id: m.aviso.id }) });
       // 404 = já visto em outra aba: some do mesmo jeito.
       if (r.ok || r.status === 404) { prospAvisos = prospAvisos.filter(a => a.id !== m.aviso.id); contar(); pintarVoce(); return; }
-      avisar(li, (await r.json().catch(() => ({}))).erro || 'Não foi possível concluir.');
-    } catch { avisar(li, 'O painel não respondeu.'); }
+      avisar(li, (await r.json().catch(() => ({}))).erro || tx('Não foi possível concluir.'));
+    } catch { avisar(li, tx('O painel não respondeu.')); }
     ocupar(li, false);
   }
   function acoesDe(m) {
@@ -157,7 +158,7 @@ if (botao) {
   // ---------- tirar do sino ----------
   const postar = async (rota, corpo) => {
     const r = await fetch(rota, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify(corpo) });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).erro || 'Não foi possível concluir.');
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).erro || tx('Não foi possível concluir.'));
   };
   const emLotes = async (lista, f) => { for (let i = 0; i < lista.length; i += 300) await f(lista.slice(i, i + 300)); };
   function repintar() { contar(); pintarVoce(true); pintarSaber(true); fila?.atualizar(); }
@@ -181,13 +182,13 @@ if (botao) {
       await dispensarModelos([m]);
       const alvo = proximo?.isConnected ? proximo.querySelector('.notif-dispensar, button, a') : null;
       (alvo ?? gaveta.querySelector('.notif-x')).focus();
-    } catch (e) { avisar(li, e.message || 'O painel não respondeu.'); ocupar(li, false); }
+    } catch (e) { avisar(li, e.message || tx('O painel não respondeu.')); ocupar(li, false); }
   }
   function avisarLimpa(texto, desfazer) {
     clearTimeout(prazoLimpa);
     const t = el('span', texto); linhaLimpa.replaceChildren(t); linhaLimpa.hidden = false;
     if (desfazer) {
-      const b = el('button', 'Desfazer', 'notif-desfazer'); b.type = 'button';
+      const b = el('button', tx('Desfazer'), 'notif-desfazer'); b.type = 'button';
       b.addEventListener('click', () => { clearTimeout(prazoLimpa); linhaLimpa.hidden = true; linhaLimpa.replaceChildren(); desfazer(); });
       linhaLimpa.append(b); b.focus();
     }
@@ -203,12 +204,12 @@ if (botao) {
     limpar.disabled = true;
     try {
       const { antes, itens } = await dispensarModelos(modelos);
-      avisarLimpa('Notificações limpas.', async () => {
+      avisarLimpa(tx('Notificações limpas.'), async () => {
         voltar(antes);
         try { await emLotes([...antes.keys()], lote => postar('/api/sino/desfazer', { chaves: lote })); }
-        catch { for (const i of itens) dispensados.set(i.chave, i.versao); repintar(); avisarLimpa('Não deu para desfazer.'); }
+        catch { for (const i of itens) dispensados.set(i.chave, i.versao); repintar(); avisarLimpa(tx('Não deu para desfazer.')); }
       });
-    } catch (e) { avisarLimpa(e.message || 'O painel não respondeu.'); contar(); }
+    } catch (e) { avisarLimpa(e.message || tx('O painel não respondeu.')); contar(); }
   }
   async function lerDispensados() {
     try {
@@ -233,16 +234,16 @@ if (botao) {
     }
     const d = popEnvios, n = m.mensagens.length;
     const topo = el('header'), cab = el('div', undefined, 'rev-pop-cab'), x = el('button', '×', 'rev-pop-x');
-    const h = el('h2', `${n === 1 ? '1 mensagem' : `${n} mensagens`} ${com('de', m.quem)}`, 'rev-pop-titulo'); h.id = 'notif-msgs-titulo';
-    cab.append(h, el('p', 'Só saem as marcadas. Desmarque as que não quer mandar.', 'rev-pop-resumo'));
-    x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.addEventListener('click', () => d.close()); topo.append(cab, x);
-    const miolo = el('div', undefined, 'rev-pop-miolo notif-msgs-lista'); miolo.tabIndex = 0; miolo.setAttribute('aria-label', 'Mensagens');
-    const mandar = el('button', '', 'rev-pop-pri'), nenhuma = el('button', 'Não mandar nenhuma', 'rev-pop-descartar'), retorno = el('p', undefined, 'notif-retorno');
+    const h = el('h2', `${n === 1 ? tx('1 mensagem') : `${n} mensagens`} ${com('de', m.quem)}`, 'rev-pop-titulo'); h.id = 'notif-msgs-titulo';
+    cab.append(h, el('p', tx('Só saem as marcadas. Desmarque as que não quer mandar.'), 'rev-pop-resumo'));
+    x.type = 'button'; x.setAttribute('aria-label', tx('Fechar')); x.addEventListener('click', () => d.close()); topo.append(cab, x);
+    const miolo = el('div', undefined, 'rev-pop-miolo notif-msgs-lista'); miolo.tabIndex = 0; miolo.setAttribute('aria-label', tx('Mensagens'));
+    const mandar = el('button', '', 'rev-pop-pri'), nenhuma = el('button', tx('Não mandar nenhuma'), 'rev-pop-descartar'), retorno = el('p', undefined, 'notif-retorno');
     mandar.type = nenhuma.type = 'button'; retorno.setAttribute('role', 'status');
     const caixas = [];
     const rotular = () => {
       const k = caixas.filter(c => c.checked).length;
-      mandar.textContent = !k ? 'Marque ao menos uma' : k === n && n > 1 ? `Mandar as ${k}` : `Mandar ${k}`; mandar.disabled = !k;
+      mandar.textContent = !k ? tx('Marque ao menos uma') : k === n && n > 1 ? tx`Mandar as ${k}` : tx`Mandar ${k}`; mandar.disabled = !k;
     };
     for (const msg of m.mensagens) {
       const rotulo = el('label', undefined, 'notif-msg'), c = el('input'), quem = el('span');
@@ -252,15 +253,15 @@ if (botao) {
     }
     rotular();
     const decidirTodas = async (aprovadas) => {
-      mandar.disabled = nenhuma.disabled = true; retorno.textContent = 'Mandando a decisão…';
+      mandar.disabled = nenhuma.disabled = true; retorno.textContent = tx('Mandando a decisão…');
       const erros = [];
       for (const msg of m.mensagens) {
-        const r = await decidirProspeccao(msg.id, aprovadas.has(String(msg.id)) ? 'aprovar' : 'recusar').catch(() => ({ ok: false, erro: 'O painel não respondeu.' }));
+        const r = await decidirProspeccao(msg.id, aprovadas.has(String(msg.id)) ? 'aprovar' : 'recusar').catch(() => ({ ok: false, erro: tx('O painel não respondeu.') }));
         if (r.ok) prospeccao = prospeccao.filter(p => p.id !== msg.id); else erros.push(`${msg.para}: ${r.erro}`);
       }
       if (erros.length) { retorno.textContent = erros.join(' '); nenhuma.disabled = false; rotular(); setTimeout(ler, 1500); return; }
       d.close(); const k = aprovadas.size;
-      resolver(m, !k ? 'Nenhuma mensagem sai.' : k === 1 ? '1 mensagem aprovada. Sai no próximo envio.' : `${k} mensagens aprovadas. Saem no próximo envio.`);
+      resolver(m, !k ? tx('Nenhuma mensagem sai.') : k === 1 ? tx('1 mensagem aprovada. Sai no próximo envio.') : tx`${k} mensagens aprovadas. Saem no próximo envio.`);
     };
     mandar.addEventListener('click', () => decidirTodas(new Set(caixas.filter(c => c.checked).map(c => c.value))));
     nenhuma.addEventListener('click', () => decidirTodas(new Set()));
@@ -300,9 +301,9 @@ if (botao) {
   const diaDe = q => { const d = new Date(q); d.setHours(0, 0, 0, 0); return d.getTime(); };
   function rotuloDia(q) {
     const hoje = diaDe(Date.now()), dia = diaDe(q);
-    if (dia === hoje) return 'Hoje';
-    if (dia === hoje - 864e5) return 'Ontem';
-    const t = new Date(q).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' });
+    if (dia === hoje) return tx('Hoje');
+    if (dia === hoje - 864e5) return tx('Ontem');
+    const t = new Date(q).toLocaleDateString(locale, { weekday: 'long', day: '2-digit', month: '2-digit' });
     return t.charAt(0).toUpperCase() + t.slice(1);
   }
   let colheitaAberta = false;
@@ -312,7 +313,7 @@ if (botao) {
     const assinatura = JSON.stringify([visiveis.slice(0, avisosMostrar).map(a => a.id), visiveis.length, destaque, comColheita && colheita.resumo, colheitaAberta, podeDispensar]);
     if (!forcar && assinatura === assinaturaSaber) return;
     assinaturaSaber = assinatura;
-    const filhos = [el('h3', 'Para saber', 'notif-grupo-titulo')];
+    const filhos = [el('h3', tx('Para saber'), 'notif-grupo-titulo')];
     let dia = null, ul = null;
     visiveis.slice(0, avisosMostrar).forEach((a, i) => {
       if (diaDe(a.quando) !== dia) { dia = diaDe(a.quando); filhos.push(el('p', rotuloDia(a.quando), 'notif-dia')); ul = el('ul', undefined, 'notif-itens'); filhos.push(ul); }
@@ -320,12 +321,12 @@ if (botao) {
       ul.append(montarItem(m, { dispensar }));
     });
     if (visiveis.length > avisosMostrar) {
-      const mais = el('button', `Mostrar mais ${Math.min(visiveis.length - avisosMostrar, 20)}`, 'notif-mostrar'); mais.type = 'button';
+      const mais = el('button', tx`Mostrar mais ${Math.min(visiveis.length - avisosMostrar, 20)}`, 'notif-mostrar'); mais.type = 'button';
       mais.addEventListener('click', () => { avisosMostrar += 20; pintarSaber(); });
       filhos.push(mais);
     }
     if (comColheita) {
-      filhos.push(el('p', 'Esta semana', 'notif-dia'));
+      filhos.push(el('p', tx('Esta semana'), 'notif-dia'));
       const mc = itemDaColheita(colheita.resumo); listados.set(mc.chave, mc);
       const ul2 = el('ul', undefined, 'notif-itens'), li = montarItem(mc, {
         sec: (_, b) => { colheitaAberta = !colheitaAberta; b.setAttribute('aria-expanded', String(colheitaAberta)); corpo.hidden = !colheitaAberta; },
@@ -357,7 +358,7 @@ if (botao) {
       const d = await r.json(); feed = d.avisos ?? []; novosAvisos = gaveta?.classList.contains('aberta') ? 0 : d.novos ?? 0;
       if (avisosVistos && !gaveta?.classList.contains('aberta')) {
         const chegou = feed.filter(a => !avisosVistos.has(a.id));
-        if (chegou.length) toast(chegou.length === 1 ? itemDoAviso(chegou[0]).titulo : `${chegou.length} avisos novos`);
+        if (chegou.length) toast(chegou.length === 1 ? itemDoAviso(chegou[0]).titulo : tx`${chegou.length} avisos novos`);
       }
       avisosVistos = new Set(feed.map(a => a.id)); contar(); pintarSaber();
     } catch {}
@@ -391,7 +392,7 @@ if (botao) {
   }
   function toast(texto) {
     botao.classList.remove('tem'); void botao.offsetWidth; botao.classList.add('tem');
-    mostrarAviso(texto, { ms: 7000, acao: { texto: 'Ver', fazer: () => abrir() } });
+    mostrarAviso(texto, { ms: 7000, acao: { texto: tx('Ver'), fazer: () => abrir() } });
   }
   // Fila compartilhada: cartão com o título em negrito e bullets; "Ver mais" abre o pop-up da proposta, ou a gaveta quando
   // são várias. Parado com o mouse em cima, não some.
@@ -401,8 +402,8 @@ if (botao) {
     const t = el('div', undefined, 'notif-cartao'); t.setAttribute('role', 'status');
     const some = () => { t.classList.add('saindo'); setTimeout(() => t.remove(), 250); };
     let prazo; const esperar = () => { prazo = setTimeout(some, 12000); };
-    const x = el('button', '×', 'notif-cartao-x'); x.type = 'button'; x.setAttribute('aria-label', 'Dispensar aviso'); x.addEventListener('click', some);
-    const ver = el('button', 'Ver mais', 'notif-cartao-ver'); ver.type = 'button'; t.addEventListener('click', e => { if (e.target.closest('.notif-cartao-x')) return; some(); abrir(id); });
+    const x = el('button', '×', 'notif-cartao-x'); x.type = 'button'; x.setAttribute('aria-label', tx('Dispensar aviso')); x.addEventListener('click', some);
+    const ver = el('button', tx('Ver mais'), 'notif-cartao-ver'); ver.type = 'button'; t.addEventListener('click', e => { if (e.target.closest('.notif-cartao-x')) return; some(); abrir(id); });
     t.append(el('strong', titulo));
     if (itens.length) { const ul = el('ul'); for (const i of itens) { const li = el('li'); if (i.rotulo) li.append(el('b', i.rotulo + ': ')); li.append(i.valor); ul.append(li); } t.append(ul); }
     t.append(ver, x);
@@ -410,10 +411,10 @@ if (botao) {
     avisos.append(t); esperar();
   }
   function avisoDasPropostas(novas) {
-    if (novas.length === 1) { const r = resumoDaProposta(novas[0]); return { titulo: r.titulo, itens: [{ rotulo: 'Tipo', valor: r.rotulo }, ...r.itens].slice(0, 3), id: novas[0].id }; }
+    if (novas.length === 1) { const r = resumoDaProposta(novas[0]); return { titulo: r.titulo, itens: [{ rotulo: tx('Tipo'), valor: r.rotulo }, ...r.itens].slice(0, 3), id: novas[0].id }; }
     const itens = novas.slice(0, 3).map(p => ({ valor: resumoDaProposta(p).titulo }));
-    if (novas.length > 3) itens.push({ valor: `e mais ${novas.length - 3}` });
-    return { titulo: `${novas.length} novas propostas`, itens };
+    if (novas.length > 3) itens.push({ valor: tx`e mais ${novas.length - 3}` });
+    return { titulo: tx`${novas.length} novas propostas`, itens };
   }
   // Lida ao abrir a página e ao voltar à aba (não no relógio de 45 s): some sozinho quando os obrigatórios ficam prontos.
   // Sem toast: o número do sino já avisa, e um toast a cada página nova competiria com os avisos de verdade.
@@ -456,10 +457,10 @@ if (botao) {
       contar(); pintarVoce(); pintarSaber();
       if (conhecidas && !gaveta?.classList.contains('aberta')) {
         const novas = pendentes.filter(p => !conhecidas.has(p.id)), novosPedidos = aprovacoes.filter(a => !conhecidas.has(`aprov-${a.id}`));
-        if (novosPedidos.length) toast(novosPedidos.length === 1 ? itemDoPedido(novosPedidos[0], ctx()).titulo : `${novosPedidos.length} pedidos esperando você`);
+        if (novosPedidos.length) toast(novosPedidos.length === 1 ? itemDoPedido(novosPedidos[0], ctx()).titulo : tx`${novosPedidos.length} pedidos esperando você`);
         else if (novas.length) {
           if (multipessoa === true) toastDaProposta(avisoDasPropostas(novas));
-          else toast(novas.length === 1 ? `Nova proposta de @${novas[0].pessoa}` : `${novas.length} novas propostas para revisar`);
+          else toast(novas.length === 1 ? tx`Nova proposta de @${novas[0].pessoa}` : tx`${novas.length} novas propostas para revisar`);
         }
       }
       conhecidas = ids;
@@ -470,27 +471,27 @@ if (botao) {
   // ---------- push, no pé da gaveta ----------
   // O que fazer em cada falha de ativarPush (push.js). Os passos técnicos mostram o erro do navegador por baixo.
   const MOTIVO_PUSH = {
-    negado: 'O navegador bloqueou os avisos deste site. Clique no cadeado ao lado do endereço, ponha Notificações em Permitir e recarregue.',
-    'sem-resposta': 'O pedido de permissão não foi respondido. No Chrome ele às vezes aparece só como um sino riscado na barra de endereço: clique nele e escolha Permitir.',
-    registro: 'O navegador não registrou o serviço de avisos do painel. Recarregue a página e tente outra vez.',
-    chave: 'O painel não entregou a chave dos avisos.',
-    inscricao: 'O serviço de push do navegador recusou a inscrição. No Brave, ligue "Usar serviços do Google para mensagens push" em brave://settings/privacy.',
-    servidor: 'O painel não guardou a inscrição deste aparelho.',
+    negado: tx('O navegador bloqueou os avisos deste site. Clique no cadeado ao lado do endereço, ponha Notificações em Permitir e recarregue.'),
+    'sem-resposta': tx('O pedido de permissão não foi respondido. No Chrome ele às vezes aparece só como um sino riscado na barra de endereço: clique nele e escolha Permitir.'),
+    registro: tx('O navegador não registrou o serviço de avisos do painel. Recarregue a página e tente outra vez.'),
+    chave: tx('O painel não entregou a chave dos avisos.'),
+    inscricao: tx('O serviço de push do navegador recusou a inscrição. No Brave, ligue "Usar serviços do Google para mensagens push" em brave://settings/privacy.'),
+    servidor: tx('O painel não guardou a inscrição deste aparelho.'),
   };
   function montarPush(caixa, ativarPush) {
     const bloqueado = Notification.permission === 'denied';
-    const texto = el('p', bloqueado ? MOTIVO_PUSH.negado : 'Receba estes avisos no celular, mesmo com o painel fechado.', 'notif-push-texto');
+    const texto = el('p', bloqueado ? MOTIVO_PUSH.negado : tx('Receba estes avisos no celular, mesmo com o painel fechado.'), 'notif-push-texto');
     const msg = el('p', undefined, 'notif-push-msg'); msg.setAttribute('role', 'status'); msg.hidden = true;
     caixa.replaceChildren(texto);
     if (!bloqueado) {
-      const ativar = el('button', 'Ativar', 'notif-push-ativar'); ativar.type = 'button';
+      const ativar = el('button', tx('Ativar'), 'notif-push-ativar'); ativar.type = 'button';
       ativar.addEventListener('click', async () => {
-        ativar.disabled = true; ativar.textContent = 'Ativando…'; msg.hidden = true; caixa.classList.remove('erro');
+        ativar.disabled = true; ativar.textContent = tx('Ativando…'); msg.hidden = true; caixa.classList.remove('erro');
         const r = await ativarPush({ csrf: pegarCsrf, pedirPermissao: true }).catch(e => ({ ok: false, motivo: 'registro', detalhe: String(e) }));
-        if (r.ok) { caixa.classList.add('ok'); texto.textContent = 'Avisos ativados neste aparelho.'; ativar.remove(); setTimeout(() => { caixa.hidden = true; }, 6000); return; }
+        if (r.ok) { caixa.classList.add('ok'); texto.textContent = tx('Avisos ativados neste aparelho.'); ativar.remove(); setTimeout(() => { caixa.hidden = true; }, 6000); return; }
         if (r.motivo === 'negado') { montarPush(caixa, ativarPush); return; }
-        caixa.classList.add('erro'); ativar.disabled = false; ativar.textContent = 'Tentar de novo';
-        msg.replaceChildren(MOTIVO_PUSH[r.motivo] ?? 'Não deu para ativar.');
+        caixa.classList.add('erro'); ativar.disabled = false; ativar.textContent = tx('Tentar de novo');
+        msg.replaceChildren(MOTIVO_PUSH[r.motivo] ?? tx('Não deu para ativar.'));
         if (r.detalhe) msg.append(el('code', r.detalhe));
         msg.hidden = false;
       });
@@ -502,18 +503,18 @@ if (botao) {
   async function montar() {
     fundo = el('div', undefined, 'notif-fundo'); gaveta = el('aside', undefined, 'notif vidro');
     gaveta.setAttribute('role', 'dialog'); gaveta.setAttribute('aria-modal', 'true'); gaveta.setAttribute('aria-labelledby', 'notif-titulo'); gaveta.tabIndex = -1;
-    const cab = el('header'), x = el('button', '×', 'notif-x'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar notificações');
-    const t = el('h2', 'Notificações'); t.id = 'notif-titulo';
-    limpar = el('button', 'Limpar', 'notif-limpar'); limpar.type = 'button'; limpar.hidden = !podeDispensar; limpar.title = 'Tira tudo do sino; nada é aprovado nem recusado';
+    const cab = el('header'), x = el('button', '×', 'notif-x'); x.type = 'button'; x.setAttribute('aria-label', tx('Fechar notificações'));
+    const t = el('h2', tx('Notificações')); t.id = 'notif-titulo';
+    limpar = el('button', tx('Limpar'), 'notif-limpar'); limpar.type = 'button'; limpar.hidden = !podeDispensar; limpar.title = tx('Tira tudo do sino; nada é aprovado nem recusado');
     limpar.addEventListener('click', limparTudo);
     cab.append(t, limpar, x);
     linhaLimpa = el('p', undefined, 'notif-limpo'); linhaLimpa.setAttribute('role', 'status'); linhaLimpa.hidden = true;
     caixaVoce = el('section', undefined, 'notif-grupo voce'); caixaVoce.setAttribute('aria-labelledby', 'notif-h-voce');
-    cabVoce = el('h3', 'Precisa de você ', 'notif-grupo-titulo'); cabVoce.id = 'notif-h-voce';
-    cabVoce.append(el('span', '', 'notif-n'), el('span', 'o mais urgente primeiro', 'notif-dica'));
+    cabVoce = el('h3', tx('Precisa de você '), 'notif-grupo-titulo'); cabVoce.id = 'notif-h-voce';
+    cabVoce.append(el('span', '', 'notif-n'), el('span', tx('o mais urgente primeiro'), 'notif-dica'));
     listaVoce = el('ul', undefined, 'notif-itens'); listaVoce.id = 'notif-voce';
     filaCaixa = el('div', undefined, 'notif-lista');
-    vazio = el('p', 'Nada esperando por você.', 'notif-vazio');
+    vazio = el('p', tx('Nada esperando por você.'), 'notif-vazio');
     caixaVoce.append(cabVoce, listaVoce, filaCaixa, vazio);
     caixaSaber = el('section', undefined, 'notif-grupo saber'); caixaSaber.hidden = true;
     const push = el('div', undefined, 'notif-push'); push.hidden = true;

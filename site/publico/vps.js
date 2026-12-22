@@ -2,6 +2,7 @@
 // A página abre com o carregamento à mostra; o canvas só aparece no evento connect do noVNC.
 // Trocar de página derruba o WebSocket, então ao sair guardamos o último quadro: na volta ele aparece na hora
 // (com "Reconectando…") e o vivo entra por cima quando conectar.
+import { tx } from './idioma.mjs';
 const caixa = document.querySelector('main.vps'), tela = document.getElementById('vps-tela');
 const carregando = document.getElementById('vps-carregando'), aviso = document.getElementById('vps-aviso');
 const quadro = document.getElementById('vps-quadro'), selo = document.getElementById('vps-reconectando');
@@ -38,21 +39,21 @@ const avisar = (texto, recarregar) => {
   caixa.classList.remove('pronta'); caixa.classList.add('caiu'); caixa.removeAttribute('aria-busy');
   carregando.hidden = true; quadro.hidden = true; selo.hidden = true;
   aviso.replaceChildren(document.createTextNode(texto));
-  if (recarregar) { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Recarregar'; b.onclick = () => location.reload(); aviso.append(b); }
+  if (recarregar) { const b = document.createElement('button'); b.type = 'button'; b.textContent = tx('Recarregar'); b.onclick = () => location.reload(); aviso.append(b); }
   aviso.hidden = false;
 };
 
 mostrarQuadroGuardado();
 try {
   const r = await fetch('/api/tela/estado', { cache: 'no-store' });
-  if (r.status === 403) avisar('Só o dono vê esta tela.');
-  else if (!r.ok || (await r.json())?.disponivel !== true) avisar('A tela não está respondendo.', true);
+  if (r.status === 403) avisar(tx('Só o dono vê esta tela.'));
+  else if (!r.ok || (await r.json())?.disponivel !== true) avisar(tx('A tela não está respondendo.'), true);
   else {
     const { default: RFB } = await rfbModulo;
     const rfb = new RFB(tela, `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/tela/websockify`);
     rfb.scaleViewport = true;
     rfb.resizeSession = false;
-    const prazo = setTimeout(() => { if (!pronta) { avisar('A tela demorou para responder.', true); rfb.disconnect(); } }, ESPERA_MS);
+    const prazo = setTimeout(() => { if (!pronta) { avisar(tx('A tela demorou para responder.'), true); rfb.disconnect(); } }, ESPERA_MS);
     rfb.addEventListener('connect', () => {
       clearTimeout(prazo);
       if (encerrada) return;
@@ -64,7 +65,7 @@ try {
     });
     rfb.addEventListener('disconnect', () => {
       clearTimeout(prazo);
-      avisar(pronta ? 'A conexão com a tela caiu.' : 'Não deu para conectar à tela.', true);
+      avisar(pronta ? tx('A conexão com a tela caiu.') : tx('Não deu para conectar à tela.'), true);
     });
   }
-} catch { avisar('A tela não está respondendo.', true); }
+} catch { avisar(tx('A tela não está respondendo.'), true); }

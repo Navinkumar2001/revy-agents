@@ -1,6 +1,7 @@
 // Configurações: um assistente, um passo por vez (Claude, DeepSeek, Composio, GitHub e, opcionais, Telegram e WhatsApp),
 // e o Resumo em lista depois. Cada passo usa a rota que já existe para aquilo; o que está ligado vem de
 // GET /api/configuracoes. Abre pelo menu da pessoa; `#<passo>` abre direto num passo e `#resumo` na lista.
+import { tx, txHtml } from './idioma.mjs';
 import { LINKS, PASSOS, OBRIGATORIOS, OPCIONAIS, SUGESTOES, pronto as prontoDe, placar, contaNoPlacar, estadoTxt, usadoDe, botSugerido, partesDoGithub } from '/configuracoes-modelo.mjs';
 import { ENDERECO_COMPOSIO } from '/composio-passo.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
@@ -14,12 +15,12 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let csrf = '';
-const sair = () => { location.href = '/entrar'; return new Error('Sessão encerrada.'); };
+const sair = () => { location.href = '/entrar'; return new Error(tx('Sessão encerrada.')); };
 async function api(rota, corpo) {
   const r = await fetch(rota, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: JSON.stringify(corpo || {}) });
   if (r.status === 401) throw sair();
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(j.erro || 'Não deu certo agora. Tente de novo.'), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(j.erro || tx('Não deu certo agora. Tente de novo.')), { status: r.status });
   return j;
 }
 async function ler(rota) {
@@ -51,58 +52,58 @@ const ok = (txt) => `<p class="cx-ok"><span class="ponto ok"></span>${txt}</p>`;
 const espera = (txt) => `<p class="cx-espera"><span class="cx-anel" aria-hidden="true"></span>${txt}</p>`;
 const erro = () => (st.erro ? `<p class="cx-erro" role="alert">${esc(st.erro)}</p>` : '');
 const btn = (a, txt, cls = 'acao', extraAttr = '') => `<button type="button" class="${cls}" data-a="${a}"${extraAttr}>${txt}</button>`;
-const etiqueta = '<span class="cx-etiqueta">Opcional · pode fazer depois</span>';
+const etiqueta = txHtml('<span class="cx-etiqueta">Opcional · pode fazer depois</span>');
 // Dentro do app de desktop (modo local): o preparo do Desenvolvedor que só o app faz (baixar o GitHub CLI e o navegador
 // dos testes) abre a tela dele. No navegador comum não há a ponte e nada disso aparece.
 const noApp = () => Boolean(st.cfg?.desktop && window.revyApp?.prepararDesenvolvedor);
-const devNoApp = () => (noApp() ? `<p class="cx-dica">O navegador que o Desenvolvedor usa para testar as telas se baixa no app.</p><div>${btn('dev-app', 'Preparar o Desenvolvedor', 'acao')}</div>` : '');
+const devNoApp = () => (noApp() ? txHtml`<p class="cx-dica">O navegador que o Desenvolvedor usa para testar as telas se baixa no app.</p><div>${btn('dev-app', tx('Preparar o Desenvolvedor'), 'acao')}</div>` : '');
 const avisoOk = () => (st.aviso ? `<p class="cx-aviso-ok" role="status">${esc(st.aviso)}</p>` : '');
 
 const CORPO = {
   claude() {
-    const c = st.cfg.claude, h = '<h2>Claude</h2>';
-    if (!c.disponivel) return `${h}<p class="cx-por">Move o Desenvolvedor e o chat com o Claude.</p><p class="cx-indisponivel">O Claude não está ligado neste painel. Enquanto não estiver, este passo não conta.</p>`;
+    const c = st.cfg.claude, h = txHtml('<h2>Claude</h2>');
+    if (!c.disponivel) return txHtml`${h}<p class="cx-por">Move o Desenvolvedor e o chat com o Claude.</p><p class="cx-indisponivel">O Claude não está ligado neste painel. Enquanto não estiver, este passo não conta.</p>`;
     if (!c.contas) {
-      if (c.logado) return `${h}<p class="cx-por">Move o Desenvolvedor e o chat com o Claude.</p>${ok('Conta do Claude ligada')}`;
-      return `${h}<p class="cx-por">Move o Desenvolvedor e o chat com o Claude. Usa a sua assinatura Pro ou Max.</p><p class="cx-indisponivel">${esc(c.dica || 'Entre no Claude Code pelo terminal: rode claude e depois /login.')}</p>`;
+      if (c.logado) return txHtml`${h}<p class="cx-por">Move o Desenvolvedor e o chat com o Claude.</p>${ok(tx('Conta do Claude ligada'))}`;
+      return txHtml`${h}<p class="cx-por">Move o Desenvolvedor e o chat com o Claude. Usa a sua assinatura Pro ou Max.</p><p class="cx-indisponivel">${esc(c.dica || tx('Entre no Claude Code pelo terminal: rode claude e depois /login.'))}</p>`;
     }
     const contas = c.contas.map((conta, i) => {
       const logada = conta.estado === 'logado', gasto = usadoDe(conta.uso);
       const nome = st.renomeando === conta.nome
-        ? `<span><input id="nome-${i}" value="${esc(conta.nome)}" maxlength="31" aria-label="Nome da conta"></span>${btn('nome-ok', 'Salvar', 'acao', ` data-v="${esc(conta.nome)}" data-i="${i}"`)}`
-        : `<b>${esc(conta.nome)}</b>${logada ? (conta.nome === 'pessoal' ? '<span></span>' : btn('renomear', 'Renomear', 'acao fantasma', ` data-v="${esc(conta.nome)}"`)) : btn('entrar', 'Entrar', 'acao', ` data-v="${esc(conta.nome)}"`)}`;
+        ? txHtml`<span><input id="nome-${i}" value="${esc(conta.nome)}" maxlength="31" aria-label="Nome da conta"></span>${btn('nome-ok', tx('Salvar'), 'acao', ` data-v="${esc(conta.nome)}" data-i="${i}"`)}`
+        : `<b>${esc(conta.nome)}</b>${logada ? (conta.nome === 'pessoal' ? '<span></span>' : btn('renomear', tx('Renomear'), 'acao fantasma', ` data-v="${esc(conta.nome)}"`)) : btn('entrar', tx('Entrar'), 'acao', ` data-v="${esc(conta.nome)}"`)}`;
       const uso = logada
-        ? `<span class="cx-uso">${gasto === null ? '<span>Uso ainda não lido</span>' : `<span>${gasto}% usado nas 5 horas</span><span class="cx-barra" aria-hidden="true"><i data-p="${gasto}"></i></span>`}</span>`
-        : '<span class="cx-uso"><span>Login expirou</span></span>';
-      const login = st.entrando === conta.nome ? `<div class="cx-sub cx-conta-login">${abrir(st.loginUrl, 'Abrir o login do Claude')}${lista([`Entre na conta "${esc(conta.nome)}" na página que abriu e autorize.`, 'Se entrou direto, é só esperar: esta tela segue sozinha.'])}${espera('Esperando o login do Claude…')}${campo('codigo-conta', 'Se o navegador mostrar um código, cole aqui', 'Cole o código', 'text')}<div class="wpp-acoes">${btn('codigo-ok', 'Confirmar', 'primary-button passo-ligar', ` data-v="${esc(conta.nome)}"`)}${btn('entrar-x', 'Cancelar', 'acao fantasma')}</div>${erro()}</div>` : '';
+        ? `<span class="cx-uso">${gasto === null ? txHtml('<span>Uso ainda não lido</span>') : txHtml`<span>${gasto}% usado nas 5 horas</span><span class="cx-barra" aria-hidden="true"><i data-p="${gasto}"></i></span>`}</span>`
+        : txHtml('<span class="cx-uso"><span>Login expirou</span></span>');
+      const login = st.entrando === conta.nome ? `<div class="cx-sub cx-conta-login">${abrir(st.loginUrl, tx('Abrir o login do Claude'))}${lista([tx`Entre na conta "${esc(conta.nome)}" na página que abriu e autorize.`, tx('Se entrou direto, é só esperar: esta tela segue sozinha.')])}${espera(tx('Esperando o login do Claude…'))}${campo('codigo-conta', tx('Se o navegador mostrar um código, cole aqui'), tx('Cole o código'), 'text')}<div class="wpp-acoes">${btn('codigo-ok', tx('Confirmar'), 'primary-button passo-ligar', ` data-v="${esc(conta.nome)}"`)}${btn('entrar-x', tx('Cancelar'), 'acao fantasma')}</div>${erro()}</div>` : '';
       return `<li class="cx-conta-li"><span class="ponto ${logada ? 'ok' : 'falta'}"></span>${nome}${uso}${login}</li>`;
     }).join('');
-    let nova = `<div>${btn('nova', '+ Adicionar outra conta do Claude', 'acao cx-mais')}</div>`;
-    if (st.novaConta === 'nome') nova = `<div class="cx-sub">${campo('nome-nova', 'Nome da conta nova', 'trabalho', 'text', st.novaNome)}<p class="cx-dica">Minúsculas, números e hífen.</p><div class="wpp-acoes">${btn('nova-login', 'Abrir o login do Claude', 'primary-button passo-ligar', st.espera ? ' disabled' : '')}${btn('nova-x', 'Cancelar', 'acao fantasma')}</div>${erro()}</div>`;
-    if (st.novaConta === 'codigo') nova = `<div class="cx-sub"><p class="cx-ok"><span class="ponto nada"></span>Conta "${esc(st.novaNome)}"</p>${abrir(st.loginUrl, 'Abrir o login do Claude de novo')}${lista(['Entre na outra conta do Claude na página que abriu e autorize.', 'Se entrou direto, é só esperar: esta tela segue sozinha.'])}${espera('Esperando o login do Claude…')}${campo('codigo-nova', 'Se o navegador mostrar um código, cole aqui', 'Cole o código', 'text')}<div class="wpp-acoes">${btn('nova-ok', 'Confirmar', 'primary-button passo-ligar', st.espera ? ' disabled' : '')}${btn('nova-x', 'Cancelar', 'acao fantasma')}</div>${erro()}</div>`;
-    return `${h}<p class="cx-por">Move o Desenvolvedor e o chat com o Claude.</p><ul class="cx-contas">${contas}</ul>`
-      + `<p class="cx-dica">Dá para ter mais de uma conta. Quando o limite de uma acaba, a outra segue, e em cada card ou conversa você escolhe qual usar.</p>${nova}`;
+    let nova = `<div>${btn('nova', tx('+ Adicionar outra conta do Claude'), 'acao cx-mais')}</div>`;
+    if (st.novaConta === 'nome') nova = txHtml`<div class="cx-sub">${campo('nome-nova', tx('Nome da conta nova'), 'trabalho', 'text', st.novaNome)}<p class="cx-dica">Minúsculas, números e hífen.</p><div class="wpp-acoes">${btn('nova-login', tx('Abrir o login do Claude'), 'primary-button passo-ligar', st.espera ? ' disabled' : '')}${btn('nova-x', tx('Cancelar'), 'acao fantasma')}</div>${erro()}</div>`;
+    if (st.novaConta === 'codigo') nova = txHtml`<div class="cx-sub"><p class="cx-ok"><span class="ponto nada"></span>Conta "${esc(st.novaNome)}"</p>${abrir(st.loginUrl, tx('Abrir o login do Claude de novo'))}${lista([tx('Entre na outra conta do Claude na página que abriu e autorize.'), tx('Se entrou direto, é só esperar: esta tela segue sozinha.')])}${espera(tx('Esperando o login do Claude…'))}${campo('codigo-nova', tx('Se o navegador mostrar um código, cole aqui'), tx('Cole o código'), 'text')}<div class="wpp-acoes">${btn('nova-ok', tx('Confirmar'), 'primary-button passo-ligar', st.espera ? ' disabled' : '')}${btn('nova-x', tx('Cancelar'), 'acao fantasma')}</div>${erro()}</div>`;
+    return txHtml`${h}<p class="cx-por">Move o Desenvolvedor e o chat com o Claude.</p><ul class="cx-contas">${contas}</ul>`
+      + txHtml`<p class="cx-dica">Dá para ter mais de uma conta. Quando o limite de uma acaba, a outra segue, e em cada card ou conversa você escolhe qual usar.</p>${nova}`;
   },
   deepseek() {
     const via = st.cfg.deepseek.via, og = st.dsVia === 'opencode-go';
-    if (via && !st.dsTrocar) return `<h2>DeepSeek</h2><p class="cx-por">Move a Revy, o Telegram e as rotinas.</p>${ok(`Chave ligada · ${via === 'opencode-go' ? 'OpenCode Go' : 'DeepSeek direto'}`)}${avisoOk()}<div>${btn('ds-trocar', 'Trocar a chave', 'acao')}</div>`;
-    return `<h2>DeepSeek</h2><p class="cx-por">Move a Revy, o Telegram e as rotinas. Sem ele, a Revy não responde.</p>`
-      + `<div class="cx-escolha" role="group" aria-label="Onde você tem o DeepSeek">${[['opencode-go', 'Assinatura OpenCode Go'], ['deepseek', 'Direto no DeepSeek']].map(([v, t]) => `<button type="button" class="pilula" data-a="via" data-v="${v}" aria-pressed="${st.dsVia === v}">${t}</button>`).join('')}</div>`
-      + (og ? abrir(LINKS.opencode, 'Abrir o OpenCode') + lista(['Entre ou crie sua conta e assine o <strong>OpenCode Go</strong>.', 'Copie a sua <strong>chave de API</strong>.', 'Cole aqui embaixo.'])
-        : abrir(LINKS.deepseek, 'Abrir o DeepSeek') + lista(['Entre ou crie sua conta e ponha crédito.', 'Clique em <strong>Create new API key</strong> e copie.', 'Cole aqui embaixo.']))
-      + `<form class="passo-form" data-f="deepseek">${campo('chave-ds', og ? 'Chave do OpenCode Go' : 'Chave do DeepSeek', 'Cole a chave')}<button class="primary-button passo-ligar" type="submit"${st.espera ? ' disabled' : ''}>${st.espera ? 'Conferindo…' : 'Conferir'}</button>${erro()}</form>`
-      + (via ? `<div>${btn('ds-manter', 'Manter a chave atual', 'acao fantasma')}</div>` : '');
+    if (via && !st.dsTrocar) return txHtml`<h2>DeepSeek</h2><p class="cx-por">Move a Revy, o Telegram e as rotinas.</p>${ok(tx`Chave ligada · ${via === 'opencode-go' ? tx('OpenCode Go') : tx('DeepSeek direto')}`)}${avisoOk()}<div>${btn('ds-trocar', tx('Trocar a chave'), 'acao')}</div>`;
+    return txHtml(`<h2>DeepSeek</h2><p class="cx-por">Move a Revy, o Telegram e as rotinas. Sem ele, a Revy não responde.</p>`)
+      + txHtml`<div class="cx-escolha" role="group" aria-label="Onde você tem o DeepSeek">${[['opencode-go', tx('Assinatura OpenCode Go')], ['deepseek', tx('Direto no DeepSeek')]].map(([v, t]) => `<button type="button" class="pilula" data-a="via" data-v="${v}" aria-pressed="${st.dsVia === v}">${t}</button>`).join('')}</div>`
+      + (og ? abrir(LINKS.opencode, tx('Abrir o OpenCode')) + lista([txHtml('Entre ou crie sua conta e assine o <strong>OpenCode Go</strong>.'), txHtml('Copie a sua <strong>chave de API</strong>.'), tx('Cole aqui embaixo.')])
+        : abrir(LINKS.deepseek, tx('Abrir o DeepSeek')) + lista([tx('Entre ou crie sua conta e ponha crédito.'), txHtml('Clique em <strong>Create new API key</strong> e copie.'), tx('Cole aqui embaixo.')]))
+      + `<form class="passo-form" data-f="deepseek">${campo('chave-ds', og ? tx('Chave do OpenCode Go') : tx('Chave do DeepSeek'), tx('Cole a chave'))}<button class="primary-button passo-ligar" type="submit"${st.espera ? ' disabled' : ''}>${st.espera ? tx('Conferindo…') : tx('Conferir')}</button>${erro()}</form>`
+      + (via ? `<div>${btn('ds-manter', tx('Manter a chave atual'), 'acao fantasma')}</div>` : '');
   },
   composio() {
-    if (st.cfg.composio.ligada && !st.cpTrocar) return `<h2>Composio</h2><p class="cx-por">É por ela que a Revy entra nos seus apps.</p>${ok('Composio ligada')}${avisoOk()}`
-      + '<p class="cx-dica">Quer já ligar alguns apps? Dá para fazer aqui ou depois em <b>Conexões</b>, onde estão todos.</p>'
-      + `<ul class="catalogo-grade">${SUGESTOES.map((a) => `<li class="app"><span class="app-chip" data-chip="${a.id}"><img src="/marcas/composio/${a.id}.svg" alt="" loading="lazy" decoding="async"></span><div class="app-txt"><strong>${esc(a.nome)}</strong><span class="app-desc">${esc(a.descricao)}</span></div>${st.apps.has(a.id) ? '<span class="app-ja">Conectado</span>' : `<button type="button" class="app-conectar" data-a="app" data-v="${a.id}" aria-label="Conectar ${esc(a.nome)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Conectar</button>`}</li>`).join('')}</ul>`
-      + `<div class="wpp-acoes"><a class="cx-abrir" href="/conexoes">Ver todos em Conexões</a>${btn('cp-trocar', 'Trocar a chave', 'acao fantasma')}</div>`;
-    return '<h2>Ligue a Composio</h2><p class="cx-por">É por ela que a Revy entra nos seus apps. Leva uns minutos, uma vez só.</p>'
-      + abrir(LINKS.composio, 'Abrir a Composio')
-      + lista(['Entre ou crie sua conta.', 'Abra <strong>Settings</strong> e depois <strong>Sessions &amp; API Key</strong>.', 'Em <strong>API Key</strong>, clique em <strong>Copy</strong>. A chave começa com <code>ck_</code>.', 'Cole a chave aqui embaixo.'])
-      + `<form class="passo-form" data-f="composio">${campo('chave-composio', 'Chave da Composio', 'ck_…')}<button class="primary-button passo-ligar" type="submit"${st.espera ? ' disabled' : ''}>${st.espera ? 'Conferindo…' : 'Conferir e ligar'}</button>${erro()}</form>`
-      + (st.cfg.composio.ligada ? `<div>${btn('cp-manter', 'Manter a chave atual', 'acao fantasma')}</div>` : '');
+    if (st.cfg.composio.ligada && !st.cpTrocar) return txHtml`<h2>Composio</h2><p class="cx-por">É por ela que a Revy entra nos seus apps.</p>${ok(tx('Composio ligada'))}${avisoOk()}`
+      + txHtml('<p class="cx-dica">Quer já ligar alguns apps? Dá para fazer aqui ou depois em <b>Conexões</b>, onde estão todos.</p>')
+      + `<ul class="catalogo-grade">${SUGESTOES.map((a) => `<li class="app"><span class="app-chip" data-chip="${a.id}"><img src="/marcas/composio/${a.id}.svg" alt="" loading="lazy" decoding="async"></span><div class="app-txt"><strong>${esc(a.nome)}</strong><span class="app-desc">${esc(a.descricao)}</span></div>${st.apps.has(a.id) ? txHtml('<span class="app-ja">Conectado</span>') : txHtml`<button type="button" class="app-conectar" data-a="app" data-v="${a.id}" aria-label="Conectar ${esc(a.nome)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Conectar</button>`}</li>`).join('')}</ul>`
+      + txHtml`<div class="wpp-acoes"><a class="cx-abrir" href="/conexoes">Ver todos em Conexões</a>${btn('cp-trocar', tx('Trocar a chave'), 'acao fantasma')}</div>`;
+    return txHtml('<h2>Ligue a Composio</h2><p class="cx-por">É por ela que a Revy entra nos seus apps. Leva uns minutos, uma vez só.</p>')
+      + abrir(LINKS.composio, tx('Abrir a Composio'))
+      + lista([tx('Entre ou crie sua conta.'), txHtml('Abra <strong>Settings</strong> e depois <strong>Sessions &amp; API Key</strong>.'), txHtml('Em <strong>API Key</strong>, clique em <strong>Copy</strong>. A chave começa com <code>ck_</code>.'), tx('Cole a chave aqui embaixo.')])
+      + `<form class="passo-form" data-f="composio">${campo('chave-composio', tx('Chave da Composio'), 'ck_…')}<button class="primary-button passo-ligar" type="submit"${st.espera ? ' disabled' : ''}>${st.espera ? tx('Conferindo…') : tx('Conferir e ligar')}</button>${erro()}</form>`
+      + (st.cfg.composio.ligada ? `<div>${btn('cp-manter', tx('Manter a chave atual'), 'acao fantasma')}</div>` : '');
   },
   // Dois acessos à mesma conta, cada um numa linha com o seu estado e o seu botão (configuracoes-modelo.mjs, partesDoGithub):
   // o `gh` do Desenvolvedor pelo código de aparelho e a conta GitHub da Composio, pelo mesmo diálogo de Conexões.
@@ -110,40 +111,40 @@ const CORPO = {
     const g = st.cfg.github, { dev, agentes } = partesDoGithub(st.cfg);
     const linha = (cor, nome, estado, acao = '', abaixo = '', id = '') => `<li class="cx-conta-li cx-gh"${id ? ` id="${id}"` : ''}><span class="ponto ${cor}"></span><b>${nome}</b>${acao || '<span></span>'}<span class="cx-uso"><span>${estado}</span></span>${abaixo}</li>`;
     let devLinha;
-    if (dev === 'pronto') devLinha = linha('ok', 'Desenvolvedor (código)', g.conta ? `Conectado · ${esc(g.conta)}` : 'Conectado', '', '', 'gh-dev');
+    if (dev === 'pronto') devLinha = linha('ok', tx('Desenvolvedor (código)'), g.conta ? tx`Conectado · ${esc(g.conta)}` : tx('Conectado'), '', '', 'gh-dev');
     else if (dev === 'fora') {
-      const txt = noApp() ? 'Falta o GitHub CLI neste computador. O app baixa e entra com você, junto com o navegador dos testes.'
-        : st.cfg.desktop ? 'Falta o GitHub CLI neste computador. Abra o app da Revy e use <b>Preparar o Desenvolvedor</b>.'
-          : 'Na sua VPS este acesso é pelo terminal: rode <code>gh auth login</code>. Enquanto isso, ele não conta.';
-      devLinha = linha('nada', 'Desenvolvedor (código)', txt, noApp() ? btn('dev-app', 'Preparar o Desenvolvedor', 'acao pri') : '', '', 'gh-dev');
-    } else if (st.gh === 'nada') devLinha = linha('falta', 'Desenvolvedor (código)', 'Falta entrar. Sobe o código e abre o PR.', btn('gh', st.espera ? 'Pedindo o código…' : 'Entrar no GitHub', 'acao pri', st.espera ? ' disabled' : ''), '', 'gh-dev');
+      const txt = noApp() ? tx('Falta o GitHub CLI neste computador. O app baixa e entra com você, junto com o navegador dos testes.')
+        : st.cfg.desktop ? txHtml('Falta o GitHub CLI neste computador. Abra o app da Revy e use <b>Preparar o Desenvolvedor</b>.')
+          : txHtml('Na sua VPS este acesso é pelo terminal: rode <code>gh auth login</code>. Enquanto isso, ele não conta.');
+      devLinha = linha('nada', tx('Desenvolvedor (código)'), txt, noApp() ? btn('dev-app', tx('Preparar o Desenvolvedor'), 'acao pri') : '', '', 'gh-dev');
+    } else if (st.gh === 'nada') devLinha = linha('falta', tx('Desenvolvedor (código)'), tx('Falta entrar. Sobe o código e abre o PR.'), btn('gh', st.espera ? tx('Pedindo o código…') : tx('Entrar no GitHub'), 'acao pri', st.espera ? ' disabled' : ''), '', 'gh-dev');
     else {
-      const codigo = `<div class="cx-sub cx-conta-login"><div class="cx-codigo"><strong>${esc(st.ghCodigo)}</strong>${btn('copiar', 'Copiar', 'acao', ` data-v="${esc(st.ghCodigo)}"`)}</div>`
-        + abrir(LINKS.github, 'Abrir github.com/login/device', ' data-a="gh-abriu"')
-        + lista(['Cole o código na página do GitHub.', 'Clique em <strong>Authorize</strong>.'])
-        + (st.ghAbriu ? espera('Esperando você autorizar no GitHub… a Revy percebe sozinha.') : '') + '</div>';
-      devLinha = linha('falta', 'Desenvolvedor (código)', 'Copie o código, abra o GitHub e cole lá.', '', codigo, 'gh-dev');
+      const codigo = `<div class="cx-sub cx-conta-login"><div class="cx-codigo"><strong>${esc(st.ghCodigo)}</strong>${btn('copiar', tx('Copiar'), 'acao', ` data-v="${esc(st.ghCodigo)}"`)}</div>`
+        + abrir(LINKS.github, tx('Abrir github.com/login/device'), ' data-a="gh-abriu"')
+        + lista([tx('Cole o código na página do GitHub.'), txHtml('Clique em <strong>Authorize</strong>.')])
+        + (st.ghAbriu ? espera(tx('Esperando você autorizar no GitHub… a Revy percebe sozinha.')) : '') + '</div>';
+      devLinha = linha('falta', tx('Desenvolvedor (código)'), tx('Copie o código, abra o GitHub e cole lá.'), '', codigo, 'gh-dev');
     }
     const contaAg = g.agentes?.conta ? esc(g.agentes.conta) : '';
-    const agLinha = agentes === 'pronto' ? linha('ok', 'Agentes (ler e comentar)', contaAg ? `Conectado · ${contaAg}` : 'Conectado', '', '', 'gh-agentes')
-      : agentes === 'falta' ? linha('falta', 'Agentes (ler e comentar)', 'Falta conectar. Lê issues e PRs e comenta, pela Composio.', btn('gh-agentes', 'Conectar', 'acao pri', ' aria-label="Conectar o GitHub dos agentes"'), '', 'gh-agentes')
-        : linha('nada', 'Agentes (ler e comentar)', 'Os agentes entram no GitHub pela Composio. Ligue a Composio antes.', btn('ir:composio', 'Ligar a Composio', 'acao'), '', 'gh-agentes');
+    const agLinha = agentes === 'pronto' ? linha('ok', tx('Agentes (ler e comentar)'), contaAg ? tx`Conectado · ${contaAg}` : tx('Conectado'), '', '', 'gh-agentes')
+      : agentes === 'falta' ? linha('falta', tx('Agentes (ler e comentar)'), tx('Falta conectar. Lê issues e PRs e comenta, pela Composio.'), btn('gh-agentes', tx('Conectar'), 'acao pri', ' aria-label="Conectar o GitHub dos agentes"'), '', 'gh-agentes')
+        : linha('nada', tx('Agentes (ler e comentar)'), tx('Os agentes entram no GitHub pela Composio. Ligue a Composio antes.'), btn('ir:composio', tx('Ligar a Composio'), 'acao'), '', 'gh-agentes');
     const dica = dev === 'pronto' && agentes === 'pronto' ? ''
-      : '<p class="cx-dica">São duas autorizações no GitHub porque cada acesso pode coisas diferentes. Entre com a mesma conta nas duas.</p>';
-    const semConta = dev === 'falta' && st.gh === 'nada' ? `<p class="cx-dica">Não tem conta? Crie grátis em <a href="${LINKS.githubCadastro}" target="_blank" rel="noopener noreferrer">github.com/signup</a>.</p>` : '';
-    return `<h2>GitHub</h2><p class="cx-por">A mesma conta do GitHub com dois acessos: o Desenvolvedor mexe no código, os outros agentes só leem e comentam.</p>`
-      + `<ul class="cx-contas" aria-label="Acessos ao GitHub">${devLinha}${agLinha}</ul>${erro()}${dica}${semConta}${dev === 'fora' ? '' : devNoApp()}`;
+      : txHtml('<p class="cx-dica">São duas autorizações no GitHub porque cada acesso pode coisas diferentes. Entre com a mesma conta nas duas.</p>');
+    const semConta = dev === 'falta' && st.gh === 'nada' ? txHtml`<p class="cx-dica">Não tem conta? Crie grátis em <a href="${LINKS.githubCadastro}" target="_blank" rel="noopener noreferrer">github.com/signup</a>.</p>` : '';
+    return txHtml(`<h2>GitHub</h2><p class="cx-por">A mesma conta do GitHub com dois acessos: o Desenvolvedor mexe no código, os outros agentes só leem e comentam.</p>`)
+      + txHtml`<ul class="cx-contas" aria-label="Acessos ao GitHub">${devLinha}${agLinha}</ul>${erro()}${dica}${semConta}${dev === 'fora' ? '' : devNoApp()}`;
   },
   // O mesmo componente do Configurar de todo agente (telegram-conexao.mjs), sem a casca de painel (configuracoes.css).
   telegram() {
-    const h = `<h2>Telegram${etiqueta}</h2><p class="cx-por">Fale com a Revy pelo Telegram, num bot só seu.</p>`;
-    if (st.tgIndisponivel) return `${h}<p class="cx-indisponivel">O Telegram não está ligado neste painel.</p>`;
+    const h = txHtml`<h2>Telegram${etiqueta}</h2><p class="cx-por">Fale com a Revy pelo Telegram, num bot só seu.</p>`;
+    if (st.tgIndisponivel) return txHtml`${h}<p class="cx-indisponivel">O Telegram não está ligado neste painel.</p>`;
     return `${h}<div id="tg-lugar"></div>`;
   },
   whatsapp() {
-    const h = `<h2>WhatsApp${etiqueta}</h2><p class="cx-por">Conecte o seu número para os agentes que você escolher lerem e responderem as suas conversas.</p>`;
-    if (!st.zapLido) return h + espera('Conferindo o WhatsApp…');
-    if (zap.situacao() === null) return `${h}<p class="cx-indisponivel">O WhatsApp pessoal não está ligado neste painel.</p>`;
+    const h = txHtml`<h2>WhatsApp${etiqueta}</h2><p class="cx-por">Conecte o seu número para os agentes que você escolher lerem e responderem as suas conversas.</p>`;
+    if (!st.zapLido) return h + espera(tx('Conferindo o WhatsApp…'));
+    if (zap.situacao() === null) return txHtml`${h}<p class="cx-indisponivel">O WhatsApp pessoal não está ligado neste painel.</p>`;
     return `${h}<div id="zap-lugar"></div>`;
   },
 };
@@ -153,12 +154,12 @@ function linhasDoResumo({ comId = false } = {}) {
     const conta = !OBRIGATORIOS.includes(k) || contaNoPlacar(k, st.cfg), p = pronto(k);
     const cor = p ? 'ok' : OBRIGATORIOS.includes(k) && conta ? 'falta' : 'nada';
     const contas = k === 'claude' ? (st.cfg.claude.contas ?? []).filter((c) => c.estado === 'logado') : [];
-    const sub = contas.length ? `<span class="cx-subcontas">${contas.map((c) => `<span><b>${esc(c.nome)}</b>${usadoDe(c.uso) === null ? '' : ` · ${usadoDe(c.uso)}% usado`}</span>`).join('')}</span>` : '';
-    return `<li${comId ? ` id="l-${k}"` : ''}><span class="ponto ${cor}"></span><span><strong>${nome}</strong><small>${esc(estadoTxt(k, st.cfg, extra()))} · ${desc}</small></span>${btn('ir:' + k, p ? 'Mudar' : 'Configurar', p ? 'acao' : 'acao pri')}${sub}</li>`;
+    const sub = contas.length ? `<span class="cx-subcontas">${contas.map((c) => `<span><b>${esc(c.nome)}</b>${usadoDe(c.uso) === null ? '' : tx` · ${usadoDe(c.uso)}% usado`}</span>`).join('')}</span>` : '';
+    return `<li${comId ? ` id="l-${k}"` : ''}><span class="ponto ${cor}"></span><span><strong>${nome}</strong><small>${esc(estadoTxt(k, st.cfg, extra()))} · ${desc}</small></span>${btn('ir:' + k, p ? tx('Mudar') : tx('Configurar'), p ? 'acao' : 'acao pri')}${sub}</li>`;
   };
-  return linha('claude', 'Claude', 'Desenvolvedor e chat com o Claude') + linha('deepseek', 'DeepSeek', 'Revy, Telegram e rotinas')
-    + linha('composio', 'Composio', 'a porta para os seus apps') + linha('github', 'GitHub', 'código do Desenvolvedor e leitura dos agentes')
-    + '<li class="cx-div">Opcionais</li>' + linha('telegram', 'Telegram', 'falar com a Revy pelo celular') + linha('whatsapp', 'WhatsApp', 'agentes lendo suas conversas');
+  return linha('claude', tx('Claude'), tx('Desenvolvedor e chat com o Claude')) + linha('deepseek', 'DeepSeek', tx('Revy, Telegram e rotinas'))
+    + linha('composio', tx('Composio'), tx('a porta para os seus apps')) + linha('github', 'GitHub', tx('código do Desenvolvedor e leitura dos agentes'))
+    + txHtml('<li class="cx-div">Opcionais</li>') + linha('telegram', tx('Telegram'), tx('falar com a Revy pelo celular')) + linha('whatsapp', 'WhatsApp', tx('agentes lendo suas conversas'));
 }
 
 // As barras de uso: a largura vai pelo CSSOM (a CSP não deixa atributo style no HTML).
@@ -170,11 +171,11 @@ function pintar({ focar = false, fundo = false } = {}) {
   const pl = placar(st.cfg);
   $('n-prontos').textContent = pl.prontos; $('n-total').textContent = pl.total;
   $('barra-ok').style.setProperty('--p', `${pl.total ? (pl.prontos / pl.total) * 100 : 100}%`);
-  $('opc').textContent = `Opcionais: ${OPCIONAIS.filter(pronto).length} de ${OPCIONAIS.length}`;
+  $('opc').textContent = tx`Opcionais: ${OPCIONAIS.filter(pronto).length} de ${OPCIONAIS.length}`;
   $('wiz').hidden = vista !== 'wiz'; $('resumo').hidden = vista !== 'resumo';
-  $('sub').textContent = vista === 'wiz' ? 'Um passo por vez. Dá para pular e voltar quando quiser.' : 'Tudo o que a Revy usa, numa lista. Mude qualquer coisa quando quiser.';
+  $('sub').textContent = vista === 'wiz' ? tx('Um passo por vez. Dá para pular e voltar quando quiser.') : tx('Tudo o que a Revy usa, numa lista. Mude qualquer coisa quando quiser.');
   if (vista === 'resumo') { $('linhas').innerHTML = linhasDoResumo({ comId: true }); return; }
-  $('passos').innerHTML = PASSOS.map(([k, nome, opc], i) => `${opc && !PASSOS[i - 1][2] ? '<li class="cx-div">Opcionais</li>' : ''}<li><button type="button" data-a="passo" data-i="${i}"${i === atual ? ' aria-current="step"' : ''}><span class="ponto ${k !== 'fim' && pronto(k) ? 'ok' : 'nada'}"></span><span>${nome}${opc ? '<small>pode fazer depois</small>' : ''}</span></button></li>`).join('');
+  $('passos').innerHTML = PASSOS.map(([k, nome, opc], i) => `${opc && !PASSOS[i - 1][2] ? txHtml('<li class="cx-div">Opcionais</li>') : ''}<li><button type="button" data-a="passo" data-i="${i}"${i === atual ? ' aria-current="step"' : ''}><span class="ponto ${k !== 'fim' && pronto(k) ? 'ok' : 'nada'}"></span><span>${nome}${opc ? txHtml('<small>pode fazer depois</small>') : ''}</span></button></li>`).join('');
   const [k] = PASSOS[atual], passo = $('passo');
   if (fundo && passo.contains(document.activeElement) && document.activeElement.matches('input')) return;
   passo.removeAttribute('aria-busy');
@@ -185,15 +186,15 @@ function pintar({ focar = false, fundo = false } = {}) {
   if (zap?.elemento.isConnected) zap.elemento.remove();
   if (tg?.el.isConnected) tg.el.remove();
   let html;
-  if (k === 'fim') html = `<h2>Pronto por agora</h2><p class="cx-por">${pl.prontos === pl.total ? 'Tudo o que a Revy precisa está ligado.' : `Faltam ${pl.total - pl.prontos} dos obrigatórios. Dá para voltar a qualquer passo.`}</p><ul class="cx-linhas">${linhasDoResumo()}</ul><div class="cx-pe">${btn('voltar', 'Voltar', 'acao fantasma')}${btn('concluir', 'Concluir', 'primary-button passo-ligar')}</div>`;
+  if (k === 'fim') html = txHtml`<h2>Pronto por agora</h2><p class="cx-por">${pl.prontos === pl.total ? tx('Tudo o que a Revy precisa está ligado.') : tx`Faltam ${pl.total - pl.prontos} dos obrigatórios. Dá para voltar a qualquer passo.`}</p><ul class="cx-linhas">${linhasDoResumo()}</ul><div class="cx-pe">${btn('voltar', tx('Voltar'), 'acao fantasma')}${btn('concluir', tx('Concluir'), 'primary-button passo-ligar')}</div>`;
   else {
     const f = feito(k);
-    html = CORPO[k]() + `<div class="cx-pe">${atual ? btn('voltar', 'Voltar', 'acao fantasma') : ''}${f ? '' : btn('pular', 'Pular por agora', 'acao fantasma')}${btn('seguir', 'Continuar', 'primary-button passo-ligar', f ? '' : ' disabled')}</div>`;
+    html = CORPO[k]() + `<div class="cx-pe">${atual ? btn('voltar', tx('Voltar'), 'acao fantasma') : ''}${f ? '' : btn('pular', tx('Pular por agora'), 'acao fantasma')}${btn('seguir', tx('Continuar'), 'primary-button passo-ligar', f ? '' : ' disabled')}</div>`;
   }
   passo.innerHTML = html;
   for (const i of passo.querySelectorAll('input[id]')) if (vals[i.id] && !i.value) i.value = vals[i.id];
   barras(passo);
-  for (const img of passo.querySelectorAll('[data-chip] img')) img.addEventListener('error', () => { const chip = img.parentElement; chip.classList.add('sem-logo'); chip.textContent = chip.closest('.app').querySelector('strong').textContent.replace('Google ', '').charAt(0); }, { once: true });
+  for (const img of passo.querySelectorAll('[data-chip] img')) img.addEventListener('error', () => { const chip = img.parentElement; chip.classList.add('sem-logo'); chip.textContent = chip.closest('.app').querySelector('strong').textContent.replace(tx('Google '), '').charAt(0); }, { once: true });
   if ($('zap-lugar')) { $('zap-lugar').replaceWith(zap.elemento); zap.elemento.hidden = false; }
   if ($('tg-lugar')) $('tg-lugar').replaceWith(tg.el);
   if (focoVivo?.isConnected) focoVivo.focus({ preventScroll: true });
@@ -225,7 +226,7 @@ async function comecarLogin(nome, aba) {
   if (!st.cfg.claude.contas.some((c) => c.nome === nome)) st.cfg.claude.contas.push({ nome, estado: 'expirou', uso: null });
 }
 async function confirmarCodigo(nome, codigo) {
-  if (!codigo) throw new Error('Cole o código que o Claude mostrou.');
+  if (!codigo) throw new Error(tx('Cole o código que o Claude mostrou.'));
   await api('/api/claude-contas/codigo', { nome, codigo });
   await recarregar();
 }
@@ -239,11 +240,11 @@ function esperarSozinho(nome) {
   esperarLoginDoClaude({ pedir: api, nome, vivo }).then(async (estado) => {
     if (!estado || !vivo()) return;
     vezDoLogin++;
-    if (estado.estado !== 'logado') { st.erro = 'O login do Claude não terminou. Clique em Entrar de novo.'; return pintar({ fundo: true }); }
+    if (estado.estado !== 'logado') { st.erro = tx('O login do Claude não terminou. Clique em Entrar de novo.'); return pintar({ fundo: true }); }
     st.entrando = null; if (st.novaNome === nome) st.novaConta = null; st.erro = '';
     await recarregar();
     pintar();
-    mostrarAviso('Claude conectado.');
+    mostrarAviso(tx('Claude conectado.'));
   });
 }
 
@@ -254,17 +255,17 @@ async function esperarGithub() {
     try { r = await api('/api/configuracoes/github/esperar', {}); } catch (e) { st.erro = e.message; st.gh = 'nada'; pintar(); return; }
     if (r.estado === 'esperando') continue;
     if (r.estado === 'pronto') { st.gh = 'nada'; st.ghAbriu = false; await recarregar(); pintar(); return; }
-    st.gh = 'nada'; st.ghAbriu = false; st.erro = r.erro || 'O login do GitHub não terminou. Tente de novo.'; pintar(); return;
+    st.gh = 'nada'; st.ghAbriu = false; st.erro = r.erro || tx('O login do GitHub não terminou. Tente de novo.'); pintar(); return;
   }
 }
 
 // ---------- Telegram ----------
 // Sem bot, o passo já abre no BotFather; o nome sugerido leva o primeiro nome do dono (botSugerido).
 const tg = montarTelegram({
-  id: 'revy', nomeAgente: 'Revy', aviso: mostrarAviso, abrirPassos: true,
+  id: 'revy', nomeAgente: tx('Revy'), aviso: mostrarAviso, abrirPassos: true,
   esconder: () => { st.tgIndisponivel = true; pintar({ fundo: true }); },
   aoMudar: () => pintar({ fundo: true }),
-  sugestao: (e) => botSugerido({ agente: e.sugestao?.nome || 'Revy', dono: st.dono, usuario: e.sugestao?.usuario || '' }),
+  sugestao: (e) => botSugerido({ agente: e.sugestao?.nome || tx('Revy'), dono: st.dono, usuario: e.sugestao?.usuario || '' }),
 });
 
 // ---------- apps da Composio ----------
@@ -304,7 +305,7 @@ document.addEventListener('click', async (e) => {
     case 'nova-x': st.novaConta = null; st.erro = ''; vezDoLogin++; break;
     case 'nova-login': {
       const nome = nomeDaConta($('nome-nova')?.value) || 'trabalho';
-      if (st.cfg.claude.contas.some((c) => c.nome === nome && c.estado === 'logado')) { st.erro = `Já existe uma conta "${nome}". Escolha outro nome.`; break; }
+      if (st.cfg.claude.contas.some((c) => c.nome === nome && c.estado === 'logado')) { st.erro = tx`Já existe uma conta "${nome}". Escolha outro nome.`; break; }
       st.novaNome = nome; const aba = abaVazia();
       return ocupado(async () => { await comecarLogin(nome, aba); st.novaConta = 'codigo'; esperarSozinho(nome); }).then(() => $('codigo-nova')?.focus());
     }
@@ -319,7 +320,7 @@ document.addEventListener('click', async (e) => {
     case 'gh-agentes': if (!dialogo.open) dialogo.showModal(); ligar.ligar({ id: 'github', nome: 'GitHub', marca: '/marcas/composio/github.svg' }); return;
     case 'dev-app': window.revyApp?.prepararDesenvolvedor?.(); return;
     case 'gh-abriu': st.ghAbriu = true; setTimeout(pintar, 0); return; // o link abre a aba; a espera já corre desde o código
-    case 'copiar': try { navigator.clipboard.writeText(b.dataset.v).catch(() => {}); } catch { /* sem área de transferência */ } b.textContent = 'Copiado'; setTimeout(() => { if (b.isConnected) b.textContent = 'Copiar'; }, 1500); return;
+    case 'copiar': try { navigator.clipboard.writeText(b.dataset.v).catch(() => {}); } catch { /* sem área de transferência */ } b.textContent = tx('Copiado'); setTimeout(() => { if (b.isConnected) b.textContent = tx('Copiar'); }, 1500); return;
     default: return;
   }
   pintar();
@@ -329,7 +330,7 @@ document.addEventListener('submit', (e) => {
   const f = e.target.closest('[data-f]'); if (!f) return;
   e.preventDefault();
   const k = f.dataset.f, v = f.querySelector('input')?.value.trim() || '';
-  if (!v) { st.erro = 'Cole a chave antes de conferir.'; return pintar(); }
+  if (!v) { st.erro = tx('Cole a chave antes de conferir.'); return pintar(); }
   if (k === 'deepseek') return ocupado(async () => {
     const r = await api('/api/configuracoes/chave', { provedor: st.dsVia, chave: v });
     st.dsTrocar = false; st.aviso = r.aviso ?? ''; await recarregar();
@@ -361,7 +362,7 @@ try {
   if (cfg.deepseek?.via) st.dsVia = cfg.deepseek.via;
 } catch (e) {
   $('passo').removeAttribute('aria-busy');
-  $('passo').innerHTML = `<p class="cx-erro" role="alert">${e.status === 403 ? 'Só o dono vê as configurações.' : 'Não consegui ler as configurações. Atualize a página.'}</p>`;
+  $('passo').innerHTML = `<p class="cx-erro" role="alert">${e.status === 403 ? tx('Só o dono vê as configurações.') : tx('Não consegui ler as configurações. Atualize a página.')}</p>`;
   throw e;
 }
 deHash();

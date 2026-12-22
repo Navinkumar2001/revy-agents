@@ -1,6 +1,7 @@
 // Conversa por voz: as contas que não dependem da tela (áudio, protocolo do Gemini Live, barras do orbe).
 // Fica separado de voz-tela.js para rodar nos testes do Node, sem navegador.
 
+import { tx } from './idioma.mjs';
 export const TAXA_ENTRADA = 16000;
 export const TAXA_SAIDA = 24000;
 const HOST_GOOGLE = 'generativelanguage.googleapis.com';
@@ -10,9 +11,9 @@ const CAMINHO_GOOGLE = /^\/ws\/google\.ai\.generativelanguage\.v[0-9a-z]+\.Gener
 // vai em access_token. Qualquer outra coisa é recusada (o painel nunca abre um socket para onde o servidor mandar).
 export function urlDoGoogle(sessao) {
   let u;
-  try { u = new URL(sessao?.websocketUrl); } catch { throw new Error('endereço da voz inválido'); }
-  if (u.protocol !== 'wss:' || u.hostname.toLowerCase() !== HOST_GOOGLE || u.username || u.password || !CAMINHO_GOOGLE.test(u.pathname)) throw new Error('endereço da voz não confiável');
-  if (typeof sessao.clientSecret !== 'string' || !sessao.clientSecret) throw new Error('falta o token da voz');
+  try { u = new URL(sessao?.websocketUrl); } catch { throw new Error(tx('endereço da voz inválido')); }
+  if (u.protocol !== 'wss:' || u.hostname.toLowerCase() !== HOST_GOOGLE || u.username || u.password || !CAMINHO_GOOGLE.test(u.pathname)) throw new Error(tx('endereço da voz não confiável'));
+  if (typeof sessao.clientSecret !== 'string' || !sessao.clientSecret) throw new Error(tx('falta o token da voz'));
   u.search = ''; u.searchParams.set('access_token', sessao.clientSecret);
   return u.toString();
 }
@@ -100,9 +101,9 @@ export const relogio = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); r
 // --- orbe ---
 // Estado que a tela mostra: consultando o agente > falando (há áudio saindo) > ouvindo.
 export const estadoDaVoz = ({ pensando, falando }) => (pensando ? 'pensando' : falando ? 'falando' : 'ouvindo');
-export const ROTULOS = { conectando: 'Conectando…', ouvindo: 'Ouvindo', falando: 'Falando', pensando: 'Consultando o agente…' };
+export const ROTULOS = { conectando: tx('Conectando…'), ouvindo: tx('Ouvindo'), falando: tx('Falando'), pensando: tx('Consultando o agente…') };
 // Com nome ("<nome> está ouvindo"); sem nome, o rótulo de sempre.
-const COM_NOME = { ouvindo: 'está ouvindo', falando: 'está falando', pensando: 'está consultando o agente…' };
+const COM_NOME = { ouvindo: tx('está ouvindo'), falando: tx('está falando'), pensando: tx('está consultando o agente…') };
 export function rotuloDaVoz(estado, nome) {
   const n = typeof nome === 'string' ? nome.trim() : '';
   return n && COM_NOME[estado] ? `${n} ${COM_NOME[estado]}` : ROTULOS[estado];
@@ -128,11 +129,11 @@ export function mensagemDeContexto({ fonte, texto }) {
 // o turno: a voz conta o que foi decidido. O título limpo cabe em MAX_TITULO_DECISAO contando a reticência.
 export const MAX_TITULO_DECISAO = 200;
 export function mensagemDeDecisao({ decisao, titulo }) {
-  if (decisao !== 'aceitar' && decisao !== 'recusar') throw new Error('decisão inválida');
+  if (decisao !== 'aceitar' && decisao !== 'recusar') throw new Error(tx('decisão inválida'));
   // semMarcadores já junta todo espaço (inclusive \n e \t) num espaço só e apara as pontas.
   let t = semMarcadores(titulo);
   if (t.length > MAX_TITULO_DECISAO) t = `${t.slice(0, MAX_TITULO_DECISAO - 1).trimEnd()}…`;
-  if (!t) t = 'o pedido';
+  if (!t) t = tx('o pedido');
   const text = decisao === 'aceitar' ? `Aprovado: ${t}. Pode fazer.` : `Recusei: ${t}.`;
   return { clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true } };
 }

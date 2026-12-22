@@ -1,18 +1,19 @@
 // Quadro do Desenvolvedor: os cards de /api/esteira/cards em três raias iguais (mais a dos terminados, sob pedido) (quem age agora), a linha "Também rodando" e a releitura a cada 10 s.
 // Estados e etapas com nome de dono (Plano para aprovar, Fazer...); os ids da esteira ficam só no código.
+import { locale, tx } from './idioma.mjs';
 import { ondeDoCard, rotuloDaEtapa } from './esteira-conversa.mjs';
 import { pegarRapido } from './pegar-rapido.mjs';
 // Título, repo, conta e motivo (que pode ter saída de comando) são texto de fora: entram sempre por textContent, nunca por innerHTML.
 const COLUNAS = [
-  { id: 'voce', nome: 'Com você', vazio: 'Nada esperando você.' },
-  { id: 'trabalhando', nome: 'Trabalhando', vazio: 'Ninguém trabalhando agora.' },
-  { id: 'fila', nome: 'Na fila', vazio: 'Fila vazia.' },
+  { id: 'voce', nome: tx('Com você'), vazio: tx('Nada esperando você.') },
+  { id: 'trabalhando', nome: tx('Trabalhando'), vazio: tx('Ninguém trabalhando agora.') },
+  { id: 'fila', nome: tx('Na fila'), vazio: tx('Fila vazia.') },
 ];
 const COM_VOCE = ['spec-para-aprovar', 'travou', 'pr-pronta', 'conferir'];
 const TRABALHANDO = ['grill', 'produto', 'fazendo'];
 const FIM = ['feito', 'cancelado'];
-const COLUNA_FIM = { id: 'feito', nome: 'Terminados', vazio: '' };
-const ESTADO_FIM = { feito: 'Feito', cancelado: 'Cancelado' };
+const COLUNA_FIM = { id: 'feito', nome: tx('Terminados'), vazio: '' };
+const ESTADO_FIM = { feito: tx('Feito'), cancelado: tx('Cancelado') };
 const PERIODO = 10_000;
 
 const $ = (id) => document.getElementById(id);
@@ -23,7 +24,7 @@ function desde(valor) {
   const t = typeof valor === 'number' ? valor : Date.parse(valor);
   if (!Number.isFinite(t)) return '';
   const m = Math.max(0, Math.round((Date.now() - t) / 60000));
-  return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} d`;
+  return m < 1 ? 'agora' : m < 60 ? tx`há ${m} min` : m < 1440 ? tx`há ${Math.round(m / 60)} h` : tx`há ${Math.round(m / 1440)} d`;
 }
 
 // Cada card não terminado cai em exatamente uma coluna; estado desconhecido vai para a fila.
@@ -36,18 +37,18 @@ function colunaDoCard(c) {
 
 // Linha de estado: { texto, tom, onda }
 function estadoDoCard(c, coluna) {
-  if (coluna === 'feito') return { texto: ESTADO_FIM[c.estado] ?? 'Terminado', tom: '' };
+  if (coluna === 'feito') return { texto: ESTADO_FIM[c.estado] ?? tx('Terminado'), tom: '' };
   if (coluna === 'voce') {
-    if (c.estado === 'travou') return c.parado === true ? { texto: 'Parado', tom: 'aviso' } : { texto: 'Travou', tom: 'erro' };
-    if (c.estado === 'pr-pronta') return { texto: 'Pronto para revisar', tom: 'ok' };
-    if (c.estado === 'conferir') return { texto: 'Conferir no ar', tom: 'aviso' };
-    if (c.estado === 'spec-para-aprovar') return { texto: 'Plano para aprovar', tom: 'aviso' };
-    return { texto: 'Fez uma pergunta', tom: 'aviso' };
+    if (c.estado === 'travou') return c.parado === true ? { texto: tx('Parado'), tom: 'aviso' } : { texto: tx('Travou'), tom: 'erro' };
+    if (c.estado === 'pr-pronta') return { texto: tx('Pronto para revisar'), tom: 'ok' };
+    if (c.estado === 'conferir') return { texto: tx('Conferir no ar'), tom: 'aviso' };
+    if (c.estado === 'spec-para-aprovar') return { texto: tx('Plano para aprovar'), tom: 'aviso' };
+    return { texto: tx('Fez uma pergunta'), tom: 'aviso' };
   }
-  if (coluna === 'trabalhando') return { texto: c.etapa ? rotuloDaEtapa(c.etapa) : 'Trabalhando', tom: '', onda: true };
+  if (coluna === 'trabalhando') return { texto: c.etapa ? rotuloDaEtapa(c.etapa) : tx('Trabalhando'), tom: '', onda: true };
   const volta = c.retomarEm ? Date.parse(c.retomarEm) : NaN;
-  if (Number.isFinite(volta) && volta > Date.now()) return { texto: `Volta às ${new Date(volta).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`, tom: '' };
-  return { texto: 'Esperando a vez', tom: '' };
+  if (Number.isFinite(volta) && volta > Date.now()) return { texto: tx`Volta às ${new Date(volta).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`, tom: '' };
+  return { texto: tx('Esperando a vez'), tom: '' };
 }
 
 let maxVoltas = 5;
@@ -65,11 +66,11 @@ function cartao(c, coluna) {
   a.append(linha, el('span', 'titulo', c.titulo ?? ''));
   if (c.estado === 'travou' && c.motivo) a.append(el('p', 'motivo', c.motivo));
   // Card sem repo espera a resposta da pergunta do repo, na conversa dele. O slug dono/repo só na dica.
-  const onde = ondeDoCard(c), repo = el('span', onde.texto ? 'repo' : 'repo sem-repo', onde.texto ?? 'Onde: a escolher');
+  const onde = ondeDoCard(c), repo = el('span', onde.texto ? 'repo' : 'repo sem-repo', onde.texto ?? tx('Onde: a escolher'));
   if (onde.dica) repo.title = onde.dica;
   const rodape = el('span', 'rodape'), esq = el('span', 'esq');
   esq.append(repo);
-  if (Number.isFinite(c.volta) && c.volta > 0) esq.append(el('span', 'volta', `volta ${c.volta} de ${maxVoltas}`));
+  if (Number.isFinite(c.volta) && c.volta > 0) esq.append(el('span', 'volta', tx`volta ${c.volta} de ${maxVoltas}`));
   // O DeepSeek não usa conta: o card diz o modelo, nunca a conta pessoal.
   esq.append(el('span', 'conta', /^claude-code-/.test(c.modelo ?? '') ? c.modeloNome || 'DeepSeek' : c.conta || 'pessoal'));
   rodape.append(esq);
@@ -125,14 +126,14 @@ function desenharOutros() {
   const p = $('vps-linha');
   if (!outros || (!outros.falhou && !outros.itens.length)) { p.hidden = true; p.textContent = ''; return; }
   p.hidden = false;
-  p.textContent = outros.falhou ? 'Não deu para ler o que está rodando.' : `Também rodando: ${outros.itens.map((i) => `${i.titulo}${i.desde ? ` (${i.desde})` : ''}`).join(', ')}`;
+  p.textContent = outros.falhou ? tx('Não deu para ler o que está rodando.') : tx`Também rodando: ${outros.itens.map((i) => `${i.titulo}${i.desde ? ` (${i.desde})` : ''}`).join(', ')}`;
 }
 
 function lerOutros(v) {
   if (!v) return { falhou: true };
   // Conversa de card já aparece como card; aqui só o que não tem card.
-  const itens = [...(v.conversas ?? []).filter((c) => c.card === undefined).map((c) => ({ titulo: (c.texto || 'Conversa').slice(0, 60), desde: desde(c.desde) })),
-    ...(v.rotinas ?? []).map((r) => ({ titulo: `Rotina ${r.cron ?? r.sessao ?? ''}`.trim(), desde: desde(r.criada) }))];
+  const itens = [...(v.conversas ?? []).filter((c) => c.card === undefined).map((c) => ({ titulo: (c.texto || tx('Conversa')).slice(0, 60), desde: desde(c.desde) })),
+    ...(v.rotinas ?? []).map((r) => ({ titulo: tx`Rotina ${r.cron ?? r.sessao ?? ''}`.trim(), desde: desde(r.criada) }))];
   return { itens };
 }
 
@@ -140,8 +141,8 @@ async function pegar(url, aoAtualizar) {
   return lerResposta(await (aoAtualizar ? pegarRapido(url, (r) => lerResposta(r).then(aoAtualizar, () => {})) : fetch(url, { cache: 'no-store' })));
 }
 async function lerResposta(r) {
-  if (r.status === 404) throw Object.assign(new Error('O Desenvolvedor está desligado neste painel.'), { desligado: true });
-  if (!r.ok) throw new Error(`O painel respondeu ${r.status}.`);
+  if (r.status === 404) throw Object.assign(new Error(tx('O Desenvolvedor está desligado neste painel.')), { desligado: true });
+  if (!r.ok) throw new Error(tx`O painel respondeu ${r.status}.`);
   return r.json();
 }
 
@@ -162,9 +163,9 @@ async function ler(guardado = false) {
     desenhar();
     $('quadro-status').textContent = '';
   } catch (e) {
-    $('quadro-erro-texto').textContent = e?.message || 'O painel não respondeu.';
+    $('quadro-erro-texto').textContent = e?.message || tx('O painel não respondeu.');
     $('quadro-erro').hidden = false;
-    $('quadro-status').textContent = 'Não deu para ler o quadro.';
+    $('quadro-status').textContent = tx('Não deu para ler o quadro.');
   } finally { lendo = false; $('quadro').removeAttribute('aria-busy'); }
 }
 
@@ -183,7 +184,7 @@ $('quadro-tentar').addEventListener('click', () => ler());
 (async () => {
   const doAgente = (d) => {
     const a = d.agentes?.[0];
-    if (a?.nome) document.title = `Quadro · ${a.nome}`;
+    if (a?.nome) document.title = tx`Quadro · ${a.nome}`;
     const v = a?.esteira?.freios?.voltas; if (Number.isInteger(v) && v > 0) maxVoltas = v;
   };
   const comNome = (d) => { doAgente(d); if (cards) desenhar(); }; // as voltas entram no desenho: redesenha se o quadro já está na tela

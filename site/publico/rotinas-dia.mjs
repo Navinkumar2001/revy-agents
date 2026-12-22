@@ -1,9 +1,10 @@
 // As contas da tela de rotinas (a semana): hora de São Paulo, dias, partes do dia, leitura do horário cron e o estado de cada cartão.
 // Sem DOM: roda no navegador e no teste. São Paulo é -3 h fixo, como `execucoesDoDia` no servidor.
-const SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
-const SEMANA_CURTA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
-const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+import { locale, tx } from './idioma.mjs';
+const SEMANA = [tx('domingo'), tx('segunda'), tx('terça'), tx('quarta'), tx('quinta'), tx('sexta'), tx('sábado')];
+const SEMANA_CURTA = [tx('dom'), tx('seg'), tx('ter'), tx('qua'), tx('qui'), tx('sex'), tx('sáb')];
+const MESES = ['janeiro', 'fevereiro', tx('março'), 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const MESES_CURTOS = [tx('jan'), tx('fev'), tx('mar'), tx('abr'), tx('mai'), tx('jun'), tx('jul'), tx('ago'), tx('set'), tx('out'), tx('nov'), tx('dez')];
 const ORDEM_SEMANA = [1, 2, 3, 4, 5, 6, 0];
 const pad = (n) => String(n).padStart(2, '0');
 const sp = (iso) => new Date(Date.parse(iso) - 3 * 3600e3);
@@ -19,14 +20,14 @@ export const diaDaSemana = (dia) => meioDia(dia).getUTCDay();
 
 export function diaEmPalavras(dia) {
   const d = meioDia(dia), w = d.getUTCDay(), nome = SEMANA[w] + (w > 0 && w < 6 ? '-feira' : '');
-  return `${nome[0].toUpperCase()}${nome.slice(1)}, ${d.getUTCDate()} de ${MESES[d.getUTCMonth()]}`;
+  return tx`${nome[0].toUpperCase()}${nome.slice(1)}, ${d.getUTCDate()} de ${MESES[d.getUTCMonth()]}`;
 }
 // "Hoje", "Amanhã", "Ontem" ou o dia da semana.
 export function nomeDoDia(hoje, dia) {
   const k = diasEntre(hoje, dia);
-  if (k === 0) return 'Hoje';
-  if (k === 1) return 'Amanhã';
-  if (k === -1) return 'Ontem';
+  if (k === 0) return tx('Hoje');
+  if (k === 1) return tx('Amanhã');
+  if (k === -1) return tx('Ontem');
   const s = SEMANA[diaDaSemana(dia)];
   return s[0].toUpperCase() + s.slice(1);
 }
@@ -34,16 +35,16 @@ export const dataCurta = (dia) => { const d = meioDia(dia); return `${d.getUTCDa
 // "7 a 11 de dezembro"; na virada do mês, "29 de novembro a 3 de dezembro".
 export function faixaDeDias([primeiro, ultimo]) {
   const a = meioDia(primeiro), z = meioDia(ultimo);
-  return a.getUTCMonth() === z.getUTCMonth() ? `${a.getUTCDate()} a ${z.getUTCDate()} de ${MESES[z.getUTCMonth()]}` : `${dataCurta(primeiro)} a ${dataCurta(ultimo)}`;
+  return a.getUTCMonth() === z.getUTCMonth() ? tx`${a.getUTCDate()} a ${z.getUTCDate()} de ${MESES[z.getUTCMonth()]}` : `${dataCurta(primeiro)} a ${dataCurta(ultimo)}`;
 }
 
-const PARTES = [[0, 'Madrugada'], [6 * 60, 'Manhã'], [12 * 60, 'Tarde'], [18 * 60, 'Noite']];
+const PARTES = [[0, tx('Madrugada')], [6 * 60, tx('Manhã')], [12 * 60, tx('Tarde')], [18 * 60, tx('Noite')]];
 export const parteDoDia = (min) => PARTES.filter(([m]) => min >= m).at(-1)[1];
 
 export function proximaEmPalavras(iso, hoje) {
   const n = diasEntre(hoje, diaSP(iso)), d = sp(iso);
-  const quando = n === 0 ? 'hoje' : n === 1 ? 'amanhã' : n < 7 ? SEMANA[d.getUTCDay()] : `${d.getUTCDate()} de ${MESES[d.getUTCMonth()]}`;
-  return `${quando}, às ${horaSP(iso)}`;
+  const quando = n === 0 ? 'hoje' : n === 1 ? tx('amanhã') : n < 7 ? SEMANA[d.getUTCDay()] : `${d.getUTCDate()} de ${MESES[d.getUTCMonth()]}`;
+  return tx`${quando}, às ${horaSP(iso)}`;
 }
 export function passadoCurto(iso, hoje) {
   const n = diasEntre(diaSP(iso), hoje), d = sp(iso);
@@ -54,9 +55,9 @@ export function passadoCurto(iso, hoje) {
 // "hoje às 09:00", "ontem às 18:00", "sexta às 17:00" (até 6 dias), "em 20 nov".
 export function quandoFoi(iso, hoje) {
   const n = diasEntre(diaSP(iso), hoje), d = sp(iso);
-  if (n === 0) return `hoje às ${horaSP(iso)}`;
-  if (n === 1) return `ontem às ${horaSP(iso)}`;
-  if (n < 7) return `${SEMANA[d.getUTCDay()]} às ${horaSP(iso)}`;
+  if (n === 0) return tx`hoje às ${horaSP(iso)}`;
+  if (n === 1) return tx`ontem às ${horaSP(iso)}`;
+  if (n < 7) return tx`${SEMANA[d.getUTCDay()]} às ${horaSP(iso)}`;
   return `em ${d.getUTCDate()} ${MESES_CURTOS[d.getUTCMonth()]}`;
 }
 
@@ -84,7 +85,7 @@ export function lerHorario(r) {
   if (r.deUmaVez && /^\d+$/.test(dm) && /^\d+$/.test(me)) h.data = { dia: Number(dm), mes: Number(me) };
   else if (dm !== '*') h.diasDoMes = campo(dm, 1, 31);
   if (minutos.length * horas.length > 12) {
-    h.intervalo = mi.startsWith('*/') && ho === '*' ? `A cada ${mi.slice(2)} min` : minutos.length === 1 && ho === '*' ? 'A cada hora' : minutos.length === 1 && ho.startsWith('*/') ? `A cada ${ho.slice(2)} h` : 'Várias vezes ao dia';
+    h.intervalo = mi.startsWith('*/') && ho === '*' ? tx`A cada ${mi.slice(2)} min` : minutos.length === 1 && ho === '*' ? tx('A cada hora') : minutos.length === 1 && ho.startsWith('*/') ? tx`A cada ${ho.slice(2)} h` : tx('Várias vezes ao dia');
   } else {
     for (const hh of horas) for (const mm of minutos) h.horas.push({ texto: `${pad(hh)}:${pad(mm)}`, min: hh * 60 + mm });
   }
@@ -101,15 +102,15 @@ export function rodaNoDia(r, dia, h = lerHorario(r)) {
 export function diasEmTexto(r, hoje, h = lerHorario(r)) {
   if (r.deUmaVez && h.data) {
     const d = meioDia(hoje);
-    if (d.getUTCDate() === h.data.dia && d.getUTCMonth() + 1 === h.data.mes) return 'Só hoje';
-    return `Só em ${h.data.dia} ${MESES_CURTOS[h.data.mes - 1]}`;
+    if (d.getUTCDate() === h.data.dia && d.getUTCMonth() + 1 === h.data.mes) return tx('Só hoje');
+    return tx`Só em ${h.data.dia} ${MESES_CURTOS[h.data.mes - 1]}`;
   }
-  if (h.diasDoMes) return String(r.quando ?? '').split(', ')[0] || 'Todo mês';
+  if (h.diasDoMes) return String(r.quando ?? '').split(', ')[0] || tx('Todo mês');
   const ds = ORDEM_SEMANA.filter((d) => h.dias.has(d));
-  if (ds.length === 7) return 'Todo dia';
-  if (ds.join() === '1,2,3,4,5') return 'Seg a sex';
-  if (ds.join() === '6,0') return 'Sáb e dom';
-  if (ds.length === 1) return `${ds[0] === 0 || ds[0] === 6 ? 'Todo' : 'Toda'} ${SEMANA[ds[0]]}`;
+  if (ds.length === 7) return tx('Todo dia');
+  if (ds.join() === '1,2,3,4,5') return tx('Seg a sex');
+  if (ds.join() === '6,0') return tx('Sáb e dom');
+  if (ds.length === 1) return `${ds[0] === 0 || ds[0] === 6 ? tx('Todo') : tx('Toda')} ${SEMANA[ds[0]]}`;
   const nomes = ds.map((d) => SEMANA_CURTA[d]);
   const t = `${nomes.slice(0, -1).join(', ')} e ${nomes.at(-1)}`;
   return t[0].toUpperCase() + t.slice(1);
@@ -127,12 +128,12 @@ export function estadoEm(r, dia, min, { hoje, agoraMin }) {
   const u = r.ultimas.find((x) => diaSP(x.quando) === dia && Math.abs(minutoSP(x.quando) - min) < 60);
   return u ? u.resultado : 'passou';
 }
-export const PALAVRA = { entregue: 'Entregue', nada: 'Nada a avisar', falha: 'Falhou', 'sem entrega': 'Não entregou', 'sem registro': 'Não ficou registrado' };
+export const PALAVRA = { entregue: tx('Entregue'), nada: tx('Nada a avisar'), falha: tx('Falhou'), 'sem entrega': tx('Não entregou'), 'sem registro': tx('Não ficou registrado') };
 // A frase sob o nome: só quando há o que dizer.
 export function fraseDoCartao(r, estado) {
   const resultado = PALAVRA[estado] ?? '';
-  if (!r.ligada) return 'Desligada';
-  if (r.deUmaVez) return resultado ? `Lembrete, ${resultado.toLowerCase()}` : 'Lembrete';
+  if (!r.ligada) return tx('Desligada');
+  if (r.deUmaVez) return resultado ? `Lembrete, ${resultado.toLowerCase()}` : tx('Lembrete');
   return resultado;
 }
 // As execuções de um dia, em ordem de hora e depois de nome. A faixa de intervalo não entra: ela tem lugar próprio.
@@ -143,5 +144,5 @@ export function vezesDoDia(rotinas, dia, ctx) {
     if (h.intervalo || !rodaNoDia(r, dia, h)) continue;
     for (const x of h.horas) vezes.push({ r, x, estado: estadoEm(r, dia, x.min, ctx) });
   }
-  return vezes.sort((p, q) => p.x.min - q.x.min || p.r.nome.localeCompare(q.r.nome, 'pt-BR'));
+  return vezes.sort((p, q) => p.x.min - q.x.min || p.r.nome.localeCompare(q.r.nome, locale));
 }

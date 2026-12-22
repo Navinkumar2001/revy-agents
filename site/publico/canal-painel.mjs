@@ -2,6 +2,7 @@
 // redesenha inteiro a cada estado; mais as peças que os canais repetem (selo, espera, copiar, link de fora e o diálogo de
 // desconectar). Quem usa: telegram-conexao.mjs (todo agente) e canais.mjs (a seção e o painel do outro canal da Revy).
 // O servidor decide o que é verdade; aqui só se desenha. Segredo (token, QR, código) nunca entra em URL de rota nem em log.
+import { tx, txHtml } from './idioma.mjs';
 import { escapar } from '/personagens.mjs';
 import { anelHtml } from '/espera.mjs';
 
@@ -9,7 +10,7 @@ export const link = (href, texto, classe = '') => `<a${classe ? ` class="${class
 export const nota = (t) => `<p class="canal-nota">${t}</p>`;
 const SELO = { ok: 'ok', ruim: 'ruim', aviso: 'aviso', neutro: 'neutro' };
 export const seloHtml = (tom, texto) => `<span class="canal-selo ${SELO[tom] ?? 'neutro'}"><i aria-hidden="true"></i>${escapar(texto)}</span>`;
-export const copiar = (rotulo, valor, nome) => `<div class="cn-copia"><span>${rotulo}</span><code>${escapar(valor)}</code><button type="button" class="acao" data-copiar="${escapar(valor)}" aria-label="Copiar ${nome}">Copiar</button></div>`;
+export const copiar = (rotulo, valor, nome) => txHtml`<div class="cn-copia"><span>${rotulo}</span><code>${escapar(valor)}</code><button type="button" class="acao" data-copiar="${escapar(valor)}" aria-label="Copiar ${nome}">Copiar</button></div>`;
 export const aguarde = (texto, apoio = '') => `<div class="aguarde" role="status" aria-live="polite">${anelHtml()}<span class="aguarde-txt"><span class="aguarde-etapa">${escapar(texto)}</span>${apoio ? `<span class="aguarde-apoio">${escapar(apoio)}</span>` : ''}</span></div>`;
 
 // Diálogo de confirmação único da página (o desenho do Apagar). `fazer` lança com a frase do servidor: o erro fica no diálogo.
@@ -27,9 +28,9 @@ export function confirmar({ titulo, texto, sim, fazer }) {
   dialogo.querySelector('#cn-dlg-t').textContent = titulo; dialogo.querySelector('#cn-dlg-x').textContent = texto;
   erro.textContent = ''; botao.textContent = sim; botao.disabled = nao.disabled = false;
   botao.onclick = async () => {
-    botao.disabled = nao.disabled = true; botao.textContent = 'Desconectando…'; erro.textContent = '';
+    botao.disabled = nao.disabled = true; botao.textContent = tx('Desconectando…'); erro.textContent = '';
     try { await fazer(); dialogo.close(); }
-    catch (e) { erro.textContent = e.message || 'Não foi possível desconectar. Tente de novo.'; botao.disabled = nao.disabled = false; botao.textContent = sim; }
+    catch (e) { erro.textContent = e.message || tx('Não foi possível desconectar. Tente de novo.'); botao.disabled = nao.disabled = false; botao.textContent = sim; }
   };
   dialogo.showModal(); nao.focus();
 }
@@ -43,7 +44,7 @@ export function painel({ id, nome, marca }) {
   // Copiar: o valor vai para a área de transferência; sem ela, ele está à vista para copiar à mão.
   el.addEventListener('click', async (ev) => {
     const b = ev.target.closest('button[data-copiar]'); if (!b) return;
-    try { await navigator.clipboard.writeText(b.dataset.copiar); b.textContent = 'Copiado'; setTimeout(() => { b.textContent = 'Copiar'; }, 1600); }
+    try { await navigator.clipboard.writeText(b.dataset.copiar); b.textContent = tx('Copiado'); setTimeout(() => { b.textContent = tx('Copiar'); }, 1600); }
     catch { /* sem área de transferência */ }
   });
   return {

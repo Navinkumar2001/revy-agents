@@ -1,8 +1,9 @@
 // A forma do chat (spec de 19 dez 2026, mockup aprovado): separador de hora entre blocos, a primeira frase da resposta
 // como manchete, a linha "N passos · X falhou", a tabela copiada como Markdown ou CSV e a letra da fonte. Sem DOM.
 
-const DIAS = ['dom.', 'seg.', 'ter.', 'qua.', 'qui.', 'sex.', 'sáb.'];
-const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+import { tx } from './idioma.mjs';
+const DIAS = [tx('dom.'), tx('seg.'), tx('ter.'), tx('qua.'), tx('qui.'), tx('sex.'), tx('sáb.')];
+const MESES = [tx('jan'), tx('fev'), tx('mar'), tx('abr'), tx('mai'), tx('jun'), tx('jul'), tx('ago'), tx('set'), tx('out'), tx('nov'), tx('dez')];
 const BLOCO_MS = 10 * 60_000;
 const partes = (ms, fuso) => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: fuso, year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   .formatToParts(new Date(ms)).map((p) => [p.type, p.value]));
@@ -55,7 +56,7 @@ export function manchete(texto) {
 export function resumoDosPassos(passos) {
   const feitos = (Array.isArray(passos) ? passos : []).filter((p) => p && !p.texto && !p.divisor && !p.comentario && !p.reinicio);
   const n = feitos.length, falhas = feitos.filter((p) => p.ok === false && !p.decisao).length;
-  return { n, falhas, texto: n ? (n === 1 ? '1 passo' : `${n} passos`) : '', falhou: falhas ? (falhas === 1 ? '1 falhou' : `${falhas} falharam`) : '' };
+  return { n, falhas, texto: n ? (n === 1 ? tx('1 passo') : `${n} passos`) : '', falhou: falhas ? (falhas === 1 ? tx('1 falhou') : `${falhas} falharam`) : '' };
 }
 
 const MARCA = { left: '---', right: '---:', center: ':---:' };

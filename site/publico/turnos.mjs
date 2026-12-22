@@ -1,6 +1,7 @@
 // Trace de todo turno (pedido de 19 dez 2026): a resposta gravada sem passos (rotina que virou conversa, etapa da esteira,
 // Prospecção rodando sozinha) e o turno que ainda roda também abrem o Trace. A fonte é a mesma do cartão ao vivo: os eventos
 // que o motor grava por conversa (ops/agente/passos.mjs), lidos de volta por /api/agente/turnos. Aqui, sem `document`.
+import { tx } from './idioma.mjs';
 import { juntar, novoPassos, passoParaGravar } from './passos.mjs';
 import { traceParaGravar } from './trace.mjs';
 import { rotuloDaEtapa } from './esteira-conversa.mjs';
@@ -75,4 +76,4 @@ export function casarTurnos(mensagens, turnos) {
   return new Map([...par].sort((a, b) => a[0] - b[0]));
 }
 
-export const rotuloDoTurno = (t) => (t?.etapa ? rotuloDaEtapa(t.etapa) : 'Resposta');
+export const rotuloDoTurno = (t) => (t?.etapa ? rotuloDaEtapa(t.etapa) : tx('Resposta'));

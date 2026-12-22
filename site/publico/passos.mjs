@@ -5,6 +5,7 @@
 // `envoltos` guarda os tool_call que saíram da lista porque a tool de dentro já aparece (eventos chegam repetidos).
 // Trace (trace.mjs): `t0` é a hora do `inicio` do turno, `desde` a hora em que cada passo começou (epoch ms, do `t` que o
 // servidor grava em cada linha ou do `desde` do fim), `modelos` as chamadas ao modelo e `resumo` o que o motor somou no fim.
+import { locale, tx } from './idioma.mjs';
 import { rotuloDaEtapa } from './esteira-conversa.mjs';
 
 export const novoPassos = () => ({ passos: [], pensamento: '', pensamentoVivo: '', parcial: '', fim: false, aprovacoes: [], prints: [], envoltos: [], t0: null, modelos: [], resumo: null, cortes: [] });
@@ -28,7 +29,7 @@ export const MAX_TEXTO = 8000;
 // Claude Code). Sem `passo` (evento antigo), vale a chamada aberta mais nova. A chamada que ainda não chegou fica guardada
 // em `simDe` até o começo dela. O passo leva `sim` (o id do pedido); o que a tela mostra sai de decisaoDoPasso.
 const ID_DO_PEDIDO = /^[a-f0-9]{16}$/;
-export const BUSCA_DE_FERRAMENTA = 'Procurando a ferramenta';
+export const BUSCA_DE_FERRAMENTA = tx('Procurando a ferramenta');
 const daTool = x => x && !x.texto && !x.divisor && !x.comentario && !x.reinicio;
 function ligarAoPasso(estado, id, passo) {
   const temId = typeof passo === 'string' && passo;
@@ -99,7 +100,7 @@ export function juntar(estado, eventos, titulos = {}) {
       if (m && !m.texto) m.texto = e.texto.trim().split('\n')[0].slice(0, 160);
     }
     // Etapa da esteira: divisor na lista de passos. Pergunta do card: guardada para quem quiser montar o cartão.
-    else if (e.tipo === 'etapa' && typeof e.etapa === 'string') estado.passos.push({ id: `etapa-${estado.passos.length}`, rotulo: `Começou a etapa ${rotuloDaEtapa(e.etapa)}`, ok: true, divisor: true, etapa: e.etapa });
+    else if (e.tipo === 'etapa' && typeof e.etapa === 'string') estado.passos.push({ id: `etapa-${estado.passos.length}`, rotulo: tx`Começou a etapa ${rotuloDaEtapa(e.etapa)}`, ok: true, divisor: true, etapa: e.etapa });
     else if (e.tipo === 'pergunta' && typeof e.id === 'string' && Array.isArray(e.perguntas)) estado.perguntas = [...(estado.perguntas ?? []).filter(x => x.id !== e.id), { id: e.id, perguntas: e.perguntas }];
     // Comentário de terceiro na PR (ops/esteira/esteira.mjs): item próprio, nunca colado ao texto do assistente. Um por id.
     else if (e.tipo === 'comentario' && typeof e.id === 'string' && typeof e.autor === 'string') { if (!estado.passos.some(x => x.comentario?.id === e.id)) estado.passos.push({ id: `comentario-${estado.passos.length}`, comentario: { id: e.id, autor: e.autor, texto: String(e.texto ?? '').slice(0, MAX_TEXTO), url: typeof e.url === 'string' ? e.url : '', local: typeof e.local === 'string' ? e.local : '' }, ok: true }); }
@@ -107,7 +108,7 @@ export function juntar(estado, eventos, titulos = {}) {
     else if (e.tipo === 'passo' && !(estado.envoltos ??= []).includes(e.id)) {
       const p = estado.passos.find(x => x.id && (x.id === e.id || x.juntos?.includes(e.id)));
       const skill = typeof e.skill === 'string' && e.skill ? { skill: e.skill } : {};
-      const rotulo = skill.skill ? `Usando a skill ${Object.hasOwn(titulos, e.skill) ? titulos[e.skill] : e.skill}` : String(e.rotulo ?? '');
+      const rotulo = skill.skill ? tx`Usando a skill ${Object.hasOwn(titulos, e.skill) ? titulos[e.skill] : e.skill}` : String(e.rotulo ?? '');
       const envelope = e.tool === 'tool_call';
       if (e.fase === 'inicio' && !p) {
         // tool_call só embrulha a tool de verdade: quando ela começa, o envelope sai e fica ela.
@@ -164,14 +165,14 @@ export function ancoraDaAprovacao(mensagens, criado) {
 }
 // O que o pé do cartão diz. `agora` em ms; pendente vencido já conta como expirado.
 export function situacaoDaAprovacao(a, agora) {
-  const hora = ms => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const hora = ms => new Date(ms).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
   if (a.estado === 'pendente' && agora < a.expira) {
     const s = Math.ceil((a.expira - agora) / 1000);
-    return { pendente: true, texto: `expira em ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` };
+    return { pendente: true, texto: tx`expira em ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` };
   }
-  if (a.estado === 'aceito' || a.estado === 'usado') return { pendente: false, texto: a.decidido ? `Aceito às ${hora(a.decidido)}` : 'Aceito' };
-  if (a.estado === 'recusado') return { pendente: false, texto: 'Recusado' };
-  return { pendente: false, texto: 'Expirou, não foi feito' };
+  if (a.estado === 'aceito' || a.estado === 'usado') return { pendente: false, texto: a.decidido ? tx`Aceito às ${hora(a.decidido)}` : tx('Aceito') };
+  if (a.estado === 'recusado') return { pendente: false, texto: tx('Recusado') };
+  return { pendente: false, texto: tx('Expirou, não foi feito') };
 }
 
 // O passo que um pedido de aprovação segurou não é falha: { estado, texto } do que a tela mostra nele, ou null (passo comum).
@@ -180,7 +181,7 @@ export function situacaoDaAprovacao(a, agora) {
 // - aceito: no gateway a chamada barrada (`barrado`) fica "aceito" e a ação roda no turno seguinte; no Claude Code a chamada
 //   roda depois do sim, e o resultado dela é o de um passo comum (erro dela é erro).
 // `aprovacoes`: as da mensagem (o estado atualizado pelo cartão); sem o pedido nelas, a chamada barrada fica "pediu seu sim".
-export const TEXTO_DA_DECISAO = Object.freeze({ esperando: 'esperando seu sim', aceito: 'aceito', recusado: 'recusado', expirado: 'expirou', pediu: 'pediu seu sim' });
+export const TEXTO_DA_DECISAO = Object.freeze({ esperando: tx('esperando seu sim'), aceito: 'aceito', recusado: 'recusado', expirado: 'expirou', pediu: tx('pediu seu sim') });
 export function decisaoDoPasso(p, aprovacoes, agora = Date.now()) {
   if (!p || typeof p.sim !== 'string' || !p.sim || p.ok === true) return null;
   const a = (Array.isArray(aprovacoes) ? aprovacoes : []).find(x => x?.id === p.sim);

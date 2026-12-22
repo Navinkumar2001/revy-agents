@@ -1,6 +1,7 @@
 // Regras puras do catálogo da tela Conexões: filtro da busca e agrupamento por categoria.
 // Sem import de navegador: o teste de Node carrega este arquivo direto.
 
+import { tx } from './idioma.mjs';
 export const normalizar = (t) => String(t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
 // Cada palavra digitada tem de aparecer no nome, no id, na frase ou na categoria do app.
@@ -23,7 +24,7 @@ export function filtrarApps(apps, termo) {
 export function agrupar(apps) {
   const grupos = new Map();
   for (const a of apps) {
-    const c = a.categoria || 'Outros';
+    const c = a.categoria || tx('Outros');
     if (!grupos.has(c)) grupos.set(c, { categoria: c, apps: [] });
     grupos.get(c).apps.push(a);
   }
@@ -31,7 +32,7 @@ export function agrupar(apps) {
 }
 
 // Vista padrão: uma seleção curta dos apps que uma empresa pequena mais usa, na ordem desta lista.
-export const POPULARES = 'Populares';
+export const POPULARES = tx('Populares');
 export const IDS_POPULARES = ['gmail', 'whatsapp', 'googlecalendar', 'googledrive', 'googlesheets', 'instagram', 'notion', 'slack', 'trello', 'canva', 'outlook', 'hubspot'];
 const MAX_POPULARES = 12;
 
@@ -45,7 +46,7 @@ export function vistaDoCatalogo(apps, { termo = '', categoria = POPULARES } = {}
     const escolhidos = IDS_POPULARES.map((id) => porId.get(id)).filter(Boolean).slice(0, MAX_POPULARES);
     return { grupos: escolhidos.length ? [{ categoria: POPULARES, apps: escolhidos }] : [], cabecalhos: false };
   }
-  return { grupos: agrupar(apps.filter((a) => (a.categoria || 'Outros') === categoria)), cabecalhos: false };
+  return { grupos: agrupar(apps.filter((a) => (a.categoria || tx('Outros')) === categoria)), cabecalhos: false };
 }
 
 // Pílulas: "Populares" e as categorias na ordem do catálogo.

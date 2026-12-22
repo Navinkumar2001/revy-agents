@@ -110,3 +110,5 @@
 .interruptor:focus-visible{outline:2px solid var(--gelo);outline-offset:4px;border-radius:8px}
 .interruptor:disabled{opacity:.6;cursor:default}
 @media (prefers-reduced-motion:reduce){.interruptor-trilho,.interruptor-trilho::after{transition:none}}
+.idioma{flex:none;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--raised);color:var(--ink);font:inherit;font-size:15px}
+.idioma:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}

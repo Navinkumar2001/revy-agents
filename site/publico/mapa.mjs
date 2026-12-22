@@ -1,5 +1,6 @@
 // Mapa do painel em canvas: os mesmos nós em quatro vistas, com a troca animada entre elas.
 // Tudo que muda a sensação fica em T.
+import { tx } from './idioma.mjs';
 import { iconeFonte, marcaFonte } from './galaxia.mjs';
 import { PERSONAGENS } from './personagens.mjs';
 
@@ -148,7 +149,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
       if (tipo === 'pessoa' && item.personagem && !n.rosto) { n.rosto = new Image(); n.rosto.src = rostoDe(item.personagem); }
       return n;
     };
-    const agente = pegar('agente', { id: 'agente', nome: estado.centro || 'Agente' });
+    const agente = pegar('agente', { id: 'agente', nome: estado.centro || tx('Agente') });
     rotuloAnel = rotuloDoAnel(estado); pessoas = (estado.agentes ?? estado.pessoas).map(p => pegar('pessoa', p)); fontes = estado.conexoes.map(f => pegar('fonte', f)); skills = estado.skills.map(s => pegar('skill', s)); crons = estado.crons.map(c => pegar('cron', c));
     const mudou = novo.size !== antes.size || [...novo.keys()].some(k => !antes.has(k));
     nos = [...novo.values()]; porChave = novo; ordem = [...pessoas, ...crons, ...skills, ...fontes];

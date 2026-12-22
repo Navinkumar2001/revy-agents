@@ -1,22 +1,23 @@
 // A tela de voz da Conversa: o botão Falar, a tela que cobre a página e a chamada em si (microfone, WebSocket do Google,
 // ferramentas, transcrição e o cartão de aprovação). Só o dono, com o módulo `voz` ligado; conversa.js carrega este arquivo
 // por import() quando o /api/agente traz `voz`. Nada daqui roda sem o clique: microfone e áudio só nascem dentro dele.
+import { tx } from './idioma.mjs';
 import { TAXA_ENTRADA, TAXA_SAIDA, rotuloDaVoz, criarTranscritor, deBase64, deFloat, estadoDaVoz, legendaCurta, mensagemDeAudio, mensagemDeContexto, mensagemDeDecisao, mensagemDeJeito, nivel as nivelDe, paraPcm16, pcmDeBytes, pedidoDaChamada, reamostrar, respostaDeFerramenta, urlDoGoogle } from './voz.mjs';
 import { aprovacaoValida, situacaoDaAprovacao } from './passos.mjs';
 
 // Por que a chamada acabou sem a pessoa pedir: vira a linha de erro da Conversa.
 export const MOTIVOS_DA_VOZ = {
-  teto: 'A conversa por voz chegou ao tempo máximo.',
-  silencio: 'A conversa por voz terminou depois de um tempo sem fala.',
-  queda: 'A conversa por voz caiu. Toque em Falar para tentar de novo.',
+  teto: tx('A conversa por voz chegou ao tempo máximo.'),
+  silencio: tx('A conversa por voz terminou depois de um tempo sem fala.'),
+  queda: tx('A conversa por voz caiu. Toque em Falar para tentar de novo.'),
 };
 
 // Para o dono, só a frase de NAO_PRONTA; o técnico (`partes`: variável, .env, gateway) vai num "Detalhes" fechado.
-const NAO_PRONTA = 'A voz ainda não está pronta. Avise quem instalou a Revy.';
-const FRASE_GATEWAY = 'O gateway ainda não carregou a voz. Reinicie o gateway.';
+const NAO_PRONTA = tx('A voz ainda não está pronta. Avise quem instalou a Revy.');
+const FRASE_GATEWAY = tx('O gateway ainda não carregou a voz. Reinicie o gateway.');
 // O servidor não conhece mais esta chamada (teto, segunda chamada, reinício do painel): a tela fecha como numa queda.
 const encerradaNoServidor = (e) => [403, 404, 410].includes(e?.status);
-const AVISO_FIM = 'Depois de colocar, reinicie o gateway e o painel.';
+const AVISO_FIM = tx('Depois de colocar, reinicie o gateway e o painel.');
 const LEGENDA_CELULAR = 70, LEGENDA_TELA = 140;
 const ESPERA_PREPARO_MS = 15_000, ESPERA_INICIAR_MS = 30_000, AVISO_DECISAO_MS = 3000, PASSO_VIGIA_MS = 3000, ULTIMO_MINUTO_MS = 60_000;
 
@@ -25,30 +26,30 @@ export function fraseDaFalta(falta) {
   const lista = Array.isArray(falta) ? falta.filter((x) => typeof x === 'string') : [];
   const chave = !lista.length || lista.includes('GEMINI_API_KEY'), token = lista.includes('OPENCLAW_GATEWAY_TOKEN');
   const quais = [];
-  if (chave) quais.push(['a chave do Gemini', 'GEMINI_API_KEY']);
-  if (token) quais.push(['o token do gateway', 'OPENCLAW_GATEWAY_TOKEN']);
-  const partes = ['Falta '];
+  if (chave) quais.push([tx('a chave do Gemini'), 'GEMINI_API_KEY']);
+  if (token) quais.push([tx('o token do gateway'), 'OPENCLAW_GATEWAY_TOKEN']);
+  const partes = [tx('Falta ')];
   quais.forEach(([nome, variavel], i) => { partes.push(`${i ? ' e ' : ''}${nome} (`, { codigo: variavel }, ')'); });
-  partes.push(` no .env do servidor. ${AVISO_FIM}`);
-  return { status: 'Falta configurar a voz', texto: NAO_PRONTA, partes };
+  partes.push(tx` no .env do servidor. ${AVISO_FIM}`);
+  return { status: tx('Falta configurar a voz'), texto: NAO_PRONTA, partes };
 }
 
 // A mensagem do servidor no /iniciar -> o que a tela mostra. "O gateway não carregou a voz" é o 503 de sessão recusada.
 export function quadroDoErroDeIniciar(mensagem) {
   const m = String(mensagem ?? '');
-  if (/não está disponível agora/i.test(m)) return { estado: 'nao-pronta', sinal: 'reiniciar', status: 'Falta reiniciar o agente', texto: NAO_PRONTA, partes: [FRASE_GATEWAY] };
-  if (/não está ligada/i.test(m)) return { estado: 'nao-pronta', sinal: 'chave', status: 'Falta ligar a voz', texto: NAO_PRONTA, partes: [`A voz ainda não está ligada no servidor. ${AVISO_FIM}`] };
-  return { estado: 'nao-pronta', sinal: 'reiniciar', status: 'Não consegui conectar a voz', texto: m && m.length < 160 ? m : 'Tente de novo em instantes.' };
+  if (/não está disponível agora/i.test(m)) return { estado: 'nao-pronta', sinal: 'reiniciar', status: tx('Falta reiniciar o agente'), texto: NAO_PRONTA, partes: [FRASE_GATEWAY] };
+  if (/não está ligada/i.test(m)) return { estado: 'nao-pronta', sinal: 'chave', status: tx('Falta ligar a voz'), texto: NAO_PRONTA, partes: [tx`A voz ainda não está ligada no servidor. ${AVISO_FIM}`] };
+  return { estado: 'nao-pronta', sinal: 'reiniciar', status: tx('Não consegui conectar a voz'), texto: m && m.length < 160 ? m : tx('Tente de novo em instantes.') };
 }
 
 // Microfone recusado ou ausente -> quadro. NotAllowed e Security: a pessoa (ou a política da página) bloqueou.
 export function quadroDoErroDeMicrofone(e) {
   const nome = e?.name ?? '';
-  if (nome === 'NotFoundError' || nome === 'OverconstrainedError') return { estado: 'sem-suporte', sinal: 'mic', status: 'Não achei um microfone', texto: 'Ligue um microfone neste aparelho e toque em Falar de novo.' };
-  if (nome === 'NotAllowedError' || nome === 'SecurityError') return { estado: 'sem-suporte', sinal: 'mic', status: 'O microfone está bloqueado', texto: 'Libere o microfone para este site nas configurações do navegador e toque em Falar de novo.' };
-  return { estado: 'sem-suporte', sinal: 'mic', status: 'Não consegui abrir o microfone', texto: 'Feche o que estiver usando o microfone e toque em Falar de novo.' };
+  if (nome === 'NotFoundError' || nome === 'OverconstrainedError') return { estado: 'sem-suporte', sinal: 'mic', status: tx('Não achei um microfone'), texto: tx('Ligue um microfone neste aparelho e toque em Falar de novo.') };
+  if (nome === 'NotAllowedError' || nome === 'SecurityError') return { estado: 'sem-suporte', sinal: 'mic', status: tx('O microfone está bloqueado'), texto: tx('Libere o microfone para este site nas configurações do navegador e toque em Falar de novo.') };
+  return { estado: 'sem-suporte', sinal: 'mic', status: tx('Não consegui abrir o microfone'), texto: tx('Feche o que estiver usando o microfone e toque em Falar de novo.') };
 }
-export const QUADRO_SEM_SUPORTE = { estado: 'sem-suporte', sinal: 'mic', status: 'Este navegador não conversa por voz', texto: 'Abra o painel no Chrome, no Edge ou no Safari atualizado para usar a voz.' };
+export const QUADRO_SEM_SUPORTE = { estado: 'sem-suporte', sinal: 'mic', status: tx('Este navegador não conversa por voz'), texto: tx('Abra o painel no Chrome, no Edge ou no Safari atualizado para usar a voz.') };
 
 // Contexto pré-carregado: cada camada do panorama é pedida assim que o /iniciar volta e entra na sessão assim que ela está
 // aberta. A que chega antes da sessão espera na fila; uma camada lenta não segura a rápida; falha ou camada vazia é ignorada.
@@ -98,25 +99,25 @@ const ICONES = {
 };
 
 function montarDom() {
-  const botao = el('button', { id: 'voz', classe: 'cv-falar', atributos: { type: 'button', 'aria-label': 'Falar, conversar por voz', title: 'Conversar por voz', 'aria-haspopup': 'dialog' } }, icone(ICONES.ondas), el('span', { texto: 'Falar' }));
+  const botao = el('button', { id: 'voz', classe: 'cv-falar', atributos: { type: 'button', 'aria-label': tx('Falar, conversar por voz'), title: tx('Conversar por voz'), 'aria-haspopup': 'dialog' } }, icone(ICONES.ondas), el('span', { texto: tx('Falar') }));
   const sinais = Object.fromEntries(['chave', 'reiniciar', 'mic'].map((n) => [n, icone(ICONES[n], { id: `voz-sinal-${n}` })]));
   for (const s of Object.values(sinais)) s.setAttribute('hidden', '');
   const sinal = el('span', { id: 'voz-sinal', classe: 'vz-sinal', atributos: { 'aria-hidden': 'true', hidden: '' } }, ...Object.values(sinais));
   const orbe = el('div', { id: 'voz-orbe', classe: 'vz-orbe', atributos: { 'aria-hidden': 'true' } }, el('i', { classe: 'vz-anel vz-anel-1' }), el('i', { classe: 'vz-anel vz-anel-2' }), el('i', { classe: 'vz-nucleo' }));
   const tetoTempo = el('b', { id: 'voz-teto-tempo' });
-  const teto = el('p', { id: 'voz-teto', classe: 'vz-teto', atributos: { hidden: '' } }, icone(ICONES.relogio), el('span', {}, 'Termina em ', tetoTempo));
+  const teto = el('p', { id: 'voz-teto', classe: 'vz-teto', atributos: { hidden: '' } }, icone(ICONES.relogio), el('span', {}, tx('Termina em '), tetoTempo));
   const estado = el('p', { id: 'voz-estado', classe: 'vz-estado', atributos: { role: 'status' } });
   const legenda = el('p', { id: 'voz-legenda', classe: 'vz-legenda' });
   const falta = el('p', { id: 'voz-falta', classe: 'vz-falta', atributos: { hidden: '' } });
   const detalhesTexto = el('p', {});
-  const detalhes = el('details', { id: 'voz-detalhes', classe: 'vz-detalhes', atributos: { hidden: '' } }, el('summary', {}, 'Detalhes'), detalhesTexto);
+  const detalhes = el('details', { id: 'voz-detalhes', classe: 'vz-detalhes', atributos: { hidden: '' } }, el('summary', {}, tx('Detalhes')), detalhesTexto);
   const aprovacao = el('section', { id: 'voz-aprovacao', classe: 'cv-aprov pendente esperando vz-aprov', atributos: { 'aria-labelledby': 'voz-aprov-acao', hidden: '' } });
   const centro = el('div', { classe: 'vz-centro' }, orbe, sinal, estado, legenda, falta, detalhes, aprovacao);
-  const encerrarTexto = el('span', { id: 'voz-encerrar-t', texto: 'Encerrar' });
+  const encerrarTexto = el('span', { id: 'voz-encerrar-t', texto: tx('Encerrar') });
   const encerrar = el('button', { id: 'voz-encerrar', classe: 'vz-encerrar', atributos: { type: 'button' } }, icone(ICONES.desligar, { classe: 'vz-encerrar-ic' }), encerrarTexto);
-  const pe = el('div', { classe: 'vz-pe' }, encerrar, el('p', { classe: 'vz-dica', texto: 'Esc também encerra' }));
+  const pe = el('div', { classe: 'vz-pe' }, encerrar, el('p', { classe: 'vz-dica', texto: tx('Esc também encerra') }));
   const tela = el('div', { id: 'voz-tela', classe: 'vz', atributos: { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'voz-titulo', 'data-estado': 'conectando', hidden: '' } },
-    el('h2', { id: 'voz-titulo', classe: 'visually-hidden', texto: 'Conversa por voz' }), teto, centro, pe);
+    el('h2', { id: 'voz-titulo', classe: 'visually-hidden', texto: tx('Conversa por voz') }), teto, centro, pe);
   return { botao, tela, orbe, sinal, sinais, teto, tetoTempo, estado, legenda, falta, detalhes, detalhesTexto, aprovacao, encerrar, encerrarTexto };
 }
 
@@ -147,7 +148,7 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
     d.falta.textContent = q.texto ?? '';
     d.detalhes.open = false; d.detalhes.toggleAttribute('hidden', !q.partes?.length);
     d.detalhesTexto.replaceChildren(...(q.partes ?? []).map((p) => (typeof p === 'string' ? document.createTextNode(p) : el('code', { texto: p.codigo }))));
-    d.encerrarTexto.textContent = 'Fechar';
+    d.encerrarTexto.textContent = tx('Fechar');
   }
   function pintarChamada() {
     const esperando = Boolean(c?.cartao);
@@ -155,14 +156,14 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
     tela.dataset.estado = c.conectando ? 'conectando' : base;
     tela.classList.toggle('vz-esperando', esperando);
     tela.toggleAttribute('data-fechar', false);
-    d.estado.textContent = esperando ? 'Esperando sua aprovação' : rotuloDaVoz(tela.dataset.estado, c.dados?.nome);
+    d.estado.textContent = esperando ? tx('Esperando sua aprovação') : rotuloDaVoz(tela.dataset.estado, c.dados?.nome);
     d.orbe.toggleAttribute('hidden', false); d.sinal.toggleAttribute('hidden', true); d.falta.toggleAttribute('hidden', true); d.detalhes.toggleAttribute('hidden', true);
     const aviso = c.aviso, mostrarLegenda = !esperando;
     d.legenda.toggleAttribute('hidden', !mostrarLegenda);
     if (aviso) { d.legenda.dataset.lado = aviso.lado; d.legenda.textContent = aviso.texto; }
     else { d.legenda.dataset.lado = c.legenda.lado; d.legenda.textContent = c.legenda.texto ? legendaCurta(c.legenda.texto, maxDaLegenda(movel.matches)) : ''; }
     d.aprovacao.toggleAttribute('hidden', !esperando);
-    d.encerrarTexto.textContent = 'Encerrar';
+    d.encerrarTexto.textContent = tx('Encerrar');
   }
 
   // A página de trás fica inerte enquanto a tela está aberta (Tab e leitor de tela ficam dentro dela).
@@ -215,7 +216,7 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
   function falhar(e) {
     if (!c || c.fechada) return;
     if (c.dados?.chamada) pedir('/api/agente/voz/encerrar', { chamada: c.dados.chamada }).catch(() => {});
-    const q = e?.etapa === 'microfone' ? quadroDoErroDeMicrofone(e.causa) : e?.etapa === 'iniciar' ? quadroDoErroDeIniciar(e.message) : { estado: 'nao-pronta', sinal: 'reiniciar', status: 'A conversa por voz não conectou', texto: 'Tente de novo em instantes.' };
+    const q = e?.etapa === 'microfone' ? quadroDoErroDeMicrofone(e.causa) : e?.etapa === 'iniciar' ? quadroDoErroDeIniciar(e.message) : { estado: 'nao-pronta', sinal: 'reiniciar', status: tx('A conversa por voz não conectou'), texto: tx('Tente de novo em instantes.') };
     desmontarChamada();
     pintarQuadro(q);
   }
@@ -231,7 +232,7 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
     let r;
     const limite = new AbortController(), espera = setTimeout(() => limite.abort(), ESPERA_INICIAR_MS);
     try { r = await pedir('/api/agente/voz/iniciar', { conversa: chamada.conversa }, limite.signal); }
-    catch (e) { throw Object.assign(new Error(limite.signal.aborted ? 'A conversa por voz demorou para responder. Tente de novo.' : e?.message), { etapa: 'iniciar' }); }
+    catch (e) { throw Object.assign(new Error(limite.signal.aborted ? tx('A conversa por voz demorou para responder. Tente de novo.') : e?.message), { etapa: 'iniciar' }); }
     finally { clearTimeout(espera); }
     if (chamada.fechada) { pedir('/api/agente/voz/encerrar', { chamada: r.chamada }).catch(() => {}); return; }
     chamada.dados = r; chamada.minutos = Number(r.limites?.minutos) > 0 ? Number(r.limites.minutos) : 10; chamada.silencio = Number(r.limites?.silencioSegundos) > 0 ? Number(r.limites.silencioSegundos) : 60;
@@ -280,10 +281,10 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
     return new Promise((ok, no) => {
       if (chamada.fechada) return ok();
       const ws = new WebSocket(url); chamada.ws = ws; ws.binaryType = 'arraybuffer';
-      const limite = setTimeout(() => no(new Error('a voz não respondeu')), ESPERA_PREPARO_MS); chamada.timers.add(limite);
+      const limite = setTimeout(() => no(new Error(tx('a voz não respondeu'))), ESPERA_PREPARO_MS); chamada.timers.add(limite);
       ws.onopen = () => { if (sessao.initialMessage && typeof sessao.initialMessage === 'object') ws.send(JSON.stringify(sessao.initialMessage)); };
       ws.onerror = () => {};
-      ws.onclose = () => { clearTimeout(limite); if (!chamada.fechada) { if (chamada.pronto) fechar('queda'); else no(new Error('a voz fechou antes de começar')); } };
+      ws.onclose = () => { clearTimeout(limite); if (!chamada.fechada) { if (chamada.pronto) fechar('queda'); else no(new Error(tx('a voz fechou antes de começar'))); } };
       ws.onmessage = async (ev) => {
         let msg;
         try {
@@ -350,7 +351,7 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
     catch (e) {
       chamada.consultas.delete(id);
       if (!parar.signal.aborted && encerradaNoServidor(e)) { pintarChamada(); fechar('queda'); return; }
-      resposta = parar.signal.aborted ? { cancelado: true } : { erro: 'Não consegui consultar o agente agora.' };
+      resposta = parar.signal.aborted ? { cancelado: true } : { erro: tx('Não consegui consultar o agente agora.') };
     }
     chamada.consultas.delete(id);
     // `depois`: o agente não terminou enquanto a voz esperava; a resposta chega escrita mais tarde.
@@ -420,17 +421,17 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
   function montarCartao(chamada) {
     const a = chamada.cartao;
     const detalhes = el('dl', { classe: 'cv-aprov-linhas' });
-    for (const [r, v] of [...a.detalhes, ...(a.onde ? [['Onde', a.onde]] : [])]) detalhes.append(el('dt', { texto: r }), el('dd', { texto: v }));
-    const sim = el('button', { classe: 'cv-aprov-sim', texto: 'Aceitar', atributos: { type: 'button', 'data-decidir': 'aceitar' } });
-    const nao = el('button', { classe: 'cv-aprov-nao', texto: 'Recusar', atributos: { type: 'button', 'data-decidir': 'recusar' } });
+    for (const [r, v] of [...a.detalhes, ...(a.onde ? [[tx('Onde'), a.onde]] : [])]) detalhes.append(el('dt', { texto: r }), el('dd', { texto: v }));
+    const sim = el('button', { classe: 'cv-aprov-sim', texto: tx('Aceitar'), atributos: { type: 'button', 'data-decidir': 'aceitar' } });
+    const nao = el('button', { classe: 'cv-aprov-nao', texto: tx('Recusar'), atributos: { type: 'button', 'data-decidir': 'recusar' } });
     sim.addEventListener('click', () => decidir(chamada, 'aceitar')); nao.addEventListener('click', () => decidir(chamada, 'recusar'));
     d.aprovacao.dataset.id = a.id;
     d.aprovacao.replaceChildren(
-      el('div', { classe: 'cv-aprov-topo' }, el('span', { classe: 'cv-aprov-pulso' }), el('span', { classe: 'cv-aprov-selo', texto: 'Precisa da sua aprovação' })),
+      el('div', { classe: 'cv-aprov-topo' }, el('span', { classe: 'cv-aprov-pulso' }), el('span', { classe: 'cv-aprov-selo', texto: tx('Precisa da sua aprovação') })),
       el('div', { id: 'voz-aprov-acao', classe: 'cv-aprov-acao', texto: a.titulo }),
       ...(detalhes.children.length ? [detalhes] : []),
       el('div', { classe: 'cv-aprov-pe' }, sim, nao, el('span', { classe: 'cv-aprov-tempo' })),
-      el('p', { classe: 'cv-aprov-aviso vz-aprov-aviso', texto: 'Falar “sim” não aprova. Só estes botões decidem.' }),
+      el('p', { classe: 'cv-aprov-aviso vz-aprov-aviso', texto: tx('Falar “sim” não aprova. Só estes botões decidem.') }),
     );
     pintarCartao(chamada);
   }
@@ -450,12 +451,12 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
       chamada.cartao = null;
       // A voz retoma pelo mesmo texto do cartão da conversa; só o botão chega aqui.
       enviar(chamada, mensagemDeDecisao({ decisao, titulo: a.titulo }));
-      chamada.aviso = decisao === 'aceitar' ? { lado: 'aprovado', texto: 'Aprovado. O agente continua.' } : { lado: 'recusado', texto: 'Recusado. Nada foi feito.' };
+      chamada.aviso = decisao === 'aceitar' ? { lado: 'aprovado', texto: tx('Aprovado. O agente continua.') } : { lado: 'recusado', texto: tx('Recusado. Nada foi feito.') };
       const fim = setTimeout(() => { chamada.timers.delete(fim); chamada.aviso = null; if (!chamada.fechada) pintarChamada(); }, AVISO_DECISAO_MS); chamada.timers.add(fim);
       pintarChamada();
       d.encerrar.focus();
     } catch (e) {
-      aoErro(e?.message || 'Não consegui registrar a decisão.');
+      aoErro(e?.message || tx('Não consegui registrar a decisão.'));
       for (const b of d.aprovacao.querySelectorAll('button')) b.disabled = false;
     } finally { chamada.decidindo = false; }
   }

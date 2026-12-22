@@ -1,5 +1,6 @@
 // Regras da lista da Equipe, sem DOM: a ordem (Revy, soltos, grupos) e a hora curta da última mensagem.
-const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+import { locale, tx } from './idioma.mjs';
+const DIAS = [tx('dom'), tx('seg'), tx('ter'), tx('qua'), tx('qui'), tx('sex'), tx('sáb')];
 const doisDigitos = (n) => String(n).padStart(2, '0');
 export const meiaNoite = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
@@ -14,7 +15,7 @@ export function horaCurta(quando, agora = new Date()) {
   return `${doisDigitos(d.getDate())}/${doisDigitos(d.getMonth() + 1)}`;
 }
 
-const chave = (g) => g.trim().toLocaleLowerCase('pt-BR');
+const chave = (g) => g.trim().toLocaleLowerCase(locale);
 
 // Revy no topo e fora dos grupos; depois os agentes sem grupo; depois os grupos em ordem alfabética (pt-BR).
 // Dentro de cada um vale a ordem em que a API devolveu (a de criação). "Trabalho" e "trabalho" são o mesmo grupo.
@@ -30,7 +31,7 @@ export function organizar(agentes) {
     if (!grupos.has(chave(g))) grupos.set(chave(g), { nome: g, agentes: [] });
     grupos.get(chave(g)).agentes.push(a);
   }
-  return { revy, soltos, grupos: [...grupos.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' })) };
+  return { revy, soltos, grupos: [...grupos.values()].sort((a, b) => a.nome.localeCompare(b.nome, locale, { sensitivity: 'base' })) };
 }
 
 // A prévia é uma linha de texto: sem as marcas do markdown da resposta (_itálico_, **negrito**, `código`, títulos,
@@ -49,6 +50,6 @@ export function textoCorrido(texto) {
 // `hora` vem vazia quando não há mensagem.
 export function resumo(a, agora = new Date()) {
   const u = a.ultima;
-  if (u && typeof u.texto === 'string' && textoCorrido(u.texto)) return { texto: (u.minha ? 'Você: ' : '') + textoCorrido(u.texto), hora: horaCurta(u.quando, agora), quando: u.quando };
+  if (u && typeof u.texto === 'string' && textoCorrido(u.texto)) return { texto: (u.minha ? tx('Você: ') : '') + textoCorrido(u.texto), hora: horaCurta(u.quando, agora), quando: u.quando };
   return { texto: a.faz || '', hora: '', quando: '' };
 }

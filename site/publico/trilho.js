@@ -1,5 +1,6 @@
 // A barra lateral (trilho.html): a pessoa no pé (foto ou inicial, nome, papel) e o menu com as telas fora da barra;
 // recolher e reabrir a barra (PC), a gaveta (celular), Nova conversa e Ctrl K; o grupo Agentes, com as conversas do aberto.
+import { tx } from './idioma.mjs';
 import { errosPara } from './vista.mjs';
 import { agentesDaBarra, esperandoPorAgente, trabalhandoPorAgente } from '/barra-lista.mjs';
 import { PERSONAGENS } from '/personagens.mjs';
@@ -9,7 +10,7 @@ import { lerJunto } from '/leitura-junta.mjs';
 import { ligarPilula } from '/pilula-atualizacao.mjs';
 import { definirTecnico } from '/preferencias.mjs';
 const botao = document.getElementById('eu-botao'), menu = document.getElementById('eu-menu');
-const PAPEL = { dono: 'Dono', colaborador: 'Colaborador' };
+const PAPEL = { dono: tx('Dono'), colaborador: tx('Colaborador') };
 const COR_ESTADO = { ok: 'var(--green)', atencao: 'var(--amber)', problema: 'var(--red)', 'sem-informacao': 'var(--muted)' }; // o mesmo do app.js
 let papel = '';
 
@@ -26,7 +27,7 @@ export function pintarAvatar(perfil, versao = '') {
   papel = PAPEL[perfil.papel] ?? '';
   document.getElementById('eu-menu-papel').textContent = papel;
   document.getElementById('eu-papel').textContent = papel;
-  botao.setAttribute('aria-label', `${perfil.nome}: abrir menu`);
+  botao.setAttribute('aria-label', tx`${perfil.nome}: abrir menu`);
   guardarTrilho({ avatar: document.querySelector('.eu-av')?.innerHTML ?? '', nome: document.getElementById('eu-nome').textContent, papel });
 }
 
@@ -75,7 +76,7 @@ if (botao && menu) {
 const raiz = document.documentElement, MOVEL = matchMedia('(max-width:760px)');
 const abrirBarra = document.getElementById('sb-abrir'), recolherBarra = document.getElementById('sb-recolher');
 function pintarRecolher() {
-  const fechada = raiz.classList.contains('sb-fechada'), rotulo = fechada ? 'Abrir a barra' : 'Recolher a barra';
+  const fechada = raiz.classList.contains('sb-fechada'), rotulo = fechada ? tx('Abrir a barra') : tx('Recolher a barra');
   recolherBarra.setAttribute('aria-expanded', String(!fechada));
   recolherBarra.setAttribute('aria-label', rotulo); recolherBarra.title = rotulo;
 }
@@ -115,7 +116,7 @@ if (abrirBarra && recolherBarra) {
 // da Conversa diz qual agente está aberto e entrega a lista de conversas dele (mostrarConversas), que mora embaixo dele.
 // Fora da Conversa nenhum agente fica aberto. A primeira pintura vem do guardado (trilho-cedo.js), sem agente aberto.
 const listaAgentes = document.getElementById('sb-lista');
-const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy' }];
+const SO_REVY = [{ id: 'revy', nome: tx('Revy'), personagem: 'revy' }];
 const lidos = { agentes: null, esperando: {}, trabalhando: new Set() };
 let aberta = null, caraDosAgentes = '';
 // Clicar no agente aberto recolhe ou mostra as conversas dele; a escolha vale para os outros agentes e fica guardada.
@@ -129,7 +130,7 @@ function agenteNaBarra({ agente: a, sinal }) {
   av.className = 'sb-av'; av.setAttribute('aria-hidden', 'true'); img.src = `/personagens/${p}-rosto.png`; img.alt = ''; av.append(img);
   const n = document.createElement('span'); n.className = 'sb-ag-nome'; n.textContent = nome;
   link.append(av, n);
-  const texto = sinal?.tipo === 'espera' ? `${sinal.n} ${sinal.n === 1 ? 'pedido esperando' : 'pedidos esperando'} o seu sim` : sinal ? 'trabalhando' : '';
+  const texto = sinal?.tipo === 'espera' ? tx`${sinal.n} ${sinal.n === 1 ? tx('pedido esperando') : tx('pedidos esperando')} o seu sim` : sinal ? 'trabalhando' : '';
   if (sinal) {
     const s = document.createElement('span'); s.className = 'sb-sinal'; s.dataset.sinal = sinal.tipo; s.setAttribute('aria-hidden', 'true');
     if (sinal.tipo === 'espera') s.textContent = String(sinal.n);

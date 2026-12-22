@@ -1,3 +1,4 @@
+import { tx } from './idioma.mjs';
 import { diferenca } from '../diff.mjs';
 import { ROTULOS, tipoDe, destino, filtrarPorSkill, podeAprovar, quando, textoAprovada, linhasDoCaso, fatoSubstituido, blocosDoDiff, contagemDoDiff, resumoDaProposta, dataBr } from '../fila-modelo.mjs';
 import { semJson } from './resposta.mjs';
@@ -14,17 +15,17 @@ const linhaDiff = l => { const d = el('div', undefined, 'dl ' + l.tipo); d.appen
 // Diff em blocos: mudanças com pouco contexto, trechos iguais resumidos e sequências longas recolhidas.
 function blocosDiff(antes, depois) {
   const linhas = diferenca(antes, depois), { adicionadas, removidas } = contagemDoDiff(linhas);
-  const caixa = el('div', undefined, 'fila-diff'); caixa.setAttribute('role', 'group'); caixa.setAttribute('aria-label', 'Alterações propostas');
+  const caixa = el('div', undefined, 'fila-diff'); caixa.setAttribute('role', 'group'); caixa.setAttribute('aria-label', tx('Alterações propostas'));
   const resumo = el('p', undefined, 'fila-diff-resumo');
   resumo.append(el('span', '+' + adicionadas, 'mais'), el('span', '−' + removidas, 'menos'), ' linhas');
   caixa.append(resumo);
-  if (!adicionadas && !removidas) { caixa.append(el('p', 'Sem diferença em relação ao arquivo atual.', 'fila-vazio')); return caixa; }
+  if (!adicionadas && !removidas) { caixa.append(el('p', tx('Sem diferença em relação ao arquivo atual.'), 'fila-vazio')); return caixa; }
   for (const b of blocosDoDiff(linhas)) {
     if (b.tipo === 'linha') caixa.append(linhaDiff(b.linha));
-    else if (b.tipo === 'pulo') caixa.append(el('div', 'mais ' + b.n + (b.n === 1 ? ' linha igual' : ' linhas iguais'), 'dl-pulo'));
+    else if (b.tipo === 'pulo') caixa.append(el('div', 'mais ' + b.n + (b.n === 1 ? ' linha igual' : tx(' linhas iguais')), 'dl-pulo'));
     else {
       const d = el('details', undefined, 'dl-dobra ' + b.rotulo);
-      d.append(el('summary', 'mais ' + b.linhas.length + (b.rotulo === 'removida' ? (b.linhas.length === 1 ? ' linha removida' : ' linhas removidas') : (b.linhas.length === 1 ? ' linha adicionada' : ' linhas adicionadas'))));
+      d.append(el('summary', 'mais ' + b.linhas.length + (b.rotulo === 'removida' ? (b.linhas.length === 1 ? ' linha removida' : tx(' linhas removidas')) : (b.linhas.length === 1 ? ' linha adicionada' : tx(' linhas adicionadas')))));
       for (const l of b.linhas) d.append(linhaDiff(l));
       caixa.append(d);
     }
@@ -38,14 +39,14 @@ function recolhivel(titulo, conteudo, aberto) {
 const fato = (rotulo, valor) => { const d = el('div', undefined, 'fila-fato'); d.append(el('dt', rotulo), el('dd', valor)); return d; };
 function caso(c) {
   const d = el('div', undefined, 'fila-caso'), [nome, pedido, espera] = linhasDoCaso(c).map(l => l.replace(/^[^:]+: /, ''));
-  d.append(el('strong', nome), el('span', pedido, 'fila-caso-pedido'), el('span', 'Espera: ' + espera, 'fila-caso-espera')); return d;
+  d.append(el('strong', nome), el('span', pedido, 'fila-caso-pedido'), el('span', tx('Espera: ') + espera, 'fila-caso-espera')); return d;
 }
 // Bloco "O que pode dar errado" (até 5 itens) para quem aprova.
 function riscos(p) {
   if (!Array.isArray(p.riscos) || !p.riscos.length) return null;
   const b = el('div', undefined, 'fila-riscos'), ul = el('ul');
   for (const r of p.riscos.slice(0, 5)) ul.append(el('li', r));
-  b.append(el('strong', 'O que pode dar errado'), ul); return b;
+  b.append(el('strong', tx('O que pode dar errado')), ul); return b;
 }
 // Itens "rótulo: valor" em negrito e bullet: é o que substitui a linha crua no cartão e no pop-up.
 function listaDeItens(itens) {
@@ -68,12 +69,12 @@ function resumoLinha(p) {
 function detalheLinha(p) {
   const r = resumoDaProposta(p), c = el('div', undefined, 'fila-corpo');
   const itens = r.itens.filter(i => i.rotulo !== 'Substitui' && i.rotulo !== 'Atenção');
-  if (r.fato) itens.push({ rotulo: 'Anotado em', valor: dataBr(r.fato.data) });
+  if (r.fato) itens.push({ rotulo: tx('Anotado em'), valor: dataBr(r.fato.data) });
   c.append(el('p', r.titulo, 'fila-det-titulo'), listaDeItens(itens));
   if (r.link) c.append(linkDaFonte(r.link));
   const avisos = corpo(p, true);
   avisos.querySelector('.fila-linha')?.remove();
-  c.append(...avisos.childNodes, recolhivel('Ver como fica gravado', el('pre', p.linha)));
+  c.append(...avisos.childNodes, recolhivel(tx('Ver como fica gravado'), el('pre', p.linha)));
   return c;
 }
 // `multi`: fila compartilhada ligada. Só ela troca o horário cru da rotina pelo texto do servidor e o "ninguém" por "só quem pediu".
@@ -83,78 +84,78 @@ function corpo(p, multi) {
     c.append(el('pre', p.linha, 'fila-linha'));
     if (p.substitui) {
       const velho = fatoSubstituido(p.substitui), aviso = el('div', undefined, 'fila-aviso');
-      aviso.append(el('strong', 'Substitui:'), el('p', velho ? velho.texto + (velho.ate ? ` (até ${velho.ate})` : '') : p.substitui));
+      aviso.append(el('strong', tx('Substitui:')), el('p', velho ? velho.texto + (velho.ate ? tx` (até ${velho.ate})` : '') : p.substitui));
       c.append(aviso);
     }
     if (p.caso) {
       const aviso = el('div', undefined, 'fila-aviso');
-      aviso.append(el('strong', 'Caso de regressão que vai para casos.json:'), el('pre', linhasDoCaso(p.caso).join('\n')));
+      aviso.append(el('strong', tx('Caso de regressão que vai para casos.json:')), el('pre', linhasDoCaso(p.caso).join('\n')));
       c.append(aviso);
     }
     if (p.existentes?.length) {
-      const aviso = el('div', undefined, 'fila-aviso'); aviso.append(el('strong', 'Já existe algo parecido:'));
+      const aviso = el('div', undefined, 'fila-aviso'); aviso.append(el('strong', tx('Já existe algo parecido:')));
       for (const e of p.existentes) aviso.append(el('p', e));
       c.append(aviso);
     }
   } else if (tipo === 'skill') {
     const fatos = el('dl', undefined, 'fila-fatos');
-    fatos.append(fato('Quando usar', p.quando || '—'));
+    fatos.append(fato(tx('Quando usar'), p.quando || '—'));
     if (p.recomendacao || p.parecer) {
       const par = el('dd'), { rotulo, itens, resto } = partesDoParecer(p.parecer);
-      par.append(el('span', p.recomendacao ?? 'sem parecer', 'fila-parecer ' + (/^aprov/i.test(p.recomendacao ?? '') ? 'bom' : 'ruim')));
+      par.append(el('span', p.recomendacao ?? tx('sem parecer'), 'fila-parecer ' + (/^aprov/i.test(p.recomendacao ?? '') ? 'bom' : 'ruim')));
       if (rotulo) par.append(el('span', rotulo, 'fila-parecer-rotulo'));
       if (itens.length) { const ol = el('ul', undefined, 'fila-parecer-itens'); for (const t of itens) ol.append(el('li', t)); par.append(ol); }
       if (resto) par.append(itens.length ? el('p', resto, 'fila-parecer-resto') : ' ' + resto);
-      const f = el('div', undefined, 'fila-fato'); f.append(el('dt', 'Parecer'), par); fatos.append(f);
+      const f = el('div', undefined, 'fila-fato'); f.append(el('dt', tx('Parecer')), par); fatos.append(f);
     }
     c.append(fatos);
     if (Array.isArray(p.casos) && p.casos.length) {
       const lista = el('div', undefined, 'fila-casos'); for (const x of p.casos) lista.append(caso(x));
-      c.append(recolhivel("Casos de teste (" + p.casos.length + ")", lista));
-    } else c.append(el('p', 'Proposta antiga, sem casos de teste.', 'fila-aviso'));
-    c.append(recolhivel('Ver o SKILL.md', el('pre', p.conteudo)));
+      c.append(recolhivel(tx("Casos de teste (") + p.casos.length + ")", lista));
+    } else c.append(el('p', tx('Proposta antiga, sem casos de teste.'), 'fila-aviso'));
+    c.append(recolhivel(tx('Ver o SKILL.md'), el('pre', p.conteudo)));
   } else if (tipo === 'arquivo') {
     const fatos = el('dl', undefined, 'fila-fatos');
-    fatos.append(fato('De', 'arquivos/' + p.origem), fato('Para', p.caminho), fato('Tamanho', Math.max(1, Math.round((p.bytes ?? 0) / 1024)) + ' KB')); c.append(fatos);
+    fatos.append(fato('De', 'arquivos/' + p.origem), fato(tx('Para'), p.caminho), fato(tx('Tamanho'), Math.max(1, Math.round((p.bytes ?? 0) / 1024)) + ' KB')); c.append(fatos);
   } else if (tipo === 'script') {
     // Quem aprova precisa ler o código: nível 3 roda direto na máquina.
     const fatos = el('dl', undefined, 'fila-fatos');
-    fatos.append(fato('Script', p.skill + '/' + p.acao), fato('Nível', p.nivel === 3 ? '3 · roda na máquina' : String(p.nivel)));
-    if (p.tools?.length) fatos.append(fato('Tools', p.tools.join(', ')));
-    if (p.resumo) fatos.append(fato('O que faz', p.resumo));
+    fatos.append(fato(tx('Script'), p.skill + '/' + p.acao), fato(tx('Nível'), p.nivel === 3 ? tx('3 · roda na máquina') : String(p.nivel)));
+    if (p.tools?.length) fatos.append(fato(tx('Tools'), p.tools.join(', ')));
+    if (p.resumo) fatos.append(fato(tx('O que faz'), p.resumo));
     if (p.nivel === 3) {
-      fatos.append(fato('Chaves do .env', p.chaves?.length ? p.chaves.join(', ') : 'nenhuma'), fato('Grava em', p.grava?.length ? p.grava.join(', ') : 'nada fora da saída'));
-      fatos.append(fato('Aprovações', p.aprovacoes?.length ? p.aprovacoes.map(a => '@' + a.por + ' (' + a.papel + ')').join(', ') + ' · falta ' + (p.aguardando ?? 'dono e desenvolvedor') : 'precisa de um dono e de um desenvolvedor'));
+      fatos.append(fato(tx('Chaves do .env'), p.chaves?.length ? p.chaves.join(', ') : 'nenhuma'), fato(tx('Grava em'), p.grava?.length ? p.grava.join(', ') : tx('nada fora da saída')));
+      fatos.append(fato(tx('Aprovações'), p.aprovacoes?.length ? p.aprovacoes.map(a => '@' + a.por + ' (' + a.papel + ')').join(', ') + tx(' · falta ') + (p.aguardando ?? tx('dono e desenvolvedor')) : tx('precisa de um dono e de um desenvolvedor')));
     }
-    if (p.recomendacao || p.parecer) fatos.append(fato('Revisão', (p.recomendacao ?? 'sem parecer') + (p.parecer ? ' · ' + p.parecer : '')));
+    if (p.recomendacao || p.parecer) fatos.append(fato(tx('Revisão'), (p.recomendacao ?? tx('sem parecer')) + (p.parecer ? ' · ' + p.parecer : '')));
     c.append(fatos);
     if (riscos(p)) c.append(riscos(p));
-    if (p.avisos?.length) c.append(el('p', 'Avisos: ' + p.avisos.join('; '), 'fila-aviso'));
-    c.append(recolhivel('Ver o código', el('pre', p.codigo ?? '')), recolhivel('Ver os casos de teste', el('pre', JSON.stringify(p.casos ?? [], null, 2))));
+    if (p.avisos?.length) c.append(el('p', tx('Avisos: ') + p.avisos.join('; '), 'fila-aviso'));
+    c.append(recolhivel(tx('Ver o código'), el('pre', p.codigo ?? '')), recolhivel(tx('Ver os casos de teste'), el('pre', JSON.stringify(p.casos ?? [], null, 2))));
   } else if (tipo === 'arquivar') {
     const fatos = el('dl', undefined, 'fila-fatos');
-    fatos.append(fato('Arquivo', p.caminho), fato('Sem mudança desde', p.mudouEm ?? '—'), fato('Última leitura do agente', p.lidoEm ?? 'nunca'), fato('Vai para', p.destino));
-    c.append(fatos, el('p', 'Aprovar só move o arquivo. Ele continua no git e pode voltar.', 'fila-vazio'));
+    fatos.append(fato(tx('Arquivo'), p.caminho), fato(tx('Sem mudança desde'), p.mudouEm ?? '—'), fato(tx('Última leitura do agente'), p.lidoEm ?? 'nunca'), fato(tx('Vai para'), p.destino));
+    c.append(fatos, el('p', tx('Aprovar só move o arquivo. Ele continua no git e pode voltar.'), 'fila-vazio'));
   } else if (tipo === 'cron') {
     const fatos = el('dl', undefined, 'fila-fatos');
-    if (p.nome) fatos.append(fato('Nome', p.nome));
+    if (p.nome) fatos.append(fato(tx('Nome'), p.nome));
     // Rotina de um agente específico (a da Revy não manda o campo).
-    if (p.agenteNome) fatos.append(fato('Agente', p.agenteNome));
+    if (p.agenteNome) fatos.append(fato(tx('Agente'), p.agenteNome));
     // `quandoTexto` vem do servidor ("Todo dia, às 09:25"); o cron cru só se faltar, ou na dica do horário personalizado.
     // Rotina por evento: o servidor manda Dispara, Quem faz, Entrega e Pode no lugar do horário (que ela não tem).
-    const quando = Array.isArray(p.evento) ? p.evento.map(([rotulo, texto]) => fato(rotulo, texto)) : [fato('Horário', p.quandoTexto || p.horario)];
+    const quando = Array.isArray(p.evento) ? p.evento.map(([rotulo, texto]) => fato(rotulo, texto)) : [fato(tx('Horário'), p.quandoTexto || p.horario)];
     if (p.personalizado && !p.evento) quando[0].querySelector('dd').title = p.horario;
-    fatos.append(...quando, fato('Pedido', p.pedido), fato('Envia para', (p.enviaPara || []).join(', ') || (multi ? 'só quem pediu' : 'ninguém'))); c.append(fatos);
+    fatos.append(...quando, fato(tx('Pedido'), p.pedido), fato(tx('Envia para'), (p.enviaPara || []).join(', ') || (multi ? tx('só quem pediu') : tx('ninguém')))); c.append(fatos);
     // O que a rotina pode fazer sem perguntar: aprovar a rotina aprova estas ações.
     // Claude Code não usa a lista de ações (o que ele pode está na linha Pode): "só lê e responde" seria falso.
     const claudeCode = p.executorTipo === 'claude-code';
-    if (!claudeCode) c.append(el('p', p.acoes?.length ? 'Ações com efeito aprovadas junto: ' + p.acoes.join(', ') : 'Sem ação com efeito: só lê e responde.', p.acoes?.length ? 'fila-aviso' : 'fila-vazio'));
+    if (!claudeCode) c.append(el('p', p.acoes?.length ? tx('Ações com efeito aprovadas junto: ') + p.acoes.join(', ') : tx('Sem ação com efeito: só lê e responde.'), p.acoes?.length ? 'fila-aviso' : 'fila-vazio'));
     if (riscos(p)) c.append(riscos(p));
   } else {
-    if (p.motivo) c.append(el('p', p.motivo.replace(/^limpeza: /, 'Limpeza da semana: '), 'fila-vazio'));
-    if (p.mudou) c.append(el('p', 'O arquivo mudou depois desta proposta. Não dá para aprovar; recuse e peça de novo ao agente.', 'fila-aviso'));
+    if (p.motivo) c.append(el('p', p.motivo.replace(/^limpeza: /, tx('Limpeza da semana: ')), 'fila-vazio'));
+    if (p.mudou) c.append(el('p', tx('O arquivo mudou depois desta proposta. Não dá para aprovar; recuse e peça de novo ao agente.'), 'fila-aviso'));
     const diff = blocosDiff(p.atual ?? '', p.conteudo), n = contagemDoDiff(diferenca(p.atual ?? '', p.conteudo));
-    c.append(recolhivel('Ver o que muda (+' + n.adicionadas + ' −' + n.removidas + ')', diff, true));
+    c.append(recolhivel(tx('Ver o que muda (+') + n.adicionadas + ' −' + n.removidas + ')', diff, true));
   }
   return c;
 }
@@ -166,7 +167,7 @@ function corpo(p, multi) {
 // `aoLer({ pendentes, multipessoa })` entrega a resposta de cada leitura.
 // `multipessoa` (vindo de /api/fila) liga o cartão legível e o pop-up; ausente, a fila é a de uma pessoa e nada disso existe.
 export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMudar, aoLer, sino }) {
-  const estado = el('p', 'Lendo propostas…', 'fila-status'), lista = el(sino ? 'ul' : 'div', undefined, sino ? 'fila-lista notif-itens' : 'fila-lista');
+  const estado = el('p', tx('Lendo propostas…'), 'fila-status'), lista = el(sino ? 'ul' : 'div', undefined, sino ? 'fila-lista notif-itens' : 'fila-lista');
   if (sino) estado.hidden = true;
   estado.setAttribute('role', 'status');
   container.replaceChildren(estado, lista);
@@ -180,18 +181,18 @@ export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMud
     let corpoJson;
     try { corpoJson = await resposta.json(); } catch { throw new Error(semJson(resposta.status)); }
     if (!resposta.ok) {
-      const erro = new Error(corpoJson.erro || 'Não foi possível concluir. Tente novamente.'); erro.status = resposta.status;
+      const erro = new Error(corpoJson.erro || tx('Não foi possível concluir. Tente novamente.')); erro.status = resposta.status;
       if (resposta.status === 401) aoExpirar?.(erro.message);
       throw erro;
     }
     return corpoJson;
   }
   async function resolver(p, acao, botoes, retorno) {
-    resolvida = null; ocupado = true; for (const b of botoes) b.disabled = true; retorno.textContent = acao === 'aprovar' ? 'Aprovando…' : 'Recusando…';
+    resolvida = null; ocupado = true; for (const b of botoes) b.disabled = true; retorno.textContent = acao === 'aprovar' ? tx('Aprovando…') : tx('Recusando…');
     try {
       const r = await pedir(`/api/fila/${acao}`, { id: p.id });
       ocupado = false;
-      aviso = acao === 'aprovar' ? textoAprovada(r.commit) : 'Proposta recusada.';
+      aviso = acao === 'aprovar' ? textoAprovada(r.commit) : tx('Proposta recusada.');
       await atualizar(); await aoResolver?.({ acao, proposta: p, resposta: r });
       return true;
     } catch (e) {
@@ -213,12 +214,12 @@ export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMud
     }
     const i = itens.findIndex(x => x.id === p.id), topo = el('header');
     const rotulo = el('h2', resumoDaProposta(p).rotulo, 'fila-det-rotulo'); rotulo.id = 'fila-det-rotulo';
-    const x = el('button', '×', 'fila-det-x'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.addEventListener('click', fecharDetalhe);
+    const x = el('button', '×', 'fila-det-x'); x.type = 'button'; x.setAttribute('aria-label', tx('Fechar')); x.addEventListener('click', fecharDetalhe);
     topo.append(rotulo, el('span', `@${p.pessoa}${quando(p.criadaEm) ? ' · ' + quando(p.criadaEm) : ''}`, 'fila-det-meta'), x);
     const miolo = el('div', undefined, 'fila-det-miolo');
     miolo.append(tipoDe(p) === 'linha' ? detalheLinha(p) : corpo(p, true));
-    const aprovar = el('button', 'Aprovar'), recusar = el('button', 'Recusar'), retorno = el('p', undefined, 'fila-retorno');
-    const ant = el('button', 'Anterior'), prox = el('button', 'Próxima'), pos = el('span', `${i + 1} de ${itens.length}`, 'fila-det-pos');
+    const aprovar = el('button', tx('Aprovar')), recusar = el('button', tx('Recusar')), retorno = el('p', undefined, 'fila-retorno');
+    const ant = el('button', tx('Anterior')), prox = el('button', tx('Próxima')), pos = el('span', `${i + 1} de ${itens.length}`, 'fila-det-pos');
     aprovar.dataset.acao = 'aprovar'; recusar.dataset.acao = 'recusar'; aprovar.disabled = !podeAprovar(p);
     for (const b of [aprovar, recusar, ant, prox]) b.type = 'button';
     ant.disabled = i <= 0; prox.disabled = i >= itens.length - 1;
@@ -242,7 +243,7 @@ export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMud
     if (!itens.some(x => x.id === id)) await atualizar();
     const p = itens.find(x => x.id === id);
     if (p) mostrarDetalhe(p);
-    else { resolvida = ultima ?? ''; estado.textContent = 'Essa proposta já foi resolvida.'; estado.hidden = false; }
+    else { resolvida = ultima ?? ''; estado.textContent = tx('Essa proposta já foi resolvida.'); estado.hidden = false; }
   }
   // Item do sino: rosto, frase, o que fazer e a ação com verbo; o conteúdo (diff, código, casos) fica em "Ver os detalhes",
   // que na fila compartilhada abre o pop-up e na de uma pessoa abre no lugar.
@@ -269,7 +270,7 @@ export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMud
     const hora = el('span', quando(p.criadaEm), 'fila-quando');
     topo.append(tipo, quem, hora);
     const dest = el('h3', destino(p), 'fila-destino');
-    const aprovar = el('button', 'Aprovar'), recusar = el('button', 'Recusar'), retorno = el('p', undefined, 'fila-retorno');
+    const aprovar = el('button', tx('Aprovar')), recusar = el('button', tx('Recusar')), retorno = el('p', undefined, 'fila-retorno');
     aprovar.type = recusar.type = 'button'; aprovar.dataset.acao = 'aprovar'; recusar.dataset.acao = 'recusar'; aprovar.disabled = !podeAprovar(p);
     const botoes = [aprovar, recusar];
     aprovar.addEventListener('click', () => resolver(p, 'aprovar', botoes, retorno));
@@ -277,7 +278,7 @@ export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMud
     const rodape = el('footer'); rodape.append(aprovar, recusar);
     if (!multi) { card.append(topo, dest, corpo(p), rodape, retorno); return card; }
     // O cartão inteiro abre o pop-up; botão, link, bloco recolhível e texto sendo selecionado seguem fazendo o que já faziam.
-    card.tabIndex = 0; card.setAttribute('aria-label', 'Abrir proposta: ' + resumoDaProposta(p).titulo);
+    card.tabIndex = 0; card.setAttribute('aria-label', tx('Abrir proposta: ') + resumoDaProposta(p).titulo);
     card.addEventListener('click', e => {
       if (e.target.closest('a,button,details') || String(getSelection())) return;
       mostrarDetalhe(p);
@@ -306,7 +307,7 @@ export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMud
       const chave = JSON.stringify([multi, itens]);
       if (chave !== ultima) { ultima = chave; if (chave !== resolvida) resolvida = null; lista.replaceChildren(...itens.map(cartao)); }
       aoLer?.({ pendentes, multipessoa: multi });
-      estado.textContent = resolvida !== null ? 'Essa proposta já foi resolvida.' : (aviso ? aviso + ' ' : '') + (itens.length ? `${itens.length} ${itens.length === 1 ? 'proposta pendente' : 'propostas pendentes'}` : (skill ? 'Nenhuma proposta pendente para esta skill.' : 'Nenhuma proposta pendente.'));
+      estado.textContent = resolvida !== null ? tx('Essa proposta já foi resolvida.') : (aviso ? aviso + ' ' : '') + (itens.length ? `${itens.length} ${itens.length === 1 ? tx('proposta pendente') : tx('propostas pendentes')}` : (skill ? tx('Nenhuma proposta pendente para esta skill.') : tx('Nenhuma proposta pendente.')));
       if (sino) estado.hidden = resolvida === null && !aviso;
       aoMudar?.(itens.length);
     } catch (e) { estado.textContent = e.message; estado.hidden = false; }

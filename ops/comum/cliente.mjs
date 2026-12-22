@@ -41,6 +41,7 @@ export const PADRAO_CLIENTE = Object.freeze({
   claudeSemTerminal: false,
   local: false,
   perfil: null,
+  idioma: "pt",
   modulos: Object.freeze({}),
   repos: Object.freeze({ soLeitura: Object.freeze([]), donos: Object.freeze([]) }),
   // `donosMain`: donos cujo card pode ir direto na main; `orgsBarradas`: donos que nunca vão; `qaBarrado`: repos cujo card trava
@@ -68,6 +69,7 @@ const REGRAS = {
   claudeSemTerminal: (v) => typeof v === "boolean",
   local: (v) => typeof v === "boolean",
   perfil: (v) => typeof v === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(v),
+  idioma: (v) => v === "pt" || v === "en",
   ocultar: (v) => Array.isArray(v) && v.every((x) => OCULTAVEIS.includes(x)),
   repos: (v) => v !== null && typeof v === "object" && !Array.isArray(v) && (v.soLeitura === undefined || slugs(v.soLeitura)) && (v.donos === undefined || donos(v.donos)),
   esteira: (v) => v !== null && typeof v === "object" && !Array.isArray(v) && listaDeTextos(v.donosMain) && listaDeTextos(v.orgsBarradas) && (v.qaBarrado === undefined || listaDeTextos(v.qaBarrado)) && (v.sensivel === undefined || listaDeTextos(v.sensivel)),

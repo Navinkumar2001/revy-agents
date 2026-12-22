@@ -2,12 +2,13 @@
 // o uso de 5 h e 7 dias, e os botões Entrar de novo, Renomear e Remover. Adicionar abre o login da conta nova:
 // o painel mostra o link e o dono entra na conta certa no navegador. No PC dele o login termina sozinho e a linha
 // segue; na VPS ele cola o código que o Claude mostrar.
+import { tx } from './idioma.mjs';
 import { textoDoLimite } from './claude-code.mjs';
 import { esperarLoginDoClaude } from './claude-login-espera.mjs';
 
 const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };
 const botao = (texto, classe) => { const b = el('button', classe, texto); b.type = 'button'; return b; };
-const ESTADOS = { logado: 'logada', expirou: 'login expirou', ausente: 'não instalado' };
+const ESTADOS = { logado: 'logada', expirou: tx('login expirou'), ausente: tx('não instalado') };
 
 // O que a linha da conta mostra, sem DOM (o teste confere o texto).
 export function resumoDaConta(conta, { padrao, agora = Date.now() } = {}) {
@@ -16,8 +17,8 @@ export function resumoDaConta(conta, { padrao, agora = Date.now() } = {}) {
   return {
     estado: ESTADOS[chave], logada: chave === 'logado', padrao: conta?.nome === padrao,
     // Na ficha da conta o limite vem por extenso ("Limite de 5 horas: 34%"); o seletor da conversa usa o curto, "5 horas: 34%" (claude-code.mjs).
-    uso: [textoDoLimite({ janela: l.janelas?.cincoHoras, lidoEm: l.lidoEm }, { rotulo: 'Limite de 5 horas:', agora }),
-      textoDoLimite({ janela: l.janelas?.seteDias, lidoEm: l.lidoEm }, { rotulo: 'Limite da semana:', agora })],
+    uso: [textoDoLimite({ janela: l.janelas?.cincoHoras, lidoEm: l.lidoEm }, { rotulo: tx('Limite de 5 horas:'), agora }),
+      textoDoLimite({ janela: l.janelas?.seteDias, lidoEm: l.lidoEm }, { rotulo: tx('Limite da semana:'), agora })],
   };
 }
 
@@ -26,12 +27,12 @@ export function resumoDaConta(conta, { padrao, agora = Date.now() } = {}) {
 export function montarContas({ dados, pedir, antes, avisar = () => {} }) {
   let { padrao, contas } = dados;
   const secao = el('section', 'bloco'); secao.id = 'contas-claude'; secao.setAttribute('aria-labelledby', 'contas-claude-titulo');
-  const h = el('h2', null, 'Contas do Claude'); h.id = 'contas-claude-titulo';
+  const h = el('h2', null, tx('Contas do Claude')); h.id = 'contas-claude-titulo';
   const lista = el('ul', 'cc-contas');
-  const adicionar = botao('+ Adicionar conta'); adicionar.id = 'cc-adicionar';
+  const adicionar = botao(tx('+ Adicionar conta')); adicionar.id = 'cc-adicionar';
   const nova = el('form', 'cc-nova'); nova.hidden = true;
   const msg = el('p', 'msg'); msg.id = 'cc-msg'; msg.setAttribute('role', 'status');
-  secao.append(h, el('p', 'estado', 'Cada conta é um login do Claude. A conversa, a skill e o projeto escolhem qual usar.'), lista, adicionar, nova, msg);
+  secao.append(h, el('p', 'estado', tx('Cada conta é um login do Claude. A conversa, a skill e o projeto escolhem qual usar.')), lista, adicionar, nova, msg);
   const dizer = (texto, erro) => { msg.textContent = texto; msg.classList.toggle('erro', !!erro); };
   const acao = async (fn) => { dizer(''); try { await fn(); } catch (e) { dizer(e.message, true); } };
 
@@ -42,16 +43,16 @@ export function montarContas({ dados, pedir, antes, avisar = () => {} }) {
     li.querySelector('.cc-login')?.remove();
     const vez = ++vezDoLogin;
     const caixa = el('form', 'cc-login');
-    const link = el('a', null, 'Abra o login do Claude'); link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-    const passo1 = el('p', 'estado'); passo1.append('1. ', link, ` e entre na conta que vai ser a "${nome}". Se entrar direto, é só esperar: esta linha segue sozinha.`);
-    const rotulo = el('label', null, '2. Se o navegador mostrar um código, cole aqui'); rotulo.htmlFor = `cc-codigo-${nome}`;
+    const link = el('a', null, tx('Abra o login do Claude')); link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    const passo1 = el('p', 'estado'); passo1.append('1. ', link, tx` e entre na conta que vai ser a "${nome}". Se entrar direto, é só esperar: esta linha segue sozinha.`);
+    const rotulo = el('label', null, tx('2. Se o navegador mostrar um código, cole aqui')); rotulo.htmlFor = `cc-codigo-${nome}`;
     const campo = el('input'); campo.id = `cc-codigo-${nome}`; campo.autocomplete = 'off'; campo.spellcheck = false; campo.required = true;
-    const ok = el('button', 'primary-button', 'Confirmar'); ok.type = 'submit';
+    const ok = el('button', 'primary-button', tx('Confirmar')); ok.type = 'submit';
     caixa.append(passo1, rotulo, campo, ok);
     const logou = (estado) => {
       vezDoLogin++;
       contas = contas.map((c) => (c.nome === nome ? { ...c, estado } : c));
-      pintar(); avisar(`Conta ${nome} logada.`);
+      pintar(); avisar(tx`Conta ${nome} logada.`);
     };
     caixa.addEventListener('submit', (e) => { e.preventDefault(); ok.disabled = true; acao(async () => {
       const r = await pedir('/api/claude-contas/codigo', { nome, codigo: campo.value });
@@ -63,7 +64,7 @@ export function montarContas({ dados, pedir, antes, avisar = () => {} }) {
     esperarLoginDoClaude({ pedir, nome, vivo: () => vez === vezDoLogin && caixa.isConnected }).then((estado) => {
       if (!estado || vez !== vezDoLogin || !caixa.isConnected) return;
       if (estado.estado === 'logado') logou('logado');
-      else { vezDoLogin++; dizer('O login do Claude não terminou. Clique em Entrar de novo.', true); }
+      else { vezDoLogin++; dizer(tx('O login do Claude não terminou. Clique em Entrar de novo.'), true); }
     });
   }
 
@@ -82,15 +83,15 @@ export function montarContas({ dados, pedir, antes, avisar = () => {} }) {
   function renomear(li, nome) {
     li.querySelector('.cc-login')?.remove();
     const caixa = el('form', 'cc-login');
-    const rotulo = el('label', null, 'Novo nome'); rotulo.htmlFor = `cc-nome-${nome}`;
+    const rotulo = el('label', null, tx('Novo nome')); rotulo.htmlFor = `cc-nome-${nome}`;
     const campo = el('input'); campo.id = `cc-nome-${nome}`; campo.value = nome; campo.maxLength = 31; campo.autocomplete = 'off';
-    const ok = el('button', 'primary-button', 'Renomear'); ok.type = 'submit';
-    caixa.append(rotulo, campo, ok, el('p', 'dica', 'Minúsculas, números e hífen.'));
+    const ok = el('button', 'primary-button', tx('Renomear')); ok.type = 'submit';
+    caixa.append(rotulo, campo, ok, el('p', 'dica', tx('Minúsculas, números e hífen.')));
     caixa.addEventListener('submit', (e) => { e.preventDefault(); acao(async () => {
       const para = campo.value.trim();
       const r = await pedir('/api/claude-contas/renomear', { de: nome, para });
       if (padrao === nome) padrao = para;
-      contas = r.contas; pintar(); avisar(`Conta ${nome} agora é ${para}.`);
+      contas = r.contas; pintar(); avisar(tx`Conta ${nome} agora é ${para}.`);
     }); });
     li.append(caixa); campo.select();
   }
@@ -98,14 +99,14 @@ export function montarContas({ dados, pedir, antes, avisar = () => {} }) {
   // Remover pede o segundo clique: o botão vira "Remover mesmo?" por alguns segundos.
   function remover(b, nome) {
     if (b.dataset.confirmar !== 'sim') {
-      b.dataset.confirmar = 'sim'; b.textContent = 'Remover mesmo?';
-      setTimeout(() => { if (b.isConnected) { b.dataset.confirmar = ''; b.textContent = 'Remover'; } }, 4000);
+      b.dataset.confirmar = 'sim'; b.textContent = tx('Remover mesmo?');
+      setTimeout(() => { if (b.isConnected) { b.dataset.confirmar = ''; b.textContent = tx('Remover'); } }, 4000);
       return;
     }
     acao(async () => {
       const r = await pedir('/api/claude-contas/remover', { nome });
       if (padrao === nome) padrao = 'pessoal';
-      contas = r.contas; pintar(); avisar(`Conta ${nome} removida. O histórico das conversas fica.`);
+      contas = r.contas; pintar(); avisar(tx`Conta ${nome} removida. O histórico das conversas fica.`);
     });
   }
 
@@ -123,28 +124,28 @@ export function montarContas({ dados, pedir, antes, avisar = () => {} }) {
       const nome = el('b', 'cc-nome', c.nome);
       const estado = el('span', `cc-estado${r.logada ? ' ok' : ''}`, `● ${r.estado}`);
       topo.append(nome, estado);
-      if (r.padrao) topo.append(el('span', 'cc-padrao', 'padrão'));
+      if (r.padrao) topo.append(el('span', 'cc-padrao', tx('padrão')));
       const botoes = el('div', 'cc-botoes');
-      if (!r.logada) { const b = botao(c.nome === 'pessoal' ? 'Entrar' : 'Entrar de novo'); b.addEventListener('click', () => entrar(li, c.nome)); botoes.append(b); }
+      if (!r.logada) { const b = botao(c.nome === 'pessoal' ? tx('Entrar') : tx('Entrar de novo')); b.addEventListener('click', () => entrar(li, c.nome)); botoes.append(b); }
       if (c.nome !== 'pessoal') {
-        const ren = botao('Renomear'); ren.addEventListener('click', () => renomear(li, c.nome));
-        const rem = botao('Remover', 'cc-remover'); rem.addEventListener('click', () => remover(rem, c.nome));
+        const ren = botao(tx('Renomear')); ren.addEventListener('click', () => renomear(li, c.nome));
+        const rem = botao(tx('Remover'), 'cc-remover'); rem.addEventListener('click', () => remover(rem, c.nome));
         botoes.append(ren, rem);
       }
       topo.append(botoes);
       const uso = el('div', 'cc-uso');
       for (const t of r.uso) uso.append(el('span', null, t));
-      if (r.logada) { const b = botao('Atualizar', 'cc-atualizar'); b.title = 'Lê o uso agora (uma chamada mínima ao Claude)'; b.addEventListener('click', () => atualizar(b, c.nome)); uso.append(b); }
+      if (r.logada) { const b = botao(tx('Atualizar'), 'cc-atualizar'); b.title = tx('Lê o uso agora (uma chamada mínima ao Claude)'); b.addEventListener('click', () => atualizar(b, c.nome)); uso.append(b); }
       li.append(topo, uso);
       return li;
     }));
   }
 
   // Conta nova: o nome e, ao confirmar, o login dela.
-  const rotulo = el('label', null, 'Nome da conta'); rotulo.htmlFor = 'cc-nova-nome';
+  const rotulo = el('label', null, tx('Nome da conta')); rotulo.htmlFor = 'cc-nova-nome';
   const campo = el('input'); campo.id = 'cc-nova-nome'; campo.maxLength = 31; campo.autocomplete = 'off'; campo.placeholder = 'trabalho';
-  const criar = el('button', 'primary-button', 'Criar e entrar'); criar.type = 'submit';
-  nova.append(rotulo, campo, criar, el('p', 'dica', 'Minúsculas, números e hífen. Depois você entra nela pelo navegador.'));
+  const criar = el('button', 'primary-button', tx('Criar e entrar')); criar.type = 'submit';
+  nova.append(rotulo, campo, criar, el('p', 'dica', tx('Minúsculas, números e hífen. Depois você entra nela pelo navegador.')));
   adicionar.addEventListener('click', () => { nova.hidden = !nova.hidden; if (!nova.hidden) campo.focus(); });
   // Um pedido por vez: dois cliques abririam dois logins da mesma conta.
   nova.addEventListener('submit', (e) => { e.preventDefault(); if (criar.disabled) return; const nome = campo.value.trim(); criar.disabled = true; acao(async () => {

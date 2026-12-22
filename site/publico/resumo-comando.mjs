@@ -2,6 +2,7 @@
 // viva do topo: `node --test a b c` vira "Rodando testes · 3 arquivos". O comando inteiro continua no Trace e no "ver comando"
 // da linha. Só cálculo, sem `document`. Vale para todo agente: olha só o texto do comando.
 
+import { tx } from './idioma.mjs';
 const MAX_CRU = 60;
 const TESTE = /\.(test|spec)\.[cm]?[jt]sx?$/;
 
@@ -81,50 +82,50 @@ function ler(p) {
     return null;
   }
   if (c0 === 'node' && ws.some((w) => w === '--test' || w.startsWith('--test'))) return testesDe(arquivosDeTeste(ws), 3);
-  if ((c0 === 'npm' || c0 === 'pnpm' || c0 === 'yarn') && (c1 === 'test' || c1 === 't' || (c1 === 'run' || c1 === '-s') && /^test/.test(ws.map(semAspas).find((w, i) => i > 1 && !w.startsWith('-')) ?? ''))) return { frase: 'Rodando testes', peso: 3 };
-  if ((c0 === 'npx' || c0 === 'pnpx') && c1 === 'playwright' && c2 === 'test') return testesDe(arquivosDeTeste(ws), 3, 'Rodando testes de tela');
+  if ((c0 === 'npm' || c0 === 'pnpm' || c0 === 'yarn') && (c1 === 'test' || c1 === 't' || (c1 === 'run' || c1 === '-s') && /^test/.test(ws.map(semAspas).find((w, i) => i > 1 && !w.startsWith('-')) ?? ''))) return { frase: tx('Rodando testes'), peso: 3 };
+  if ((c0 === 'npx' || c0 === 'pnpx') && c1 === 'playwright' && c2 === 'test') return testesDe(arquivosDeTeste(ws), 3, tx('Rodando testes de tela'));
   if (/^(vitest|jest|mocha|pytest)$/.test(c0) || c0 === 'python3' && c1 === '-m' && c2 === 'pytest') return testesDe(arquivosDeTeste(ws), 3);
-  if ((c0 === 'npm' || c0 === 'pnpm' || c0 === 'yarn') && /^(ci|i|install|add)$/.test(c1)) return { frase: 'Instalando dependências', peso: 2 };
-  if (c0 === 'pip' || c0 === 'pip3' || c0 === 'python3' && c1 === '-m' && c2 === 'pip') return /install/.test(p) ? { frase: 'Instalando dependências', peso: 2 } : null;
+  if ((c0 === 'npm' || c0 === 'pnpm' || c0 === 'yarn') && /^(ci|i|install|add)$/.test(c1)) return { frase: tx('Instalando dependências'), peso: 2 };
+  if (c0 === 'pip' || c0 === 'pip3' || c0 === 'python3' && c1 === '-m' && c2 === 'pip') return /install/.test(p) ? { frase: tx('Instalando dependências'), peso: 2 } : null;
   if ((c0 === 'npm' || c0 === 'pnpm') && (c1 === 'run' || c1 === '-s')) {
     const script = ws.map(semAspas).slice(2).find((w) => !w.startsWith('-')) ?? '';
-    if (/lint/.test(script)) return { frase: 'Conferindo o estilo do código', peso: 1 };
-    if (/build/.test(script)) return { frase: 'Montando o projeto', peso: 1 };
-    return script ? { frase: 'Rodando um script', detalhe: script, peso: 1 } : null;
+    if (/lint/.test(script)) return { frase: tx('Conferindo o estilo do código'), peso: 1 };
+    if (/build/.test(script)) return { frase: tx('Montando o projeto'), peso: 1 };
+    return script ? { frase: tx('Rodando um script'), detalhe: script, peso: 1 } : null;
   }
-  if (c0 === 'eslint' || c0 === 'npx' && c1 === 'eslint') return { frase: 'Conferindo o estilo do código', peso: 1 };
-  if ((c0 === 'ls' || c0 === 'test') && ws.some((w) => /node_modules/.test(w))) return { frase: 'Conferindo as dependências', peso: 0 };
+  if (c0 === 'eslint' || c0 === 'npx' && c1 === 'eslint') return { frase: tx('Conferindo o estilo do código'), peso: 1 };
+  if ((c0 === 'ls' || c0 === 'test') && ws.some((w) => /node_modules/.test(w))) return { frase: tx('Conferindo as dependências'), peso: 0 };
   if (c0 === 'git') {
     const sub = ws.map(semAspas).slice(1).find((w, i, l) => !w.startsWith('-') && l[i - 1] !== '-C') ?? '';
-    if (/^(diff|status|log|show|ls-files|rev-parse|merge-base|shortlog|blame)$/.test(sub)) return { frase: 'Conferindo o que mudou', peso: 1 };
-    if (/^(fetch|pull)$/.test(sub)) return { frase: 'Atualizando do GitHub', peso: 1 };
-    if (/^(add|commit|stash|restore|reset|checkout|switch|worktree|cherry-pick|revert|rebase|merge)$/.test(sub)) return { frase: 'Mexendo no git', detalhe: sub, peso: 1 };
-    if (sub === 'push') return { frase: 'Mandando para o GitHub', peso: 1 };
-    if (sub === 'clone') return { frase: 'Baixando o repositório', peso: 1 };
-    return { frase: 'Usando o git', detalhe: sub, peso: 0 };
+    if (/^(diff|status|log|show|ls-files|rev-parse|merge-base|shortlog|blame)$/.test(sub)) return { frase: tx('Conferindo o que mudou'), peso: 1 };
+    if (/^(fetch|pull)$/.test(sub)) return { frase: tx('Atualizando do GitHub'), peso: 1 };
+    if (/^(add|commit|stash|restore|reset|checkout|switch|worktree|cherry-pick|revert|rebase|merge)$/.test(sub)) return { frase: tx('Mexendo no git'), detalhe: sub, peso: 1 };
+    if (sub === 'push') return { frase: tx('Mandando para o GitHub'), peso: 1 };
+    if (sub === 'clone') return { frase: tx('Baixando o repositório'), peso: 1 };
+    return { frase: tx('Usando o git'), detalhe: sub, peso: 0 };
   }
   if (c0 === 'gh') {
-    if (c1 === 'pr' && c2 === 'create') return { frase: 'Abrindo a PR', peso: 1 };
-    if (c1 === 'pr' || c1 === 'run' || c1 === 'api') return { frase: 'Olhando o GitHub', peso: 1 };
-    return { frase: 'Olhando o GitHub', peso: 0 };
+    if (c1 === 'pr' && c2 === 'create') return { frase: tx('Abrindo a PR'), peso: 1 };
+    if (c1 === 'pr' || c1 === 'run' || c1 === 'api') return { frase: tx('Olhando o GitHub'), peso: 1 };
+    return { frase: tx('Olhando o GitHub'), peso: 0 };
   }
-  if (/^(grep|rg|find|fd|ag)$/.test(c0)) return { frase: 'Procurando nos arquivos', peso: 0 };
-  if (/^(cat|head|tail|sed|less|wc|awk|jq|nl|stat|file)$/.test(c0) || c0 === 'ls') return { frase: 'Lendo arquivos', peso: 0 };
-  if (c0 === 'python3' || c0 === 'python') return { frase: 'Rodando um script', detalhe: ws.length > 1 && c1 !== '-' && c1 !== '-c' ? nome(c1) : 'Python', peso: 0 };
-  if (c0 === 'node' && (c1 === '-e' || c1 === '--eval' || c1 === '-p')) return { frase: 'Rodando um script', detalhe: 'Node', peso: 0 };
-  if (/^(systemctl|journalctl|ps|pgrep|free|df|uptime|top)$/.test(c0)) return { frase: 'Olhando o servidor', peso: 0 };
-  if (c0 === 'curl' || c0 === 'wget') return { frase: 'Chamando um endereço', peso: 0 };
-  if (/^(rm|mkdir|cp|mv|touch|ln|chmod)$/.test(c0)) return { frase: 'Mexendo nos arquivos', peso: 0 };
+  if (/^(grep|rg|find|fd|ag)$/.test(c0)) return { frase: tx('Procurando nos arquivos'), peso: 0 };
+  if (/^(cat|head|tail|sed|less|wc|awk|jq|nl|stat|file)$/.test(c0) || c0 === 'ls') return { frase: tx('Lendo arquivos'), peso: 0 };
+  if (c0 === 'python3' || c0 === 'python') return { frase: tx('Rodando um script'), detalhe: ws.length > 1 && c1 !== '-' && c1 !== '-c' ? nome(c1) : tx('Python'), peso: 0 };
+  if (c0 === 'node' && (c1 === '-e' || c1 === '--eval' || c1 === '-p')) return { frase: tx('Rodando um script'), detalhe: tx('Node'), peso: 0 };
+  if (/^(systemctl|journalctl|ps|pgrep|free|df|uptime|top)$/.test(c0)) return { frase: tx('Olhando o servidor'), peso: 0 };
+  if (c0 === 'curl' || c0 === 'wget') return { frase: tx('Chamando um endereço'), peso: 0 };
+  if (/^(rm|mkdir|cp|mv|touch|ln|chmod)$/.test(c0)) return { frase: tx('Mexendo nos arquivos'), peso: 0 };
   return null;
 }
-function testesDe(arquivos, peso, frase = 'Rodando testes') {
+function testesDe(arquivos, peso, frase = tx('Rodando testes')) {
   const unicos = [...new Set(arquivos)];
   if (!unicos.length) return { frase, peso, arquivos: [] };
   return { ...contarTestes(unicos, frase), peso, arquivos: unicos };
 }
 function contarTestes(unicos, frase) {
   if (unicos.length === 1 && !/\*/.test(unicos[0])) return { frase, detalhe: nome(unicos[0]) };
-  if (unicos.some((a) => /\*/.test(a))) return { frase, detalhe: unicos.length === 1 ? nome(unicos[0]) : `${unicos.length} grupos de arquivos` };
+  if (unicos.some((a) => /\*/.test(a))) return { frase, detalhe: unicos.length === 1 ? nome(unicos[0]) : tx`${unicos.length} grupos de arquivos` };
   return { frase, detalhe: `${unicos.length} arquivos` };
 }
 
@@ -132,7 +133,7 @@ function contarTestes(unicos, frase) {
 // frase fica "Rodando um comando" e o detalhe é o primeiro comando de verdade, sem redirecionamento nem pipe, cortado.
 export function resumirComando(cmd) {
   const texto = typeof cmd === 'string' ? cmd.trim() : '';
-  if (!texto) return { frase: 'Rodando um comando', detalhe: '' };
+  if (!texto) return { frase: tx('Rodando um comando'), detalhe: '' };
   const limpas = partes(texto).map(limpar).filter(Boolean);
   // O laço `for` cai em partes ("for f in a b", "do node --test $f", "done"): junta de volta para a regra do laço ler.
   const juntas = [];
@@ -153,7 +154,7 @@ export function resumirComando(cmd) {
     return { frase: melhor.frase, detalhe: melhor.detalhe ?? '' };
   }
   // Só entrou numa pasta (o `cd` sozinho): diz qual.
-  if (!uteis.length && /^cd\s+\S/.test(juntas[0] ?? '')) return { frase: 'Entrando na pasta', detalhe: nome(palavras(juntas[0])[1].replace(/\/+$/, '')) };
+  if (!uteis.length && /^cd\s+\S/.test(juntas[0] ?? '')) return { frase: tx('Entrando na pasta'), detalhe: nome(palavras(juntas[0])[1].replace(/\/+$/, '')) };
   const primeiro = (uteis[0] ?? juntas[0] ?? texto.split('\n')[0]).replace(/\s+/g, ' ').trim();
-  return { frase: 'Rodando um comando', detalhe: primeiro.length > MAX_CRU ? `${primeiro.slice(0, MAX_CRU - 1).trimEnd()}…` : primeiro };
+  return { frase: tx('Rodando um comando'), detalhe: primeiro.length > MAX_CRU ? `${primeiro.slice(0, MAX_CRU - 1).trimEnd()}…` : primeiro };
 }

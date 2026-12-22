@@ -2,6 +2,7 @@
 // QR → "Conectado, final 1234" → quais agentes podem usar (nenhum marcado) → pronto. Só o dono vê; o servidor devolve
 // `disponivel: false` para quem não pode e o cartão não aparece. Com a Composio ligada o cartão mora num diálogo aberto
 // pelo app "WhatsApp" do catálogo (`entrar`); sem ela, fica solto abaixo do primeiro passo.
+import { locale, tx } from './idioma.mjs';
 import { avatarHtml, ajustarAvatares } from '/personagens.mjs';
 
 const ROTA = '/api/whatsapp-pessoal';
@@ -20,13 +21,13 @@ function balao() {
 
 // O que cada situação diz na linha de estado; `cor` é só para estado, sempre com o texto junto.
 const SITUACAO = {
-  ligada: { cor: 'ok', texto: (f) => `Conectado, final ${f}` },
-  conectando: { cor: '', texto: () => 'Conectando…' },
-  esperando: { cor: 'warn', texto: () => 'Sem conexão agora. Tentando de novo sozinho.' },
-  deslogada: { cor: 'warn', texto: () => 'Desconectado no celular. Conecte de novo para os agentes voltarem a ler.' },
-  recusada: { cor: 'error', texto: () => 'O WhatsApp recusou este número. Confira no celular antes de tentar de novo.' },
-  substituida: { cor: 'warn', texto: () => 'Esta conexão abriu em outro lugar. Conecte de novo para voltar.' },
-  'qr-venceu': { cor: '', texto: () => 'O código venceu antes da leitura.' },
+  ligada: { cor: 'ok', texto: (f) => tx`Conectado, final ${f}` },
+  conectando: { cor: '', texto: () => tx('Conectando…') },
+  esperando: { cor: 'warn', texto: () => tx('Sem conexão agora. Tentando de novo sozinho.') },
+  deslogada: { cor: 'warn', texto: () => tx('Desconectado no celular. Conecte de novo para os agentes voltarem a ler.') },
+  recusada: { cor: 'error', texto: () => tx('O WhatsApp recusou este número. Confira no celular antes de tentar de novo.') },
+  substituida: { cor: 'warn', texto: () => tx('Esta conexão abriu em outro lugar. Conecte de novo para voltar.') },
+  'qr-venceu': { cor: '', texto: () => tx('O código venceu antes da leitura.') },
 };
 
 export function criarWhatsappPessoal({ api, aoMudar = () => {} }) {
@@ -52,7 +53,7 @@ export function criarWhatsappPessoal({ api, aoMudar = () => {} }) {
     espera = setTimeout(async () => {
       const novo = await ler();
       if (novo) estado = novo;
-      if (estado?.situacao === 'ligada') { tela = 'agentes'; escolhidos = new Set(); anunciar(`WhatsApp conectado, final ${estado.final}.`); aoMudar(); }
+      if (estado?.situacao === 'ligada') { tela = 'agentes'; escolhidos = new Set(); anunciar(tx`WhatsApp conectado, final ${estado.final}.`); aoMudar(); }
       else if (estado?.situacao === 'qr' || estado?.situacao === 'conectando') esperarLeitura();
       else tela = 'inicio';
       desenhar();
@@ -62,7 +63,7 @@ export function criarWhatsappPessoal({ api, aoMudar = () => {} }) {
   const anunciar = (t) => { vivo.textContent = t; };
   const comErro = async (fn) => {
     erro = '';
-    try { await fn(); } catch (e) { erro = e.message || 'Não deu certo agora. Tente de novo.'; }
+    try { await fn(); } catch (e) { erro = e.message || tx('Não deu certo agora. Tente de novo.'); }
     desenhar();
   };
 
@@ -70,7 +71,7 @@ export function criarWhatsappPessoal({ api, aoMudar = () => {} }) {
     const topo = el('div', undefined, 'wpp-topo');
     const chip = el('span', undefined, 'brand-chip wpp-chip'); chip.append(balao());
     const txt = el('div', undefined, 'wpp-txt');
-    txt.append(el('strong', 'Seu WhatsApp'), el('small', sub));
+    txt.append(el('strong', tx('Seu WhatsApp')), el('small', sub));
     topo.append(chip, txt);
     return topo;
   }
@@ -88,17 +89,17 @@ export function criarWhatsappPessoal({ api, aoMudar = () => {} }) {
 
   function inicio() {
     const ligada = estado.situacao === 'ligada';
-    const partes = [cabeca(ligada ? 'Os agentes marcados leem e respondem as suas conversas.' : 'Conecte o seu número para os agentes que você escolher lerem e responderem as suas conversas.')];
+    const partes = [cabeca(ligada ? tx('Os agentes marcados leem e respondem as suas conversas.') : tx('Conecte o seu número para os agentes que você escolher lerem e responderem as suas conversas.'))];
     const linha = linhaEstado(); if (linha) partes.push(linha);
     const acoes = el('div', undefined, 'wpp-acoes');
     if (ligada) {
       const lista = usam();
-      partes.push(el('p', lista.length ? `Usado por ${lista.map((a) => a.nome).join(', ')}.` : 'Nenhum agente usa ainda.', 'wpp-nota'));
-      acoes.append(botao('Escolher agentes', 'pri', () => { tela = 'agentes'; escolhidos = new Set(usam().map((a) => a.id)); desenhar(); }),
-        botao('Desconectar', 'fantasma', () => { tela = 'desconectar'; desenhar(); }));
+      partes.push(el('p', lista.length ? tx`Usado por ${lista.map((a) => a.nome).join(', ')}.` : tx('Nenhum agente usa ainda.'), 'wpp-nota'));
+      acoes.append(botao(tx('Escolher agentes'), 'pri', () => { tela = 'agentes'; escolhidos = new Set(usam().map((a) => a.id)); desenhar(); }),
+        botao(tx('Desconectar'), 'fantasma', () => { tela = 'desconectar'; desenhar(); }));
     } else {
-      acoes.append(botao(estado.situacao === 'desconectada' ? 'Conectar' : 'Conectar de novo', 'pri', () => { tela = 'aviso'; desenhar(); }));
-      if (estado.mensagens > 0) acoes.append(botao('Apagar mensagens guardadas', 'fantasma', () => { tela = 'apagar'; desenhar(); }));
+      acoes.append(botao(estado.situacao === 'desconectada' ? tx('Conectar') : tx('Conectar de novo'), 'pri', () => { tela = 'aviso'; desenhar(); }));
+      if (estado.mensagens > 0) acoes.append(botao(tx('Apagar mensagens guardadas'), 'fantasma', () => { tela = 'apagar'; desenhar(); }));
     }
     partes.push(acoes);
     return partes;
@@ -107,42 +108,42 @@ export function criarWhatsappPessoal({ api, aoMudar = () => {} }) {
   function aviso() {
     const lista = el('ul', undefined, 'wpp-aviso');
     for (const t of [
-      'Usa a conexão de aparelho do WhatsApp, que não é oficial. O WhatsApp pode desconectar ou bloquear o número.',
-      'É para ler e responder, uma mensagem por vez. Nunca envio em massa.',
-      'Cada mensagem que um agente mandar espera o seu sim, com o destinatário e o texto inteiro.',
-      'As mensagens ficam guardadas no seu servidor por 90 dias.',
+      tx('Usa a conexão de aparelho do WhatsApp, que não é oficial. O WhatsApp pode desconectar ou bloquear o número.'),
+      tx('É para ler e responder, uma mensagem por vez. Nunca envio em massa.'),
+      tx('Cada mensagem que um agente mandar espera o seu sim, com o destinatário e o texto inteiro.'),
+      tx('As mensagens ficam guardadas no seu servidor por 90 dias.'),
     ]) lista.append(el('li', t));
     const acoes = el('div', undefined, 'wpp-acoes');
-    const seguir = botao('Entendi, mostrar o código', 'pri', () => comErro(async () => {
-      seguir.disabled = true; seguir.textContent = 'Preparando o código…';
+    const seguir = botao(tx('Entendi, mostrar o código'), 'pri', () => comErro(async () => {
+      seguir.disabled = true; seguir.textContent = tx('Preparando o código…');
       const r = await api(`${ROTA}/conectar`);
       estado = { ...estado, situacao: r.situacao, qr: r.qr, final: r.final };
       if (r.situacao === 'ligada') { tela = 'agentes'; escolhidos = new Set(); aoMudar(); } else { tela = 'qr'; esperarLeitura(); }
     }));
-    acoes.append(seguir, botao('Cancelar', 'fantasma', () => { tela = 'inicio'; desenhar(); }));
-    return [cabeca('Antes de conectar'), lista, acoes];
+    acoes.append(seguir, botao(tx('Cancelar'), 'fantasma', () => { tela = 'inicio'; desenhar(); }));
+    return [cabeca(tx('Antes de conectar')), lista, acoes];
   }
 
   function qr() {
-    const partes = [cabeca('Leia o código com o celular')];
+    const partes = [cabeca(tx('Leia o código com o celular'))];
     const caixa = el('div', undefined, 'wpp-qr');
-    if (estado.qr) { caixa.innerHTML = estado.qr; caixa.querySelector('svg')?.setAttribute('role', 'img'); caixa.querySelector('svg')?.setAttribute('aria-label', 'Código para conectar o WhatsApp'); }
-    else caixa.append(el('span', 'Gerando o código…', 'wpp-qr-espera'));
+    if (estado.qr) { caixa.innerHTML = estado.qr; caixa.querySelector('svg')?.setAttribute('role', 'img'); caixa.querySelector('svg')?.setAttribute('aria-label', tx('Código para conectar o WhatsApp')); }
+    else caixa.append(el('span', tx('Gerando o código…'), 'wpp-qr-espera'));
     const passos = el('ol', undefined, 'wpp-passos');
-    for (const t of ['No celular, abra o WhatsApp.', 'Toque em Configurações e depois em Aparelhos conectados.', 'Toque em Conectar um aparelho e aponte para o código.']) passos.append(el('li', t));
+    for (const t of [tx('No celular, abra o WhatsApp.'), tx('Toque em Configurações e depois em Aparelhos conectados.'), tx('Toque em Conectar um aparelho e aponte para o código.')]) passos.append(el('li', t));
     const acoes = el('div', undefined, 'wpp-acoes');
-    acoes.append(botao('Cancelar', 'fantasma', () => comErro(async () => { pararEspera(); await api(`${ROTA}/desconectar`); estado = await ler() ?? estado; tela = 'inicio'; })));
+    acoes.append(botao(tx('Cancelar'), 'fantasma', () => comErro(async () => { pararEspera(); await api(`${ROTA}/desconectar`); estado = await ler() ?? estado; tela = 'inicio'; })));
     partes.push(el('div', undefined, 'wpp-qr-lado'));
     partes.at(-1).append(caixa, passos);
-    partes.push(el('p', 'O código muda sozinho de tempos em tempos.', 'wpp-nota'), acoes);
+    partes.push(el('p', tx('O código muda sozinho de tempos em tempos.'), 'wpp-nota'), acoes);
     return partes;
   }
 
   function agentes() {
     const form = el('form', undefined, 'wpp-agentes');
     const grupo = el('fieldset');
-    grupo.append(el('legend', 'Quais agentes podem usar?'));
-    grupo.append(el('p', 'Eles leem as suas conversas e podem propor respostas. Nenhum vem marcado.', 'wpp-nota'));
+    grupo.append(el('legend', tx('Quais agentes podem usar?')));
+    grupo.append(el('p', tx('Eles leem as suas conversas e podem propor respostas. Nenhum vem marcado.'), 'wpp-nota'));
     for (const a of estado.agentes ?? []) {
       const rotulo = el('label', undefined, 'wpp-agente');
       const caixa = el('input'); caixa.type = 'checkbox'; caixa.value = a.id; caixa.checked = escolhidos?.has(a.id) ?? false;
@@ -152,51 +153,51 @@ export function criarWhatsappPessoal({ api, aoMudar = () => {} }) {
       grupo.append(rotulo);
     }
     const acoes = el('div', undefined, 'wpp-acoes');
-    const salvar = el('button', 'Salvar', 'acao pri'); salvar.type = 'submit';
-    acoes.append(salvar, botao('Agora não', 'fantasma', () => { tela = 'inicio'; desenhar(); }));
+    const salvar = el('button', tx('Salvar'), 'acao pri'); salvar.type = 'submit';
+    acoes.append(salvar, botao(tx('Agora não'), 'fantasma', () => { tela = 'inicio'; desenhar(); }));
     form.append(grupo, acoes);
     form.addEventListener('submit', (ev) => {
       ev.preventDefault();
       comErro(async () => {
-        salvar.disabled = true; salvar.textContent = 'Salvando…';
+        salvar.disabled = true; salvar.textContent = tx('Salvando…');
         const r = await api(`${ROTA}/agentes`, { agentes: [...escolhidos] });
         estado = { ...estado, agentes: r.agentes };
         tela = 'inicio';
-        anunciar(usam().length ? `Pronto. ${usam().map((a) => a.nome).join(', ')} pode usar o seu WhatsApp.` : 'Pronto. Nenhum agente usa o seu WhatsApp.');
+        anunciar(usam().length ? tx`Pronto. ${usam().map((a) => a.nome).join(', ')} pode usar o seu WhatsApp.` : tx('Pronto. Nenhum agente usa o seu WhatsApp.'));
         aoMudar();
       });
     });
     const linha = linhaEstado();
-    return [cabeca('Escolha quem pode usar'), ...(linha ? [linha] : []), form];
+    return [cabeca(tx('Escolha quem pode usar')), ...(linha ? [linha] : []), form];
   }
 
   function desconectar() {
     const acoes = el('div', undefined, 'wpp-acoes');
-    const sim = botao('Desconectar', 'perigo cheio', () => comErro(async () => {
-      sim.disabled = true; sim.textContent = 'Desconectando…';
+    const sim = botao(tx('Desconectar'), 'perigo cheio', () => comErro(async () => {
+      sim.disabled = true; sim.textContent = tx('Desconectando…');
       const r = await api(`${ROTA}/desconectar`);
       estado = await ler() ?? { ...estado, situacao: 'desconectada', agentes: [] };
       tela = estado.mensagens > 0 ? 'apagar' : 'inicio';
-      anunciar(r.celular === false ? 'Desconectado aqui. Confira no celular, em Aparelhos conectados, e tire este aparelho de lá.' : 'WhatsApp desconectado.');
+      anunciar(r.celular === false ? tx('Desconectado aqui. Confira no celular, em Aparelhos conectados, e tire este aparelho de lá.') : tx('WhatsApp desconectado.'));
       aoMudar();
     }));
-    acoes.append(sim, botao('Cancelar', 'fantasma', () => { tela = 'inicio'; desenhar(); }));
-    return [cabeca('Desconectar o WhatsApp?'), el('p', 'Os agentes param de ler na hora, e este servidor sai da lista de aparelhos do seu celular. As mensagens guardadas ficam até você apagar.', 'wpp-nota'), acoes];
+    acoes.append(sim, botao(tx('Cancelar'), 'fantasma', () => { tela = 'inicio'; desenhar(); }));
+    return [cabeca(tx('Desconectar o WhatsApp?')), el('p', tx('Os agentes param de ler na hora, e este servidor sai da lista de aparelhos do seu celular. As mensagens guardadas ficam até você apagar.'), 'wpp-nota'), acoes];
   }
 
   function apagar() {
     const n = estado.mensagens ?? 0;
     const acoes = el('div', undefined, 'wpp-acoes');
-    const sim = botao('Apagar mensagens', 'perigo cheio', () => comErro(async () => {
-      sim.disabled = true; sim.textContent = 'Apagando…';
+    const sim = botao(tx('Apagar mensagens'), 'perigo cheio', () => comErro(async () => {
+      sim.disabled = true; sim.textContent = tx('Apagando…');
       await api(`${ROTA}/apagar-mensagens`);
       estado = await ler() ?? { ...estado, mensagens: 0 };
       tela = 'inicio';
-      anunciar('Mensagens guardadas apagadas.');
+      anunciar(tx('Mensagens guardadas apagadas.'));
     }));
-    acoes.append(sim, botao('Manter', 'fantasma', () => { tela = 'inicio'; desenhar(); }));
-    const quantas = n === 1 ? 'Há 1 mensagem guardada' : `Há ${n.toLocaleString('pt-BR')} mensagens guardadas`;
-    return [cabeca('Apagar as mensagens guardadas?'), el('p', `${quantas} neste servidor. Apagar não mexe no seu celular e não dá para desfazer.`, 'wpp-nota'), acoes];
+    acoes.append(sim, botao(tx('Manter'), 'fantasma', () => { tela = 'inicio'; desenhar(); }));
+    const quantas = n === 1 ? tx('Há 1 mensagem guardada') : tx`Há ${n.toLocaleString(locale)} mensagens guardadas`;
+    return [cabeca(tx('Apagar as mensagens guardadas?')), el('p', tx`${quantas} neste servidor. Apagar não mexe no seu celular e não dá para desfazer.`, 'wpp-nota'), acoes];
   }
 
   const TELAS = { inicio, aviso, qr, agentes, desconectar, apagar };

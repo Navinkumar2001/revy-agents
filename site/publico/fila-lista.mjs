@@ -2,6 +2,7 @@
 // (a mensagem que já foi à esteira e espera o agente ler entre um passo e outro). Clicar abre Rodar agora, Editar e Tirar.
 // O que cada ação faz fica com quem chama; aqui só o desenho. Sem estado: quem chama guarda se o item está aberto.
 
+import { tx } from './idioma.mjs';
 const criar = (doc, tag, texto, classe) => {
   const n = doc.createElement(tag);
   if (texto != null) n.textContent = texto;
@@ -10,20 +11,20 @@ const criar = (doc, tag, texto, classe) => {
 };
 
 export const ACOES_DA_FILA = Object.freeze([
-  ['agora', 'Rodar agora', 'cv-fila-agora'],
-  ['editar', 'Editar', 'cv-fila-editar'],
-  ['tirar', 'Tirar', 'cv-fila-tirar'],
+  ['agora', tx('Rodar agora'), 'cv-fila-agora'],
+  ['editar', tx('Editar'), 'cv-fila-editar'],
+  ['tirar', tx('Tirar'), 'cv-fila-tirar'],
 ]);
 
 // A dica do item que pode passar na frente. No teclado é o Esc; no toque (ou na tela estreita, onde quase sempre é toque) não
 // há Esc, e o que vale é tocar no item, que abre o Rodar agora.
 export const TOQUE = '(hover: none), (max-width: 520px)';
-export const dicaRodarAgora = (janela = globalThis) => (janela.matchMedia?.(TOQUE).matches ? 'Na fila · toque para rodar agora' : 'Na fila · Esc para rodar agora');
+export const dicaRodarAgora = (janela = globalThis) => (janela.matchMedia?.(TOQUE).matches ? tx('Na fila · toque para rodar agora') : tx('Na fila · Esc para rodar agora'));
 
 // Os anexos do item numa linha discreta: formato e nome de cada um. `anexos`: [{ nome, formato }].
 export function linhaDeAnexos(doc, anexos) {
   const ul = criar(doc, 'ul', null, 'cv-fila-anexos');
-  ul.setAttribute('aria-label', anexos.length === 1 ? '1 anexo' : `${anexos.length} anexos`);
+  ul.setAttribute('aria-label', anexos.length === 1 ? tx('1 anexo') : `${anexos.length} anexos`);
   for (const a of anexos) {
     const li = criar(doc, 'li', null, 'cv-fila-anexo');
     li.append(criar(doc, 'span', String(a.formato || '').toUpperCase().slice(0, 4), 'cv-fila-anexo-selo'), criar(doc, 'span', a.nome, 'cv-fila-anexo-nome'));

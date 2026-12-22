@@ -1,6 +1,7 @@
 // O modelo como a pessoa entende: a marca de quem fez e um nome legível ("opencode-go/deepseek-v4.1-flash" -> DeepSeek V4.1 Flash).
+import { tx } from './idioma.mjs';
 import { marcaFonte } from '/galaxia.mjs';
-const NOMES = { deepseek: 'DeepSeek', claude: 'Claude', gpt: 'GPT', gemini: 'Gemini', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', flash: 'Flash', pro: 'Pro' };
+const NOMES = { deepseek: 'DeepSeek', claude: tx('Claude'), gpt: 'GPT', gemini: tx('Gemini'), opus: tx('Opus'), sonnet: tx('Sonnet'), haiku: tx('Haiku'), flash: tx('Flash'), pro: tx('Pro') };
 export function nomeDoModelo(ref) {
   const modelo = String(ref ?? '').split('/').pop();
   // Números seguidos são uma versão: claude-sonnet-5-5 -> Claude Sonnet 5.5.

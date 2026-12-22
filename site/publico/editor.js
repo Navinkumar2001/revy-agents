@@ -1,3 +1,4 @@
+import { locale, tx } from './idioma.mjs';
 import { diferenca } from '../diff.mjs';
 import { semJson } from './resposta.mjs';
 import { mostrarAviso } from './toast.mjs';
@@ -36,7 +37,7 @@ function sincronizarConta() {
 }
 function contasNoCabecalho(lista) {
   if (!lista) return;
-  const sem = elemento('option', 'Sem padrão'); sem.value = '';
+  const sem = elemento('option', tx('Sem padrão')); sem.value = '';
   $('conta-claude').replaceChildren(sem, ...lista.contas.map(c => {
     const o = elemento('option', c.nome); o.value = c.nome; return o;
   }));
@@ -57,7 +58,7 @@ async function api(url, dados, signal) {
   } : { cache: 'no-store' });
   let resultado;
   try { resultado = await resposta.json(); } catch { throw new Error(semJson(resposta.status)); }
-  if (!resposta.ok) { const erro = new Error(resultado.erro || 'Não foi possível concluir. Tente novamente.'); erro.status = resposta.status; throw erro; }
+  if (!resposta.ok) { const erro = new Error(resultado.erro || tx('Não foi possível concluir. Tente novamente.')); erro.status = resposta.status; throw erro; }
   return resultado;
 }
 function controles() {
@@ -69,8 +70,8 @@ function controles() {
     b.disabled = trabalhando;
     b.classList.toggle('modified', modificado(arquivos.get(b.dataset.nome)));
   }
-  $('estado-rascunho').textContent = a?.conflito ? 'Versão mudou no disco' : excedeu ? 'Acima do limite de 32 KB' : alterado ? 'Rascunho não salvo' : a ? 'Arquivo salvo' : 'Leitura indisponível';
-  $('tamanho-md').textContent = a ? `${(tamanho(a.conteudo) / 1024).toFixed(1).replace('.', ',')} / 32 KB` : '';
+  $('estado-rascunho').textContent = a?.conflito ? tx('Versão mudou no disco') : excedeu ? tx('Acima do limite de 32 KB') : alterado ? tx('Rascunho não salvo') : a ? tx('Arquivo salvo') : tx('Leitura indisponível');
+  $('tamanho-md').textContent = a ? tx`${(tamanho(a.conteudo) / 1024).toFixed(1).replace('.', ',')} / 32 KB` : '';
   $('tamanho-md').classList.toggle('over-limit', Boolean(excedeu));
   $('conflito').hidden = !a?.conflito;
 }
@@ -79,14 +80,14 @@ function maisLinhas() {
   for (const l of linhas.slice(exibidas, exibidas + 1000)) {
     const tr = elemento('tr', undefined, l.tipo);
     const marca = l.tipo === 'adicionada' ? '+' : l.tipo === 'removida' ? '−' : '';
-    const sinal = elemento('td', marca); sinal.setAttribute('aria-label', { adicionada: 'Linha adicionada', removida: 'Linha removida', igual: 'Linha mantida' }[l.tipo]);
+    const sinal = elemento('td', marca); sinal.setAttribute('aria-label', { adicionada: tx('Linha adicionada'), removida: tx('Linha removida'), igual: tx('Linha mantida') }[l.tipo]);
     const texto = elemento('td', l.texto);
-    if (l.semQuebra) texto.append(elemento('span', 'Sem quebra de linha ao final', 'newline-note'));
+    if (l.semQuebra) texto.append(elemento('span', tx('Sem quebra de linha ao final'), 'newline-note'));
     tr.append(elemento('td', l.antes ?? ''), elemento('td', l.depois ?? ''), sinal, texto); fragmento.append(tr);
   }
   $('linhas-diff').append(fragmento); exibidas = Math.min(linhas.length, exibidas + 1000);
   $('mais-linhas').hidden = exibidas >= linhas.length;
-  $('mais-linhas').textContent = `Carregar mais linhas (${exibidas} de ${linhas.length})`;
+  $('mais-linhas').textContent = tx`Carregar mais linhas (${exibidas} de ${linhas.length})`;
 }
 function documento() {
   const a = atual(); if (!a) return;
@@ -95,9 +96,9 @@ function documento() {
   const remocoes = linhas.filter(l => l.tipo === 'removida').length;
   $('contagem-diff').children[0].textContent = `+${inclusoes}`;
   $('contagem-diff').children[1].textContent = `−${remocoes}`;
-  $('contagem-diff').setAttribute('aria-label', `${inclusoes} linhas adicionadas e ${remocoes} removidas`);
+  $('contagem-diff').setAttribute('aria-label', tx`${inclusoes} linhas adicionadas e ${remocoes} removidas`);
   $('contagem-diff').hidden = !inclusoes && !remocoes; // "+0 −0" em verde e vermelho seria cor sem estado
-  $('markdown').textContent = a.conteudo || 'Arquivo vazio.';
+  $('markdown').textContent = a.conteudo || tx('Arquivo vazio.');
   if ($('texto-md').value !== a.conteudo) $('texto-md').value = a.conteudo;
   // O nome do arquivo, sem a pasta: o caminho no brain é coisa de quem instalou.
   $('arquivo-caminho').textContent = nome;
@@ -119,31 +120,31 @@ function escolher(proximo) {
   for (const b of $('arquivos').children) b.setAttribute('aria-pressed', String(b.dataset.nome === nome));
   documento(); avisar('');
 }
-const data = iso => new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+const data = iso => new Date(iso).toLocaleDateString(locale, { day: '2-digit', month: '2-digit' });
 // Scripts declarados no SKILL.md. O de nível 3 mostra quem aprovou esta versão, as chaves e o botão Revogar.
 function scripts(lista = []) {
   $('scripts').hidden = !lista.length;
   $('lista-scripts').replaceChildren(...lista.map(s => {
     const li = elemento('li'), info = elemento('div');
-    info.append(elemento('strong', s.acao), ` · nível ${s.nivel}${s.nivel === 3 ? ' · roda na máquina' : ''}`);
+    info.append(elemento('strong', s.acao), tx` · nível ${s.nivel}${s.nivel === 3 ? tx(' · roda na máquina') : ''}`);
     const linha = t => info.append(elemento('span', t, 'detalhe'));
     if (s.erro) { info.append(elemento('span', s.erro, 'detalhe barrado')); li.append(info); return li; }
-    if (s.tools?.length) linha(`Tools: ${s.tools.join(', ')}`);
+    if (s.tools?.length) linha(tx`Tools: ${s.tools.join(', ')}`);
     if (s.nivel === 3) {
-      linha(`Chaves do .env: ${s.chaves.length ? s.chaves.join(', ') : 'nenhuma'}`);
-      if (s.bloqueio) info.append(elemento('span', `Não roda: ${s.bloqueio}`, 'detalhe barrado'));
+      linha(tx`Chaves do .env: ${s.chaves.length ? s.chaves.join(', ') : 'nenhuma'}`);
+      if (s.bloqueio) info.append(elemento('span', tx`Não roda: ${s.bloqueio}`, 'detalhe barrado'));
       else {
-        linha(`Aprovado por ${s.aprovacao.por.map(a => '@' + a.por).join(' e ')} em ${data(s.aprovacao.em)} · versão ${s.versao.slice(0, 8)}`);
-        linha(s.passaSozinho ? 'Passa sem perguntar' : `Pede sim a cada execução: ${s.aprovadas} de 5`);
+        linha(tx`Aprovado por ${s.aprovacao.por.map(a => '@' + a.por).join(' e ')} em ${data(s.aprovacao.em)} · versão ${s.versao.slice(0, 8)}`);
+        linha(s.passaSozinho ? tx('Passa sem perguntar') : tx`Pede sim a cada execução: ${s.aprovadas} de 5`);
       }
     }
     li.append(info);
     if (s.nivel === 3 && !s.revogado && !s.bloqueio) {
-      const b = elemento('button', 'Revogar');
+      const b = elemento('button', tx('Revogar'));
       b.addEventListener('click', async () => {
-        if (b.dataset.confirmar !== '1') { b.dataset.confirmar = '1'; b.textContent = 'Confirmar revogação'; return; }
+        if (b.dataset.confirmar !== '1') { b.dataset.confirmar = '1'; b.textContent = tx('Confirmar revogação'); return; }
         b.disabled = true;
-        try { const r = await api('/api/skills/revogar-script', { skill, acao: s.acao }); scripts(r.scripts); pronto(`Script ${s.acao} revogado. Ele só volta a rodar com uma nova proposta aprovada.`); }
+        try { const r = await api('/api/skills/revogar-script', { skill, acao: s.acao }); scripts(r.scripts); pronto(tx`Script ${s.acao} revogado. Ele só volta a rodar com uma nova proposta aprovada.`); }
         catch (e) { b.disabled = false; avisar(e.message, true); }
       });
       li.append(b);
@@ -153,32 +154,32 @@ function scripts(lista = []) {
 }
 async function abrir() {
   try {
-    if (!skill) throw new Error('Escolha uma skill no painel para abrir o editor.');
+    if (!skill) throw new Error(tx('Escolha uma skill no painel para abrir o editor.'));
     const dados = await api(`/api/skills?skill=${encodeURIComponent(skill)}`);
     csrf = dados.csrf;
     // O nome para o dono: o "# " do SKILL.md, ou o slug em palavras (tituloDaSkill em site/servidor/skills.mjs).
     const titulo = dados.titulo || dados.skill;
     $('nome-skill').textContent = titulo;
     scripts(dados.scripts);
-    document.title = `${titulo} · Editor de skill · Revy`;
+    document.title = tx`${titulo} · Editor de skill · Revy`;
     $('arquivos').replaceChildren();
     for (const arquivo of dados.arquivos) {
       arquivos.set(arquivo.nome, { ...arquivo, salvo: arquivo.conteudo, conflito: false });
       const b = elemento('button', arquivo.nome); b.dataset.nome = arquivo.nome;
       b.addEventListener('click', () => escolher(arquivo.nome)); $('arquivos').append(b);
     }
-    if (!arquivos.size) throw new Error('Esta skill não tem arquivos Markdown disponíveis.');
+    if (!arquivos.size) throw new Error(tx('Esta skill não tem arquivos Markdown disponíveis.'));
     contasNoCabecalho(dados.contasClaude);
     escolher(arquivos.has('SKILL.md') ? 'SKILL.md' : arquivos.keys().next().value);
-  } catch (e) { $('nome-skill').textContent = skill || 'Skill não selecionada'; avisar(e.message, true); controles(); }
+  } catch (e) { $('nome-skill').textContent = skill || tx('Skill não selecionada'); avisar(e.message, true); controles(); }
 }
 async function salvar() {
   const a = atual(); if (trabalhando || !modificado(a)) return;
-  trabalhando = true; controles(); avisar('Salvando alterações…');
+  trabalhando = true; controles(); avisar(tx('Salvando alterações…'));
   try {
     const salvo = await api('/api/skills/salvar', { skill, nome, conteudo: a.conteudo, revisao: a.revisao });
     a.salvo = salvo.conteudo; a.conteudo = salvo.conteudo; a.revisao = salvo.revisao;
-    documento(); pronto('Alterações salvas na skill.');
+    documento(); pronto(tx('Alterações salvas na skill.'));
   } catch (e) { if (e.status === 409) a.conflito = true; avisar(e.message, true); }
   finally { trabalhando = false; controles(); }
 }
@@ -187,7 +188,7 @@ $('salvar').addEventListener('click', salvar);
 $('conta-claude').addEventListener('change', async () => {
   if (trabalhando) return;
   const conta = $('conta-claude').value || null;
-  trabalhando = true; controles(); avisar('Gravando a conta do Claude…');
+  trabalhando = true; controles(); avisar(tx('Gravando a conta do Claude…'));
   try {
     await api('/api/skills/conta', { skill, conta });
     const a = arquivos.get('SKILL.md');
@@ -196,7 +197,7 @@ $('conta-claude').addEventListener('change', async () => {
     const fresco = dados.arquivos.find(x => x.nome === 'SKILL.md');
     if (a && fresco) a.revisao = fresco.revisao;
     documento();
-    pronto(conta ? `Conta do Claude: ${conta}.` : 'Skill sem conta padrão do Claude.');
+    pronto(conta ? tx`Conta do Claude: ${conta}.` : tx('Skill sem conta padrão do Claude.'));
   } catch (e) { avisar(e.message, true); sincronizarConta(); }
   finally { trabalhando = false; controles(); }
 });
@@ -211,9 +212,9 @@ $('comparar-atual').addEventListener('click', async () => {
   try {
     const dados = await api(`/api/skills?skill=${encodeURIComponent(skill)}`);
     const arquivo = dados.arquivos.find(a => a.nome === nome);
-    if (!arquivo) throw new Error('O arquivo não está mais disponível. Copie seu rascunho antes de fechar esta aba.');
+    if (!arquivo) throw new Error(tx('O arquivo não está mais disponível. Copie seu rascunho antes de fechar esta aba.'));
     csrf = dados.csrf; atual().salvo = arquivo.conteudo; atual().revisao = arquivo.revisao; atual().conflito = false;
-    documento(); visualizar('diff'); avisar('Comparando seu rascunho com a versão atual. Confira antes de salvar.');
+    documento(); visualizar('diff'); avisar(tx('Comparando seu rascunho com a versão atual. Confira antes de salvar.'));
   } catch (e) { avisar(e.message, true); }
   finally { trabalhando = false; controles(); }
 });

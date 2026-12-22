@@ -5,6 +5,7 @@
 // As falas curtas do agente entre os passos (os eventos `texto`: "Rodando os testes do que mudou.", "Revisando o código.")
 // viram títulos de grupo e os passos seguintes entram nele. A fala curta que fecha um grupo ("Testes passaram.") vira o
 // selo dele. Sem nenhuma fala, o bloco é a lista simples de sempre.
+import { tx } from './idioma.mjs';
 import { fraseDoPasso, passoNaLista } from './cartao.mjs';
 import { rotuloDaEtapa } from './esteira-conversa.mjs';
 import { resumirComando } from './resumo-comando.mjs';
@@ -81,14 +82,14 @@ export function passoDeGente(p) {
 export function fraseViva(passos, { parcial = '' } = {}) {
   const lista = (Array.isArray(passos) ? passos : []).filter((p) => p && !p.comentario && !p.reinicio);
   const rodando = lista.findLast((p) => ehFerramenta(p) && p.ok === undefined);
-  if (rodando?.decisao) return { frase: 'Esperando seu sim…', detalhe: '' };
+  if (rodando?.decisao) return { frase: tx('Esperando seu sim…'), detalhe: '' };
   if (rodando && !rodando.modelo) { const p = passoDeGente(rodando); return { frase: `${p.comando ? p.rotulo : fraseDoPasso(p.rotulo)}…`, detalhe: typeof p.detalhe === 'string' ? p.detalhe : '', ...(p.gente && { gente: true }) }; }
-  if (String(parcial ?? '').trim()) return { frase: 'Escrevendo a resposta…', detalhe: '' };
+  if (String(parcial ?? '').trim()) return { frase: tx('Escrevendo a resposta…'), detalhe: '' };
   const ultimo = lista.findLast((p) => !p.divisor);
   if (ultimo?.texto && ehFala(ultimo.texto)) return { frase: `${semPonto(ultimo.texto)}…`, detalhe: '' };
-  if (ultimo && ehFerramenta(ultimo) && ultimo.decisao?.estado === 'esperando') return { frase: 'Esperando seu sim…', detalhe: '' };
-  if (ultimo && ehFerramenta(ultimo) && falhou(ultimo)) return { frase: 'Um passo falhou; vendo o que fazer…', detalhe: '' };
-  return { frase: 'Pensando…', detalhe: '' };
+  if (ultimo && ehFerramenta(ultimo) && ultimo.decisao?.estado === 'esperando') return { frase: tx('Esperando seu sim…'), detalhe: '' };
+  if (ultimo && ehFerramenta(ultimo) && falhou(ultimo)) return { frase: tx('Um passo falhou; vendo o que fazer…'), detalhe: '' };
+  return { frase: tx('Pensando…'), detalhe: '' };
 }
 
 // Ícones dos passos (traço de 24px, sem preenchimento), pela frase do passo. Só constantes: entram por innerHTML.

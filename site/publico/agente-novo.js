@@ -1,4 +1,5 @@
 // Tela Novo agente: o formulário de agente-form.mjs à esquerda, a prévia do cartão e o Criar à direita.
+import { locale, tx, txHtml } from './idioma.mjs';
 import { montarFormulario, previaHtml, inicialDoModelo, nomeDoTipo, mexido, marcasDoModelo, avisoDoModelo, citaveis } from '/agente-form.mjs';
 import { avatarHtml, escapar, ajustarAvatares } from '/personagens.mjs';
 import { pegar, enviar } from '/agente-api.mjs';
@@ -9,7 +10,7 @@ const falta = document.getElementById('criar-dica'), regiao = document.getElemen
 
 let opcoes;
 try { opcoes = await esperarTela(() => pegar('/api/agentes/opcoes')); } catch (e) {
-  form.innerHTML = `<p class="erro" role="alert">${e.status === 403 ? 'Só o dono cria agentes.' : e.message}</p>`;
+  form.innerHTML = `<p class="erro" role="alert">${e.status === 403 ? tx('Só o dono cria agentes.') : e.message}</p>`;
   criar.hidden = true; falta.hidden = true; throw e;
 }
 
@@ -17,7 +18,7 @@ function pintar(estado) {
   cartao.innerHTML = previaHtml(estado, opcoes);
   ajustarAvatares(cartao);
   const nome = estado.nome.trim();
-  criar.textContent = nome ? `Criar ${nome}` : 'Criar agente';
+  criar.textContent = nome ? tx`Criar ${nome}` : tx('Criar agente');
   criar.disabled = !nome; falta.hidden = !!nome;
 }
 
@@ -32,10 +33,10 @@ const f = montarFormulario({ raiz: form, opcoes, inicial: null, aoMudar: pintar 
 const abrirHtml = () => {
   const rostos = [...new Map(modelos.map((m) => [m.personagem, m])).values()].slice(0, 4);
   return `<button type="button" class="mdl-abrir" id="mdl-abrir"><span class="mdl-rostos" aria-hidden="true">${rostos.map((m) => avatarHtml({ nome: m.nome, personagem: m.personagem }, 28, 'deco')).join('')}</span>`
-    + `<span>Usar um modelo</span><svg class="mdl-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>`;
+    + txHtml(`<span>Usar um modelo</span><svg class="mdl-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>`);
 };
-const atualHtml = (m) => `<span class="mdl-atual">${avatarHtml({ nome: m.nome, personagem: m.personagem }, 28, 'deco')}<span>Modelo: <strong>${escapar(m.nome)}</strong></span></span>`
-  + '<button type="button" class="mdl-bt" id="mdl-trocar">Trocar</button><button type="button" class="mdl-bt" id="mdl-limpar" aria-label="Limpar o modelo">Limpar</button>';
+const atualHtml = (m) => txHtml`<span class="mdl-atual">${avatarHtml({ nome: m.nome, personagem: m.personagem }, 28, 'deco')}<span>Modelo: <strong>${escapar(m.nome)}</strong></span></span>`
+  + txHtml('<button type="button" class="mdl-bt" id="mdl-trocar">Trocar</button><button type="button" class="mdl-bt" id="mdl-limpar" aria-label="Limpar o modelo">Limpar</button>');
 function pintarBarra() {
   barra.hidden = !modelos.length;
   document.querySelector('.duas').classList.toggle('com-modelos', modelos.length > 0);
@@ -46,14 +47,14 @@ function pintarBarra() {
 
 const contasDe = (m) => {
   const fixas = citaveis(m.contas, opcoes), alguma = citaveis(m.algumaDas, opcoes);
-  if (!fixas.length && !alguma.length) return '<span class="mdl-contas sem">Não precisa de contas</span>';
-  const fala = [fixas.length && fixas.map(nomeDoTipo).join(' e '), alguma.length && `uma entre ${alguma.map(nomeDoTipo).join(', ')}`].filter(Boolean).join(', mais ');
-  return `<span class="mdl-contas">${marcasDoModelo(m, opcoes)}</span><span class="so-leitor">Usa ${fala}.</span>`;
+  if (!fixas.length && !alguma.length) return txHtml('<span class="mdl-contas sem">Não precisa de contas</span>');
+  const fala = [fixas.length && fixas.map(nomeDoTipo).join(' e '), alguma.length && tx`uma entre ${alguma.map(nomeDoTipo).join(', ')}`].filter(Boolean).join(tx(', mais '));
+  return txHtml`<span class="mdl-contas">${marcasDoModelo(m, opcoes)}</span><span class="so-leitor">Usa ${fala}.</span>`;
 };
 const cartaoDe = (m, i) => `<button type="button" class="mdl-cartao" data-m="${i}">${avatarHtml({ nome: m.nome, personagem: m.personagem }, 56, 'deco')}<span class="txt"><strong>${escapar(m.nome)}</strong><small>${escapar(m.faz)}</small>${contasDe(m)}</span></button>`;
 function pintarLista() {
-  const t = q.value.trim().toLocaleLowerCase('pt-BR');
-  const visiveis = modelos.map((m, i) => [m, i]).filter(([m]) => !t || `${m.nome} ${m.faz}`.toLocaleLowerCase('pt-BR').includes(t));
+  const t = q.value.trim().toLocaleLowerCase(locale);
+  const visiveis = modelos.map((m, i) => [m, i]).filter(([m]) => !t || `${m.nome} ${m.faz}`.toLocaleLowerCase(locale).includes(t));
   lista.innerHTML = visiveis.map(([m, i]) => cartaoDe(m, i)).join('');
   vazio.hidden = visiveis.length > 0;
   ajustarAvatares(lista);
@@ -85,7 +86,7 @@ function escolher(m) {
   if (!mexido(f.estado(), modeloAtual)) return aplicar(m);
   // O que a pessoa escreveu não some em silêncio: a pergunta fica dentro da galeria.
   pendente = m; lista.hidden = true; busca.hidden = true; vazio.hidden = true;
-  document.getElementById('mdl-aviso-p').textContent = `${m.nome} vai trocar o nome, o que ele faz, as instruções e as contas que você marcou.`;
+  document.getElementById('mdl-aviso-p').textContent = tx`${m.nome} vai trocar o nome, o que ele faz, as instruções e as contas que você marcou.`;
   aviso.hidden = false; document.getElementById('mdl-aviso-sim').focus();
 }
 
@@ -113,7 +114,7 @@ criar.addEventListener('click', async () => {
   const av = cartao.querySelector('.ag-av'), orbita = document.createElement('span');
   orbita.className = 'orbita'; av.replaceWith(orbita); orbita.append(av); orbita.insertAdjacentHTML('afterbegin', anelHtml());
   try {
-    const { id } = await acaoComEtapas(regiao, (pedido) => enviar('/api/agentes/criar', opcoes.csrf, { dados, pedido, ...(modeloAtual && { modelo: modeloAtual.id }) }), { primeira: 'Guardando o agente…', anel: false });
+    const { id } = await acaoComEtapas(regiao, (pedido) => enviar('/api/agentes/criar', opcoes.csrf, { dados, pedido, ...(modeloAtual && { modelo: modeloAtual.id }) }), { primeira: tx('Guardando o agente…'), anel: false });
     location.assign(`/conversa?agente=${encodeURIComponent(id)}`);
   } catch (e) {
     pintar(dados); f.travar(false); criar.disabled = !dados.nome.trim();

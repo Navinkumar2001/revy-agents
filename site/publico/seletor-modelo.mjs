@@ -1,6 +1,7 @@
 // O seletor único "✳ Claude · Alto ⌄" dentro do campo de mensagem (spec de 19 dez 2026). Os <select> #escolher-modelo e
 // #escolher-esforco continuam sendo o estado (conversa.js lê e escreve neles); aqui só se desenha o botão e o menu a
 // partir deles, e a escolha no menu vira um `change` no select, que segue o caminho de sempre (troca com aviso, esteira).
+import { tx } from './idioma.mjs';
 import { familiaDoModelo, maiuscula } from './chat-forma.mjs';
 
 const ICONES = {
@@ -10,7 +11,7 @@ const ICONES = {
   outro: '<svg viewBox="0 0 24 24" class="ic-outro"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
 };
 // O nome de cada esforço, igual no seletor do chat, na gaveta, no Novo pedido do card e no Configurar da Prospecção.
-export const NOMES_DO_ESFORCO = Object.freeze({ off: 'sem raciocínio', minimal: 'mínimo', low: 'baixo', medium: 'médio', high: 'alto', xhigh: 'muito alto', max: 'máximo' });
+export const NOMES_DO_ESFORCO = Object.freeze({ off: tx('sem raciocínio'), minimal: tx('mínimo'), low: 'baixo', medium: tx('médio'), high: 'alto', xhigh: tx('muito alto'), max: tx('máximo') });
 export const iconeDoModelo = (ref, nome) => ICONES[familiaDoModelo(ref, nome)];
 const CERTO = '<svg viewBox="0 0 24 24" class="cv-menu-certo" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
 
@@ -63,7 +64,7 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
     caixa.hidden = !visivel || !selModelo.options.length;
     if (caixa.hidden) { fechar(); return; }
     // Nenhum que roda (todos apagados): o botão diz isso em vez de mostrar um modelo que não dá para usar.
-    const m = selModelo.selectedOptions[0] ?? { value: '', text: 'Sem modelo' }, e = selEsforco.selectedOptions[0];
+    const m = selModelo.selectedOptions[0] ?? { value: '', text: tx('Sem modelo') }, e = selEsforco.selectedOptions[0];
     const ic = botao.querySelector('.cv-seletor-ic'); ic.innerHTML = iconeDoModelo(m.value, m.text);
     botao.querySelector('.cv-seletor-nome').textContent = m.text;
     botao.classList.toggle('sem-modelo', !m.value);
@@ -71,12 +72,12 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
     // Marcado mas sem rodar (o modelo salvo no Configurar da Prospecção, sem a chave): o botão diz isso no lugar do esforço.
     const semUso = Boolean(m.dataset?.aviso);
     botao.classList.toggle('sem-uso', semUso);
-    botao.querySelector('.cv-seletor-esforco').textContent = semUso ? 'Não conectado' : temEsforco ? maiuscula(e.text) : '';
+    botao.querySelector('.cv-seletor-esforco').textContent = semUso ? tx('Não conectado') : temEsforco ? maiuscula(e.text) : '';
     botao.querySelector('.cv-seletor-ponto').hidden = !semUso && !temEsforco;
     const tudoFixo = fixo && (esforcoFixo || !temEsforco);
     botao.classList.toggle('fixo', tudoFixo);
-    const rotulo = `Modelo e esforço: ${m.text}${semUso ? ', não conectado' : temEsforco ? `, ${e.text}` : ''}${tudoFixo ? '. Fixo neste card' : fixo ? '. Modelo fixo neste card' : ''}`;
-    botao.setAttribute('aria-label', rotulo); botao.title = tudoFixo ? 'Fixo neste card' : fixo ? 'Trocar o esforço' : 'Trocar o modelo e o esforço';
+    const rotulo = tx`Modelo e esforço: ${m.text}${semUso ? tx(', não conectado') : temEsforco ? `, ${e.text}` : ''}${tudoFixo ? tx('. Fixo neste card') : fixo ? tx('. Modelo fixo neste card') : ''}`;
+    botao.setAttribute('aria-label', rotulo); botao.title = tudoFixo ? tx('Fixo neste card') : fixo ? tx('Trocar o esforço') : tx('Trocar o modelo e o esforço');
     desenharOpcoes({ listaModelos, listaEsforcos, blocoEsforco }, fixo, esforcoFixo, temEsforco, () => fechar(true));
     for (const e of espelhos) desenharOpcoes(e, fixo, esforcoFixo, temEsforco, () => {});
     nota.textContent = notaTexto; nota.hidden = !notaTexto;
@@ -146,10 +147,10 @@ export function seletorNoFormulario({ id, selModelo, selEsforco, nota = '' }) {
   const seta = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); seta.setAttribute('class', 'cv-seletor-seta'); seta.setAttribute('viewBox', '0 0 24 24'); seta.setAttribute('aria-hidden', 'true');
   const traco = document.createElementNS('http://www.w3.org/2000/svg', 'path'); traco.setAttribute('d', 'm6 9 6 6 6-6'); seta.append(traco);
   botao.append(ic, nome, ponto, esforco, seta);
-  menu.id = `${id}-menu`; menu.hidden = true; menu.setAttribute('role', 'dialog'); menu.setAttribute('aria-label', 'Modelo e esforço');
-  const tModelos = no('p', 'cv-menu-titulo', 'Modelo'), listaModelos = no('div', 'cv-menu-modelos');
+  menu.id = `${id}-menu`; menu.hidden = true; menu.setAttribute('role', 'dialog'); menu.setAttribute('aria-label', tx('Modelo e esforço'));
+  const tModelos = no('p', 'cv-menu-titulo', tx('Modelo')), listaModelos = no('div', 'cv-menu-modelos');
   tModelos.id = `${id}-t-modelos`; listaModelos.setAttribute('role', 'radiogroup'); listaModelos.setAttribute('aria-labelledby', tModelos.id);
-  const blocoEsforco = no('div', 'cv-menu-bloco-esforco'), tEsforco = no('p', 'cv-menu-titulo', 'Esforço'), listaEsforcos = no('div', 'cv-menu-esforcos');
+  const blocoEsforco = no('div', 'cv-menu-bloco-esforco'), tEsforco = no('p', 'cv-menu-titulo', tx('Esforço')), listaEsforcos = no('div', 'cv-menu-esforcos');
   tEsforco.id = `${id}-t-esforco`; listaEsforcos.setAttribute('role', 'radiogroup'); listaEsforcos.setAttribute('aria-labelledby', tEsforco.id);
   blocoEsforco.append(tEsforco, listaEsforcos);
   const notaEl = no('p', 'cv-menu-nota');
