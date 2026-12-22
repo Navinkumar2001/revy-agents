@@ -96,11 +96,12 @@ test("pedidos: o de reinício só sai da pasta depois de atendido; o de subida, 
   assert.deepEqual(readdirSync(p), []);
 });
 
-test("restaurar recusa: Revy de pé, e instalação que já existe sem --substituir", async (t) => {
+test("restaurar recusa antes de pedir a chave: Revy de pé, e instalação que já existe sem --substituir", async (t) => {
   const casa = pasta(t), ws = join(casa, "brain"), arquivo = join(casa, "x.gbb");
   writeFileSync(arquivo, "x");
-  const base = { ws, casa, arquivo, chave: "k", log: () => {} };
+  const base = { ws, casa, arquivo, pedirChave: () => assert.fail("pediu a chave"), log: () => {} };
   await assert.rejects(restaurar({ ...base, dePe: async () => true }), /docker compose stop revy/);
+  await assert.rejects(restaurar({ ...base, arquivo: join(casa, "outro.gbb"), dePe: async () => false }), /não achei .*outro\.gbb/);
   mkdirSync(join(ws, "config"), { recursive: true });
   writeFileSync(join(ws, "config", "cliente.json"), "{}");
   await assert.rejects(restaurar({ ...base, dePe: async () => false }), /--substituir/);

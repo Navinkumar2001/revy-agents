@@ -4,6 +4,7 @@
 //
 //   revy subir                                  o padrão: prepara o que falta, migra o banco e liga os serviços
 //   revy senha                                  troca a senha do painel, no terminal
+//   revy backup                                 faz um backup agora, em /backups (sozinho, um por dia)
 //   revy chave                                  mostra a chave que abre os backups
 //   revy restaurar <arquivo.gbb> [--substituir] põe um backup no lugar; com a Revy parada
 //   revy segredos                               o serviço `preparar` do compose: cria a senha do banco, uma vez
@@ -45,6 +46,8 @@ export function criarSegredos(pasta = SEGREDOS) {
   writeFileSync(arquivo, randomBytes(24).toString("hex"), { mode: 0o644, flag: "wx" });
   chmodSync(arquivo, 0o644);
 }
+
+const lerSenhaDoBanco = () => readFileSync(join(SEGREDOS, "banco"), "utf8").trim();
 
 // O shell do dono fica ligado: o que ele alcança é o container. "tela" é a do navegador, que a imagem ainda não traz.
 function criarCliente(ws) {
@@ -185,7 +188,7 @@ function ligarServicos({ ws, casa, motor, log }) {
 }
 
 async function subir({ ws, casa, motor, log }) {
-  const { dono, senhaNova } = await prepararWorkspace(ws, { senhaDoBanco: readFileSync(join(SEGREDOS, "banco"), "utf8").trim() });
+  const { dono, senhaNova } = await prepararWorkspace(ws, { senhaDoBanco: lerSenhaDoBanco() });
   const banco = await abrirBanco(ws);
   try {
     await migrar(banco);
@@ -208,7 +211,14 @@ async function subir({ ws, casa, motor, log }) {
   else log(`os agentes não ficaram prontos; veja: ${registro("gateway")}`);
 }
 
-// ---- restaurar ----
+// ---- backup e restauração ----
+
+async function guardar(ws, destino) {
+  mkdirSync(destino, { recursive: true });
+  const r = await rodadaDoBackup({ raiz: ws, ambiente: { ...process.env, ...lerVariaveis(ws), BACKUP_DESTINO: destino, BRAIN_PERFIL: lerCliente(ws).perfil ?? "" } });
+  if (r.status !== "ok") throw new Error(`o backup falhou: ${r.causa}`);
+  return r.arquivo;
+}
 
 const revyDePe = async () => { try { return (await fetch(`http://revy:${PORTA_DO_PAINEL}/saude`, { signal: AbortSignal.timeout(2_000) })).ok; } catch { return false; } };
 
@@ -234,18 +244,15 @@ function restaurarBanco(url, dump) {
   }
 }
 
-export async function restaurar({ ws, casa, arquivo, chave, substituir = false, dePe = revyDePe, log = console.log }) {
+export async function restaurar({ ws, casa, arquivo, pedirChave, substituir = false, dePe = revyDePe, log = console.log }) {
   if (await dePe()) throw new Error("a Revy está no ar: rode antes docker compose stop revy");
-  const senhaDoBanco = () => readFileSync(join(SEGREDOS, "banco"), "utf8").trim();
-  if (temWorkspace(ws)) {
-    if (!substituir) throw new Error("já existe uma Revy nestes volumes. Para pôr o backup no lugar dela, rode de novo com --substituir (antes eu guardo um backup do que está aqui)");
+  if (!existsSync(arquivo)) throw new Error(`não achei ${arquivo}`);
+  const troca = temWorkspace(ws);
+  if (troca && !substituir) throw new Error("já existe uma Revy nestes volumes. Para pôr o backup no lugar dela, rode de novo com --substituir (antes eu guardo um backup do que está aqui)");
+  const chave = await pedirChave();
+  if (troca) {
     // Numa pasta própria: o arquivo de hoje em /backups pode ser justamente o que está sendo restaurado.
-    const destino = join(BACKUPS, `antes-de-restaurar-${new Date().toISOString().slice(0, 19).replaceAll(":", "")}`);
-    mkdirSync(destino, { recursive: true });
-    const ambiente = { ...process.env, ...lerVariaveis(ws), BACKUP_DESTINO: destino, BRAIN_PERFIL: lerCliente(ws).perfil ?? "" };
-    const r = await rodadaDoBackup({ raiz: ws, ambiente });
-    if (r.status !== "ok") throw new Error(`não consegui guardar o que está aqui (${r.causa}); nada mudou`);
-    log(`guardei o que estava aqui em ${r.arquivo}`);
+    log(`guardei o que estava aqui em ${await guardar(ws, join(BACKUPS, `antes-de-restaurar-${new Date().toISOString().slice(0, 19).replaceAll(":", "")}`))}`);
   }
   const temp = mkdtempSync(join(casa, ".restaurar-"));
   try {
@@ -253,7 +260,7 @@ export async function restaurar({ ws, casa, arquivo, chave, substituir = false, 
     await restaurarBackup({ arquivo, pasta: aberto, chave });
     const dump = join(aberto, NOME_DUMP), workspace = join(aberto, basename(ws));
     if (!existsSync(dump) || !temWorkspace(workspace)) throw new Error("este arquivo não é um backup da Revy no Docker; nada mudou");
-    const banco = `postgres://brain:${senhaDoBanco()}@banco:5432/brain`;
+    const banco = `postgres://brain:${lerSenhaDoBanco()}@banco:5432/brain`;
     restaurarBanco(banco, dump);
     rmSync(dump);
     const perfil = lerCliente(workspace).perfil;
@@ -271,7 +278,7 @@ export async function restaurar({ ws, casa, arquivo, chave, substituir = false, 
 
 // ---- linha de comando ----
 
-const USO = "uso: revy [subir | senha | chave | restaurar <arquivo.gbb> [--substituir]]";
+const USO = "uso: revy [subir | senha | backup | chave | restaurar <arquivo.gbb> [--substituir]]";
 
 async function principal([comando = "subir", ...resto]) {
   const casa = homedir(), ws = raizDoWorkspace(), motor = raizDoMotor(), log = (linha) => console.log(linha);
@@ -279,11 +286,12 @@ async function principal([comando = "subir", ...resto]) {
   if (comando === "subir") return subir({ ws, casa, motor, log });
   if (comando === "segredos") return criarSegredos();
   if (comando === "senha") { exigirInstalada(); await pedirSenhaNova(ws, donoDe(lerPessoas(ws))); return log("senha trocada; vale no próximo login"); }
+  if (comando === "backup") { exigirInstalada(); return log(`backup feito: ${await guardar(ws, BACKUPS)}`); }
   if (comando === "chave") { exigirInstalada(); return log(lerVariaveis(ws).BACKUP_CHAVE); }
   const arquivo = resto.find((a) => !a.startsWith("--"));
   if (comando === "restaurar" && arquivo) {
-    const chave = process.env.BACKUP_CHAVE?.trim() || (await lerEscondido("Chave do backup: ")).trim();
-    return restaurar({ ws, casa, arquivo: resolve(arquivo), chave, substituir: resto.includes("--substituir"), log });
+    const pedirChave = async () => process.env.BACKUP_CHAVE?.trim() || (await lerEscondido("Chave do backup: ")).trim();
+    return restaurar({ ws, casa, arquivo: resolve(arquivo), pedirChave, substituir: resto.includes("--substituir"), log });
   }
   throw new Error(USO);
 }
