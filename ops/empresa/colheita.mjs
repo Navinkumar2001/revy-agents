@@ -19,14 +19,14 @@ import { lerErros } from "../comum/erros.mjs";
 import { lint as lintar } from "../skills/lint.mjs";
 import { arquivoColheitaEstado } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { noFuso } from "../comum/fuso.mjs";
 
-const FUSO = "America/Sao_Paulo";
 const JANELA_MS = 7 * 24 * 60 * 60 * 1000;
 const MIN_REPETIDO = 2;
 const MAX_LINT = 5;
 const VAZIO = "Colheita: nada novo esta semana.";
 
-const FORMATO = new Intl.DateTimeFormat("en-CA", { timeZone: FUSO, year: "numeric", month: "2-digit", day: "2-digit" });
+const FORMATO = noFuso("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" });
 const diaDe = (ms) => FORMATO.format(new Date(ms));
 const arquivoEstado = (raiz) => arquivoColheitaEstado(raiz);
 

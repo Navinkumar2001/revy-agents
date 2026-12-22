@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { bancoPreguicoso, urlDoBanco } from "../comum/banco.mjs";
+import { instanteLocal, fuso } from "../comum/fuso.mjs";
 
 export const TIPOS_USO = ["tool", "script"];
 export const MODOS_USO = ["leitura", "escrita"];
@@ -99,13 +100,11 @@ export async function registrarUso(raiz, entrada) {
 // ---- Gasto das respostas do painel ----
 // Gasto das respostas do painel (migração 008): custo por resposta, total da conversa e do mês da pessoa,
 // e quanto do mês foi no Claude, que tem teto (claudeUsdPorMes em config/tetos.json).
-const SAO_PAULO = "America/Sao_Paulo";
 
 // Começo do mês corrente em São Paulo, como instante.
 export function inicioDoMes(agora = Date.now()) {
-  const [ano, mes] = new Intl.DateTimeFormat("en-CA", { timeZone: SAO_PAULO, year: "numeric", month: "2-digit" }).format(new Date(agora)).split("-");
-  // São Paulo não tem horário de verão desde 2019: meia-noite de lá é 03:00 UTC.
-  return new Date(Date.UTC(Number(ano), Number(mes) - 1, 1, 3));
+  const [ano, mes] = new Intl.DateTimeFormat("en-CA", { timeZone: fuso(), year: "numeric", month: "2-digit" }).format(new Date(agora)).split("-");
+  return new Date(instanteLocal(`${ano}-${mes}-01`));
 }
 
 export function criarGastos(abrirBanco) {

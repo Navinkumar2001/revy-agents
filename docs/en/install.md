@@ -250,6 +250,7 @@ person already has something of theirs in `~/.openclaw-revy`:
 {
   "nome": "Ana",
   "idioma": "en",
+  "fuso": null,
   "local": true,
   "perfil": "ana",
   "prefixoUnits": "ana-",

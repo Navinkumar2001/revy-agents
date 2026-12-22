@@ -30,9 +30,10 @@ export function linhasDosCasos(casos) {
 }
 export function quando(iso) {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: fuso() });
 }
 // Os status são os de ops/empresa/git-sync.mjs: ok, limpo, offline, conflito, ocupado; e 'falhou' quando o sync lançou.
+import { fuso } from "./fuso.mjs";
 export const textoAprovada = commit => ['ok', 'limpo'].includes(commit)
   ? 'Aprovada e commitada.'
   : commit === 'offline' ? 'Aprovada e commitada aqui. O envio ao GitHub sai quando a rede voltar.'

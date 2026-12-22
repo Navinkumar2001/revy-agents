@@ -24,8 +24,8 @@ import { registrarAviso } from "../operacao/avisos.mjs";
 import { avisoDoAmbiente } from "../operacao/aviso-de-agente.mjs";
 import { lerProjeto } from "../empresa/projetos.mjs";
 import { CONTA_DA_PROSPECCAO } from "../prospeccao/config.mjs";
+import { fuso } from "../comum/fuso.mjs";
 
-const FUSO = "America/Sao_Paulo";
 const MAX_NOME = 50;
 // Agente ocupado (o dono conversando com ele, outra execução da Prospecção, sem vaga de processo): tenta de novo em 2 min,
 // por até 1 h; depois disso a rotina falha e o dono fica sabendo. Painel reiniciado no meio: roda de novo, no máximo 2 vezes.
@@ -38,7 +38,7 @@ const nomeDe = (c) => {
   const n = String(c.nome || c.pedido || "Rotina").replace(/\s+/g, " ").trim();
   return n.length > MAX_NOME ? `${n.slice(0, MAX_NOME - 1)}…` : n;
 };
-const diaDe = (agora) => new Date(agora).toLocaleDateString("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit" });
+const diaDe = (agora) => new Date(agora).toLocaleDateString("pt-BR", { timeZone: fuso(), day: "2-digit", month: "2-digit" });
 
 /** "Rotina: Prospecção da manhã — 17/12" (dia em São Paulo). */
 export const tituloDaRotina = (c, agora) => `Rotina: ${nomeDe(c)} — ${diaDe(agora)}`;

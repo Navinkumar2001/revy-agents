@@ -31,6 +31,7 @@ import { NOTA_DO_CARTAO } from "../../ops/prospeccao/fala.mjs";
 import { escolhaDoChat } from "../../ops/rotinas/no-chat.mjs";
 import { confirmaAbrir, ehConfirmacao, pedidoValido } from "../../ops/canal/proposta-de-card.mjs";
 import { lerBlocos } from "../publico/blocos.mjs";
+import { fuso } from "../../ops/comum/fuso.mjs";
 
 const FOCO_MS = 12 * 3600_000;
 const FECHADOS = ["feito", "cancelado"];
@@ -51,8 +52,7 @@ const TITULO_CURTO = 40;
 const RECOMENDADA = /\s*\((?:recommended|recomendad[oa])\)/gi;
 const semMarca = (t) => normal(String(t ?? "").replace(RECOMENDADA, ""));
 const ESTADOS = { grill: "entendendo o pedido", "na-fila": "na fila", fazendo: "em andamento", "spec-para-aprovar": "plano esperando aprovação", travou: "travado" };
-const FUSO = "America/Sao_Paulo";
-const diaDe = (ms) => new Date(ms).toLocaleDateString("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit" });
+const diaDe = (ms) => new Date(ms).toLocaleDateString("pt-BR", { timeZone: fuso(), day: "2-digit", month: "2-digit" });
 // Turno da Prospecção que passa disto ganha um "Trabalhando nisso" antes da resposta.
 const AVISO_DEMORA_MS = 20_000;
 const NOTA_TELEGRAM = "[Painel: o dono escreveu pelo Telegram. Ele não vê os cartões daqui: o que for de aprovar continua no cartão do painel, e ele abre pelo link que vai junto. Responda curto, como no celular.]\n\n";

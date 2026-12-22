@@ -9,6 +9,7 @@ import { adicionarArquivo, base64, criarProjeto, definirImagem, extensao, import
 import { lerCrons } from '../../ops/aprovacao/crons.mjs';
 import { erro } from './skills.mjs';
 import { arquivoPessoas } from "../../ops/comum/caminhos.mjs";
+import { fuso } from '../../ops/comum/fuso.mjs';
 
 export const LIMITE_ARQUIVO_PROJETO = Math.ceil(MAX_REFERENCIA * 4 / 3) + 1024;
 export const LIMITE_IMAGEM_PROJETO = Math.ceil(MAX_IMAGEM * 4 / 3) + 1024;
@@ -16,7 +17,7 @@ export const LIMITE_IMAGEM_PROJETO = Math.ceil(MAX_IMAGEM * 4 / 3) + 1024;
 // Memória do projeto (peça 5): o cartão `_casa` é o MEMORY.md da raiz; o do projeto, o do cliente e as propostas abertas vêm juntos.
 export const CASA = '_casa';
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
-export const hojeEmSaoPaulo = agora => new Date(agora).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+export const hojeEmSaoPaulo = agora => new Date(agora).toLocaleDateString('en-CA', { timeZone: fuso() });
 const memoriaDoProjeto = slug => `Projects/${slug}/MEMORY.md`;
 const memoriaDoCliente = cliente => `Spaces/${cliente}/MEMORY.md`;
 

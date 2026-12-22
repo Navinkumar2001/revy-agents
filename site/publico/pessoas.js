@@ -8,6 +8,7 @@ import { chaveDaConta } from '/contas-app.mjs';
 import { avatarHtml, ajustarAvatares } from '/personagens.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import { esperarTela } from '/espera.mjs';
+import { FUSO } from './fuso.mjs';
 const $ = id => document.getElementById(id);
 let conexoes = { itens: [], soApps: [] }; // as ligações do escritório (GET /api/estado, só o dono), as mesmas da tela Conexões
 let csrf = null, dados = null, sel = null, rascunho = null, original = '', salvando = false;
@@ -339,11 +340,10 @@ async function salvar() {
 }
 
 // ---- o que fez por último ----
-const FUSO = 'America/Sao_Paulo';
 const DIA = new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' });
 const HORA = new Intl.DateTimeFormat(locale, { timeZone: FUSO, hour: '2-digit', minute: '2-digit' });
-const DATA = new Intl.DateTimeFormat(locale, { timeZone: FUSO, day: 'numeric', month: 'long' });
-const DATA_ANO = new Intl.DateTimeFormat(locale, { timeZone: FUSO, day: 'numeric', month: 'long', year: 'numeric' });
+const DATA = new Intl.DateTimeFormat(locale, { timeZone: 'UTC', day: 'numeric', month: 'long' });
+const DATA_ANO = new Intl.DateTimeFormat(locale, { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
 function deOnde(u) {
   if (u.tipo === 'script') return { nome: tx('um script de skill'), slug: 'skill' };
   if (/^brain(_[a-z0-9-]+)?__/.test(u.alvo)) return { nome: tx('a pasta da Revy'), slug: 'brain' };
@@ -356,7 +356,7 @@ const RESULTADO = { ok: [tx('Deu certo'), 'ok'], erro: [tx('Falhou'), 'erro'], b
 
 // Rótulo do dia: Hoje, Ontem, ou a data por extenso (com o ano só quando não é o de hoje).
 function rotuloDoDia(dia, hoje) {
-  const d = new Date(`${dia}T12:00:00-03:00`), ontem = DIA.format(new Date(new Date(`${hoje}T12:00:00-03:00`).getTime() - 864e5));
+  const d = new Date(`${dia}T12:00:00Z`), ontem = new Date(Date.parse(`${hoje}T12:00:00Z`) - 864e5).toISOString().slice(0, 10);
   if (dia === hoje) return tx('Hoje');
   if (dia === ontem) return tx('Ontem');
   return (dia.slice(0, 4) === hoje.slice(0, 4) ? DATA : DATA_ANO).format(d);

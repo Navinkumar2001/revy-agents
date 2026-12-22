@@ -8,6 +8,7 @@ import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { vencerDaConversa } from "../aprovacao/aprovacao.mjs";
 import { entradasDasPessoas, pessoaDaEntrada } from "../agente/agentes.mjs";
 import { JANELA_DE_COMPACTACAO } from "../agente/modelo.mjs";
+import { deslocamento } from "../comum/fuso.mjs";
 
 export const PARADA_MS = 2 * 3_600_000;
 // O mesmo ponto de todo agente (modelo.mjs): acima de 400 mil tokens a conversa do canal é compactada.
@@ -30,7 +31,7 @@ export function decidir({ sessoes, guarda, agora }) {
     const base = { chave: s.chave, pessoa: m[1], ...destino, sessionId: s.sessionId, lastInteractionAt: s.lastInteractionAt };
     if (agora - s.lastInteractionAt > PARADA_MS) {
       if (s.temMensagemDepoisDoReset && feito.limpaEm !== s.lastInteractionAt) {
-        const hora = new Date(agora).getHours();
+        const hora = new Date(agora + deslocamento(agora)).getUTCHours();
         saida.push({ ...base, acao: "limpar", avisar: hora >= 8 && hora < 22 });
       }
       continue;

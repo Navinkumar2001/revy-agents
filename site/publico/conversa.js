@@ -40,6 +40,7 @@ import { casarTurnos, mensagemAoVivo, rotuloDoTurno, turnoCortado, turnoGravavel
 import { alvoDoSim, ehSim } from './sim-do-chat.mjs';
 import { paraDesenhar } from './texto-ao-vivo.mjs';
 import { itensDosPassos, partesDoTurno } from './partes-do-turno.mjs';
+import { CIDADE } from './fuso.mjs';
 
 const $ = id => document.getElementById(id);
 // A caixa da lista de conversas mora na barra lateral, e quem a muda de lugar é o trilho.js. Guardada aqui, a Conversa a
@@ -256,7 +257,7 @@ function notaDaCriacao() {
   const nota = $('criar-nota'), dados = criacao();
   nota.classList.toggle('falta', !dados && Boolean($('criar-nome').value.trim()));
   if (criando === 'skill') nota.textContent = dados ? tx`Será salva em Skills/${dados.nome}/SKILL.md.` : tx('Use um nome com letras. Ele vira o nome da pasta da skill.');
-  else nota.textContent = dados ? tx`${DIAS.find(([v]) => v === $('criar-dias').value)[1]}, às ${$('criar-hora').value}, no horário de São Paulo.` : tx('Escolha um nome e um horário.');
+  else nota.textContent = dados ? tx`${DIAS.find(([v]) => v === $('criar-dias').value)[1]}, às ${$('criar-hora').value}, no horário de ${CIDADE}.` : tx('Escolha um nome e um horário.');
 }
 // A tela vazia mostra a apresentação ou, no modo de criação, o formulário.
 function inicio() {

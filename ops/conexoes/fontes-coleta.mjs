@@ -4,6 +4,7 @@ import { gravarAtomico, lerJson } from '../comum/util.mjs';
 import { criarLeituras } from './composio-mcp.mjs';
 import { EMPRESA, ID_CONTA } from './composio-donas.mjs';
 import { relativo } from '../comum/caminhos.mjs';
+import { fuso } from '../comum/fuso.mjs';
 
 export const FONTES = {
   email: { toolkit: 'gmail', nome: 'Email' },
@@ -22,11 +23,10 @@ export function gravarChave(raiz, id, ligada, hoje) {
 }
 
 export const FILTROS = '-category:promotions -category:social -in:chats -in:spam';
-const FUSO = 'America/Sao_Paulo';
 const diaSP = iso => {
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return '';
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: fuso(), year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(ms)).map(x => [x.type, x.value]));
   return `${p.year}-${p.month}-${p.day}`;
 };
 const PARECE_HTML = /<(html|head|body|div|p|br|table|span|a)\b/i;

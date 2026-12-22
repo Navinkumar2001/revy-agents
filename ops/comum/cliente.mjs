@@ -17,6 +17,7 @@ import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { registrarErro } from "./erros.mjs";
 import { raizDoWorkspace } from "./raizes.mjs";
+import { FUSO_PADRAO, fusoValido } from "./fuso.mjs";
 
 export const MODULOS = Object.freeze([
   "pessoas", "fila", "whatsapp", "telegramMultipessoa", "memoriaProjetos", "coletaFontes",
@@ -42,6 +43,8 @@ export const PADRAO_CLIENTE = Object.freeze({
   local: false,
   perfil: null,
   idioma: "pt",
+  // Quem lê o fuso é ops/comum/fuso.mjs. null: instalação nova, à espera do fuso do aparelho do dono (site/publico/fuso.mjs).
+  fuso: FUSO_PADRAO,
   modulos: Object.freeze({}),
   repos: Object.freeze({ soLeitura: Object.freeze([]), donos: Object.freeze([]) }),
   // `donosMain`: donos cujo card pode ir direto na main; `orgsBarradas`: donos que nunca vão; `qaBarrado`: repos cujo card trava
@@ -70,6 +73,7 @@ const REGRAS = {
   local: (v) => typeof v === "boolean",
   perfil: (v) => typeof v === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(v),
   idioma: (v) => v === "pt" || v === "en",
+  fuso: (v) => v === null || fusoValido(v),
   ocultar: (v) => Array.isArray(v) && v.every((x) => OCULTAVEIS.includes(x)),
   repos: (v) => v !== null && typeof v === "object" && !Array.isArray(v) && (v.soLeitura === undefined || slugs(v.soLeitura)) && (v.donos === undefined || donos(v.donos)),
   esteira: (v) => v !== null && typeof v === "object" && !Array.isArray(v) && listaDeTextos(v.donosMain) && listaDeTextos(v.orgsBarradas) && (v.qaBarrado === undefined || listaDeTextos(v.qaBarrado)) && (v.sensivel === undefined || listaDeTextos(v.sensivel)),

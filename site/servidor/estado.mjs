@@ -26,8 +26,8 @@ import { TEXTOS as TEXTOS_ZAP } from './canal-whatsapp.mjs';
 import { coletaFontesLigada } from '../../ops/empresa/memoria-projetos.mjs';
 import { lerChaves, contaDaColeta, coletaDisponivel } from '../../ops/conexoes/fontes-coleta.mjs';
 import { estadoAgentes } from './agentes.mjs';
+import { fuso } from '../../ops/comum/fuso.mjs';
 
-const FUSO = 'America/Sao_Paulo';
 const JANELA_ERROS = 7 * 86400000;
 const MAX_GRUPOS_ERRO = 20;
 const HORIZONTE_MINUTOS = 7 * 24 * 60;
@@ -201,7 +201,7 @@ function projetarEvento(registro, origemArquivo, agora) {
 
 async function lerAtividade(ler, agora) {
   const mes = new Intl.DateTimeFormat('en-CA', {
-    timeZone: FUSO, year: 'numeric', month: '2-digit',
+    timeZone: fuso(), year: 'numeric', month: '2-digit',
   }).format(new Date(agora));
   const arquivos = [[relativo.cronsLog, 'cron'], [relErros(mes), 'erro']];
   const atividade = [];
@@ -220,7 +220,7 @@ async function lerAtividade(ler, agora) {
 }
 
 const mesDe = instante => new Intl.DateTimeFormat('en-CA', {
-  timeZone: FUSO, year: 'numeric', month: '2-digit',
+  timeZone: fuso(), year: 'numeric', month: '2-digit',
 }).format(new Date(instante));
 
 // Agrupa por origem e tipo; a frase do registro é lida mas nunca entra no grupo.
@@ -444,7 +444,7 @@ async function projetarConsumo({ raiz, registro, agora, avisos, estadoOpenClaw }
   const medidos = pessoas.filter(p => p.hoje);
   const somar = campo => medidos.reduce((total, p) => total + p.hoje[campo], 0);
   return {
-    dia: new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(agora)),
+    dia: new Intl.DateTimeFormat('en-CA', { timeZone: fuso(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(agora)),
     moeda: 'USD',
     // Custo calculado por tokens e tabela de preço, não a fatura do provedor.
     estimativa: true,
@@ -469,7 +469,7 @@ async function projetarConsumo({ raiz, registro, agora, avisos, estadoOpenClaw }
 }
 
 const dataHora = ms => new Intl.DateTimeFormat('pt-BR', {
-  timeZone: FUSO, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+  timeZone: fuso(), day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
 }).format(new Date(ms));
 
 // O bloco "Saúde" é lido pelo dono, que não é técnico: só sai daqui texto fixo em
@@ -598,7 +598,7 @@ export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = pr
 
   return {
     atualizadoEm: new Date(agora).toISOString(),
-    fuso: FUSO,
+    fuso: fuso(),
     horizonteDias: 7,
     saude: await saude,
     pessoas,

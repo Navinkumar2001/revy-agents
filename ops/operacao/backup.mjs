@@ -53,6 +53,7 @@ import { cifrar, decifrar, validarChave } from "./cifra.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { containerDoBanco, lerCliente, pastaNavegadorClaudeCode } from "../comum/cliente.mjs";
 import { noDocker } from "./servico.mjs";
+import { fuso } from "../comum/fuso.mjs";
 
 const MANTER_PADRAO = 14;
 // npm/ são os pacotes dos plugins: 1,2 GB e 92 mil arquivos nesta máquina (medido em 10 out 2026), tudo reinstalável.
@@ -155,7 +156,7 @@ export function despejarBanco({ container = containerDoBanco(lerCliente()), tmp 
 // No container o backup não tem hora marcada: PC desligado às 2h30 faria pular o dia. De hora em hora o supervisor pergunta.
 const BACKUP_A_PARTIR = "02:30";
 export function faltaBackupDeHoje({ destino, perfil, agora = Date.now() }) {
-  const hora = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).format(agora);
+  const hora = new Intl.DateTimeFormat("en-GB", { timeZone: fuso(), hour: "2-digit", minute: "2-digit" }).format(agora);
   return hora >= BACKUP_A_PARTIR && !listarBackups(destino, perfil).some((nome) => nome.includes(diaDe(agora)));
 }
 

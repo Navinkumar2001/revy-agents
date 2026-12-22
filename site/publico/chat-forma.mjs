@@ -2,6 +2,7 @@
 // como manchete, a linha "N passos · X falhou", a tabela copiada como Markdown ou CSV e a letra da fonte. Sem DOM.
 
 import { tx } from './idioma.mjs';
+import { FUSO } from './fuso.mjs';
 const DIAS = [tx('dom.'), tx('seg.'), tx('ter.'), tx('qua.'), tx('qui.'), tx('sex.'), tx('sáb.')];
 const MESES = [tx('jan'), tx('fev'), tx('mar'), tx('abr'), tx('mai'), tx('jun'), tx('jul'), tx('ago'), tx('set'), tx('out'), tx('nov'), tx('dez')];
 const BLOCO_MS = 10 * 60_000;
@@ -11,7 +12,7 @@ const SEMANA = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
 // Entre duas falas: null se é o mesmo bloco (menos de 10 min, mesmo dia). Mesmo dia: "14:37". Outro dia ou primeira fala:
 // "sex., 18 dez · 14:27"; outro ano leva o ano. Sem hora válida (fala antiga), não há separador.
-export function separadorDeHora(anteriorMs, atualMs, { fuso = 'America/Sao_Paulo', agora = Date.now() } = {}) {
+export function separadorDeHora(anteriorMs, atualMs, { fuso = FUSO, agora = Date.now() } = {}) {
   if (!Number.isFinite(atualMs) || atualMs <= 0) return null;
   const a = partes(atualMs, fuso), hora = `${a.hour}:${a.minute}`;
   const temAnterior = Number.isFinite(anteriorMs) && anteriorMs > 0;

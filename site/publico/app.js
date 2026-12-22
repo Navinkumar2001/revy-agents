@@ -8,6 +8,7 @@ import { criarContasDoApp } from './contas-app.mjs';
 import { avatarHtml, ajustarAvatares } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
 import { pegarRapido } from './pegar-rapido.mjs';
+import { CIDADE, FUSO } from './fuso.mjs';
 
 const $ = id => document.getElementById(id);
 let estado, selecionado = null, secao = null, anterior = new Set(), ocupado = false, assinatura = '';
@@ -30,7 +31,7 @@ function pastilha(id,modelo,classe,imagem) {
   n.setAttribute('viewBox',marca.vb);n.setAttribute('aria-hidden','true');n.innerHTML=marca.miolo;chip.append(n);return chip;
 }
 function hora(v) {
-  return v?new Intl.DateTimeFormat(locale,{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(v)):tx('Sem registro');
+  return v?new Intl.DateTimeFormat(locale,{timeZone:FUSO,day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(v)):tx('Sem registro');
 }
 function campos(campos) {
   // O terceiro item, quando vem, é a dica do valor (o cron cru do horário personalizado).
@@ -52,7 +53,7 @@ function itemSelecionado() {
 const falhou=(item)=>item.estado==='falha recente'||item.resultado==='falha';
 // O valor do servidor fica como é; na tela, "sem token" (navegador sem o código da extensão) vira "não conectado".
 const rotuloEstado=(e)=>e==='sem token'?tx('não conectado'):tx(String(e??''));
-const relogio=v=>new Intl.DateTimeFormat(locale,{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}).format(new Date(v));
+const relogio=v=>new Intl.DateTimeFormat(locale,{timeZone:FUSO,hour:'2-digit',minute:'2-digit'}).format(new Date(v));
 const quantos=(n,um,varios)=>`${new Intl.NumberFormat(locale).format(n)} ${n===1?um:varios}`;
 const frase=t=>t?t[0].toUpperCase()+t.slice(1):'';
 // Os valores do dia são pequenos (US$ 0,018 de 0,50): abaixo de dez centavos entram três casas.
@@ -385,7 +386,7 @@ const SECOES={
     const agente=agenteSelecionado(),pessoa=agente?null:pessoaSelecionada(),crons=agente?rotinasDoAgente(estado,agente):estado.crons.filter(x=>!pessoa||x.pessoa===pessoa);
     c.append(nova(tx('Nova rotina'),'rotina'),crons.length?lista(crons.map(x=>linha(x,'cron',x.status==='desligada'?tx`${nomePessoa(x.pessoa)}. Desligada, não roda. Última: ${hora(x.ultima)}.`:tx`${nomePessoa(x.pessoa)}. Próxima: ${x.proxima?hora(x.proxima):tx('fora dos próximos 7 dias')}. Última: ${hora(x.ultima)}.`,x.status==='desligada'?'desligada':x.resultado==='sem registro'?x.status:x.resultado)))
       :vazio(agente?tx('Nenhuma rotina para este agente.'):pessoa?tx('Nenhum cron aprovado para esta pessoa.'):tx('Nenhuma tarefa agendada. Crie a primeira pelo botão acima.')));
-    return {resumo:(agente?(estado.agentes.find(a=>a.id===agente)?.nome??agente)+'. ':pessoa?nomePessoa(pessoa)+'. ':'')+tx('Próximas execuções no horário de São Paulo.')};
+    return {resumo:(agente?(estado.agentes.find(a=>a.id===agente)?.nome??agente)+'. ':pessoa?nomePessoa(pessoa)+'. ':'')+tx`Próximas execuções no horário de ${CIDADE}.`};
   }},
   skills:{titulo:tx('Skills disponíveis'),tipo:'skill',render(c) {
     c.append(nova(tx('Nova skill'),'skill'),estado.skills.length?lista(estado.skills.map(s=>{
@@ -486,7 +487,7 @@ async function receber(resposta) {
     anterior=new Set(novo.atividade.map(chave));
     if(assinatura!==proximaAssinatura){assinatura=proximaAssinatura;render(novas);}
     $('erro').hidden=true;
-    $('atualizacao').textContent=tx('Atualizado às ')+new Intl.DateTimeFormat(locale,{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}).format(new Date(estado.atualizadoEm));
+    $('atualizacao').textContent=tx('Atualizado às ')+new Intl.DateTimeFormat(locale,{timeZone:FUSO,hour:'2-digit',minute:'2-digit'}).format(new Date(estado.atualizadoEm));
 }
 $('atualizar').addEventListener('click',()=>atualizar());
 $('limpar').addEventListener('click',()=>limparSelecao());

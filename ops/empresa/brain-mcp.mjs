@@ -33,6 +33,7 @@ import { delegar } from "../agente/delegacao.mjs";
 import { agenteDaProposta } from "../rotinas/dono-da-rotina.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { ajustarArgumentos } from "./argumentos.mjs";
+import { fuso } from "../comum/fuso.mjs";
 
 const RAIZ = raizDoWorkspace();
 const PESSOA = process.env.BRAIN_PESSOA;
@@ -64,7 +65,7 @@ const soDono = () => { if (!ehDono(RAIZ, PESSOA)) throw new Error("só o dono po
 const quando = (iso) => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d).replace(", ", " ");
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: fuso(), day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d).replace(", ", " ");
 };
 const erroDaProspeccao = (erro) => ({
   fora: "o serviço da prospecção está fora do ar",

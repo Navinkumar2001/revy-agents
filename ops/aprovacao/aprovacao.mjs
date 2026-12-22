@@ -20,6 +20,7 @@ import { cartaoDoEnvio } from "../conexoes/whatsapp-pessoal/envio.mjs";
 import { MAX_TEXTO_COMENTARIO, REVIEW_EM_PAUTA_MS, VALIDADE_REVIEW_MS, eventoDoReview } from "../rotinas/constantes.mjs";
 import { lerEscolha, limpo, responderNoCanal, escolhas as escolhasDoSim } from "./escolha-do-sim.mjs";
 import { SIM } from "../canal/proposta-de-card.mjs";
+import { noFuso, fuso } from "../comum/fuso.mjs";
 
 export const VALIDADE_MS = 30 * 60 * 1000;
 // Depois do "sim", o agente tem este prazo para refazer a chamada.
@@ -100,7 +101,7 @@ const perguntaDoTimesheet = (tool) => {
 // Data ISO num campo do cartão vira pt-BR: "qui 18/12 às 10h". Sem fuso, vale a hora escrita; com fuso (Z, -03:00), a de São Paulo.
 // O ano só aparece quando não é o corrente. null quando o valor não é uma data inteira (o chamador segue com o texto).
 const DIAS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
-const FUSO = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const FUSO = noFuso("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const partesEmSp = (d) => Object.fromEntries(FUSO.formatToParts(d).map((x) => [x.type, x.value]));
 export function dataLegivel(v, agora = Date.now()) {
   if (typeof v !== "string") return null;
@@ -775,7 +776,7 @@ export function decidirPeloTexto(registro, { agente, chave, texto, escolhas: esc
 export async function notaDosPedidosDeRotina(registro, agente, agora = Date.now()) {
   const abertos = (await todas(registro, agora)).filter((r) => pessoaDaEntrada(r.agente ?? "") === pessoaDaEntrada(agente ?? "") && r.estado === "pendente" && r.cron).slice(-3);
   if (!abertos.length) return "";
-  const hora = (ms) => new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+  const hora = (ms) => new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: fuso() });
   // Pedido do hook da rotina por evento: título e comando vêm de texto que o claude escreveu depois de ler a PR de terceiro.
   // Nada dele entra aqui (contexto de sistema da Revy): linha fixa, com o id da rotina só se for um nome simples.
   const doHook = (r) => `- ${hora(r.criado)}: a rotina${/^[A-Za-z0-9_-]{1,64}$/.test(String(r.cron)) ? ` "${r.cron}"` : ""} pediu para rodar um comando (pergunta enviada no Telegram). Só "sim" ou "não", escritos assim, decidem; com outro pedido aberto, o dono decide no painel, em Esperando você.`;
@@ -826,7 +827,7 @@ export function respostaDeTexto(texto) {
 
 // O que o modelo lê no lugar do resultado da tool.
 export function motivoDoBloqueio({ aprovacao, nova }) {
-  const quando = new Date(aprovacao.expira).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+  const quando = new Date(aprovacao.expira).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: fuso() });
   return `Ação com efeito barrada até quem pediu aprovar (pedido ${aprovacao.id}, ${nova ? "aberto agora" : "ainda sem resposta"}, vale até ${quando}). `
     + `Diga em uma linha o que vai fazer e que está esperando o "sim"; não tente outra forma de fazer a mesma coisa. `
     + `Quando a pessoa aprovar, refaça exatamente a mesma chamada, com os mesmos parâmetros. Se recusar, pergunte o que mudar.`;
@@ -841,7 +842,7 @@ export function perguntaDoTelegram(a) {
   const linhas = [titulo.endsWith("?") ? `*${titulo}* (${a.onde})` : `Posso fazer isto? *${titulo}* (${a.onde})`];
   for (const [r, v] of a.detalhes ?? []) linhas.push(`${r}: ${v}`);
   // Comando da rotina: o hook nega em ESPERA_DO_HOOK_MS (não nos 30 min do pedido), e só "sim"/"não" exatos decidem.
-  const ate = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+  const ate = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: fuso() });
   if (a.tool === "github__comando" && Number.isFinite(a.criado)) linhas.push(`Responda só sim ou não, até ${ate(a.criado + ESPERA_DO_HOOK_MS)}.`);
   else if (a.tipo === "review") linhas.push("Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças. Vale por 7 dias.");
   else linhas.push(a.envio && a.cron ? "Decida no painel, em Esperando você. Vale por 30 min." : "Responda sim ou não. Vale por 30 min.");

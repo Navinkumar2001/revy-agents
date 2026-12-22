@@ -39,6 +39,7 @@ import { arquivoDoMotor, indiceDeSkills, itensDoMotor, origemDaSkill, pastaSoCom
 import { paradas, repetidas } from "./limpeza.mjs";
 import { relativo, arquivoCrons, arquivoPessoas, PASTAS_INTERNAS } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { fuso } from "../comum/fuso.mjs";
 
 // O que um agente alcança. Área privada, fila, segredos e código ficam de fora
 // por não estarem aqui, e não por uma lista do que é proibido.
@@ -182,7 +183,7 @@ function exigirPessoa(pessoa) {
 }
 
 function dataDe(agora) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(agora));
+  return new Intl.DateTimeFormat("en-CA", { timeZone: fuso() }).format(new Date(agora));
 }
 
 function palavras(texto) {

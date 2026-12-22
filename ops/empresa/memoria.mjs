@@ -8,12 +8,13 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { erro, gravarAtomico } from "../comum/util.mjs";
 import { escreverFato, fatosDe, lerFato, UNICOS } from "./fatos.mjs";
+import { noFuso } from "../comum/fuso.mjs";
 
 export const PRAZO_DIAS = 60;
 const DIA_MS = 24 * 60 * 60 * 1000;
 const CONF = /\s*\(conf\. (\d{4}-\d{2}-\d{2})\)\s*$/;
 const DATA_DA_LINHA = /^- (\d{4}-\d{2}-\d{2}): \S/;
-const FUSO = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" });
+const FUSO = noFuso("en-CA", {});
 
 export const diaDe = (ms) => FUSO.format(new Date(ms));
 export const ehMemoria = (rel) => rel === "MEMORY.md" || /^(Spaces|Projects)\/[^/]+\/MEMORY\.md$/.test(rel);

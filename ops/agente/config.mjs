@@ -37,6 +37,7 @@ import { conexoesDaEntrada, diretasVivas, toolkitsComEscrita } from "../conexoes
 import { TOOLS_DE_AJUDANTE, configOpenClaw } from "./ajudantes.mjs";
 import { donoDoWhatsapp, pessoasComConta } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { itemNoOpenclaw, nomesDeServidorNoOpenclaw } from "./nomes-openclaw.mjs";
+import { fuso } from "../comum/fuso.mjs";
 
 // Voz no painel: o modelo e a voz do Google e as regras que a voz segue. Genéricas, sem nome de cliente.
 // Sem prazo próprio o OpenClaw desiste da lista de ferramentas de um servidor MCP em 1,5 s e o agente fica sem ela.
@@ -554,7 +555,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
         // (Haiku, esforço máximo, 12 chamadas e contexto de 82 mil tokens) foi cortado em 8 nov 2026.
         timeoutSeconds: 600,
         // Fuso do "Current date" e dos envelopes do OpenClaw. Sem isto vale o do computador onde o gateway roda.
-        userTimezone: "America/Sao_Paulo",
+        userTimezone: fuso(),
         // Desligado: os crons cobrem o que tem hora marcada. `target: "none"`: o OpenClaw ainda acorda o agente quando um
         // exec em segundo plano termina, e essa rodada ia para o Telegram com o "First heartbeat alert" em inglês (7 dez 2026).
         heartbeat: { every: "0m", target: "none" },

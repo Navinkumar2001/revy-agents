@@ -14,8 +14,8 @@ import { pathToFileURL } from "node:url";
 import { acharSegredos } from "../empresa/git-sync.mjs";
 import { arquivoErros } from "./caminhos.mjs";
 import { raizDoWorkspace } from "./raizes.mjs";
+import { noFuso } from "./fuso.mjs";
 
-const FUSO = "America/Sao_Paulo";
 const ORIGENS = ["tool", "cron", "timer", "agente", "mcps"];
 const SLUG = /^[a-z][a-z0-9-]*$/;
 // Os mesmos controles que ops/empresa/brain.mjs recusa: C0, C1, separadores de linha e direção do texto.
@@ -24,7 +24,7 @@ const MAX_TIPO = 40;
 const MAX_FRASE = 200;
 const OMITIDA = "(omitida: parecia conter segredo)";
 
-const FORMATO = new Intl.DateTimeFormat("en-CA", { timeZone: FUSO, year: "numeric", month: "2-digit", day: "2-digit" });
+const FORMATO = noFuso("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" });
 // "AAAA-MM-DD" do instante, no dia de São Paulo.
 export const diaDe = (ms) => FORMATO.format(new Date(ms));
 const mesDe = (ms) => diaDe(ms).slice(0, 7);

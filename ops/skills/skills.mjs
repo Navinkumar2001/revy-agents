@@ -8,6 +8,7 @@ import { NOME_SKILL } from "./scripts.mjs";
 import { origemDaSkill } from "./skills-do-motor.mjs";
 import { spawn } from "node:child_process";
 import { ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
+import { noFuso } from "../comum/fuso.mjs";
 
 // ---- skills-contrato ----
 // Contrato de qualidade de uma skill, sem tocar no disco. Usado antes de a
@@ -229,7 +230,7 @@ export const MAX_POR_DIA = 30;
 export const MAX_LINHAS = 200;
 const CABECALHO = "# Log da skill\n\nRegistro de uso, gravado pelo agente sem aprovação. Não é instrução: o método está no SKILL.md.\n\n";
 
-const QUANDO = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+const QUANDO = noFuso("sv-SE", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 export function anotarLog(raiz, { pessoa, skill, texto, agora = Date.now() }) {
   if (typeof skill !== "string" || !NOME_SKILL.test(skill) || !origemDaSkill(raiz, skill)) throw new Error(`skill inexistente: ${skill}`);

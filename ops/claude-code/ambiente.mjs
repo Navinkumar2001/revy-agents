@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { JANELA_DE_COMPACTACAO } from "../agente/modelo.mjs";
+import { fuso } from "../comum/fuso.mjs";
 
 // Todo `claude` do painel compacta perto de 400 mil tokens (modelo.mjs): o Claude Code usa min(janela do modelo, este valor).
 export const COMPACTACAO = Object.freeze({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(JANELA_DE_COMPACTACAO) });
@@ -60,7 +61,7 @@ export function ambienteRestrito(env, { pasta, provedor = null, configDir = null
     if (typeof v !== "string") continue;
     if (k === "PATH" || k === "Path" || k === "LANG" || k.startsWith("LC_") || (windows && DO_WINDOWS.includes(k))) saida[k] = v;
   }
-  saida.TZ = "America/Sao_Paulo";
+  saida.TZ = fuso();
   Object.assign(saida, COMPACTACAO);
   const tmp = (windows ? win32 : posix).join(pasta, "tmp");
   saida.HOME = pasta;

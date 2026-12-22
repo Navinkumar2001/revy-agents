@@ -1,5 +1,6 @@
 // O que o servidor diz na conversa do card: as linhas de andamento (evento `andamento`) e a fase dele no cartão ao vivo.
 // Só textos e funções puras; quem grava é o `dizer` do criarEsteira (esteira.mjs).
+import { fuso } from "../comum/fuso.mjs";
 
 // A fase do servidor entre um processo e outro. O texto vai no cartão ao vivo e, minúsculo, na resposta a quem escreve no meio.
 export const FASES = Object.freeze({
@@ -55,9 +56,8 @@ export const linhaDaEtapa = (chave) => typeof chave === "string" && (["qa", "rev
 // A fala que fica no lugar da aprovação do plano, na tarefa rápida. O título é o que o dono escreveu: sem a pontuação do fim.
 export const comecoDaRapida = (titulo) => `É uma tarefa rápida. Já vou fazer: ${String(titulo ?? "").trim().replace(/[.!?,;:…]+$/, "")}. Se não for isso, me fala.`;
 
-const BRT = "America/Sao_Paulo";
-export const hora = (quando) => new Intl.DateTimeFormat("pt-BR", { timeZone: BRT, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(quando));
-export const dia = (quando) => new Intl.DateTimeFormat("pt-BR", { timeZone: BRT, day: "2-digit", month: "2-digit" }).format(new Date(quando));
+export const hora = (quando) => new Intl.DateTimeFormat("pt-BR", { timeZone: fuso(), hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(quando));
+export const dia = (quando) => new Intl.DateTimeFormat("pt-BR", { timeZone: fuso(), day: "2-digit", month: "2-digit" }).format(new Date(quando));
 // "14:10" se é hoje; senão "14/12 às 14:10". `aHora`: com a preposição, "às 14:10" ou "em 14/12 às 14:10".
 export const horaOuDia = (quando, agora) => (dia(quando) === dia(agora) ? hora(quando) : `${dia(quando)} às ${hora(quando)}`);
 export const aHora = (quando, agora) => `${dia(quando) === dia(agora) ? "às" : "em"} ${horaOuDia(quando, agora)}`;

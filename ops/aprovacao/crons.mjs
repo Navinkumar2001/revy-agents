@@ -19,8 +19,8 @@ import { registrarAviso } from "../operacao/avisos.mjs";
 import { avisoDoAmbiente } from "../operacao/aviso-de-agente.mjs";
 import { linkDoCard } from "../esteira/avisos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { deslocamento, diaLocal, horaRepetida, instanteLocal, noFuso, fuso } from "../comum/fuso.mjs";
 
-const FUSO = "America/Sao_Paulo";
 const JANELA_MAX_MS = 60 * 60 * 1000;
 const NADA = "NADA A ENVIAR";
 // Vai na frente de todo pedido agendado. Sem isto o modelo responde "já apontou, sem lembrete"
@@ -50,7 +50,7 @@ export function ultimasExecucoes(raiz) {
     let x; try { x = JSON.parse(l); } catch { continue; }
     if (x?.id) ultimas[x.id] = x;
   }
-  const hora = (iso) => new Date(iso).toLocaleString("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const hora = (iso) => new Date(iso).toLocaleString("pt-BR", { timeZone: fuso(), day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   return Object.fromEntries(Object.entries(ultimas).map(([id, x]) => [id,
     `${hora(x.quando)}, ${x.entregue ? "mensagem entregue" : x.erro ? `falhou (${x.erro})` : x.motivo === "nada a enviar" ? "rodou, mas não mandou nada (achou que não havia o que avisar)" : `nada entregue (${x.motivo ?? "sem motivo"})`}`]));
 }
@@ -164,7 +164,7 @@ export function descreverHorario(horario) {
   return `${dias[0].toUpperCase()}${dias.slice(1)}, ${quando}`;
 }
 
-const FORMATO = new Intl.DateTimeFormat("en-US", { timeZone: FUSO, hourCycle: "h23", minute: "numeric", hour: "numeric", day: "numeric", month: "numeric", weekday: "short" });
+const FORMATO = noFuso("en-US", { hourCycle: "h23", minute: "numeric", hour: "numeric", day: "numeric", month: "numeric", weekday: "short" });
 const SEMANA = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
 export function casa(horario, data) {
@@ -177,16 +177,18 @@ export function casa(horario, data) {
   return min.valores.has(Number(p.minute)) && hora.valores.has(Number(p.hour)) && mes.valores.has(Number(p.month)) && diaOk;
 }
 
-// Cada minuto do dia de São Paulo que contém `agora` em que o horário casa, em ordem.
-// São Paulo sem horário de verão desde 2019: deslocamento fixo. O teste compara com casa(), que usa Intl.
+// Cada minuto do dia da casa que contém `agora` em que o horário casa, em ordem.
+// O deslocamento é lido de meia em meia hora, que é onde o horário de verão vira. O teste compara com casa(), que usa Intl.
 export function execucoesDoDia(horario, agora) {
   const [min, hora, dia, mes, sem] = lerHorario(horario).lidos;
-  const d = new Intl.DateTimeFormat("en-CA", { timeZone: FUSO }).format(new Date(agora));
-  const inicio = Date.parse(`${d}T03:00:00Z`);
+  const inicio = instanteLocal(diaLocal(agora));
+  const fim = instanteLocal(diaLocal(inicio + 36 * 3_600_000));
   const lista = [];
-  for (let i = 0; i < 1440; i++) {
-    const t = inicio + i * 60000;
-    const p = new Date(t - 3 * 3600000);
+  let desloc = 0, repetida = false;
+  for (let t = inicio; t < fim; t += 60000) {
+    if ((t - inicio) % 1_800_000 === 0) { desloc = deslocamento(t); repetida = horaRepetida(t); }
+    if (repetida) continue;
+    const p = new Date(t + desloc);
     const diaSemana = p.getUTCDay();
     const noDia = dia.valores.has(p.getUTCDate());
     const naSemana = sem.valores.has(diaSemana) || (diaSemana === 0 && sem.valores.has(7));
@@ -200,7 +202,7 @@ export function execucoesDoDia(horario, agora) {
 export function devidos(crons, desde, ate) {
   const inicio = Math.max(desde, ate - JANELA_MAX_MS);
   const minutos = [];
-  for (let t = (Math.floor(inicio / 60000) + 1) * 60000; t <= ate; t += 60000) minutos.push(new Date(t));
+  for (let t = (Math.floor(inicio / 60000) + 1) * 60000; t <= ate; t += 60000) if (!horaRepetida(t)) minutos.push(new Date(t));
   return crons.filter((c) => minutos.some((m) => casa(c.horario, m)));
 }
 

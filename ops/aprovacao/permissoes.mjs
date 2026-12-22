@@ -11,8 +11,9 @@
 // Escrita liberada continua pedindo o "sim" de ação com efeito (ops/aprovacao/aprovacao.mjs).
 import { precisaDeSim } from "./aprovacao.mjs";
 import { deveRegistrar } from "../operacao/uso.mjs";
+import { noFuso } from "../comum/fuso.mjs";
 
-const DIA = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" });
+const DIA = noFuso("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" });
 export const hojeEmSaoPaulo = (agora = Date.now()) => DIA.format(new Date(agora));
 
 // `ate` é o último dia que vale, no fuso de São Paulo.

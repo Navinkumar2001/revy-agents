@@ -1,5 +1,7 @@
 // Inglês do que o servidor escreve nas respostas (idioma.mjs). Fica fora do site/publico/idiomas/en.mjs para não pesar na página.
 export default {
+  "Escolha um fuso horário da lista.": "Choose a time zone from the list.",
+  "Só o dono muda o fuso horário.": "Only the owner can change the time zone.",
   "ainda não medido": "not measured yet",
   "Criação inválida.": "Invalid creation request.",
   "Nome de skill inválido: use letras minúsculas, números e hífen.": "Invalid skill name: use lowercase letters, numbers and hyphens.",

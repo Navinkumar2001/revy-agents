@@ -3,10 +3,11 @@
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { uma } from "./avisos.mjs";
 import { esperandoDeploy, evento, eventos } from "./cards.mjs";
+import { fuso } from "../comum/fuso.mjs";
 
 const LIMITE_MOTIVO = 200;
 
-const hora = (data) => new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(data);
+const hora = (data) => new Intl.DateTimeFormat("pt-BR", { timeZone: fuso(), hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(data);
 
 export function criarNoAr({ banco, deploy, avisos, anotar = (numero, tipo, dados) => evento(banco, numero, tipo, dados), agora = () => Date.now(), segredos = segredosPadrao }) {
   // `entrou` que já não precisa de olhar (no ar, ou de outro repo e já dito): evita reler o banco a cada tique.

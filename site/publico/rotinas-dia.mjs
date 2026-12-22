@@ -1,6 +1,7 @@
-// As contas da tela de rotinas (a semana): hora de São Paulo, dias, partes do dia, leitura do horário cron e o estado de cada cartão.
-// Sem DOM: roda no navegador e no teste. São Paulo é -3 h fixo, como `execucoesDoDia` no servidor.
+// As contas da tela de rotinas (a semana): hora da casa, dias, partes do dia, leitura do horário cron e o estado de cada cartão.
+// Sem DOM: roda no navegador e no teste. O fuso é o da instalação (fuso.mjs).
 import { idioma, locale, tx } from './idioma.mjs';
+import { deslocamento } from './fuso.mjs';
 const SEMANA = [tx('domingo'), tx('segunda'), tx('terça'), tx('quarta'), tx('quinta'), tx('sexta'), tx('sábado')];
 const SEMANA_CURTA = [tx('dom'), tx('seg'), tx('ter'), tx('qua'), tx('qui'), tx('sex'), tx('sáb')];
 const MESES = [tx('janeiro'), tx('fevereiro'), tx('março'), tx('abril'), tx('maio'), tx('junho'), tx('julho'), tx('agosto'), tx('setembro'), tx('outubro'), tx('novembro'), tx('dezembro')];
@@ -8,7 +9,7 @@ const diaDoMes = (d) => (idioma === 'en' ? `${MESES[d.getUTCMonth()]} ${d.getUTC
 const MESES_CURTOS = [tx('jan'), tx('fev'), tx('mar'), tx('abr'), tx('mai'), tx('jun'), tx('jul'), tx('ago'), tx('set'), tx('out'), tx('nov'), tx('dez')];
 const ORDEM_SEMANA = [1, 2, 3, 4, 5, 6, 0];
 const pad = (n) => String(n).padStart(2, '0');
-const sp = (iso) => new Date(Date.parse(iso) - 3 * 3600e3);
+const sp = (iso) => { const ms = Date.parse(iso); return new Date(ms + deslocamento(ms)); };
 const meioDia = (dia) => new Date(`${dia}T12:00:00Z`);
 
 export { SEMANA, SEMANA_CURTA, MESES, MESES_CURTOS };

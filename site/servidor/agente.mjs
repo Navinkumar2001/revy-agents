@@ -27,6 +27,7 @@ import { TEMPO_MAX_DO_TURNO_MS } from '../../ops/claude-code/tempo-do-turno.mjs'
 import { partesDoTurno, semRespostaNoMeio } from '../publico/partes-do-turno.mjs';
 import { CONTINUE_O_TRABALHO, CUTUCADA, MAX_CONTINUACOES, OUVIU_NO_MEIO_GATEWAY, paraContinuar, PULOU_PARA_O_MEIO, RESPONDA_O_MEIO, soNadaAFazer } from './meio-do-turno.mjs';
 import { idiomaDaPessoa } from '../../ops/agente/idioma.mjs';
+import { cidadeDoFuso } from '../../ops/comum/fuso.mjs';
 // Sob demanda: o leitor da transcrição puxa o histórico do canal, que puxa o pg, e o painel sobe sem o banco.
 const meioNoGateway = async (opcoes) => (await import('../../ops/agente/turno-no-gateway.mjs')).meioNoGateway(opcoes);
 
@@ -152,7 +153,7 @@ function recadoDeCriacao(raiz, criar, projeto) {
     let horario;
     try { horario = validarHorario(criar.horario); } catch { throw erro(400, 'Horário inválido.'); }
     const doProjeto = typeof projeto === 'string' && projeto ? `, passando projeto: "${projeto}"` : '';
-    return `[Painel: o dono quer criar a rotina "${nome}", no horário cron \`${horario}\` (fuso de São Paulo). Converse até entender o que ela deve fazer e quem recebe o resultado. Quando estiver claro, proponha por propor_cron com esse nome e esse horário${doProjeto}.]`;
+    return `[Painel: o dono quer criar a rotina "${nome}", no horário cron \`${horario}\` (fuso de ${cidadeDoFuso()}). Converse até entender o que ela deve fazer e quem recebe o resultado. Quando estiver claro, proponha por propor_cron com esse nome e esse horário${doProjeto}.]`;
   }
   throw erro(400, 'Criação inválida.');
 }

@@ -18,8 +18,9 @@ import { ehDeEvento, executorDe, validarEntrega, validarGatilho } from "./evento
 import { filaNoBanco } from "./fila.mjs";
 import { lerFonte, repoDaBusca } from "./fontes.mjs";
 import { criarGitHub } from "./github.mjs";
+import { fuso } from "../comum/fuso.mjs";
 
-const hora = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
+const hora = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { timeZone: fuso(), hour: "2-digit", minute: "2-digit" });
 const curta = (err) => String(err?.message ?? err).replace(/\s+/g, " ").trim().slice(0, 120);
 
 const comTeto = (promessa, ms) => {
