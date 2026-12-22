@@ -23,6 +23,7 @@ import { deslocamento, diaLocal, horaRepetida, instanteLocal, noFuso, fuso } fro
 import { tx } from "../comum/texto.mjs";
 
 const JANELA_MAX_MS = 60 * 60 * 1000;
+const NAO_RODOU = "não rodou, o servidor estava parado";
 const NADA = "NADA A ENVIAR";
 // Vai na frente de todo pedido agendado. Sem isto o modelo responde "já apontou, sem lembrete"
 // em vez da sentinela, e a pessoa receberia mensagem todo dia (medido em 10 out 2026).
@@ -221,6 +222,18 @@ export function devidos(crons, desde, ate) {
   return crons.filter((c) => minutos.some((m) => casa(c.horario, m)));
 }
 
+// A última hora da rotina em (desde, ate] que passou sem ninguém rodar, ou null. Olha no máximo uma semana para trás.
+const PERDIDA_MAX_MS = 7 * 24 * 3600_000;
+function ultimaPerdida(c, desde, ate) {
+  const inicio = Math.max(desde, ate - PERDIDA_MAX_MS);
+  for (let dia = instanteLocal(diaLocal(ate), "12:00"); dia > inicio - 24 * 3600_000; dia -= 24 * 3600_000) {
+    const vez = execucoesDoDia(c.horario, dia).map(Date.parse).findLast((t) => t > inicio && t <= ate);
+    if (vez) return vez;
+  }
+  return null;
+}
+const QUANDO_ERA = noFuso("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
 // O agente da rotina (campo opcional): sem ele, ou com "revy", a rotina é da Revy da pessoa. Só o dono tem agentes,
 // e o agente precisa estar em config/agentes.json. Devolve o id (ou undefined, para a Revy) ou lança 400.
 export function validarAgenteDaRotina(raiz, agente, pessoa) {
@@ -400,11 +413,16 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
   const todos = existentes.filter(rotinaLigada).filter((c) => !c.gatilho);
   // Os adiados da rodada anterior vão primeiro; quem também casou na janela nova roda uma vez só.
   lista.push(...todos.filter((c) => pendentes.includes(c.id)));
+  const perdidas = [];
   for (const c of todos) {
     if (pendentes.includes(c.id)) continue;
     try {
       // Nunca roda um minuto anterior à própria aprovação.
-      lista.push(...devidos([c], Math.max(anterior, Date.parse(c.aprovadoEm) || 0), agora));
+      const desde = Math.max(anterior, Date.parse(c.aprovadoEm) || 0);
+      lista.push(...devidos([c], desde, agora));
+      // Mais de uma hora parado: o que passou da janela não roda atrasado, mas o dono fica sabendo.
+      const vez = desde < agora - JANELA_MAX_MS ? ultimaPerdida(c, desde, agora - JANELA_MAX_MS) : null;
+      if (vez) perdidas.push({ c, vez });
     } catch (err) {
       registrar({ id: c.id, pessoa: c.pessoa, erro: "horário inválido" });
       falhas.push({ id: c.id, erro: err.message, causa: "horário inválido" });
@@ -415,10 +433,20 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
   // A que estava no ar quando a rodada anterior morreu pode já ter mandado mensagem ou mexido em algo: não roda de novo sozinha.
   const parada = existentes.find((c) => c.id === cortada);
   if (parada) {
-    registrar({ id: parada.id, pessoa: parada.pessoa, erro: "parou no meio" });
+    registrar({ id: parada.id, pessoa: parada.pessoa, erro: "parou no meio", quando: new Date(anterior).toISOString() });
     falhas.push({ id: parada.id, erro: "a rodada morreu com ela no ar", causa: "parou no meio" });
     anotar(parada, "parou no meio");
     registrarAviso(raiz, { tipo: "alerta", titulo: parada.nome || parada.pedido, texto: tx`A rotina "${parada.nome || parada.pedido}" parou no meio, porque o servidor reiniciou. Ela não rodou de novo: veja se o que ela ia fazer ficou pronto.`, agora });
+  }
+  // `quando` é a hora que ela perdeu: a tela junta por id e hora, e a mesma rotina pode rodar bem nesta rodada.
+  for (const { c, vez } of perdidas) {
+    registrar({ id: c.id, pessoa: c.pessoa, erro: NAO_RODOU, quando: new Date(vez).toISOString() });
+    falhas.push({ id: c.id, erro: NAO_RODOU, causa: NAO_RODOU });
+    anotar(c, NAO_RODOU);
+  }
+  if (perdidas.length) {
+    const quais = perdidas.map(({ c, vez }) => `"${c.nome || c.pedido.slice(0, 40)}" (${QUANDO_ERA.format(vez)})`).join(", ");
+    registrarAviso(raiz, { tipo: "alerta", titulo: tx("Rotinas que não rodaram"), texto: tx`O servidor ficou parado na hora destas rotinas: ${quais}. Elas não rodam atrasadas. Se ainda precisar, peça na conversa.`, agora });
   }
   if (lista.length && typeof cadastrada !== "function") throw new Error("rodarDevidos: falta cadastrada(pessoa)");
   const inicio = relogio();
