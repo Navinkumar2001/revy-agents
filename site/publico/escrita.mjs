@@ -260,11 +260,15 @@ export function comOQueDisse(dito, texto) {
 // Quem rola para cima enquanto a fala cresce: a cada quadro a conversa volta ao fim, e um gesto pequeno (perto do fim) nunca
 // soltava. `subindo()` diz se a pessoa rolou para cima agora há pouco.
 export function vigiarSubida(rolagem, { agora = () => performance.now(), aoSubir = () => {} } = {}) {
-  let em = -Infinity, y = null;
+  let em = -Infinity, y = null, barra = false;
   const subiu = () => { if (rolagem.scrollTop <= 0) return; em = agora(); aoSubir(); };
   const passivo = { passive: true };
   rolagem.addEventListener('wheel', (e) => { if (e.deltaY < 0) subiu(); else if (e.deltaY > 0) em = -Infinity; }, passivo);
   rolagem.addEventListener('touchstart', (e) => { y = e.touches[0]?.clientY ?? null; }, passivo);
   rolagem.addEventListener('touchmove', (e) => { const n = e.touches[0]?.clientY; if (y !== null && n > y) subiu(); else if (n < y) em = -Infinity; y = n; }, passivo);
-  return () => agora() - em < 400;
+  // Teclado (fora de um campo) e a barra de rolagem, que é o próprio elemento e não um filho.
+  rolagem.addEventListener('keydown', (e) => { if (/^(?:PageUp|ArrowUp|Home)$/.test(e.key) && !e.target?.closest?.('input, textarea, select')) subiu(); });
+  rolagem.addEventListener('pointerdown', (e) => { barra = e.target === rolagem; }, passivo);
+  for (const tipo of ['pointerup', 'pointercancel']) globalThis.addEventListener?.(tipo, () => { barra = false; }, passivo);
+  return () => barra || agora() - em < 400;
 }

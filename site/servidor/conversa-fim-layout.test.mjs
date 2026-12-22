@@ -95,6 +95,37 @@ for (const movimento of [false, true]) {
   });
 }
 
+// O navegador diminui a posição sozinho quando algo se recolhe ou a área encolhe. Ninguém subiu: a conversa segue no fim.
+test('um bloco se recolhe e o texto cresce logo depois: a conversa continua no fim, sem "Mensagem nova"', sem, async (t) => {
+  const { p } = await abrir(t, { movimento: true });
+  await cartaoTardio(p, 0);
+  await p.evaluate(() => { document.querySelector('#conversa > [data-tardio]').style.height = '1500px'; });
+  assert.ok(await parada(p) <= 2);
+  await p.evaluate(() => { const c = document.getElementById('conversa'), d = c.querySelector(':scope > [data-tardio]'); requestAnimationFrame(() => { d.style.height = '100px'; void c.scrollTop; setTimeout(() => { d.style.height = '1100px'; }, 0); }); });
+  assert.ok(await parada(p) <= 2, `folga ${await folga(p)}px`);
+  assert.equal(await p.locator('#rolar-fim').isVisible(), false);
+});
+test('a área da conversa encolhe (o quadro de entregas abre em cima): continua no fim', sem, async (t) => {
+  const { p } = await abrir(t, { movimento: true });
+  assert.ok(await parada(p) <= 2);
+  await p.evaluate(() => { const c = document.getElementById('conversa'), d = document.createElement('div'); d.style.cssText = 'flex:none;height:260px'; c.before(d); });
+  assert.ok(await parada(p) <= 2, `folga ${await folga(p)}px`);
+  assert.equal(await p.locator('#rolar-fim').isVisible(), false);
+});
+test('subir pelo teclado ou pela barra de rolagem com o texto crescendo solta do fim', sem, async (t) => {
+  const { p } = await abrir(t, { movimento: false });
+  await cartaoTardio(p, 0); await parada(p);
+  await p.evaluate(() => { const d = document.querySelector('#conversa > [data-tardio]'); let h = 360; window.__cresce = setInterval(() => { d.style.height = `${h += 3}px`; }, 16); });
+  await p.evaluate(() => { const c = document.getElementById('conversa'); c.tabIndex = -1; c.focus({ preventScroll: true }); });
+  await p.keyboard.press('PageUp'); await p.waitForTimeout(500);
+  assert.ok(await folga(p) > 200, `teclado: folga ${await folga(p)}px`);
+  await p.locator('#rolar-fim').click(); await p.waitForTimeout(200); assert.ok(await folga(p) < 80);
+  await p.evaluate(() => { const c = document.getElementById('conversa'); c.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); c.scrollTop -= 600; });
+  await p.waitForTimeout(500);
+  assert.ok(await folga(p) > 200, `barra: folga ${await folga(p)}px`);
+  await p.evaluate(() => { dispatchEvent(new PointerEvent('pointerup')); clearInterval(window.__cresce); });
+});
+
 test('quem subiu para ler fica onde está quando um cartão chega no fim', sem, async (t) => {
   const { p } = await abrir(t, { movimento: true });
   await parada(p);

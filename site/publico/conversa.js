@@ -804,6 +804,7 @@ function vigiarRecolhiveis(c) {
   for (const tipo of ['wheel', 'touchstart']) c.addEventListener(tipo, () => { ancoraDoToque = null; }, { passive: true });
 }
 function vigiarAltura(c) {
+  fimVivo.observe(c); // a área também muda: o quadro de entregas abre em cima, o campo cresce embaixo
   for (const n of c.children) fimVivo.observe(n);
   new MutationObserver(ms => {
     let entrou = false;
@@ -4692,14 +4693,15 @@ maisHist.addEventListener('click', () => {
 $('gravar').addEventListener('click', gravar);
 // Solta do fim só quando a pessoa sobe. O evento de scroll chega um quadro depois: se nesse meio um cartão cresceu no fim,
 // a posição parece longe do fim sem ninguém ter subido; e a rolagem animada passa por posições longe do fim a caminho dele.
-// Nos dois casos o topo não diminuiu, então a conversa continua presa ao fim.
+// Nos dois casos o topo não diminuiu, então a conversa continua presa ao fim. E o topo também diminui sem ninguém subir: um bloco
+// se recolhe, ou a área encolhe, e o navegador o traz para trás. Então só vale com um gesto, ou sem nada ter mudado de tamanho.
 // Com a fala sendo escrita, a conversa volta ao fim a cada quadro: o gesto para cima solta na hora, mesmo perto do fim.
-let ultimoTopo = 0;
+let ultimoTopo = 0, ultimoTamanho = '';
 const subindo = vigiarSubida($('conversa'), { aoSubir: () => { if (escritas.escrevendo) grudado = false; } });
 $('conversa').addEventListener('scroll', () => {
-  const topo = $('conversa').scrollTop, perto = pertoDoFim();
-  if (perto && !(escritas.escrevendo && subindo())) grudado = true; else if (topo < ultimoTopo - 1) grudado = false;
-  ultimoTopo = topo;
+  const c = $('conversa'), topo = c.scrollTop, perto = pertoDoFim(), tamanho = `${c.scrollHeight}/${c.clientHeight}`;
+  if (perto && !(escritas.escrevendo && subindo())) grudado = true; else if (topo < ultimoTopo - 1 && (subindo() || tamanho === ultimoTamanho)) grudado = false;
+  ultimoTopo = topo; ultimoTamanho = tamanho;
   $('rolar-fim').hidden = grudado; if (grudado) $('rolar-fim').classList.remove('novo');
 }, { passive: true });
 vigiarAltura($('conversa')); vigiarRecolhiveis($('conversa'));
