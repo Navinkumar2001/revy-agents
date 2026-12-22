@@ -7,6 +7,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { textoDe } from "../canal/historico.mjs";
+import { custoDaChamada } from "../operacao/consumo.mjs";
 
 const ENTRADA = /^[a-z0-9][a-z0-9-]{0,80}$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -106,5 +107,40 @@ export async function turnoNoGateway({ estado, entrada, conversa, desde }) {
     return lerTurnoNoGateway({ estado, entrada, conversa, desde, abrir: (a) => new sqlite.DatabaseSync(a, { readOnly: true }), descomprimir: zlib.zstdDecompressSync });
   } catch {
     return { estado: "sem-registro" };
+  }
+}
+
+// O gasto (US$) de uma conversa do painel desde `desde`: cada chamada ao modelo da transcrição, pela conta do Consumo
+// (custoDaChamada: o custo real, ou a tabela quando o provedor cobra por assinatura e grava total 0). Soma todas as sessões da
+// chave, porque a compactação troca de sessão no meio do turno. null sem nenhuma chamada com preço.
+export function lerGastoNoGateway({ estado, entrada, conversa, desde, abrir, descomprimir }) {
+  if (!ENTRADA.test(String(entrada ?? "")) || !UUID.test(String(conversa ?? "")) || !Number.isFinite(desde)) return null;
+  const arquivo = join(estado, "agents", entrada, "agent", "openclaw-agent.sqlite");
+  if (!existsSync(arquivo)) return null;
+  const db = abrir(arquivo);
+  try {
+    const linhas = db.prepare("select event_json, event_zstd from transcript_events where created_at >= ? and session_id in (select session_id from session_windows where session_key = ?)")
+      .all(desde, `agent:${entrada}:explicit:${String(conversa).toLowerCase()}`);
+    let total = null;
+    for (const l of linhas) {
+      let ev;
+      try { ev = JSON.parse(l.event_json ?? descomprimir(l.event_zstd).toString("utf8")); } catch { continue; }
+      const m = ev?.message;
+      if (m?.role !== "assistant" || !m.usage || typeof m.usage !== "object") continue;
+      const custo = custoDaChamada(`${m.provider}/${m.model}`, m.usage);
+      if (custo !== null) total = (total ?? 0) + custo;
+    }
+    return total;
+  } finally {
+    db.close();
+  }
+}
+export async function gastoNoGateway(opcoes) {
+  try {
+    const sqlite = await import("node:sqlite");
+    const zlib = await import("node:zlib");
+    return lerGastoNoGateway({ ...opcoes, abrir: (a) => new sqlite.DatabaseSync(a, { readOnly: true }), descomprimir: zlib.zstdDecompressSync });
+  } catch {
+    return null;
   }
 }

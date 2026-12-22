@@ -112,3 +112,12 @@ test('a resposta do DeepSeek pelo Claude Code entra nos gastos do painel', async
   assert.equal((await a.post(CLAUDE, { texto: 'dois', conversa: CONVERSA })).status, 200);
   assert.deepEqual(linhas.map((l) => ({ ...l, custo: Number(l.custo.toFixed(8)) })), [{ pessoa: 'ana', conversa: CONVERSA, modelo: 'opencode-go/deepseek-v4.1-flash', custo: 0.00075 }]);
 });
+
+test('turno do gateway que falhou depois de gastar entra nos gastos; o que não gastou não', async (t) => {
+  const linhas = [];
+  const falhas = [Object.assign(new Error('caiu'), { status: 502, custo: 0.02 }), Object.assign(new Error('caiu'), { status: 502, custo: null })];
+  const a = await subir(t, { agente: { estado: () => ({ disponivel: true, dono: 'ana', motivo: null, aviso: null }), andamento: () => [], falhas: () => [], enviar: async () => { throw falhas.shift(); } },
+    gastos: { registrar: async (g) => { linhas.push(g); }, resumo: async () => ({ mes: 0, claudeMes: 0, conversa: 0 }) } });
+  for (let i = 0; i < 2; i++) assert.equal((await a.post(GATEWAY, { texto: 'um', conversa: CONVERSA, modelo: 'opencode-go/deepseek-v4.1-flash' })).status, 502);
+  assert.deepEqual(linhas, [{ pessoa: 'ana', conversa: CONVERSA, modelo: 'opencode-go/deepseek-v4.1-flash', custo: 0.02 }]);
+});

@@ -40,7 +40,7 @@ import { fimDaSaida } from '../publico/passos.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { criarRetomada, criarTurnosEmCurso, matarClaudeOrfao, notaDoContinuar, PASTA_DOS_TURNOS } from './retomar-chat.mjs';
 import { trocaDoTurno } from './troca-do-turno.mjs';
-import { turnoNoGateway } from '../../ops/agente/turno-no-gateway.mjs';
+import { gastoNoGateway, turnoNoGateway } from '../../ops/agente/turno-no-gateway.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
 import { criarExecutorDeRotinas } from '../../ops/rotinas/executor-claude.mjs';
 import { filaNoBanco } from '../../ops/rotinas/fila.mjs';
@@ -340,7 +340,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     } catch (e) { if (!e?.status) console.error(`Painel: a conversa retomada não foi gravada: ${e?.message ?? e}`); }
     // Resposta copiada do gateway: o turno não passou pelo agente.enviar, que diria ao outro motor o que ele perdeu.
     if (r.recuperada) criarVisto({ raiz }).respondeu('gateway', t.conversa, trocaDe(t.texto, r), segredosPadrao());
-    if (t.motor === 'openclaw' && Number.isFinite(r.custo)) { try { await gastos.registrar({ pessoa: t.dono, conversa: t.conversa, modelo, custo: r.custo }); } catch { /* sem banco */ } }
+    if (t.motor === 'openclaw') {
+      // Copiada do gateway ou interrompida: ninguém mediu o turno, e o gasto sai da transcrição.
+      const custo = Number.isFinite(r.custo) ? r.custo : await gastoNoGateway({ estado: estadoDosPassos(), entrada: t.entrada ?? t.dono, conversa: t.conversa, desde: t.comecou ?? t.desde });
+      if (Number.isFinite(custo)) { try { await gastos.registrar({ pessoa: t.dono, conversa: t.conversa, modelo, custo }); } catch { /* sem banco */ } }
+    }
     if (!r.interrompido && !r.parado && t.podePropor) { try { await proporRotinaDaFala(raiz, t.dono, t.agente ?? REVY, texto, agora()); } catch { /* a fala já foi */ } }
     // O aviso de agente de sempre: "Respondeu" só no Tudo do Me avisar; a resposta cortada pelo reinício pede o dono. Nunca lança.
     await avisoDeAgente.avisar({ pessoa: t.dono, agente: t.agente ?? null, evento: r.interrompido ? 'interrompida' : 'resposta', titulo: r.interrompido ? INTERROMPIDA : RESPONDEU, conversa: t.conversa });
@@ -357,7 +361,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     if (motor?.soClaudeCode) throw erro(409, 'Este agente não roda nesse modelo. Escolha outro no seletor.');
     return agente.enviar({ texto, conversa: t.conversa, ...(typeof t.skill === 'string' && { skill: t.skill, chamada: t.chamada === true }), ...(t.anexos?.length && { anexos: t.anexos }), ...(t.projeto && { projeto: t.projeto }), ...(t.navegador && { navegador: t.navegador }),
       ...(t.tela && { tela: t.tela }), ...(t.criar && { criar: t.criar }), ...(t.resumo && { resumo: t.resumo }), escolha: t.escolha ?? {}, pessoa: t.sessao ?? undefined, ...(motor && { entrada: motor.entrada, agente: motor.agente }), nota, unidade,
-      ouvirNoMeio: true, meioAntes, aoMeio });
+      ouvirNoMeio: true, meioAntes, aoMeio, gastoDesde: t.comecou ?? t.desde });
   };
   // A linha "o painel reiniciou" nos passos ao vivo; as do meio que entram pela nota contam como lidas (a tela as sobe).
   const marcarRetomada = (t, modo, lidas = []) => {
@@ -1739,7 +1743,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const r = await durante(async () => {
           let r;
           try { r = await agente.enviar({...dados,texto:paraOAgente(dados.texto),navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined,entrada:motor?.entrada,agente:motor?.agente,unidade,nota:notaContinuar,ouvirNoMeio:!desfazerApresentacao,...(turno && {aoMeio:(meio) => turno.atualizar({meio})})}); }
-          catch (e) { if (e.status === 499) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal}); throw e; }
+          catch (e) {
+            if (e.status === 499) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal});
+            if (e.custo > 0) { try { await gastos.registrar({pessoa:quem,conversa:conversaDoSinal,modelo:escolha.modelo,custo:e.custo}); } catch { /* sem banco */ } }
+            throw e;
+          }
           // Turno que terminou (respondido ou parado): o guardado de um Continuar antigo sai, usado ou não.
           if (typeof dados.conversa === 'string') turnosDoChat.apagarContinuar(dados.conversa.toLowerCase());
           if (r.parado) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal});

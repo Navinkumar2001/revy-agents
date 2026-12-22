@@ -534,8 +534,9 @@ test('reinício de verdade, OpenClaw: o painel morre no meio, o gateway acaba so
   const g = bancoDoGateway(estado, turno.entrada);
   g.janela('running', turno.desde + 100);
   const perguntas = [];
+  const gastos = [];
   const { s, registros, avisos, sessao } = await subirDeNovo(t, raiz, estado, { agente: criarAgente({ raiz, perguntar: async (...a) => { perguntas.push(a); return 'não devia rodar'; }, env: {} }),
-    preferenciasDeAviso: { ler: async () => 'tudo' } }); // o push da resposta pronta só sai no "Tudo" do Me avisar
+    gastos: { registrar: async (x) => { gastos.push(x); }, resumo: async () => ({ mes: 0, claudeMes: 0, conversa: 0 }) }, preferenciasDeAviso: { ler: async () => 'tudo' } }); // o push da resposta pronta só sai no "Tudo" do Me avisar
   const andamento = (await sessao.get('/api/agente/andamento')).andamento;
   assert.deepEqual(andamento.map((a) => [a.conversa, a.texto, a.agente, a.retomando]), [[CONVERSA, 'resume o relatório', AGENTE, true]], 'a página que voltou segue acompanhando');
   assert.equal((await sessao.post('/api/agente/mensagem', { texto: 'outra', conversa: CONVERSA, agente: AGENTE })).status, 503, 'não abre outro turno na mesma sessão');
@@ -543,9 +544,10 @@ test('reinício de verdade, OpenClaw: o painel morre no meio, o gateway acaba so
   visto.respondeu('claude', CONVERSA, [{ papel: 'user', texto: 'dito antes no Claude' }]);
   const indo = s.retomarChat();
   await esperar(80);
-  g.evento(1, turno.desde + 200, { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'O relatório diz X.' }] });
+  g.evento(1, turno.desde + 200, { role: 'assistant', stopReason: 'stop', provider: 'opencode-go', model: 'deepseek-v4.1-flash', usage: { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } }, content: [{ type: 'text', text: 'O relatório diz X.' }] });
   g.janela('done', turno.desde + 100);
   await indo;
+  assert.deepEqual(gastos, [{ pessoa: 'ana', conversa: CONVERSA, modelo: 'opencode-go/deepseek-v4.1-flash', custo: 0.15 }], 'o turno copiado do gateway também conta');
   g.fechar();
   assert.equal(perguntas.length, 0);
   assert.match(visto.nota('claude', CONVERSA), /Pessoa: resume o relatório\nVocê: O relatório diz X\./, 'a resposta copiada do gateway falta ao Claude Code');

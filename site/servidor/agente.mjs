@@ -30,6 +30,7 @@ import { CONTINUE_O_TRABALHO, CUTUCADA, MAX_CONTINUACOES, OUVIU_NO_MEIO_GATEWAY,
 import { idiomaDaPessoa } from '../../ops/agente/idioma.mjs';
 import { cidadeDoFuso } from '../../ops/comum/fuso.mjs';
 // Sob demanda: o leitor da transcrição puxa o histórico do canal, que puxa o pg, e o painel sobe sem o banco.
+const gastoNoGateway = async (opcoes) => (await import('../../ops/agente/turno-no-gateway.mjs')).gastoNoGateway(opcoes);
 const meioNoGateway = async (opcoes) => (await import('../../ops/agente/turno-no-gateway.mjs')).meioNoGateway(opcoes);
 
 const LIMITE_TEXTO = 4000;
@@ -483,6 +484,12 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
   const paradas = new Set();
   const falhas = criarFalhas();
   const visto = criarVisto({ raiz });
+  // O custo que o gateway disse, quando é maior que 0. O provedor por assinatura (opencode-go) grava total 0: aí vale a soma das
+  // chamadas do turno na transcrição, pela conta do Consumo. Sem ela, fica o que veio.
+  const custoDoTurno = async (custo, { entrada, dono, conversa, desde }) => {
+    if (custo > 0) return custo;
+    try { return await gastoNoGateway({ estado: await estadoDosPassos(), entrada: String(entrada ?? dono).trim().toLowerCase(), conversa, desde }) ?? custo; } catch { return custo; }
+  };
   const chave =(dono, conversa) => `${dono}:${conversa.toLowerCase()}`;
   const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 
@@ -612,7 +619,8 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
   // leu), `naoLidas` (as que não leu: o painel as manda como o próximo turno), `partes` (a troca na ordem do tempo, quando alguma
   // leitura cortou o turno) e `respostaAoMeio`, como no Claude Code (troca-do-turno.mjs). `meioAntes`: as do meio de antes de o
   // painel reiniciar, lidas pela nota; `aoMeio(lista)`: a cada mudança, para o painel guardar o turno em disco.
-  async function enviar({ texto, conversa, skill, chamada, criar, anexos, projeto, navegador, escolha, sinal, pessoa, resumo, tela, entrada, agente = null, nota: notaDeFora = null, unidade = null, ouvirNoMeio = false, meioAntes = [], aoMeio = null } = {}) {
+  // `gastoDesde`: o começo do turno que o reinício cortou, para o gasto de antes dele também contar.
+  async function enviar({ texto, conversa, skill, chamada, criar, anexos, projeto, navegador, escolha, sinal, pessoa, resumo, tela, entrada, agente = null, nota: notaDeFora = null, unidade = null, ouvirNoMeio = false, meioAntes = [], aoMeio = null, gastoDesde = null } = {}) {
     const atual = estado(pessoa);
     exigir(atual);
     let nomes = [];
@@ -670,7 +678,8 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       if (partes.length) partes[partes.findLastIndex((x) => 'fala' in x)].fala = r.mensagem ?? '';
       return { ...r, ...(noMeio.length && { noMeio }), ...(naoLidas.length && { naoLidas }), ...(partes.length > 1 && { partes }) };
     };
-    let posPassos = null;
+    let posPassos = null, custoTotal = null;
+    const gasto = () => custoDoTurno(custoTotal, { entrada, dono: atual.dono, conversa: t.conversa, desde: gastoDesde ?? t.desde });
     // O modelo chegou a trabalhar neste turno? Então leu a nota do outro motor, mesmo que o turno falhe ou pare depois.
     const trabalhou = async () => { try { return posPassos !== null && lerPassos(await estadoDosPassos(), t.conversa, posPassos).eventos.some(ehTrabalho); } catch { return false; } };
     // O que sai do turno passa a faltar ao Claude Code (visto-por-motor.mjs).
@@ -713,7 +722,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       // passos (à vista logo depois dela) e o `mais` diz à tela que a rodada nova é o mesmo bloco. Só NADA_A_FAZER, ou falha:
       // vale a resposta de antes. O custo é a soma das rodadas.
       const continuadas = new Set();
-      let custoTotal = resposta.custo;
+      custoTotal = resposta.custo;
       for (let k = 0; vigia && k < MAX_CONTINUACOES && !sinal.aborted; k++) {
         const ids = paraContinuar(vigia.itens(), continuadas);
         if (!ids.length) break;
@@ -740,20 +749,21 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
         try {
           registrarPasso(await estadoDosPassos(), conversa.toLowerCase(), { tipo: 'mais' }, { segredos: segredos() });
           const r2 = await perguntar(atual.dono, RESPONDA_O_MEIO(caladas.map((m) => m.texto.trim())), conversa, sinal, escolha, entrada, {});
+          if (Number.isFinite(r2?.custo)) custoTotal = (Number.isFinite(custoTotal) ? custoTotal : 0) + r2.custo;
           const t2 = typeof r2 === 'string' ? r2 : r2?.texto;
           if (typeof t2 === 'string' && t2.trim() && !ehFalhaDoGateway(t2)) respostaAoMeio = { texto: mascarar(t2.trim(), segredos()), ids: caladas.map((m) => m.id) };
         } catch (e) { if (!sinal.aborted) console.error(`Painel: o turno que respondia à mensagem do meio falhou: ${e?.message ?? e}`); }
       }
-      return await comMeio({ mensagem, custo: custoTotal, modelo: resposta.modelo ?? escolha?.modelo ?? null, uso: resposta.uso ?? null, ...(respostaAoMeio && { respostaAoMeio }) });
+      return await comMeio({ mensagem, custo: await gasto(), modelo: resposta.modelo ?? escolha?.modelo ?? null, uso: resposta.uso ?? null, ...(respostaAoMeio && { respostaAoMeio }) });
     } catch (e) {
       if (sinal?.aborted) {
         // Só o botão (cancelar) vira resposta parada; a conexão que caiu segue como 499.
         if (ocupados.get(trava)?.pedidoParar) {
           paradas.add(trava);
-          return await comMeio({ mensagem: '_Parado a pedido._', parado: true, custo: null, modelo: escolha?.modelo ?? null });
+          return await comMeio({ mensagem: '_Parado a pedido._', parado: true, custo: await gasto(), modelo: escolha?.modelo ?? null });
         }
         if (await trabalhou()) visto.leu('gateway', t.conversa);
-        throw erro(499, 'Pedido cancelado.');
+        throw Object.assign(erro(499, 'Pedido cancelado.'), { custo: await gasto() });
       }
       if (await trabalhou()) visto.leu('gateway', t.conversa);
       console.error(`Painel: o agente falhou: ${e?.message ?? e}`);
@@ -763,7 +773,8 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       const definitiva = fraseDaFalhaDefinitiva(e?.message, escolha?.modelo, env);
       const falha = SUBINDO.test(e?.message ?? '') ? erro(503, 'O agente está iniciando. Tente de novo em um minuto.') : erro(502, definitiva ?? 'O agente não conseguiu responder. Tente novamente.');
       falhas.anotar(atual.dono, conversa, falha.message);
-      throw falha;
+      // O que o turno gastou antes de falhar também conta (a rota registra).
+      throw Object.assign(falha, { custo: await gasto() });
     } finally { ocupados.delete(trava); }
   }
 
@@ -776,11 +787,13 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     const trava = chave(atual.dono, conversa);
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
     ocupados.set(trava, { dono: atual.dono, conversa: conversa.toLowerCase(), resumo: true, desde: Date.now(), parar: null });
-    let resposta;
+    let resposta, custo;
+    const desde = Date.now();
     try {
       const bruta = await perguntar(atual.dono, PEDIDO_DE_RESUMO, conversa, sinal, escolha, entrada);
       resposta = typeof bruta === 'string' ? { texto: bruta, custo: null, modelo: null } : bruta;
       if (typeof resposta?.texto !== 'string' || !resposta.texto.trim()) throw new Error('resposta vazia');
+      custo = await custoDoTurno(resposta.custo ?? null, { entrada, dono: atual.dono, conversa, desde });
     } catch (e) {
       if (sinal?.aborted) throw erro(499, 'Pedido cancelado.');
       console.error(`Painel: o resumo da conversa falhou: ${e?.message ?? e}`);
@@ -788,7 +801,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       throw erro(502, 'O agente não conseguiu resumir. Tente de novo.');
     } finally { ocupados.delete(trava); }
     const resumo = resumoDaResposta(resposta.texto);
-    return { resumo, custo: resposta.custo ?? null, modelo: resposta.modelo ?? escolha?.modelo ?? null, uso: resposta.uso ?? null };
+    return { resumo, custo, modelo: resposta.modelo ?? escolha?.modelo ?? null, uso: resposta.uso ?? null };
   }
 
   // Sessão nova a cada pedido e descartada: não entra em conversa do painel nem no histórico.
@@ -799,10 +812,11 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     if (melhorando.has(trava)) throw erro(503, 'Já há uma melhoria em andamento. Aguarde.');
     melhorando.add(trava);
     try {
-      const bruta = await perguntar(dono, pedido, randomUUID(), sinal, escolha);
+      const conversa = randomUUID(), desde = Date.now();
+      const bruta = await perguntar(dono, pedido, conversa, sinal, escolha);
       const resposta = typeof bruta === 'string' ? { texto: bruta, custo: null, modelo: null } : bruta;
       const lido = ler(typeof resposta?.texto === 'string' ? resposta.texto : '');
-      return { ...lido, custo: resposta.custo, modelo: resposta.modelo ?? escolha?.modelo ?? null };
+      return { ...lido, custo: await custoDoTurno(resposta.custo, { dono, conversa, desde }), modelo: resposta.modelo ?? escolha?.modelo ?? null };
     } catch (e) {
       if (sinal?.aborted) throw erro(499, 'Pedido cancelado.');
       console.error(`Painel: a melhoria ${oQue} falhou: ${e?.message ?? e}`);
