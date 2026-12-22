@@ -47,6 +47,15 @@ export const PERGUNTA_DO_REPO = "Em qual repo é este pedido?";
 // O Parar do painel no card (o mesmo Parar de todo agente): o motivo marca o card parado pelo dono, que a tela mostra como
 // "Parado" e não como "Travou". O card espera a próxima mensagem ou o Retomar, na mesma sessão.
 export const PARADO_PELO_DONO = "Você parou o card.";
+// O dono aprova escrevendo ("top", "tá ótimo, pode fazer"): só quando a mensagem inteira é um sim. Qualquer palavra fora daqui (um
+// "só muda", um "mas", um "não") ou uma pergunta faz dela um pedido, que vai ao agente como sempre.
+const SIM = new Set("sim ok okay okey blz beleza top show perfeito perfeita otimo otima excelente massa fechado fechou aprovo aprova aprovado aprovada aprovar gostei adorei amei bom boa pode manda bora segue".split(" "));
+const JUNTO_DO_SIM = new Set("ta esta ficou muito bem demais assim isso e a o de da do agora ja ai entao tela plano fazer faz seguir mandar ver cara mano valeu obrigado obrigada tudo".split(" "));
+export function ehUmSim(texto) {
+  if (typeof texto !== "string" || texto.includes("?")) return false;
+  const palavras = texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  return palavras.length <= 8 && palavras.some((p) => SIM.has(p)) && palavras.every((p) => SIM.has(p) || JUNTO_DO_SIM.has(p));
+}
 // A trava sem a skill de abertura fala com quem usa o painel: nada de VPS nem de comando.
 export const faltaASkill = (nome) => `Falta a skill ${nome} para esta etapa. Atualize o app ou fale com quem o instalou.`;
 // A fala que o Parar grava na conversa do card: o mesmo texto do Parar do chat (cartao.mjs o reconhece como parado).
@@ -2424,6 +2433,12 @@ export function criarEsteira({
       return { entregue: false, respondendo: true };
     }
     if (card.estado === "spec-para-aprovar") {
+      // Um sim vale pelo Aprovar. Antes ele ia ao Design como pedido de mudança: a mesma tela era refeita e mostrada de novo.
+      if (!anexos.length && ehUmSim(texto)) {
+        await aprovar(numero);
+        await naConversa(card, "user", texto);
+        return { entregue: false, reaberta: true, aprovado: true };
+      }
       const etapa = existsSync(join(pastaDeTrabalho(raiz, numero), "design.html")) ? "design" : "produto";
       await pedirMudanca(numero, completo, { etapa, fala: texto, anexos });
       return { entregue: false, reaberta: true };
