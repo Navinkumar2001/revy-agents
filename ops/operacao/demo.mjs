@@ -1,0 +1,118 @@
+// Enche um workspace recém-instalado com a história fictícia de modelos/demo: gente, agentes, projetos, memória, rotinas,
+// propostas esperando o "sim", conversas e gasto. Serve para gravar vídeo e mostrar o produto sem dado de ninguém.
+//
+// Tudo entra pelas funções que o painel e os agentes usam, então o que a demo grava passa pelas mesmas validações.
+// Cada passo pula o que já está lá e a marca (config/demo.json) é a última coisa gravada: se cair no meio, é só rodar de novo.
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { criarAgente, lerAgentes } from "../agente/agentes.mjs";
+import { PADRAO_CONVERSA } from "../agente/modelo.mjs";
+import { lerCrons } from "../aprovacao/crons.mjs";
+import { lerCliente } from "../comum/cliente.mjs";
+import { ambienteDeAutor, identidadeDe } from "../comum/identidade.mjs";
+import { gravarAtomico } from "../comum/util.mjs";
+import { aprovar, pendentes, propor, proporCron, usarFila } from "../empresa/brain.mjs";
+import { salvar } from "../empresa/conversas.mjs";
+import { criarFila } from "../empresa/fila.mjs";
+import { criarProjeto, listarProjetos, slugDe } from "../empresa/projetos.mjs";
+import { donoDe, gravarPessoas, lerPessoas, registrar, sincronizar } from "../pessoas/pessoa.mjs";
+import { lerConteudo } from "./demo-conteudo.mjs";
+import { criarGastos } from "./uso.mjs";
+
+const HORA_MS = 3_600_000, DIA_MS = 24 * HORA_MS;
+const marcaDaDemo = (raiz) => join(raiz, "config", "demo.json");
+const textoDe = (arquivo) => (existsSync(arquivo) ? readFileSync(arquivo, "utf8") : "");
+
+// Só lê. Qualquer dúvida de que o workspace seja de alguém de verdade recusa aqui, antes da primeira escrita.
+async function conferir(raiz, { banco, conteudo }) {
+  const dono = donoDe(lerPessoas(raiz));
+  if (dono !== conteudo.dono) throw new Error(`Este workspace não é de demonstração: o dono é ${dono ?? "ninguém"}, e a demo é da ${conteudo.dono}.`);
+  if (lerCliente(raiz).local !== true) throw new Error("A demo só roda numa instalação local, no seu computador; esta não é.");
+  if (existsSync(marcaDaDemo(raiz))) throw new Error("A demo já foi semeada neste workspace.");
+  const { rows } = await banco.consultar("select 1 from conversas where id <> all($1::uuid[]) limit 1", [conteudo.conversas.map((c) => c.id)]);
+  if (rows.length) throw new Error("Este workspace já tem conversas que não são da demo. Não mexi em nada.");
+}
+
+function ligarModulos(raiz, nomes) {
+  const arquivo = join(raiz, "config", "cliente.json");
+  const atual = JSON.parse(readFileSync(arquivo, "utf8"));
+  gravarAtomico(arquivo, JSON.stringify({ ...atual, modulos: { ...atual.modulos, ...Object.fromEntries(nomes.map((n) => [n, true])) } }, null, 2) + "\n");
+}
+
+function semearPessoas(raiz, pessoas) {
+  for (const pessoa of Object.keys(pessoas)) if (!Object.hasOwn(lerPessoas(raiz), pessoa)) registrar(raiz, { pessoa });
+  const registro = lerPessoas(raiz);
+  gravarPessoas(raiz, { ...registro, ...Object.fromEntries(Object.entries(pessoas).map(([p, ficha]) => [p, { ...registro[p], ...ficha }])) });
+}
+
+// Um fato já sabido: a dona contou e disse "sim" naquele dia.
+async function semearFato(raiz, { dono, caminho, diasAtras, texto, tipo, agora }) {
+  if (textoDe(join(raiz, caminho)).includes(texto)) return;
+  const quando = agora - diasAtras * DIA_MS;
+  const { id } = await propor(raiz, { pessoa: dono, caminho, texto, tipo, agora: quando });
+  await aprovar(raiz, id, { por: dono, agora: quando });
+}
+
+async function semearProjetos(raiz, { conteudo, agora }) {
+  for (const { memoria, ...dados } of conteudo.projetos) {
+    const slug = slugDe(dados.nome);
+    if (!listarProjetos(raiz).some((p) => p.slug === slug)) criarProjeto(raiz, dados, new Date(agora));
+    for (const fato of memoria) await semearFato(raiz, { ...fato, dono: conteudo.dono, caminho: `Projects/${slug}/MEMORY.md`, agora });
+  }
+}
+
+async function semearRotinas(raiz, { conteudo, agora }) {
+  for (const rotina of conteudo.rotinas) {
+    if (lerCrons(raiz).some((c) => c.nome === rotina.nome)) continue;
+    const { id } = await proporCron(raiz, { ...rotina, pessoa: conteudo.dono, agora });
+    await aprovar(raiz, id, { por: conteudo.dono, agora });
+  }
+}
+
+async function semearPropostas(raiz, { conteudo, agora }) {
+  const jaNaFila = (await pendentes(raiz)).map((p) => p.linha ?? "");
+  for (const p of conteudo.propostas) if (!jaNaFila.some((l) => l.includes(p.texto))) await propor(raiz, { ...p, agora });
+}
+
+async function semearConversas(banco, { conversas, agora }) {
+  const gastos = criarGastos(async () => banco);
+  for (const { id, pessoa, titulo, agente, projeto, mensagens, horasAtras, custo } of conversas) {
+    const quando = new Date(agora - horasAtras * HORA_MS);
+    await salvar(banco, pessoa, { id, titulo, agente, projeto, mensagens, ...PADRAO_CONVERSA });
+    await banco.consultar("update conversas set criada = $2, atualizada = $2 where id = $1", [id, quando]);
+    if (!(await banco.consultar("select 1 from gastos where conversa = $1", [id])).rows.length) await gastos.registrar({ pessoa, conversa: id, modelo: PADRAO_CONVERSA.modelo, custo });
+    await banco.consultar("update gastos set criado = $2 where conversa = $1", [id, quando]);
+  }
+}
+
+function commitar(raiz) {
+  let autor = {};
+  try { autor = ambienteDeAutor(identidadeDe(raiz)); } catch { /* sem identidade gravada, vale o git config */ }
+  for (const args of [["add", "-A"], ["-c", "commit.gpgsign=false", "commit", "-q", "-m", "Seed demo workspace"]]) {
+    const r = spawnSync("git", args, { cwd: raiz, env: { ...process.env, ...autor }, encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`A demo está pronta, mas o git não fez o commit: ${String(r.stderr ?? "").trim() || r.error?.code || "sem detalhe"}`);
+  }
+}
+
+export async function semearDemo(raiz, { banco, agora = Date.now(), conteudo = lerConteudo(), git = true }) {
+  await conferir(raiz, { banco, conteudo });
+  usarFila(raiz, criarFila(async () => banco));
+  ligarModulos(raiz, conteudo.modulos);
+  semearPessoas(raiz, conteudo.pessoas);
+  const nomes = new Set(Object.values(lerAgentes(raiz)).map((a) => a.nome));
+  for (const agente of conteudo.agentes) if (!nomes.has(agente.nome)) criarAgente(raiz, agente, agora);
+  for (const [nome, texto] of Object.entries(conteudo.arquivos)) writeFileSync(join(raiz, nome), texto);
+  await semearProjetos(raiz, { conteudo, agora });
+  for (const fato of conteudo.memoria) await semearFato(raiz, { ...fato, dono: conteudo.dono, caminho: "MEMORY.md", agora });
+  await semearRotinas(raiz, { conteudo, agora });
+  await semearPropostas(raiz, { conteudo, agora });
+  await semearConversas(banco, { conversas: conteudo.conversas, agora });
+  sincronizar(raiz); // as cópias da área de cada pessoa, já com o USER.md e a equipe novos
+  gravarAtomico(marcaDaDemo(raiz), JSON.stringify({ semeadaEm: new Date(agora).toISOString() }, null, 2) + "\n");
+  if (git) commitar(raiz);
+  return {
+    pessoas: Object.keys(conteudo.pessoas).length, agentes: conteudo.agentes.length, projetos: conteudo.projetos.length,
+    rotinas: conteudo.rotinas.length, propostas: conteudo.propostas.length, conversas: conteudo.conversas.length,
+  };
+}
