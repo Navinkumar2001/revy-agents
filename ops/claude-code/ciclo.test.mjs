@@ -1107,3 +1107,17 @@ test('sem o gh instalado, ou sem login: diz o que fazer, em vez de "spawn gh ENO
   const naoAcha = async (cmd, args, o) => (cmd === 'gh' ? { status: 1, stdout: '', stderr: 'HTTP 404' } : executar(cmd, args, o));
   assert.deepEqual(await pessoal(t, { executar: naoAcha }).cl.alcancaRepo('gustavocardoso/crm'), { erro: 'HTTP 404' });
 });
+
+test('entrouNaPadrao: diz o commit quando a branch do card está na main do origin; fora dela, null; sem alcançar o origin, lança', async (t) => {
+  const { cl, origem } = entrega(t);
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card', card: 7 });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x' });
+  assert.equal(await cl.entrouNaPadrao({ conversa: CONVERSA }), null);
+  const head = git(p.cwd, 'rev-parse', 'HEAD');
+  git(origem, 'update-ref', 'refs/heads/main', head);
+  assert.deepEqual(await cl.entrouNaPadrao({ conversa: CONVERSA }), { commit: head, main: 'main' });
+  assert.equal(await cl.entrouNaPadrao({ conversa: '99999999-8a52-4b7e-9d3a-1c2b3a4d5e6f' }), null);
+  rmSync(origem, { recursive: true, force: true });
+  await assert.rejects(cl.entrouNaPadrao({ conversa: CONVERSA }));
+});

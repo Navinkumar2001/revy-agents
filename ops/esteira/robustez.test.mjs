@@ -417,3 +417,42 @@ test("login vencido e o dono toca em Retomar no card que travou: a fila da conta
   for (let i = 0; i < 3; i++) { await m.esteira.tique(); await m.esteira.ocioso(); }
   assert.deepEqual([(await lerCard(banco, a.numero)).estado, (await lerCard(banco, b.numero)).estado], ["pr-pronta", "pr-pronta"]);
 });
+
+test("Mandar na main com o vigia no meio: a PR que o próprio envio fechou não cancela o card, e o CI não o devolve ao Dev", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let seguir, lidas = 0;
+  const m = montar(t, banco, { ciclo: { estadoDaPR: async () => "fechada", mandarNaPadrao: () => new Promise((ok) => { seguir = () => ok({ main: "main", commit: "abc1234", commitInteiro: "a".repeat(40) }); }) },
+    github: { lerPR: async () => { lidas++; return null; } } });
+  const c = await cardEm(m, banco, { estado: "pr-pronta", pr: PR });
+  const indo = m.esteira.mandarNaMain(c.numero); await ate(() => seguir);
+  await m.esteira.vigiarFechadas(); await m.esteira.vigiarPRs();
+  assert.equal((await lerCard(banco, c.numero)).estado, "pr-pronta");
+  assert.equal(lidas, 0);
+  seguir();
+  assert.equal((await indo).estado, "feito");
+});
+
+test("vigia que já perguntava pela PR quando o dono tocou em Mandar na main: a resposta velha não cancela o card", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let responder, seguir;
+  const m = montar(t, banco, { ciclo: { estadoDaPR: () => new Promise((ok) => { responder = ok; }), mandarNaPadrao: () => new Promise((ok) => { seguir = () => ok({ main: "main", commit: "abc1234" }); }) } });
+  const c = await cardEm(m, banco, { estado: "pr-pronta", pr: PR });
+  const vigia = m.esteira.vigiarFechadas(); await ate(() => responder);
+  const indo = m.esteira.mandarNaMain(c.numero); await ate(() => seguir);
+  responder("fechada"); await vigia;
+  assert.equal((await lerCard(banco, c.numero)).estado, "pr-pronta");
+  seguir(); assert.equal((await indo).estado, "feito");
+});
+
+test("painel que caiu entre o push na main e o fim do card: a PR fechada com o código na main vira feito; sem o código, cancelado; sem saber, espera", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const sha = "b".repeat(40);
+  for (const [entrou, estado] of [[async () => ({ commit: sha, main: "main" }), "feito"], [async () => null, "cancelado"], [async () => { throw new Error("sem rede"); }, "pr-pronta"]]) {
+    const m = montar(t, banco, { ciclo: { estadoDaPR: async () => "fechada", entrouNaPadrao: entrou } });
+    const c = await cardEm(m, banco, { estado: "pr-pronta", pr: PR });
+    await m.esteira.vigiarFechadas();
+    assert.equal((await lerCard(banco, c.numero)).estado, estado);
+    if (estado === "feito") assert.equal((await tipos(banco, c.numero, "entrou")).at(-1).dados.commit, sha);
+    await mudar(banco, c.numero, { estado: "feito" });
+  }
+});

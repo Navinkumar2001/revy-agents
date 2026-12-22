@@ -761,6 +761,20 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     try { return { OPEN: "aberta", MERGED: "mergeada", CLOSED: "fechada" }[JSON.parse(g.stdout).state] ?? null; } catch { return null; }
   }
 
+  // O que o card tem na branch dele já está na padrão do GitHub? { commit, main } ou null. É como se sabe que o push do Mandar na main saiu
+  // quando o painel caiu antes de gravar. Sem conseguir perguntar ao origin, lança.
+  async function entrouNaPadrao({ conversa }) {
+    const e = ler(conversa);
+    if (!e?.branch || !e.padrao) return null;
+    const f = await git(e.principal, ["fetch", "origin"], {}, { rede: true });
+    if (f.status !== 0) throw new Error(`git fetch falhou: ${fim(f.stderr, 200)}`);
+    const h = await git(e.principal, ["rev-parse", "--verify", "--quiet", `refs/heads/${e.branch}`]);
+    if (h.status !== 0) return null;
+    const commit = h.stdout.trim();
+    const dentro = await git(e.principal, ["merge-base", "--is-ancestor", commit, `origin/${e.padrao}`]);
+    return dentro.status === 0 ? { commit, main: e.padrao } : null;
+  }
+
   // Commit que a PR deixou na padrão (merge, squash ou rebase, tanto faz). Sem merge ou com o gh fora: null.
   async function mergeDaPR(pr) {
     const g = await gh(["pr", "view", String(pr), "--json", "state,mergeCommit"], { cwd: raiz, ambiente: GH });
@@ -891,5 +905,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, naBranch, entregarCard, mandarNaPadrao, estadoDaPR, mergeDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, naBranch, entregarCard, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
 }

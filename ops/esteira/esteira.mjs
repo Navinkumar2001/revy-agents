@@ -1893,13 +1893,22 @@ export function criarEsteira({
     return pendentes.length ? { estado: "conferir", motivo: `Falta conferir no ar: ${pendentes.join(", ")}.` } : { estado: "feito", motivo };
   }
 
+  // PR fechada sem merge cancela o card, menos quando quem a fechou foi o Mandar na main: durante o envio (`mandando`) o card é dele, e
+  // depois de uma queda o código na main diz que ele foi. Sem conseguir conferir, o card fica como está.
   async function fecharPelaPR(card, estado, t) {
-    const fim = estado === "mergeada" ? await feitoOuConferir(card.numero, "merge no GitHub") : { estado: "cancelado", motivo: "PR fechada no GitHub" };
+    let enviado = null;
+    if (estado === "fechada") {
+      try { enviado = (await ciclo.entrouNaPadrao?.({ conversa: card.conversa })) ?? null; }
+      catch (e) { console.error(`esteira: não conferi se o card ${card.numero} entrou na main: ${e?.message ?? e}`); return null; }
+    }
+    if (mandando.has(card.numero)) return null;
+    const fim = enviado ? await feitoOuConferir(card.numero, `enviado na ${enviado.main ?? "main"}`) : estado === "mergeada" ? await feitoOuConferir(card.numero, "merge no GitHub") : { estado: "cancelado", motivo: "PR fechada no GitHub" };
     const c = await mudar(banco, card.numero, { ...fim, fim: t }, { despacho: card.despacho ?? undefined, de: ["pr-pronta"] });
     if (c) {
       vigiados.delete(card.numero);
       await anotar(card.numero, fim.estado, { motivo: fim.motivo, pr: card.pr });
       // gh fora: o commit fica nulo e o card não espera deploy.
+      if (enviado) await anotar(card.numero, "entrou", { commit: enviado.commit ?? null, repo: card.repo, por: "main" });
       if (estado === "mergeada") {
         const merge = await (async () => ciclo.mergeDaPR(card.pr))().catch(() => null);
         await anotar(card.numero, "entrou", { commit: merge?.commit ?? null, repo: card.repo, por: "pr" });
@@ -1917,7 +1926,7 @@ export function criarEsteira({
     const prontas = await listarCards(banco, { estados: ["pr-pronta"] });
     for (const n of vigiados.keys()) if (!prontas.some((c) => c.numero === n)) vigiados.delete(n);
     for (const card of prontas) {
-      if (!card.pr) continue;
+      if (!card.pr || mandando.has(card.numero)) continue;
       const ultima = vigiados.get(card.numero);
       if (ultima !== undefined && ms - ultima < VIGIA_MS) continue;
       vigiados.set(card.numero, ms);
@@ -1964,7 +1973,7 @@ export function criarEsteira({
     for (const n of lidasPR.keys()) if (!prontas.some((c) => c.numero === n)) lidasPR.delete(n);
     for (const card of prontas) {
       // Sem repo não há a quem perguntar: o alcance do gh nunca vê um slug nulo.
-      if (!card.pr || card.repo == null) continue;
+      if (!card.pr || card.repo == null || mandando.has(card.numero)) continue;
       const ultima = lidasPR.get(card.numero);
       if (ultima !== undefined && ms - ultima < VIGIA_MS) continue;
       lidasPR.set(card.numero, ms);
@@ -2003,6 +2012,7 @@ export function criarEsteira({
     const eu = await github.quemSouEu();
     if (!eu) return;
     const lidos = await eventos(banco, numero);
+    if (mandando.has(numero)) return; // o dono o mandou para a main durante a leitura
     const vistos = new Set(lidos.filter((e) => COMENTARIOS_VISTOS.includes(e.tipo)).map((e) => e.dados?.id));
     const { doDono, deTerceiros } = separarComentarios(lista, { vistos, eu });
     for (const c of deTerceiros) {
@@ -2034,7 +2044,7 @@ export function criarEsteira({
     const logs = [];
     for (const id of ci.ids) logs.push(await github.logDaFalha({ slug: alvo.slug, id }));
     // A leitura do log leva tempo: a PR mergeada ou fechada nesse meio não devolve o card.
-    if ((await ciclo.estadoDaPR(card.pr)) !== "aberta") return;
+    if ((await ciclo.estadoDaPR(card.pr)) !== "aberta" || mandando.has(numero)) return;
     if (!rodarCiDeNovo && !lidos.some((e) => e.tipo === "aviso" && e.dados?.texto === SEM_RERUN)) await anotar(numero, "aviso", { texto: SEM_RERUN });
     await anotar(numero, "ci-falhou", { sha: pr.sha, ids: ci.ids });
     await devolver(card, "ci", logs, "o CI quebrou de novo depois de uma nova tentativa", naPR(card), assinaturaDaEtapa("ci", logs));
