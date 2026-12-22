@@ -21,10 +21,12 @@ import { copiarModelo, registrarDono } from "./instalar-workspace.mjs";
 
 const AGORA = Date.UTC(2027, 2, 10, 15);
 
-function workspace(t, dono = "marina") {
+function workspace(t, dono = "marina", idioma = "pt") {
   const raiz = mkdtempSync(join(tmpdir(), "demo-"));
   t.after(() => rmSync(raiz, { recursive: true, force: true }));
   copiarModelo(raiz);
+  const arquivo = join(raiz, "config", "cliente.json");
+  writeFileSync(arquivo, JSON.stringify({ ...JSON.parse(readFileSync(arquivo, "utf8")), idioma }));
   registrarDono(raiz, dono);
   return raiz;
 }
@@ -51,6 +53,14 @@ test("semeia a história inteira", { skip: semBanco }, async (t) => {
   assert.equal(await contar(banco, "propostas where estado = 'pendente'"), contagens.propostas);
   assert.match(readFileSync(join(raiz, "USER.md"), "utf8"), /Duarte Contabilidade/);
   assert.equal(JSON.parse(readFileSync(join(raiz, "config", "demo.json"), "utf8")).semeadaEm, new Date(AGORA).toISOString());
+});
+
+test("instalação em inglês recebe a história em inglês", { skip: semBanco }, async (t) => {
+  const raiz = workspace(t, "marina", "en"), banco = await bancoDeTeste(t, { migrado: true });
+  assert.deepEqual(await semearDemo(raiz, { banco, agora: AGORA, git: false }), contagens);
+  assert.match(readFileSync(join(raiz, "USER.md"), "utf8"), /Duarte Accounting/);
+  assert.ok(existsSync(join(raiz, "Skills", "fee-reminder", "SKILL.md")));
+  assert.match(readFileSync(join(raiz, "Projects", "saint-george-bakery", "MEMORY.md"), "utf8"), /same company, as a new location/);
 });
 
 test("a memória entra com a data de quando o fato foi contado", { skip: semBanco }, async (t) => {

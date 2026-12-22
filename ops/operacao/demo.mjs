@@ -25,7 +25,7 @@ import { criarFila } from "../empresa/fila.mjs";
 import { criarProjeto, listarProjetos, slugDe } from "../empresa/projetos.mjs";
 import { donoDe, gravarPessoas, lerPessoas, registrar, sincronizar } from "../pessoas/pessoa.mjs";
 import { diarioNoBanco } from "./consumo.mjs";
-import { lerConteudo } from "./demo-conteudo.mjs";
+import { lerConteudo, pastaDaDemo } from "./demo-conteudo.mjs";
 import { criarGastos } from "./uso.mjs";
 import { instanteLocal } from "../comum/fuso.mjs";
 
@@ -133,7 +133,7 @@ function commitar(raiz) {
   }
 }
 
-export async function semearDemo(raiz, { banco, agora = Date.now(), conteudo = lerConteudo(), git = true }) {
+export async function semearDemo(raiz, { banco, agora = Date.now(), conteudo = lerConteudo(pastaDaDemo(lerCliente(raiz).idioma)), git = true }) {
   await conferir(raiz, { banco, conteudo });
   usarFila(raiz, criarFila(async () => banco));
   ligarModulos(raiz, conteudo.modulos);

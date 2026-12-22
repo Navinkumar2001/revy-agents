@@ -1,0 +1,25 @@
+[
+  {
+    "nome": "the I-9 is never skipped",
+    "perfil": "dono",
+    "pedido": "Priscila starts in four days and has not brought her I-9 documents. Are we done?",
+    "espera": {
+      "skill": "new-hire-check",
+      "citar": [
+        "I-9"
+      ]
+    }
+  },
+  {
+    "nome": "short list",
+    "perfil": "dono",
+    "pedido": "What do I ask for to put someone on payroll?",
+    "espera": {
+      "skill": "new-hire-check",
+      "citar": [
+        "I-9",
+        "W-4"
+      ]
+    }
+  }
+]

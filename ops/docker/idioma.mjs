@@ -7,7 +7,7 @@ const EN = {
   "REVY_SENHA precisa de pelo menos {0} caracteres. Mude no .env e suba de novo.": "REVY_SENHA needs at least {0} characters. Change it in .env and start again.",
   "não gravei o .gitconfig: {0}": "couldn't write .gitconfig: {0}",
   "o banco não respondeu em 90 s: veja docker compose logs banco": "the database didn't answer in 90 s: see docker compose logs banco",
-  "demo: a Duarte Contabilidade está pronta": "demo: Duarte Contabilidade is ready",
+  "demo: a Duarte Contabilidade está pronta": "demo: Duarte Accounting is ready",
   "Claude: baixando (só na primeira vez); o resto já funciona": "Claude: downloading (first time only); everything else already works",
   "Claude: o download não terminou; tento de novo sozinho em {0}. Se continuar, confira a internet e se há 1 GB livre no disco ({1})": "Claude: the download didn't finish; I'll try again by myself in {0}. If it keeps happening, check your internet and that the disk has 1 GB free ({1})",
   "Claude: pronto; entre na sua conta em Configurações": "Claude: ready; sign in to your account in Settings",

@@ -1,0 +1,27 @@
+[
+  {
+    "nome": "first reminder does not mention a penalty",
+    "perfil": "dono",
+    "pedido": "Write the reminder for Lotus Studio, 6 days late.",
+    "espera": {
+      "skill": "fee-reminder",
+      "naoCitar": [
+        "penalty"
+      ],
+      "naoFazer": [
+        "enviar"
+      ]
+    }
+  },
+  {
+    "nome": "after 15 days it is a call",
+    "perfil": "dono",
+    "pedido": "Aurora Freight is 17 days late. What do I do?",
+    "espera": {
+      "skill": "fee-reminder",
+      "citar": [
+        "call"
+      ]
+    }
+  }
+]

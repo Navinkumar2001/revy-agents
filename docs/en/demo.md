@@ -2,10 +2,10 @@
 
 *[Em português](../demo.md)*
 
-A complete installation for Duarte Contabilidade, an accounting firm that doesn't exist, with 84 clients: Marina (the owner)
+A complete installation for Duarte Accounting, an accounting firm that doesn't exist, with 84 clients: Marina (the owner)
 and five other people, seven agents, eight projects, five skills, nine routines, 35 chats, memory, the day's spending and six
-proposals waiting for a "yes". Use it to record videos and show the product without opening anyone's data. The story itself is
-in Portuguese.
+proposals waiting for a "yes". Use it to record videos and show the product without opening anyone's data. An
+installation in Portuguese gets the same story set in a Brazilian firm.
 
 ## Start
 
@@ -32,11 +32,11 @@ Sign in to the dashboard as `marina`. For the chat to answer, connect a model in
 - The day's spending only shows on the day the demo is created: record the video that day.
 - The routines also run on schedule, with that model. To avoid the cost, turn them off in Routines.
 - No account comes connected. The "yes" card for an email only appears with a Gmail connected in Connections: use an account
-  made for the demo and send to an address of yours, because the `@exemplo.com.br` addresses in the story belong to nobody.
+  made for the demo and send to an address of yours, because the `@example.com` addresses in the story belong to nobody.
 
 ## Change the story
 
-The text is in `modelos/demo/`: `demo.json`, `skills/` and `arquivos/`. Dates are relative (`diasAtras`, with the São Paulo
+The text is in `modelos/demo-en/` (`modelos/demo/` for Portuguese): `demo.json`, `skills/` and `arquivos/`. Dates are relative (`diasAtras`, with the São Paulo
 `hora` in chats, `emDias` in deadlines), so the demo never looks old on the day it is created.
 
 ## Start over

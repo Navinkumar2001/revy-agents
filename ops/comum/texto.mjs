@@ -29,8 +29,10 @@ export const esquecerIdioma = () => { lido = null; };
 export const tx = (partes, ...valores) => traduzirCom(idiomaDoDono() === "en" ? textosEn : null, partes, ...valores);
 /** Uma frase pronta, já com os valores dentro ("Mandar email para ana@x.com"): acha o padrão dela. Sem inglês, fica como está. */
 const doAgente = criarTxDado(textosDoAgente);
-export const txFrase = (frase) => {
-  if (idiomaDoDono() !== "en") return frase;
+export const txFrase = (frase) => fraseEm(idiomaDoDono(), frase);
+/** A mesma coisa no idioma de outra pessoa (idiomaDaPessoa). */
+export const fraseEm = (idioma, frase) => {
+  if (idioma !== "en") return frase;
   const t = doAgente(frase);
   return t !== frase ? t : traduzirFrase("en", frase);
 };

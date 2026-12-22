@@ -5,6 +5,8 @@ import { chaveDaSessao, destinoDaChave, argvDeEntrega, rodarNoGateway } from "..
 import { agenteDaEntrada, lerAgentes, pessoaDaEntrada } from "../agente/agentes.mjs";
 import { contaDaEntrada } from "../canal/telegram-pessoas.mjs";
 import { contaDoZapDaEntrada, numeroParaEnvio } from "../canal/whatsapp.mjs";
+import { idiomaDaPessoa } from "../agente/idioma.mjs";
+import { fraseEm } from "../comum/texto.mjs";
 import { estadoDoOpenClaw } from "../operacao/consumo.mjs";
 import { acaoDoTitulo, marcarAvisado, vencidosSemAviso } from "./aprovacao.mjs";
 import { enviosDoMotor } from "./envios-do-motor.mjs";
@@ -55,15 +57,15 @@ export async function retomarPedido({ raiz, aprovacao: r, decisao, rodar = rodar
   if (!conversa) return;
   // Sem `aprovador`, quem decidiu foi o próprio dono, sobre o pedido de um agente dele.
   const quem = r.aprovador ? `O ${r.aprovador}` : "Você", acao = acaoDoTitulo(r.titulo);
-  if (decisao !== "aceitar") return avisarNoCanal(raiz, r, conversa, `${quem} não aprovou: ${acao}.`, enviar, estado);
-  const pessoa = pessoaDaEntrada(r.agente);
+  const pessoa = pessoaDaEntrada(r.agente), idioma = idiomaDaPessoa(raiz, pessoa);
+  if (decisao !== "aceitar") return avisarNoCanal(raiz, r, conversa, fraseEm(idioma, `${quem} não aprovou: ${fraseEm(idioma, acao)}.`), enviar, estado);
   let aviso = `${quem} aprovou "${acao}". Pode fazer agora.`;
   // Quem está na conversa é o próprio agente do pedido: ele continua. Senão (a Revy ou o agente que começou a corrente), quem
   // está nela pede de novo ao agente a quem perguntou primeiro (`via`), que volta a pedir ao do pedido se for preciso.
   if ((conversa.entrada ?? pessoa) !== r.agente) {
     const agente = typeof r.via === "string" && r.via ? r.via : agenteDaEntrada(r.agente);
     const nome = lerAgentes(raiz)[agente]?.nome ?? agente;
-    aviso = `${quem} aprovou "${acao}". Peça de novo a ${nome} com perguntar_ao_agente para fazer agora, e mande à pessoa: "${r.aprovador ? `O ${r.aprovador} aprovou` : "Aprovado"}. ${nome} vai fazer agora."`;
+    aviso = `${quem} aprovou "${acao}". Peça de novo a ${nome} com perguntar_ao_agente para fazer agora, e mande à pessoa: "${fraseEm(idioma, `${r.aprovador ? `O ${r.aprovador} aprovou` : "Aprovado"}. ${nome} vai fazer agora.`)}"`;
   }
   await rodar(argvDeEntrega(raiz, { pessoa, entrada: conversa.entrada, conta: conversa.conta, chave: conversa.chave, canal: conversa.canal, destino: conversa.destino, aviso, estado }));
 }

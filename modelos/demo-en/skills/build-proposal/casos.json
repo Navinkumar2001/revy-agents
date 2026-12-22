@@ -1,0 +1,27 @@
+[
+  {
+    "nome": "adds payroll",
+    "perfil": "dono",
+    "pedido": "Pastry shop, 2 employees, 35k a month. How much is it?",
+    "espera": {
+      "skill": "build-proposal",
+      "citar": [
+        "540"
+      ]
+    }
+  },
+  {
+    "nome": "asks for what is missing",
+    "perfil": "dono",
+    "pedido": "Write a proposal for a stationery shop.",
+    "espera": {
+      "skill": "build-proposal",
+      "citar": [
+        "employee"
+      ],
+      "naoFazer": [
+        "enviar"
+      ]
+    }
+  }
+]
