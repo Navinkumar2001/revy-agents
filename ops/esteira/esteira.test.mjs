@@ -11,7 +11,7 @@ import { cardLigado, marcarFoco } from "../canal/telegram-cards.mjs";
 import { criarRotasEsteira } from "../../site/servidor/esteira.mjs";
 import { criarTelegramNoPainel } from "../../site/servidor/telegram-painel.mjs";
 import { criarAvisos } from "./avisos.mjs";
-import { corpoDaPR, criarEsteira, DESFAZER, faltaASkill, PARADO_PELO_DONO, JA_RESPONDIDA, MANTER, NADA_LIGADO, OUTRO_CARD, pendentes, PERGUNTA_DESFAZER, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, recomendadas, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
+import { corpoDaPR, criarEsteira, DESFAZER, PRAZO_DO_COMECO, faltaASkill, PARADO_PELO_DONO, JA_RESPONDIDA, MANTER, NADA_LIGADO, OUTRO_CARD, pendentes, PERGUNTA_DESFAZER, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, recomendadas, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
 import { PASTA_SKILLS_DO_MOTOR } from "./skills-do-motor.mjs";
 import { criarVagas } from "../claude-code/vagas.mjs";
 import { LI } from "./voz.mjs";
@@ -4114,8 +4114,8 @@ test("mensagem com a etapa abrindo: entra no processo quando ele abre, uma vez",
   const m = montar(t, banco, { rodar: { dev: async (o) => { const x = aberto(o); dev.push(x); return x.acabou; } } });
   const card = await cardEm(m, banco);
   await m.esteira.tique(); await ate(() => dev.length === 1);
-  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "use azul" }), { entregue: false });
-  assert.deepEqual(await linhas(banco, card.numero), ["Li. Já te respondo."]);
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "use azul" }), { entregue: false, comecando: true });
+  assert.deepEqual(await linhas(banco, card.numero), [], "a etapa abrindo responde: nenhum 'Li.' antes da resposta de verdade");
   dev[0].abrir();
   assert.equal(dev[0].recebeu.length, 1); assert.match(dev[0].recebeu[0], /^use azul\n/);
   assert.doesNotMatch(dev[0].o.texto, /use azul/);
@@ -4159,21 +4159,107 @@ test("mensagem quando a última fase já acabava: o card fica pronto e o Dev abr
   assert.equal((await respondidas(banco, card.numero)).length, 1);
 });
 
-test("mensagem na fila: diz o que está na frente; sem nada na frente, que já vai começar; no limite, a hora", { skip: semBanco }, async (t) => {
+test("mensagem na fila atrás de outro card: um agente responde já e diz por quê; no limite, a linha com a hora; a etapa a recebe já respondida", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const { m, dev } = comDevAberto(t, banco, { agora: () => Date.parse("2026-12-13T15:00:00Z") });
+  const { m, dev } = comDevAberto(t, banco, { agora: () => Date.parse("2026-12-13T15:00:00Z"), rodar: { resposta: () => fim("Ainda não comecei: espero o outro card.") } });
   const sozinho = await cardEm(m, banco);
-  await m.esteira.mensagem({ numero: sozinho.numero, texto: "oi" });
+  // Sem nada na frente e sem a fila na hora, a etapa abre no próximo tique e responde: a linha diz isso, sem agente a mais.
+  assert.deepEqual(await m.esteira.mensagem({ numero: sozinho.numero, texto: "oi" }), { entregue: false });
   assert.deepEqual(await linhas(banco, sozinho.numero), ["Li. Já vou começar."]);
   await m.esteira.tique(); await ate(() => dev.length === 1);
   const atras = await cardEm(m, banco, { titulo: "Outro" });
-  await m.esteira.mensagem({ numero: atras.numero, texto: "oi" });
-  assert.deepEqual(await linhas(banco, atras.numero), ["Li. Começo assim que Botão de exportar terminar."]);
+  assert.deepEqual(await m.esteira.mensagem({ numero: atras.numero, texto: "e aí?" }), { entregue: false, respondendo: true });
+  await ate(() => falasDe(m).includes("Ainda não comecei: espero o outro card."));
+  const resposta = m.chamadas.find((c) => c.etapa === "resposta");
+  assert.match(resposta.texto, /Estado: na-fila/);
+  assert.match(resposta.texto, /começa assim que o card "Botão de exportar" terminar/);
+  assert.deepEqual(await linhas(banco, atras.numero), [], "a resposta de verdade, sem o 'Li.' antes");
   const limitado = await cardEm(m, banco, { retomarEm: new Date("2026-12-13T17:10:00Z") });
-  await m.esteira.mensagem({ numero: limitado.numero, texto: "oi" });
+  assert.deepEqual(await m.esteira.mensagem({ numero: limitado.numero, texto: "oi" }), { entregue: false });
   assert.deepEqual(await linhas(banco, limitado.numero), ["Li. Bati o limite de uso. Volto às 14:10 e já te respondo."]);
-  dev[0].fechar(fim("Oi.")); await m.esteira.ocioso();
-  assert.equal((await respondidas(banco, sozinho.numero)).length, 1);
+  assert.equal(m.chamadas.filter((c) => c.etapa === "resposta").length, 1, "no limite da conta nada roda");
+  dev[0].fechar(fim("Feito.")); await m.esteira.ocioso();
+  await m.esteira.tique(); await ate(() => dev.length === 2);
+  assert.equal(dev[1].o.card.numero, atras.numero);
+  assert.match(dev[1].o.texto, /já teve a resposta no chat\. Não responda de novo[^\n]*\n- e aí\?/);
+  assert.doesNotMatch(dev[1].o.texto, /Mensagens do dono:\n- e aí\?/, "não vai como pergunta a responder de novo");
+  dev[1].fechar(fim("Feito.")); await m.esteira.cancelar(limitado.numero); await m.esteira.ocioso();
+});
+
+// A fila na hora (naHora, ligada pelo painel): o card que entra na fila e a vaga que libera põem o despachante para rodar já, sem
+// esperar o relógio de 1 min. Em produção (card 19, 21 dez) o Grill rápido acabou e o Dev só abriu 59 s depois.
+const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test("fila na hora: o Grill rápido acaba e o Dev abre sem o tique, uma vez", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: {}, rodar: { grill: grillCom({ nivel: "rapida" }) } });
+  projetoNoBrain(m, "x", "acme/app");
+  m.esteira.naHora(() => true);
+  const card = await m.esteira.criarCard(PEDIDO);
+  await ate(() => m.chamadas.some((c) => c.etapa === "dev"));
+  await m.esteira.ocioso();
+  assert.deepEqual(m.chamadas.map((c) => c.etapa).filter((e) => e === "grill" || e === "dev"), ["grill", "dev"]);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("fila na hora: a vaga que libera abre o próximo da fila; nunca dois em segundo plano; desligada, só o tique", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { m, dev } = comDevAberto(t, banco);
+  let ligada = false;
+  m.esteira.naHora(() => ligada);
+  const a = await cardEm(m, banco), b = await cardEm(m, banco, { titulo: "Outro" });
+  await espera(300);
+  assert.equal(dev.length, 0, "com o painel dizendo que não pode (módulo desligado, sem Acesso), nada anda");
+  ligada = true;
+  m.esteira.naHora(() => ligada);
+  await ate(() => dev.length === 1);
+  assert.equal(dev[0].o.card.numero, a.numero);
+  await espera(300);
+  assert.equal(dev.length, 1, "o segundo espera o primeiro");
+  dev[0].fechar(fim("Feito."));
+  await ate(() => dev.length === 2);
+  assert.equal(dev[1].o.card.numero, b.numero);
+  dev[1].fechar(fim("Feito.")); await m.esteira.ocioso();
+  m.esteira.naHora(null);
+});
+
+test("mensagem na fila sem nada na frente, com a fila na hora: nenhuma linha; a etapa abre já e é ela quem responde", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { m, dev } = comDevAberto(t, banco, { rodar: { resposta: () => fim("não devia rodar") } });
+  // O card entra na fila direto no banco (sem o despachante ver): a mensagem chega com ele ainda na fila.
+  const card = await cardEm(m, banco);
+  m.esteira.naHora(() => true);
+  const r = await m.esteira.mensagem({ numero: card.numero, texto: "oq ta fazendo?" });
+  assert.ok(r.comecando === true || r.entregue === true, JSON.stringify(r));
+  await ate(() => dev.length === 1);
+  assert.match(dev[0].o.texto, /Mensagens do dono:\n- oq ta fazendo\?/);
+  dev[0].o.aoEvento({ tipo: "texto", texto: "Vou começar pelo botão." });
+  await ate(async () => (await respondidas(banco, card.numero)).length === 1);
+  assert.deepEqual(await linhas(banco, card.numero), [], "sem 'Li. Já vou começar.' antes da resposta");
+  assert.ok(!m.chamadas.some((c) => c.etapa === "resposta"), "a etapa responde; nada a mais disputa a vaga");
+  assert.equal(m.timers.filter((x) => x.ms === PRAZO_DO_COMECO).length <= 1, true);
+  dev[0].fechar(fim("Feito.")); await m.esteira.ocioso();
+  m.esteira.naHora(null);
+});
+
+test("mensagem na fila: a etapa não abriu no prazo do começo, e um agente responde; o card que volta com 409 não gira", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { resposta: () => fim("Ainda não começou; já te aviso.") } });
+  // Sem repo o iniciar recusa (409): o despachante o pega, ele volta à fila e só o tique tenta de novo.
+  const card = await cardEm(m, banco, {}, { repo: null });
+  m.esteira.naHora(() => true);
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "começou?" }), { entregue: false, comecando: true });
+  await espera(300); await m.esteira.ocioso();
+  assert.equal((await lerCard(banco, card.numero)).estado, "na-fila");
+  assert.ok(!m.chamadas.length, "nenhum processo");
+  const prazo = m.timers.find((x) => x.ms === PRAZO_DO_COMECO && x.vivo);
+  assert.ok(prazo, "o prazo do começo ficou armado");
+  prazo.fn();
+  await ate(() => falasDe(m).includes("Ainda não começou; já te aviso."));
+  await m.esteira.ocioso();
+  assert.deepEqual(await linhas(banco, card.numero), []);
+  assert.deepEqual(await pendentes(await eventos(banco, card.numero)), []);
+  m.esteira.naHora(null);
 });
 
 test("duas mensagens com a PR pronta: uma fala responde às duas e nada reabre depois", { skip: semBanco }, async (t) => {
@@ -5027,8 +5113,9 @@ test("mensagem no meio: vai à etapa com o id e o texto do dono; a resposta do t
 });
 
 // Entre uma etapa e outra (card andando, nenhum processo): em vez do "Li. Já te respondo." que só se cumpria na próxima etapa, um
-// agente que vê o card responde já. A mensagem segue pendente para a próxima etapa, e a resposta não é o andamento.
-test("mensagem entre etapas: um agente que vê o card responde já, só lendo; a mensagem segue para a próxima etapa", { skip: semBanco }, async (t) => {
+// agente que vê o card responde já. A mensagem fica respondida (a próxima etapa a recebe só como contexto), e a resposta não é o
+// andamento.
+test("mensagem entre etapas: um agente que vê o card responde já, só lendo; a mensagem fica respondida", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco, { rodar: { resposta: () => fim("Está no Dev; a próxima etapa faz o CSV.") } });
   const card = await cardEm(m, banco, { estado: "fazendo" });
@@ -5039,7 +5126,8 @@ test("mensagem entre etapas: um agente que vê o card responde já, só lendo; a
   assert.match(resposta.texto, /O que o dono escreveu:\n> e o CSV\?/);
   assert.match(resposta.texto, /NÃO altere arquivos/);
   assert.deepEqual(await linhas(banco, card.numero), [], "sem o 'Li.' que prometia a resposta");
-  assert.deepEqual((await pendentes(await eventos(banco, card.numero))).map((x) => x.texto), ["e o CSV?"], "segue para a próxima etapa");
+  assert.deepEqual(await pendentes(await eventos(banco, card.numero)), [], "respondida: a próxima etapa não a responde de novo");
+  assert.deepEqual((await tipos(banco, card.numero, "respondida")).map((e) => e.dados), [{ ids: [(await tipos(banco, card.numero, "mensagem"))[0].dados.id], entreEtapas: true }]);
 });
 
 test("mensagem no meio de uma fase do servidor: a linha diz o que ele faz, nada roda na worktree, e quem responde é o caminho de depois", { skip: semBanco }, async (t) => {

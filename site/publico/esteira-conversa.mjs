@@ -6,6 +6,8 @@ import { ICONE_SETA, tempoEmPalavras } from './passos-trilho.mjs';
 // Nome de cada etapa para o dono, em português comum; o id (grill, produto, dev, pr...) fica só no código.
 export const ROTULO_ETAPA = Object.freeze({
   grill: 'Entender', produto: 'Plano', design: 'Tela', aprovacao: 'Aprovação', dev: 'Fazer', qa: 'Testar', review: 'Conferir', seguranca: 'Segurança', pr: 'Revisar',
+  // O turno curto que responde ao dono com o card parado ou na fila (esteira.mjs, turnoDeResposta): não é etapa do trilho.
+  resposta: 'Responder',
 });
 const ESTADOS = ['feita', 'agora', 'falta'];
 // Onde o card trabalha, para o dono: o projeto ou o nome do repo em palavras ("dono/loja-nova" vira "Loja nova").

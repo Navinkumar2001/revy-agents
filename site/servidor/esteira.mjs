@@ -133,9 +133,19 @@ function comTela(arquivo) {
 export const SEM_ACESSO = "O Desenvolvedor precisa do Acesso completo: ele roda comandos, testes e git neste computador. Para ligar, clique no ícone da Revy perto do relógio e escolha \"Acesso completo…\".";
 const comAcesso = (raiz) => lerCliente(raiz).terminal === true;
 
+const podeDespachar = (raiz) => moduloLigado("desenvolvedor", raiz) && comAcesso(raiz);
 export function tiqueSeLigado(esteira, raiz) {
-  if (!esteira || !moduloLigado("desenvolvedor", raiz) || !comAcesso(raiz)) return null;
+  if (!esteira || !podeDespachar(raiz)) return null;
   return esteira.tique();
+}
+
+// O despachante do painel, depois do recuperar: a fila anda na hora (o card que entra na fila, a vaga que libera) e o relógio de
+// 1 min fica de rede (cards no limite, PRs, o que a volta na hora não pegou). Devolve o que para os dois.
+export function ligarDespachante(esteira, raiz, { intervalo = 60_000 } = {}) {
+  esteira.naHora?.(() => podeDespachar(raiz));
+  const relogio = setInterval(() => { tiqueSeLigado(esteira, raiz); }, intervalo);
+  relogio.unref?.();
+  return () => { clearInterval(relogio); esteira.naHora?.(null); };
 }
 
 // `deploy`: o leitor do deploy do motor ({ repo, situacao, publicarAgora }, ops/operacao/estado-do-deploy.mjs); sem ele não há "Publicar agora".
@@ -258,6 +268,9 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       // `etapa`: a linha conta o trabalho de uma etapa (testes, QA, Review) e vai para dentro do bloco de trabalho.
       andamento: andamento.map((e) => ({ id: e.id, texto: e.dados.texto, quando: e.quando, ...(e.dados.link && { link: e.dados.link }), ...(linhaDaEtapa(e.dados.chave) && { etapa: true }) })),
       fase: typeof fase?.texto === "string" ? fase : null,
+      // Quantas vezes o card respondeu ao dono (eventos respondida). A resposta de quem só lê (card travado, na fila, entre etapas)
+      // entra na conversa sem mudar o card: a tela relê as mensagens quando este número muda.
+      respostas: todos.filter((e) => e.tipo === "respondida").length,
       // Com a PR abrindo a esteira já recusa a troca.
       nivel: nivelDo(c),
       podeTrocarNivel: podeTrocarNivel(c) && fase?.nome !== "pr",

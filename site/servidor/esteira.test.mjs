@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { readFileSync, existsSync, statSync, utimesSync } from 'node:fs';
-import { tiqueSeLigado, ROTAS_POST_ESTEIRA, respondendoAoDono } from './esteira.mjs';
+import { ligarDespachante, tiqueSeLigado, ROTAS_POST_ESTEIRA, respondendoAoDono } from './esteira.mjs';
 import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
 import { criarConversas } from '../../ops/empresa/conversas.mjs';
@@ -225,6 +225,23 @@ test('card: entregas do plano com o estado dos eventos; spec sem "## Entregas" m
   await writeFile(join(pasta, 'spec.md'), '# Botão de exportar\n\n## Critérios de aceite\n\n1. A\n');
   const rapida = (await ler()).entregas;
   assert.deepEqual([rapida.total, rapida.feitas, rapida.itens[0].titulo, rapida.itens[0].estado, rapida.itens[0].commit], [1, 1, 'Botão de exportar', 'feita', 'e41c0a7'], 'rápida sem Plano: uma entrega só');
+});
+
+test('card: conta as respostas ao dono, para a tela reler a conversa quando quem só lê responde com o card parado', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'travou', etapa: 'dev', volta: 0, conversa: UUID, atualizado: 'q', sem_progresso: 0 };
+  const ev = (id, tipo, dados) => ({ id, card: 7, quando: `q${id}`, tipo, dados });
+  let lidos = [ev(1, 'mensagem', { id: 'm1', texto: 'o que houve?' })];
+  const banco = { consultar: async (sql, v) => ({ rows: /from esteira_eventos/.test(sql) ? lidos : (v?.find(Array.isArray) ?? [linha.estado]).includes(linha.estado) ? [linha] : [] }) };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const ler = async () => (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
+  const antes = await ler();
+  assert.equal(antes.respostas, 0);
+  lidos = [...lidos, ev(2, 'respondida', { ids: ['m1'] })];
+  const depois = await ler();
+  assert.equal(depois.respostas, 1);
+  assert.equal(depois.card.atualizado, antes.card.atualizado, 'o card em si não mudou: só o número avisa');
 });
 
 test('pergunta do Dev: aparece com o card fazendo, só a da rodada atual, e conta como esperando você', async (t) => {
@@ -569,6 +586,23 @@ test('tiqueSeLigado: com o módulo desligado em runtime nada é despachado', asy
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: false } }));
   assert.equal(tiqueSeLigado(esteira, raiz), null);
   assert.deepEqual(chamadas, ['tique']);
+});
+
+test('ligarDespachante: liga a fila na hora com a mesma conferência do relógio e desliga os dois', async (t) => {
+  const raiz = await fixture(t); let pode = null; const tiques = [];
+  const esteira = { naHora: (f) => { pode = f; }, tique: () => { tiques.push(1); return 1; } };
+  const desligar = ligarDespachante(esteira, raiz, { intervalo: 20 });
+  assert.equal(typeof pode, 'function');
+  assert.equal(pode(), true);
+  await new Promise((r) => setTimeout(r, 70));
+  assert.ok(tiques.length >= 1, 'o relógio de rede segue');
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: false } }));
+  assert.equal(pode(), false, 'módulo desligado em runtime: a fila na hora também para');
+  desligar();
+  assert.equal(pode, null);
+  const depois = tiques.length;
+  await new Promise((r) => setTimeout(r, 70));
+  assert.equal(tiques.length, depois);
 });
 
 test('sem Acesso completo (terminal: false): o Desenvolvedor aparece, explica e não roda', async (t) => {
