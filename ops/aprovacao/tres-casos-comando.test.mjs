@@ -98,11 +98,13 @@ test("clonar repositório pergunta, por qualquer caminho", (t) => {
   for (const c of ["gh repo fork x/y", "gh repo fork x/y --clone=false", "gh repo create x/y --private", "gh pr checkout 5", "git merge --ff-only FETCH_HEAD"]) assert.equal(cmd(c), null, c);
 });
 
-test("A1: comando longo se lê em menos de 100 ms", (t) => {
+// No GitHub a máquina tem metade da velocidade e é dividida: o dobro do tempo e mais tentativas. Uma expressão que relê o texto ainda passa disso.
+const LIMITE = process.env.CI ? 200 : 100, TENTATIVAS = process.env.CI ? 10 : 3;
+test("A1: comando longo se lê sem travar", (t) => {
   const { cmd } = montar(t);
   for (const p of ["cat a ", "a ", "-aaaa", "'x' ", "src/", "a|", "-f=a ", "-eyJaaaaaaaaaaa", "-----BEGIN A", "sk-a "]) for (const antes of ["cat ", "grep ", "git show ", "find ", "gh gist create ", "gh release create ", "git commit ", "git add "]) {
-    let ms = Infinity; for (let n = 0; n < 3 && ms > 100; n++) { const i = performance.now(); cmd((antes + p.repeat(20_000)).slice(0, 19_999)); ms = Math.min(ms, performance.now() - i); }
-    assert.ok(ms < 100, `${antes}${p}: ${ms.toFixed(0)} ms`);
+    let ms = Infinity; for (let n = 0; n < TENTATIVAS && ms > LIMITE; n++) { const i = performance.now(); cmd((antes + p.repeat(20_000)).slice(0, 19_999)); ms = Math.min(ms, performance.now() - i); }
+    assert.ok(ms < LIMITE, `${antes}${p}: ${ms.toFixed(0)} ms`);
   }
 });
 
