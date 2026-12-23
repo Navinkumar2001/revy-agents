@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
+import { linhaJson } from "../comum/linhas.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { EXECUCOES_COM_SIM } from "../aprovacao/rotinas.mjs";
 import { relativo, arquivoScriptsSim, pastaBackups } from "../comum/caminhos.mjs";
@@ -115,7 +116,7 @@ export async function rodarScript(raiz, { skill, acao, entrada, ponte = null, te
       let saida, buf = "", err = "", estourou = false, acabou = false;
       const terminar = (r) => { if (acabou) return; acabou = true; clearTimeout(timer); fim({ ...r, ms: ms() }); };
       const timer = setTimeout(() => { estourou = true; filho.kill("SIGKILL"); }, tempoMs);
-      const escrever = (obj) => { if (!filho.stdin.destroyed) filho.stdin.write(JSON.stringify(obj) + "\n"); };
+      const escrever = (obj) => { if (!filho.stdin.destroyed) filho.stdin.write(linhaJson(obj)); };
       filho.stdin.on("error", () => {});
       escrever({ entrada, ensaio: ensaio === true });
 

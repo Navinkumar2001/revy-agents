@@ -1,10 +1,10 @@
 // O Connect MCP tem executor e shell remotos. Aqui o agente só vê as tools escolhidas do app: leituras e escritas.
 // No modo busca (BRAIN_COMPOSIO_BUSCA=1, o chat do Claude Code) elas ficam atrás de duas tools: composio-busca.mjs.
-import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { lerIntegracoesAtivas, ehLeituraComposio, ehEscritaComposio } from './integracoes.mjs';
+import { linhas } from "../comum/linhas.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { REVY } from '../agente/agentes.mjs';
 import { contasDoRegistro, lerDonas, listarAtivas, sincronizarContas } from './composio-donas.mjs';
@@ -271,7 +271,7 @@ async function iniciar() {
   const soLeitura = process.env.BRAIN_SO_LEITURA === '1';
   const leituras = criarLeituras({ tools: ferramentasDoAdaptador(i.tools, soLeitura), cache: cacheEmDisco(join(raiz, 'estado', 'cache', 'composio-definicoes.json')), contas, toolkitDe: t => appDe[t] ?? toolkitPeloNome(t), chamar });
   const responder = criarServidor({ leituras, busca: process.env.BRAIN_COMPOSIO_BUSCA === '1', toolkitDe: t => appDe[t] ?? toolkitPeloNome(t) });
-  for await (const linha of createInterface({ input: process.stdin })) {
+  for await (const linha of linhas(process.stdin)) {
     let msg;
     try { msg = JSON.parse(linha); } catch { continue; }
     const resposta = await responder(msg);
