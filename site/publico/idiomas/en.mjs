@@ -1306,7 +1306,6 @@ export default {
   "pedidos esperando": "requests waiting",
   "Configurar {1}": "Set up {1}",
   "Criar um agente": "Create an agent",
-  "Um para cada área: contas, agenda, vendas.": "One for each area: bills, calendar, sales.",
   "Não deu para carregar a equipe.": "Couldn't load the team.",
   "Nada esperando por você.": "Nothing waiting for you.",
   "Aprovar spec": "Approve spec",
