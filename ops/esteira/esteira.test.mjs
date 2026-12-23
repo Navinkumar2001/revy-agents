@@ -516,6 +516,21 @@ test("grill normal ou sem nível: grava o nível e segue para o Produto como sem
   }
 });
 
+test("o motivo do nível: o Grill diz no marcador e fica no evento, com segredo tapado; com o nível do dono, ou sem motivo, nada", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const [marcador, doDono, espera] of [
+    [{ nivel: "cuidadosa", porque: "Mexe no login" }, null, "Mexe no login"],
+    [{ nivel: "cuidadosa", porque: "Usa ghp_abcdefghijklmnopqrstuvwxyz0123456789AB" }, null, "•••"],
+    [{ nivel: "normal" }, null, null], [{ nivel: "normal", porque: "Tela nova" }, "cuidadosa", null],
+  ]) {
+    let numero;
+    const m = montar(t, banco, { rodar: { grill: async (o) => { numero = o.card.numero; if (doDono) await mudar(banco, numero, { nivel: doDono }); return grillCom(marcador)(o); } } });
+    await m.esteira.criarCard(PEDIDO); await m.esteira.ocioso();
+    const l = (await tipos(banco, numero, "nivel")).map((e) => e.dados);
+    assert.deepEqual(l, espera ? [{ de: null, para: marcador.nivel, por: "grill", motivo: espera }] : [], JSON.stringify(marcador));
+  }
+});
+
 test("painel reiniciado com o grill rápido fechando: ou o card já está na fila, ou o grill reabre; o Dev roda uma vez", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   // O brain preso segura o concluir depois da escrita: é o painel que morre ali.
@@ -1647,7 +1662,7 @@ test("entregas: cada lote que passa na checagem marca as entregas dele como feit
   await rodada(m);
   m.git.cabeca = "bbbbbbb";
   await rodada(m);
-  assert.deepEqual((await tipos(banco, card.numero, "entregas")).map((e) => e.dados), [{ de: 0, ate: 2, commit: "aaaaaaa" }, { de: 2, ate: 3, commit: "bbbbbbb" }]);
+  assert.deepEqual((await tipos(banco, card.numero, "entregas")).map((e) => e.dados), [{ de: 0, ate: 2, total: 3, commit: "aaaaaaa" }, { de: 2, ate: 3, total: 3, commit: "bbbbbbb" }]);
   assert.match(m.chamadas[0].texto, /Trabalhe nos tickets 1 a 2 do "## Entregas" do spec/);
 });
 
@@ -1657,7 +1672,7 @@ test("entregas: a rápida, sem Plano, é uma entrega só; a checagem que passa g
   const card = await cardEm(m, banco, { nivel: "rapida" });
   m.git.cabeca = "ccccccc";
   await rodada(m);
-  assert.deepEqual((await tipos(banco, card.numero, "entregas")).map((e) => e.dados), [{ de: 0, ate: 1, commit: "ccccccc" }]);
+  assert.deepEqual((await tipos(banco, card.numero, "entregas")).map((e) => e.dados), [{ de: 0, ate: 1, total: 1, commit: "ccccccc" }]);
 });
 
 test("ticketsJuntos corta o lote: com 2, um lote de 3 vira duas voltas; com 3, uma", { skip: semBanco }, async (t) => {
