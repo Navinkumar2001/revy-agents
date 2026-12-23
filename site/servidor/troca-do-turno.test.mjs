@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { trocaDoTurno } from './troca-do-turno.mjs';
+import { comHora, trocaDoTurno } from './troca-do-turno.mjs';
 
 const pergunta = { role: 'user', texto: 'roda os testes' }, fala = { role: 'assistant', texto: 'Pronto.', modelo: 'claude-code', uso: { contexto: 1 } };
 
@@ -33,4 +33,10 @@ test('trocaDoTurno: a resposta do turno curto à mensagem do meio vem logo depoi
   ]);
   // Sem partes (turno sem corte), também no fim.
   assert.deepEqual(trocaDoTurno(pergunta, { noMeio: r.noMeio, respostaAoMeio: r.respostaAoMeio }, fala).map((m) => m.texto), ['leia os 7', 'quantos já leu?', 'resumo', 'Li 6 de 7.']);
+});
+
+test('comHora: a pergunta leva a hora em que chegou, a última a do fim, e a parte de antes da mensagem do meio a hora dela', () => {
+  const r = { noMeio: [{ id: 'm1', texto: 'e agora?', quando: 50 }], partes: [{ fala: 'Lendo.' }, { meio: 'm1' }, { fala: 'Pronto.' }] };
+  assert.deepEqual(comHora(trocaDoTurno({ role: 'user', texto: 'oi' }, r, { role: 'assistant', texto: 'Pronto.' }), 10, 90).map((m) => [m.texto, m.quando]), [['oi', 10], ['Lendo.', 50], ['e agora?', 50], ['Pronto.', 90]]);
+  assert.deepEqual(comHora([{ role: 'assistant', texto: 'Oi.' }], 10, 90).map((m) => m.quando), [90]);
 });

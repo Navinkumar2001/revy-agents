@@ -40,7 +40,7 @@ import { lerPassos, lerTurnoAtual, lerTurnos, registrarPasso as gravarPasso } fr
 import { fimDaSaida } from '../publico/passos.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { criarRetomada, criarTurnosEmCurso, matarClaudeOrfao, notaDoContinuar, PASTA_DOS_TURNOS } from './retomar-chat.mjs';
-import { trocaDoTurno } from './troca-do-turno.mjs';
+import { comHora, trocaDoTurno } from './troca-do-turno.mjs';
 import { gastoNoGateway, turnoNoGateway } from '../../ops/agente/turno-no-gateway.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
 import { criarExecutorDeRotinas } from '../../ops/rotinas/executor-claude.mjs';
@@ -351,6 +351,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
   // pendentes (`naoLida`), para não sumirem se a página recarregar antes da resposta HTTP. A página viva as põe de volta na fila
   // dela e o próximo salvar regrava a conversa sem elas; a que abre depois as mostra com o botão Mandar (conversa.js).
   const pendentesDoMeio = (r) => (Array.isArray(r?.naoLidas) ? r.naoLidas : []).filter(m => typeof m?.texto === 'string' && m.texto.trim()).map(m => ({ role: 'user', texto: m.texto, naoLida: true, ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.anexos?.length && { anexos: m.anexos.map(nome => ({ nome })) }) }));
+  const horaDaTroca = (agente, falas, desde) => (agente && esteiraLigada() && chatLigado(raiz, agente) ? comHora(falas, desde, agora()) : falas);
   const gravarRetomado = async (t, r) => {
     const anexos = Array.isArray(t.anexos) && t.anexos.length ? t.anexos.map(nome => ({ nome })) : null;
     const pergunta = { role: 'user', texto: t.texto ?? '', ...(typeof t.skill === 'string' && { skill: t.skill }), ...(anexos && { anexos }), ...(t.sobre && { tarefa: t.sobre.numero }) };
@@ -359,7 +360,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
     const fala = { role: 'assistant', texto, ...(modelo && { modelo }), ...(Number.isFinite(r.custo) && { custo: r.custo }), ...(r.uso && { uso: r.uso }), ...(r.interrompido && { interrompido: true, continuar: r.continuar }), retomada: true };
     const comConta = t.motor === 'claude-code' && typeof t.conta === 'string' && contasClaudeLigado();
     try {
-      await conversas.registrar(t.dono, { id: t.conversa, projeto: typeof t.projeto === 'string' ? t.projeto : null, modelo: t.motor === 'claude-code' ? (t.modelo ?? null) : (t.escolha?.modelo ?? null), esforco: (t.motor === 'claude-code' ? t.esforco : t.escolha?.esforco) ?? null, ...(t.agente && { agente: t.agente }), ...(comConta && { contaClaude: t.conta }), mensagens: [...trocaDoTurno(pergunta, r, fala), ...pendentesDoMeio(r)] });
+      await conversas.registrar(t.dono, { id: t.conversa, projeto: typeof t.projeto === 'string' ? t.projeto : null, modelo: t.motor === 'claude-code' ? (t.modelo ?? null) : (t.escolha?.modelo ?? null), esforco: (t.motor === 'claude-code' ? t.esforco : t.escolha?.esforco) ?? null, ...(t.agente && { agente: t.agente }), ...(comConta && { contaClaude: t.conta }), mensagens: [...horaDaTroca(t.agente, trocaDoTurno(pergunta, r, fala), t.comecou ?? t.desde), ...pendentesDoMeio(r)] });
     } catch (e) { if (!e?.status) console.error(`Painel: a conversa retomada não foi gravada: ${e?.message ?? e}`); }
     // Resposta copiada do gateway: o turno não passou pelo agente.enviar, que diria ao outro motor o que ele perdeu.
     if (r.recuperada) criarVisto({ raiz }).respondeu('gateway', t.conversa, trocaDe(t.texto, r), segredosPadrao());
@@ -1807,7 +1808,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
             // As mensagens que o Claude leu no meio do turno ficam onde ele as leu, entre os blocos da resposta (troca-do-turno.mjs).
             const fala = {role:'assistant',texto:r.mensagem,modelo:r.modelo,...(r.uso && {uso:r.uso})};
             // A apresentação não grava a pergunta: o pedido escondido nunca é mensagem do dono.
-            try { await conversas.registrar(quem,{id:dados.conversa,projeto:typeof dados.projeto === 'string' ? dados.projeto : null,modelo:modeloCC,esforco:dados.esforco ?? null,...(motor && {agente:motor.agente}),...(comConta && {contaClaude:conta}),mensagens:desfazerApresentacao ? [fala] : [...trocaDoTurno(pergunta,r,fala),...pendentesDoMeio(r)]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
+            try { await conversas.registrar(quem,{id:dados.conversa,projeto:typeof dados.projeto === 'string' ? dados.projeto : null,modelo:modeloCC,esforco:dados.esforco ?? null,...(motor && {agente:motor.agente}),...(comConta && {contaClaude:conta}),mensagens:desfazerApresentacao ? horaDaTroca(motor?.agente,[fala]) : [...horaDaTroca(motor?.agente,trocaDoTurno(pergunta,r,fala),pedidoEm),...pendentesDoMeio(r)]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
             desfazerApresentacao?.concluir();
             await proporDaFala(quem,motor,r.mensagem);
             avisoDeAgente.avisar({pessoa:quem,agente:motor?.agente ?? null,evento:'resposta',titulo:RESPONDEU,conversa:dados.conversa}).catch(() => {});
