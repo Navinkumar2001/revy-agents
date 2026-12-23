@@ -896,6 +896,50 @@ test('Novo: modelo por cima do que a pessoa escreveu tem Desfazer; trocar de mod
   assert.equal(await p.getByRole('button', { name: 'Desfazer' }).count(), 0);
 });
 
+test('Novo: Melhorar com IA troca o texto no campo, tem Desfazer, e a frase curta da IA vai no Criar', { skip: !CHROME, timeout: 60000 }, async t => {
+  const ia = iaFalsa();
+  const { p, posts } = await subir(t, { caminho: '/agentes/novo', rotas: ia.rotas });
+  const texto = p.getByLabel('O que ele deve fazer?');
+  await botaoIa(p).click();
+  await p.locator('.toast').waitFor();
+  assert.equal(ia.pedidos.length, 0, 'sem nada escrito não chama a IA');
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'texto');
+  await p.getByLabel('Nome').fill('Nutricionista');
+  await texto.fill('anota o que eu como. e avisa de noite');
+  await botaoIa(p).click();
+  await p.getByRole('button', { name: 'Desfazer' }).waitFor();
+  assert.equal(await texto.inputValue(), SUGESTAO.instrucoes);
+  assert.deepEqual(ia.pedidos[0].corpo, { nome: 'Nutricionista', faz: 'anota o que eu como.', instrucoes: 'anota o que eu como. e avisa de noite' });
+  assert.ok(ia.pedidos[0].csrf);
+  await p.getByRole('button', { name: 'Desfazer' }).click();
+  assert.equal(await texto.inputValue(), 'anota o que eu como. e avisa de noite');
+  await botaoIa(p).click();
+  await p.waitForFunction((x) => document.getElementById('texto').value === x, SUGESTAO.instrucoes);
+  await criarNo(p);
+  await p.waitForURL(/\/conversa\?agente=/);
+  const { dados } = posts.find((x) => x.corpo?.dados).corpo;
+  assert.equal(dados.faz, SUGESTAO.faz); assert.equal(dados.instrucoes, SUGESTAO.instrucoes);
+});
+
+test('Novo: Melhorar com IA espera com o campo travado, cancela no mesmo botão e mostra o erro sem perder o texto', { skip: !CHROME, timeout: 60000 }, async t => {
+  let soltar; const segura = new Promise((ok) => { soltar = ok; });
+  const ia = iaFalsa({ segura }, { status: 502, json: { erro: 'O modelo não respondeu.' } });
+  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: ia.rotas, largura: 390 });
+  const texto = p.getByLabel('O que ele deve fazer?');
+  await texto.fill('cuida das compras');
+  await botaoIa(p).click();
+  await p.getByRole('button', { name: 'Cancelar' }).waitFor();
+  assert.equal(await texto.evaluate((x) => x.readOnly), true);
+  await p.getByRole('button', { name: 'Cancelar' }).click();
+  soltar();
+  assert.equal(await texto.evaluate((x) => x.readOnly), false);
+  await botaoIa(p).click();
+  await p.getByText('O modelo não respondeu.').waitFor();
+  assert.equal(await texto.inputValue(), 'cuida das compras');
+  assert.ok((await botaoIa(p).boundingBox()).height >= 44);
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
 test('Espera: Criar mostra o anel e a etapa do servidor com o formulário travado; a recusa tira o anel, mostra o erro e destrava', { skip: !CHROME, timeout: 60000 }, async t => {
   const etapa = { atual: null }, { segura, soltar } = segurar();
   const { p } = await subir(t, { caminho: '/agentes/novo', largura: 390, altura: 844, rotas: async (ctx) => {
