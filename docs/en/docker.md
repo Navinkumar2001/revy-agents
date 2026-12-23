@@ -189,7 +189,7 @@ To update by itself every night, run `crontab -e` and add this line with the rig
 restarts; if Revy is stopped, it leaves it alone.
 
 ```
-30 4 * * * /home/you/brain-motor/ops/docker/atualizar.sh >> "$HOME/revy-atualizar.log" 2>&1
+30 4 * * * /home/you/revy/ops/docker/atualizar.sh >> "$HOME/revy-atualizar.log" 2>&1
 ```
 
 On Windows, do it by hand: `docker compose exec revy revy backup`, then `git pull` and `docker compose up -d --build`.

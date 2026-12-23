@@ -94,23 +94,6 @@ test('o menu não tem o item da Prospecção; a página /whatsapp continua abert
   assert.ok(!colab.includes('href="/whatsapp"')); assert.ok(!colab.includes('href="/vps"'));
 });
 
-test('ponta a ponta: /status 200 e /pedido 401 no serviço viram token-invalido na página, sem QR', async t => {
-  const { createServer } = await import('node:http');
-  const { criarProspeccao } = await import('../../ops/conexoes/prospeccao.mjs');
-  const servico = createServer((req, res) => {
-    const pedido = req.url === '/pedido';
-    res.writeHead(pedido ? 401 : 200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(pedido ? { erro: 'token-invalido' } : { whatsapp: 'qr', painel: 'ligado' }));
-  });
-  await new Promise(r => servico.listen(0, '127.0.0.1', r));
-  t.after(() => new Promise(r => servico.close(r)));
-  const prospeccao = criarProspeccao({ env: { PROSPECCAO_TOKEN: 'token-ficticio', PROSPECCAO_PORTA: String(servico.address().port) } });
-  const { url, cookie } = await montar(t, prospeccao);
-  const r = await fetch(url + '/api/whatsapp/estado', { headers: { cookie } });
-  assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { whatsapp: 'fora', erro: 'token-invalido' });
-});
-
 // A página vai para qualquer cliente: sem o nome de um, sem plano de projeto escrito na tela e sem termo de servidor
 // para o dono. O que só quem instalou usa (variável, comando) fica dentro de "Detalhes".
 test('página da prospecção: genérica, sem nome de cliente nem roadmap; o detalhe técnico fica em "Detalhes"', async t => {

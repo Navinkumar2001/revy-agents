@@ -6,7 +6,7 @@ This file is for a code agent (Claude Code, Codex or similar) to follow on someo
 Follow the sections in order. Each step says what to run, what the output means and where to stop so the person can act.
 The easiest way to try Revy is Docker: see [docker.md](docker.md). This guide installs it straight on the machine.
 
-In the commands, `<motor>` is the folder of the clone (`brain-motor`) and `<workspace>` is the data folder (`~/brain`, if
+In the commands, `<motor>` is the folder of the clone (`revy`) and `<workspace>` is the data folder (`~/brain`, if
 nobody chose another). Run everything from inside `<motor>`. The installer prints in the installation's
 language, English unless `REVY_IDIOMA=pt`; the messages quoted here are the English ones. Commands and options keep their
 Portuguese names (`senha` is password, `atualizar` is update), and so does the output of `diagnostico.mjs`.
@@ -144,9 +144,6 @@ error means Docker is closed).
 
 ## 3. Clone
 
-The engine is private. The person needs a GitHub account invited to the `gacherubini/revy` repository: whoever gave
-them this file sends the invitation.
-
 Signing in happens in the person's terminal. It opens the browser, and you don't see the token:
 
 ```bash
@@ -161,7 +158,7 @@ The home folder is fine.
 
 ```bash
 gh repo clone gacherubini/revy
-cd brain-motor
+cd revy
 git checkout --detach estavel
 npm ci
 ```

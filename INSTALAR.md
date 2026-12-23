@@ -5,7 +5,7 @@
 Este arquivo é para um agente de código (Claude Code, Codex ou parecido) seguir no computador de outra pessoa.
 Siga as seções na ordem. Cada passo diz o que rodar, o que a saída quer dizer e onde parar para a pessoa agir.
 
-Nos comandos, `<motor>` é a pasta do clone (`brain-motor`) e `<workspace>` é a pasta dos dados (`~/brain`, se ninguém
+Nos comandos, `<motor>` é a pasta do clone (`revy`) e `<workspace>` é a pasta dos dados (`~/brain`, se ninguém
 escolheu outra). Rode tudo de dentro de `<motor>`.
 
 ## Antes de começar: regras
@@ -140,9 +140,6 @@ número; erro quer dizer Docker fechado).
 
 ## 3. Clonar
 
-O motor é privado. A pessoa precisa de uma conta no GitHub com convite para o repositório `gacherubini/revy`:
-quem passou este arquivo para ela faz o convite.
-
 O login é no terminal da pessoa. Ele abre o navegador, e você não vê o token:
 
 ```bash
@@ -157,7 +154,7 @@ OpenClaw). A pasta pessoal serve.
 
 ```bash
 gh repo clone gacherubini/revy
-cd brain-motor
+cd revy
 git checkout --detach estavel
 npm ci
 ```

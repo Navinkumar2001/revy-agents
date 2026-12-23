@@ -1,0 +1,67 @@
+# Runs the whole test suite on every pull request, forks included, and on every push to main: six parts at the same time,
+# browser tests included. The `tests` job at the end is the one to require in the branch rules: it is green only if all parts are.
+# It uses no secrets and only read permission: code from a fork runs here, so keep it that way (never pull_request_target).
+name: tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  # Each push to main keeps its own run: an installation can wait for the tests of that exact commit before updating.
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  part:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_USER: teste, POSTGRES_PASSWORD: teste, POSTGRES_DB: brain_teste }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U teste -d brain_teste" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      BRAIN_DB_URL_TESTE: postgres://teste:teste@localhost:5432/brain_teste
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: "24", cache: npm }
+      - run: npm ci --no-audit --no-fund
+      # The desktop tests need only its production packages; Electron is not downloaded.
+      - run: npm ci --prefix desktop --omit=dev --ignore-scripts --no-audit --no-fund
+      - id: pw
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - run: npx playwright install --no-shell chromium
+      - name: Tests
+        run: |
+          # Chrome's sandbox needs this on Ubuntu 24.04.
+          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
+          git config --global user.name tests
+          git config --global user.email tests@users.noreply.github.com
+          export CHROME_PATH="$(node -p "require('playwright').chromium.executablePath()")"
+          mapfile -t files < <(node ops/operacao/suite-noturna.mjs arquivos inteira)
+          timeout 17m node --test --test-concurrency=2 --test-timeout=180000 --test-shard="${{ matrix.part }}/${{ strategy.job-total }}" \
+            --test-reporter=dot --test-reporter-destination=stdout \
+            --test-reporter=tap --test-reporter-destination="$RUNNER_TEMP/saida.tap" "${files[@]}"
+      - name: Tests that failed
+        if: failure()
+        run: node ops/operacao/suite-noturna.mjs falhas "$RUNNER_TEMP/saida.tap" --raiz "$PWD" | tee -a "$GITHUB_STEP_SUMMARY" || true
+  tests:
+    needs: part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: test "${{ needs.part.result }}" = success

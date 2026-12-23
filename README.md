@@ -1,31 +1,144 @@
-# brain-motor (motor da Revy)
+<h1 align="center">
+  <img src="site/publico/personagens/revy.png" alt="" width="132"><br>
+  Revy
+</h1>
 
-O motor da Revy: um agente de IA que conhece o dono, lê os sistemas dele e pede um "sim" antes de agir fora.
-O mesmo código serve todo cliente; cada cliente tem um repo de **workspace** (pessoas, skills, projetos, `.env`).
-Junta o que antes eram três repos: este, o `elio/revy-motor` (painel Revy) e o `elio/revy-site` (landing).
+<p align="center">
+  <strong>A team of AI agents for your company and your day, on your own computer.</strong><br>
+  Give each one a job, connect your apps, and they get on with it while you are away.
+</p>
 
-**Quem mexe no código, humano ou agente, começa pelo [`AGENTS.md`](AGENTS.md):** mapa de pastas, fluxo da mensagem,
-como testar, convenções e regras de deploy.
+<p align="center">
+  <a href="#install"><strong>Install</strong></a>
+  &nbsp; · &nbsp;
+  <a href="#try-it-with-made-up-data">Try the demo</a>
+  &nbsp; · &nbsp;
+  <a href="https://revy-agents.g-cherubini.workers.dev">Website</a>
+  &nbsp; · &nbsp;
+  <a href="https://github.com/gacherubini/revy/discussions">Discussions</a>
+  &nbsp; · &nbsp;
+  <a href="README.pt.md">Português</a>
+</p>
 
-**Para instalar o brain no computador de alguém**, um agente de código segue o [`INSTALAR.md`](INSTALAR.md).
+<p align="center">
+  <img src="docs/midia/revy.gif" alt="Revy: the team, a chat about the day, the routines calendar and a new agent" width="900">
+</p>
 
-## Rodar
+> [!WARNING]
+> On Docker, the agents have a shell and it doesn't ask. Your “yes” covers the apps you connect, not commands inside the
+> container. [What a command can reach](#security), and how to turn it off.
+
+## What works
+
+- **Agents with a job.** Create one for finance, one for support, one for your diet. Each has its own accounts, memory and
+  character, and they can ask each other for help.
+- **A Developer that works like a small team.** Ask in the chat. It plans the task, you approve the plan, and it writes, tests,
+  reviews and checks security. A board shows which agent has each task. It opens the PR; merging is up to you.
+- **Routines.** “Every day at 8, summarize my email.” “When someone opens a PR in this repo, review it.” A calendar shows
+  what ran, what failed and what comes next.
+- **Memory you can read.** What it learns about you is kept in Markdown files, in a folder that is yours.
+- **Any model you have.** Claude with your Pro or Max plan, DeepSeek with a key, and others through OpenCode. Pick the model
+  and the effort for each agent.
+- **You choose how much it does alone.** Out of the box, an agent asks before it sends an email, creates an event or opens a
+  PR. Turn on “Acts on its own” for the ones you trust: they still ask before spending money, deleting something for good or
+  touching passwords and access.
+- **Connected apps.** Gmail, Calendar, Drive, GitHub, WhatsApp, any MCP server and a browser of its own.
+- **More than one person.** One owner and as many people as you want, each with a private area.
+- **A spending limit.** Calls per turn, and money per person per day.
+
+The dashboard and the agents speak English and Portuguese.
+
+<p align="center">
+  <img src="docs/midia/board.png" alt="The Developer board: one column per agent, with the tasks each one has and what is waiting for you" width="900">
+</p>
+
+## Install
+
+You need Git, Docker with Compose 2 (keep Docker Desktop running on Windows and Mac), 4 GB of memory, 8 GB of free disk and
+a model:
+
+- a **Claude account** (Pro or Max) is enough for the chat in the dashboard and for the Developer;
+- a **DeepSeek key** is enough for the chat too, and it is what Telegram and routines run on.
+
+Either one gets you started. Composio and GitHub, the other two steps in Settings, can wait.
 
 ```sh
-npm ci
-export BRAIN_WORKSPACE=/caminho/absoluto/do/workspace
-node --env-file="$BRAIN_WORKSPACE/.env" site/servidor/server.mjs     # painel em 127.0.0.1:8787
-bash ops/agente/gateway.sh config validate                           # gera e valida a config do gateway
-node ops/operacao/servico.mjs units                                  # units do systemd em <workspace>/estado/systemd
+git clone https://github.com/gacherubini/revy.git revy
+cd revy
+docker compose up -d           # the first time builds the image: about 5 minutes
+docker compose logs -f revy    # address, username and the initial password. Ctrl+C leaves the log
 ```
 
-## Mais
+Open http://localhost:8787, sign in and connect the model in **Settings**.
 
-- `landing/`: a landing da Revy, estática, em https://revy-ai.pages.dev (`landing/README.md`).
-- `docs/docker.md`: a Revy inteira com `docker compose up -d`.
-- `docs/demo.md`: uma instalação com dados fictícios, para gravar vídeo e mostrar o produto.
-- `docs/arquitetura.md`, `docs/glossario.md`: fluxo, permissões e vocabulário.
-- `docs/negocio/`, `docs/produto/`: plano 2027 e propostas de produto.
-- `docs/motor/painel-revy-dez-2026.md`: notas do painel Revy e dos campos `ocultar` e `terminal`.
-- Deploy: a VPS segue o canal de `config/cliente.json` (`canalMotor`); no canal `main`, commit novo espera 10 min
-  ou, com `esperarTestes: true`, o `testes.yml` verde no GitHub (`ops/operacao/deploy.mjs`). A VPS do primeiro cliente roda este repo em `~/motor` desde 03/12/2026.
+### Try it with made-up data
+
+```sh
+REVY_DEMO=1 REVY_PORTA=8788 docker compose -p revy-demo up -d
+```
+
+In PowerShell, on Windows:
+
+```powershell
+$env:REVY_DEMO="1"; $env:REVY_PORTA="8788"; docker compose -p revy-demo up -d
+Remove-Item Env:REVY_DEMO, Env:REVY_PORTA
+```
+
+It runs next to your own Revy. To delete it: `docker compose -p revy-demo down -v`.
+
+### Desktop app
+
+The installers are in [revy-releases](https://github.com/gacherubini/revy-releases/releases/latest). They aren't signed yet, so
+the system warns you the first time.
+
+| | Runs on this computer | Opens a Revy on your server |
+| --- | --- | --- |
+| Windows | Yes | Yes |
+| Mac | Use Docker for now; the app is being tested | Yes |
+| Linux | Use Docker | Use the browser |
+
+Updating, backups, a VPS and your own domain with HTTPS are in [docs/en/docker.md](docs/en/docker.md). To install straight on
+your computer, point your code agent at [docs/en/install.md](docs/en/install.md) (in Portuguese, [INSTALAR.md](INSTALAR.md)).
+
+## How it works
+
+```
+Telegram / dashboard ──► gateway (OpenClaw) ──► agent ──► tools
+                                                  │       (brain MCP, Composio, browser, your MCPs)
+                                                  ▼
+                                      effect outside the chat?
+                                          │            │
+                                         no           yes ──► asks for your "yes" ──► you approve ──► runs
+                                          ▼
+                                       answers
+```
+
+- **Engine** (this repo): gateway, MCP servers, dashboard, timer and approvals.
+- **Workspace** (a folder on your computer): memory, people, skills, projects and `.env`. Revy creates it on the first start.
+  Backing it up to a private repo of yours is optional.
+
+It is Node 24 with no build step, Postgres, OpenClaw and MCP, with plain HTML, CSS and JS in the dashboard. More in
+[docs/en/arquitetura.md](docs/en/arquitetura.md).
+
+The code, comments and commit history of concepts use Portuguese names, like `esteira` for pipeline. The
+[glossary](docs/en/glossario.md) translates them.
+
+## Security
+
+The permission model is in [docs/en/arquitetura.md](docs/en/arquitetura.md#permission-model). Found a
+vulnerability? Follow [SECURITY.md](SECURITY.md) and don't open a public issue.
+
+**On Docker, the agents have a shell, and it doesn't ask.** Your Revy, Claude in the chat and the Developer run commands inside
+the container without waiting for your "yes", which covers the tools of your connected apps. A command can reach everything in
+the container: Revy's files and keys, the sessions you signed in to, the backups, the internet and the network services of
+your computer. It can't reach your computer's folders. Turn it off with `docker compose exec revy revy terminal desligar`
+and `docker compose restart revy`; what changes is in
+[What the agents can reach](docs/en/docker.md#what-the-agents-can-reach).
+
+## Contributing
+
+Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE). What comes from others, and under which license, is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The name "Revy" isn't part of the license: forks need another name.
