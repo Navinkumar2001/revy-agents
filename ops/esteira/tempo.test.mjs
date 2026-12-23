@@ -92,6 +92,19 @@ test("devolvido: o que falta é um conserto e as conferências de novo; duas eta
   assert.ok(x.max < r.max, JSON.stringify(x));
 });
 
+test("revisão de verdade: juntas contam a mais longa; uma depois da outra soma as duas, e o tempo de uma não desconta da outra", () => {
+  const ligadas = { ...LIGADAS, seguranca: true }, historico = varios(12).map((p) => ({ ...p, ms: { ...p.ms, review: 10 * MIN, seguranca: 10 * MIN, qa: 8 * MIN } }));
+  const ver = (eventos, agora, etapa = "review") => tempoDoCard({ card: card({ etapa }), eventos, ligadas, partes: 2, historico, agora: +em(agora) });
+  const juntas = [ev("etapa", 0, { etapa: "review", despacho: "a" }), ev("etapa", 0, { etapa: "seguranca", despacho: "a" })];
+  const separadas = [ev("etapa", 0, { etapa: "review", despacho: "a", depois: ["seguranca"] })];
+  assert.deepEqual([ver(juntas, 0).min, ver(juntas, 0).max], [15, 20], "10 + 8 + 1 da PR = 19");
+  assert.deepEqual([ver(separadas, 0).min, ver(separadas, 0).max], [25, 30], "10 + 10 + 8 + 1 = 29");
+  const fechou = [...separadas, gasto("review", 10, 10), ev("review", 10), ev("etapa", 10, { etapa: "seguranca", despacho: "a" })];
+  assert.deepEqual([ver(fechou, 10).min, ver(fechou, 10).max], [15, 20], "a Segurança só começou: 10 + 8 + 1");
+  const umaFechou = [...juntas, gasto("review", 6, 6), ev("review", 6)];
+  assert.deepEqual([ver(umaFechou, 6).min, ver(umaFechou, 6).max], [10, 15], "a Segurança já rodou 6: 4 + 8 + 1 = 13");
+});
+
 test("parecidos: nível obrigatório; repo, modelo e tamanho só apertam enquanto sobra gente", () => {
   const h = [...varios(8), ...varios(8, { repo: "x/y" }), ...varios(3, { modelo: "outro" }), ...varios(9, { nivel: "rapida" })];
   assert.equal(parecidos(h, { nivel: "normal", repo: "a/b", modelo: "claude-code", partes: 2 }).length, 8);

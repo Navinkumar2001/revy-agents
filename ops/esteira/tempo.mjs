@@ -1,6 +1,7 @@
 // Quanto falta de trabalho num card: uma faixa em minutos tirada dos cards terminados parecidos, por percentis; com poucos parecidos,
 // só `curta`, `media` ou `longa`. Funções puras. Conta trabalho (processos `claude` e a checagem), nunca a fila nem a espera do dono.
 import { ETAPAS } from "./config.mjs";
+import { ehFecho } from "./etapas.mjs";
 import { nivelDo } from "./nivel.mjs";
 import { CONFERENCIAS, PESOS, caminhoDoCard, emAndamento, partesDoCard, proximasEtapas, voltaAberta } from "./progresso.mjs";
 
@@ -129,8 +130,13 @@ export function tempoDoCard({ card, eventos = [], ligadas, partes = null, histor
   const grupos = caminhoDoCard(card, ligadas, proxima), abertas = emAndamento(card, eventos), doDev = grupos.findIndex((g) => g.includes("dev"));
   let aqui = grupos.findIndex((g) => g.includes(card.etapa));
   if (aqui < 0) aqui = CONFERENCIAS.includes(card.etapa) ? doDev : doDev - 1; // etapa que o Configurar desligou no meio
-  // Num grupo de duas, a que já fechou não conta mais.
-  const atual = abertas.length ? abertas : grupos[aqui].includes(card.etapa) ? grupos[aqui] : [card.etapa];
+  // Num grupo de duas, a que já fechou não conta mais (com o card parado no limite, só falta a outra).
+  const ultimo = (etapa, tipos) => eventos.findLastIndex((e) => tipos.includes(e.tipo) && e.dados?.etapa === etapa);
+  const fechada = (etapa) => eventos.findLastIndex((e) => ehFecho(e, etapa)) > Math.max(ultimo(etapa, ["etapa"]), ultimo("dev", ["etapa"]));
+  const doGrupo = grupos[aqui].includes(card.etapa) ? grupos[aqui].filter((e) => !fechada(e)) : [];
+  const atual = abertas.length ? abertas : doGrupo.length ? doGrupo : [card.etapa];
+  // Sem memória para as duas, uma roda depois da outra: a primeira diz quem vem (`depois`).
+  const naVez = abertas.length ? (eventos.findLast((e) => e.tipo === "etapa")?.dados?.depois ?? []).filter((e) => !atual.includes(e)) : [];
   const depois = grupos.slice(aqui + 1), conferencias = grupos.filter((g) => CONFERENCIAS.includes(g[0]));
   const corrige = voltaAberta(card, eventos) !== null, jaVoltou = eventos.some(daConferencia);
   const falta = 1 - Math.min(1, plano.feitas / Math.max(1, plano.total ?? 1));
@@ -145,14 +151,23 @@ export function tempoDoCard({ card, eventos = [], ligadas, partes = null, histor
     if (desde !== null) intervalos.push([desde, agora]);
   }
   const passou = liquido(intervalos, esperas(eventos, agora));
+  // Numa conferência, o tempo dela só: a outra que rodou antes não desconta desta.
+  const conferindo = atual.every((e) => CONFERENCIAS.includes(e)), trabalho = pedacos(eventos);
+  const passouEm = Object.fromEntries(atual.map((etapa) => {
+    const comeco = eventos.findLastIndex((e) => e.tipo === "etapa" && e.dados?.etapa === etapa && e.dados.nova !== false), i = ultimo(etapa, ["etapa", "gasto"]);
+    const desde = i >= 0 && card.estado === "fazendo" ? ms(eventos[i].quando) : null;
+    return [etapa, liquido([...trabalho.filter((x) => x.etapa === etapa && x.i > comeco).map((x) => [x.de, x.ate]), ...(desde === null ? [] : [[desde, agora]])], esperas(eventos, agora))];
+  }));
 
   const restos = base.map((p) => {
     const vale = (etapa) => (p.ms[etapa] ?? PESOS[etapa] ?? 0) / (jaVoltou && CONFERENCIAS.includes(etapa) ? p.vezes[etapa] ?? 1 : 1);
     const soma = (gs) => gs.reduce((s, g) => s + Math.max(...g.map(vale)), 0);
     const umConserto = p.consertos ? p.conserto / p.consertos : vale("dev") / p.partes;
-    const pedaco = corrige ? umConserto : Math.max(...atual.map(vale)) * (card.etapa === "dev" ? falta : 1);
     // Passou do que esse card levou: o que falta cresce com o atraso, em vez de zerar.
-    return Math.max(pedaco - passou, passou / 4) + (corrige ? soma(conferencias) : soma(depois) + (jaVoltou ? 0 : p.conserto * porConferir));
+    const resto = (pedaco, foi) => Math.max(pedaco - foi, foi / 4);
+    const agoraFalta = corrige ? resto(umConserto, passou) : conferindo ? Math.max(...atual.map((e) => resto(vale(e), passouEm[e]))) + naVez.reduce((s, e) => s + vale(e), 0)
+      : resto(Math.max(...atual.map(vale)) * (card.etapa === "dev" ? falta : 1), passou);
+    return agoraFalta + (corrige ? soma(conferencias) : soma(depois) + (jaVoltou ? 0 : p.conserto * porConferir));
   });
   return faixa(restos);
 }

@@ -1,5 +1,7 @@
 // Vários cards ao mesmo tempo: quantos cabem neste computador, quem espera por mexer no mesmo arquivo, e a ordem da fila.
 import assert from "node:assert/strict";
+import { eventos } from "./cards.mjs";
+import { progressoDoCard } from "./progresso.mjs";
 import { criarVagas } from "../claude-code/vagas.mjs";
 import { GB, NADA, SPEC, ate, comBanco, fala, montar, portao } from "../testes/esteira-de-teste.mjs";
 
@@ -66,6 +68,7 @@ comBanco("dois cards do mesmo repo nos mesmos arquivos: o segundo espera com o m
   await m.minuto(0); await m.minuto(1);
   assert.deepEqual(m.vivos(a, b, c), [true, false, true]);
   assert.deepEqual([(await m.ler(b)).estado, (await m.ler(b)).motivo], ["na-fila", `Esperando o card ${a.numero} terminar: os dois mexem nos mesmos arquivos.`]);
+  assert.equal(progressoDoCard({ card: await m.ler(b), eventos: await eventos(banco, b.numero) }).frase, `Esperando o card ${a.numero} terminar: os dois mexem nos mesmos arquivos.`);
   await m.andam(a, c);
   await m.acabar(a);
   await m.minuto(2);

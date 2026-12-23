@@ -1,6 +1,6 @@
 // A revisão do card: Review e Segurança juntos, só leitura, cada um no seu processo, com o resultado de um a salvo do outro.
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { evento } from "./cards.mjs";
 import { pastaDeTrabalho } from "./pasta.mjs";
@@ -254,6 +254,25 @@ comBanco("diff que não sai: o card trava com o motivo, sem abrir processo de re
   assert.match(v.motivo, /diff do card/);
   assert.deepEqual(m.etapas(), ["dev"]);
   assert.equal(existsSync(join(pastaDeTrabalho(m.raiz, c.numero), "review.md")), false);
+});
+
+comBanco("linguagem que não roda aqui: o aviso vai ao dono, a revisão só leitura e o QA o recebem, nada volta ao Dev e a PR o repete", async (t, banco) => {
+  const m = montar(t, banco, { detectar: () => ({ semFerramenta: true, avisos: [{ lingua: "Go", ferramenta: "Go" }] }), ciclo: { estadoDe: () => ({ worktree: "/wt", faltas: [{ texto: "Não consegui baixar os submódulos deste repo: o que depende deles não foi conferido.", ingles: "Submodules missing." }] }) } });
+  const c = await m.card();
+  writeFileSync(join(m.raiz, "Projects", "x", "INSTRUCOES.md"), "# x\n\nRepo: acme/x\n");
+  await m.rodada();
+  assert.equal((await m.ler(c)).estado, "pr-pronta");
+  assert.equal((await m.tipos(c, "volta")).length, 0);
+  const frase = "Não consegui rodar os testes de Go: Go não está instalado aqui.";
+  for (const etapa of ["review", "seguranca", "qa"]) {
+    const { texto } = m.chamadas.find((x) => x.etapa === etapa);
+    assert.ok(texto.includes(`- ${frase}`) && texto.includes("- Não consegui baixar os submódulos"), etapa);
+    assert.match(texto, /não trate isso como achado/, etapa);
+  }
+  assert.doesNotMatch(m.chamadas.find((x) => x.etapa === "dev").texto, /Nem todos os testes rodaram/);
+  assert.ok((await m.tipos(c, "aviso")).some((a) => a.texto === frase));
+  assert.match(m.entregas[0].corpo, /The Go tests were not run: Go is not installed on this machine\./);
+  assert.match(m.entregas[0].corpo, /## Security review/);
 });
 
 comBanco("Segurança desligada: a normal não a roda, a cuidadosa roda; a rápida nunca, mesmo ligada", async (t, banco) => {

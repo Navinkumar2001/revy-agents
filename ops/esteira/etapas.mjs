@@ -536,6 +536,10 @@ export function pedidoDeContinuacao({ card, motivo, retorno, ticket, tickets, at
 }
 
 // As voltas do QA, da revisão, da decisão do dono e as da PR (CI e comentários): a fase em que o Dev olha o card inteiro.
+// A checagem verde pode não ter rodado tudo (a linguagem que falta aqui, submódulo ou LFS que não vieram): quem confere precisa saber,
+// senão lê "passaram na checagem" como prova. Não é culpa do card: não vira achado.
+const oQueNaoRodou = (frases) => `Nem todos os testes rodaram neste computador:\n${frases.map((f) => `- ${f}`).join("\n")}\nNão conte com eles, olhe com mais cuidado o que eles cobririam e não trate isso como achado nem como falha do card.`;
+
 const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario", "conflito", "dono"];
 // `retorno`: { origem: "checagem"|"qa"|"review"|"decisao"|"ci"|"comentario", itens, pendente? } (ultimoRetorno). `falha` (texto da checagem)
 // segue valendo como atalho.
@@ -546,8 +550,9 @@ const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario", "conflito
 // `estado`: a linhaDoEstado, que vai junto das mensagens do dono.
 // `ate` (Dev): o último ticket do lote desta volta (1 em diante), quando ela faz mais de um (loteAtual).
 // `diff`, `segurancaAParte`, `codigoAParte` (Review e Segurança): os mesmos da NOTA_DA_ESTEIRA.
+// `naoRodou` (QA, revisão): as frases do que a última checagem não rodou neste computador (oQueNaoRodouNaChecagem).
 // `falasDoDono` (Dev, QA, revisão): o que o dono disse depois de o plano fechar (falasDoDono); vence o critério antigo do spec.
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior, diff, segurancaAParte = false, codigoAParte = false, testes = null, estado = "", ate = null, falasDoDono: falas = [] }) {
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior, diff, segurancaAParte = false, codigoAParte = false, testes = null, estado = "", ate = null, falasDoDono: falas = [], naoRodou = [] }) {
   if (soResponde({ etapa, retorno, conflitos })) return pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao, estado });
   const partes = [];
   const { abertura } = skillsDaEtapa(etapa, card);
@@ -566,6 +571,7 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno
   if (nota) partes.push(nota);
   if (typeof instrucoes === "string" && instrucoes) partes.push(`Instruções do projeto no brain: ${instrucoes}. Leia antes de começar.`);
   if (situacao) partes.push(situacao);
+  if (naoRodou.length && CONFERENCIAS.includes(etapa)) partes.push(oQueNaoRodou(naoRodou));
   partes.push(`Pedido do card${card?.titulo ? ` (${card.titulo})` : ""}:\n${card?.pedido ?? ""}`);
   if (anexos?.length) partes.push("Anexos do dono (abra com Read antes de começar):\n" + anexos.map((a) => `- ${a}`).join("\n"));
   const msgs = (mensagens ?? []).map(texto).filter(Boolean);

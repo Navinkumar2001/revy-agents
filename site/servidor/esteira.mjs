@@ -271,7 +271,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     const partes = partesDoPlano(c, spec), pesos = new Map();
     const doNivel = (nivel) => { if (!pesos.has(nivel)) pesos.set(nivel, pesosDe(perfis, { nivel, antesDe: c.criado ?? null })); return pesos.get(nivel); };
     return {
-      progresso: c.estado === "cancelado" ? null : progressoDoCard({ card: c, eventos: lidos, ligadas, partes, pesos: doNivel, fase, pergunta, parado, respondendo }),
+      progresso: c.estado === "cancelado" ? null : progressoDoCard({ card: c, eventos: lidos, partes, pesos: doNivel, fase, pergunta, parado, respondendo }),
       modo: modoDoCard(c, lidos),
       tempo: pergunta || respondendo ? null : tempoDoCard({ card: c, eventos: lidos, ligadas, partes, historico: perfis }),
     };

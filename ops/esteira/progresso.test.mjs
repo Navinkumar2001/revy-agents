@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { PESOS, caminhoDoCard, contagemDosCards, emAndamento, modoDoCard, progressoDoCard, proximasEtapas } from "./progresso.mjs";
 
 import { seguinte } from "./etapas.mjs";
+import { motivoDaEspera } from "./lugar.mjs";
 
 const LIGADAS = { grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: false };
 const card = (o = {}) => ({ numero: 1, nivel: "normal", tamanho: "medio", tipo: "feature", tela: false, estado: "fazendo", etapa: "dev", subcard: 0, pr: null, ...o });
@@ -20,7 +21,8 @@ const ordemNova = (c, ligadas) => {
 };
 
 test("o caminho sai da função da ordem: a de hoje, a rápida e a nova com duas etapas juntas", () => {
-  assert.deepEqual(caminhoDoCard(card(), LIGADAS), [["grill"], ["produto"], ["aprovacao"], ["dev"], ["qa"], ["review"], ["pr"]]);
+  assert.deepEqual(caminhoDoCard(card(), LIGADAS), [["grill"], ["produto"], ["aprovacao"], ["dev"], ["review"], ["qa"], ["pr"]]);
+  assert.deepEqual(caminhoDoCard(card(), { ...LIGADAS, seguranca: true }).slice(3), [["dev"], ["review", "seguranca"], ["qa"], ["pr"]]);
   assert.deepEqual(caminhoDoCard(card({ nivel: "rapida" }), LIGADAS), [["grill"], ["dev"], ["review"], ["pr"]]);
   assert.deepEqual(caminhoDoCard(card({ tela: true }), { ...LIGADAS, qa: false }).flat(), ["grill", "produto", "design", "aprovacao", "dev", "review", "pr"]);
   assert.deepEqual(caminhoDoCard(card(), LIGADAS, ordemNova), [["grill"], ["produto"], ["aprovacao"], ["dev"], ["review", "seguranca"], ["qa"], ["pr"]]);
@@ -99,6 +101,31 @@ test("nunca diminui: cards sorteados, evento a evento, com volta, nível que sob
   }
 });
 
+test("nunca diminui: ligar ou desligar etapas no Configurar no meio do card só vale na etapa seguinte, e não puxa a barra para trás", () => {
+  const sem = ["grill", "produto", "design", "dev", "qa", "review"], com = [...sem, "seguranca"];
+  const comeco = (e, ligadas) => ev("etapa", { etapa: e, nova: true, ligadas });
+  const passos = [[comeco("grill", sem), "grill"], [ev("concluida", { etapa: "grill" })], [comeco("produto", sem), "produto"], [ev("concluida", { etapa: "produto" })], [comeco("dev", sem), "dev"],
+    [lote(0, 2, 4)], [lote(2, 4, 4)], [comeco("review", com), "review"], [ev("review")], [comeco("seguranca", com), "seguranca"], [ev("seguranca")], [comeco("qa", com), "qa"], [ev("qa")]];
+  const lidos = [];
+  let agora = "grill", maior = 0;
+  for (const [e, muda] of passos) {
+    lidos.push(e); agora = muda ?? agora;
+    // A tela relê o card com a Segurança desligada, ligada e desligada de novo, entre dois eventos.
+    for (const seguranca of [false, true, false]) {
+      const { pct } = ver(card({ etapa: agora }), lidos, { ligadas: { ...LIGADAS, seguranca } });
+      assert.ok(pct >= maior && pct < 100, `${maior} -> ${pct} em ${JSON.stringify(e)}, segurança ${seguranca}`);
+      maior = pct;
+    }
+  }
+  assert.ok(maior > 90, String(maior));
+});
+
+test("nunca diminui: o plano reescrito que encolhe e cresce de novo", () => {
+  const lidos = [etapa("dev"), lote(0, 2, 4)];
+  const pcts = [4, 3, 4, 9].map((partes) => ver(card(), lidos, { partes }).pct);
+  assert.deepEqual(pcts, [...pcts].sort((a, b) => a - b));
+});
+
 test("depois da PR: o CI que falhou e o pedido do dono seguem em 100, com a frase certa", () => {
   const lidos = [etapa("dev"), lote(0, 4, 4), etapa("qa"), ev("qa"), etapa("review"), ev("review"), ev("pr", { pr: "x" })];
   const ci = ver(card({ pr: "x" }), [...lidos, ev("volta", { origem: "ci" })]);
@@ -114,13 +141,15 @@ test("a frase diz a parte do plano, a etapa, as duas juntas e quem espera quem",
   assert.equal(frase({}, [etapa("dev")], { partes: null }), "Escrevendo o código");
   assert.equal(frase({}, [etapa("dev"), lote(0, 1, 4)], { fase: "testes" }), "Rodando os testes");
   assert.equal(frase({ etapa: "review" }, [etapa("dev"), etapa("review"), etapa("seguranca")]), "Revisando o código e a segurança");
-  assert.equal(frase({ etapa: "review" }, [etapa("dev"), etapa("review"), etapa("seguranca"), ev("gasto", { etapa: "seguranca", ms: 1 })]), "Revisando o código");
+  assert.equal(frase({ etapa: "review" }, [etapa("dev"), etapa("review"), etapa("seguranca"), ev("seguranca")]), "Revisando o código");
+  assert.equal(frase({ etapa: "review" }, [etapa("dev"), etapa("review"), etapa("seguranca"), ev("reprovou", { etapa: "review" })]), "Conferindo a segurança", "o Review fechou e a Segurança segue");
   assert.equal(frase({ etapa: "seguranca" }, [etapa("seguranca")]), "Conferindo a segurança");
   assert.equal(frase({ etapa: "qa" }, [etapa("qa")]), "Testando como um usuário");
   assert.equal(frase({ etapa: "grill", estado: "grill" }), "Entendendo o pedido");
   assert.equal(frase({ etapa: "grill", estado: "grill" }, [], { pergunta: true }), "Esperando a sua resposta");
   assert.equal(frase({ etapa: "aprovacao", estado: "spec-para-aprovar" }), "Plano pronto, esperando você aprovar");
   assert.equal(frase({ estado: "na-fila" }), "Na fila");
+  assert.equal(frase({ estado: "na-fila", motivo: motivoDaEspera(12) }), "Esperando o card 12 terminar: os dois mexem nos mesmos arquivos.");
   assert.equal(frase({ estado: "na-fila", retomarEm: "2030-01-01T00:00:00Z" }, [], { agora: Date.parse("2029-12-31T00:00:00Z") }), "Esperando o limite de uso voltar");
   assert.equal(frase({ estado: "travou" }), "Travou e precisa de você");
   assert.equal(frase({ estado: "travou" }, [], { parado: true }), "Parado por você");
@@ -130,6 +159,10 @@ test("a frase diz a parte do plano, a etapa, as duas juntas e quem espera quem",
 
 test("etapas em andamento: a que fechou sai, a do Dev derruba as conferências", () => {
   assert.deepEqual(emAndamento(card({ etapa: "review" }), [etapa("review"), etapa("seguranca")]), ["review", "seguranca"]);
+  assert.deepEqual(emAndamento(card({ etapa: "review" }), [etapa("review"), etapa("seguranca"), ev("review")]), ["seguranca"]);
+  assert.deepEqual(emAndamento(card({ etapa: "review" }), [etapa("review"), ev("review")]), ["review"], "entre um e outro, a do card");
+  const da = (e, despacho) => ev("etapa", { etapa: e, despacho });
+  assert.deepEqual(emAndamento(card({ etapa: "review" }), [da("review", "a"), da("seguranca", "a"), da("review", "b")]), ["review"], "a rodada que caiu não conta como aberta");
   assert.deepEqual(emAndamento(card({ etapa: "dev" }), [etapa("review"), etapa("seguranca"), etapa("dev")]), ["dev"]);
   assert.deepEqual(emAndamento(card({ estado: "na-fila" }), [etapa("dev")]), []);
 });

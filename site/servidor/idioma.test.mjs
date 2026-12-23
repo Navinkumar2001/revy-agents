@@ -55,6 +55,7 @@ test('card: a frase do agora e o motivo do modo saem em inglês; o motivo que o 
   assert.deepEqual(frases.filter((f) => !Object.hasOwn(en, f)), []);
   const ver = (progresso, modo) => { const [c] = traduzirResposta('en', '/api/esteira/cards', { cards: [{ titulo: 'Na fila', progresso, modo }] }).cards; return [c.titulo, c.progresso.frase, c.modo.motivo]; };
   assert.deepEqual(ver({ frase: 'Escrevendo o código, parte 2 de 4' }, { nivel: 'cuidadosa', por: 'sensivel', motivo: 'Mexe em login e senha, permissões e banco' }), ['Na fila', 'Writing the code, part 2 of 4', 'Touches login and passwords, permissions and the database']);
+  assert.equal(ver({ frase: 'Esperando o card 12 terminar: os dois mexem nos mesmos arquivos.' }, { nivel: 'normal', por: null, motivo: null })[1], 'Waiting for card 12 to finish: both change the same files.');
   assert.deepEqual(ver({ frase: 'Na fila' }, { nivel: 'rapida', por: 'dono', motivo: 'Você escolheu' }), ['Na fila', 'Queued', 'You chose it']);
   assert.equal(ver({ frase: 'Pronto' }, { nivel: 'normal', por: 'grill', motivo: 'Na fila' })[2], 'Na fila');
   assert.equal(traduzirResposta('en', '/api/esteira/cards', { cards: [{ progresso: null, modo: null }] }).cards[0].progresso, null);

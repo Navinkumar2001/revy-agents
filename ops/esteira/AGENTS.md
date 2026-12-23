@@ -93,7 +93,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - Repo no GitHub só nasce pela opção que mostra o nome inteiro (ou por um "sim" quando ela é a única da pergunta), sempre privado e na conta
   daquele nome. O evento `repo-criado` evita criar de novo se a resposta caiu no meio. Nada aqui apaga repo nem o torna público.
 - Ferramenta que falta, ou versão que não serve, nunca é falha de teste nem volta ao Dev: o evento `checagem` leva `semFerramenta` ou `avisos`,
-  o dono vê a frase no card e a PR a repete em Checks. O mesmo vale para submódulo e LFS que não vieram (`faltas`, no estado do ciclo).
+  o dono vê a frase no card e a PR a repete em Checks. O Review, a Segurança e o QA também a recebem (`naoRodou`), para não a tomarem por teste verde. O mesmo vale para submódulo e LFS que não vieram (`faltas`, no estado do ciclo).
 - Resposta do dono grava a pergunta e a resposta como falas da conversa (`responder`): a tela mostra a pergunta só enquanto ela está aberta.
 - O dono muda o escopo depois do plano: a fala posterior vence o critério antigo do spec. O Dev é mandado atualizar o `spec.md` e o
   `decisoes.md` antes de implementar; o Dev e as conferências recebem as falas do dono desde o último `concluida` do Grill, Produto ou
@@ -109,7 +109,10 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   `saida`, de `modelUsage`), inclusive o que falha. A resposta do card soma em `gasto` e dá o `ms` de cada etapa.
 - A barra conta trabalho feito, nunca o relógio, e não diminui: é o maior valor que os eventos já deram, cada um com o nível e o total
   de partes da hora (evento `entregas` com `total`), e os pesos saem só dos cards terminados antes de o card nascer. 100 é só da PR pronta
-  em diante. Exceção conhecida: ligar uma etapa no Configurar no meio do card aumenta o caminho e pode baixar a barra.
+  em diante. O evento `etapa` leva `ligadas` (as etapas do agente naquele começo): o que muda no Configurar no meio do card só
+  entra na barra na etapa seguinte. Por isso `progressoDoCard` não recebe o Configurar de agora.
+- Com pouca memória, a primeira da revisão leva `depois` no evento `etapa` (quem espera ela acabar): a frase diz só a que roda e o tempo
+  soma as duas. Juntas, conta a mais longa. `emAndamento` usa o resultado e o `despacho`, não a etapa gravada no card.
 - O tempo soma `gasto` e a checagem do Dev, menos as perguntas abertas; fila e aprovação não contam. Faixa só com 8 cards terminados do mesmo
   nível (percentis 10 e 90); com menos, `curta`, `media` ou `longa`. Evento novo que marque trabalho ou espera entra nos `pedacos` ou `esperas`.
 - `/api/esteira/cards` faz no máximo duas consultas: os cards com a `marca` do diário e os eventos (`eventosDosCards`) só dos que mudaram.
