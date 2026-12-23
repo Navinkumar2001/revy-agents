@@ -29,5 +29,10 @@
   "brain": {
     "openclaw": "2026.9.6",
     "claudeCode": "2.1.354"
+  },
+  "overrides": {
+    "exceljs": {
+      "unzipper": "0.12.5"
+    }
   }
 }
