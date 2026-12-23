@@ -1,11 +1,11 @@
 // Adaptador stdio de um MCP remoto com login (OAuth ou token colado): usa os tokens guardados, renova quando
 // vencem e expõe as tools que o dono confirmou (escritas como acao_<nome>). Generaliza o padrão de composio-mcp.mjs.
-import { createInterface } from 'node:readline';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { lerIntegracoes, validarIntegracoes } from './integracoes.mjs';
 import { lerConexao, gravarConexao, renovar } from './mcp-login.mjs';
 import { comQueda } from './quedas.mjs';
+import { linhas } from "../comum/linhas.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { ehObjeto as objeto } from "../comum/util.mjs";
 
@@ -87,7 +87,7 @@ async function iniciar() {
   const i = validarIntegracoes(lerIntegracoes(raiz))[nome];
   if (!i || i.login !== 'oauth') throw new Error('Conexão não configurada');
   const leituras = criarLeituras({ tools: i.tools, rpc: comQueda(clienteMcp({ url: i.url, ...cabecalhoDaConexao({ raiz, nome }) }), { raiz, nome, apps: [nome] }) });
-  for await (const linha of createInterface({ input: process.stdin })) {
+  for await (const linha of linhas(process.stdin)) {
     let msg;
     try { msg = JSON.parse(linha); } catch { continue; }
     if (msg.id === undefined) continue;
