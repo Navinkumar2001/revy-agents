@@ -126,13 +126,13 @@ export async function eventos(banco, numero, { desde = 0 } = {}) {
 // O que pesa num evento e nenhuma lista usa: a saída dos testes, os textos do QA e do Review, a foto do worktree.
 const PESADOS = ["saida", "itens", "achados", "criterios", "foto", "comando", "perguntas", "respostas", "texto"];
 // Os eventos de vários cards numa consulta só, sem os campos pesados: Map do número do card para a lista dele (sempre há uma).
-// `tipos` vale para `numeros`; dos cards de `soNivel` vêm só os eventos `nivel`.
-export async function eventosDosCards(banco, numeros, tipos, { soNivel = [] } = {}) {
+// `tipos` vale para `numeros`; dos cards de `soNivel` vêm só os eventos `nivel`. `manter`: campos pesados que quem chama usa.
+export async function eventosDosCards(banco, numeros, tipos, { soNivel = [], manter = [] } = {}) {
   const mapa = new Map([...numeros, ...soNivel].map((n) => [n, []]));
   if (!mapa.size) return mapa;
   const { rows } = await banco.consultar(
     `select id, card, quando, tipo, dados - $3::text[] as dados from esteira_eventos
-     where (card = any($1::bigint[]) and tipo = any($2::text[])) or (card = any($4::bigint[]) and tipo = 'nivel') order by id`, [numeros, tipos, PESADOS, soNivel]);
+     where (card = any($1::bigint[]) and tipo = any($2::text[])) or (card = any($4::bigint[]) and tipo = 'nivel') order by id`, [numeros, tipos, PESADOS.filter((c) => !manter.includes(c)), soNivel]);
   for (const r of rows) mapa.get(Number(r.card))?.push(doEvento(r));
   return mapa;
 }

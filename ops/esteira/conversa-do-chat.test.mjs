@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { acaoDe, avisosDoCard, papeisDe } from "./conversa-do-chat.mjs";
+
+const card = (mais = {}) => ({ numero: 12, titulo: "Arruma o login", criado: "2026-12-23T10:00:00Z", estado: "fazendo", etapa: "dev", pr: null, ...mais });
+const ev = (id, tipo, dados = {}) => ({ id, tipo, dados, quando: `t${id}` });
+const Q = (id, question = "Qual cor?") => ({ id, perguntas: [{ question, options: [{ label: "Azul" }] }] });
+const tipos = (l) => l.map((a) => a.tipo);
+
+test("papéis: cada etapa é de alguém; a revisão pode ter dois; pronta não é de ninguém", () => {
+  const nomes = (c, e) => papeisDe(c, e).map((p) => p.nome);
+  assert.deepEqual(nomes(card({ estado: "grill", etapa: "grill" })), ["PM"]);
+  assert.deepEqual(nomes(card({ estado: "grill", etapa: "produto" })), ["PM"]);
+  assert.deepEqual(nomes(card({ estado: "grill", etapa: "design" })), ["Designer"]);
+  assert.deepEqual(nomes(card({ estado: "na-fila" })), ["Dev"]);
+  assert.deepEqual(nomes(card({ estado: "grill", etapa: null })), ["PM"]);
+  assert.deepEqual(nomes(card({ etapa: "qa" })), ["QA"]);
+  assert.deepEqual(nomes(card({ etapa: "review" }), [ev(1, "etapa", { etapa: "review", despacho: "d" }), ev(2, "etapa", { etapa: "seguranca", despacho: "d" })]), ["Reviewer", "Segurança"]);
+  for (const estado of ["pr-pronta", "feito", "cancelado", "conferir"]) assert.deepEqual(nomes(card({ estado })), []);
+});
+
+test("a ação aberta: uma só, e nenhuma quando o trabalho anda sozinho", () => {
+  assert.equal(acaoDe(card()), null);
+  assert.deepEqual(acaoDe(card({ estado: "grill" }), { pergunta: Q("q1") }), { tipo: "responder", pergunta: Q("q1") });
+  assert.deepEqual(acaoDe(card({ estado: "spec-para-aprovar" })), { tipo: "aprovar" });
+  assert.deepEqual(acaoDe(card({ estado: "travou" }), { parado: true }), { tipo: "retomar", parado: true });
+  assert.deepEqual(acaoDe(card({ estado: "travou" }), { decidir: true }), { tipo: "decidir" });
+  assert.deepEqual(acaoDe(card({ estado: "pr-pronta", pr: "u" })), { tipo: "pr", pr: "u" });
+});
+
+test("avisos: um por fato, na ordem; devolvida pela revisão não aparece", () => {
+  const l = avisosDoCard(card({ estado: "pr-pronta", pr: "u" }), [ev(1, "etapa", { etapa: "grill" }), ev(2, "pergunta", Q("q1")), ev(3, "resposta", { id: "q1", respostas: { "Qual cor?": "Azul" } }),
+    ev(4, "fato", { estado: "spec-para-aprovar" }), ev(5, "aprovado"), ev(6, "etapa", { etapa: "dev" }), ev(7, "volta", { origem: "review" }), ev(8, "barrou", { etapa: "review", barrou: true }), ev(9, "fato", { estado: "pr-pronta", pr: "u" })]);
+  assert.deepEqual(tipos(l), ["criada", "duvida", "plano", "pr-pronta"]);
+  assert.deepEqual(l.map((a) => a.aberto), [false, false, false, true]);
+  assert.deepEqual(l[1].respostas, { "Qual cor?": "Azul" });
+  assert.equal(l[1].papel.nome, "PM");
+  assert.equal(l[3].pr, "u");
+  assert.equal(new Set(l.map((a) => a.id)).size, 4);
+});
+
+test("avisos: a pergunta refeita depois do reinício é a mesma dúvida, com o id novo; outra pergunta é outra", () => {
+  const eventos = [ev(1, "pergunta", Q("q1")), ev(2, "etapa", { etapa: "grill" }), ev(3, "pergunta", Q("q2"))];
+  const l = avisosDoCard(card({ estado: "grill", etapa: "grill" }), eventos, { pergunta: { id: "q2" } }).filter((a) => a.tipo === "duvida");
+  assert.equal(l.length, 1);
+  assert.deepEqual([l[0].id, l[0].pergunta.id, l[0].aberto], ["duvida-q1", "q2", true]);
+  assert.equal(avisosDoCard(card(), [...eventos, ev(4, "pergunta", Q("q3", "E o tamanho?"))]).filter((a) => a.tipo === "duvida").length, 2);
+  assert.equal(avisosDoCard(card(), [ev(1, "pergunta", Q("q1")), ev(2, "resposta", { id: "q1", respostas: { a: "b" } }), ev(3, "pergunta", Q("q2"))]).filter((a) => a.tipo === "duvida").length, 2, "já respondida: perguntar de novo é outra dúvida");
+});
+
+test("avisos: travou leva o motivo limpo e quem estava com ela; destravada, fecha", () => {
+  const eventos = [ev(1, "etapa", { etapa: "qa" }), ev(2, "fato", { estado: "travou", motivo: "token abc" })];
+  const [, t] = avisosDoCard(card({ estado: "travou", etapa: "qa" }), eventos, { limpar: (x) => x.replace("abc", "•••") });
+  assert.deepEqual([t.tipo, t.motivo, t.papel.nome, t.aberto], ["travou", "token •••", "QA", true]);
+  assert.equal(avisosDoCard(card({ estado: "fazendo" }), eventos)[1].aberto, false);
+});

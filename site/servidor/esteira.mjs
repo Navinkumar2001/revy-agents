@@ -8,7 +8,7 @@ import { lerCliente, moduloLigado } from "../../ops/comum/cliente.mjs";
 import { pastaEsteira } from "../../ops/comum/caminhos.mjs";
 import { segredosPadrao, mascarar } from "../../ops/comum/mascara.mjs";
 import { erro } from "../../ops/comum/util.mjs";
-import { cardDaConversa, cardsTerminados, evento, eventos, eventosDosCards, lerCard, listarCards } from "../../ops/esteira/cards.mjs";
+import { cardDaConversa, cardsDaOrigem, cardsTerminados, evento, eventos, eventosDosCards, lerCard, listarCards } from "../../ops/esteira/cards.mjs";
 import { TICKETS_JUNTOS, esforcosDoCard, podeMandarNaMain, modelosDaEsteira, nomeDoModeloDoCard } from "../../ops/esteira/config.mjs";
 import { CLAUDE_CODE } from "../../ops/agente/modelo.mjs";
 import { lerContas } from "../../ops/claude-code/contas.mjs";
@@ -18,6 +18,7 @@ import { localizarArquivo } from "./arquivos.mjs";
 import { CONFERENCIAS, DA_REVISAO, MAX_DESIGN, ehFecho, lerQa, lerReview, lerTickets, precisa } from "../../ops/esteira/etapas.mjs";
 import { avisoInterno, linhaDaEtapa } from "../../ops/esteira/voz.mjs";
 import { cardDaEspera } from "../../ops/esteira/lugar.mjs";
+import { acaoDe, avisosDoCard, papeisDe } from "../../ops/esteira/conversa-do-chat.mjs";
 import { entregasDoCard } from "../../ops/esteira/entregas.mjs";
 import { enxuto, nivelDo, podeTrocarNivel } from "../../ops/esteira/nivel.mjs";
 import { contagemDosCards, modoDoCard, progressoDoCard } from "../../ops/esteira/progresso.mjs";
@@ -26,7 +27,7 @@ import { TIPOS_DO_HISTORICO, perfilDoCard, pesosDe, tempoDoCard } from "../../op
 export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/parar", "/api/esteira/aprovar", "/api/esteira/mudar",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/decidir", "/api/esteira/retomar",
-  "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco",
+  "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco", "/api/esteira/ordem",
 ]);
 const NADA_ESPERANDO = "Não há nada esperando.";
 
@@ -319,6 +320,27 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     return { cards: saida, resumo: contagemDosCards(saida) };
   }
 
+  // As tarefas pedidas numa conversa do chat e os avisos delas (ops/esteira/conversa-do-chat.mjs). Só as da pessoa que lê; conversa sem
+  // tarefa devolve as duas listas vazias.
+  async function conversa(consulta, dono) {
+    const id = consulta.get("conversa") ?? "";
+    if (!UUID.test(id)) throw erro(400, "Conversa inválida.");
+    const lista = await cardsDaOrigem(banco, id.toLowerCase(), { pessoa: dono });
+    if (!lista.length) return { tarefas: [], avisos: [] };
+    const [lidos, perfis] = await Promise.all([eventosDosCards(banco, lista.map((c) => c.numero), [...DA_LISTA, "fato", "discordancia", "decisao"], { manter: ["perguntas", "respostas", "achados"] }), historico()]);
+    const agentes = lerAgentes(raiz), segredos = segredosPadrao(), limpar = (t) => mascarar(String(t), segredos);
+    const tarefas = [], avisos = [];
+    for (const c of lista) {
+      const doCard = lidos.get(c.numero), pergunta = perguntaDo(c, doCard);
+      const comentarios = c.estado === "pr-pronta" ? comentariosAbertos(doCard) : [];
+      const r = resumo(c, doCard, { bloco: agentes[c.agente]?.esteira ?? null, perfis, comentarios });
+      tarefas.push({ ...r, motivo: r.motivo ? limpar(r.motivo) : null, papeis: papeisDe(c, doCard),
+        acao: acaoDe(c, { pergunta, parado: r.parado, decidir: c.estado === "travou" && discordanciasAbertas(doCard).length > 0, comentarios: comentarios.length > 0 }) });
+      avisos.push(...avisosDoCard(c, doCard, { pergunta, limpar }));
+    }
+    return { tarefas, avisos: avisos.sort((a, b) => new Date(a.quando) - new Date(b.quando)) };
+  }
+
   async function card(consulta) {
     const conversa = consulta.get("conversa") ?? "";
     if (!UUID.test(conversa)) throw erro(400, "Conversa inválida.");
@@ -473,6 +495,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     async ler(caminho, consulta, { dono }) {
       if (caminho === "/api/esteira/cards") return cards(consulta);
       if (caminho === "/api/esteira/card") return card(consulta);
+      if (caminho === "/api/esteira/conversa") return conversa(consulta, dono);
       if (caminho === "/api/esteira/esperando") return esperando();
       if (caminho === "/api/esteira/vps") return vps(dono);
       if (caminho === "/api/esteira/opcoes") {
@@ -481,10 +504,11 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       }
       return undefined;
     },
-    async escrever(caminho, d, { dono }) {
+    // `doChat`: só o servidor o passa (tarefas-do-chat.mjs), nunca o corpo do pedido: a conversa de origem e o modo do card.
+    async escrever(caminho, d, { dono, doChat = null }) {
       if (!comAcesso(raiz)) throw erro(409, SEM_ACESSO);
       switch (caminho) {
-        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...comAnexos(dono, d.anexos) }) };
+        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...(doChat && { origem: doChat.origem ?? null, nivel: doChat.nivel ?? null }), ...comAnexos(dono, d.anexos) }) };
         case "/api/esteira/responder": {
           const r = await esteira.responder({ numero: d.numero, id: d.id, respostas: d.respostas, ...comAnexos(dono, d.anexos) });
           if (r?.reaberta) tiqueSeLigado(esteira, raiz); // resposta que chegou depois do prazo e virou mensagem
@@ -534,6 +558,12 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
         case "/api/esteira/esforco": return { card: await esteira.trocarEsforco({ numero: d.numero, esforco: d.esforco, pessoa: dono }) };
         case "/api/esteira/retomar": return { card: await esteira.retomar({ numero: d.numero, texto: d.texto }) };
         case "/api/esteira/publicar": return publicar(d.numero);
+        // O lugar na fila: "primeira", "ultima" ou { antesDe: <número> }.
+        case "/api/esteira/ordem": {
+          const card = await esteira.reordenar({ numero: d.numero, lugar: d.lugar });
+          tiqueSeLigado(esteira, raiz);
+          return { card };
+        }
         default: return undefined;
       }
     },
