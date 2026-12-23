@@ -31,6 +31,13 @@ for (const idioma of ['pt', 'en']) test(`cabe inteira na janela, com as três co
   }
 });
 
+test('os campos têm respiro: 48 px de altura no computador, e o texto das Instruções não encosta na borda', com, async (t) => {
+  const { p, abrir } = await montarTela(t);
+  await p.setViewportSize({ width: 1635, height: 848 });
+  await abrir('revy');
+  assert.deepEqual(await p.evaluate(() => [Math.round(document.querySelector('.cf-tela .nome input').getBoundingClientRect().height), getComputedStyle(document.querySelector('#cf-instrucoes')).paddingTop]), [48, '14px']);
+});
+
 test('no celular: uma coluna, Salvar fixo no pé e nada atrás dele no fim da página', com, async (t) => {
   const { p, abrir } = await montarTela(t);
   await p.setViewportSize({ width: 390, height: 844 }); await abrir('financas');
