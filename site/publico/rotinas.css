@@ -143,6 +143,8 @@ a.rt-vez:hover{background:var(--raised)}
 
 /* Com a tela larga, o sino não disputa o canto: os botões do topo encostam na borda da grade. */
 @media(min-width:1600px){.rt-volta{padding-right:0}}@media(min-width:1880px){.rt-topo{margin-right:0}}
+/* Semana em tela de notebook: o cartão tem uns 110px, e a hora e o rosto dividem a mesma linha. */
+@media(max-width:1360px) and (min-width:701px){.rt-cartao:not([data-grande]) time{font-size:17px}.rt-cartao:not([data-grande]) .rt-cara{right:9px}.rt-cartao:not([data-grande]) .rt-cara .rt-rosto{width:30px;height:30px}}
 @media(max-width:1180px) and (min-width:701px){.rt-rola{overflow-x:auto;margin:0 -8px;padding:0 8px}.rt-rola>div{min-width:940px}}
 @media(max-width:1020px){.rt-lados{grid-template-columns:minmax(0,1fr)}.rt-cena{min-height:0;gap:8px;padding:18px}.rt-cena img{width:190px}.rt-ficha{min-height:0}.rt-partes{grid-template-columns:minmax(0,1fr)}.rt-parte{min-height:0}.rt-pagina .rt-livre{place-items:start}}
 @media(max-width:700px){
