@@ -2725,7 +2725,6 @@ export default {
   "banco": "the database",
   "uma parte sensível do projeto": "a sensitive part of the project",
   // As tarefas do Desenvolvedor no chat (chat-tarefas.mjs)
-  "Pausada": "Paused",
   "plano aprovado": "plan approved",
   "você escolheu {0}": "you chose {0}",
   "Sua resposta": "Your answer",

@@ -465,7 +465,7 @@ function pintarHist() {
       if (e.id === conversa) abrir.setAttribute('aria-current', 'true');
       const zap = canalDeZap(e.canal), meta = elemento('span', undefined, 'hist-meta');
       // A bolinha diz o estado pela cor; a dica e o nome do botão dizem em palavras.
-      const bola = bolinhas.has(e.id) ? bolinhas.get(e.id) : emCurso.has(e.id) ? 'trabalhando' : null;
+      const bola = bolinhas.has(e.id) ? bolinhas.get(e.id) : chatsEsperando.has(e.id) ? 'voce' : emCurso.has(e.id) ? 'trabalhando' : null;
       const nota = prontas.has(e.id) ? tx('resposta nova') : falhas.has(e.id) ? tx('não enviada') : '';
       if (zap) meta.append(iconeZap(e.canal));
       meta.append(elemento('span', hora, 'hist-hora'));
@@ -3213,11 +3213,18 @@ function marcarBolinha(id, card) {
   if (bolinhas.has(id)) avisarSino();
   bolinhas.set(id, b); return true;
 }
+// O chat de onde saiu uma tarefa que espera o dono (`origem`, com esteira.chat): a bolinha dele também acende.
+let chatsEsperando = new Set();
+function marcarChats(cards) {
+  const novos = new Set(cards.filter(c => chatLigadoNa(agenteFixo) && c.origem && bolinhaDoCard(c) === 'voce').map(c => c.origem.toLowerCase()));
+  const mudou = novos.size !== chatsEsperando.size || [...novos].some(id => !chatsEsperando.has(id));
+  chatsEsperando = novos; return mudou;
+}
 // `junto`: a da abertura, que pode já estar no ar (abrir); a do relógio vai sempre à rede.
 async function lerBolinhas(junto = false) {
   if (document.hidden || !esteiraDoAgente()) return;
   let cards; try { ({ cards } = await pedir(`/api/esteira/cards?agente=${encodeURIComponent(agenteId)}`, undefined, undefined, { junto })); } catch { return; /* fica a última */ }
-  let mudou = false;
+  let mudou = marcarChats(Array.isArray(cards) ? cards : []);
   for (const c of Array.isArray(cards) ? cards : []) if (typeof c.conversa === 'string' && c.conversa.toLowerCase() !== (cardAtual ? conversa : null)) mudou = marcarBolinha(c.conversa.toLowerCase(), c) || mudou;
   bolinhasLidas = true;
   if (mudou) renderHist();
@@ -3318,7 +3325,8 @@ const tarefas = criarChatDeTarefas({
   cortada: () => atuais.length >= MAX_MSGS, focar: focarSemTeclado, aoLigar: () => controles(),
   // A lista e o número do Quadro mudam na hora, e o sino relê (é ele que soa): sem esperar a volta do relógio de 10 s.
   aoLer(lista, abriu) {
-    let mudou = false;
+    let mudou = false; const id = conversa, espera = lista.some(t => bolinhaDoCard(t) === 'voce');
+    if (espera !== chatsEsperando.has(id)) { mudou = true; if (espera) chatsEsperando.add(id); else chatsEsperando.delete(id); }
     for (const t of lista) {
       if (!t.conversa) continue;
       if (!abriu && !bolinhas.has(t.conversa) && bolinhaDoCard(t) === 'voce') avisarSino(); // já nasceu esperando

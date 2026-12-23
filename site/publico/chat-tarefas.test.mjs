@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PAPEIS } from '../../ops/esteira/conversa-do-chat.mjs';
-import { dicaDaLigada, emAndamento, lugarDoMarco, marcosDaConversa, nomeDoPapel, pedidosAbertos, prDe, quemEsta, tamanhoEmTexto } from './chat-tarefas.mjs';
+import { dicaDaLigada, emAndamento, lugarDoMarco, marcosDaConversa, pedidosAbertos, prDe, quemEsta, tamanhoEmTexto } from './chat-tarefas.mjs';
 import { criarFilas } from './fila-envio.mjs';
 import { corpoDoClaudeCode } from './claude-code.mjs';
 
@@ -10,12 +10,13 @@ const conf = (id, tipo, numero = null) => ({ id, tipo, numero });
 const chaves = (d) => pedidosAbertos(d).map((x) => x.chave);
 
 test('quem está com a tarefa: o papel, os dois da revisão, ou a situação dela', () => {
-  for (const [id, nome] of Object.entries(PAPEIS)) assert.equal(nomeDoPapel(id), nome);
+  for (const [id, nome] of Object.entries(PAPEIS)) assert.equal(quemEsta(t(1, { papeis: [{ id }] })).nome, nome);
   assert.deepEqual(quemEsta(t(1)), { ids: ['dev'], nome: 'Dev' });
   assert.equal(quemEsta(t(1, { papeis: [{ id: 'reviewer' }, { id: 'seguranca' }] })).nome, 'Reviewer e Segurança');
-  assert.deepEqual([['na-fila', 'Fila'], ['pr-pronta', 'Pronto'], ['conferir', 'Pronto'], ['feito', 'Pronto'], ['cancelado', 'Cancelada']].map(([estado, n]) => [quemEsta(t(1, { estado })).nome === n, quemEsta(t(1, { estado })).ids.length]), Array(5).fill([true, 0]));
-  assert.equal(quemEsta(t(1, { estado: 'travou', acao: { tipo: 'retomar', parado: true } })).nome, 'Pausada');
-  assert.deepEqual(quemEsta(t(1, { papeis: [{ id: 'novo' }, { id: 'toString' }] })).ids, [], 'papel desconhecido não quebra');
+  assert.deepEqual([['na-fila', 'Fila'], ['feito', 'Pronto'], ['cancelado', 'Cancelada']].map(([estado, n]) => [quemEsta(t(1, { estado })).nome === n, quemEsta(t(1, { estado })).ids.length]), Array(3).fill([true, 0]));
+  // Com a PR aberta, quem entregou; o mesmo que o quadro e o popup mostram (tarefa-forma.mjs).
+  assert.equal(quemEsta(t(1, { estado: 'pr-pronta', papeis: [], entregou: 'qa' })).nome, 'QA');
+  assert.deepEqual(quemEsta(t(1, { papeis: [{ id: 'novo' }, { id: 'toString' }] })).ids, ['dev'], 'papel desconhecido não quebra');
   assert.doesNotThrow(() => quemEsta({}));
 });
 

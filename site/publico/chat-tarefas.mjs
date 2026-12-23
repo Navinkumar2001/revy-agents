@@ -6,9 +6,10 @@
 import { tx } from './idioma.mjs';
 import { NIVEIS_TELA, respostasEmOrdem } from './esteira-conversa.mjs';
 import { ajustarAvatares, avatarHtml } from './personagens.mjs';
-import { TIME, classeDoPapel, rostoDoPapel } from './time-do-dev.mjs';
+import { FECHADAS, nomesDosPapeis, papeisDaTarefa } from './tarefa-forma.mjs';
+import { classeDoPapel, rostoDoPapel } from './time-do-dev.mjs';
 
-const ENCERRADAS = ['feito', 'cancelado'], PRONTAS = ['pr-pronta', 'conferir', 'feito'], ANDANDO = ['grill', 'produto', 'fazendo'];
+const ANDANDO = ['grill', 'produto', 'fazendo'];
 // O que trava a tarefa vem antes do que só espera ele olhar.
 const BLOQUEIA = ['responder', 'aprovar', 'retomar', 'decidir', 'comentario'];
 const RELER_NO_TURNO = 2500, RELER_PARADO = 5000, TROCOU_SOZINHO = 450;
@@ -16,15 +17,10 @@ const RELER_NO_TURNO = 2500, RELER_PARADO = 5000, TROCOU_SOZINHO = 450;
 // ---------- o que mostrar (funções puras) ----------
 
 export const chatLigadoNa = (ficha) => ficha?.esteira?.chat === true;
-export const nomeDoPapel = (id) => (id === 'seguranca' ? tx('Segurança') : Object.hasOwn(TIME, id ?? '') ? TIME[id].nome : '');
-/** Quem está com a tarefa: { ids, nome }. Sem ninguém (fila, pronta, pausada), o nome é a situação dela. */
+/** Quem a tarefa mostra: { ids, nome }, os mesmos do quadro e do popup (tarefa-forma.mjs). Sem ninguém (fila, pronta), o nome é a situação. */
 export function quemEsta(t) {
-  const ids = (t.papeis ?? []).map((p) => p.id).filter((id) => nomeDoPapel(id));
-  if (t.estado === 'cancelado') return { ids: [], nome: tx('Cancelada') };
-  if (PRONTAS.includes(t.estado)) return { ids: [], nome: tx('Pronto') };
-  if (t.estado === 'na-fila') return { ids: [], nome: tx('Fila') };
-  if (t.acao?.parado) return { ids: [], nome: tx('Pausada') };
-  return { ids, nome: ids.length ? ids.map(nomeDoPapel).join(tx(' e ')) : tx('Desenvolvedor') };
+  const ids = papeisDaTarefa(t);
+  return { ids, nome: ids.length ? nomesDosPapeis(ids) : t.estado === 'cancelado' ? tx('Cancelada') : t.estado === 'feito' ? tx('Pronto') : tx('Fila') };
 }
 
 // Uma confirmação destas já é a resposta ao que a tarefa pede: mostrar as duas faria o dono responder duas vezes a mesma coisa.
@@ -43,7 +39,7 @@ export function pedidosAbertos({ tarefas = [], confirmacoes = [] } = {}) {
 /** As que alguém da equipe está fazendo agora; o Dev primeiro. */
 export const emAndamento = (tarefas = []) => tarefas.filter((t) => !t.acao && ANDANDO.includes(t.estado) && quemEsta(t).ids.length)
   .sort((a, b) => Number(quemEsta(b).ids.includes('dev')) - Number(quemEsta(a).ids.includes('dev')) || a.numero - b.numero);
-export const temAberta = ({ tarefas = [], confirmacoes = [] } = {}) => confirmacoes.length > 0 || tarefas.some((t) => !ENCERRADAS.includes(t.estado));
+export const temAberta = ({ tarefas = [], confirmacoes = [] } = {}) => confirmacoes.length > 0 || tarefas.some((t) => !FECHADAS.includes(t.estado));
 
 /** O que entra no meio da conversa, na ordem em que aconteceu: a tarefa criada, a dúvida respondida, o plano aprovado. */
 export function marcosDaConversa(avisos = []) {
@@ -120,9 +116,9 @@ export function criarChatDeTarefas(d) {
   // O nome da tarefa, que abre o popup; a de outra conversa não está em `tarefas`, e o popup também a abre.
   const nomeDaTarefa = (numero, titulo, k) => { const b = el('button', 'ch-alvo', titulo ?? tx`Tarefa ${numero}`); b.type = 'button'; b.dataset.k = k; b.addEventListener('click', () => abrirTarefa(numero, b)); return b; };
   function topo(item) {
-    const t = item.tarefa, ids = item.tipo === 'pr' ? ['dev'] : t ? quemEsta(t).ids : [], titulo = t?.titulo ?? item.confirmacao?.titulo;
+    const t = item.tarefa, ids = t ? papeisDaTarefa(t) : [], titulo = t?.titulo ?? item.confirmacao?.titulo;
     if (!ids.length && item.numero == null) return { id: null, no: null };
-    return { id: ids[0] ?? null, no: el('div', 'ch-quem', ...(ids.length ? [rosto(ids[0], 28), el('b', '', ids.map(nomeDoPapel).join(tx(' e ')))] : []), nomeDaTarefa(item.numero, titulo, 'alvo')) };
+    return { id: ids[0] ?? null, no: el('div', 'ch-quem', ...(ids.length ? [rosto(ids[0], 28), el('b', '', nomesDosPapeis(ids))] : []), nomeDaTarefa(item.numero, titulo, 'alvo')) };
   }
 
   // ---------- o pedido aberto ----------

@@ -81,7 +81,7 @@ async function pagina(t, casa, mundo, { largura = 1440, altura = 900, tema = 'da
     const c = u.searchParams.get('conversa') ?? u.searchParams.get('id');
     const daConversa = () => (c === CHAT ? mundo.dados : c === DO_CARD ? { ...vazio, deCard: true } : vazio);
     if (rota === '/api/esteira/conversa') return json(daConversa());
-    if (rota === '/api/esteira/cards') return json({ cards: mundo.cards ?? [...mundo.dados.tarefas, { ...T(9, 'Um card antigo', { estado: 'feito' }), conversa: DO_CARD }] });
+    if (rota === '/api/esteira/cards') return json({ cards: mundo.cards ?? [...mundo.dados.tarefas.map((x) => ({ ...x, origem: CHAT })), { ...T(9, 'Um card antigo', { estado: 'feito' }), conversa: DO_CARD }] });
     if (rota === '/api/esteira/card' && u.searchParams.get('numero')) return json(mundo.card);
     if (rota === '/api/esteira/card') return c === DO_CARD ? json({ card: { ...T(9, 'Um card antigo', { estado: 'feito' }), conversa: DO_CARD, agente: 'dev' }, etapas: [], respostas: 1 }) : json({ erro: 'Card não encontrado.' }, 404);
     if (rota === '/api/esteira/opcoes') return json({ modelos: [] });
@@ -115,6 +115,9 @@ test('a conversa: cartões no lugar em que nasceram, um pedido aberto, a linha d
   assert.equal(await p.locator('#tarefas-quadro').getAttribute('href'), '/quadro?agente=dev');
   await p.waitForSelector('#tarefas-quadro em'); assert.equal(await p.locator('#tarefas-quadro em').textContent(), '2');
   assert.equal(await p.locator('#cabeca-agente').isVisible(), false);
+  // O chat com tarefa esperando o dono acende a bolinha na lista.
+  await p.waitForSelector(`#historico [data-id="${CHAT}"] .hist-abrir[aria-label*="Esperando você"]`);
+  assert.equal(await p.locator(`#historico [data-id="${OUTRA}"] .hist-abrir[aria-label*="Esperando você"]`).count(), 0);
   for (const x of ['#mais', '#seletor', '#ajustes', '#tamanho', '#enviar']) assert.equal(await p.locator(x).isVisible(), true, x);
   // Neutro: a cor do papel só na faixa do cartão.
   assert.deepEqual(await p.evaluate(() => ['.ch-pede', '.ch-ct'].map((s) => { const n = document.querySelector(s), cs = getComputedStyle(n); return [cs.backgroundImage, getComputedStyle(n, '::before').width]; })), [['none', '3px'], ['none', '3px']]);
@@ -306,7 +309,7 @@ test('com o popup de verdade: tocar no cartão abre, "Falar no chat" fecha e lig
   const casa = await subir(t), m = {}, p = await pagina(t, casa, m);
   const doCard = { ...tarefas[0], origem: CHAT, agente: 'dev', podeParar: true };
   m.card = { card: doCard, etapas: [], respostas: 0, tickets: [], eventos: [], comentarios: [], arquivos: {}, criterios: [], perguntas: null };
-  await p.locator('.ch-ct').first().click(); await p.waitForSelector('dialog[open]');
+  await p.locator('.ch-ct').first().click(); await p.waitForSelector('dialog[open]'); await p.waitForTimeout(400); await foto(p, 'popup-1440');
   await p.locator('dialog[open] [data-k=falar]').click(); await p.waitForFunction(() => !document.querySelector('dialog[open]'));
   assert.equal(await p.locator('#tarefa-ligada span').innerText(), tarefas[0].titulo);
   assert.equal(await p.evaluate(() => document.activeElement.id), 'pedido');

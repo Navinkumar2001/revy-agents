@@ -174,7 +174,7 @@ test('no popup, o menu fica por cima e o Esc fecha só ele; trocar o modo e pedi
   await p.getByRole('button', { name: 'Mudar a tela' }).click(); await p.keyboard.type('Botão maior'); await p.keyboard.press('Enter'); await p.waitForTimeout(150);
   assert.deepEqual(estado.posts.at(-1), ['mudar', { numero: 5, texto: 'Botão maior', etapa: 'design' }]);
   await p.locator('#tarefa-aba-tela').click(); const quadro = p.locator('.ta-tela iframe'); assert.equal(await quadro.getAttribute('sandbox'), 'allow-scripts');
-  assert.equal(await p.locator('.ta-pe').getByRole('link', { name: 'Falar no chat' }).getAttribute('href'), `/conversa?agente=dev&abrir=${ORIGEM}`);
+  assert.equal(await p.locator('.ta-pe').getByRole('link', { name: 'Falar no chat' }).getAttribute('href'), `/conversa?agente=dev&abrir=${ORIGEM}&tarefa=5`);
   await p.locator('[data-k=mais]').click(); assert.match(await p.locator('.tf-menu a').last().getAttribute('href'), /abrir=0+-0000-4000-8000-0+5$/);
 });
 
