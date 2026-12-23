@@ -214,8 +214,10 @@ async function pagina(arquivo, caminho, dono = false, fila = false, rotinas = fa
   for (const s of ocultar) trilho = trilho.replace(new RegExp(`^<a [^>]*data-s="${s}".*\r?\n`, 'm'), '');
   // A versão do painel com que esta página saiu: a pílula "Nova versão do painel" compara com /api/versao-painel.
   trilho = trilho.replace('data-versao=""', `data-versao="${VERSAO.geral()}"`);
-  const ativo = TRILHO_ATIVO[caminho];
-  const pronta = traduzirHtml(idioma, html.replace('<!--trilho-->', () => trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`)));
+  // O quadro por agente é do agente: acende o rosto dele na lista (trilho.js), e não a Equipe.
+  const doAgente = arquivo === QUADRO_POR_AGENTE ? new URLSearchParams(consulta).get('agente') : null, ativo = TRILHO_ATIVO[caminho];
+  const aceso = /^[\w-]+$/.test(doAgente ?? '') ? trilho.replace('id="sb-lista"', `id="sb-lista" data-atual="${doAgente}"`) : trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`);
+  const pronta = traduzirHtml(idioma, html.replace('<!--trilho-->', () => aceso));
   // Módulos e leituras da página pedidos já no <head>, em vez de em cascata.
   return adiantar(pronta, { caminho, consulta, idioma, versao: VERSAO, navegador });
 }

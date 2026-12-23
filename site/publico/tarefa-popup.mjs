@@ -180,10 +180,10 @@ function pintarTopo(c) {
 }
 
 function trilha(c) {
-  const agora = agoraNaTrilha(c), corrige = c.progresso?.corrigindo && c.etapa === 'dev';
-  return el('ol', { class: 'ta-trilha', 'aria-label': tx('Etapas') }, trilhaDaTarefa(c.etapas).map((e) => el('li', { class: [e.estado, classeDoPapel(e.papel)].filter(Boolean).join(' '), 'aria-current': e.estado === 'agora' ? 'step' : null },
-    el('span', { class: 'ta-bola' }, e.papel ? rosto(e.papel, 36) : icone('pr')), el('b', {}, e.nome),
-    el('small', {}, e.estado === 'agora' ? (corrige && e.id === 'dev' ? tx('corrigindo') : agora) : e.ms !== null ? tempoEmPalavras(e.ms) : '\u00a0'))));
+  const agora = agoraNaTrilha(c);
+  return el('ol', { class: 'ta-trilha', 'aria-label': tx('Etapas') }, trilhaDaTarefa(c).map((e) => el('li', { class: [e.estado, classeDoPapel(e.papel)].filter(Boolean).join(' '), 'aria-current': e.estado === 'agora' ? 'step' : null },
+    el('span', { class: 'ta-bola' }, e.id === 'pr' ? icone('pr') : rosto(e.papel, 36)), el('b', {}, e.nome),
+    el('small', {}, e.estado === 'agora' ? agora : e.ms !== null ? tempoEmPalavras(e.ms) : '\u00a0'))));
 }
 function quadradinho(rotulo, valor, nota, { como = 'div', ...props } = {}) {
   return el(como, { class: `ta-nm${valor === '—' ? ' off' : ''}`, ...props }, el('small', {}, rotulo), el('b', {}, el('span', {}, valor), como === 'button' && icone('baixo')), el('small', { title: nota.length > 30 ? nota : null }, nota));

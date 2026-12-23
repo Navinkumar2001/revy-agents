@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { criarServidor } from '../server.mjs';
+import { etapasDoCard } from '../esteira.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../../ops/pessoas/senha.mjs';
 
@@ -25,21 +26,21 @@ export const TAREFAS = () => [
   tarefa(2, 'fazendo', { titulo: 'Frete por faixa de CEP', repo: 'loja/loja-api', papeis: [{ id: 'dev' }], progresso: { pct: 45, corrigindo: false, frase: 'Escrevendo o código, parte 3 de 4' } }),
   tarefa(3, 'fazendo', { titulo: 'Limitar tentativas de senha', repo: 'loja/loja-api', etapa: 'review', papeis: [{ id: 'reviewer' }, { id: 'seguranca' }], progresso: { pct: 75, corrigindo: false, frase: 'Revisando o código e a segurança' }, tempo: { tipo: 'faixa', min: 10, max: 20, cards: 6 }, modo: { nivel: 'cuidadosa', motivo: 'mexe em senha', por: 'grill' } }),
   tarefa(4, 'grill', { titulo: 'Filtro por tamanho na busca', etapa: 'design', papeis: [{ id: 'designer' }], esperandoVoce: true, tempo: null, acao: pergunta('q4', [uma('Tamanho sem estoque aparece apagado ou some da lista?', ['Apagado', 'Some'])]), progresso: { pct: 20, corrigindo: false, frase: 'Esperando a sua resposta' } }),
-  tarefa(5, 'spec-para-aprovar', { titulo: 'Guardar o carrinho de quem não entrou', etapa: 'produto', papeis: [{ id: 'pm' }], esperandoVoce: true, acao: { tipo: 'aprovar' }, progresso: { pct: 25, corrigindo: false, frase: 'Plano para aprovar' }, tempo: { tipo: 'faixa', min: 90, max: 180, cards: 4 } }),
+  tarefa(5, 'spec-para-aprovar', { titulo: 'Guardar o carrinho de quem não entrou', etapa: 'aprovacao', papeis: [{ id: 'pm' }], esperandoVoce: true, acao: { tipo: 'aprovar' }, progresso: { pct: 25, corrigindo: false, frase: 'Plano para aprovar' }, tempo: { tipo: 'faixa', min: 90, max: 180, cards: 4 } }),
   tarefa(6, 'na-fila', { titulo: 'Cupom no carrinho', etapa: 'grill', tempo: null, progresso: { pct: 0, corrigindo: false, frase: 'Na fila' }, esperandoCard: 5, modo: null }),
   tarefa(7, 'na-fila', { titulo: 'Aviso de estoque baixo', etapa: 'grill', tempo: null, progresso: { pct: 0, corrigindo: false, frase: 'Na fila' }, modo: null }),
   tarefa(8, 'feito', { titulo: 'Fotos maiores no produto', etapa: 'pr', pr: 'https://github.com/loja/loja-web/pull/41', atualizado: ha(120), podeParar: false, podeTrocarNivel: false, podeTrocarEsforco: false, tempo: null, progresso: { pct: 100, corrigindo: false, frase: 'Pronta' } }),
 ];
 export const PLANO = '# Guardar o carrinho\n\n## Critérios de aceite\n1. O carrinho volta por 30 dias.\n   Como verificar: feche e abra o navegador.\n2. <img src=x onerror="window.furou=1"> não vira imagem.\n\n## Entregas\n1. Guardar no navegador (Critérios: 1) (Área: carrinho)\n2. Juntar ao entrar (Critérios: 2) (Área: login)\n';
-const etapa = (nome, estado, min) => ({ etapa: nome, estado, ...(min && { ms: min * 60000 }) });
+const TEMPOS = Object.entries({ grill: 6, produto: 5, design: 9, dev: 34, review: 4 }).map(([etapa, min]) => ({ etapa, ms: min * 60000, entrada: 1, cacheLido: 0, cacheEscrito: 0, saida: 1 }));
+export const TODAS = { etapas: { grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: true } };
 // O que /api/esteira/card manda além do cartão.
 export function detalhe(c, extra = {}) {
-  const ordem = ['grill', 'produto', ...(c.numero === 5 || c.numero === 4 ? ['design'] : []), 'aprovacao', 'dev', 'review', 'seguranca', 'qa', 'pr'], tempos = { grill: 6, produto: 5, design: 9, dev: 34, review: 4 };
-  const onde = c.estado === 'feito' ? ordem.length : c.estado === 'spec-para-aprovar' ? ordem.indexOf('aprovacao') : Math.max(0, ordem.indexOf(c.etapa));
-  const comPlano = onde > 1, aprovar = c.estado === 'spec-para-aprovar';
+  const etapas = etapasDoCard({ tela: [4, 5].includes(c.numero), nivel: c.modo?.nivel ?? 'normal', ...c }, TODAS, TEMPOS).map((e) => (e.estado === 'feita' ? e : { etapa: e.etapa, estado: e.estado }));
+  const aprovar = c.estado === 'spec-para-aprovar', comPlano = aprovar || etapas.some((e) => e.etapa === 'produto' && e.estado === 'feita'), comTela = comPlano && etapas.some((e) => e.etapa === 'design' && e.estado !== 'pulada');
   return {
-    card: { ...c, respondendo: false }, etapas: ordem.map((e, i) => (i < onde ? etapa(e, 'feita', tempos[e]) : etapa(e, i === onde || (e === 'seguranca' && c.etapa === 'review') ? 'agora' : 'falta'))),
-    arquivos: { decisoes: comPlano ? '- O carrinho vale por 30 dias\n- Ao entrar, os dois carrinhos se juntam\n<!-- esteira {"tipo":"feature"} -->\n' : '', spec: comPlano ? PLANO : '', qa: '', review: '', seguranca: '', ...(ordem.includes('design') && comPlano && { design: true, designVersao: 1 }) },
+    card: { ...c, respondendo: false }, etapas,
+    arquivos: { decisoes: comPlano ? '- O carrinho vale por 30 dias\n- Ao entrar, os dois carrinhos se juntam\n<!-- esteira {"tipo":"feature"} -->\n' : '', spec: comPlano ? PLANO : '', qa: '', review: '', seguranca: '', ...(comTela && { design: true, designVersao: 1 }) },
     plano: aprovar ? { versao: 'v1', spec: PLANO, decisoes: '- O carrinho vale por 30 dias\n', anexos: [{ nome: 'carrinho.png', tamanho: 48213 }], comentariosNaTela: [] } : null, voltas: 5,
     criterios: [], achados: [], achadosSeguranca: [], prints: [], discordancias: [], avisos: [], andamento: [], fase: null, comentarios: [], podeParar: c.podeParar, respostas: 0, nivel: c.modo?.nivel ?? null, podeTrocarNivel: c.podeTrocarNivel,
     entregas: comPlano ? { total: 2, feitas: 1, itens: [{ numero: 1, titulo: 'Guardar no navegador', criterios: [1], estado: aprovar ? 'falta' : 'feita', commit: aprovar ? null : '7be0d15aa' }, { numero: 2, titulo: 'Juntar ao entrar', criterios: [2], estado: aprovar ? 'falta' : 'fazendo', commit: null }] } : null,

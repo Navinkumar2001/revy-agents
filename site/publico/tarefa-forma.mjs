@@ -21,11 +21,12 @@ export function colunaDaTarefa(c) {
   if (!['grill', 'produto', 'fazendo'].includes(c.estado)) return 'fila';
   return TIME[doTime(c.papeis)[0]]?.coluna ?? 'dev';
 }
-// Os papéis que a tela mostra na tarefa: quem está com ela ou, com o dono, quem a entregou. Na fila e pronta, ninguém.
+// Os papéis que a tela mostra na tarefa, no cartão, no alto do popup e na trilha: quem está com ela ou, com a PR aberta, quem a entregou (o
+// Dev, se nenhuma conferência rodou). Na fila e pronta, ninguém.
 export function papeisDaTarefa(c) {
   if (['fila', 'pronto'].includes(colunaDaTarefa(c))) return [];
   const agora = doTime(c.papeis);
-  return agora.length ? agora : doTime([{ id: c.entregou === 'review' ? 'reviewer' : c.entregou }]);
+  return agora.length ? agora : doTime([{ id: c.entregou === 'review' ? 'reviewer' : c.entregou ?? 'dev' }]);
 }
 const listaEm = (nomes) => (nomes.length > 1 ? tx`${nomes.slice(0, -1).join(', ')} e ${nomes.at(-1)}` : nomes[0] ?? '');
 export const nomesDosPapeis = (papeis) => listaEm(papeis.map(nomeDoPapel));
@@ -78,12 +79,24 @@ export function lugarNaFila(fila, numero, para) {
 // ---- O popup ----
 const NOME_DA_ETAPA = { grill: tx('Entender'), produto: tx('Plano'), design: tx('Tela'), dev: tx('Código'), review: tx('Revisão'), seguranca: tx('Segurança'), qa: tx('Testes'), pr: 'PR' };
 const PAPEL_DA_ETAPA = { grill: 'pm', produto: 'pm', design: 'designer', dev: 'dev', review: 'reviewer', seguranca: 'seguranca', qa: 'qa' };
-// As etapas da tarefa: [{ id, nome, papel, estado, ms }]. A aprovação não é uma etapa de ninguém da equipe: a última antes dela fica "com você".
-export function trilhaDaTarefa(etapas) {
-  const lista = (Array.isArray(etapas) ? etapas : []).filter((e) => ['feita', 'agora', 'falta'].includes(e?.estado));
-  const i = lista.findIndex((e) => e.etapa === 'aprovacao' && e.estado === 'agora');
-  return lista.map((e, k) => (i > 0 && k === i - 1 ? { ...e, estado: 'agora' } : e)).filter((e) => Object.hasOwn(NOME_DA_ETAPA, e.etapa))
-    .map((e) => ({ id: e.etapa, nome: NOME_DA_ETAPA[e.etapa], papel: PAPEL_DA_ETAPA[e.etapa] ?? null, estado: e.estado, ms: Number.isFinite(e.ms) ? e.ms : null }));
+// Em que etapas a tarefa está, pelos papéis que a tela mostra nela: o anel da trilha fica sempre em quem o cartão e o alto do popup dizem.
+// Esperando a aprovação ou parado nela, é a última do PM. Na fila e pronta, em nenhuma.
+function daVez(c, lista) {
+  const papeis = papeisDaTarefa(c);
+  if (['pr-pronta', 'conferir'].includes(c.estado)) return ['pr'];
+  return papeis.map((papel) => {
+    const dele = lista.map((e) => e.etapa).filter((id) => PAPEL_DA_ETAPA[id] === papel);
+    return papel === 'dev' && c.etapa === 'pr' ? 'pr' : dele.includes(c.etapa) ? c.etapa : dele.at(-1);
+  });
+}
+// As etapas da tarefa: [{ id, nome, papel, estado, ms }]. A aprovação não aparece: não é etapa de ninguém da equipe. A PR é de quem está com ela.
+export function trilhaDaTarefa(c) {
+  const lista = (Array.isArray(c?.etapas) ? c.etapas : []).filter((e) => ['feita', 'agora', 'falta'].includes(e?.estado) && Object.hasOwn(NOME_DA_ETAPA, e.etapa));
+  const vez = daVez(c ?? {}, lista), primeira = lista.findIndex((e) => vez.includes(e.etapa));
+  return lista.map((e, i) => ({
+    id: e.etapa, nome: NOME_DA_ETAPA[e.etapa], ms: Number.isFinite(e.ms) ? e.ms : null, papel: PAPEL_DA_ETAPA[e.etapa] ?? (vez.includes('pr') ? papeisDaTarefa(c)[0] : null),
+    estado: vez.includes(e.etapa) ? 'agora' : e.estado === 'agora' ? (i < primeira ? 'feita' : 'falta') : e.estado,
+  }));
 }
 export function agoraNaTrilha(c) {
   const coluna = colunaDaTarefa(c);

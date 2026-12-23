@@ -102,7 +102,7 @@ export function respondendoAoDono(card, todos = []) {
 
 // `gastos`: os dados dos eventos gasto; cada etapa leva o `ms` somado dos processos dela, quando há. `respondendo`: respondendoAoDono.
 // `todos`: os eventos do card. O Review e a Segurança rodam juntos: com o card em um deles, o estado de cada um sai do que ele já gravou.
-function etapasDoCard(card, esteira, gastos = [], respondendo = false, todos = []) {
+export function etapasDoCard(card, esteira, gastos = [], respondendo = false, todos = []) {
   const ligadas = esteira?.etapas ?? {};
   const curto = enxuto(card), rapida = nivelDo(card) === "rapida";
   const atual = ORDEM.indexOf(card.etapa);

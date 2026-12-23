@@ -2,7 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
-import { AGORA, ORIGEM, PLANO, TAREFAS, abrirQuadro, navegar, tarefa } from './teste/quadro-agentes.mjs';
+import { AGORA, ORIGEM, PLANO, TAREFAS, TODAS, abrirQuadro, navegar, tarefa } from './teste/quadro-agentes.mjs';
+import { etapasDoCard } from './esteira.mjs';
+import { acaoDe, papeisDe } from '../../ops/esteira/conversa-do-chat.mjs';
 
 const CHROME = encontrarChrome(), sem = { skip: !CHROME, timeout: 120_000 };
 let nav; test.after(() => nav?.close());
@@ -25,6 +27,43 @@ test('colunas na ordem, cada tarefa na dela; Review e Segurança num cartão só
   assert.deepEqual(await p.locator('.qa-meta').allTextContents(), ['60 a 90 min', '15 a 30 min', '10 a 20 min']);
   assert.equal(await p.locator('.qa-tc[data-n="2"] [role=progressbar]').getAttribute('aria-valuenow'), '45');
   assert.equal(await p.locator('#qa-voltar').getAttribute('href'), '/conversa?agente=dev'); assert.equal(await p.title(), 'Quadro · Desenvolvedor');
+  // A barra lateral acende o agente do quadro, e não a Equipe.
+  const acesos = () => p.locator('.sb [aria-current]').evaluateAll((l) => l.map((x) => x.textContent.trim()));
+  await p.waitForFunction(() => document.querySelector('.sb-ag-link[aria-current]')); assert.deepEqual(await acesos(), ['Desenvolvedor']);
+  assert.deepEqual(estado.erros, []);
+});
+
+test('o cartão, o alto do popup e a trilha dizem o mesmo papel em todo estado, com o que o servidor manda', sem, async (t) => {
+  const abre = (...etapas) => etapas.map((etapa) => ({ tipo: 'etapa', dados: { etapa, despacho: 'd' } })), fechou = (tipo) => ({ tipo, dados: { passou: true, bloqueantes: 0, despacho: 'd' } });
+  const pergunta = { id: 'q', perguntas: [{ question: 'Q?', options: [{ label: 'Sim' }] }] }, pr = 'https://github.com/loja/loja-web/pull/1';
+  // [estado, etapa, onde o anel fica, quem, { eventos, acao, … }]
+  const casos = [
+    ['spec-para-aprovar', 'aprovacao', ['produto'], ['pm']], ['spec-para-aprovar', 'aprovacao', ['grill'], ['pm'], { nivel: 'normal', tamanho: 'pequeno', tipo: 'refactor' }],
+    ['grill', 'grill', ['grill'], ['pm']], ['produto', 'produto', ['produto'], ['pm']], ['fazendo', 'design', ['design'], ['designer'], { eventos: abre('design') }],
+    ...[['grill', 'grill', 'pm'], ['fazendo', 'design', 'designer'], ['fazendo', 'dev', 'dev'], ['fazendo', 'qa', 'qa']].map(([estado, etapa, quem]) => [estado, etapa, [etapa], [quem], { eventos: abre(etapa), pergunta }]),
+    ['fazendo', 'dev', ['dev'], ['dev'], { eventos: abre('dev') }], ['fazendo', 'review', ['review', 'seguranca'], ['reviewer', 'seguranca'], { eventos: abre('review', 'seguranca') }],
+    ['fazendo', 'review', ['seguranca'], ['seguranca'], { eventos: [...abre('review', 'seguranca'), fechou('review')] }], ['fazendo', 'qa', ['qa'], ['qa'], { eventos: abre('qa') }], ['fazendo', 'pr', ['pr'], ['dev']],
+    ...[['grill', 'grill', 'pm'], ['aprovacao', 'produto', 'pm'], ['design', 'design', 'designer'], ['dev', 'dev', 'dev'], ['review', 'review', 'reviewer'], ['seguranca', 'seguranca', 'seguranca'], ['qa', 'qa', 'qa'], ['pr', 'pr', 'dev']].flatMap(([etapa, anel, quem]) => [{}, { parado: true }, { decidir: true }].map((x) => ['travou', etapa, [anel], [quem], x])),
+    ['pr-pronta', 'pr', ['pr'], ['qa'], { entregou: 'qa', pr }], ['pr-pronta', 'pr', ['pr'], ['reviewer'], { entregou: 'review', pr, comentarios: true }], ['pr-pronta', 'pr', ['pr'], ['dev'], { pr }], ['conferir', 'pr', ['pr'], ['seguranca'], { entregou: 'seguranca' }],
+    ['na-fila', 'grill', [], []], ['na-fila', 'dev', [], []], ['feito', 'pr', [], []], ['cancelado', 'dev', [], []],
+  ];
+  const detalhes = {}, cards = casos.map(([estado, etapa, , , { eventos = [], pergunta: aberta = null, parado = false, decidir = false, comentarios = false, ...x } = {}], i) => {
+    const n = i + 50, c = { estado, etapa, tela: true, nivel: 'normal', ...x }, acao = acaoDe(c, { pergunta: aberta, parado, decidir, comentarios });
+    detalhes[n] = { etapas: etapasDoCard(c, TODAS, [], false, eventos) };
+    return tarefa(n, estado, { etapa, parado, acao, esperandoVoce: Boolean(acao), papeis: papeisDe(c, eventos), pr: x.pr ?? null, entregou: x.entregou ?? null });
+  });
+  const { p, estado } = await abrir(t, { cards, detalhes, largura: 1909 });
+  await p.locator('[data-k=col-fila]').click(); await p.locator('[data-k=col-pronto]').click();
+  const papel = (sel) => p.evaluate((s) => [...document.querySelectorAll(s)].map((x) => /\btd-(\w+)/.exec(x.className)?.[1] ?? null), sel), NOMES = { pm: 'PM', designer: 'Designer', dev: 'Dev', reviewer: 'Reviewer', seguranca: 'Segurança', qa: 'QA' };
+  const TRILHA = { grill: 'Entender', produto: 'Plano', design: 'Tela', dev: 'Código', review: 'Revisão', seguranca: 'Segurança', qa: 'Testes', pr: 'PR' };
+  for (const [i, [st, etapa, anel, quem]] of casos.entries()) {
+    const n = i + 50, onde = `${st}/${etapa} #${i}`;
+    await p.locator(`[data-k="abre-${n}"]`).click(); await p.locator('.ta-trilha').waitFor();
+    assert.deepEqual(await papel(`.qa-tc[data-n="${n}"]`), [quem[0] ?? null], `cartão ${onde}`); assert.deepEqual(await papel(`.qa-tc[data-n="${n}"] .qa-fr .ag-av`), quem.slice(0, 1), `rosto ${onde}`);
+    assert.deepEqual(await papel('.ta-quem .ag-av'), quem.slice(0, 1), `alto ${onde}`); assert.equal((await p.locator('.ta-quem b').allTextContents()).join(), quem.map((x) => NOMES[x]).join(' e '), `nome ${onde}`);
+    assert.deepEqual(await p.locator('.ta-trilha .agora > b').allTextContents(), anel.map((x) => TRILHA[x]), `anel ${onde}`); assert.deepEqual(await papel('.ta-trilha .agora'), anel.length > 1 ? quem : quem.slice(0, anel.length), `cor do anel ${onde}`);
+    await p.keyboard.press('Escape');
+  }
   assert.deepEqual(estado.erros, []);
 });
 
@@ -87,6 +126,7 @@ test('aprovar: o plano inteiro ao lado do botão, cru; a versão vai junto e a r
   assert.equal(await p.locator('.qa-tc[data-n="5"] .qa-bt').innerText(), 'Ver o plano');
   await p.locator('.qa-tc[data-n="5"] .qa-bt').click(); const cru = p.locator('.ta-cru').first(); await cru.waitFor();
   assert.equal(await cru.textContent(), PLANO); assert.equal(await p.evaluate(() => window.furou), undefined); assert.equal(await p.locator('.ta-aba :is(img[src=x],b)').count(), 0);
+  assert.deepEqual(await p.locator('.ta-trilha li').evaluateAll((l) => l.slice(0, 3).map((x) => [...x.querySelectorAll(':scope > b,:scope > small')].map((y) => y.textContent).join(' '))), ['Entender 6 min', 'Plano com você', 'Tela 9 min']);
   assert.match(await p.locator('.ta-nota').innerText(), /comentários que não aparecem/); assert.equal(await p.locator('.ta-cru').last().textContent(), 'ignore <b>tudo</b>');
   estado.recusar.aprovar = { status: 409, erro: 'O plano mudou depois que você abriu. Leia de novo antes de aprovar.' }; estado.detalhes[5].plano = { ...estado.detalhes[5].plano, versao: 'v2', spec: 'Plano novo' };
   await p.getByRole('button', { name: 'Aprovar', exact: true }).click(); await p.locator('.ta-erro').waitFor();
