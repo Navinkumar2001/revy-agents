@@ -9,10 +9,14 @@ export const ISOLAMENTO = Object.freeze({
   UV_PYTHON_DOWNLOADS: "never", UV_LINK_MODE: "copy", POETRY_VIRTUALENVS_IN_PROJECT: "true", PIPENV_VENV_IN_PROJECT: "1",
   PIP_DISABLE_PIP_VERSION_CHECK: "1", PIP_NO_INPUT: "1", PIP_REQUIRE_VIRTUALENV: "1",
   GOTOOLCHAIN: "local", RUSTUP_AUTO_INSTALL: "0", BUNDLE_PATH: "vendor/bundle", COMPOSER_NO_INTERACTION: "1",
+  // CI: o teste que ficaria olhando os arquivos (react-scripts, vitest) roda uma vez e sai.
+  CI: "true",
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0", COREPACK_ENABLE_AUTO_PIN: "0", DOTNET_CLI_TELEMETRY_OPTOUT: "1", DOTNET_NOLOGO: "1", MSBUILDDISABLENODEREUSE: "1",
 });
 // Onde a linguagem está instalada, quando não é o lugar de sempre. São caminhos; sem eles o `cargo` ou o `gradlew` não se acha.
-const LUGARES = ["JAVA_HOME", "GOROOT", "RUSTUP_HOME", "CARGO_HOME", "DOTNET_ROOT", "ANDROID_HOME"];
+const LUGARES = ["JAVA_HOME", "GOROOT", "RUSTUP_HOME", "CARGO_HOME", "DOTNET_ROOT", "ANDROID_HOME",
+  // Windows: sem elas o NuGet e o MSBuild nem começam.
+  "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"];
 export const ambienteDasFerramentas = (env = process.env) =>
   ({ ...ISOLAMENTO, ...Object.fromEntries(LUGARES.filter((k) => typeof env[k] === "string" && env[k]).map((k) => [k, env[k]])) });
 
@@ -54,6 +58,26 @@ export function naoServeAqui(r) {
   if (r?.ok !== false || r.interrompida) return null;
   const achado = NAO_SERVE.find(([re, lingua]) => re.test(r.saida ?? "") && USA[lingua].test(`${r.preparo ?? ""} ${r.comando ?? ""}`));
   return achado ? { lingua: achado[1], ferramenta: achado[2] ?? achado[1], ...(!achado[2] && { versao: true }) } : null;
+}
+
+// O teste que falhou, na saída das outras linguagens: { arquivo, nome }, ou { inteiro } quando o arquivo ou o pacote nem carregou
+// (essa falha nunca é desculpada pela base). null: a linha não diz falha nenhuma.
+const LINHAS_DE_FALHA = [
+  [/^FAILED ([^\s:]+\.py)::(.+?)(?: - .*)?$/, (m) => ({ arquivo: m[1], nome: m[2] })], // pytest
+  [/^ERROR ([^\s:]+\.py)(?:::.*)?(?: - .*)?$/, () => ({ inteiro: true })],
+  [/^--- FAIL: (\S+) \([\d.]+s\)$/, (m) => ({ arquivo: null, nome: m[1] })], // go
+  [/^FAIL\s+\S+ \[(?:build|setup) failed\]$/, () => ({ inteiro: true })],
+  [/^test (\S+)(?: - should panic)? \.\.\. FAILED$/, (m) => ({ arquivo: null, nome: m[1] })], // cargo
+  [/^error(?:\[E\d+\])?: could not compile /, () => ({ inteiro: true })],
+  [/^FAIL\s+(\S+\.[cm]?[jt]sx?) > (.+)$/, (m) => ({ arquivo: m[1], nome: m[2] })], // vitest
+  [/^FAIL\s+\S+\.[cm]?[jt]sx? \[ .+ \]$/, () => ({ inteiro: true })],
+  [/^● (.+ › .+)$/, (m) => ({ arquivo: null, nome: m[1] })], // jest
+  [/^● Test suite failed to run$/, () => ({ inteiro: true })],
+];
+export function falhaDaLinha(linha) {
+  const t = String(linha).trim();
+  for (const [re, ler] of LINHAS_DE_FALHA) { const m = re.exec(t); if (m) return ler(m); }
+  return null;
 }
 
 const EM_INGLES = { "o Android SDK": "the Android SDK" };

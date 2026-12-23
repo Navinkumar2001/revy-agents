@@ -5,7 +5,7 @@ import { ambienteDoFilho } from "../claude-code/ambiente.mjs";
 import { portaoPadrao } from "../claude-code/ciclo.mjs";
 import { FALTOU_MEMORIA, comandoNoEscopo } from "../claude-code/escopos.mjs";
 import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
-import { ambienteDasFerramentas, tirarAtalhosDeInstalacao } from "./ferramentas.mjs";
+import { ambienteDasFerramentas, falhaDaLinha, tirarAtalhosDeInstalacao } from "./ferramentas.mjs";
 
 const MAX_SAIDA = 8000;
 // As linhas que dizem qual teste falhou, da saída inteira: a `saida` guarda só o fim, e com muitos arquivos o começo da lista de
@@ -15,7 +15,7 @@ const MAX_LINHAS_DE_FALHA = 2000;
 export function coletorDeFalhas() {
   let resto = "";
   const linhas = [];
-  const guardar = (l) => { if (linhas.length < MAX_LINHAS_DE_FALHA && LINHA_DE_FALHA.test(l.trim())) linhas.push(l.replace(/\r$/, "")); };
+  const guardar = (l) => { if (linhas.length < MAX_LINHAS_DE_FALHA && (LINHA_DE_FALHA.test(l.trim()) || falhaDaLinha(l))) linhas.push(l.replace(/\r$/, "")); };
   return {
     escrever(pedaco) {
       const partes = (resto + pedaco).split("\n");

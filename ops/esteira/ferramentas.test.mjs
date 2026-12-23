@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { falhaSoDaBase } from "./base.mjs";
 import { rodarChecagem } from "./checagem.mjs";
 import { ambienteDasFerramentas, fraseDoAviso, linhasDosTestes, naoServeAqui, tirarAtalhosDeInstalacao } from "./ferramentas.mjs";
 
@@ -14,6 +15,20 @@ test("versão que não serve: aviso só quando o comando é daquela linguagem", 
   assert.equal(r("npm test", "go: go.mod requires go >= 1.99 (running go 1.22)"), null, "a frase dentro de um teste de outra linguagem");
   assert.equal(r("go test ./...", "--- FAIL: TestX"), null);
   assert.equal(naoServeAqui({ ok: true, comando: "go test", saida: "requires go >= 1.99 (running go 1)" }), null);
+});
+test("falha que a base já tinha também é reconhecida em pytest, go, cargo, vitest e jest; o que nem carregou, não", () => {
+  const f = (saida) => ({ ok: false, saida });
+  for (const [velha, nova, quebrou] of [
+    ["FAILED tests/test_a.py::test_soma[1-2] - assert 1 == 2", "FAILED tests/test_a.py::test_outra", "ERROR tests/test_b.py - ImportError: x"],
+    ["--- FAIL: TestSoma (0.00s)", "--- FAIL: TestOutra (0.01s)", "FAIL\texemplo/b [build failed]"],
+    ["test tests::soma ... FAILED", "test tests::outra ... FAILED", "error: could not compile `x` (lib test) due to 1 previous error"],
+    [" FAIL  src/a.test.ts > soma > 1", " FAIL  src/a.test.ts > outra", " FAIL  src/b.test.ts [ src/b.test.ts ]"],
+    ["  ● soma › dá dois", "  ● soma › outra", "  ● Test suite failed to run"],
+  ]) {
+    assert.equal(falhaSoDaBase(f(velha), f(`${velha}\n${nova}`)), true, velha);
+    assert.equal(falhaSoDaBase(f(`${velha}\n${nova}`), f(velha)), false, nova);
+    assert.equal(falhaSoDaBase(f(`${velha}\n${quebrou}`), f(`${velha}\n${quebrou}`)), false, quebrou);
+  }
 });
 test("o que o dono e a PR leem", () => {
   assert.equal(fraseDoAviso({ lingua: "Go", ferramenta: "Go" }), "Não consegui rodar os testes de Go: Go não está instalado aqui.");

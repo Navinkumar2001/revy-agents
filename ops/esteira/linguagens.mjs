@@ -78,20 +78,22 @@ const LOCKS_JS = [["pnpm-lock.yaml", "pnpm"], ["yarn.lock", "yarn"], ["bun.lock"
 const ehEspaco = (r, dir, pkg) => Boolean(pkg?.workspaces) || r.tem(dir, "pnpm-workspace.yaml");
 function gerenciadorJs(r, dir, pkg) {
   const declarado = /^(npm|pnpm|yarn|bun)@/.exec(String(pkg?.packageManager ?? ""))?.[1];
-  return declarado ?? LOCKS_JS.find(([f]) => r.tem(dir, f))?.[1] ?? "npm";
+  return declarado ?? LOCKS_JS.find(([f]) => r.tem(dir, f))?.[1] ?? (r.tem(dir, "pnpm-workspace.yaml") ? "pnpm" : "npm");
 }
+// Sem lockfile no repo, o servidor não cria um: ele entraria no próximo commit do card.
+const SEM_LOCK = { npm: "npm install --no-package-lock", pnpm: "pnpm install --no-lockfile", bun: "bun install --no-save", yarn: "yarn install --no-lockfile" };
 function preparoJs(r, dir, pkg, g) {
   if (g === "npm") {
     if (r.tem(dir, "package-lock.json") || r.tem(dir, "npm-shrinkwrap.json")) return "npm ci";
-    // Sem lockfile no repo, o servidor não cria um: ele entraria no próximo commit do card.
-    return Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).length || ehEspaco(r, dir, pkg) ? "npm install --no-package-lock" : "";
+    return Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).length || ehEspaco(r, dir, pkg) ? SEM_LOCK.npm : "";
   }
   if (g === "yarn") {
     const berry = r.tem(dir, ".yarnrc.yml") || /^yarn@(?:[2-9]|\d\d)/.test(String(pkg.packageManager ?? ""));
-    return berry ? "yarn install --immutable" : "yarn install --frozen-lockfile";
+    if (berry) return r.tem(dir, "yarn.lock") ? "yarn install --immutable" : "yarn install";
+    return r.tem(dir, "yarn.lock") ? "yarn install --frozen-lockfile" : SEM_LOCK.yarn;
   }
   const comLock = LOCKS_JS.some(([f, x]) => x === g && r.tem(dir, f));
-  return `${g} install${comLock ? " --frozen-lockfile" : ""}`;
+  return comLock ? `${g} install --frozen-lockfile` : SEM_LOCK[g];
 }
 const EXEC_JS = { npm: "npx --no-install", pnpm: "pnpm exec", yarn: "yarn run", bun: "bunx --no-install" };
 const TESTE_JS = /\.(?:test|spec)\.[cm]?[jt]sx?$/;

@@ -43,7 +43,8 @@ test("cada linguagem: instala dentro do projeto e roda o teste dela", (t) => {
     ["deno sem task", { "deno.json": "{}", "a_test.ts": "" }, "", "deno test --allow-all"],
     ["bun", { "package.json": pacote({}), "bun.lock": "", "a.test.ts": "" }, "bun install --frozen-lockfile", "bun test"],
     ["yarn berry", { "package.json": pacote({ scripts: { test: "x" } }), "yarn.lock": "", ".yarnrc.yml": "" }, "yarn install --immutable", "yarn test"],
-    ["packageManager vence o lockfile", { "package.json": pacote({ packageManager: "pnpm@9.1.0", scripts: { test: "x" } }), "package-lock.json": "{}" }, "pnpm install", "pnpm test"],
+    ["packageManager vence o lockfile", { "package.json": pacote({ packageManager: "pnpm@9.1.0", scripts: { test: "x" } }), "package-lock.json": "{}" }, "pnpm install --no-lockfile", "pnpm test"],
+    ["pnpm-workspace sem lockfile", { "package.json": pacote({ scripts: { test: "x" } }), "pnpm-workspace.yaml": "" }, "pnpm install --no-lockfile", "pnpm test"],
     ["vitest sem script", { "package.json": pacote({ devDependencies: { vitest: "3" } }), "pnpm-lock.yaml": "", "a.test.ts": "" }, "pnpm install --frozen-lockfile", "pnpm exec vitest run"],
     ["script que fica olhando", { "package.json": pacote({ scripts: { test: "jest --watch", "test:ci": "jest" } }), "package-lock.json": "{}" }, "npm ci", "npm run test:ci"],
   ];
