@@ -113,25 +113,34 @@ const foto = async (p, nome, { pagina = false } = {}) => {
   await mkdir(FOTOS, { recursive: true });
   await p.waitForTimeout(200);
   if (pagina) await p.screenshot({ path: join(FOTOS, `${nome}.png`), fullPage: true });
-  else await p.locator('#onde-falar').screenshot({ path: join(FOTOS, `${nome}.png`) });
+  else await p.locator('#dlg-canal').screenshot({ path: join(FOTOS, `${nome}.png`) });
 };
-const tgP = (p) => p.locator('#telegram'), zapP = (p) => p.locator('#whatsapp');
+// Cada canal abre numa janela, pelo botão da cena; com o outro aberto, troca.
+const painel = (canal) => async (p) => {
+  const caixa = p.locator(`#${canal}`); await p.locator(`#abre-${canal}`).waitFor();
+  if (!await caixa.isVisible()) { if (await p.locator('#dlg-canal[open]').count()) await p.keyboard.press('Escape'); await p.locator(`#abre-${canal}`).click(); }
+  return caixa;
+};
+const tgP = painel('telegram'), zapP = painel('whatsapp');
 const semRolagem = async (p, rotulo) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${rotulo}: rolagem horizontal`);
 
-test('a seção é a primeira depois do título e tem os dois painéis, sem jargão', { skip: !CHROME, timeout: 60000 }, async (t) => {
-  const c = canais();
+test('os dois canais ficam na cena, cada um com o seu estado, e abrem numa janela, sem jargão', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const c = canais({ tg: { configurado: true, bot: BOT, conectado: true } });
   const { p } = await subir(t, { rotas: c.rotas });
-  await p.locator('#onde-falar').waitFor();
-  assert.equal(await p.locator('#t-config + #onde-falar').count(), 1);
-  assert.equal(await p.getByRole('heading', { name: 'Onde falar com Revy' }).count(), 1);
-  assert.equal(await p.locator('#onde-falar .canal').count(), 2);
-  assert.doesNotMatch(await p.locator('#onde-falar').textContent(), /módulo|plugin|gateway|\.env/i);
+  await p.waitForFunction(() => document.querySelector('#abre-telegram small')?.textContent === 'Conectado' && document.querySelector('#abre-whatsapp small').textContent === 'Conectar');
+  for (const canal of ['telegram', 'whatsapp']) {
+    const caixa = await painel(canal)(p);
+    assert.equal(await p.locator('#dlg-canal .canal:visible').count(), 1);
+    assert.doesNotMatch(await caixa.textContent(), /módulo|plugin|gateway|\.env/i);
+    await p.keyboard.press('Escape');
+    assert.equal(await p.evaluate(() => document.activeElement?.id), `abre-${canal}`, 'o foco volta ao botão');
+  }
 });
 
 test('Telegram: caminho feliz inteiro (conectar, ligar a conta do dono por QR, conectado) sem token em URL nem na página', { skip: !CHROME, timeout: 90000 }, async (t) => {
   const c = canais({ esperasTg: [{ estado: 'esperando' }, { estado: 'pronto' }] });
   const { p } = await subir(t, { rotas: c.rotas });
-  const tg = tgP(p);
+  const tg = await tgP(p);
   await foto(p, 'tg-1-sem-bot');
   await tg.getByRole('button', { name: 'Conectar', exact: true }).click();
   assert.equal(await tg.locator('.cn-passos > li').count(), 3);
@@ -171,27 +180,27 @@ test('Telegram: estados (conectado, token recusado, sem conferir, falta a pessoa
   for (const [nome, tg, selo] of casos) {
     const c = canais({ tg });
     const { p } = await subir(t, { rotas: c.rotas });
-    await tgP(p).locator('.canal-selo', { hasText: selo }).waitFor();
+    await (await tgP(p)).locator('.canal-selo', { hasText: selo }).waitFor();
     await foto(p, nome);
     if (nome === 'tg-recusado') {
-      assert.equal(await tgP(p).getByRole('button', { name: 'Trocar token' }).count(), 1);
-      assert.equal(await tgP(p).getByRole('button', { name: 'Trocar bot' }).count(), 0);
+      assert.equal(await (await tgP(p)).getByRole('button', { name: 'Trocar token' }).count(), 1);
+      assert.equal(await (await tgP(p)).getByRole('button', { name: 'Trocar bot' }).count(), 0);
     }
-    if (nome === 'tg-sem-conferir') assert.equal(await tgP(p).getByRole('button', { name: 'Trocar token' }).count(), 0);
+    if (nome === 'tg-sem-conferir') assert.equal(await (await tgP(p)).getByRole('button', { name: 'Trocar token' }).count(), 0);
     if (nome === 'tg-falta-pessoa') {
-      await tgP(p).getByRole('button', { name: 'Ligar minha conta' }).click();
-      await tgP(p).getByRole('link', { name: 'Abrir no Telegram' }).waitFor();
+      await (await tgP(p)).getByRole('button', { name: 'Ligar minha conta' }).click();
+      await (await tgP(p)).getByRole('link', { name: 'Abrir no Telegram' }).waitFor();
     }
   }
   for (const [status, erro, nome] of [[400, 'Esse token não funcionou. Copie de novo a mensagem do BotFather.', 'tg-erro-token'], [429, 'Muitas tentativas. Espere um minuto.', null]]) {
     const c = canais({ conectarTg: { status, json: { erro } } });
     const { p } = await subir(t, { rotas: c.rotas });
-    await tgP(p).getByRole('button', { name: 'Conectar', exact: true }).click();
-    await tgP(p).getByLabel('Token que o BotFather mandou').fill('1:ruim');
-    await tgP(p).getByRole('button', { name: 'Conectar', exact: true }).click();
-    await tgP(p).getByRole('alert').filter({ hasText: erro }).waitFor();
-    assert.equal(await tgP(p).getByLabel('Token que o BotFather mandou').inputValue(), '1:ruim');
-    assert.equal(await tgP(p).getByRole('button', { name: 'Conectar', exact: true }).isDisabled(), false);
+    await (await tgP(p)).getByRole('button', { name: 'Conectar', exact: true }).click();
+    await (await tgP(p)).getByLabel('Token que o BotFather mandou').fill('1:ruim');
+    await (await tgP(p)).getByRole('button', { name: 'Conectar', exact: true }).click();
+    await (await tgP(p)).getByRole('alert').filter({ hasText: erro }).waitFor();
+    assert.equal(await (await tgP(p)).getByLabel('Token que o BotFather mandou').inputValue(), '1:ruim');
+    assert.equal(await (await tgP(p)).getByRole('button', { name: 'Conectar', exact: true }).isDisabled(), false);
     if (nome) await foto(p, nome);
   }
 });
@@ -199,34 +208,34 @@ test('Telegram: estados (conectado, token recusado, sem conferir, falta a pessoa
 test('Telegram: código que expirou oferece "Gerar outro código"; Agora não volta', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const c = canais({ tg: { configurado: true, bot: BOT, conectado: true, falta: 'pessoa' }, esperasTg: [{ estado: 'expirou' }] });
   const { p } = await subir(t, { rotas: c.rotas });
-  await tgP(p).getByRole('button', { name: 'Ligar minha conta' }).click();
-  await tgP(p).getByRole('heading', { name: 'O código expirou' }).waitFor();
+  await (await tgP(p)).getByRole('button', { name: 'Ligar minha conta' }).click();
+  await (await tgP(p)).getByRole('heading', { name: 'O código expirou' }).waitFor();
   await foto(p, 'tg-expirou');
-  await tgP(p).getByRole('button', { name: 'Gerar outro código' }).click();
-  await tgP(p).getByRole('link', { name: 'Abrir no Telegram' }).waitFor();
+  await (await tgP(p)).getByRole('button', { name: 'Gerar outro código' }).click();
+  await (await tgP(p)).getByRole('link', { name: 'Abrir no Telegram' }).waitFor();
   assert.equal(c.pedidos.filter((x) => x.rota === 'tg-parear').length, 2);
-  await tgP(p).getByRole('button', { name: 'Agora não' }).click();
-  await tgP(p).getByRole('button', { name: 'Ligar minha conta' }).waitFor();
+  await (await tgP(p)).getByRole('button', { name: 'Agora não' }).click();
+  await (await tgP(p)).getByRole('button', { name: 'Ligar minha conta' }).waitFor();
 });
 
 test('Telegram: Trocar bot e Desconectar com confirmação (diz o que para; com grupo, lembra do grupo)', { skip: !CHROME, timeout: 90000 }, async (t) => {
   const c = canais({ tg: { configurado: true, bot: BOT, conectado: true, grupo: true } });
   const { p } = await subir(t, { rotas: c.rotas });
-  await tgP(p).getByRole('button', { name: 'Trocar bot' }).click();
-  await tgP(p).getByRole('heading', { name: 'Trocar o bot' }).waitFor();
-  assert.match(await tgP(p).textContent(), /coloque o bot novo nele/);
+  await (await tgP(p)).getByRole('button', { name: 'Trocar bot' }).click();
+  await (await tgP(p)).getByRole('heading', { name: 'Trocar o bot' }).waitFor();
+  assert.match(await (await tgP(p)).textContent(), /coloque o bot novo nele/);
   await foto(p, 'tg-trocar-bot');
-  await tgP(p).getByRole('button', { name: 'Cancelar' }).click();
-  await tgP(p).getByRole('button', { name: 'Desconectar' }).click();
-  const dlg = p.locator('dialog[open]');
+  await (await tgP(p)).getByRole('button', { name: 'Cancelar' }).click();
+  await (await tgP(p)).getByRole('button', { name: 'Desconectar' }).click();
+  const dlg = p.locator('dialog[open]:not(#dlg-canal)');
   const txt = await dlg.textContent();
   assert.match(txt, /para de responder e de mandar avisos/); assert.match(txt, /grupo/);
   await foto(p, 'tg-desconectar-dialogo', { pagina: true });
   await dlg.getByRole('button', { name: 'Cancelar' }).click();
   assert.equal(c.pedidos.some((x) => x.rota === 'tg-desconectar'), false);
-  await tgP(p).getByRole('button', { name: 'Desconectar' }).click();
-  await p.locator('dialog[open]').getByRole('button', { name: 'Desconectar' }).click();
-  await tgP(p).getByRole('button', { name: 'Conectar', exact: true }).waitFor();
+  await (await tgP(p)).getByRole('button', { name: 'Desconectar' }).click();
+  await dlg.getByRole('button', { name: 'Desconectar' }).click();
+  await (await tgP(p)).getByRole('button', { name: 'Conectar', exact: true }).waitFor();
   assert.deepEqual(c.pedidos.find((x) => x.rota === 'tg-desconectar').corpo, { id: 'revy' });
 });
 
@@ -236,7 +245,7 @@ test('WhatsApp: caminho feliz (número, aviso do chip, andamento, QR que troca, 
     qrs: [1, 2], esperasZap: [{ estado: 'qr', versao: 2, titulo: 'Leia o código', texto: '' }, { estado: 'conectado', titulo: 'WhatsApp conectado', texto: 'A Revy responde por lá.' }],
   });
   const { p } = await subir(t, { rotas: c.rotas });
-  const z = zapP(p);
+  const z = await zapP(p);
   await foto(p, 'zap-1-desligado');
   await z.getByRole('button', { name: 'Conectar', exact: true }).click();
   const campo = z.getByLabel(/Seu número/);
@@ -267,14 +276,14 @@ test('WhatsApp: caminho feliz (número, aviso do chip, andamento, QR que troca, 
 test('WhatsApp: o QR troca sozinho de código (versão nova na tela)', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const c = canais({ wa: { ...ZAP.desconectado, numero: '+5551999990000' }, qrs: [1, 2], esperasZap: [{ estado: 'qr', versao: 2, titulo: 'Leia o código', texto: '' }] });
   const { p } = await subir(t, { rotas: c.rotas });
-  await zapP(p).getByRole('button', { name: 'Conectar', exact: true }).click();
+  await (await zapP(p)).getByRole('button', { name: 'Conectar', exact: true }).click();
   await p.waitForFunction(() => document.querySelector('#whatsapp img[data-qr]')?.src.endsWith('v=2'), null, { timeout: 15000 });
 });
 
 test('WhatsApp: ao voltar com o andamento rodando a tela retoma; a falha mostra o erro e deixa tentar de novo', { skip: !CHROME, timeout: 90000 }, async (t) => {
   const c = canais({ andamentos: [{ estado: 'ligando', etapa: 'instalando', texto: 'Instalando o WhatsApp.' }, { estado: 'falhou', erro: 'A instalação não terminou.' }], wa: { numero: '+5551999990000' }, retomar: true });
   const { p } = await subir(t, { rotas: c.rotas });
-  const z = zapP(p);
+  const z = await zapP(p);
   await z.getByRole('heading', { name: 'Deixando o WhatsApp pronto' }).waitFor();
   assert.equal(await z.locator('.cn-etapas li.atual').textContent(), 'Preparando o WhatsApp');
   await foto(p, 'zap-retomar');
@@ -287,12 +296,12 @@ test('WhatsApp: número recusado (400) e muitas tentativas (429) mostram a frase
   for (const [status, erro] of [[400, 'Esse número não parece de WhatsApp. Confira o DDD.'], [429, 'Muitos pedidos. Espere um minuto.']]) {
     const c = canais({ ligar: { status, json: { erro } } });
     const { p } = await subir(t, { rotas: c.rotas });
-    await zapP(p).getByRole('button', { name: 'Conectar', exact: true }).click();
-    await zapP(p).getByLabel(/Seu número/).fill('(51) 99999-0000');
-    await zapP(p).getByRole('button', { name: 'Continuar' }).click();
-    await zapP(p).getByRole('alert').filter({ hasText: erro }).waitFor();
-    assert.equal(await zapP(p).getByRole('button', { name: 'Continuar' }).isDisabled(), false);
-    assert.equal(await zapP(p).getByLabel(/Seu número/).inputValue(), '(51) 99999-0000');
+    await (await zapP(p)).getByRole('button', { name: 'Conectar', exact: true }).click();
+    await (await zapP(p)).getByLabel(/Seu número/).fill('(51) 99999-0000');
+    await (await zapP(p)).getByRole('button', { name: 'Continuar' }).click();
+    await (await zapP(p)).getByRole('alert').filter({ hasText: erro }).waitFor();
+    assert.equal(await (await zapP(p)).getByRole('button', { name: 'Continuar' }).isDisabled(), false);
+    assert.equal(await (await zapP(p)).getByLabel(/Seu número/).inputValue(), '(51) 99999-0000');
     if (status === 400) await foto(p, 'zap-erro-numero');
   }
 });
@@ -301,9 +310,9 @@ test('WhatsApp: estados (conectado, reconectando, desconectado, fora do ar, expi
   for (const est of ['conectado', 'reconectando', 'desconectado', 'fora-do-ar', 'expirou']) {
     const c = canais({ wa: { ...ZAP[est], numero: '+5551999990000' } });
     const { p } = await subir(t, { rotas: c.rotas });
-    await zapP(p).getByRole('heading', { level: 4 }).waitFor();
+    await (await zapP(p)).getByRole('heading', { level: 4 }).waitFor();
     await foto(p, `zap-estado-${est}`);
-    const botoes = await zapP(p).locator('.canal-acoes button').allTextContents();
+    const botoes = await (await zapP(p)).locator('.canal-acoes button').allTextContents();
     if (est === 'conectado') assert.deepEqual(botoes, ['Trocar número', 'Desconectar']);
     if (est === 'desconectado') assert.equal(botoes[0], 'Conectar');
     if (est === 'expirou') assert.equal(botoes[0], 'Gerar outro código');
@@ -311,75 +320,70 @@ test('WhatsApp: estados (conectado, reconectando, desconectado, fora do ar, expi
   }
   const c = canais({ wa: { ...ZAP.conectado, numero: '+5551999990000' } });
   const { p } = await subir(t, { rotas: c.rotas });
-  await zapP(p).getByRole('button', { name: 'Desconectar' }).click();
-  const dlg = p.locator('dialog[open]');
+  await (await zapP(p)).getByRole('button', { name: 'Desconectar' }).click();
+  const dlg = p.locator('dialog[open]:not(#dlg-canal)');
   assert.match(await dlg.textContent(), /para de responder por lá/); assert.match(await dlg.textContent(), /número fica guardado/);
   await dlg.getByRole('button', { name: 'Cancelar' }).click();
   assert.equal(c.pedidos.some((x) => x.rota === 'wa-desconectar'), false);
-  await zapP(p).getByRole('button', { name: 'Desconectar' }).click();
-  await p.locator('dialog[open]').getByRole('button', { name: 'Desconectar' }).click();
-  await zapP(p).locator('.canal-selo', { hasText: 'Desligado' }).waitFor();
-  await zapP(p).getByRole('button', { name: 'Conectar', exact: true }).click();
-  assert.equal(await zapP(p).getByLabel(/Seu número/).inputValue(), '(51) 99999-0000'); // o número ficou guardado
+  await (await zapP(p)).getByRole('button', { name: 'Desconectar' }).click();
+  await dlg.getByRole('button', { name: 'Desconectar' }).click();
+  await (await zapP(p)).locator('.canal-selo', { hasText: 'Desligado' }).waitFor();
+  await (await zapP(p)).getByRole('button', { name: 'Conectar', exact: true }).click();
+  assert.equal(await (await zapP(p)).getByLabel(/Seu número/).inputValue(), '(51) 99999-0000'); // o número ficou guardado
 });
 
 test('WhatsApp: se a saída falha, a tela diz que continua ligado e não mostra Desligado', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const c = canais({ wa: { ...ZAP.conectado, numero: '+5551999990000' }, sairFalha: true });
   const { p } = await subir(t, { rotas: c.rotas });
-  await zapP(p).getByRole('button', { name: 'Desconectar' }).click();
-  const dlg = p.locator('dialog[open]');
+  await (await zapP(p)).getByRole('button', { name: 'Desconectar' }).click();
+  const dlg = p.locator('dialog[open]:not(#dlg-canal)');
   await dlg.getByRole('button', { name: 'Desconectar' }).click();
   await dlg.locator('[data-erro]', { hasText: 'O WhatsApp continua ligado.' }).waitFor();
   assert.equal(await dlg.getByRole('button', { name: 'Desconectar' }).isDisabled(), false);
   await dlg.getByRole('button', { name: 'Cancelar' }).click();
-  assert.equal(await zapP(p).locator('.canal-selo', { hasText: 'Desligado' }).count(), 0);
+  assert.equal(await (await zapP(p)).locator('.canal-selo', { hasText: 'Desligado' }).count(), 0);
 });
 
-test('#whatsapp e #telegram levam ao painel e põem o foco nele', { skip: !CHROME, timeout: 60000 }, async (t) => {
+test('#whatsapp e #telegram abrem a janela do canal', { skip: !CHROME, timeout: 60000 }, async (t) => {
   for (const alvo of ['whatsapp', 'telegram']) {
-    const c = canais();
-    const { p } = await subir(t, { caminho: `/agente?id=revy#${alvo}`, rotas: c.rotas, altura: 700 });
-    await p.locator(`#${alvo} h4`).waitFor();
-    await p.waitForFunction((a) => document.activeElement?.id === a, alvo);
+    const { p } = await subir(t, { caminho: `/agente?id=revy#${alvo}`, rotas: canais().rotas, altura: 700 });
+    await p.locator(`#dlg-canal[open] #${alvo} h4`).waitFor();
+    assert.equal(await p.locator('#dlg-canal .canal:visible').count(), 1);
   }
 });
 
-test('409 do Telegram esconde o painel e o WhatsApp ocupa a largura; sem os dois, a seção some', { skip: !CHROME, timeout: 60000 }, async (t) => {
-  const c = canais({ tg409: true });
-  const { p } = await subir(t, { rotas: c.rotas });
-  await p.locator('#telegram').waitFor({ state: 'hidden' });
-  await p.locator('#whatsapp h4').waitFor();
-  const caixa = await p.locator('#whatsapp').boundingBox(), sec = await p.locator('#onde-falar').boundingBox();
-  assert.ok(caixa.width >= sec.width - 2, `largura ${caixa.width} de ${sec.width}`);
-  await foto(p, 'telegram-escondido');
-  const nada = canais({ tg409: true, wa404: true });
-  const d = await subir(t, { rotas: nada.rotas });
-  await d.p.locator('#onde-falar').waitFor({ state: 'hidden' });
+test('409 do Telegram esconde o botão e o do WhatsApp ocupa a largura; sem os dois, não sobra botão', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const { p } = await subir(t, { rotas: canais({ tg409: true }).rotas, largura: 390 });
+  await p.locator('#abre-telegram').waitFor({ state: 'hidden' });
+  const caixa = await p.locator('#abre-whatsapp').boundingBox(), todos = await p.locator('#canais').boundingBox();
+  assert.ok(caixa.width >= todos.width - 2, `largura ${caixa.width} de ${todos.width}`);
+  const d = await subir(t, { rotas: canais({ tg409: true, wa404: true }).rotas });
+  for (const canal of ['telegram', 'whatsapp']) await d.p.locator(`#abre-${canal}`).waitFor({ state: 'hidden' });
 });
 
 test('o formulário de Configurar não perde o que foi digitado enquanto os canais mudam', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const c = canais();
   const { p } = await subir(t, { rotas: c.rotas });
-  await p.waitForSelector('.agente-form [data-af=nome]');
-  await p.locator('.agente-form [data-af=nome]').fill('Revy Teste');
-  await tgP(p).getByRole('button', { name: 'Conectar', exact: true }).click();
-  await zapP(p).getByRole('button', { name: 'Conectar', exact: true }).click();
-  assert.equal(await p.locator('.agente-form [data-af=nome]').inputValue(), 'Revy Teste');
+  await p.locator('[data-af=nome]').fill('Revy Teste');
+  await (await tgP(p)).getByRole('button', { name: 'Conectar', exact: true }).click();
+  await (await zapP(p)).getByRole('button', { name: 'Conectar', exact: true }).click();
+  assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Revy Teste');
   assert.equal(await p.locator('#salvar').isDisabled(), false);
 });
 
-test('layout: sem rolagem lateral, painéis iguais lado a lado e QR em fundo branco, a 390, 820 e 1440, claro e escuro', { skip: !CHROME, timeout: 300000 }, async (t) => {
+test('layout: sem rolagem lateral, QR em fundo branco e botões iguais, a 390, 820 e 1440, claro e escuro', { skip: !CHROME, timeout: 300000 }, async (t) => {
   for (const escuro of [false, true]) {
     const tema = escuro ? 'escuro' : 'claro';
     for (const largura of [390, 820, 1440]) {
       const c = canais({ tg: { configurado: true, bot: BOT, conectado: true }, wa: { ...ZAP.conectado, numero: '+5551999990000' } });
       const { p } = await subir(t, { largura, escuro, rotas: c.rotas });
-      await tgP(p).locator('.canal-selo', { hasText: 'Conectado' }).waitFor();
-      await zapP(p).locator('.canal-selo', { hasText: 'Conectado' }).waitFor();
+      await (await tgP(p)).locator('.canal-selo', { hasText: 'Conectado' }).waitFor();
+      await (await zapP(p)).locator('.canal-selo', { hasText: 'Conectado' }).waitFor();
       await semRolagem(p, `${largura} ${tema} conectados`);
-      const a = await tgP(p).boundingBox(), b = await zapP(p).boundingBox();
-      if (largura >= 820) { assert.ok(Math.abs(a.y - b.y) < 1 && Math.abs(a.height - b.height) < 1, `${largura}: painéis desiguais (${a.height} x ${b.height})`); assert.ok(Math.abs(a.width - b.width) < 1); }
-      else assert.ok(b.y > a.y + a.height, '390: painéis empilhados');
+      const a = await p.locator('#abre-telegram').boundingBox(), b = await p.locator('#abre-whatsapp').boundingBox();
+      assert.ok(Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1, `${largura}: botões desiguais`);
+      if (largura === 1440) assert.ok(b.y >= a.y + a.height, 'no computador, um embaixo do outro');
+      await tgP(p);
       assert.equal(await p.locator('#telegram img.canal-qr').evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(255, 255, 255)');
       await foto(p, `layout-${largura}-${tema}-conectados`);
       if (largura !== 820) await foto(p, `pagina-${largura}-${tema}`, { pagina: true });
@@ -387,17 +391,17 @@ test('layout: sem rolagem lateral, painéis iguais lado a lado e QR em fundo bra
     for (const largura of [390, 1440]) {
       const c = canais({ andamentos: [{ estado: 'ligando', etapa: 'gravando', texto: 'Guardando o número.' }, { estado: 'pronto' }], qrs: [1], tg: { configurado: true, bot: BOT, conectado: true, falta: 'pessoa' } });
       const { p } = await subir(t, { largura, escuro, rotas: c.rotas });
-      await tgP(p).getByRole('button', { name: 'Ligar minha conta' }).click();
-      await tgP(p).getByRole('link', { name: 'Abrir no Telegram' }).waitFor();
-      await zapP(p).getByRole('button', { name: 'Conectar', exact: true }).click();
-      await zapP(p).getByLabel(/Seu número/).fill('51999990000');
+      await (await tgP(p)).getByRole('button', { name: 'Ligar minha conta' }).click();
+      await (await tgP(p)).getByRole('link', { name: 'Abrir no Telegram' }).waitFor();
+      await (await zapP(p)).getByRole('button', { name: 'Conectar', exact: true }).click();
+      await (await zapP(p)).getByLabel(/Seu número/).fill('51999990000');
       await semRolagem(p, `${largura} ${tema} formulário`);
       await foto(p, `layout-${largura}-${tema}-pareando-numero`);
-      await zapP(p).getByRole('button', { name: 'Continuar' }).click();
-      await zapP(p).getByRole('heading', { name: 'Deixando o WhatsApp pronto' }).waitFor();
+      await (await zapP(p)).getByRole('button', { name: 'Continuar' }).click();
+      await (await zapP(p)).getByRole('heading', { name: 'Deixando o WhatsApp pronto' }).waitFor();
       await semRolagem(p, `${largura} ${tema} andamento`);
       await foto(p, `layout-${largura}-${tema}-andamento`);
-      await zapP(p).locator('img[data-qr]').waitFor({ timeout: 20000 });
+      await (await zapP(p)).locator('img[data-qr]').waitFor({ timeout: 20000 });
       await semRolagem(p, `${largura} ${tema} qr`);
       await foto(p, `layout-${largura}-${tema}-qr`);
     }
@@ -413,9 +417,8 @@ const REPETIDO = { estado: 'repetido', titulo: 'Esse chip já atende outro agent
 test('agente inventado: o cartão do WhatsApp aparece com o nome dele, e tudo vai com ?agente= e o id no corpo', { skip: !CHROME, timeout: 120000 }, async (t) => {
   const c = canais({ andamentos: [{ estado: 'ligando', etapa: 'gravando', texto: 'Guardando o número.' }, { estado: 'pronto' }], qrs: [1, 2], esperasZap: [{ estado: 'qr', versao: 2, titulo: 'Leia o código', texto: '' }, { estado: 'conectado', titulo: 'WhatsApp conectado', texto: 'O agente responde por lá.' }] });
   const { p } = await subir(t, doAgente({ rotas: c.rotas }));
-  const z = zapP(p);
+  const z = await zapP(p);
   await z.getByRole('heading', { level: 4 }).waitFor();
-  assert.equal(await p.locator('#onde-falar .canal').count(), 2);
   assert.match(await z.textContent(), /Zq Teste ganha um número próprio/);
   await z.getByRole('button', { name: 'Conectar', exact: true }).click();
   assert.match(await z.textContent(), /Use um chip só para Zq Teste/);
@@ -431,13 +434,13 @@ test('agente inventado: o cartão do WhatsApp aparece com o nome dele, e tudo va
   assert.ok(zap.length >= 4);
   for (const x of zap) assert.equal(new URL(x.url).searchParams.get('agente') ?? x.corpo?.agente, AG, x.rota);
   for (const x of zap.filter((y) => y.corpo)) assert.equal(x.corpo.agente, AG, x.rota);
-  assert.doesNotMatch(await p.locator('#onde-falar').textContent(), /módulo|plugin|gateway|\.env|\bela\b/i);
+  assert.doesNotMatch(await p.locator('#dlg-canal').textContent(), /módulo|plugin|gateway|\.env|\bela\b/i);
 });
 
 test('agente inventado: chip que já está em outro agente mostra quem tem e oferece conectar outro chip', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const c = canais({ wa: { ...REPETIDO, numero: '+5551999990000' } });
   const { p } = await subir(t, doAgente({ rotas: c.rotas }));
-  const z = zapP(p);
+  const z = await zapP(p);
   await z.locator('.canal-selo', { hasText: 'Número em outro agente' }).waitFor();
   assert.match(await z.textContent(), /já atende Revy/);
   assert.equal((await z.locator('.canal-acoes button').allTextContents())[0], 'Conectar outro chip');
@@ -448,13 +451,13 @@ test('agente inventado: chip que já está em outro agente mostra quem tem e ofe
 test('agente de esteira: sem cartão do WhatsApp; com o módulo desligado, o 404 do servidor esconde o cartão', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const c = canais();
   const { p } = await subir(t, doAgente({ caminho: '/agente?id=zq-esteira', rotas: c.rotas, modulos: { desenvolvedor: true } }));
-  await p.locator('#telegram h4').waitFor();
-  assert.equal(await p.locator('#whatsapp').count(), 0);
+  await (await tgP(p)).locator('h4').waitFor();
+  assert.equal(await p.locator('#whatsapp, #abre-whatsapp').count(), 0);
   assert.equal(c.pedidos.some((x) => x.rota.startsWith('wa-') && x.corpo), false);
   const d = canais({ wa404: true });
   const sem = await subir(t, doAgente({ caminho: '/agente?id=zq-esteira', rotas: d.rotas }));
-  await sem.p.locator('#telegram h4').waitFor();
-  await sem.p.locator('#whatsapp').waitFor({ state: 'hidden' });
+  await sem.p.locator('#abre-telegram').waitFor();
+  await sem.p.locator('#abre-whatsapp').waitFor({ state: 'hidden' });
 });
 
 test('agente inventado: prints do cartão a 1440 e 390, claro e escuro', { skip: !CHROME || !FOTOS, timeout: 300000 }, async (t) => {
@@ -468,15 +471,15 @@ test('agente inventado: prints do cartão a 1440 e 390, claro e escuro', { skip:
     for (const [estado, cen] of cenarios) {
       const c = canais(cen);
       const { p } = await subir(t, doAgente({ largura, escuro, rotas: c.rotas }));
-      await zapP(p).getByRole('heading', { level: 4 }).waitFor();
+      await (await zapP(p)).getByRole('heading', { level: 4 }).waitFor();
       await semRolagem(p, nome(estado));
       await foto(p, nome(estado));
       if (estado === 'desligado') {
-        await zapP(p).getByRole('button', { name: 'Conectar', exact: true }).click();
-        await zapP(p).getByLabel(/Seu número/).fill('51999990000');
+        await (await zapP(p)).getByRole('button', { name: 'Conectar', exact: true }).click();
+        await (await zapP(p)).getByLabel(/Seu número/).fill('51999990000');
         await foto(p, nome('numero'));
-        await zapP(p).getByRole('button', { name: 'Continuar' }).click();
-        await zapP(p).locator('img[data-qr]').waitFor({ timeout: 20000 });
+        await (await zapP(p)).getByRole('button', { name: 'Continuar' }).click();
+        await (await zapP(p)).locator('img[data-qr]').waitFor({ timeout: 20000 });
         await p.waitForFunction(() => document.querySelector('#whatsapp img[data-qr]')?.naturalWidth > 0);
         await foto(p, nome('qr'));
       }
@@ -484,15 +487,15 @@ test('agente inventado: prints do cartão a 1440 e 390, claro e escuro', { skip:
   }
 });
 
-test('só um canal vale nesta instalação: o texto não fala em ligar os dois', { skip: !CHROME, timeout: 60000 }, async (t) => {
-  const frase = (p) => p.locator('#onde-falar .canais-cab p');
+test('só um canal vale nesta instalação: o botão do outro some da cena e o que fica abre o painel dele', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const visiveis = (p) => p.locator('#canais button:visible').evaluateAll((l) => l.map((b) => b.id));
   const dois = canais(); const a = await subir(t, doAgente({ rotas: dois.rotas }));
-  await zapP(a.p).waitFor();
-  assert.match(await frase(a.p).innerText(), /um canal ou os dois/);
+  await zapP(a.p);
+  assert.deepEqual(await visiveis(a.p), ['abre-telegram', 'abre-whatsapp']);
   const sem = canais({ tg409: true }); const b = await subir(t, doAgente({ rotas: sem.rotas }));
-  await tgP(b.p).waitFor({ state: 'hidden' });
-  assert.equal(await frase(b.p).innerText(), `Ligue o WhatsApp para conversar com ${FICHA_AG.nome} pelo celular.`);
+  await b.p.locator('#abre-telegram').waitFor({ state: 'hidden' }); await zapP(b.p);
+  assert.deepEqual(await visiveis(b.p), ['abre-whatsapp']);
   const semZap = canais({ wa404: true }); const c = await subir(t, doAgente({ rotas: semZap.rotas }));
-  await zapP(c.p).waitFor({ state: 'hidden' });
-  assert.equal(await frase(c.p).innerText(), `Ligue o Telegram para conversar com ${FICHA_AG.nome} pelo celular.`);
+  await c.p.locator('#abre-whatsapp').waitFor({ state: 'hidden' }); await tgP(c.p);
+  assert.deepEqual(await visiveis(c.p), ['abre-telegram']);
 });

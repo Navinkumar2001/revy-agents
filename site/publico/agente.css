@@ -1,92 +1,154 @@
-/* Tela Configurar. Só os tokens do painel. */
-.erro{margin:10px 0 0;color:var(--red);font-size:14px;line-height:1.5}
+/* Configurar agente (DESIGN.md): o personagem e os canais numa coluna; o texto e o que grava na hora em outras duas. De 1181 px para
+   cima a tela cabe inteira na janela e só as Instruções rolam; quem mudar uma altura aqui roda agente-varredura.test.mjs. */
+.agente-pagina #config{font:450 16px/1.5 Manrope,system-ui,sans-serif}
+.agente-pagina :is(#config,.cf-dlg:not(.canal-dlg,.grande),.cf-d-topo,.cf-d-pe) *{box-sizing:border-box}
+:where(#config,.cf-dlg) :where(ul,h2,h3,p){margin:0;padding:0;list-style:none}
+:where(.cf-topo,.cf-tela,.cf-dlg) :is(button,input,textarea){font:inherit;color:inherit}
+:where(.cf-topo,.cf-tela,.cf-d-topo,.cf-d-pe,.cf-dlg:not(.canal-dlg,.grande)) :is(button){min-width:0;padding:0;border:0;background:none;cursor:pointer;text-align:start}
+.agente-pagina :is(.cf-topo,.cf-tela,.cf-dlg) :focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.cf-i{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 
-.config{--gap-cartoes:18px;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap-cartoes)}
-/* Tela larga: colunas independentes. Cada cartão empilha no topo da sua coluna, sem altura de linha compartilhada
-   (nenhum buraco embaixo do cartão mais baixo); o que é título, ação ou seção de largura toda atravessa as colunas. */
-@media(min-width:1200px){
-  .config{display:block;column-count:2;column-gap:var(--gap-cartoes)}
-  .config>#form{display:contents}
-  .config>.bloco,.config>#form>.af-bloco,.config>#sumidas{break-inside:avoid;margin:0 0 var(--gap-cartoes)}
-  .config>h1,.config>.voltar,.config>#form>.af-bloco:first-child,.config>.apagar-bloco{column-span:all}
-  .config>h1{margin:0 0 14px}
-  /* A grade de todo agente: à esquerda Personagem e Quem ele é; à direita, a partir do topo, Contas e o que vem depois.
-     Como ele trabalha (Desenvolvedor) entra na coluna da direita como um cartão a mais: atravessar as colunas no meio
-     deixava o Personagem sozinho à esquerda com um buraco embaixo. O bloco da Prospecção precisa da largura toda e vem
-     antes da grade (agente.js). */
-  .config>#form>.af-bloco:last-child{break-before:column}
-  .config>#esteira{break-inside:avoid;margin:0 0 var(--gap-cartoes)}
-  .config>#prospeccao{column-span:all;margin:0 0 var(--gap-cartoes)}
-  /* A margem de baixo do último cartão de uma coluna se perde na quebra: quem atravessa as colunas leva o espaço dos dois lados. */
-  .config>.apagar-bloco{margin:var(--gap-cartoes) 0}
-  .config>.voltar{display:block;margin-bottom:6px}
-  /* Esqueleto: cada cartão inteiro numa coluna; o lugar do "Voltar" e do título atravessa as duas. */
-  .config>.osso-bloco{break-inside:avoid;margin:0 0 var(--gap-cartoes)}
-  .config>.osso-cab{column-span:all;margin-bottom:14px}
-  .config .campo-m input,.config .campo-m textarea{max-width:none}
-}
-@media(min-width:2200px){.config{column-count:3}}
-/* O Salvar acompanha a rolagem: nunca fica cortado na borda de baixo. */
-.config>.barra-salvar{position:sticky;bottom:0;z-index:5;column-span:all;margin:var(--gap-cartoes) 0 0;padding:12px 0;background:var(--bg);border-top:1px solid var(--line);box-shadow:0 -8px 16px -12px rgba(0,0,0,.35)}
-.config>.barra-salvar #salvar{display:block}
-.config{padding-bottom:12px}
-.config>h1{margin-bottom:6px}
-.config .voltar{justify-self:start}
-.osso-cab{display:grid;gap:22px;padding-top:14px;margin-bottom:14px}.osso-cab .osso-texto{width:170px}
-.config .bloco{border-radius:16px;padding:8px 22px 14px}
-.config .bloco h2{margin:14px 0 2px}
-.retrato{display:flex;gap:18px;align-items:center;margin:8px 0 4px}
-.retrato .ag-av{border:0;border-radius:0;background:radial-gradient(closest-side,var(--raised),transparent)}
-:root:not([data-theme=light]) .retrato .ag-av{background:radial-gradient(closest-side,color-mix(in srgb,var(--text) 16%,transparent),transparent)}
-.retrato b{display:block;font-size:15px}
-.retrato .acao{margin-top:8px}
-.config .agente-form{gap:14px}
-.casa .config .acao.pri{justify-self:start;min-height:48px;padding:10px 22px;font-size:15px}
-.config .vazio{color:var(--muted);font-size:14px;padding:12px 0}
-.linhas .desconectada strong,.linhas .desconectada .brand-chip{opacity:.55}
-.linhas .desconectada small{white-space:normal}
-.config .apagar-bloco{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 22px}
-.nao-existe{display:grid;gap:12px;justify-items:start}
-.nao-existe p{font-size:17px;color:var(--ink)}
-/* linhas, pastilhas e o respiro do mockup agentes-fiel */
-.agente-pagina .linha{padding:14px 0;gap:14px}
-.agente-pagina .linha strong{font-size:15px}
-.agente-pagina .linha small{font-size:13px}
-.agente-pagina .agente-form .brand-chip,.agente-pagina .linhas .brand-chip{width:40px;height:40px;border-radius:10px}
-.agente-pagina .agente-form .brand-chip img,.agente-pagina .agente-form .brand-chip svg,.agente-pagina .linhas .brand-chip img,.agente-pagina .linhas .brand-chip svg{width:22px;height:22px}
-#sumidas>li:first-child{border-top:1px solid var(--line)}
+/* cabeçalho */
+.cf-topo{padding-bottom:20px}
+.agente-pagina .cf-volta{display:inline-flex;align-items:center;gap:8px;min-height:32px;font-weight:600;color:var(--muted);text-decoration:none}.agente-pagina .cf-volta:hover{color:var(--ink)}.cf-volta svg{width:17px;margin-left:-5px}
+.cf-titulo{display:flex;align-items:center;gap:16px;min-height:48px;margin-top:14px}
+.agente-pagina .cf-titulo h1{min-width:0;font:700 clamp(28px,2.7vw,40px)/1.1 Sora,sans-serif;letter-spacing:-.035em;overflow-wrap:anywhere}
+.agente-pagina .cf-titulo h1.longo{font-size:clamp(22px,1.9vw,28px);line-height:1.15}
+.cf-fim{flex:none;display:flex;align-items:center;gap:8px;margin-left:auto}.cf-salva{display:flex;align-items:center;gap:8px}
+.cf-salva .aguarde:empty{display:none}.cf-salva .aguarde{margin:0 8px 0 0;white-space:nowrap}
+.agente-pagina .cf-erro{color:var(--error);font-size:15px;font-weight:600;line-height:1.35;text-wrap:pretty}.cf-titulo .cf-erro{flex:1;text-align:right}
+.cf-bt{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:48px;padding:0 20px;border-radius:13px;background:var(--raised);color:var(--ink);font-weight:700;text-align:center;text-decoration:none;white-space:nowrap}
+.cf-topo .cf-bt,.cf-dlg .cf-bt{background:var(--raised);padding:0 20px;text-align:center}:is(.cf-topo,.cf-dlg) .cf-bt:hover{background:var(--hover)}
+:is(.cf-topo,.cf-dlg) .cf-bt.cheio{background:var(--ink);color:var(--bg)}:is(.cf-topo,.cf-dlg) .cf-bt.cheio:hover{background:color-mix(in srgb,var(--ink) 88%,var(--bg))}
+:is(.cf-topo,.cf-dlg) .cf-bt.cheio:disabled{background:var(--raised);color:var(--muted);cursor:default}
+:is(.cf-topo,.cf-dlg) .cf-bt.nu{padding:0 12px;background:none;color:var(--muted)}:is(.cf-topo,.cf-dlg) .cf-bt.nu:hover{color:var(--ink)}
 
-/* Quem fala com ele */
-.quem-lista{list-style:none;margin:0;padding:0}
-.quem-linha{display:flex;align-items:center;gap:14px;padding:14px 0}
-.quem-linha strong{flex:1;min-width:0;font-size:15px;overflow-wrap:anywhere}
-.quem-linha .canais{display:flex;gap:14px}
-.quem-linha .canal{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
-.quem-linha .canal svg{width:16px;height:16px;flex:none}
-#quem-liberar{justify-self:start;margin:4px 0 8px}
-.quem-linha .troca[aria-disabled=true]{opacity:.5;cursor:progress}
+.cf-dlg .cf-bt:disabled{cursor:default;opacity:.6}
+:is(.cf-topo,.cf-dlg) .cf-ico{flex:none;display:grid;place-items:center;width:48px;height:48px;border-radius:13px}:is(.cf-topo,.cf-dlg) .cf-ico:hover{background:var(--hover)}
 
-.quem-linha .fixo{flex:none;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:12.5px;cursor:default}
-.quem-linha .fixo svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-/* O body da casca é um contêiner de rolagem sem altura limite; aqui ele não rola, para o Salvar fixar na janela. */
-body.casa:has(.config){overflow:visible}
-/* Salvar sem mudança fica no fluxo, opaco e apagado; só com mudança ele acompanha a rolagem, em cor cheia. */
-.config>.barra-salvar:has(#salvar:disabled){position:static;border-top:0;box-shadow:none;padding:0;background:none}
-#salvar:disabled{opacity:1;background:var(--surface);color:var(--muted);border-color:var(--line)}
+/* a tela: em uma coluna até 1180 */
+.cf-tela{display:grid;grid-template-columns:minmax(0,1fr);gap:28px}
+.cf-colunas{display:grid;gap:28px;min-width:0}.cf-col{display:flex;flex-direction:column;gap:26px;min-width:0}
+.cf-cena{position:relative;display:flex;flex-direction:column;align-items:center;height:460px;padding:20px;overflow:hidden;border-radius:28px;background:color-mix(in srgb,var(--c) var(--mistura),var(--surface));transition:background .3s}
+.agente-pagina .cf-cena.cor-revy{--c:#6A6A6A}
+.cf-fig{position:relative;flex:1;min-height:0;width:100%}.cf-fig img{position:absolute;/* o desenho ocupa 71% da largura do PNG: a caixa passa da cena para ele encostar nas bordas */inset:14px -18% 6px;width:136%;height:calc(100% - 20px);object-fit:contain}
+.cf-fig img.pula{animation:cf-pula .42s var(--mola)}@keyframes cf-pula{0%{transform:translateY(16px) scale(.96)}55%{transform:translateY(-8px)}}
+.cf-cena .cf-troca{align-self:flex-end;display:flex;align-items:center;gap:8px;max-width:100%;min-height:44px;padding:0 14px;border-radius:12px;font-size:15px;font-weight:650;line-height:1.2}.cf-cena .cf-troca:hover{background:color-mix(in srgb,var(--bg) 40%,transparent)}
+.cf-canais{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;margin-top:18px}
+.cf-canais .cf-canal{display:flex;align-items:center;gap:11px;width:100%;height:64px;padding:0 14px;border-radius:16px;background:color-mix(in srgb,var(--bg) 46%,transparent);font-weight:700;line-height:1.25}.cf-canais .cf-canal:hover{background:color-mix(in srgb,var(--bg) 66%,transparent)}
+.cf-canais>:only-child,.cf-canais:has(>[hidden])>*{grid-column:1/-1}.cf-canal>span:last-child{min-width:0}
+.cf-canal small{display:flex;align-items:center;gap:6px;min-width:0;font-size:14px;font-weight:600;line-height:1.15}.cf-canal small::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 1.5px currentColor}
+.cf-canal small.ok::before{background:var(--ok);box-shadow:none}.cf-canal small.aviso::before{background:var(--warn);box-shadow:none}.cf-canal small.ruim::before{background:var(--error);box-shadow:none}
 
-/* Anel com a etapa (espera.mjs): embaixo da prévia no Novo agente, ao lado do Salvar e dentro do diálogo de apagar. */
-.config>.barra-salvar .aguarde{margin-top:10px}
+/* campos */
+.agente-pagina .cf-rot{display:flex;align-items:center;justify-content:space-between;gap:12px;height:28px;margin-bottom:10px;font:700 16px/1.3 Manrope,system-ui,sans-serif;letter-spacing:0;white-space:nowrap}
+.cf-rot button{display:flex;align-items:center;gap:7px;min-height:44px;margin:-8px -8px -8px auto;padding:0 8px;border-radius:10px;font-size:15px;font-weight:650;color:var(--muted)}.cf-rot button:hover{color:var(--ink)}.cf-rot button svg{width:17px}.cf-i.brilho{fill:currentColor;stroke:none}
+.cf-conta-letras{color:var(--muted);font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;margin-left:auto}.cf-conta-letras:not([hidden])+button{margin-left:0}
+.agente-pagina :is(.cf-tela,.ai-outra) :is(input,textarea){display:block;width:100%;padding:0 16px;border:1px solid var(--line-forte);border-radius:14px;background:var(--bg);color:var(--ink)}.agente-pagina :is(.cf-tela,.ai-outra) input{height:56px;text-overflow:ellipsis}.agente-pagina .cf-tela textarea{padding:14px 16px;resize:none;line-height:1.6}
+.cf-tela ::placeholder{color:var(--muted);opacity:1}
+.agente-pagina :is(.cf-tela,.ai-outra) :is(input,textarea):focus{outline:2px solid var(--ink);outline-offset:0}
+.agente-pagina .cf-tela .nome input{font:600 19px/1.3 Sora,sans-serif;letter-spacing:-.02em}
+.cf-tres{display:grid;grid-template-columns:1.45fr 1fr 1fr;gap:12px}.cf-tres.dois{grid-template-columns:1.2fr 1fr}.cf-campo{min-width:0}
+.cf-cresce{flex:1;display:flex;flex-direction:column}.cf-cresce textarea{flex:1;min-height:196px}
+
+/* as chaves e as peças da direita */
+.agente-pagina .cf-chave{flex:none;width:50px;height:30px;padding:3px;border-radius:99px;background:var(--line-forte);cursor:pointer;transition:background .15s}
+.cf-chave::before{content:"";display:block;width:24px;height:24px;border-radius:50%;background:var(--bg);transition:transform .18s var(--mola)}[data-theme=light] .cf-chave::before{background:#fff}
+.agente-pagina .cf-chave[aria-checked=true]{background:var(--ink)}.cf-chave[aria-checked=true]::before{transform:translateX(20px)}
+.agente-pagina :is(.cf-tela,.cf-dlg) .brand-chip{flex:none;display:grid;place-items:center;width:26px;height:26px;border:0;border-radius:7px;background:none;font-size:14px;font-weight:700}
+.agente-pagina :is(.cf-tela,.cf-dlg) .brand-chip:is(.light){padding:3px;background:#fff}.agente-pagina :is(.cf-tela,.cf-dlg) .brand-chip :is(img,svg){display:block;width:100%;height:100%}
+.cf-apps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.cf-apps .cf-app{position:relative;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;height:78px;padding:11px;border-radius:15px;background:var(--raised);color:inherit;font-size:14.5px;font-weight:650;line-height:1.2;text-align:start;text-decoration:none}.cf-apps .cf-app:hover{background:var(--hover)}
+.cf-app>span:last-of-type:not(.brand-chip){max-width:100%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:break-word}
+.cf-app>b,.cf-app>.cf-i{position:absolute;top:11px;right:11px}.cf-app>b{color:var(--muted);font-weight:650;font-variant-numeric:tabular-nums}.cf-app>.cf-i{width:17px;height:20px}.cf-app>b+.cf-i{right:26px}
+.cf-apps .cf-app.off{background:none;box-shadow:inset 0 0 0 1px var(--line);color:var(--muted)}.cf-app.off .brand-chip{opacity:.4;filter:grayscale(1)}.cf-app.off>.cf-i{color:var(--ink)}
+.cf-apps .cf-app.mais{background:none;box-shadow:inset 0 0 0 1.5px var(--line-forte)}.cf-app.mais>.cf-i{position:static;width:22px;height:22px}.cf-app.mais strong{margin:auto;font-size:20px;font-weight:700}
+.cf-apps .cf-app.so{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:center;gap:10px}
+.cf-pilha{display:grid;gap:8px}
+.cf-lin,.cf-tela button.cf-lin{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:0 18px;border-radius:16px;background:var(--raised);font-weight:650;line-height:1.25}button.cf-lin:hover{background:var(--hover)}.cf-lin>span:first-of-type{flex:1;min-width:0}button.cf-lin>span:first-of-type{flex:1 0 auto}
+.cf-lin>.cf-i{width:18px;color:var(--muted)}.cf-lin>small{min-width:0;overflow:hidden;color:var(--muted);font-size:15px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+.agente-pagina .cf-elo{display:inline-flex;align-items:center;min-height:44px;padding:0 6px;font-size:15px;font-weight:600;color:var(--muted);text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--line-forte)}.agente-pagina .cf-elo:hover{color:var(--ink)}
+
+/* janelas */
+.cf-dlg{width:min(520px,calc(100vw - 32px));max-width:none;max-height:min(780px,calc(100dvh - 32px));box-sizing:border-box;padding:0;overflow:hidden;border:1px solid var(--line);border-radius:24px;background:var(--surface);color:var(--ink);font:450 16px/1.5 Manrope,system-ui,sans-serif}
+.cf-dlg[open]{display:flex;flex-direction:column}.cf-dlg::backdrop{background:rgb(0 0 0/.66)}
+.cf-d-topo{flex:none;display:flex;align-items:center;gap:14px;padding:20px 16px 8px 26px}.agente-pagina .cf-d-topo h2{flex:1;display:flex;align-items:center;gap:12px;min-width:0;font:600 22px/1.2 Sora,sans-serif;letter-spacing:-.025em;overflow-wrap:anywhere;text-wrap:balance}
+.cf-d-meio{flex:1;min-height:0;overflow-y:auto;padding:4px 26px 24px}.cf-d-pe{flex:none;display:flex;align-items:center;gap:10px;padding:16px 26px 24px}.cf-d-pe .cf-bt{flex:1}
+.cf-dlg .cf-bt.larga{display:flex;margin-top:14px}
+.cf-item{display:flex;align-items:center;gap:14px;min-height:62px;padding:8px 0;line-height:1.3}.cf-item+.cf-item,.cf-dlg ul+.cf-servico{border-top:1px solid var(--line)}
+.cf-txt{flex:1;min-width:0}.cf-txt b{display:block;font-weight:650;overflow-wrap:anywhere}.cf-txt small{display:block;font-size:14.5px;color:var(--muted);overflow-wrap:anywhere}.cf-item.desconectada b{color:var(--muted)}.cf-item .fixo{color:var(--muted);font-size:15px;font-weight:600;white-space:nowrap}
+.agente-pagina .cf-dlg .cf-servico{display:flex;align-items:center;gap:12px;min-height:48px;margin-top:6px;padding-top:10px;font:600 18px/1.2 Sora,sans-serif;letter-spacing:-.02em}
+.agente-pagina .cf-dlg .cf-nota{margin:12px 0 0;color:var(--muted);text-wrap:pretty}
+.cf-elenco{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;padding-top:6px}.cf-elenco button{aspect-ratio:1;border-radius:50%;overflow:hidden;background:color-mix(in srgb,var(--c) var(--mistura),var(--surface))}.cf-elenco img{display:block;width:100%;height:100%;object-fit:cover}
+.agente-pagina .cf-elenco [aria-checked=true]{outline:3px solid var(--ink);outline-offset:3px}
+.cf-ias{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}.cf-ias button{display:flex;align-items:center;justify-content:center;gap:9px;height:56px;border-radius:15px;background:var(--raised);font-weight:650}.agente-pagina .cf-ias [aria-checked=true]{outline:3px solid var(--ink);outline-offset:0}.cf-ias [aria-disabled=true]{opacity:.45}
+.cf-ias svg{flex:none;width:24px;height:24px}.cf-ias .ic-claude{fill:none;stroke:#D97757;stroke-width:2.6;stroke-linecap:round}.cf-ias .ic-deepseek{fill:#4D6BFE}.cf-ias .ic-ember{fill:#0081FB}.cf-ias .ic-outro{fill:none;stroke:currentColor;stroke-width:1.8}
+.cf-esf{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:6px;margin-bottom:18px}.cf-esf button{min-height:44px;padding:0 6px;border-radius:12px;background:var(--raised);font-size:15px;font-weight:650;color:var(--muted);text-align:center}.cf-esf [aria-checked=true]{background:var(--ink);color:var(--bg)}#bloco-esforco .cf-esf{margin-bottom:0}
+/* Melhorar com IA */
+.ai-linha{display:flex;align-items:center;gap:10px;font-weight:600}.ai-ossos{display:grid;gap:14px;margin-top:18px}.ai-ossos .osso{height:16px}.ai-ossos .frase{width:70%}.ai-ossos .larga{width:96%}.ai-ossos .curto{width:44%}
+.agente-pagina .cf-dlg .ai-caixa{max-height:240px;overflow:auto;margin-bottom:16px;padding:14px 16px;border-radius:14px;background:var(--raised);overflow-wrap:anywhere;white-space:pre-wrap}
+.ai-outra{display:flex;gap:8px}.ai-outra input{flex:1;min-width:0}.ai-outra .cf-bt{flex:none}.cf-d-meio>.cf-erro{margin-top:14px}
+/* Como ele trabalha e Prospecção */
+#esteira .linha{padding:12px 0;gap:14px}#esteira .linha strong{font-size:16px}#esteira .linha small{font-size:14.5px;white-space:normal}#esteira .es-nota{font-size:15px}
+.cf-dlg.grande{width:min(1040px,calc(100vw - 32px));max-height:calc(100dvh - 32px)}.grande .cf-d-meio{padding-top:0}.grande .pc-tela{padding:0;border:0;border-radius:0;background:none;backdrop-filter:none}.grande .cf-d-pe{justify-content:flex-end;padding-block:14px;border-top:1px solid var(--line)}.grande .cf-d-pe .cf-bt{flex:none;min-width:160px}
+/* Os canais (canais.css): o painel traz o título e o estado dele; a janela só põe o X. */
+.canal-dlg .cf-d-topo{position:absolute;z-index:1;top:0;right:0;padding:12px}.canal-dlg .cf-d-topo h2,.canal-dlg .canais-cab,.canal-dlg .canal.fora{display:none}
+.canal-dlg .cf-d-meio{padding:22px 26px 26px}.canal-dlg .onde-falar{margin:0}.canal-dlg .canais-par{display:block}.canal-dlg .canal{padding:0;border:0;border-radius:0;background:none;box-shadow:none}.canal-dlg .canal:focus{outline:0}
+.canal-dlg .canal-cab{flex-wrap:wrap;margin-right:40px;gap:8px 12px}.canal-dlg .canal-marca{border:0;background:none;width:32px;height:32px}.canal-dlg .canal-marca svg{width:28px;height:28px}.agente-pagina .canal-dlg .canal-cab h3{flex:none;font-size:22px}
+.nao-existe{display:grid;gap:12px;justify-items:start}.nao-existe p{font-size:17px}
+.nao-existe .cf-bt{background:var(--ink);color:var(--bg)}
+/* Anel com a etapa (espera.mjs) dentro do diálogo de apagar. */
 .apagar .aguarde{margin-top:18px;padding:14px 16px;border-radius:12px;background:var(--poco);border:1px solid var(--line)}
+/* O body da casca é um contêiner de rolagem sem altura limite; aqui ele não rola. */
+body.agente-pagina{overflow:visible;padding-top:18px;padding-bottom:40px}
+/* esqueleto: as mesmas três colunas */
+.cf-osso{border-radius:16px}.cf-osso.cena{border-radius:28px;min-height:460px}.cf-osso.campo{height:56px}.cf-osso.texto{flex:1;min-height:196px}.cf-osso.casa{height:78px}.cf-osso.linha{height:64px}.cf-osso.titulo{width:min(420px,70%);height:40px;margin-top:46px}
+/* computador: três colunas do mesmo tamanho, que seguem a altura da janela, sem rolar */
+
+@media(min-width:1181px){
+  body.agente-pagina{height:100dvh;min-height:680px;padding-bottom:24px}
+  .agente-pagina main,.agente-pagina #config{display:flex;flex-direction:column;height:100%;min-height:0}
+  .cf-topo{flex:none;padding-bottom:16px}.cf-titulo{min-height:44px;margin-top:4px}.cf-topo .cf-bt{min-height:44px}
+  .cf-tela{flex:1;min-height:0;grid-template:minmax(0,1fr)/minmax(210px,.62fr) minmax(0,2.4fr)}
+  .cf-colunas{grid-template:minmax(0,1fr)/repeat(2,minmax(0,1fr));min-height:0}.cf-col{gap:16px;min-height:0}
+  .agente-pagina .cf-tela .cf-rot{height:24px;margin-bottom:8px}.agente-pagina .cf-tela input{height:48px}.cf-cresce{min-height:0}.cf-cresce textarea{min-height:80px}
+  .cf-cena{height:auto;min-height:0;padding:12px;border-radius:22px}.cf-cena .cf-troca{padding:0 10px}
+  .cf-canais{grid-template-columns:minmax(0,1fr);margin-top:10px}.cf-canais .cf-canal{height:54px}
+  .cf-apps .cf-app{height:72px;padding:10px 11px}.cf-apps .brand-chip{width:24px!important;height:24px!important}
+  .cf-aut{flex:1;min-height:0;display:flex;flex-direction:column}.cf-pilha{flex:1;grid-auto-rows:minmax(0,1fr)}.cf-lin,.cf-tela button.cf-lin{min-height:50px}
+  .cf-osso.cena{min-height:0;height:100%}.cf-osso.texto{min-height:0}
+}
+@media(min-width:1660px){.cf-tela,.cf-colunas{gap:36px}.cf-apps .cf-app{height:78px}}
+@media(min-width:1181px) and (max-width:1439px){body.agente-pagina{padding-right:24px;padding-left:calc(var(--sb-ocupa) + 24px)}.cf-tela{gap:20px;grid-template-columns:188px minmax(0,1fr)}.cf-colunas{gap:20px;grid-template-columns:minmax(0,1fr) minmax(0,1.24fr)}.cf-apps{gap:6px}.cf-apps .cf-app{padding:10px 9px;font-size:14px}.cf-cena .cf-troca{padding:0 2px;gap:6px;font-size:14.5px;letter-spacing:-.01em}}
+/* janela baixa: aperta as peças da direita antes de encostar umas nas outras */
+@media(min-width:1181px) and (max-height:759px){.cf-lin,.cf-tela button.cf-lin{min-height:44px}.cf-pilha{gap:6px}.cf-apps .cf-app{height:64px;padding-top:8px;padding-bottom:7px}.cf-app>b,.cf-app>.cf-i{top:9px}.cf-col{gap:12px}.agente-pagina .cf-elo{min-height:40px}}
+/* Coluna estreita: com Grupo, o Nome fica numa linha só dele, senão Papel e Grupo viram reticências. */
+@media(min-width:1181px) and (max-width:1439px){.cf-tres:not(.dois){grid-template-columns:repeat(2,minmax(0,1fr))}.cf-tres:not(.dois)>.nome{grid-column:1/-1}}
+@media(min-width:1181px) and (max-width:1239px){.cf-apps .cf-app{padding-left:7px;padding-right:4px;font-size:13px;letter-spacing:-.01em}}
+@media(max-width:760px){
+  body.agente-pagina{padding:12px 16px 104px}
+  .cf-topo{padding:0 0 16px}.agente-pagina .cf-volta{min-height:44px;margin:-4px 52px 0 56px}.cf-titulo{flex-wrap:wrap;gap:10px;margin-top:8px}.agente-pagina .cf-titulo h1{flex:1 1 60%}.cf-titulo .cf-erro{order:3;flex:1 0 100%;text-align:left}
+  .cf-salva{position:fixed;z-index:9;inset:auto 0 0;flex-wrap:wrap;padding:12px 16px 16px;background:var(--surface);border-top:1px solid var(--line)}.cf-salva .cf-bt{flex:1}.cf-salva .aguarde{flex:1 0 100%;margin:0}
+  .cf-cena{height:400px;padding:14px}.cf-osso.cena{height:400px;min-height:0}.cf-osso.titulo{margin-top:52px}.cf-canais .cf-canal{padding:0 11px;gap:9px}.cf-canal small{font-size:13.5px}
+  .cf-tres,.cf-tres.dois{grid-template-columns:repeat(2,minmax(0,1fr))}.cf-tres>.nome,.cf-tres.dois>*{grid-column:1/-1}
+  .cf-apps{grid-template-columns:repeat(2,minmax(0,1fr))}.cf-apps .cf-app{flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;height:60px;padding:0 14px;font-size:15px}.cf-app>span:last-of-type:not(.brand-chip){flex:1;min-width:0}.cf-app>b,.cf-app>.cf-i{position:static}.cf-apps .cf-app.mais{justify-content:center}.cf-app.mais>span:last-of-type{flex:none!important}
+  .cf-lin,.cf-tela button.cf-lin{padding:0 14px}
+  .cf-d-topo{padding:16px 10px 6px 20px}.cf-d-meio{padding:4px 20px 20px}.cf-d-pe{padding:14px 20px 20px}
+  .agente-pagina .toast{bottom:92px}
+}
+@media(max-width:430px){.cf-item.desconectada{flex-wrap:wrap}.cf-item.desconectada .cf-txt{flex:1 0 100%}#dlg-sair .cf-d-pe{flex-direction:column-reverse;align-items:stretch}#dlg-sair .cf-d-pe .cf-bt{flex:none}.cf-ias button{flex-direction:column;gap:3px;height:66px;font-size:14.5px}}
+@media(max-width:350px){.agente-pagina .cf-volta{font-size:14.5px;white-space:nowrap}.cf-canais{grid-template-columns:minmax(0,1fr)}.cf-cena{height:470px}.cf-apps .cf-app{padding:0 10px;gap:8px;font-size:14px}.cf-dlg .cf-d-meio{padding-left:12px;padding-right:12px}}
+@media(prefers-reduced-motion:reduce){.cf-fig img.pula{animation:none}.cf-cena,.cf-chave,.cf-chave::before{transition:none}}
 
 /* Prospecção (prospeccao-config.mjs): quatro linhas (rótulo à esquerda, conteúdo à direita) e o Avançado fechado. */
 .pc-tela{margin:0;min-width:0;padding:4px 28px;border-radius:14px}
 .pc-linha{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 24px;align-items:start;padding:24px 0;border-bottom:1px solid var(--line)}
-.config .pc-linha h2,.config .pc-avancado h2{margin:0;font-size:15px;font-weight:700;letter-spacing:-.01em;color:var(--ink)}
+.cf-dlg .pc-linha h2,.cf-dlg .pc-avancado h2{margin:0;font-size:15px;font-weight:700;letter-spacing:-.01em;color:var(--ink)}
 .pc-cabeca{padding-top:10px;display:grid;gap:2px;min-width:0}
 .pc-conteudo{min-width:0;display:grid;gap:14px}
 .pc-dica{margin:0;font-size:13px;line-height:1.55;color:var(--muted);overflow-wrap:anywhere}
 .pc-tela .erro{margin:0;overflow-wrap:anywhere}
-.pc-tela .acao,.casa .config .pc-tela .acao.pri{min-height:44px;padding:9px 18px;font-size:14px;justify-self:start}
+.pc-tela .acao,.casa .cf-dlg .pc-tela .acao.pri{min-height:44px;padding:9px 18px;font-size:14px;justify-self:start}
 .pc-tela .acao.pri:disabled{opacity:1;background:var(--surface);color:var(--muted);border-color:var(--line)}
 .pc-tela button:focus-visible,.pc-tela a:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 
@@ -131,7 +193,7 @@ body.casa:has(.config){overflow:visible}
 .pc-horas input::-webkit-inner-spin-button{display:none}
 .pc-campo .pc-horas input:focus{outline:0}
 .pc-horas[aria-invalid]{border-color:var(--red)}
-.config .pc-troca{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 14px}
+.cf-dlg .pc-troca{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 14px}
 .pc-troca>label{font-size:14px;font-weight:500;color:var(--ink)}
 .pc-troca .pc-dica,.pc-troca .erro{grid-column:1/-1}
 
@@ -179,7 +241,7 @@ body.casa:has(.config){overflow:visible}
 .pc-av-corpo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 32px;padding:8px 0 16px}
 .pc-av-corpo[hidden]{display:none}
 .pc-grupo{display:grid;gap:12px;align-content:start;min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:10px}
-.config .pc-grupo h3{margin:0;font-size:14px;font-weight:700;color:var(--ink)}
+.cf-dlg .pc-grupo h3{margin:0;font-size:14px;font-weight:700;color:var(--ink)}
 .pc-grupo .pc-campo input[type=number]{max-width:140px}
 .pc-forma fieldset{border:0;margin:0;padding:0;min-width:0;display:grid;gap:12px}
 .pc-forma fieldset:focus{outline:0}
@@ -191,7 +253,7 @@ body.casa:has(.config){overflow:visible}
 .pc-rodape{margin:14px 2px 0;font-size:13px;line-height:1.55;color:var(--muted)}
 @media(prefers-reduced-motion:reduce){.pc-av-abrir::after{transition:none}}
 @media(max-width:760px){
-  .pc-tela{padding:4px 18px}
+  .cf-dlg .pc-tela{padding:0}
   .pc-linha{grid-template-columns:minmax(0,1fr);gap:12px;padding:20px 0}
   .pc-cabeca{padding-top:0}
   .pc-ritmo,.pc-av-corpo,.pc-precos-campos{grid-template-columns:minmax(0,1fr)}

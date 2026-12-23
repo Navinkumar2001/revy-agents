@@ -1,5 +1,6 @@
-// Configurar do Desenvolvedor: as etapas da esteira. Os freios ficam no padrão ou no que já está gravado; o repo, o modelo
-// e a conta são de cada card, escolhidos no "Novo pedido" da conversa. `montarEsteira` desenha a seção e devolve o que salvar.
+// Configurar do Desenvolvedor: as etapas da esteira ("Como ele trabalha", numa janela). Cada chave grava na hora. Os freios ficam no
+// padrão ou no que já está gravado; o repo, o modelo e a conta são de cada card, escolhidos no "Novo pedido" da conversa.
+// `montarEsteira` desenha a seção e devolve o que gravar.
 import { tx, txHtml } from './idioma.mjs';
 import { escapar } from './personagens.mjs';
 import { rotuloDaEtapa } from './esteira-conversa.mjs';
@@ -28,7 +29,7 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar }) {
   };
   const comSkills = ETAPAS.filter(([id]) => opcoes.skills?.[id]?.length);
   const detalhes = comSkills.length ? txHtml`<details class="es-detalhes"><summary>Detalhes</summary><dl>${comSkills.map(([id, nome]) => `<dt>${nome}</dt><dd class="es-skills-lista">${escapar(opcoes.skills[id].join(', '))}</dd>`).join('')}</dl></details>` : '';
-  raiz.innerHTML = txHtml`<div class="af-bloco vidro"><h2>Como ele trabalha</h2><p class="es-nota">Ele pode rodar qualquer comando no servidor, sem trava. Ligue só as etapas que você quer.</p><ul class="linhas">${ETAPAS.map(etapaHtml).join('')}</ul>${detalhes}</div>`;
+  raiz.innerHTML = txHtml`<p class="es-nota">Ele pode rodar qualquer comando no servidor, sem trava. Ligue só as etapas que você quer.</p><ul class="linhas">${ETAPAS.map(etapaHtml).join('')}</ul>${detalhes}`;
 
   raiz.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-etapa]'); if (!b || b.disabled) return;
@@ -39,9 +40,11 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar }) {
   return {
     // Vai no salvar do agente. Sem `freios` (o servidor mantém os gravados) e sem `repos` (a lista antiga some neste salvar).
     estado: () => ({ esteira: { etapas: { ...etapas } } }),
-    mostrar: (sim) => { raiz.hidden = !sim; },
-    travar: (sim) => raiz.querySelectorAll('button').forEach((x) => {
-      if (sim) { x.dataset.travado = x.disabled ? '' : '1'; x.disabled = true; } else if (x.dataset.travado === '1') { x.disabled = false; delete x.dataset.travado; }
-    }),
+    // O que ficou gravado: volta a chave que o servidor recusou.
+    receber(novo) {
+      Object.assign(etapas, novo?.etapas);
+      for (const e of DEPOIS) etapas[e] = false;
+      for (const b of raiz.querySelectorAll('button[data-etapa]')) b.setAttribute('aria-checked', String(etapas[b.dataset.etapa] === true));
+    },
   };
 }

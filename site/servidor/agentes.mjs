@@ -15,7 +15,7 @@ import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { donoDoWhatsapp, lerSituacoes, pessoasComConta } from '../../ops/conexoes/whatsapp-pessoal/comum.mjs';
 import { lerPessoas, sincronizar, agentesDaPessoa, gravarPessoas, donoDe } from '../../ops/pessoas/pessoa.mjs';
 import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
-import { baixarMarcas, CATALOGO, temMarca } from '../../ops/conexoes/composio.mjs';
+import { baixarMarcas, CATALOGO, lerContasSalvas, temMarca } from '../../ops/conexoes/composio.mjs';
 import { nomeDe } from './perfil.mjs';
 import { lerModelos, modeloPorId, cronDoModelo } from '../../ops/agente/modelos-de-agente.mjs';
 import { idiomaDaPessoa } from '../../ops/agente/idioma.mjs';
@@ -108,7 +108,9 @@ export function opcoesDoAgente({ raiz, env, pessoa, claudeCode = false }) {
   let { donas, diretas, comEscrita } = { donas: {}, diretas: [], comEscrita: new Set() };
   try { ({ donas, diretas, comEscrita } = lerConexoes(raiz)); } catch { /* fecha */ }
   const dono = donoDe(lerPessoas(raiz));
-  const contas = contasDoDono(donas, pessoa).map((c) => ({ ...c, marca: marca(c.toolkit) }));
+  // O endereço (e-mail) de cada conta, quando a Composio disse: no Configurar ele separa duas contas do mesmo serviço.
+  const enderecos = new Map(lerContasSalvas(raiz).filter((c) => c.id && c.conta).map((c) => [c.id, c.conta]));
+  const contas = contasDoDono(donas, pessoa).map((c) => ({ ...c, marca: marca(c.toolkit), ...(enderecos.has(c.id) && { endereco: enderecos.get(c.id) }) }));
   const especial = (id) => ({ id, toolkit: id, apelido: '', marca: null });
   // Login direto que a Composio já cobre some: a regra é `substituidas`.
   for (const nome of diretasVivas(diretas, donas, dono, comEscrita)) contas.push({ ...especial(nome), marca: marca(nome) });
@@ -182,7 +184,7 @@ export async function aplicarAgente({ pedido, aoEtapa, gravar, ...args }) {
   const id = typeof pedido === 'string' && PEDIDO.test(pedido) ? pedido : null;
   const etapa = (chave) => {
     if (id) {
-      andamentos.delete(id); andamentos.set(id, { chave, texto: ETAPAS_AGENTE[chave][args.acao] });
+      andamentos.delete(id); andamentos.set(id, { chave, texto: ETAPAS_AGENTE[chave][args.acao] ?? ETAPAS_AGENTE[chave].salvar });
       if (andamentos.size > 50) andamentos.delete(andamentos.keys().next().value);
     }
     aoEtapa?.(chave);
@@ -225,10 +227,59 @@ function devolverNasPessoas(raiz, arquivo, antes, id, depois) {
   } catch { devolver(arquivo, antes); }
 }
 
+// Rollback do registro: volta só o que esta ação mudou. Enquanto o gateway validava, outra tela pode ter trocado a cor
+// de um agente (rota fora da fila): isso fica.
+function devolverRegistro(arquivo, antes, depois) {
+  let agora;
+  try {
+    agora = lerTexto(arquivo);
+    if (agora === depois || agora === null || depois === null) return devolver(arquivo, antes);
+    const ler = (t) => (t === null ? {} : JSON.parse(t)), a = ler(antes).agentes ?? {}, d = ler(depois).agentes ?? {}, raizDeAgora = ler(agora), v = raizDeAgora.agentes ?? {};
+    const igual = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+    for (const id of new Set([...Object.keys(a), ...Object.keys(d)])) {
+      if (igual(a[id], d[id])) continue;
+      if (a[id] === undefined) { delete v[id]; continue; }
+      if (d[id] === undefined || v[id] === undefined) { v[id] = a[id]; continue; }
+      for (const campo of new Set([...Object.keys(a[id]), ...Object.keys(d[id])])) {
+        if (igual(a[id][campo], d[id][campo]) || !igual(v[id][campo], d[id][campo])) continue;
+        if (a[id][campo] === undefined) delete v[id][campo]; else v[id][campo] = a[id][campo];
+      }
+    }
+    gravarAtomico(arquivo, JSON.stringify({ ...raizDeAgora, agentes: v }, null, 2) + '\n');
+  } catch { devolver(arquivo, antes); }
+}
+
+// `parte`: a tela Configurar grava uma coisa por vez (o texto pelo Salvar; personagem, chaves, etapas e cada conta na hora). Aqui a
+// parte entra por cima da ficha gravada agora, então duas gravações seguidas, ou fora de ordem, não se sobrescrevem.
+// A conta vem como mudança ({ conta, ligada }), nunca como lista; ligar exige que a conta esteja entre as que o dono pode dar.
+const PARTES = ['nome', 'papel', 'grupo', 'faz', 'instrucoes', 'personagem', 'aprende', 'esteira', 'prospeccao'];
+function fichaComAParte({ raiz, id, dados, env, pessoa }) {
+  const registro = lerAgentes(raiz);
+  if (!Object.hasOwn(registro, id)) throw erro(404, 'Esse agente não existe mais.');
+  if (dados === null || typeof dados !== 'object' || Array.isArray(dados)) throw erro(400, 'Dados do agente inválidos.');
+  const chaves = Object.keys(dados), comConta = chaves.includes('conta');
+  if (!chaves.length || (comConta ? chaves.some((c) => c !== 'conta' && c !== 'ligada') : chaves.some((c) => !PARTES.includes(c)))) throw erro(400, 'Dados do agente inválidos.');
+  // O bloco do tipo só vai quando é ele que muda, e a cor nunca: sem eles, salvarAgente guarda o que está gravado.
+  const gravada = registro[id], { esteira: _e, prospeccao: _p, cor: _c, ...ficha } = gravada;
+  const base = { ...ficha, faz: ficha.faz ?? '', instrucoes: ficha.instrucoes ?? '', contas: Array.isArray(ficha.contas) ? ficha.contas : [] };
+  // O bloco de outro tipo não entra por aqui: ele tornaria o agente de um tipo que ele não é.
+  for (const bloco of ['esteira', 'prospeccao']) if (dados[bloco] !== undefined && gravada[bloco] === undefined) throw erro(400, 'Dados do agente inválidos.');
+  if (!comConta) return { ...base, ...dados };
+  const { conta, ligada } = dados;
+  if (typeof conta !== 'string' || typeof ligada !== 'boolean') throw erro(400, 'Conta inválida.');
+  // Conexões ilegíveis: a lista vem curta e a decisão sairia sobre dado que não se leu.
+  try { lerConexoes(raiz); } catch { throw erro(409, 'Não consegui ler as conexões (o arquivo de integrações está com erro). Corrija e salve de novo; nada foi salvo.'); }
+  if (ligada && !opcoesDoAgente({ raiz, env, pessoa }).contas.some((c) => c.id === conta)) throw erro(400, 'Essa conta não está mais disponível.');
+  const com = (lista, sim) => (sim ? [...new Set([...lista, conta])] : lista.filter((c) => c !== conta));
+  if (id !== REVY) return { ...base, contas: com(base.contas, ligada) };
+  // A Revy usa todas, menos as desmarcadas; o WhatsApp pessoal só entra marcado.
+  return conta === 'whatsapp' ? { ...base, maisContas: com(gravada.maisContas, ligada) } : { ...base, semContas: com(gravada.semContas, !ligada) };
+}
+
 // Grava o agente, sincroniza as pastas e pede a config nova ao gateway; se ele recusar, tudo volta ao que era.
 // Apagar pede a config ANTES de sincronizar: o sincronizar apaga a pasta de trabalho do agente, e isso não volta.
 const NAO_SUBIU = 'Apagado, mas o gateway não subiu de novo. Confira o painel de serviços.';
-const RECUSA = { criar: 'O gateway recusou o agente novo; nada foi salvo.', salvar: 'O gateway recusou a mudança; nada foi salvo.', aprende: 'O gateway recusou a mudança; nada foi salvo.', apagar: 'O gateway recusou apagar o agente; nada foi apagado.' };
+const RECUSA = { criar: 'O gateway recusou o agente novo; nada foi salvo.', salvar: 'O gateway recusou a mudança; nada foi salvo.', aprende: 'O gateway recusou a mudança; nada foi salvo.', parte: 'O gateway recusou a mudança; nada foi salvo.', apagar: 'O gateway recusou apagar o agente; nada foi apagado.' };
 async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Date.now(), env = process.env, pessoa, trabalho = async () => null, etapa }) {
   if (acao !== 'criar' && !idValido(id)) throw erro(400, 'Agente inválido.');
   if (acao === 'apagar' && id === REVY) throw erro(400, 'A Revy não se apaga.');
@@ -249,6 +300,7 @@ async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Da
     const whatsapp = mostradas.includes('whatsapp') ? { maisContas: escolhidas.has('whatsapp') ? ['whatsapp'] : [] } : {};
     dados = { ...dados, ...whatsapp, semContas: [...antigas.filter((c) => !mostradas.includes(c)), ...fora] };
   }
+  if (acao === 'parte') dados = fichaComAParte({ raiz, id, dados, env, pessoa });
   const arquivo = arquivoAgentes(raiz), antes = lerTexto(arquivo);
   // Agente apagado com bot conectado: a conta dele sai da config, mas o gateway só a larga reiniciando.
   const comBot = acao === 'apagar' && Object.hasOwn(lerAgentes(raiz), id) && (botDoAgente(lerAgentes(raiz)[id]) !== null || Object.hasOwn(lerVariaveis(raiz), variavelDoBot(id)));
@@ -271,11 +323,12 @@ async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Da
       resposta = { id: r.id, agente: r.agente };
     }
   } catch (e) { devolver(arquivo, antes); if (pessoasAntes !== null) devolverNasPessoas(raiz, quemArq, pessoasAntes, id, pessoasDepois); throw e; }
+  const depois = lerTexto(arquivo);
   try {
     if (acao === 'apagar') { etapa('validar'); await regenerar(); etapa('pasta'); sincronizar(raiz); }
     else { etapa('pasta'); sincronizar(raiz); etapa('validar'); await regenerar(); }
   } catch {
-    devolver(arquivo, antes);
+    devolverRegistro(arquivo, antes, depois);
     // As rotinas voltam ao agente relendo o arquivo de agora: o que foi escrito nesse meio tempo fica.
     const devolvida = ({ ligada: _l, veioDe: _v, ...c }) => { const { ligada, veioDe } = movidas.get(c.id); return { ...c, ...(ligada !== undefined && { ligada }), ...(veioDe !== undefined && { veioDe }), agente: id }; };
     if (movidas.size) { try { gravarAtomico(crons, JSON.stringify(lerCrons(raiz).map((c) => movidas.has(c.id) && c.agente === undefined ? devolvida(c) : c), null, 2) + '\n'); } catch { /* o registro é o que importa */ } }

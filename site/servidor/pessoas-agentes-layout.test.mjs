@@ -80,27 +80,27 @@ test('Pessoas: as chaves de agente são interruptores de 44x26, a 1920 e a 390, 
 });
 
 test('Configurar: a linha da Ana aparece ligada, a do dono fica fixa e o link leva a /pessoas', { skip: !CHROME, timeout: 60000 }, async t => {
-  const { p, posts } = await subir(t, { caminho: '/agente?id=financas', ana: { agentes: ['financas'] } });
-  await p.waitForSelector('#quem-fala li');
-  const ana = p.locator('#quem-fala li', { hasText: 'Ana' }), gab = p.locator('#quem-fala li', { hasText: 'Gustavo' });
-  assert.equal(await ana.locator('.troca').getAttribute('aria-checked'), 'true');
-  assert.equal(await ana.locator('.troca').isDisabled(), false);
-  assert.equal(await gab.locator('.troca').count(), 0, 'a linha do dono não tem chave');
-  assert.match(await gab.locator('.fixo').textContent(), /Sempre ligado/);
-  assert.match(await gab.locator('.fixo').getAttribute('aria-label'), /Sempre ligado para você/);
-  assert.equal(await gab.locator('.canal').count(), 2); assert.equal(await ana.locator('.canal').count(), 1);
+  const { p, posts } = await subir(t, { caminho: '/agente?id=financas', ana: { agentes: ['financas', 'vendas'] } });
+  assert.equal(await p.locator('#abre-pessoas small').textContent(), 'Você e Ana');
+  await p.locator('#abre-pessoas').click();
+  const ana = p.locator('#quem-fala li', { hasText: 'Ana' }), dono = p.locator('#quem-fala li', { hasText: 'Gustavo' });
+  const chave = ana.getByRole('switch', { name: 'Ana' });
+  assert.equal(await chave.getAttribute('aria-checked'), 'true');
+  assert.equal(await dono.getByRole('switch').count(), 0, 'a linha do dono não tem chave');
+  assert.equal(await dono.locator('.fixo').getAttribute('title'), 'Sempre ligado para você');
+  assert.match(await dono.textContent(), /Dono, .*Telegram/); assert.match(await dono.textContent(), /WhatsApp/); assert.doesNotMatch(await ana.textContent(), /Telegram/);
   assert.equal(await p.locator('#quem-liberar').getAttribute('href'), '/pessoas');
-  if (process.env.TELA_AGENTE) await p.screenshot({ path: process.env.TELA_AGENTE });
-  await ana.locator('.troca').click();
-  assert.equal(await ana.locator('.troca').getAttribute('disabled'), null, 'sem disabled enquanto grava');
-
-  await p.waitForFunction(() => document.querySelector('#quem-fala li:nth-child(2) .troca[aria-checked=false]'));
-  assert.deepEqual(posts, [{ pessoa: 'ana', agentes: [] }]);
+  await chave.click();
+  await p.waitForFunction(() => document.querySelector('#abre-pessoas small').textContent === 'Você');
+  await p.locator('.toast', { hasText: 'Salvo' }).waitFor();
+  assert.equal(await chave.getAttribute('aria-checked'), 'false');
+  assert.equal(await p.evaluate(() => document.activeElement?.dataset.p), 'ana', 'o foco fica na chave');
+  assert.deepEqual(posts, [{ pessoa: 'ana', agentes: ['vendas'] }], 'os outros agentes da Ana ficam');
 });
 
 test('Configurar da Revy: todos aparecem, todos fixos', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p } = await subir(t, { caminho: '/agente?id=revy', ana: {} });
-  await p.waitForSelector('#quem-fala li');
-  assert.equal(await p.locator('#quem-fala li').count(), 2);
-  assert.equal(await p.locator('#quem-fala .troca:not(:disabled)').count(), 0);
+  await p.locator('#abre-pessoas').click();
+  assert.equal(await p.locator('#quem-fala li .fixo').count(), 2);
+  assert.equal(await p.locator('#dlg-pessoas [role=switch], #quem-liberar').count(), 0);
 });

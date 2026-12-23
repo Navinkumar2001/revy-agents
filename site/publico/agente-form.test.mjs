@@ -2,24 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nomeDaConta, nomeDoApp } from './nomes-contas.mjs';
 import { marcaFonte } from './galaxia.mjs';
-import { papelEGrupoHtml, estadoInicial, inicialDoModelo, avisoDoModelo, citaveis, moldesDoNovo, primeiraFrase, dadosDoNovo, textoDoMolde } from './agente-form.mjs';
+import { inicialDoModelo, avisoDoModelo, citaveis, moldesDoNovo, primeiraFrase, dadosDoNovo, textoDoMolde } from './agente-form.mjs';
 
 const opcoes = {
   contas: [{ id: 'gmail-1', toolkit: 'gmail', apelido: 'pessoal', marca: '/marcas/composio/gmail.svg' }, { id: 'github', toolkit: 'github', apelido: '', marca: null }],
   personagens: [],
 };
 const vazio = { nome: '', faz: '', instrucoes: '', personagem: 'ideias', contas: [] };
-
-test('estadoInicial: sem modelo, e o modelo gravado de um agente antigo é ignorado; a esteira segue, sem os repos de antes', () => {
-  assert.equal('modelo' in estadoInicial(null, opcoes), false);
-  const antigo = { nome: 'Dev', faz: '', instrucoes: '', personagem: 'trabalho', modelo: 'openclaw', contas: [], esteira: { repos: [] } };
-  const e = estadoInicial(antigo, opcoes);
-  // `esteira.repos` (até 11 dez) sai do formulário; a esteira continua lá (vazia vale) e o gravado não é mexido.
-  assert.equal('modelo' in e, false); assert.deepEqual(e.esteira, {});
-  assert.deepEqual(antigo.esteira, { repos: [] });
-  const comEtapas = estadoInicial({ ...antigo, esteira: { etapas: { qa: false }, repos: 'qualquer coisa' } }, opcoes);
-  assert.deepEqual(comEtapas.esteira, { etapas: { qa: false } });
-});
 
 test('nomeDaConta: apps da Composio com nome de tela, e o fallback põe a inicial em maiúscula', () => {
   const nomes = { googledocs: 'Google Docs', googlecalendar: 'Google Calendar', googlesheets: 'Google Sheets', googledrive: 'Google Drive', gmail: 'Gmail', linkedin: 'LinkedIn', github: 'GitHub', notion: 'Notion', slack: 'Slack', outlook: 'Outlook' };
@@ -40,33 +29,8 @@ test('marcaFonte: o navegador tem a marca do Chrome, sem letra', () => {
   assert.ok(marcaFonte('navegador').miolo.includes('#4285f4'));
 });
 
-test('aprende: o agente novo nasce ligado, o que já existe vem como está, e vale para todo tipo (esteira e prospecção também)', () => {
-  assert.equal(estadoInicial(null, opcoes).aprende, true);
-  const existente = { nome: 'A', faz: '', instrucoes: '', personagem: 'ideias', contas: [] };
-  assert.equal(estadoInicial(existente, opcoes).aprende, false);
-  assert.equal(estadoInicial({ ...existente, aprende: true }, opcoes).aprende, true);
-  assert.equal(estadoInicial({ ...existente, esteira: {} }, opcoes).aprende, false, 'o Desenvolvedor que já existe vem desligado');
-  assert.equal(estadoInicial({ ...existente, esteira: {}, aprende: true }, opcoes).aprende, true);
-  assert.equal(estadoInicial({ ...existente, prospeccao: {} }, opcoes).aprende, false);
+test('aprende: todo modelo de tipo nasce com a chave ligada', () => {
   for (const m of moldesDoNovo({ desenvolvedor: true, prospeccao: true })) assert.equal(m.aprende, true, m.id);
-});
-
-test('estadoInicial: papel e grupo vêm do agente; sem eles ficam vazios', () => {
-  assert.deepEqual([estadoInicial(null, opcoes).papel, estadoInicial(null, opcoes).grupo], ['', '']);
-  const e = estadoInicial({ nome: 'A', faz: '', personagem: 'ideias', contas: [], papel: 'Secretária', grupo: 'Trabalho' }, opcoes);
-  assert.deepEqual([e.papel, e.grupo], ['Secretária', 'Trabalho']);
-  const semCampos = estadoInicial({ nome: 'A', faz: '', personagem: 'ideias', contas: [] }, opcoes);
-  assert.deepEqual([semCampos.papel, semCampos.grupo], ['', '']);
-});
-
-test('papelEGrupoHtml: grupos sugeridos escapados, limites do servidor, e a Revy sem Grupo', () => {
-  const h = papelEGrupoHtml({ grupos: ['Trabalho', 'A"><b>'] }, false);
-  assert.ok(h.includes('maxlength="20"') && h.includes('maxlength="30"'));
-  assert.ok(h.includes('<option value="Trabalho">') && h.includes('A&quot;&gt;&lt;b&gt;') && !h.includes('<b>'));
-  assert.ok(h.includes('<label for="af-papel">') && h.includes('<label for="af-grupo">'));
-  const revy = papelEGrupoHtml({ grupos: ['Trabalho'] }, true);
-  assert.ok(revy.includes('data-af="papel"') && !revy.includes('grupo'));
-  assert.ok(papelEGrupoHtml({}, false).includes('<datalist id="af-grupos"></datalist>'));
 });
 
 test('inicialDoModelo: marca as contas do tipo e lista as que faltam', () => {
