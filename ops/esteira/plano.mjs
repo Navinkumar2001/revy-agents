@@ -38,6 +38,15 @@ export function lerPlano(pasta) {
   };
 }
 
+/** A marca do plano inteiro (decisões, spec, tela e anexos): a tela a manda de volta no Aprovar, e o sim só vale para o que ela mostrou. */
+export const versaoDoPlano = (plano) => createHash("sha256").update(JSON.stringify(plano)).digest("hex").slice(0, 32);
+
+/** O que está escrito num HTML e ninguém vê na tela dele: os comentários, inclusive os que o navegador só trata como comentário (`<!x>`, `<?x>`). */
+export function comentariosDoHtml(html) {
+  return [...String(html ?? "").matchAll(/<!--([\s\S]*?)(?:--!?>|$)|<!(?!doctype\b|--)([^>]*)(?:>|$)|<\?([^>]*)(?:>|$)/gi)]
+    .map((m) => soVisivel(m[1] ?? m[2] ?? m[3]).trim()).filter(Boolean);
+}
+
 /** Tira do que a etapa escreveu o que a tela não mostra: o dono aprova o que lê, e o Dev lê o mesmo. */
 export function limparPlano(pasta) {
   const { decisoes, spec } = caminhosDoPlano(pasta);
