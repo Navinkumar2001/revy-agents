@@ -259,40 +259,46 @@ Uma coluna de até 960px, sempre no tema claro (a página não tem JavaScript, e
 
 ### Equipe (página inicial)
 
-Refeita em 23 dez 2026 no estilo do Novo agente: Sora nos nomes e títulos, Manrope no resto, nada abaixo de 15px, botão
-principal em `--ink`. A Revy fica numa cena (raio 28px) com o personagem inteiro, o nome e a última mensagem; a cena toda é o
-link da conversa. Sem nada esperando ela ocupa a linha (personagem de 300px à esquerda do texto) e o "Nada esperando por
-você." fica no pé dela. Com pedido, a cena vira a coluna da esquerda e "Esperando você" a da direita, com o mesmo topo e o
-mesmo pé; até 1100px o painel vai para baixo da Revy, antes dos outros.
+Refeita em 23 dez 2026: a lista de antes, com as colunas alinhadas. Sora nos nomes e títulos, Manrope no resto, nada abaixo de
+15px (só o número do crachá), botão principal em `--ink`. As superfícies são neutras (raio 20px, `--raised` no escuro, `--surface`
+com um fio no claro). **Cor:** a do personagem (`.cor-<personagem>`) só no círculo do rosto; âmbar só no crachá e verde só no
+ponto de "Trabalhando".
 
-Embaixo, um cartão por agente (raio 22px, 136px de altura): o personagem inteiro (112px), o nome, o papel quando há e a
-última mensagem (duas linhas; uma quando há papel). Todos com a mesma altura, a mesma largura e 16px de espaço, em 4, 3, 2 ou
-1 coluna conforme a largura da tela (há teste que mede). Com um ou dois agentes, o cartão cresce (184px, personagem de 160px)
-e enche a linha; com três, uma coluna para cada. Dois grupos pequenos dividem a linha.
+**A linha:** rosto (46px), nome e papel sobre a última mensagem, o estado, a hora à direita e a engrenagem. Todas com a mesma
+altura e as mesmas réguas (há teste que mede). O papel só aparece inteiro; sem lugar, sai. O link da conversa cobre a linha; a
+engrenagem de Configurar é irmã dele (nunca aninhada), com alvo de 44px, e aparece no hover e no foco, sempre no toque, na tela
+estreita e na Revy. A Revy fica em cima, com 100px, o personagem inteiro e sem hora.
 
-**Cor:** a do personagem (`.cor-<personagem>`) é o fundo do cartão inteiro, 20% no claro e 62% no escuro sobre a superfície;
-sob o mouse, 9 pontos a mais. A Revy fica em cinza. `--warn` é só de estado: crachá, contagem e o fundo do painel.
+**Altura:** o CSS divide pelas linhas a altura que sobra na janela (`--lh`, entre 60 e 82px; o `equipe.js` só conta linhas e
+grupos), então o time de nove cabe sem rolar a 1440x900. Quem decide as colunas é a largura do conteúdo (container query): até
+1040px o estado fica só com o sinal; até 860px é uma coluna, com "Esperando você" entre a Revy e a lista; até 640px a hora sobe
+para a linha do nome e o sinal fica embaixo dela.
 
 Ordem (regra pura em `equipe-lista.mjs`): a Revy em cima, fora dos grupos; depois os agentes sem grupo, sem título; depois
-os grupos em ordem alfabética (pt-BR, "Trabalho" e "trabalho" são o mesmo), cada um com título (Sora 20px) e os agentes na
-ordem de criação. Sem conversa vale o `faz` do agente; com, a última mensagem, com "Você:" quando foi a pessoa. Sem hora.
-Com turno em curso, "Trabalhando" com um ponto que pulsa toma o lugar da mensagem (a mesma leitura da barra lateral, a
-cada 20 s, sem redesenhar a lista).
+os grupos em ordem alfabética (pt-BR, "Trabalho" e "trabalho" são o mesmo), cada um com título (Sora 16px) e os agentes na
+ordem de criação.
 
-O crachá é uma pílula em `--warn` ao lado do nome, com o número e o nome acessível ("2 pedidos esperando você", em texto só
-para leitor de tela). Conta as aprovações do agente e, para o agente da esteira (o Desenvolvedor), os cards que esperam o
-dono. A engrenagem de Configurar é um link irmão do link do cartão (nunca aninhado), com alvo de 44px, que aparece no hover
-e no foco e fica sempre visível no toque (`hover:none`) e na Revy. "Novo agente" fica no topo; só o dono o vê, e o
-colaborador vê só a Revy, sem engrenagem nem lista.
+**Última mensagem** (`semRuido`, também pura): com "Você:" quando foi a pessoa. Texto que o servidor cortou para na última frase
+inteira ou, sem uma, na última palavra inteira. Uma palavra só ("ok") ou só número não diz nada: a linha mostra o `faz` do agente
+e a hora fica. Sem conversa, o `faz`, sem hora.
 
-**Esperando você:** um painel morno só, da altura da cena (até 540px; o que passa rola dentro), com título, contagem e um
-pedido por linha, separados por um fio: aprovação com Aceitar, Recusar e Abrir conversa; review com "Ver review" e "Abrir no
-GitHub"; card do Desenvolvedor com "Abrir conversa" e seta. Pedido sozinho fica maior, no meio do painel. Sem pedido, o
-título fica só para leitor de tela.
+**Estado:** o crachá em `--warn` com o número e "Esperando você" (nome acessível "2 pedidos esperando você"), que conta as
+aprovações do agente e, para o agente da esteira (o Desenvolvedor), os cards que esperam o dono; ou o ponto que pulsa e
+"Trabalhando" com turno em curso (a mesma leitura da barra lateral, a cada 20 s, sem redesenhar a lista). Pedido vence. A leitura
+cobre o que roda no processo do painel: as conversas, as etapas da esteira e, nos agentes que só rodam no Claude Code, as rotinas
+de horário e o Telegram da Prospecção. Turno que o gateway roda sozinho (canais e rotinas dos outros agentes, a Revy incluída) e
+rotina por evento não aparecem nela.
 
-**Estados:** carregando, o esqueleto no formato da tela (a cena e seis cartões); sem agentes, o dono vê o convite "Criar um
-agente" no lugar da lista e o "Novo agente" do topo some, para não haver dois botões iguais; erro de leitura, "Não deu para
-carregar a equipe." com "Tentar de novo".
+"Novo agente" fica no topo; só o dono o vê, e o colaborador vê só a Revy, sem engrenagem nem lista.
+
+**Esperando você:** um painel neutro ao lado da Revy, com o mesmo topo; passou da janela, rola dentro. Um pedido embaixo do
+outro, separados por um fio: rosto, quem pediu e há quanto tempo, o que é, os detalhes na mesma margem e os botões na largura
+toda: aprovação com Aceitar, Recusar e Abrir conversa; review com "Ver review" (as decisões ficam no pop-up) e "Abrir no GitHub";
+card do Desenvolvedor com "Abrir conversa" e seta. Sem pedido, o painel tem a altura da Revy e diz "Nada esperando por você.".
+
+**Estados:** carregando, as mesmas superfícies e linhas com o conteúdo em cinza, no mesmo lugar; sem agentes, o dono vê o convite
+"Criar um agente" no lugar da lista e o "Novo agente" do topo some, para não haver dois botões iguais; erro de leitura, "Não deu
+para carregar a equipe." com "Tentar de novo".
 
 O servidor junta a prévia em GET /api/agentes (`ultima: { quando, texto, minha }`), cortada em 140 caracteres e sem markdown, com uma consulta só e limite de 800ms: banco fora ou lento deixa a lista abrir igual, sem prévia.
 
