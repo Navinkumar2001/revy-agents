@@ -7,6 +7,7 @@ import { esperarTela } from '/espera.mjs';
 import { inscreverPush, pushPossivel } from '/push.js';
 import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
 import { definirTecnico } from '/preferencias.mjs';
+import { definirSons, exemplo, sonsLigados } from '/sons.mjs';
 const $ = id => document.getElementById(id);
 let perfil = null;
 
@@ -134,6 +135,14 @@ $('idioma').addEventListener('change', async () => {
   try { await pedir('/api/perfil/preferencias', { idioma: campo.value }); await recarregarNoIdioma(); }
   catch (e) { campo.value = idioma; msg('idioma-msg', e.message, true); }
   finally { campo.disabled = false; }
+});
+
+// ---- sons: deste navegador; ligar toca um exemplo ----
+$('sons-troca').setAttribute('aria-checked', String(sonsLigados()));
+$('sons-troca').addEventListener('click', () => {
+  const quer = !sonsLigados();
+  definirSons(quer); $('sons-troca').setAttribute('aria-checked', String(sonsLigados()));
+  if (quer) exemplo();
 });
 
 // ---- detalhes técnicos: por pessoa, padrão desligado ----

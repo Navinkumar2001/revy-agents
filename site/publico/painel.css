@@ -288,6 +288,10 @@ html:has(body.casa),body.casa{height:auto;overflow:auto}
 /* O título da coluna da direita ocupa a altura do h1 (texto embaixo): os cartões das duas colunas começam na mesma linha. */
 .duas>aside>h2:first-child{margin:0 0 22px;min-height:calc(var(--tam-h1) * 1.2);display:flex;align-items:flex-end;line-height:25px}
 @media(max-width:1100px){.duas{grid-template-columns:minmax(0,1fr)}.duas>aside>h2:first-child{min-height:0;margin-top:25px}}
+/* A cor de cada personagem no fundo da cena e dos cartões (Novo agente e Rotinas). */
+:is(.an-pagina,.rt-pagina){--mistura:62%}[data-theme=light] :is(.an-pagina,.rt-pagina){--mistura:20%}
+:is(.an-pagina,.rt-pagina) .cor-trabalho{--c:#B44A12}:is(.an-pagina,.rt-pagina) .cor-divulgacao{--c:#5A2CA0}:is(.an-pagina,.rt-pagina) .cor-financas{--c:#1B6A3F}:is(.an-pagina,.rt-pagina) .cor-agenda{--c:#A05208}:is(.an-pagina,.rt-pagina) .cor-revy{--c:#2B2B2B}
+:is(.an-pagina,.rt-pagina) .cor-vendas{--c:#2F7034}:is(.an-pagina,.rt-pagina) .cor-atendimento{--c:#1F4FA8}:is(.an-pagina,.rt-pagina) .cor-carreira{--c:#2A3F86}:is(.an-pagina,.rt-pagina) .cor-prospeccao{--c:#7C2C8C}:is(.an-pagina,.rt-pagina) .cor-ideias{--c:#7D5A00}
 /* avatar do agente */
 .ag-av{flex:none;display:grid;place-items:center;width:var(--t,56px);height:var(--t,56px);border-radius:32%;background:var(--raised);border:1px solid var(--line);color:var(--ink);overflow:hidden}
 .ag-av img{width:100%;height:100%;object-fit:cover;display:block}

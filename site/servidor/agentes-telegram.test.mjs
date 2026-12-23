@@ -365,6 +365,17 @@ test('Revy, estado: telegram em "ocultar" do cliente.json dá 409; conectar e pa
   assert.equal(env(raiz), ENV);
 });
 
+test('agente, telegram em "ocultar": 409 como a Revy, mesmo com os bots de agente ligados; o bot que ficou ainda aparece para desconectar', async (t) => {
+  const raiz = await fixture(t);
+  await conectar(raiz).r;
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ ocultar: ['telegram'], modulos: { telegramAgentes: true } }));
+  const antes = env(raiz), oculto = (e) => e.status === 409 && e.message === 'O Telegram está desligado neste servidor.';
+  await assert.rejects(estadoTelegram({ raiz, id: 'agenda', buscar: telegramFalso(), agora: 0 }), oculto);
+  await assert.rejects(conectarTelegram({ raiz, id: 'agenda', token: OUTRO, buscar: telegramFalso(), env: {}, regenerar: async () => {}, reiniciar: async () => {} }), oculto);
+  assert.equal(env(raiz), antes);
+  assert.equal((await estadoTelegram({ raiz, id: 'financas', buscar: telegramFalso(), agora: 0 })).bot.usuario, 'financas_k3f9_bot');
+});
+
 test('Revy, conectar: troca a linha no lugar, regenera antes de reiniciar, o ambiente do painel vê o valor novo, sem token na resposta e sem mexer em arquivo versionado', async (t) => {
   const raiz = await fixtureRevy(t); const antes = await readFile(arquivoPessoas(raiz), 'utf8');
   const { g, ambiente, r } = conectarRevy(raiz);

@@ -331,6 +331,11 @@ export function pendentes(lidos) {
   const respondidas = respondidasEm(lidos);
   return lidos.filter((e) => e.tipo === "mensagem" && e.dados?.id && typeof e.dados.texto === "string" && !respondidas.has(e.dados.id)).map((e) => ({ id: e.dados.id, texto: e.dados.texto }));
 }
+// Os comentários de terceiros na PR que esperam o Atender ou o Ignorar.
+export function comentariosAbertos(lidos) {
+  const decididos = new Set(lidos.filter((e) => COMENTARIOS_DECIDIDOS.includes(e.tipo)).map((e) => e.dados?.id));
+  return lidos.filter((e) => e.tipo === "comentario-terceiro" && !decididos.has(e.dados?.id)).map((e) => e.dados ?? {});
+}
 // Os eventos desde o último começo do Dev.
 const desdeODev = (lidos) => lidos.slice(lidos.findLastIndex((e) => e.tipo === "etapa" && e.dados?.etapa === "dev") + 1);
 const decisoesDe = (lidos) => lidos.filter((e) => e.tipo === "decisao").map((e) => e.dados ?? {});
@@ -1197,6 +1202,8 @@ export function criarEsteira({
     if (!gravado) return null;
     const atual = gravado.depois, prox = depoisDe(atual);
     if (atual.titulo !== gravado.antes.titulo) await renomearConversa(atual, gravado.antes.titulo);
+    // Por que o Grill escolheu este nível: a linha do modo no card (modoDoCard, progresso.mjs). O nível que o dono já tinha escolhido fica.
+    if (m?.porque && !gravado.antes.nivel) await anotar(numero, "nivel", { de: null, para: m.nivel, por: "grill", motivo: mascarar(m.porque, segredos()) });
     if (prox === "dev") await naConversa(atual, "assistant", comecoDaRapida(atual.titulo));
     await publicarNoBrain(atual);
     await anotar(numero, "concluida", { etapa });
@@ -1417,7 +1424,7 @@ export function criarEsteira({
     // Passou: as entregas do lote ficam feitas, com o commit que passou (o quadro de entregas do card, entregas.mjs). A volta
     // que responde ao QA ou ao Review passa de novo pelo último lote: o leitor guarda o commit da primeira vez. Spec sem
     // entregas (o card rápida, que não tem Plano) é uma entrega só: a 0.
-    const feitas = lote.tickets.length ? { de: lote.inicio, ate: lote.fim } : { de: 0, ate: 1 };
+    const feitas = lote.tickets.length ? { de: lote.inicio, ate: lote.fim, total: lote.tickets.length } : { de: 0, ate: 1, total: 1 };
     await anotar(numero, "entregas", { ...feitas, ...(cabeca && { commit: cabeca }) });
     // Passou. Lote que não é o último fecha aqui, o card pula para o primeiro ticket depois dele e os freios zeram (I4); o
     // último segue para o QA e o Review, que olham todos os critérios, e os freios seguem contando até o Review passar.
@@ -3261,9 +3268,7 @@ export function criarEsteira({
 
   // Os comentários de terceiros que esperam o Atender ou o Ignorar.
   async function comentariosPendentes(numero) {
-    const lidos = await eventos(banco, numeroDoCard(numero));
-    const decididos = new Set(lidos.filter((e) => COMENTARIOS_DECIDIDOS.includes(e.tipo)).map((e) => e.dados?.id));
-    return lidos.filter((e) => e.tipo === "comentario-terceiro" && !decididos.has(e.dados?.id)).map((e) => dadosDoComentario(e.dados ?? {}));
+    return comentariosAbertos(await eventos(banco, numeroDoCard(numero))).map(dadosDoComentario);
   }
 
   // Espera as rodadas e expirações em segundo plano (testes e desligamento).

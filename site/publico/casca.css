@@ -304,9 +304,6 @@ html{background:var(--bg)}
 @keyframes aguarde-entra{from{opacity:0;transform:translateY(4px)}}
 .aguarde-apoio{font-size:13px;line-height:1.5;color:var(--muted)}
 /* O anel grande em volta do retrato (prévia do Novo agente). */
-.orbita{position:relative;display:grid;place-items:center}
-.orbita>.anel{position:absolute;top:-12px;left:-12px;width:calc(100% + 24px);height:calc(100% + 24px)}
-.orbita .anel-trilha,.orbita .anel-arco{stroke-width:1.6}
 
 /* Ícones que mexem: ao passar o mouse numa seção da barra, do menu ou no sino, o ícone se encolhe um instante, salta e
    volta quicando; a parte marcada com data-m (em trilho.html) faz o gesto do que o ícone é, com recuo antes e quique no

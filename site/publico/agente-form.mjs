@@ -1,4 +1,4 @@
-// Formulário do agente, compartilhado por "Novo agente" e "Configurar". As partes puras (prévia, ideias, estado) não tocam o DOM.
+// Formulário do Configurar e o que ele divide com o Novo agente (agente-novo.js): marcas das contas, modelos e textos. As partes puras não tocam o DOM.
 import { tx, txHtml } from './idioma.mjs';
 import { avatarHtml, escapar } from './personagens.mjs';
 import { marcaFonte } from './galaxia.mjs';
@@ -6,29 +6,38 @@ import { nomeDaConta } from './nomes-contas.mjs';
 import { anelHtml } from './espera.mjs';
 
 export const limiteInstrucoes = 4000, contadorDesde = 3500;
-const NOMES = {
+export const NOMES_DOS_PERSONAGENS = {
   revy: tx('Preto com a luzinha'), carreira: tx('Azul de gravata'), trabalho: tx('Laranja com o notebook'), financas: tx('Verde com a moeda'), prospeccao: tx('Roxo com o binóculo'),
   ideias: tx('Preto com a lâmpada'), atendimento: tx('Azul com o balão de conversa'), agenda: tx('Laranja com o calendário'), vendas: tx('Verde com o gráfico'), divulgacao: tx('Roxo com o megafone'),
 };
-// `contas` são toolkits: vale a primeira conta das opções com esse toolkit (ou id).
-export const IDEIAS = [
-  { rotulo: tx('Organizar minha agenda'), personagem: 'agenda', nome: tx('Agenda'), faz: tx('Cuida dos meus compromissos e me avisa antes de cada um.'), instrucoes: tx('Leia os convites que chegam por email e me pergunte antes de aceitar. Me avise 30 minutos antes de cada compromisso pelo Telegram.'), contas: ['gmail', 'telegram'] },
-  { rotulo: tx('Acompanhar as vendas'), personagem: 'vendas', nome: tx('Vendas'), faz: tx('Junta os pedidos da semana e me mostra como estamos indo.'), instrucoes: tx('Toda segunda de manhã, me mande o total da semana anterior e compare com a semana de antes. Só leia, nunca altere nada.'), contas: ['gmail', 'telegram'] },
-  { rotulo: tx('Divulgar nas redes'), personagem: 'divulgacao', nome: tx('Divulgação'), faz: tx('Prepara posts e campanhas para eu aprovar.'), instrucoes: tx('Escreva posts curtos e animados sobre as novidades da loja. Nunca publique sem eu aprovar.'), contas: ['telegram'] },
-  { rotulo: tx('Desenvolver código'), personagem: 'trabalho', nome: tx('Desenvolvedor'), faz: tx('Leva um pedido de código até a PR: grill, spec, código e checagem.'), instrucoes: tx('Trabalhe por cards: cada pedido vira um card, com a conversa e os arquivos dele.\nSó pergunte com botões de resposta; nunca com texto solto.\nNunca empurre código nem faça merge: quem abre a PR é o servidor.\nOs arquivos do card ficam na pasta de trabalho, nunca no repo.'), contas: ['github', 'navegador'], esteira: {} },
-  { rotulo: tx('Prospectar clientes'), personagem: 'prospeccao', nome: tx('Prospecção'), faz: tx('Acha negócios no Google Maps, monta a fila e prepara a abordagem.'), instrucoes: '', contas: [], prospeccao: {} },
+// Os modelos dos dois tipos especiais de agente, só com o módulo do tipo ligado; os outros vêm do servidor (modelos-de-agente/).
+const MOLDES_DE_TIPO = [
+  { id: 'desenvolvedor', tipo: 'desenvolvedor', personagem: 'trabalho', nome: tx('Desenvolvedor'), faz: tx('Leva um pedido de código até a PR: grill, spec, código e checagem.'), instrucoes: tx('Trabalhe por cards: cada pedido vira um card, com a conversa e os arquivos dele.\nSó pergunte com botões de resposta; nunca com texto solto.\nNunca empurre código nem faça merge: quem abre a PR é o servidor.\nOs arquivos do card ficam na pasta de trabalho, nunca no repo.'), contas: ['github', 'navegador'], aprende: true },
+  { id: 'prospeccao', tipo: 'prospeccao', personagem: 'prospeccao', nome: tx('Prospecção'), faz: tx('Acha negócios no Google Maps, monta a fila e prepara a abordagem.'), instrucoes: '', contas: [], aprende: true },
 ];
-
-// Ideia com esteira (o Desenvolvedor) só com o módulo `desenvolvedor` ligado (`opcoes.desenvolvedor`). O data-i é o índice em IDEIAS.
-export const ideiasHtml = (opcoes) => IDEIAS.map((d, i) => ((d.esteira && opcoes?.desenvolvedor !== true) || (d.prospeccao && opcoes?.prospeccao !== true) ? ''
-  : `<button type="button" data-i="${i}">${escapar(d.rotulo)}</button>`)).join('');
-
-export function aplicarIdeia(estado, ideia, opcoes) {
-  const contas = ideia.contas.map((t) => opcoes.contas.find((c) => c.toolkit === t || c.id === t)?.id).filter(Boolean);
-  // A esteira vale a da ideia; sem ela, some (a ideia anterior não deixa resto). O modelo não é do agente: é da conversa.
-  const { esteira, prospeccao, aprende, ...resto } = estado;
-  return { ...resto, aprende: aprende !== false, nome: ideia.nome, faz: ideia.faz, instrucoes: ideia.instrucoes, personagem: ideia.personagem, contas: [...new Set(contas)],
-    ...(ideia.esteira && { esteira: structuredClone(ideia.esteira) }), ...(ideia.prospeccao && { prospeccao: structuredClone(ideia.prospeccao) }) };
+const PRIMEIROS = ['desenvolvedor', 'prospeccao', 'nutricionista'];
+// A lista de Modelos do Novo agente: Desenvolvedor, Prospecção e Nutricionista primeiro, o resto na ordem do servidor.
+export function moldesDoNovo(opcoes) {
+  const vez = (m) => { const i = PRIMEIROS.indexOf(m.id); return i < 0 ? PRIMEIROS.length : i; };
+  return [...MOLDES_DE_TIPO.filter((m) => opcoes[m.tipo] === true), ...(opcoes.modelos ?? [])].sort((a, b) => vez(a) - vez(b));
+}
+// O bloco que torna o agente de um tipo: o servidor completa com o padrão dele.
+const BLOCO_DO_TIPO = { desenvolvedor: 'esteira', prospeccao: 'prospeccao' };
+// "O que ele deve fazer?" é um texto só; o cartão da Equipe usa a primeira frase dele (`faz`, até 160 caracteres).
+export function primeiraFrase(texto, max = 160) {
+  const linha = String(texto).trim().split('\n')[0].trim(), frase = /^.*?[.!?](?=\s|$)/.exec(linha)?.[0] ?? linha;
+  if (frase.length <= max) return frase;
+  const corte = frase.slice(0, max - 1), espaco = corte.lastIndexOf(' ');
+  return `${(espaco > max / 2 ? corte.slice(0, espaco) : corte).trimEnd()}…`;
+}
+export const textoDoMolde = (m) => m.instrucoes || m.faz;
+// O que o Novo agente manda em `dados`. Modelo com o texto intacto leva o `faz` e as instruções dele, sem adivinhar.
+export function dadosDoNovo(e) {
+  const texto = e.texto.trim(), intacto = e.molde && texto === textoDoMolde(e.molde).trim();
+  // O texto que a IA escreveu, sem mexida depois, leva a frase curta que ela deu junto.
+  const daIa = e.ia?.faz && texto === e.ia.texto.trim();
+  return { nome: e.nome.trim(), personagem: e.personagem, faz: intacto ? e.molde.faz : daIa ? e.ia.faz : primeiraFrase(texto), instrucoes: intacto ? e.molde.instrucoes : texto, contas: [...e.contas], aprende: e.aprende,
+    ...(e.molde?.tipo && { [BLOCO_DO_TIPO[e.molde.tipo]]: {} }) };
 }
 
 // Modelo pronto -> `inicial` do formulário. As `contas` do modelo são tipos (gmail): marca as contas da pessoa desse tipo.
@@ -58,11 +67,6 @@ export function avisoDoModelo(faltam, faltaAlguma = []) {
   return [fixa, uma].filter(Boolean).join(' ');
 }
 
-// A pessoa já escreveu algo que um modelo apagaria? Compara os textos com o modelo aplicado (ou com o vazio).
-export function mexido(estado, modelo) {
-  return ['nome', 'faz', 'papel', 'grupo', 'instrucoes'].some((c) => (estado[c] ?? '').trim() !== (modelo?.[c] ?? '').trim());
-}
-
 // `esteira.repos` (a lista de repos de antes de 11 dez) não entra no formulário: o repo agora é de cada card.
 const semRepos = ({ repos: _, ...resto }) => resto;
 export function estadoInicial(inicial, opcoes) {
@@ -75,28 +79,13 @@ const svgDe = (m) => `<svg viewBox="${m.vb}" aria-hidden="true">${m.miolo}</svg>
 const pastilha = (conteudo, classe = '') => `<span class="brand-chip${classe}" aria-hidden="true">${conteudo}</span>`;
 // Marcas da Composio desenhadas em preto: pedem a pastilha clara, como as de galaxia.mjs.
 const MARCAS_PRETAS = new Set(['github', 'notion']);
-function pastilhaDaConta(c) {
+export function pastilhaDaConta(c) {
   if (c.marca) return pastilha(`<img src="${escapar(c.marca)}" alt="">`, MARCAS_PRETAS.has(c.toolkit) ? ' light' : '');
   const m = marcaFonte(c.toolkit);
   return m ? pastilha(svgDe(m), m.clara ? ' light' : '') : pastilha(escapar([...nomeDoTipo(c.toolkit)][0].toUpperCase()));
 }
-// As contas que o modelo usa, como marcas (até `max`, e "+N" para o resto): a conta da pessoa desse tipo, ou a marca do tipo quando ela ainda não conectou.
-export function marcasDoModelo(modelo, opcoes, max = 4) {
-  const tipos = [...citaveis(modelo.contas, opcoes), ...citaveis(modelo.algumaDas, opcoes)];
-  const marca = (tipo) => `<span class="mdl-conta" title="${escapar(nomeDoTipo(tipo))}">${pastilhaDaConta(opcoes.contas.find((x) => x.toolkit === tipo || x.id === tipo) ?? { toolkit: tipo, marca: opcoes.marcas?.[tipo] })}</span>`;
-  const cabem = tipos.length > max ? max - 1 : tipos.length, resto = tipos.slice(cabem);
-  return tipos.slice(0, cabem).map(marca).join('') + (resto.length ? `<span class="mdl-mais" title="${escapar(resto.map(nomeDoTipo).join(', '))}" aria-hidden="true">+${resto.length}</span>` : '');
-}
-// O cartão da equipe como vai ficar, com o que já foi preenchido.
-export function previaHtml(estado, opcoes) {
-  const marcas = opcoes.contas.filter((c) => estado.contas.includes(c.id)).map(pastilhaDaConta).join('');
-  return `<div class="ag vidro">${avatarHtml({ nome: estado.nome || tx('Novo agente'), personagem: estado.personagem }, 160, 'deco')}`
-    + `<b>${escapar(estado.nome || tx('Novo agente'))}</b><span class="faz">${escapar(estado.faz || tx('O que ele faz aparece aqui.'))}</span>`
-    + `<span class="contas">${marcas}</span></div>`;
-}
-
 const personagensHtml = (opcoes, sel) => txHtml`<div class="personagens" role="radiogroup" aria-label="Personagem">${opcoes.personagens.map((id) =>
-  `<button type="button" class="personagem" role="radio" data-p="${escapar(id)}" aria-checked="${id === sel}" aria-label="${escapar(NOMES[id] ?? id)}" title="${escapar(NOMES[id] ?? id)}"><img src="/personagens/${escapar(id)}.png" alt=""></button>`).join('')}</div>`;
+  `<button type="button" class="personagem" role="radio" data-p="${escapar(id)}" aria-checked="${id === sel}" aria-label="${escapar(NOMES_DOS_PERSONAGENS[id] ?? id)}" title="${escapar(NOMES_DOS_PERSONAGENS[id] ?? id)}"><img src="/personagens/${escapar(id)}.png" alt=""></button>`).join('')}</div>`;
 // Sem conta conectada, a lista diz isso e leva a Conexões, onde se conecta.
 const SEM_CONTAS = txHtml('<li><p class="vazio">Nenhuma conta conectada ainda. <a href="/conexoes">Conectar em Conexões</a></p></li>');
 const contasHtml = (opcoes, sel) => (!opcoes.contas.length ? SEM_CONTAS : opcoes.contas.map((c) => `<li><div class="linha fixa">${pastilhaDaConta(c)}<span class="txt"><strong>${escapar(nomeDaConta(c))}</strong></span>`
@@ -237,7 +226,6 @@ export function montarFormulario({ raiz, opcoes, inicial, aoMudar, melhorar }) {
   raiz.classList.add('agente-form');
   raiz.innerHTML = txHtml`<div class="af-bloco vidro"><h2>Personagem</h2><div data-af="personagens"></div></div>
 <div class="af-bloco vidro"><div class="af-cab"><h2>Quem ele é</h2>${melhorar ? BOTAO_IA : ''}</div>
-${inicial ? '' : txHtml`<div class="ideias-rapidas" role="group" aria-label="Começar de uma ideia">${ideiasHtml(opcoes)}</div>`}
 <label class="campo-m">Nome<input data-af="nome" maxlength="40" autocomplete="off" placeholder="Ex.: Atendimento"></label>
 <label class="campo-m">O que ele faz<input data-af="faz" maxlength="160" autocomplete="off" placeholder="Uma frase. Aparece no cartão da equipe."></label>
 ${melhorar ? txHtml('<p class="ai-dica" id="af-ai-dica" hidden>Escreva aqui o que ele vai fazer, do seu jeito.</p>') : ''}
@@ -268,7 +256,6 @@ ${melhorar ? SUGESTAO_HTML : ''}
     if (b.dataset.p) estado = { ...estado, personagem: b.dataset.p };
     else if (b.dataset.c) estado = { ...estado, contas: estado.contas.includes(b.dataset.c) ? estado.contas.filter((x) => x !== b.dataset.c) : [...estado.contas, b.dataset.c] };
     else if (b.dataset.aprende !== undefined) estado = { ...estado, aprende: estado.aprende !== true };
-    else if (b.dataset.i) { ia?.fechar(); estado = aplicarIdeia(estado, IDEIAS[b.dataset.i], opcoes); }
     else return;
     mudou();
   });
@@ -280,8 +267,6 @@ ${melhorar ? SUGESTAO_HTML : ''}
   mudou();
   return {
     estado: () => ({ ...estado, contas: [...estado.contas] }),
-    // Troca tudo pelo `inicial` (um modelo) ou volta ao branco; os ouvintes de cima seguem valendo.
-    definir: (novo) => { ia?.fechar(); estado = estadoInicial(novo, opcoes); mudou(); },
     // Travar guarda o que já estava desabilitado para destravar sem liberar o que não devia.
     travar: (sim) => {
       if (sim) ia?.travar();

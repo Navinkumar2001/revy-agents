@@ -959,3 +959,11 @@ test('aprovações: o painel escolhe o evento do review só da lista fechada; fo
  assert.equal((await decidir({id:comum.id,decisao:'aceitar',evento:'APPROVE'})).status,200);
  const salvo=await estado.ler(comum.id); assert.equal(salvo.estado,'aceito'); assert.equal(salvo.review,undefined); assert.equal(salvo.evento,undefined);
 });
+
+test('snapshot: o modelo só aparece ligado com a chave do provedor ou com o Claude logado', async t => {
+ const {snapshot} = await import('./estado.mjs'); const {raiz,gravar}=await fixture(t); await gravar(relErros('2026-10'),'');
+ const modelo=async o=>(await snapshot({raiz,agora,buscar,...o})).conexoes.find(c=>c.id==='modelo');
+ const sem=await modelo({ambiente:{}}); assert.equal(sem.estado,'não configurado'); assert.equal(sem.modelo,null);
+ const com=await modelo({ambiente:{OPENCODE_API_KEY:'k'}}); assert.equal(com.estado,'configurado'); assert.match(com.modelo,/deepseek/);
+ const claude=await modelo({ambiente:{},claudeLogado:true}); assert.equal(claude.estado,'configurado'); assert.equal(claude.modelo,'claude-code');
+});

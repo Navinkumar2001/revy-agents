@@ -3,6 +3,7 @@
 // instalação (config/cliente.json > idioma) e, sem nada, português.
 import textosDoPainel from '../publico/idiomas/en.mjs';
 import textosDoServidor from './idioma-en.mjs';
+import { horarioEmIngles } from './idioma-horario.mjs';
 import { IDIOMAS, LOCALES, trocarTextosDoHtml } from '../publico/idioma.mjs';
 
 export const COOKIE_IDIOMA = 'painel_idioma';
@@ -44,6 +45,17 @@ function traduzirMotivo(idioma, motivo) {
   return motivo;
 }
 
+// O motivo do modo do card, quando é frase nossa (progresso.mjs): o do Grill é texto do agente e passa como está. O assunto que vai
+// dentro ("login e senha e banco") é uma lista: cada nome é traduzido, e só depois os " e " que os juntam.
+const MODO_NOSSO = ['dono', 'sensivel', 'sem-lista'];
+const ASSUNTOS = ['login e senha', 'permissões', 'banco', 'uma parte sensível do projeto'];
+function traduzirModo(idioma, motivo) {
+  const m = /^Mexe em (.+)$/.exec(motivo);
+  if (!m) return traduzirFrase(idioma, motivo);
+  const nomes = ASSUNTOS.reduce((s, a) => s.replace(a, TEXTOS[idioma][a]), m[1]).replace(/ e /g, ' and ');
+  return TEXTOS[idioma]['Mexe em {0}'].replace('{0}', () => nomes);
+}
+
 export function traduzirHtml(idioma, html) {
   if (!TEXTOS[idioma]) return html;
   return trocarTextosDoHtml(html, (s) => traduzirFrase(idioma, s)).replace('<html lang="pt-BR"', `<html lang="${LOCALES[idioma]}"`);
@@ -51,17 +63,21 @@ export function traduzirHtml(idioma, html) {
 
 // Uma resposta da API. `erro` e `aviso` do topo são sempre do servidor. No resto, só a frase inteira que o servidor escreve
 // (idioma-en.mjs): o dado da pessoa passa como está. Em conversa e card só os campos de ROTULOS: a tela lê o resto do texto
-// deles para achar o passo.
+// deles para achar o passo. Do card, também a `frase` do agora e o motivo do modo, que só a tela lê.
 const SEM_DENTRO = /^\/api\/(esteira|conversas?|agente|claude-code\/(?:mensagem|no-meio|resumir))(\/|$)/;
 const ROTULOS = new Set(['aviso', 'dica', 'faz', 'indisponivel']);
+// O horário de uma rotina, escrito por descreverHorario.
+const HORARIOS = new Set(['quando', 'quandoTexto']);
 export function traduzirResposta(idioma, caminho, valor) {
   const frases = SO_DO_SERVIDOR[idioma];
   if (!frases || !valor || typeof valor !== 'object') return valor;
-  const soRotulos = SEM_DENTRO.test(caminho);
+  const soRotulos = SEM_DENTRO.test(caminho), doCard = caminho.startsWith('/api/esteira/');
   const dentro = (v, campo) => {
+    if (typeof v === 'string' && idioma === 'en' && HORARIOS.has(campo) && horarioEmIngles(v) !== v) return horarioEmIngles(v);
+    if (campo === 'frase' && doCard && typeof v === 'string') return traduzirFrase(idioma, v);
     if (typeof v === 'string') return (!soRotulos || ROTULOS.has(campo)) && Object.hasOwn(frases, v) ? frases[v] : v;
     if (Array.isArray(v)) return v.map((x) => dentro(x, campo));
-    if (v && Object.getPrototypeOf(v) === Object.prototype) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'motivo' && v.estado === 'travou' && typeof x === 'string' ? traduzirMotivo(idioma, x) : dentro(x, k)]));
+    if (v && Object.getPrototypeOf(v) === Object.prototype) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'motivo' && v.estado === 'travou' && typeof x === 'string' ? traduzirMotivo(idioma, x) : k === 'motivo' && doCard && MODO_NOSSO.includes(v.por) ? traduzirModo(idioma, x) : dentro(x, k)]));
     return v;
   };
   const saida = dentro(valor);

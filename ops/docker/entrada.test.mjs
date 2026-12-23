@@ -32,6 +32,8 @@ test("primeira subida: workspace pronto, dono com senha gerada, banco pela rede 
   assert.equal(cliente.local, true);
   assert.equal(cliente.terminal, true);
   assert.deepEqual([...cliente.ocultar], ["whatsapp"]);
+  assert.equal(cliente.modulos.rotinas, true, "a instalação nova tem Rotinas");
+  assert.equal(cliente.modulos.telegramAgentes, true, "todo agente liga o próprio bot do Telegram");
   assert.equal(env.BRAIN_NAVEGADOR, "servico");
   assert.equal(execFileSync("git", ["status", "--porcelain"], { cwd: ws, encoding: "utf8" }), "");
 });
@@ -251,4 +253,13 @@ test("terminal: desligar tira o shell e a subida seguinte não o devolve", async
 test("revy sem comando mostra o uso e não sobe os serviços outra vez", (t) => {
   const rodar = () => execFileSync(process.execPath, [join(import.meta.dirname, "entrada.mjs")], { env: { ...process.env, BRAIN_WORKSPACE: join(pasta(t), "brain") }, encoding: "utf8", stdio: "pipe", timeout: 20_000 });
   assert.throws(rodar, (e) => e.status === 1 && /revy <?.*terminal/s.test(e.stderr));
+});
+
+test("instalação que já existe: subir a versão nova não liga módulo nenhum", async (t) => {
+  const ws = join(pasta(t), "brain");
+  await prepararWorkspace(ws, { env: {}, senhaDoBanco: "abc123" });
+  const arquivo = join(ws, "config", "cliente.json"), antiga = { ...JSON.parse(readFileSync(arquivo, "utf8")), modulos: { pessoas: true } };
+  writeFileSync(arquivo, JSON.stringify(antiga));
+  await prepararWorkspace(ws, { env: {}, senhaDoBanco: "abc123" });
+  assert.deepEqual(lerCliente(ws).modulos, { pessoas: true });
 });

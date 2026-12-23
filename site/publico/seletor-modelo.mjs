@@ -14,7 +14,7 @@ const ICONES = {
   outro: '<svg viewBox="0 0 24 24" class="ic-outro"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
 };
 // O nome de cada esforço, igual no seletor do chat, na gaveta, no Novo pedido do card e no Configurar da Prospecção.
-export const NOMES_DO_ESFORCO = Object.freeze({ off: tx('sem raciocínio'), minimal: tx('mínimo'), low: 'baixo', medium: tx('médio'), high: 'alto', xhigh: tx('muito alto'), max: tx('máximo') });
+export const NOMES_DO_ESFORCO = Object.freeze({ off: tx('sem raciocínio'), minimal: tx('mínimo'), low: tx('baixo'), medium: tx('médio'), high: tx('alto'), xhigh: tx('muito alto'), max: tx('máximo') });
 export const iconeDoModelo = (ref, nome) => ICONES[familiaDoModelo(ref, nome)];
 const CERTO = '<svg viewBox="0 0 24 24" class="cv-menu-certo" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
 

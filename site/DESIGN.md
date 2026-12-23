@@ -138,6 +138,8 @@ Meu perfil responde a duas perguntas: quem sou eu e o que posso mudar. À esquer
 
 Todo ajuste é a mesma linha (`.bloco > .linha`): ícone de traço de 22px, nome (15px) com uma frase embaixo (13px) que diz o estado ou para que serve, e um só controle na ponta (lista, botão ou interruptor), com 44px de alvo. Linha fina entre ajustes, espaço entre grupos. O formulário que um botão abre fica embaixo da própria linha, alinhado ao texto dela, e só ele tem a ação principal cheia; o erro de um campo aparece logo embaixo do campo. A linha com controle largo leva `.larga`: até 560px o controle desce para baixo do texto. Até 1060px a pessoa vai para cima dos grupos. A lista de escolha usa `.escolha` (180px), para duas seguidas alinharem.
 
+**Sons (23 dez 2026).** Três toques curtos, sintetizados no navegador (`sons.mjs`, os mesmos do site): enviar, resposta que terminou e aviso (notificação nova ou pedido de aprovação). Valem para todo agente. Abrir, recarregar ou trocar de conversa não soa; um fato só soa uma vez, em qualquer aba; e nada toca durante o ditado ou a conversa por voz. Ligam e desligam na linha "Sons" do Meu perfil, por navegador, ligados por padrão.
+
 ### Map and Node Card
 
 Canvas 2D em `mapa.mjs`. Quatro vistas dos mesmos nós reais: Órbitas (um anel por tipo, crons perto da pessoa dona), Constelações (pessoas com seus crons, skills em cacho, fontes em volta do agente), Roda (todos num círculo, ligações curvas pelo meio) e Esfera (projeção que gira devagar). As ligações são só as que o estado sustenta: pessoa e fonte ao agente, cron à pessoa, pessoa à fonte configurada, skill ao agente; não há vínculo registrado entre skill e pessoa.
@@ -257,46 +259,50 @@ Uma coluna de até 960px, sempre no tema claro (a página não tem JavaScript, e
 
 ### Equipe (página inicial)
 
-Uma lista, nas duas colunas e largura de Conexões (`.duas`). Em cima, a Revy, maior: uma superfície quieta (raio 24px,
-sem borda; no claro, sombra macia) que é inteira o link da conversa. Só três coisas: o personagem à esquerda (88px,
-64px no celular) sobre um brilho redondo, o nome (Sora 24px) e a última mensagem numa linha com reticências. Sem hora,
-papel ou botão. A engrenagem fica à direita, no meio da altura. Embaixo, uma linha por agente (72px de altura): o círculo
-do rosto (48px), o nome com o papel em cinza ao lado, a última mensagem numa linha só com reticências, a hora à direita
-e o crachá embaixo dela. A linha inteira abre a conversa. "Esperando você" fica ao lado da Revy e, até 1100px, logo
-abaixo dela, antes da lista.
+Refeita em 23 dez 2026 no estilo do Novo agente: Sora nos nomes e títulos, Manrope no resto, nada abaixo de 15px, botão
+principal em `--ink`. A Revy fica numa cena (raio 28px) com o personagem inteiro, o nome e a última mensagem; a cena toda é o
+link da conversa. Sem nada esperando ela ocupa a linha (personagem de 300px à esquerda do texto) e o "Nada esperando por
+você." fica no pé dela. Com pedido, a cena vira a coluna da esquerda e "Esperando você" a da direita, com o mesmo topo e o
+mesmo pé; até 1100px o painel vai para baixo da Revy, antes dos outros.
 
-**Cor:** a do personagem (`.cor-<personagem>`, em `cadernos.css`) entra só no círculo do rosto (17% no claro, 58% no
-escuro, sobre a superfície) e no tom da linha sob o mouse ou o dedo. Cor viva é estado: o crachá e a contagem em
-`--warn`, o fundo morno dos pedidos. Sem faixa lateral colorida nem cartões iguais em grade.
+Embaixo, um cartão por agente (raio 22px, 136px de altura): o personagem inteiro (112px), o nome, o papel quando há e a
+última mensagem (duas linhas; uma quando há papel). Todos com a mesma altura, a mesma largura e 16px de espaço, em 4, 3, 2 ou
+1 coluna conforme a largura da tela (há teste que mede). Com um ou dois agentes, o cartão cresce (184px, personagem de 160px)
+e enche a linha; com três, uma coluna para cada. Dois grupos pequenos dividem a linha.
 
-Ordem (regra pura em `equipe-lista.mjs`): a Revy em cima, fora dos grupos; depois os agentes sem grupo, sem título;
-depois os grupos em ordem alfabética (pt-BR, "Trabalho" e "trabalho" são o mesmo), cada um com título pequeno (13px,
-peso 650, cinza, primeira letra maiúscula) e os agentes na ordem de criação. Sem conversa vale o `faz` do agente e some
-a hora; com, a última mensagem com "Você:" quando foi a pessoa. A hora é "20:24" hoje, "ontem", o dia curto ("qui") até
-6 dias atrás e "07/12" depois.
+**Cor:** a do personagem (`.cor-<personagem>`) é o fundo do cartão inteiro, 20% no claro e 62% no escuro sobre a superfície;
+sob o mouse, 9 pontos a mais. A Revy fica em cinza. `--warn` é só de estado: crachá, contagem e o fundo do painel.
 
-O crachá é uma pílula em `--warn` com o número e o nome acessível ("2 pedidos esperando você", em texto só para leitor de
-tela). Conta as aprovações do agente e, para o agente da esteira (o Desenvolvedor), os cards que esperam o dono. A
-engrenagem de Configurar é um link irmão do link da linha (nunca aninhado), com alvo de 44px, que aparece no hover e no
-foco e fica sempre visível no toque (`hover:none`); na Revy fica sempre visível. "Novo agente" é um botão no topo (só o
-"+" no celular); só o dono o vê, e o colaborador vê só a Revy, sem engrenagem nem lista.
+Ordem (regra pura em `equipe-lista.mjs`): a Revy em cima, fora dos grupos; depois os agentes sem grupo, sem título; depois
+os grupos em ordem alfabética (pt-BR, "Trabalho" e "trabalho" são o mesmo), cada um com título (Sora 20px) e os agentes na
+ordem de criação. Sem conversa vale o `faz` do agente; com, a última mensagem, com "Você:" quando foi a pessoa. Sem hora.
+Com turno em curso, "Trabalhando" com um ponto que pulsa toma o lugar da mensagem (a mesma leitura da barra lateral, a
+cada 20 s, sem redesenhar a lista).
 
-**Esperando você:** sem pedido, uma linha só ("Nada esperando por você." com um visto num círculo verde claro) e o título
-fica só para leitor de tela. Com pedido, aparecem o título e a contagem, e um cartão morno por pedido, com o círculo do
-rosto de quem pediu na cor dele: aprovação com Aceitar, Recusar e Abrir conversa; card do Desenvolvedor com "Abrir
-conversa" e seta.
+O crachá é uma pílula em `--warn` ao lado do nome, com o número e o nome acessível ("2 pedidos esperando você", em texto só
+para leitor de tela). Conta as aprovações do agente e, para o agente da esteira (o Desenvolvedor), os cards que esperam o
+dono. A engrenagem de Configurar é um link irmão do link do cartão (nunca aninhado), com alvo de 44px, que aparece no hover
+e no foco e fica sempre visível no toque (`hover:none`) e na Revy. "Novo agente" fica no topo; só o dono o vê, e o
+colaborador vê só a Revy, sem engrenagem nem lista.
 
-**Estados:** carregando, o esqueleto no formato da tela (a Revy e três linhas com o círculo); lista vazia, o dono vê
-"Criar um agente" no formato de uma linha, com o "+" num círculo tracejado; erro ao ler a equipe, a Revy fica, a lista
-diz "Não deu para carregar a equipe." e "Tentar de novo" lê outra vez. No celular (390px) não há rolagem lateral; nome e
-papel longos cortam com reticências, e o papel cede primeiro. Agente trabalhando agora não aparece: a página não recebe
-esse dado.
+**Esperando você:** um painel morno só, da altura da cena (até 540px; o que passa rola dentro), com título, contagem e um
+pedido por linha, separados por um fio: aprovação com Aceitar, Recusar e Abrir conversa; review com "Ver review" e "Abrir no
+GitHub"; card do Desenvolvedor com "Abrir conversa" e seta. Pedido sozinho fica maior, no meio do painel. Sem pedido, o
+título fica só para leitor de tela.
+
+**Estados:** carregando, o esqueleto no formato da tela (a cena e seis cartões); sem agentes, o dono vê o convite "Criar um
+agente" no lugar da lista e o "Novo agente" do topo some, para não haver dois botões iguais; erro de leitura, "Não deu para
+carregar a equipe." com "Tentar de novo".
 
 O servidor junta a prévia em GET /api/agentes (`ultima: { quando, texto, minha }`), cortada em 140 caracteres e sem markdown, com uma consulta só e limite de 800ms: banco fora ou lento deixa a lista abrir igual, sem prévia.
 
-Papel (até 20 caracteres) e Grupo (até 30, texto livre com sugestão dos grupos que já existem em um `<datalist>`) ficam logo depois de "O que ele faz" em Novo agente e em Configurar, lado a lado, com rótulo "(opcional)" e uma dica curta. A Revy não tem Grupo.
+Papel (até 20 caracteres) e Grupo (até 30, texto livre com sugestão dos grupos que já existem em um `<datalist>`) ficam logo depois de "O que ele faz" em Configurar, lado a lado, com rótulo "(opcional)" e uma dica curta. A Revy não tem Grupo.
 
-**Modelo de agente em Novo agente.** A tela abre direto no formulário em branco, com a prévia ao lado. No topo do formulário fica o atalho "Usar um modelo": uma pílula de 44px com até quatro rostos dos personagens (só aparece se o servidor mandar modelos). Ele abre uma galeria (`<dialog>`, 900px, sem estilo inline) com um cartão por modelo: rosto de 56px, nome, o que faz em até três linhas e as marcas das contas que usa (28px, até 4 e "+N"; `algumaDas` entra no mesmo conjunto e a conta especial Timesheet só aparece se a instalação a tem). A busca só existe com mais de 12 modelos. Escolher preenche o formulário, fecha a galeria e leva o foco ao nome; o atalho vira "Modelo: X" com Trocar e Limpar, e o aviso das contas que faltam fica logo abaixo. Se a pessoa já escreveu algo, a pergunta "Trocar o que você escreveu?" aparece dentro da galeria, no lugar da lista, com Voltar e Usar o modelo. Esc e clique fora fecham e o foco volta ao atalho. Limpar tira o vínculo com o modelo (o Criar para de mandar `modelo`) e deixa o texto como está.
+**Novo agente (23 dez 2026).** Dois passos na mesma grade, `agente-novo.{html,js,css}`: "Personagem e trabalho" (personagem, nome, "O que ele deve fazer?") e "Contas e raciocínio" (contas, IA, esforço, "Aprende com você"). Os títulos, os campos e o botão ficam na mesma altura nos dois, com ou sem contas e em qualquer IA (há teste que mede). Os passos são livres: dá para ir ao segundo sem escrever nada, e só o Criar cobra o nome, voltando ao campo. À esquerda, a cena com o personagem grande na cor dele, o nome e as marcas das contas. Sem texto pequeno de ajuda, sem "(opcional)"; Papel e Grupo ficam só em Configurar. A Revy é sempre o agente principal e não aparece no elenco. "Modelos prontos" é texto pequeno na linha de Personagem e abre um `<dialog>` com rosto e nome: Desenvolvedor e Prospecção (só com o módulo), Nutricionista e o resto; aplicar por cima do que a pessoa escreveu mostra "Desfazer" por 8 segundos. As contas abrem num `<dialog>` com busca e chave; na tela ficam como etiquetas que rolam de lado, e a que o modelo pede e falta vira uma etiqueta tracejada "Conectar X". Ir a Conexões guarda o rascunho na aba. "Melhorar com IA" fica na linha de "O que ele deve fazer?", reescreve o texto no próprio campo e deixa "Desfazer" por 8 segundos; enquanto espera, o mesmo botão cancela. A IA usa a lista do seletor do chat, com o logo na cor da marca e o esforço em barras; a escolha vira a preferência da pessoa na conversa desse agente.
+
+**Rotinas (23 dez 2026).** `rotinas.{html,js,css}`, contas em `rotinas-dia.mjs`. Uma barra só: o mês à esquerda, "Hoje ‹ ›" no meio, "Dia | Semana | Mês" à direita. Os dias ficam sempre lado a lado, de segunda a domingo, na mesma grade (`.rt-sete`); hoje é o número no disco cheio. Semana: uma coluna por dia, cartão na cor do personagem com hora, nome e rosto; acima de 6, mostra 5 e "+N mais", que abre o Dia. Dia: a faixa dos sete dias em cima e Manhã, Tarde e Noite na largura toda, com a próxima contornada e "Livre" onde não há nada. Mês: o número e os rostos de quem roda; clicar abre o Dia. O que passou vem do registro de execuções, não do horário: cartão apagado com ✓, ✕ ou !, contorno vermelho na falha. Sem hora marcada ficam embaixo, com título: "O dia todo", "Sem horário", "Quando algo acontece", "Desligadas". No celular a Semana rola de lado, aberta em hoje.
+
+Clicar numa rotina abre a página dela (`/rotinas?id=`), no desenho de Novo agente: à esquerda a cena com a próxima vez, o personagem e "Conversar com X" (desligada, a cena fica cinza); à direita o nome com o interruptor, hora de 24 h e os sete dias em botões, o pedido e as últimas sete vezes. Mudar hora ou dia mostra a barra flutuante "Desfazer | Salvar"; o interruptor grava na hora. O pedido só muda pela conversa. Para onde vai, ações com efeito e Apagar ficam em "Detalhes". A Revy usa um cinza mais claro nesta tela (`#6A6A6A`), porque o grafite some na coluna escura.
 
 **Pop-up da review.** O pedido de review (no "Esperando você" e no sino) tem "Ver review", que abre um `<dialog>` de até 780px (`review-popup.mjs`, estilo em `notificacoes.css`): título "Review da PR #N" em Sora, o link "Abrir a PR no GitHub" (nova aba), o corpo com as quebras (pre-wrap, até 70ch) e cada comentário numa caixa com `arquivo:linha` na monoespaçada em cima. No sino, o rodapé é uma escolha (Pedir mudanças, Aprovar a PR, Só comentar, cada uma com uma linha), nenhuma marcada: "Mandar review" só acende depois da escolha, e "Descartar review" fica em texto. Na Equipe o rodapé segue com os botões do cartão. O foco entra no texto (nunca num botão), Esc e clique fora fecham e o foco volta ao "Ver review". Pedido antigo sem o corpo mostra o aviso. Texto da review só por textContent. No cartão do "Esperando você" e no item do sino, ao lado do "Ver review", fica "Abrir no GitHub" em texto discreto (nunca botão cheio), em nova aba com `rel="noopener noreferrer"`. Todo link da PR sai de `link-pr.mjs`, montado só do repositório (`owner/repo` estrito) e do número guardados no pedido; sem os dois válidos, o link não aparece. URL vinda de texto do modelo ou da PR nunca vira link.
 
@@ -330,12 +336,12 @@ conversa, a anotação é uma linha pequena e apagada (`.cv-anotei`) no fim da m
 
 ### Melhorar com IA (Quem ele é)
 
-No cabeçalho de "Quem ele é" (Novo agente e Configurar, todo agente), o botão "Melhorar com IA", o mesmo de Projetos: brilho preenchido, borda `--line-forte`, fundo `--hover`, 44px de altura. Ele nunca fica desabilitado por falta de texto: sem nada em "O que ele faz" nem em "Instruções", uma frase sob "O que ele faz" diz o que escrever e o foco vai para lá.
-- **Espera:** o botão vira "Melhorando…" com o brilho girando, os dois campos ficam só leitura e, sob as Instruções, entram o anel, "Cancelar" e o esqueleto no formato da sugestão. Criar e Salvar seguem valendo para o texto da pessoa.
+No cabeçalho de "Quem ele é" (Configurar, todo agente), o botão "Melhorar com IA", o mesmo de Projetos: brilho preenchido, borda `--line-forte`, fundo `--hover`, 44px de altura. Ele nunca fica desabilitado por falta de texto: sem nada em "O que ele faz" nem em "Instruções", uma frase sob "O que ele faz" diz o que escrever e o foco vai para lá.
+- **Espera:** o botão vira "Melhorando…" com o brilho girando, os dois campos ficam só leitura e, sob as Instruções, entram o anel, "Cancelar" e o esqueleto no formato da sugestão. Salvar segue valendo para o texto da pessoa.
 - **Sugestão:** caixa (14px) com borda `--ink`, a única da tela, para não se confundir com os campos. "É isso que você quer?", os dois textos como texto puro (`textContent`), as Instruções com rolagem própria só quando passam da altura. "Usar este texto" é a ação principal, "Descartar" a discreta; embaixo de uma linha, "O que mudar?" com "Gerar outra" (Enter vale). Nada no texto da pessoa muda antes de ela aceitar.
 - **Passagem:** o único movimento forte. A caixa se desenrola das Instruções; ao usar, os dois campos acendem uma vez, a caixa de Instruções cresce (até 360px) e fica "Texto trocado." com "Desfazer", que some se ela editar. Com movimento reduzido, troca direto.
 - **Erro:** a mensagem do servidor em `role="alert"`, no lugar da sugestão (ou dentro dela, se já havia uma). O texto fica.
-- **Descarte:** aplicar modelo ou ideia, Criar ou Salvar cancelam o pedido e fecham a sugestão; resposta atrasada é ignorada.
+- **Descarte:** Salvar cancela o pedido e fecha a sugestão; resposta atrasada é ignorada.
 
 ### Cadernos (Memória)
 
@@ -364,7 +370,7 @@ Duas esperas, as duas em `espera.mjs` e `casca.css`, monocromáticas:
   `aria-busy="true"`, no formato do que vai aparecer (na Equipe, a Revy e as linhas; na Memória, o caderno e as capas). `esperarTela()` tira o
   `aria-busy` quando os dados chegam ou falham, e o conteúdo ou o erro da tela toma o lugar.
 - **Ação demorada do agente (criar, salvar, apagar):** o anel (`.anel`) com a etapa que o servidor está rodando, numa região
-  `.aguarde` com `role="status"`, e o formulário travado. No Novo agente o anel fica em volta do retrato (`.orbita`). Com
+  `.aguarde` com `role="status"`, e o formulário travado. No Novo agente ela toma o lugar do rodapé. Com
   movimento reduzido o anel para e o texto segue.
 
 ### Onde falar com o agente (Configurar)

@@ -42,6 +42,8 @@ import { alvoDoSim, ehSim } from './sim-do-chat.mjs';
 import { paraDesenhar } from './texto-ao-vivo.mjs';
 import { itensDosPassos, partesDoTurno, semRespostaAoParar } from './partes-do-turno.mjs';
 import { CIDADE } from './fuso.mjs';
+import { calarQuando, jaVisto, tocar } from './sons.mjs';
+import { resumoCurto } from './sino-dispensa.mjs';
 
 const $ = id => document.getElementById(id);
 // A caixa da lista de conversas mora na barra lateral, e quem a muda de lugar é o trilho.js. Guardada aqui, a Conversa a
@@ -59,6 +61,11 @@ const gaveta = ligarGaveta({ botao: $('ajustes'), raiz: $('gaveta'), seletor, cs
   agente: () => (agenteFixo ? { id: agenteId, nome: agenteFixo.nome, fixo: agenteFixo } : { id: 'revy', nome: tx('Revy'), fixo: fichaDaRevy }),
   aoCor: (cor) => { if (!agenteFixo) fichaDaRevy = { ...(fichaDaRevy ?? {}), cor }; pintarCor(); } });
 let voz = null; // a tela de voz, quando o módulo está ligado (ligarVoz, no fim do arquivo)
+// Som nenhum por cima do ditado nem da conversa por voz.
+calarQuando(() => Boolean(gravador) || Boolean(voz?.ocupada?.()));
+const somDeEnvio = () => tocar('enviar', { conversa });
+// Fala nova de um turno que acabou: uma vez por texto, nesta aba ou em outra.
+const somDeResposta = (id, texto) => tocar('resposta', { conversa: id, chaves: [`r:${id}:${resumoCurto(texto)}`] });
 // Conversas esperando o agente: id -> {abortar, pendente, passos}. Cada conversa responde uma vez por vez (o servidor
 // trava igual), mas várias andam juntas. `pendente` é a bolha "digitando", que segue viva fora da tela.
 const emCurso = new Map();
@@ -1378,7 +1385,9 @@ addEventListener('focus', () => { if ($('conversa').querySelector('.cv-rotina[da
 
 // Agente criado agora: na primeira abertura, sem mensagens, ele fala primeiro. O pedido é escondido (o servidor o monta e
 // marca "já se apresentou" antes de rodar); pelo mesmo caminho e modelo de uma mensagem normal, sem mensagem do dono na tela.
-const podeApresentar = () => Boolean(agenteFixo?.faltaSeApresentar && !agenteApagado && agente?.disponivel && !somenteLeitura && !cardAtual && !esteiraDoAgente() && !criando && atuais.length === 0 && conversa && !ocupada());
+// Sem modelo que rode (o aviso do topo já diz), ela espera a próxima abertura.
+let semModelo = false;
+const podeApresentar = () => Boolean(agenteFixo?.faltaSeApresentar && !agenteApagado && agente?.disponivel && !semModelo && !somenteLeitura && !cardAtual && !esteiraDoAgente() && !criando && atuais.length === 0 && conversa && !ocupada());
 async function apresentar() {
   if (!podeApresentar()) return;
   const id = conversa, abortar = new AbortController();
@@ -1565,14 +1574,10 @@ function vigiarAprovacoes() {
     try { const r = await pedir(`/api/aprovacoes?conversa=${conversa}`); for (const x of r.aprovacoes) atualizarAprovacao(x); } catch { /* tenta no próximo ciclo */ }
   }, 1000);
 }
-// Pedido novo: som curto e, com a aba escondida, notificação do navegador. A permissão é pedida no primeiro cartão.
-function chamarAtencao(a) {
-  try {
-    const ctx = new AudioContext(), osc = ctx.createOscillator(), vol = ctx.createGain();
-    osc.type = 'sine'; osc.frequency.setValueAtTime(880, ctx.currentTime); osc.frequency.setValueAtTime(660, ctx.currentTime + 0.12);
-    vol.gain.setValueAtTime(0.0001, ctx.currentTime); vol.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + 0.02); vol.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.3);
-    osc.connect(vol).connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + 0.32); osc.onended = () => ctx.close();
-  } catch { /* sem áudio */ }
+// Pedido novo: som de aviso e, com a aba escondida, notificação do navegador. A permissão é pedida no primeiro cartão.
+const somDePedido = (a, id) => tocar('aviso', { conversa: id, chaves: [`aprov-${a.id}`] });
+function chamarAtencao(a, id = conversa) {
+  somDePedido(a, id);
   if (!('Notification' in window)) return;
   // O primeiro cartão pede a permissão e já inscreve o push: o próximo pedido chega mesmo com a aba fechada.
   if (Notification.permission === 'default') { inscreverPush({ csrf: async () => csrf, pedirPermissao: true }).catch(() => {}); return; }
@@ -2140,7 +2145,7 @@ function acompanhar(pendente, id, { retomar = false, card: doCard = false, aoVir
     for (const a of estado.aprovacoes) {
       if (vivo.querySelector(`.cv-aprov[data-id="${a.id}"]`) || $('conversa').querySelector(`.cv-aprov[data-id="${a.id}"]`)) continue;
       const meu = aprovVivo.find(x => x.id === a.id) ?? (aprovVivo.push({ ...a }), aprovVivo.at(-1));
-      vivo.append(cartaoDeAprovacao(meu)); vigiarAprovacoes();
+      vivo.append(cartaoDeAprovacao(meu)); vigiarAprovacoes(); somDePedido(meu, id);
     }
     botaoDoTraceAoVivo(card, estado);
     // Com o navegador em uso, "Ver tela" amplia o último print; a faixa de prints fica dentro de "Ver passos".
@@ -2179,7 +2184,7 @@ function acompanhar(pendente, id, { retomar = false, card: doCard = false, aoVir
   };
   const pronto = pedir(`/api/agente/passos?conversa=${id}&desde=${retomar ? 'turno' : -1}`).then(r => {
     pos = r.pos; if (Number.isFinite(r.agora)) servidorNoEnvio = r.agora;
-    if (retomar && r.eventos?.length) { marcarRelogio(estado, r.eventos); juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); leuNoMeio(id, r.eventos); if ((r.agora ?? Date.now()) - estado.t0 > performance.now()) escritas.terminarTudo(); } // começou antes de a página abrir: o que já tinha chegado entra inteiro
+    if (retomar && r.eventos?.length) { marcarRelogio(estado, r.eventos); juntar(estado, r.eventos, titulosDasSkills()); jaVisto(estado.aprovacoes.map(a => `aprov-${a.id}`)); desenharVivo(); leuNoMeio(id, r.eventos); if ((r.agora ?? Date.now()) - estado.t0 > performance.now()) escritas.terminarTudo(); } // começou antes de a página abrir: o que já tinha chegado entra inteiro
   }, () => { pos = 0; });
   const timer = setInterval(() => { if (!parado) pronto.then(puxar); }, LEITURA_AO_VIVO_MS);
   return {
@@ -2343,6 +2348,7 @@ async function abrir() {
     $('nome-agente').textContent = !agente.disponivel ? tx('Agente indisponível') : agente.donoNome ? tx`Agente de ${agente.donoNome}` : tx('Agente');
     // Aviso de modelo: o do seletor deste agente; sem ele (agente de teste), o aviso que o agente deu.
     const msg = agente.disponivel ? (doTipo && 'aviso' in doTipo ? doTipo.aviso : agente.aviso) : (agente.motivo || tx('O agente não está disponível.'));
+    semModelo = Boolean(agente.disponivel && msg);
     $('agente-motivo').hidden = !msg;
     $('agente-motivo').textContent = msg ?? '';
     // Aviso de modelo faltando (só o dono recebe avisoPasso): o botão abre o assistente no passo que resolve.
@@ -3091,7 +3097,7 @@ async function responderPergunta(texto, { anexos = pend.map(a => ({ nome: a.salv
   if (pend.some(a => a.estado === 'enviando' || a.estado === 'erro')) { erroDoChat(tx('Espere o anexo terminar de subir, ou tire ele, e responda de novo.')); return false; }
   const r = respostasDaPergunta(), { id, perguntas } = cardAtual.perguntaAberta, chave = chaveDaPergunta();
   if (r.enviando || !texto.trim()) return false;
-  r.textos.push(texto.trim()); r.marcadas.clear();
+  r.textos.push(texto.trim()); r.marcadas.clear(); somDeEnvio();
   // Anexo no meio das perguntas fica no campo e vai com a última resposta.
   if (r.textos.length < perguntas.length) { pintarEsteira(); mostrarPergunta(); return true; }
   r.enviando = true; respondida = { numero: cardAtual.card.numero, aberta: cardAtual.perguntaAberta, r, ultima: semMarca(r.textos.at(-1)).trim() };
@@ -3165,7 +3171,7 @@ async function atualizarCard(forcar = false) {
   if (conversa !== id) return;
   if (novo && await fecharEtapaAcabada(id, novo)) return;
   if (conversa !== id) return;
-  if (novo) aplicarMensagens(id, novo);
+  if (novo) aplicarMensagens(id, novo, { aoVivo: true });
   // Sem etapa ao vivo, a mensagem cinza sai quando a resposta chega ou quando nada mais roda no card.
   if (r && !emCurso.has(id) && (respondeu || !r.podeParar)) tirarDaFila(id);
   definirCard(r, forcar);
@@ -3209,17 +3215,22 @@ setInterval(lerBolinhas, 10_000);
 // O servidor grava as falas do card (esteira.mjs); aqui só relê a lista e acrescenta o que chegou.
 async function recarregarMensagens() {
   const id = conversa, novo = await lerHist(agenteId, true);
-  if (conversa === id && !await fecharEtapaAcabada(id, novo) && conversa === id) aplicarMensagens(id, novo);
+  if (conversa === id && !await fecharEtapaAcabada(id, novo) && conversa === id) aplicarMensagens(id, novo, { aoVivo: true });
 }
 // O que já está na tela não é refeito: refazer piscava, pulava a rolagem e desligava a escrita por um instante. A que continua a da
 // tela só acrescenta; a que mudou em outro lugar é acertada fala a fala (mostrar, pintarFalas). Leitura mais velha não tira nada.
-function aplicarMensagens(id, novo) {
+// `aoVivo`: a leitura que acompanha um card rodando; a de voltar à aba não soa.
+function aplicarMensagens(id, novo, { aoVivo = false } = {}) {
   if (!novo.itens.length) return;
   const resumo = itens => JSON.stringify(itens.map(e => [e.id, e.titulo, e.quando])), mudou = resumo(novo.itens) !== resumo(hist.itens);
   hist.itens = novo.itens;
   const daqui = novo.itens.find(e => e.id === id);
   if (daqui) {
     const novas = mensagensDe(daqui), ambas = Math.min(novas.length, atuais.length);
+    const ditas = lista => lista.filter(m => m.role === 'assistant' && !m.andamento && !m.voz);
+    // Só quando a conversa termina numa fala: a pergunta respondida traz a fala dela antes da resposta do dono.
+    const fim = novas.findLast(m => !m.andamento);
+    if (aoVivo && fim?.role === 'assistant' && ditas(novas).length > ditas(atuais).length) somDeResposta(id, fim.texto);
     const continua = novas.slice(0, ambas).every((m, i) => m.role === atuais[i].role && m.texto === atuais[i].texto);
     if (!continua) { assinaturaCard = ''; mostrar(daqui); consumirEco(atuais.slice(-2 * (respondida?.r.textos.length ?? 0))); inicio(); controles(); rolar(); }
     else if (novas.length > atuais.length) acrescentar(novas.slice(atuais.length));
@@ -3316,7 +3327,7 @@ async function enviarAoCard(texto, agora = false, daFila = null) {
   const guardados = daFila ? [] : pend;
   if (!daFila) { $('pedido').value = ''; pend = []; pintarAnexos(); }
   const quando = Date.now(), m = { role: 'user', texto, quando, ...(anexos.length && { anexos }) };
-  atuais.push(m); inicio();
+  atuais.push(m); inicio(); if (!daFila) somDeEnvio();
   const fala = desenhar('user', texto, false, null, anexos); fala.dataset.quando = quando; fala.dataset.hora = String(quando);
   const pensando = emCurso.has(id) ? null : pensarNoCard(id);
   if (pensando) { fala.after(pensando); rolar(true); }
@@ -3468,7 +3479,7 @@ function enviarCampoNoMeio(agora = false) {
   const anexos = pend.filter(a => a.estado === 'ok' && a.salvo).map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes }));
   if (!texto && !anexos.length) return;
   $('pedido').value = ''; fecharSlash(); if (pend.length) limparAnexos();
-  controles();
+  controles(); somDeEnvio();
   enviarNoMeio(id, { texto, anexos, agora });
 }
 // O passo `lida` que chegou antes da resposta do no-meio (ids do servidor, únicos); e, por conversa, as que o último turno leu.
@@ -3674,7 +3685,7 @@ async function criarPedido(pedido) {
   $('chat-erro').hidden = true; $('enviar').disabled = true; criandoCard = true;
   $('pedido').value = ''; pend = []; pintarAnexos(); $('chat-inicio').hidden = true;
   const fala = desenhar('user', pedido, false, null, anexos), pensando = blocoPensando(digitando(false));
-  fala.after(pensando); rolar(true);
+  fala.after(pensando); rolar(true); somDeEnvio();
   let id = null;
   try {
     // O DeepSeek não usa conta: ela nem vai.
@@ -3849,6 +3860,7 @@ async function enviar(evento, daFila) {
     if (contaDoEnvio) contaFixa = contaDoEnvio;
     persistir();
   }
+  if (!daFila) somDeEnvio();
   try {
     const doContinuar = daFila?.continuar === true ? { continuar: true } : {};
     const envio = () => pedir(rotaDaMensagem(modeloAtual), { ...doContinuar, ...(ehClaudeCode(modeloAtual) ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId, skill, projeto: projetoAtual && projetos[projetoAtual] ? projetoAtual : undefined, resumo }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }) }, abortar.signal);
@@ -3961,7 +3973,9 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   // logo depois da final, como a conversa gravada (troca-do-turno.mjs).
   const aoMeio = respostaAoMeioDe(r);
   if (aoMeio) troca.push(aoMeio);
-  if (conversa !== id) { pendente.remove(); emCurso.delete(id); for (const m of troca) anexarFora(id, m); if (pedindo) chamarAtencao(pedindo); return; }
+  // O pedido de aprovação soa no lugar da resposta que o trouxe.
+  if (pedindo) chamarAtencao(pedindo, id); else if (r.parado !== true && r.mensagem) somDeResposta(id, r.mensagem);
+  if (conversa !== id) { pendente.remove(); emCurso.delete(id); for (const m of troca) anexarFora(id, m); return; }
   if (cortado) {
     fecharCriacao();
     // A tela é redesenhada pela conversa gravada: o que fica é o que volta ao recarregar.
@@ -3972,7 +3986,6 @@ async function concluir(id, r, { passos, pendente, guardados }) {
     const entrada = hist.itens.find(h => h.id === id);
     await fecharNoLugar(id, pendente, () => { if (entrada) mostrar(entrada); });
     rolar(true); agendarSkills(); pintarPropostas();
-    if (pedindo) chamarAtencao(pedindo);
     return;
   }
   fecharCriacao();
@@ -3989,7 +4002,6 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
   emCurso.delete(id); persistir(); pintarContexto();
   anexarAprovacoes(fala, extra.aprovacoes); rolar(); agendarSkills(); pintarPropostas();
-  if (pedindo) chamarAtencao(pedindo);
 }
 // ---- propostas do agente de Prospecção (texto e nicho), decididas aqui no chat; o sino só avisa ----
 // As da conversa aberta vão depois da última resposta; as de outra conversa, de rotina ou sem rodada, num bloco no topo. Relidas ao
@@ -4055,6 +4067,7 @@ function soltarFila(id) {
 function porNaFila(id, item, edicao = null) {
   soltarFila(id);
   filas.por(id, item, { antesDe: edicao?.antesDe ?? [] });
+  somDeEnvio();
   if (edicao) edicaoDaFila = null;
   // Os anexos foram com o item: o campo fica vazio (os arquivos continuam no servidor).
   $('pedido').value = ''; escolher(null); fecharSlash(); if (item.anexos?.length) limparAnexos();
@@ -4088,7 +4101,7 @@ function agoraJa() {
   if ((texto || pend.length) && !$('enviar').disabled) {
     const anexos = refsDosPendentes();
     edicaoDaFila = null; // o Rodar agora manda o campo para a frente: o lugar antigo do item editado não vale mais
-    filas.adiantar(conversa, { texto, skill: skillEscolhida, anexos }); $('pedido').value = ''; escolher(null); fecharSlash(); if (anexos.length) limparAnexos(); pintarFila();
+    somDeEnvio(); filas.adiantar(conversa, { texto, skill: skillEscolhida, anexos }); $('pedido').value = ''; escolher(null); fecharSlash(); if (anexos.length) limparAnexos(); pintarFila();
     return pararTurno({ seguir: true });
   }
   pararTurno();
@@ -4325,7 +4338,7 @@ async function terminarRemoto(id, t, falha) {
     // A resposta entra no bloco ao vivo, no mesmo lugar (turnoFechando): o texto que estava sendo escrito não some.
     if (conversa === id) await fecharNoLugar(id, t.pendente, () => { mostrar(entrada); inicio(); rolar(true); }); else { t.pendente.remove(); prontas.add(id); }
     const pedindo = extra.aprovacoes?.findLast(a => a.estado === 'pendente');
-    if (pedindo) chamarAtencao(pedindo);
+    if (pedindo) chamarAtencao(pedindo, id); else if (!t.cancelado && !mensagens.at(-1).parado) somDeResposta(id, mensagens.at(-1).texto);
   } else {
     t.pendente.remove();
     // Sem resposta: a pergunta fica na conversa, marcada, com o motivo e "Tentar de novo" (como no envio desta página).
@@ -4482,7 +4495,7 @@ function pintarContinuar() {
   botao.addEventListener('click', () => {
     // A bolha diz só o pedido; as do meio que o agente não leu o servidor junta (`continuar: true`).
     const item = { texto: ultima._m.continuar, skill: null, anexos: [], continuar: true };
-    pe.remove();
+    pe.remove(); somDeEnvio();
     if (ocupada()) { filas.adiantar(conversa, item); pintarFila(); controles(); } else enviar(null, item);
   });
   pe.append(botao);
@@ -4504,7 +4517,7 @@ function pintarMandar(falas) {
   botao.type = 'button';
   botao.addEventListener('click', () => {
     const id = conversa, saem = doFim.map(d => d._m);
-    pe.remove();
+    pe.remove(); somDeEnvio();
     for (const d of doFim) d.remove();
     atuais = atuais.filter(m => !saem.includes(m)); tirarDaConversa(id, saem.map(m => m.texto));
     for (const m of [...saem].reverse()) filas.adiantar(id, { texto: m.texto, skill: m.skill ?? null, anexos: (m.anexos ?? []).map(a => ({ salvo: a.nome, formato: a.formato, bytes: a.bytes })) });

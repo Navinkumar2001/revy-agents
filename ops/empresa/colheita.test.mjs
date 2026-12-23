@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, write
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { colher, formatar, resolver } from "./colheita.mjs";
+import { colher, colherTudo, formatar, resolver } from "./colheita.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { arquivoColheitaEstado, arquivoPessoas, arquivoErros } from "../comum/caminhos.mjs";
 
@@ -116,4 +116,9 @@ test("CLI: entrada inválida imprime uso e sai com erro", () => {
     assert.notEqual(p.status, 0, args.join(" "));
     assert.ok(p.stderr.length > 0);
   }
+});
+
+test("proposta de rotina na colheita leva o nome dela; sem isso a linha saía vazia e a gaveta a mostrava crua", async () => {
+  const c = await colherTudo(pasta(), { agora: Date.now(), pendentes: async () => [{ id: "p1", tipo: "cron", pessoa: "ana", nome: "Resumo da manhã", horario: "0 8 * * *", pedido: "Resumir" }], lint: () => ({ categorias: [] }) });
+  assert.match(formatar(c), /^1\. Proposta de @ana \(rotina\): Resumo da manhã$/m);
 });

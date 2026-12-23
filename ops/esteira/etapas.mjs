@@ -240,7 +240,8 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
         "Opções: de 2 a 4, rótulo de até 6 palavras e descrição de uma frase com o que muda para ele. A que você recomenda vem primeiro, com (recomendado) no rótulo.",
       "Na normal e na cuidadosa, antes de começar, abra também a skill research-skills-matt e use-a. Se o card mexe em termos do domínio, abra também a domain-modeling.",
       `Ao fechar, grave as decisões em ${decisoes} e ponha no fim do arquivo este bloco, em uma linha:`,
-      '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa","titulo":"<nome curto>"} -->',
+      '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa","porque":"<motivo do nivel>","titulo":"<nome curto>"} -->',
+      'Em "porque", por que esse nível, em português simples, até 80 caracteres e sem termo interno (ex.: "Muda só um texto da tela"). O dono lê essa linha.',
       'Em "titulo", o nome do card em português simples, até 50 caracteres, sem o nome do repo (ex.: "Arquivo de configuração do bot"). O dono vê esse nome na lista, nos avisos e na PR.',
       `Se o card é de nível rapida, pequeno, refactor ou o Produto está desligado, grave também ${spec} curto, com "## Critérios de aceite" numerados e "Como verificar:" em cada um: a PR tira Summary e Acceptance criteria dele.`,
     ].join("\n");
@@ -602,7 +603,9 @@ export function lerMarcador(textoDecisoes) {
   // Cards antigos trazem checagem e preparo no bloco: lidos e ignorados (os comandos vêm do comandosDoCard).
   // O nome curto do card (opcional): uma linha, sem o prefixo do repo, até 60 caracteres.
   const titulo = typeof m.titulo === "string" && !/[\u0000-\u001f\u007f]/.test(m.titulo) ? cortarTitulo(semPrefixoDoRepo(m.titulo), 60) : "";
-  return { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: NIVEIS.includes(m.nivel) ? m.nivel : "normal", ...(titulo && { titulo }) };
+  // Por que esse nível (opcional): uma linha, que o dono lê no card. Só vale com um nível válido.
+  const porque = typeof m.porque === "string" && NIVEIS.includes(m.nivel) ? cortarTitulo(m.porque.replace(/[\u0000-\u001f\u007f]+/g, " ").trim(), 120) : "";
+  return { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: NIVEIS.includes(m.nivel) ? m.nivel : "normal", ...(titulo && { titulo }), ...(porque && { porque }) };
 }
 
 // Itens numerados de uma seção "## <titulo>", cada um com as linhas de continuação.

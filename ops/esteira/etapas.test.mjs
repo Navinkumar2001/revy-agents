@@ -62,7 +62,7 @@ test("pedidoDaEtapa grill: com comandos detectados, o texto não fala em checage
   assert.ok(!t.includes("Primeiro card deste repo"));
   assert.ok(!t.includes("checagem"));
   assert.ok(!t.includes("Configurar"));
-  assert.ok(t.includes('<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa","titulo":"<nome curto>"} -->'));
+  assert.ok(t.includes('<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa","porque":"<motivo do nivel>","titulo":"<nome curto>"} -->'));
 });
 test("pedidoDaEtapa grill: a nota começa pela escolha do nível, com os exemplos, e poupa a rápida de perguntas e skills", () => {
   const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", mensagens: [] });
@@ -183,6 +183,11 @@ test("lerMarcador lê o bloco sem checagem, o antigo com ela, e dá null com JSO
 test("lerMarcador: o nível é opcional e o desconhecido vale normal", () => {
   for (const nivel of ["rapida", "normal", "cuidadosa"]) assert.equal(lerMarcador(marcador({ nivel })).nivel, nivel);
   for (const nivel of ["urgente", 3, null]) assert.equal(lerMarcador(marcador({ nivel })).nivel, "normal");
+});
+test("lerMarcador: o motivo do nível é uma linha curta, opcional, e só vale com um nível válido", () => {
+  assert.equal(lerMarcador(marcador({ nivel: "rapida", porque: "Muda só\num texto" })).porque, "Muda só um texto");
+  assert.ok(lerMarcador(marcador({ nivel: "normal", porque: "palavra ".repeat(40) })).porque.length <= 120);
+  for (const x of [{ nivel: "normal" }, { nivel: "normal", porque: 3 }, { nivel: "normal", porque: " " }, { nivel: "urgente", porque: "x" }]) assert.equal("porque" in lerMarcador(marcador(x)), false);
 });
 test("pronta grill: rápida exige o spec.md curto; o nível que o dono escolheu vale sobre o do marcador", () => {
   const p = pasta();

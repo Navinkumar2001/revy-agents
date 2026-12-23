@@ -62,3 +62,20 @@ export const LOG_RICO = [
   { quando: '2026-12-06T10:00:15.000Z', id: 'agenda', pessoa: 'ana', destino: 'rotinas', entregue: true },
   { quando: '2026-12-07T00:30:05.000Z', id: 'noite', pessoa: 'ana', destino: 'rotinas', entregue: true },
 ];
+
+// Uma casa com nove agentes e um dia cheio: o "+N" da Semana e do Mês, e as fotos.
+export const AGENTES_MUITOS = {
+  prospeccao: { nome: 'Prospecção', personagem: 'prospeccao' }, dev: { nome: 'Desenvolvedor', personagem: 'trabalho' }, nutri: { nome: 'Nutricionista', personagem: 'carreira' },
+  dinheiro: { nome: 'Finanças', personagem: 'financas' }, suporte: { nome: 'Suporte', personagem: 'atendimento' }, agenda: { nome: 'Agenda', personagem: 'agenda' }, posts: { nome: 'Divulgação', personagem: 'divulgacao' },
+};
+const muitas = (id, agente, nome, horario, extra = {}) => ({ id, pessoa: 'ana', ...(agente && { agente }), nome, horario, pedido: 'Olhe minha agenda, as tarefas abertas e as mensagens não lidas, e diga o que importa hoje em até cinco linhas.', enviaPara: ['rotinas'], ...extra });
+export const CRONS_MUITOS = [
+  muitas('manha', 'prospeccao', 'Prospecção da manhã', '0 8 * * 1-5'), muitas('trabalho', null, 'Dia de trabalho', '0 9 * * 1-5'), muitas('vagas', null, 'Emails de recrutamento', '0 18 * * *'),
+  muitas('fecho', 'nutri', 'Fechamento do dia', '0 23 * * *'), muitas('revisa', 'dev', 'Revisar pedidos', '0 10 * * 1-5', { ligada: false }),
+  muitas('planeja', 'agenda', 'Planejar o dia', '0 7 * * 1-5'), muitas('contas', 'dinheiro', 'Contas de hoje', '0 8 * * 1-5'), muitas('responde', 'suporte', 'Responder mensagens novas', '30 8,13 * * *'),
+  muitas('posta', 'posts', 'Publicar no Instagram', '0 12 * * 1,3,5'), muitas('testes', 'dev', 'Ver testes quebrados', '0 15 * * 1-5'), muitas('fila', 'suporte', 'Fila de pedidos', '*/30 * * * *'),
+];
+export const LOG_MUITOS = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07'].flatMap((d) => [
+  { quando: `${d}T11:00:10.000Z`, id: 'manha', pessoa: 'ana', entregue: true },
+  { quando: `${d}T12:00:10.000Z`, id: 'trabalho', pessoa: 'ana', ...(d === '2026-12-04' ? { erro: 'entrega falhou' } : { entregue: true }) },
+]);

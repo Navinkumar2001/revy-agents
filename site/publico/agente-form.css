@@ -73,9 +73,6 @@
 @media(max-width:560px){.ai-outra input{flex-basis:100%}.casa .ai .ai-outra .acao{flex:1}}
 @media(prefers-reduced-motion:reduce){.ai-botao[aria-busy=true] .ai-brilho,.ai-sug.chegou,.ai-sug.chegou .ai-texto,.campo-m .ai-trocou,.ai-ossos .osso{animation:none}}
 
-.ideias-rapidas{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 6px}
-.ideias-rapidas button{min-height:38px;padding:6px 14px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--text);font:600 13.5px Manrope,system-ui,sans-serif;cursor:pointer}
-.ideias-rapidas button:hover{border-color:var(--line-forte);color:var(--ink)}
 .campo-m{display:grid;gap:6px;margin:12px 0;font-size:13px;color:var(--muted)}
 .campo-m input,.campo-m textarea{border:1px solid var(--line);border-radius:10px;background:var(--poco);color:var(--ink);padding:11px 12px;font:15px/1.6 Manrope,system-ui,sans-serif}
 .campo-m textarea{resize:vertical;min-height:130px}
@@ -99,16 +96,6 @@
 
 @media(max-width:760px){.personagens{gap:6px}}
 
-/* prévia do cartão da equipe */
-.previa .ag{border-radius:16px;padding:22px 20px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px}
-.previa .ag .ag-av{border:0;border-radius:0;background:radial-gradient(closest-side,var(--raised),transparent)}
-:root:not([data-theme=light]) .previa .ag .ag-av{background:radial-gradient(closest-side,color-mix(in srgb,var(--text) 16%,transparent),transparent)}
-.previa .ag b{font-size:21px;font-weight:650;letter-spacing:-.025em}
-.previa .ag .faz{color:var(--muted);font-size:14px;line-height:1.6}
-.previa .ag .contas{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
-.previa .ag .contas .brand-chip{width:32px;height:32px;border-radius:8px}
-.previa .ag .contas .brand-chip img,.previa .ag .contas .brand-chip svg{width:18px;height:18px}
-
 /* esteira do Desenvolvedor (esteira-config.mjs) */
 .esteira-config{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap-cartoes,18px)}
 .es-nota{margin:0 0 6px;color:var(--muted);font-size:13px}
@@ -119,56 +106,5 @@
 .es-detalhes dd{margin:0;font:12px var(--mono);overflow-wrap:anywhere}
 .es-tag{flex:none;font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 
-/* Novo agente: atalho "Usar um modelo" no topo do formulário e a galeria (dialog) por cima. */
-.mdl-barra{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;min-height:44px;margin:0 0 14px}
-/* A barra empurra o formulário 58px (44 + 14); a prévia desce o mesmo tanto para seguir alinhada ao primeiro cartão. */
-@media(min-width:1101px){.duas.com-modelos>aside{margin-top:58px}}
-.mdl-barra[hidden]{display:none}
-.mdl-abrir{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 14px 6px 8px;border:1px solid var(--line-forte);border-radius:999px;background:var(--surface);color:var(--ink);font:650 14px Manrope,system-ui,sans-serif;text-align:left;cursor:pointer;transition:border-color .2s,background .2s}
-.mdl-abrir:hover{background:var(--raised)}
-.mdl-abrir:focus-visible,.mdl-bt:focus-visible,.mdl-cartao:focus-visible,.mdl-x:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.mdl-rostos{display:flex;flex:none}
-.mdl-rostos .ag-av{border:2px solid var(--surface);border-radius:50%}
-.mdl-rostos .ag-av+.ag-av{margin-left:-9px}
-.mdl-seta{flex:none;width:20px;height:20px;fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.mdl-atual{display:flex;align-items:center;gap:10px;flex:1;min-width:0;font-size:14.5px;color:var(--muted)}
-.mdl-atual strong{color:var(--ink);font-weight:650}
-.mdl-atual .ag-av{border-radius:50%}
-.mdl-bt{min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--text);font:600 13.5px Manrope,system-ui,sans-serif;cursor:pointer}
-.mdl-bt:hover{border-color:var(--line-forte);color:var(--ink)}
-.duas .modelo-nota{margin:0 0 14px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;font-size:13px;color:var(--muted)}
-.mdl{width:min(900px,calc(100vw - 24px));max-height:min(86vh,820px);padding:0;border-radius:18px;color:var(--ink);background:color-mix(in srgb,var(--surface) 97%,transparent);overflow:hidden}
-.mdl[open]{display:flex;animation:apagar-abre .22s var(--mola)}
-.mdl::backdrop{background:rgba(0,0,0,.6);backdrop-filter:blur(2px)}
-.mdl-in{display:flex;flex-direction:column;gap:12px;width:100%;min-height:0;padding:22px 24px 24px}
-.mdl-topo{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.mdl-topo h2{margin:0;font-size:22px;font-weight:650;letter-spacing:-.025em}
-.mdl-x{display:grid;place-items:center;flex:none;width:44px;height:44px;margin:-6px -8px -6px 0;border:0;border-radius:12px;background:transparent;color:var(--muted);cursor:pointer}
-.mdl-x:hover{background:var(--raised);color:var(--ink)}
-.mdl-x svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-.mdl-sub{margin:-6px 0 0;font-size:13.5px;color:var(--muted)}
-.mdl-busca{display:block}
-.mdl-busca input{width:100%;min-height:44px;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;background:var(--poco);color:var(--ink);padding:10px 12px;font:15px Manrope,system-ui,sans-serif}
-.mdl-busca input:focus{outline:0;border-color:var(--line-forte)}
-.mdl-lista{display:grid;align-content:start;grid-auto-rows:max-content;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;min-height:0;overflow-y:auto;padding:3px;margin:-3px}
-.mdl-lista[hidden],.mdl-aviso[hidden],.mdl-vazio[hidden]{display:none}
-.mdl-cartao{display:flex;align-items:flex-start;gap:14px;min-height:96px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--text);text-align:left;font:inherit;cursor:pointer;transition:border-color .2s,transform .3s var(--mola)}
-.mdl-cartao:hover{border-color:var(--line-forte);transform:translateY(-2px)}
-.mdl-cartao .txt{display:grid;gap:5px;min-width:0;flex:1}
-.mdl-cartao strong{font-size:15px;font-weight:650;color:var(--ink)}
-.mdl-cartao small{font-size:13px;line-height:1.5;color:var(--muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.mdl-contas{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
-.mdl-contas.sem{font-size:12.5px;color:var(--muted)}
-.mdl-conta .brand-chip{width:28px;height:28px;border-radius:8px}
-.mdl-conta .brand-chip img,.mdl-conta .brand-chip svg{width:16px;height:16px}
-.mdl-mais{display:grid;place-items:center;min-width:28px;height:28px;padding:0 6px;border-radius:8px;border:1px solid var(--line);background:var(--raised);font:600 12px Manrope,system-ui,sans-serif;color:var(--muted)}
-.mdl-vazio{margin:8px 0;font-size:14px;color:var(--muted)}
-.mdl-aviso{display:grid;gap:10px;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--raised)}
-.mdl-aviso h3{margin:0;font-size:17px;font-weight:650;color:var(--ink)}
-.mdl-aviso p{margin:0;font-size:14px;line-height:1.55;color:var(--text)}
-.mdl-bts{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:4px}
-.mdl-bts .acao{min-height:44px}
-@media(max-width:560px){.mdl{max-height:calc(100dvh - 24px)}.mdl-in{padding:18px 16px 18px}.mdl-lista{grid-template-columns:1fr}}
-@media(prefers-reduced-motion:reduce){.mdl-abrir,.mdl-cartao{transition:none}.mdl-abrir:hover,.mdl-cartao:hover{transform:none}.mdl[open]{animation:none}}
 .agente-form .vazio{margin:0;padding:12px 0;color:var(--muted);font-size:14px;line-height:1.5}
 .agente-form .vazio a{color:var(--ink);font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line-forte)}

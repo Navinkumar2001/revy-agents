@@ -112,7 +112,7 @@ const NOME_SINAL = { recusa_sim: ["recusa de \"sim\"", "recusas de \"sim\""], re
 // o resto de `colher`, e os sinais da semana contados por tipo. `sinais` e `pendentes` vêm de quem chama.
 export async function colherTudo(raiz, { agora = Date.now(), sinais, pendentes, lint } = {}) {
   const base = colher(raiz, { agora, lint });
-  const propostas = (pendentes ? await pendentes() : []).map((p) => ({ chave: `proposta:${p.id}`, fonte: p.tipo === "cron" && p.gatilho ? "rotina-evento" : "proposta", id: p.id, pessoa: p.pessoa, tipo: p.tipo ?? "linha", alvo: p.tipo === "skill" ? p.nome : p.tipo === "cron" && p.gatilho ? umaLinha(p.nome ?? p.pedido ?? "", 80) : p.caminho ?? "", ...(p.tipo === "confirmacao" ? { linha: p.linha } : {}) }));
+  const propostas = (pendentes ? await pendentes() : []).map((p) => ({ chave: `proposta:${p.id}`, fonte: p.tipo === "cron" && p.gatilho ? "rotina-evento" : "proposta", id: p.id, pessoa: p.pessoa, tipo: p.tipo ?? "linha", alvo: p.tipo === "skill" ? p.nome : p.tipo === "cron" ? umaLinha(p.nome ?? p.pedido ?? "", 80) : p.caminho ?? "", ...(p.tipo === "confirmacao" ? { linha: p.linha } : {}) }));
   const lidos = sinais ? await sinais.desde(agora - JANELA_MS, agora) : [];
   const porTipo = new Map();
   for (const s of lidos) porTipo.set(s.tipo, (porTipo.get(s.tipo) ?? 0) + 1);

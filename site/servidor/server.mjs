@@ -665,6 +665,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         // O service worker sai com o `?v=` do sw-cache.js que ele carrega: muda um, muda o outro, e o navegador atualiza.
         return terminar(200, caminho === '/sw.js' ? VERSAO.marcar(conteudo.toString('utf8'), caminho) : conteudo);
       }
+      // Sem sessão também: o navegador a busca sozinho, e o 302 para o login virava aviso no console. Não tem dado nenhum.
+      if (caminho === '/especulacao.json' && leitura) {
+        resposta.setHeader('Content-Type', 'application/speculationrules+json');
+        return terminar(200, ESPECULACAO);
+      }
       if (caminho === '/saude' && leitura) {
         resposta.setHeader('Content-Type', 'application/json; charset=utf-8');
         resposta.setHeader('Cache-Control', 'no-store');
@@ -789,7 +794,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         // Quem está no painel (a pessoa da sessão; o login antigo cai no único dono) e se pode mexer nas contas da Composio: só dono.
         const eu = () => sessaoAtual.pessoa ?? estadoDoAgente().dono;
         // Opções do formulário de agente: contas e personagens. O modelo não é do agente, é da conversa.
-        const opcoesAgente = async () => opcoesDoAgente({raiz,env:env ?? process.env,pessoa:eu()});
+        const opcoesAgente = async () => opcoesDoAgente({raiz,env:env ?? process.env,pessoa:eu(),claudeCode:terminalLigado()});
         const podeComposio = () => !sessaoAtual.pessoa || ehDono();
         // Os dois "Melhorar com IA": modelo padrão da conversa, cancela se a tela desistir, registra o custo e não guarda cache.
         const melhoriaComModelo = async (pedir, { esforco } = {}) => {
@@ -1452,6 +1457,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           dono(); if (!ehDono()) throw erro(403,'Só o dono.');
           const { mexidos, ...r } = await aplicarAgente({ raiz, acao: caminho.slice(13), id: dados.id, dados: dados.dados, regenerar, reiniciar: () => reiniciar(['gateway'],{raiz}), agora: agora(), env: env ?? process.env, pessoa: eu(), trabalho: trabalhoDoAgente, pedido: dados.pedido, gravar: gravarNoGit });
           const proposta = caminho === '/api/agentes/criar' && dados.modelo ? await proporRotinaDoModelo({ raiz, pessoa: eu(), agente: r.id, modelo: dados.modelo, agora: agora() }) : null;
+          // A IA escolhida no Novo agente é a da conversa dele, para esta pessoa: a mesma preferência que o seletor do chat grava.
+          if (caminho === '/api/agentes/criar' && dados.escolha) { try { salvarPreferencias(raiz,eu(),{escolha:{...dados.escolha,agente:r.id}}); } catch (e) { console.warn(`agente ${r.id}: a escolha da IA não foi guardada: ${e.message}`); } }
           return json(200,proposta ? { ...r, proposta } : r);
         }
         if (caminho === '/api/conversas/salvar') { const quem = dono(); if (dados.agente && !ehDono()) throw erro(403,'Só o dono.'); return json(200,await conversas.salvar(quem,dados)); }
@@ -1831,7 +1838,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (sessaoAtual.pessoa && lerPessoas(raiz)[sessaoAtual.pessoa]?.dono !== true) return json(403,{erro:'Só o dono.'});
         resposta.setHeader('Content-Type', 'application/json; charset=utf-8');
         renovarCanal(); renovarZap();
-        const estado = await snapshot({ raiz, agora: agora(), buscar, ambiente: env ?? process.env, telegram: canal.estado, canalWhatsapp: zap.estado, estadoOpenClaw, contasComposio: contasComposio.vistas(sessaoAtual.pessoa ?? agente.estado(undefined).dono), pessoa: sessaoAtual.pessoa ?? agente.estado(undefined).dono });
+        const estado = await snapshot({ raiz, agora: agora(), buscar, ambiente: env ?? process.env, telegram: canal.estado, canalWhatsapp: zap.estado, estadoOpenClaw, contasComposio: contasComposio.vistas(sessaoAtual.pessoa ?? agente.estado(undefined).dono), pessoa: sessaoAtual.pessoa ?? agente.estado(undefined).dono, claudeLogado: await claudeLogado() });
         if (typeof estado.saude?.resumo === 'string') estado.saude = { ...estado.saude, resumo: traduzirFrase(idioma(), estado.saude.resumo), itens: (estado.saude.itens ?? []).map((i) => ({ ...i, nome: traduzirFrase(idioma(), i.nome), texto: traduzirFrase(idioma(), i.texto) })) };
         // Nome só das fontes nossas: o das outras é o que a pessoa ligou.
         const daCasa = new Set(['brain', 'modelo', 'navegador']);
@@ -1863,10 +1870,6 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         resposta.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
         resposta.setHeader('Cache-Control', IMAGEM_GUARDADA);
         return terminar(200, img);
-      }
-      if (caminho === '/especulacao.json') {
-        resposta.setHeader('Content-Type', 'application/speculationrules+json');
-        return terminar(200, ESPECULACAO);
       }
       // A página antiga do canal virou o bloco da Revy em Configurar: quem tinha o endereço guardado cai lá.
       if (caminho === '/canal-whatsapp') {
