@@ -452,7 +452,7 @@ for (const idioma of ['pt', 'en']) for (const tema of ['dark', 'light']) test(`c
   assert.equal(await p.locator('#pedido').getAttribute('placeholder'), idioma === 'en' ? 'New request: what do you want me to do?' : 'Novo pedido: o que você quer que eu faça?');
   for (const largura of [320, 390, 761, 1440, 2560]) { await p.setViewportSize({ width: largura, height: 844 }); await p.waitForTimeout(60); assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }, `vazia ${largura}`); if ([390, 1440].includes(largura)) await foto(p, `vazia-${idioma}-${tema}-${largura}`); }
   await p.locator('.cv-sugestoes button').first().click();
-  assert.equal(await p.locator('#pedido').inputValue(), idioma === 'en' ? 'Fix the price on mobile' : 'Conserta o preço no celular');
+  assert.equal(await p.locator('#pedido').inputValue(), idioma === 'en' ? 'Fix a bug I found' : 'Conserta um erro que eu achei');
   assert.deepEqual(m.erros, []);
 });
 

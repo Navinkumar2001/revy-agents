@@ -94,10 +94,10 @@ test("aceita a conta especial timesheet", () => { assert.deepEqual(validarAgente
 test("esteira: o bloco do agente é validado e guardado, sem depender de modelo; {} guarda o padrão; repos antigo some", () => {
   const r = tmp(); const claude = { ...ok, nome: "Dev", modelo: "claude" };
   const { id } = criarAgente(r, { ...claude, esteira: { repos: [{ repo: "a/b", projeto: "p" }] } });
-  assert.deepEqual(lerAgentes(r)[id].esteira, ESTEIRA_PADRAO);
+  assert.deepEqual(lerAgentes(r)[id].esteira, { ...ESTEIRA_PADRAO, chat: true });
   assert.equal("repos" in JSON.parse(readFileSync(join(r, "config/agentes.json"), "utf8")).agentes[id].esteira, false);
   const outro = criarAgente(r, { ...claude, esteira: {} });
-  assert.deepEqual(lerAgentes(r)[outro.id].esteira, ESTEIRA_PADRAO);
+  assert.deepEqual(lerAgentes(r)[outro.id].esteira, { ...ESTEIRA_PADRAO, chat: true });
   assert.throws(() => validarAgente({ ...claude, esteira: { freios: { voltas: 0 } } }), (e) => e.status === 400);
 });
 test("esteira: salvar a esteira sem freios (o painel não os edita) mantém os gravados, e sem gravados vale o padrão", () => {
@@ -113,6 +113,13 @@ test("esteira: salvar a esteira sem freios (o painel não os edita) mantém os g
   salvarAgente(r, outro, { ...dev, nome: "Outro", esteira: { repos: [] } });
   assert.deepEqual(lerAgentes(r)[outro].esteira.freios, ESTEIRA_PADRAO.freios);
 });
+test("esteira: Desenvolvedor novo nasce com o chat das tarefas; chat: false o deixa sem, e agente comum não ganha esteira", () => {
+  const r = tmp(), dev = { ...ok, nome: "Dev Novo" };
+  assert.equal(criarAgente(r, { ...dev, esteira: {} }).agente.esteira.chat, true);
+  assert.equal("chat" in criarAgente(r, { ...dev, esteira: { chat: false } }).agente.esteira, false);
+  assert.equal(criarAgente(r, dev).agente.esteira, undefined);
+});
+
 test("esteira: o chat ligado no arquivo fica quando a tela salva sem falar dele, e chat: false o desliga", () => {
   const r = tmp(); const dev = { ...ok, nome: "Dev" };
   const { id } = criarAgente(r, { ...dev, esteira: { chat: true } });

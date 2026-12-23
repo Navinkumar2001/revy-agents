@@ -169,6 +169,8 @@ function conferirContaDaProspeccao(raiz, novo, antigo) {
 export function criarAgente(raiz, dados, agora = Date.now()) {
   // `faltaSeApresentar`: só o agente criado agora se apresenta na primeira conversa; a Revy e os que já existem ficam sem a marca.
   const agente = { ...validarAgente(dados), criadoEm: new Date(agora).toISOString(), faltaSeApresentar: true };
+  // Desenvolvedor novo já nasce com o chat das tarefas; o que já existia só muda se o dono ligar.
+  if (agente.esteira && dados.esteira.chat === undefined) agente.esteira = { ...agente.esteira, chat: true };
   conferirContaDaProspeccao(raiz, agente.prospeccao, null);
   const todos = lerAgentes(raiz);
   const id = slugDoNome(agente.nome, Object.keys(todos));

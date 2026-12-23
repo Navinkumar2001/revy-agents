@@ -82,7 +82,7 @@ const icone = (nome) => deHtml(`<svg viewBox="0 0 24 24" aria-hidden="true"><pat
 const botao = (texto, k, fazer, classe = '') => { const b = el('button', `ch-bt ${classe}`.trim(), texto); b.type = 'button'; b.dataset.k = k; b.addEventListener('click', () => fazer(b)); return b; };
 const linha = (texto, classe = '') => el('p', classe, texto);
 
-export const EXEMPLOS = [['conserta', tx('Conserta o preço no celular')], ['quero', tx('Quero aviso de volta ao estoque')], ['fala', tx('Como está o frete?')], ['sobe', tx('Passa o login na frente')]];
+export const EXEMPLOS = [['conserta', tx('Conserta um erro que eu achei')], ['quero', tx('Quero uma função nova')], ['fala', tx('Como estão as tarefas?')], ['sobe', tx('Passa uma tarefa na frente')]];
 
 /**
  * `d` são os encaixes de conversa.js: $ (por id), pedir(url, dados), agente() (a ficha), conversa() (o id), turno() (o turno desta conversa ou
