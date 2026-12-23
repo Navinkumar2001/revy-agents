@@ -97,9 +97,9 @@ function doTexto(texto, ctx) {
 const VAGA = inteira("emitir", "sim", "yes", "ok", "confirm\\w*", "conclu\\w*", "finaliz\\w*", "submeter", "submit"), LIGA = inteira("botao", "button", "de", "o", "a", "do", "da", "the");
 const NAO_AGE = /^(navigate|navigate_back|navigate_forward|reload|snapshot|find|take_screenshot|hover|press_key|wait_for|tabs|close|resize|console_messages|network_requests?|file_upload|drop)$/;
 // O turno que só lê (ops/agente/delegacao.mjs, turnoSoLe) pergunta por toda ação na página, não só nos três casos. Lista fechada: o que
-// o Playwright MCP ganhar numa versão nova pergunta. Endereço que não é de página (`javascript:`, `data:`) age: roda código.
+// o Playwright MCP ganhar numa versão nova pergunta. Endereço que não é de página (`javascript:`, `data:`) age: roda código. `javascript:1/x` parece `servidor:porta`: antes da porta, só localhost ou nome com ponto.
 const SO_OLHA = /^(navigate|navigate_back|navigate_forward|reload|snapshot|find|take_screenshot|hover|wait_for|tabs|close|resize|console_messages|network_requests?)$/;
-const DE_PAGINA = (url) => { const u = String(url).replace(/[\p{Cc}\s]/gu, ""); return /^(https?:\/\/|about:blank$|[\w.-]+:\d+(\/|$))/i.test(u) || !/^[a-z][a-z0-9+.-]*:/i.test(u); };
+const DE_PAGINA = (url) => { const u = String(url).replace(/[\p{Cc}\s]/gu, ""); return /^(https?:\/\/|about:blank$|(localhost|[\w-]+(\.[\w-]+)+):\d+(\/|$))/i.test(u) || !/^[a-z][a-z0-9+.-]*:/i.test(u); };
 export function navegadorAge(toolName, params = {}) {
   const acao = /^playwright__browser_(.+)$/s.exec(String(toolName ?? ""))?.[1], p = params && typeof params === "object" ? params : {};
   if (!acao) return false;
@@ -117,6 +117,7 @@ function soParece(element) {
 }
 const doElemento = (p, campo = false) => { const t = palavras(p.element); return temaDe(t, { campo }) ?? (tem(t, /^(orders?|pedidos?)$/) || / (numero|number) (do |of )?(cartao|card) | (credit card|cartao de credito|card number|cvv|cvc) /.test(` ${t.join(" ")} `) ? DINHEIRO : null); };
 function doNavegador(acao, p) {
+  if (p.url !== undefined && !DE_PAGINA(p.url)) return DUVIDA; // `javascript:` roda código na página
   if (acao.startsWith("run_code")) return ACESSO; // roda dentro do navegador do agente, onde fica a trava do painel
   if (acao === "evaluate") {
     const codigo = String(p.function ?? p.code ?? "");
