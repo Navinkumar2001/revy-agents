@@ -1,4 +1,6 @@
 import net from 'node:net';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 // Proxy da tela da VPS: repassa o noVNC (HTTP) e o WebSocket para o websockify local.
 // Só valida caminho e repassa; auth e Origin ficam no server.mjs.
@@ -10,6 +12,11 @@ const PERMITIDO = /^[A-Za-z0-9._/-]+$/;
 function responder(resposta, status, texto) {
   resposta.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Security-Policy': CSP });
   resposta.end(texto);
+}
+
+// A senha do VNC, sorteada pelo novnc.sh a cada subida. Sem arquivo (a tela subiu antes desta versão), null: ela não pede senha.
+export function senhaDaTela(raiz) {
+  try { return readFileSync(join(raiz, 'estado', 'conexoes', 'tela-senha'), 'utf8').trim() || null; } catch { return null; }
 }
 
 export function criarTela({ host = '127.0.0.1', porta = 6080, conectar = net.connect, buscar = fetch } = {}) {

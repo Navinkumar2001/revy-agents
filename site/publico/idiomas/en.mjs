@@ -1791,7 +1791,7 @@ export default {
   "Repita a senha nova.": "Repeat the new password.",
   "A senha nova precisa de pelo menos {0} letras ou números.": "The new password needs at least {0} letters or numbers.",
   "As duas senhas novas não são iguais.": "The two new passwords don't match.",
-  "Senha trocada. Para entrar, use o usuário {0}.": "Password changed. To sign in, use the username {0}.",
+  "Senha trocada. Os outros aparelhos saíram da conta. Para entrar, use o usuário {0}.": "Password changed. Other devices were signed out. To sign in, use the username {0}.",
   "Não foi possível abrir o perfil.": "Couldn't open the profile.",
   // pessoas.js
   "Não foi possível concluir. Tente de novo.": "Couldn't finish that. Try again.",

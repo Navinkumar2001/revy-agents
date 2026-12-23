@@ -83,7 +83,7 @@ const SERVICOS = {
   prospeccao: { args: ["ops/prospeccao/servico.mjs"] },
 };
 
-// O que roda numa instalação local (o PC de quem não tem VPS): sem túnel, sem resumo e sem backup.
+// O que roda numa instalação local (o PC de quem não tem VPS): sem túnel e sem resumo. O backup sai na rodada lenta do timer (backupLocal).
 export const CONJUNTO_LOCAL = Object.freeze(["gateway", "painel", "timer", "timer-lento", "vigia", "whatsapp-pessoal"]);
 // A prospecção não vai para a instalação local: é do servidor de quem vende (unit na VPS).
 

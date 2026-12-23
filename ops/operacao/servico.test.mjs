@@ -504,7 +504,7 @@ test("novnc.sh é executável e liga o x11vnc na tela :99 ao noVNC em 127.0.0.1:
   const arquivo = resolve(import.meta.dirname, "novnc.sh");
   assert.ok(statSync(arquivo).mode & 0o100);
   const texto = readFileSync(arquivo, "utf8");
-  assert.match(texto, /x11vnc -display :99 -localhost -forever -nopw/);
+  assert.match(texto, /x11vnc -display :99 -localhost -forever -passwdfile "\$senha"/);
   assert.match(texto, /websockify --web \/usr\/share\/novnc 127\.0\.0\.1:6080 localhost:5900/);
 });
 

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { NOME_DUMP, configDoBackup, despejarBanco, despejarPorUrl, extrasDoBackup, faltaBackupDeHoje, fazerBackup, listarBackups, pastaTemporaria, restaurarBackup, rodadaDoBackup, ultimoBackup } from "./backup.mjs";
+import { NOME_DUMP, backupLocal, configDoBackup, despejarBanco, despejarPorUrl, extrasDoBackup, faltaBackupDeHoje, fazerBackup, listarBackups, pastaTemporaria, restaurarBackup, rodadaDoBackup, ultimoBackup } from "./backup.mjs";
 import { decifrar } from "./cifra.mjs";
 
 const AGORA = Date.parse("2026-10-10T15:00:00Z");
@@ -621,4 +621,42 @@ test("cópia do SQLite que falha derruba o backup com a causa e deixa o da vésp
   await assert.rejects(fazerBackup({ ...c, agora: AGORA }), /^Error: um banco SQLite não pôde ser copiado$/);
   assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-09.tgz"]);
   assert.deepEqual(readdirSync(c.tmp), []);
+});
+
+test("instalação local: um backup por dia em ~/Revy-backups, com chave própria e o workspace inteiro", async () => {
+  const c = cenario(), agora = Date.parse("2026-10-10T12:00:00-03:00"), pedidos = [];
+  mkdirSync(join(c.raiz, "config"), { recursive: true });
+  const rodada = async ({ ambiente }) => { pedidos.push(ambiente); writeFileSync(join(ambiente.BACKUP_DESTINO, "openclaw-revy-2026-10-10.tgz.gbb"), "x"); return { status: "ok" }; };
+  const rodar = (extra = {}) => backupLocal({ raiz: c.raiz, casa: c.casa, ambiente: {}, agora, rodada, ...extra });
+  writeFileSync(join(c.raiz, "config", "cliente.json"), JSON.stringify({ perfil: "revy" }));
+  assert.equal(await rodar(), null, "fora do modo local nada muda");
+  writeFileSync(join(c.raiz, "config", "cliente.json"), JSON.stringify({ local: true, perfil: "revy" }));
+  assert.equal(await rodar({ ambiente: { BRAIN_SUPERVISOR: "docker" } }), null, "o container tem o dele");
+  assert.equal(await rodar({ agora: Date.parse("2026-10-10T01:00:00-03:00") }), null, "antes das 2h30");
+  assert.equal((await rodar()).status, "ok");
+  assert.equal(pedidos[0].BACKUP_DESTINO, join(c.casa, "Revy-backups"));
+  assert.equal(pedidos[0].BRAIN_PERFIL, "revy");
+  const chave = /^BACKUP_CHAVE=(.+)$/m.exec(readFileSync(join(c.raiz, ".env"), "utf8"))[1].replace(/^"|"$/g, "");
+  assert.equal(chave, pedidos[0].BACKUP_CHAVE);
+  assert.equal(Buffer.from(chave, "base64").length, 32);
+  assert.match(readFileSync(join(c.casa, "Revy-backups", "LEIA-ME.txt"), "utf8"), /BACKUP_CHAVE/);
+  assert.equal(await rodar(), null, "o de hoje já existe");
+  assert.equal((await rodar({ agora: agora + DIA })).status, "ok");
+  assert.equal(pedidos[1].BACKUP_CHAVE, chave, "a chave não muda");
+});
+
+test("instalação local: depois de uma falha só tenta de novo em 3 horas, e a pasta escolhida que sumiu não é criada", async () => {
+  const c = cenario(), agora = Date.now() - (Date.now() % DIA) + DIA * 2 + 15 * 3600_000;
+  mkdirSync(join(c.raiz, "config"), { recursive: true });
+  writeFileSync(join(c.raiz, "config", "cliente.json"), JSON.stringify({ local: true, perfil: "revy" }));
+  const some = join(c.base, "pendrive");
+  writeFileSync(join(c.raiz, ".env"), `BACKUP_DESTINO=${some.replaceAll("\\", "/")}\n`);
+  let vezes = 0;
+  const rodar = (quando) => backupLocal({ raiz: c.raiz, casa: c.casa, ambiente: {}, agora: quando, rodada: async () => { vezes++; return { status: "falhou", causa: "x" }; } });
+  assert.equal((await rodar(agora)).status, "falhou");
+  utimesSync(join(c.raiz, "estado", "backup-falhou"), agora / 1000, agora / 1000);
+  assert.equal(await rodar(agora + 15 * 60_000), null);
+  assert.equal((await rodar(agora + 3 * 3600_000 + 1)).status, "falhou");
+  assert.equal(vezes, 2);
+  assert.equal(existsSync(some), false);
 });

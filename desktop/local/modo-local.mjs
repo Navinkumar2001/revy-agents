@@ -206,7 +206,7 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
 
   function ambiente() {
     const base = { ...process.env, ...(casa ? { HOME: casa, USERPROFILE: casa } : {}) };
-    return ambienteDosServicos(base, { node, motor, workspace, mingit, runtime: pastas.runtime, claude: claudeExe, bin: pastas.bin, gh: join(pastas.gh, "bin"), ghConfig: pastas.ghConfig, navegadores: pastas.navegadores, perfilNavegador: pastas.perfilNavegador });
+    return ambienteDosServicos(base, { node, motor, workspace, mingit, runtime: pastas.runtime, claude: claudeExe, bin: pastas.bin, gh: join(pastas.gh, "bin"), ghConfig: pastas.ghConfig, navegadores: pastas.navegadores, perfilNavegador: pastas.perfilNavegador, pgDump: join(recursos.postgres, "pg_dump.exe") });
   }
   const tarefa = (passo, pedido, aoProgresso) => rodarTarefa(passo, { motor, ...pedido }, { node, env: ambiente(), aoProgresso });
   // O node.exe só entra na varredura quando é a cópia do app (no teste com o node do sistema seria o do computador todo).

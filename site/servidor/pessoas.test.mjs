@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
 import { adicionarPessoa, salvarPessoa, salvarAgentesDaPessoa } from './pessoas.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
-import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
+import { lerPessoas, remover } from '../../ops/pessoas/pessoa.mjs';
 import { arquivoAgentes, arquivoCrons, arquivoIntegracoes, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 
 const AGORA = Date.parse('2026-10-19T15:00:00Z');
@@ -569,4 +569,43 @@ test('/api/pessoas/pedidos: o dono lê o que o colaborador confirmou sozinho, ma
  assert.equal((await aprovacoes.ler(r.aprovacao.id)).estado, 'pendente');
  const fora = await subir(t, raiz, { aprovacoes: { listar: async () => { throw new Error('banco fora'); } } });
  assert.equal((await fetch(fora.url + '/api/pessoas/pedidos?pessoa=ana', { headers: fora.auth })).status, 503);
+});
+
+test('trocar a senha no perfil desconecta os outros aparelhos da pessoa e mantém este', async t => {
+ const raiz = await fixture(t); const { url, auth: antigo } = await subir(t, raiz);
+ definirSenha(raiz, 'gustavo', 'senha-velha-123');
+ const entrar = async (senha) => { const r = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'gustavo', senha }) }); return { cookie: r.headers.get('set-cookie')?.split(';')[0] ?? '' }; };
+ const estado = async (auth) => (await fetch(url + '/api/perfil', { headers: auth })).status;
+ const pc = await entrar('senha-velha-123'), celular = await entrar('senha-velha-123');
+ assert.deepEqual([await estado(antigo), await estado(pc), await estado(celular)], [401, 200, 200], 'o login antigo cai quando a pessoa ganha senha');
+ const csrf = (await (await fetch(url + '/api/pessoas', { headers: pc })).json()).csrf;
+ const troca = (atual) => fetch(url + '/api/perfil/senha', { method: 'POST', headers: { ...pc, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ atual, nova: 'senha-nova-1234' }) });
+ assert.equal((await troca('errada')).status, 400);
+ assert.equal(await estado(celular), 200, 'senha atual errada não derruba ninguém');
+ assert.equal((await troca('senha-velha-123')).status, 200);
+ assert.deepEqual([await estado(pc), await estado(celular), await estado(await entrar('senha-nova-1234'))], [200, 401, 200]);
+ definirSenha(raiz, 'gustavo', 'senha-do-terminal-1');
+ assert.equal(await estado(pc), 401, 'trocada no terminal, todas caem');
+});
+
+test('login antigo: quem cria a primeira senha segue como a pessoa, e a troca seguinte o derruba; PAINEL_SENHA novo também derruba', async t => {
+ const raiz = await fixture(t); const { url, auth, post } = await subir(t, raiz);
+ const estado = async (base) => (await fetch(base + '/api/perfil', { headers: auth })).status;
+ const outro = async (senha) => { const s = criarServidor({ raiz, senha, agora: () => AGORA }); await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r))); return `http://127.0.0.1:${s.address().port}`; };
+ assert.equal(await estado(await outro('x')), 200, 'reiniciar com a mesma senha não derruba');
+ assert.equal(await estado(await outro('y')), 401);
+ assert.equal((await post('/api/perfil/senha', { atual: 'x', nova: 'primeira-senha-1' })).status, 200);
+ assert.equal(await estado(url), 200);
+ definirSenha(raiz, 'gustavo', 'senha-do-terminal-1');
+ assert.equal(await estado(url), 401);
+});
+
+test('pessoa removida: a senha sai e a sessão dela cai', async t => {
+ const raiz = await fixture(t); const { url } = await subir(t, raiz);
+ definirSenha(raiz, 'gustavo', 'senha-do-gustavo');
+ const r = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'gustavo', senha: 'senha-do-gustavo' }) });
+ const headers = { cookie: r.headers.get('set-cookie').split(';')[0] };
+ assert.equal((await fetch(url + '/api/perfil', { headers })).status, 200);
+ remover(raiz, { pessoa: 'gustavo' });
+ assert.equal((await fetch(url + '/api/perfil', { headers })).status, 401);
 });

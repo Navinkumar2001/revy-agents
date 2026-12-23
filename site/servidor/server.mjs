@@ -122,6 +122,7 @@ import { idDaConversa } from '../../ops/canal/historico.mjs';
 import { arquivoConexao, relativo } from "../../ops/comum/caminhos.mjs";
 import { reiniciar as reiniciarServicos } from '../../ops/operacao/servico.mjs';
 import { criarSessoes } from './sessoes.mjs';
+import { senhaDaTela } from './tela-vps.mjs';
 import { arquivoDoMarcador, criarOcupacao } from '../../ops/operacao/ocupado.mjs';
 import { criarVoz, opcoesDaVoz, normalizarVoz, validarVoz, AJUSTES_PADRAO } from './voz.mjs';
 import { lerVozDoCliente, gravarVozNoCliente } from './voz-ajustes.mjs';
@@ -573,7 +574,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     avisoDeAgente.avisar(avisoDaVoz({ pessoa, conversa, erro })).catch(() => {});
   });
   // token -> { pessoa, validade }; pessoa null é o login antigo. Fica em disco (sessoes.mjs) e sobrevive ao reinício.
-  const sessoes = criarSessoes(arquivoConexao(raiz, 'sessoes-painel'), agora);
+  const sessoes = criarSessoes(arquivoConexao(raiz, 'sessoes-painel'), agora, (pessoa) => {
+    const senhas = lerSenhas(raiz);
+    // Login antigo (sem pessoa): vale para o PAINEL_SENHA de agora, e acaba quando a primeira senha por pessoa é criada.
+    return pessoa === null ? (Object.keys(senhas).length || !senhaAntiga ? false : sha(`sessao\0${senhaAntiga.toString('hex')}`).slice(0, 16)) : sha(`sessao\0${senhas[pessoa] ?? ''}`).slice(0, 16);
+  });
   // 'u:<usuário>' e 'ip:<endereço>' -> horários das tentativas erradas no último minuto.
   const falhas = new Map();
   const errosRecentes = chave => (falhas.get(chave) ?? []).filter(quando => quando > agora() - BLOQUEIO_MS);
@@ -710,7 +715,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       if (caminho === '/api/tela/estado' && leitura) {
         if (!donoDaSessao(sessaoAtual)) return json(403, { erro: 'Só o dono vê a tela da VPS.' });
         resposta.setHeader('Cache-Control', 'no-store');
-        return json(200, { disponivel: await telaVps.disponivel() });
+        return json(200, { disponivel: await telaVps.disponivel(), senha: senhaDaTela(raiz) });
       }
       // WhatsApp da prospecção: só o estado da conexão e o pedido do dono. Nunca conversa.
       if ((caminho === '/api/whatsapp/estado' || caminho === '/api/whatsapp/qr') && leitura) {
@@ -1376,6 +1381,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const atual = String(dados.atual ?? ''), certa = temSenhas() ? quemEntra(raiz,eu,atual) === eu : Boolean(senhaAntiga) && timingSafeEqual(digest('dono:' + atual),senhaAntiga);
           if (!certa) throw erro(400,'A senha atual não confere.');
           try { definirSenha(raiz,eu,String(dados.nova ?? '')); } catch (e) { throw erro(400,e.message.replace(/^a senha/,'A senha nova')); }
+          sessoes.renovar(token,eu);
           return json(200,{ok:true,usuario:eu});
         }
         // Liberar mais no Consumo: só o dono. "hoje" vale até a meia-noite; "teto" muda o teto do dia de vez.
