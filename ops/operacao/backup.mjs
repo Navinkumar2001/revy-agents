@@ -107,11 +107,11 @@ function tarDoSistema() {
 }
 
 // Pastas temporárias do .tgz claro; as de uma noite que morreu no meio ficam para trás e são varridas depois de 1 dia.
-const PREFIXO_CLARO = "brain-claro-";
+const PREFIXO_CLARO = "brain-claro-", PREFIXO_DUMP = "brain-dump-";
 function varrerClaros(tmp, agora) {
   try {
     for (const nome of readdirSync(tmp)) {
-      if (!nome.startsWith(PREFIXO_CLARO)) continue;
+      if (![PREFIXO_CLARO, PREFIXO_DUMP].some((p) => nome.startsWith(p))) continue;
       try { if (agora - statSync(join(tmp, nome)).mtimeMs > DIA_MS) rmSync(join(tmp, nome), { recursive: true, force: true }); } catch { /* sumiu no meio */ }
     }
   } catch { /* tmp ilegível: não é motivo para falhar o backup */ }
@@ -140,7 +140,7 @@ const OPCOES_DO_DUMP = ["--format=custom", "--exclude-table-data=whatsapp_pessoa
 
 function guardarDump(r, tmp) {
   if (r.status !== 0 || !r.stdout?.length) throw falha(`pg_dump do banco saiu com código ${r.status ?? "nenhum (programa ausente ou tempo esgotado)"}`);
-  const pasta = mkdtempSync(join(tmp, "brain-dump-"));
+  const pasta = mkdtempSync(join(tmp, PREFIXO_DUMP));
   writeFileSync(join(pasta, NOME_DUMP), r.stdout, { mode: 0o600 });
   return pasta;
 }
@@ -203,9 +203,11 @@ export async function backupLocal({ raiz, ambiente = process.env, casa = homedir
   if (existsSync(destino) && !faltaBackupDeHoje({ destino, perfil, agora })) return null;
   const marca = join(raiz, "estado", "backup-falhou");
   if (existsSync(marca) && agora - statSync(marca).mtimeMs < ESPERA_DA_FALHA_MS) return null;
+  // Antes da rodada: a que morre no meio (computador desligado, limite de tempo) também espera.
+  mkdirSync(dirname(marca), { recursive: true });
+  writeFileSync(marca, "");
   const r = await rodada({ raiz, ambiente: env, casa, agora });
   if (r.status === "ok") rmSync(marca, { force: true });
-  else { mkdirSync(dirname(marca), { recursive: true }); writeFileSync(marca, ""); }
   return r;
 }
 

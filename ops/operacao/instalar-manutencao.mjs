@@ -1,4 +1,5 @@
 // --atualizar e --desinstalar da instalação local. A linha de comando é a do instalar.mjs.
+import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -334,6 +335,7 @@ export async function desinstalar({ apagarDados = false } = {}, dep = {}) {
       if (volume && banco?.semResposta) log(`volume ${volume}: o Docker não respondeu; só apago se der para saber que é desta instalação`);
       else if (volume && !apagaVolume()) log(`vai ficar: volume ${volume}`);
       if (doPerfil && !apagaPerfil) log(`vai ficar: ${perfil}`);
+      if (lerVariaveis(ws).BACKUP_CHAVE) log("vai sumir: a BACKUP_CHAVE do .env. Os backups ficam, mas sem ela não abrem: guarde a chave antes");
       const recusa = await semConfirmacao(ler, comando);
       if (recusa) {
         erro(recusa.frase);

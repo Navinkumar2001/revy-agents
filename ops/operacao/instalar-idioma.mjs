@@ -199,6 +199,7 @@ export const EN = {
   "não apaguei {0} por inteiro ({1}); feche o que estiver usando a pasta": "couldn't delete all of {0} ({1}); close whatever is using the folder",
   "falta só apagar {0}: rode {1}": "only {0} is left to delete: run {1}",
   "vai sumir: volume {0}": "will be deleted: volume {0}",
+  "vai sumir: a BACKUP_CHAVE do .env. Os backups ficam, mas sem ela não abrem: guarde a chave antes": "will be deleted: the BACKUP_CHAVE in .env. The backups stay, but they cannot be opened without it: save the key first",
   "vai sumir: {0}": "will be deleted: {0}",
   "vai ficar: volume {0}": "will stay: volume {0}",
   "vai ficar: {0}": "will stay: {0}",

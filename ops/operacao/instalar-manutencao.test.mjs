@@ -928,3 +928,11 @@ test("--apagar-dados leva a sessão do WhatsApp pessoal, que mora fora do worksp
   assert.ok(linhas.includes(`vai sumir: ${sessao}`));
   assert.ok(linhas.includes(`WhatsApp pessoal: apaguei ${sessao}`));
 });
+
+test("--apagar-dados avisa que a chave dos backups some junto com o .env", async (t) => {
+  const { ws, linhas, dep } = instalada(t);
+  writeFileSync(join(ws, ".env"), `${readFileSync(join(ws, ".env"), "utf8")}\nBACKUP_CHAVE=segredo\n`);
+  await desinstalar({ apagarDados: true }, dep({ ler: async () => "nao" }));
+  assert.ok(linhas.some((l) => /BACKUP_CHAVE.*guarde a chave antes/.test(l)));
+  assert.ok(!linhas.join("\n").includes("segredo"));
+});
