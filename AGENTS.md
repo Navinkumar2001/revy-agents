@@ -35,7 +35,7 @@ Stack: Node 24, ESM (`.mjs`), `node:test`, Postgres (`pg`). Sem build, sem frame
 | `ops/docker/` | a imagem (`Dockerfile`, `compose.yml`): ponto de entrada `revy` e supervisor dos serviços |
 | `ops/operacao/` | `deploy.mjs`, `servico.mjs` (units), `timer.mjs`, `diagnostico.mjs`, backup, consumo |
 | `ops/skills/` | lint e testes de skills, scripts de skill |
-| `ops/comum/` | base compartilhada: `raizes.mjs`, `cliente.mjs`, `banco.mjs`, `caminhos.mjs`, `identidade.mjs` |
+| `ops/comum/` | base compartilhada: `raizes.mjs`, `cliente.mjs`, `banco.mjs`, `caminhos.mjs`, `identidade.mjs`, `linhas.mjs` (stdin de JSON por linha: nunca `node:readline`, que corta em U+2028) |
 | `ops/arquivos/`, `ops/evals/`, `ops/testes/` | geração de docx/xlsx/pptx; evals do agente; ajuda de teste com Postgres |
 | `site/servidor/` | painel: `server.mjs` e uma rota/módulo por tela (roda como `brain-painel`) |
 | `site/publico/` | front do painel (HTML/CSS/JS puro, lido do disco a cada pedido). Design: `site/DESIGN.md`, `site/PRODUCT.md` |
