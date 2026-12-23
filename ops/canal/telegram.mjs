@@ -70,7 +70,7 @@ function destino(cfg, para, chat) {
 // Envia em sequência; devolve os message_id. O erro leva só o código HTTP e a description do Telegram.
 // Cada parte tem `tempoMs` para responder: api.telegram.org pendurado não prende o alerta nem a entrega.
 // `cru`: texto de terceiro (rotina por evento) vai sempre em texto puro e sem prévia de link: nada nele vira link ou negrito.
-export async function enviarTelegram(cfg, { para, chat, texto, cru = false }, { buscar = fetch, tempoMs = 20_000 } = {}) {
+export async function enviarTelegram(cfg, { para, chat, texto, cru = false, botoes = null }, { buscar = fetch, tempoMs = 20_000 } = {}) {
   const base = { ...destino(cfg, para, chat), ...(cru && { link_preview_options: { is_disabled: true } }) };
   const ids = [];
   const comMarkdown = !cru && PECA_MD.test(texto);
@@ -88,7 +88,10 @@ export async function enviarTelegram(cfg, { para, chat, texto, cru = false }, { 
     }
     return { resposta, corpo: await resposta.json().catch(() => ({})) };
   };
-  for (const parte of partirTexto(texto, comMarkdown ? LIMITE_MD : LIMITE_TELEGRAM)) {
+  // `botoes`: [{ texto, dado }], numa linha, embaixo do último pedaço. O toque volta pelo gateway como mensagem de quem tocou.
+  const pedacos = partirTexto(texto, comMarkdown ? LIMITE_MD : LIMITE_TELEGRAM);
+  for (const [i, parte] of pedacos.entries()) {
+    if (botoes?.length && i === pedacos.length - 1) base.reply_markup = { inline_keyboard: [botoes.map((b) => ({ text: b.texto, callback_data: b.dado }))] };
     let { resposta, corpo } = comMarkdown
       ? await mandar({ ...base, text: markdownParaHtml(parte), parse_mode: "HTML", link_preview_options: { is_disabled: true } })
       : await mandar({ ...base, text: parte });

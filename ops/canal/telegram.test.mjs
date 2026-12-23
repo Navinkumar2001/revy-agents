@@ -83,6 +83,12 @@ test("cru: texto de terceiro vai sem parse_mode e sem prévia de link, mesmo com
   assert.deepEqual(JSON.parse(pedidos[0].body), { chat_id: 555, text: "**Oi** [aqui](https://x.example/a) <b>", link_preview_options: { is_disabled: true } });
   // longo: todas as partes cruas
   pedidos.length = 0;
+  const deBotoes = [];
+  await enviarTelegram(cfg, { para: "dono", texto: "x ".repeat(3000), cru: true, botoes: [{ texto: "Sim", dado: "a:sim" }, { texto: "Não", dado: "a:nao" }] }, { buscar: falso(deBotoes) });
+  const teclados = deBotoes.map((p) => JSON.parse(p.body).reply_markup);
+  assert.ok(teclados.length > 1);
+  assert.deepEqual(teclados.at(-1), { inline_keyboard: [[{ text: "Sim", callback_data: "a:sim" }, { text: "Não", callback_data: "a:nao" }]] }, "só no último pedaço");
+  assert.ok(teclados.slice(0, -1).every((t) => t === undefined));
   await enviarTelegram(cfg, { para: "dono", texto: `**a** ${"x ".repeat(3000)}`, cru: true }, { buscar: falso(pedidos) });
   assert.equal(pedidos.length, 2);
   for (const ped of pedidos) assert.equal(JSON.parse(ped.body).parse_mode, undefined);
