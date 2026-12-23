@@ -27,6 +27,8 @@ import { FALTOU_MEMORIA } from "../claude-code/escopos.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { marcaDoSpec, oQueFalta, faltaAlgo, ultimoFecho } from "./conferencia.mjs";
+import { fraseDoAviso, linhasDosTestes, naoServeAqui } from "./ferramentas.mjs";
+import { opcaoDoPedido, pedeRepoNovo, tratarRepoNovo } from "./repo-novo.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, esforcosDoCard, nomeDoEsforco, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, CONFERENCIAS, DA_REVISAO, EM_SEGUNDO_PLANO, EMBUTIDAS, NOME_DA_CONFERENCIA, SKILLS_DA_ETAPA, ehFecho, ligada, precisa, relatorioDaFala, semRelatorio, areaDoLote, blocoDeMensagens, desdeDaChecagem, lerCriterios, linhaDoEstado, loteAtual, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, mecanicoDoTicket, notaDeQuemNaoMuda, pedidoDaEtapa,
@@ -87,7 +89,7 @@ export function perguntaDeDesfazer(card, lidos) {
   return lidos[i];
 }
 const REPO_INVALIDO = "Escreva o repo como dono/nome.";
-const REPO_NAO_ACHEI = "Não achei esse repo. Escreva o nome dele, dono/nome ou o link do GitHub.";
+const REPO_NAO_ACHEI = "Não achei esse repo. Escreva o nome dele, dono/nome ou o link do GitHub. Para um repo novo, escreva criar e o nome.";
 const REPO_REPETIDO = (slugs) => `Há mais de um repo com esse nome: ${slugs.join(", ")}. Escreva dono/nome.`;
 // Nome solto na resposta ("meu-app"): procurado nos repos do card e do GitHub, nunca mandado ao gh.
 const NOME_SOLTO = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
@@ -152,7 +154,7 @@ const NIVEL_SENSIVEL = (assunto) => `Este card mexe em ${assunto}. Ele precisa d
 const NIVEL_SEM_LISTA = "Não consegui ver tudo o que este card mudou. Ele precisa pelo menos da conferência normal.";
 const MAX_SENSIVEIS = 20;
 // Repo sem testes detectáveis (comandosDoCard): o card segue como verde, com este aviso no card e a nota na PR.
-export const SEM_TESTES = "O repo não tem testes (nem script test no package.json, nem alvo test no Makefile, nem test_*.sh, nem pytest): a checagem não rodou nada.";
+export const SEM_TESTES = "Não achei testes automáticos neste repo: a checagem não rodou nada.";
 // Ticket que não é o último e a volta não mexeu em nada que um teste cubra: a checagem segue verde sem rodar nada.
 export const NADA_LIGADO = "Nenhum teste cobre o que esta volta mudou: a checagem não rodou nada. O último ticket roda os testes do card inteiro.";
 const LIMITE_PEDIDO = 20_000;
@@ -303,7 +305,7 @@ export function corpoDaPR(card, { spec = "", qa = null, review = null, seguranca
     const n = lerReview(seguranca, "seguranca").achados.length;
     partes.push("", "## Security review", "", n ? `No open blocking findings. ${n === 1 ? "1 finding is" : `${n} findings are`} recorded on the card.` : "No findings.");
   }
-  partes.push("", "## Checks", "", checagem?.semTestes ? "No automated tests found in this repo; no check was run." : `\`${checagem?.comando ?? ""}\` passed`);
+  partes.push("", "## Checks", "", ...linhasDosTestes(checagem));
   const prints = [...new Set((lidoQa?.criterios ?? []).flatMap((c) => c.prints).filter((p) => PRINT.test(p)))];
   if (prints.length) {
     partes.push("", "## Screenshots", "");
@@ -1252,7 +1254,7 @@ export function criarEsteira({
     if (!worktree || ehOBrain(card.repo)) return null;
     let cmds;
     try { cmds = comandosDoCard({ raiz, card, worktree, detectar, desde: desdeDoCard(card, lidos), spec: specDo(card.numero) }); } catch { return null; }
-    if (cmds?.nadaLigado) return [];
+    if (cmds?.nadaLigado) return cmds.origem === "linguagens" ? null : [];
     if (!/^node --test\b/.test(cmds?.checagem ?? "")) return null;
     return cmds.checagem.split(/\s+/).filter((p) => /\.test\.[cm]?js$/.test(p));
   }
@@ -1263,11 +1265,16 @@ export function criarEsteira({
     if (ehOBrain(card.repo)) { await aoRodar(); return { comando: "brain gate", ...(await checagem.checagemDoBrain({ cwd, raiz, sinal })) }; }
     const cmds = comandosDoCard({ raiz, card, worktree: cwd, detectar, desde, spec: specDo(card.numero) });
     if (cmds.erro) return { travar: cmds.erro };
+    // O que não roda neste computador (a linguagem que falta, submódulo ou LFS que não vieram): vai ao dono e à PR, nunca ao Dev.
+    const faltas = ciclo.estadoDe?.(card.conversa)?.faltas ?? [], avisos = [...faltas, ...(cmds.avisos ?? [])], comAvisos = avisos.length ? { avisos } : {};
+    if (cmds.semFerramenta) return { ok: true, semFerramenta: true, comando: null, saida: cmds.avisos.map(fraseDoAviso).join("\n"), assinatura: "", avisos };
     if (cmds.semTestes) return { ok: true, semTestes: true, comando: null, saida: SEM_TESTES, assinatura: "" };
     if (cmds.nadaLigado) return { ok: true, nadaLigado: true, comando: null, saida: NADA_LIGADO, assinatura: "" };
     await aoRodar();
     const r = await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem, sinal, marca: despacho, aoProcesso: guardarPid(card.numero, despacho) });
-    return { comando: cmds.checagem, preparo: cmds.preparo, cwd, ...r };
+    const feito = { comando: cmds.checagem, preparo: cmds.preparo, cwd, ...r, ...comAvisos };
+    const falta = naoServeAqui(feito);
+    return falta ? { ok: true, semFerramenta: true, comando: null, saida: fraseDoAviso(falta), assinatura: "", avisos: [...avisos, falta] } : feito;
   }
   // Poucos testes caíram: roda só eles mais uma vez, no código do card. Devolve `{ falhas }` se passaram, senão null.
   async function repetirNoCard(r, sinal, { numero, despacho }) {
@@ -1401,11 +1408,12 @@ export function criarEsteira({
     const mudou = houveMudanca;
     // O HEAD que passou na checagem: o QA e o Review não podem mudá-lo.
     const cabeca = r.ok ? ((await ciclo.cabecaDoCard?.({ conversa: card.conversa })) ?? null) : null;
-    await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou, ...(cabeca && { cabeca }), ...(r.semTestes && { semTestes: true }), ...(r.nadaLigado && { nadaLigado: true }), ...(daBase && { base: { falhas: daBase.falhas } }), ...(instaveis && { instaveis: instaveis.falhas }) });
+    await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou, ...(cabeca && { cabeca }), ...(r.semTestes && { semTestes: true }), ...(r.nadaLigado && { nadaLigado: true }), ...(r.semFerramenta && { semFerramenta: true }), ...(r.avisos?.length && { avisos: r.avisos }), ...(daBase && { base: { falhas: daBase.falhas } }), ...(instaveis && { instaveis: instaveis.falhas }) });
     if (instaveis) await avisarSoNoCard(numero, `Passou na segunda vez; segui. Teste que falha às vezes: ${instaveis.falhas.join("; ").slice(0, 300)}`, { interno: true });
     if (daBase) await avisarSoNoCard(numero, "Os testes que falharam já falham na main; segui.", { interno: true });
     if (r.semTestes) await avisarSoNoCard(numero, SEM_TESTES, { interno: true });
     if (r.nadaLigado) await avisarSoNoCard(numero, NADA_LIGADO, { interno: true });
+    for (const a of r.avisos ?? []) await avisarSoNoCard(numero, fraseDoAviso(a), { interno: false });
     if (!r.ok) await anotar(numero, "volta", { origem: "checagem", itens: [r.saida] });
     // Verde sem diff só conta como volta sem progresso quando o Dev respondia ao QA ou ao Review: a vermelha já conta pela
     // checagem, e a decisão do dono pode não pedir mudança nenhuma (contarProgresso false).
@@ -1417,7 +1425,7 @@ export function criarEsteira({
       if (c) await anotar(numero, "freio", { motivo: v.motivo });
       return c;
     }
-    if (!r.semTestes && !r.nadaLigado) await dizer(numero, r.ok ? "testes-passaram" : "testes-falharam", r.ok ? LINHAS.testesPassaram : LINHAS.testesFalharam());
+    if (!r.semTestes && !r.nadaLigado && !r.semFerramenta) await dizer(numero, r.ok ? "testes-passaram" : "testes-falharam", r.ok ? LINHAS.testesPassaram : LINHAS.testesFalharam());
     // Falhou: a próxima volta retoma a mesma sessão e recebe só a saída da checagem (o iniciar lê o último evento volta) e, na
     // fase de QA e Review, os itens da volta deles que ainda não fechou (ultimoRetorno). Sem a sessão, o recomeço manda tudo.
     if (v.estado === "dev") return mudar(banco, numero, { ...v.campos, estado: "na-fila", retomar: Boolean(card.sessao), motivo: null }, { despacho });
@@ -2567,8 +2575,10 @@ export function criarEsteira({
       const usados = await reposUsados(banco, { agente });
       const conhecidos = [...usados.map((r) => r.split("/")[0]), ...(lerCliente(raiz).esteira?.donosMain ?? [])];
       const candidatos = reposDoPedido(pedido, { conhecidos });
-      if (candidatos.length === 1) slug = candidatos[0];
-      else opcoes = [...usados, ...candidatos, ...(await reposRecentes()).slice(0, MAX_REPOS_NA_PERGUNTA)];
+      // Projeto novo: a primeira opção é criar o repo, com o nome à vista. "Projeto novo parecido com x/y" não vai parar no x/y.
+      const criar = await opcaoDoPedido(pedido, ciclo);
+      if (candidatos.length === 1 && !(criar.length && pedeRepoNovo(pedido))) slug = candidatos[0];
+      else opcoes = [...criar, ...usados, ...candidatos, ...(await reposRecentes()).slice(0, MAX_REPOS_NA_PERGUNTA)];
     }
     if (slug) slug = await conferirRepo(slug);
     const { projeto, outros } = slug ? projetoDoRepo(raiz, slug) : { projeto: null, outros: [] };
@@ -2621,6 +2631,26 @@ export function criarEsteira({
     return [...achados.values()][0] ?? null;
   }
 
+  // Repo novo (repo-novo.mjs): { slug } criado agora, { perguntou } (outra pergunta ficou no lugar desta) ou null. Um por vez no card.
+  const criandoRepo = new Set();
+  async function criarOuPerguntar(card, id, respostas, escrito) {
+    const { numero } = card;
+    if (criandoRepo.has(numero)) throw erro(409, JA_RESPONDIDA);
+    criandoRepo.add(numero);
+    try {
+      const lidos = await eventos(banco, numero);
+      if (lidos.some((e) => e.tipo === "resposta" && e.dados?.id === id)) throw erro(409, JA_RESPONDIDA);
+      const r = await tratarRepoNovo({ escrito, aberta: lidos.find((e) => e.tipo === "pergunta" && e.dados?.id === id)?.dados, eventos: lidos, ciclo, ehSim: ehUmSim, anotar: (tipo, dados) => evento(banco, numero, tipo, dados) });
+      if (r?.erro) throw erro(400, r.erro);
+      if (!r?.pergunta) return r;
+      if (!(await evento(banco, numero, "resposta", { id, respostas }))) throw erro(409, JA_RESPONDIDA);
+      try { await evento(banco, numero, "pergunta", { id: `${PREFIXO_DO_REPO}${randomUUID()}`, painel: true, novo: true, perguntas: [r.pergunta] }); }
+      catch (e) { await desfazerResposta(banco, numero, id).catch(() => {}); throw e; }
+      if (avisos?.pergunta) acompanhar(Promise.resolve().then(() => avisos.pergunta(card, [r.pergunta], { emFundo: false })).catch(() => {}));
+      return { perguntou: true };
+    } finally { criandoRepo.delete(numero); }
+  }
+
   // A resposta da pergunta do repo. Nada é gravado antes de o repo passar pelo gh e de a vaga com o dono ficar reservada:
   // o erro deixa a pergunta aberta. Depois, a resposta, o repo e o projeto entram no card e o grill abre.
   async function escolherRepo({ numero, id, respostas }) {
@@ -2630,7 +2660,9 @@ export function criarEsteira({
     if (card.estado !== "grill" || card.repo != null) throw erro(409, JA_TEM_REPO);
     const valores = Object.values(respostas);
     const escrito = Object.hasOwn(respostas, PERGUNTA_DO_REPO) ? respostas[PERGUNTA_DO_REPO] : valores.length === 1 ? valores[0] : null;
-    const pedido = repoDaResposta(escrito) ?? (await repoPeloNome(card, escrito));
+    const novo = await criarOuPerguntar(card, id, respostas, escrito);
+    if (novo?.perguntou) return { entregue: true };
+    const pedido = novo?.slug ?? repoDaResposta(escrito) ?? (await repoPeloNome(card, escrito));
     if (!pedido) throw erro(400, REPO_NAO_ACHEI);
     const slug = await conferirRepo(pedido);
     const { projeto, outros } = projetoDoRepo(raiz, slug);
@@ -2888,7 +2920,7 @@ export function criarEsteira({
     if (card.estado === "grill" && card.repo == null) {
       const aberta = (await eventos(banco, numero)).findLast((e) => e.tipo === "pergunta" && String(e.dados?.id ?? "").startsWith(PREFIXO_DO_REPO));
       if (aberta) {
-        return responder({ numero, id: aberta.dados.id, respostas: { [PERGUNTA_DO_REPO]: texto.trim() }, anexos });
+        return responder({ numero, id: aberta.dados.id, respostas: { [aberta.dados.perguntas?.[0]?.question ?? PERGUNTA_DO_REPO]: texto.trim() }, anexos });
       }
     }
     // PR fechada no GitHub sem merge cancela o card: recusa como o cancelado. Com o card indo para a main, a mensagem entra e espera.

@@ -1578,7 +1578,7 @@ test("repo sem testes: o card passa do Dev à PR sem rodar nada, com um aviso s�
   await rodada(m);
   const c = await lerCard(banco, card.numero);
   assert.equal(c.estado, "pr-pronta");
-  assert.equal(SEM_TESTES, "O repo não tem testes (nem script test no package.json, nem alvo test no Makefile, nem test_*.sh, nem pytest): a checagem não rodou nada.");
+  assert.equal(SEM_TESTES, "Não achei testes automáticos neste repo: a checagem não rodou nada.");
   assert.equal((await tipos(banco, card.numero, "aviso")).filter((e) => e.dados.texto === SEM_TESTES).length, 1);
   const checagens = await tipos(banco, card.numero, "checagem");
   assert.equal(checagens.length, 2);
@@ -1780,7 +1780,93 @@ test("volta da vermelha cuja sessão sumiu: recomeça numa sessão nova com o pe
   assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
 });
 
-test("repo com ferramenta que a VPS não tem: o card trava com a frase e nada roda", { skip: semBanco }, async (t) => {
+test("linguagem que não existe aqui: o card chega à PR sem voltar ao Dev, com o aviso ao dono e na PR", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { detectar: () => ({ semFerramenta: true, preparo: "", origem: "go", avisos: [{ lingua: "Go", ferramenta: "Go" }] }) });
+  const card = await cardEm(m, banco);
+  semLinhaDeChecagem(m);
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.equal(m.checagens.length, 0);
+  assert.equal(m.chamadas.filter((c) => c.etapa === "dev").length, 1);
+  const frase = "Não consegui rodar os testes de Go: Go não está instalado aqui.";
+  const avisos = (await tipos(banco, card.numero, "aviso")).filter((e) => e.dados.texto === frase);
+  assert.equal(avisos.length, 1); assert.ok(!avisos[0].dados.interno, "o dono vê");
+  const [dada] = await tipos(banco, card.numero, "checagem");
+  assert.equal(dada.dados.semFerramenta, true); assert.equal(dada.dados.saida, frase);
+  assert.ok(!falasDe(m).some((f) => /testes passaram/i.test(f)), "não diz que passou");
+  assert.match(m.entregas[0].corpo, /## Checks\n\nThe Go tests were not run: Go is not installed on this machine\.\n/);
+});
+
+test("versão da linguagem que não serve e submódulo que não veio: aviso, não falha; o que rodou aparece junto", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const falta = { texto: "Não consegui baixar os submódulos deste repo: x", ingles: "This repo's submodules could not be downloaded; whatever depends on them was not checked." };
+  const m = montar(t, banco, { detectar: () => ({ checagem: "go test ./...", preparo: "go mod download", origem: "go" }), checar: [{ ok: false, saida: "go: go.mod requires go >= 1.99 (running go 1.22; GOTOOLCHAIN=local)", assinatura: "a" }],
+    ciclo: { estadoDe: () => ({ worktree: "/wt", escrita: true, faltas: [falta] }) } });
+  const card = await cardEm(m, banco);
+  semLinhaDeChecagem(m);
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  const textos = (await tipos(banco, card.numero, "aviso")).map((e) => e.dados.texto);
+  assert.ok(textos.includes(falta.texto)); assert.ok(textos.includes("Não consegui rodar os testes de Go: a versão de Go instalada aqui não serve para este projeto."));
+  assert.match(m.entregas[0].corpo, /submodules could not be downloaded[\s\S]*the Go version on this machine does not fit this project/);
+});
+
+// Projeto do zero: nada nasce no GitHub antes de o dono escolher a opção com o nome inteiro.
+function comGitHub(t, banco, jaTem = [], extra = {}) {
+  const criados = [];
+  const m = montar(t, banco, { rodar: { grill: nunca }, ...extra, ciclo: {
+    reposRecentes: async () => ["acme/motor"], alcancaRepo: async (slug) => ({ ...ALCANCA, slug }), contaDoGitHub: async () => "acme",
+    criarRepo: async ({ nome, conta }) => { const slug = `${conta}/${nome}`; if (jaTem.includes(slug)) return { existe: slug }; criados.push(slug); return { ok: true, slug }; }, ...extra.ciclo } });
+  return { m, criados };
+}
+test("projeto novo: a pergunta oferece criar com o nome à vista; escolher cria uma vez e abre o grill", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { m, criados } = comGitHub(t, banco);
+  const card = await m.esteira.criarCard({ ...PEDIDO, repo: null, pedido: "Quero um projeto novo chamado loja-de-cafe, parecido com https://github.com/acme/motor" });
+  assert.equal(card.repo, null, "o repo citado não é o do projeto novo");
+  const p = await perguntaDoRepo(banco, card.numero), criar = "Criar o repo privado acme/loja-de-cafe";
+  assert.equal(p.dados.perguntas[0].options[0].label, criar);
+  await assert.rejects(m.esteira.mensagem({ numero: card.numero, texto: "sim" }), (e) => e.status === 400, "com mais de uma opção, um sim solto não diz qual");
+  assert.deepEqual(criados, []);
+  const responder = () => m.esteira.responder({ numero: card.numero, id: p.dados.id, respostas: { [PERGUNTA_DO_REPO]: criar } });
+  const [a, b] = await Promise.allSettled([responder(), responder()]);
+  assert.deepEqual([a.status, b.status].sort(), ["fulfilled", "rejected"]);
+  assert.deepEqual(criados, ["acme/loja-de-cafe"]);
+  await ate(() => m.chamadas.length === 1);
+  assert.equal((await lerCard(banco, card.numero)).repo, "acme/loja-de-cafe");
+  await m.esteira.cancelar(card.numero); await m.esteira.ocioso();
+});
+
+test("repo novo: nome escrito pede o sim; nome que já existe pergunta outro; o GitHub que falha deixa a pergunta aberta", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const perguntados = [];
+  const { m, criados } = comGitHub(t, banco, ["acme/loja"], { avisos: { pergunta: async (_c, lista) => { perguntados.push(lista[0].question); return {}; } } });
+  const card = await m.esteira.criarCard({ ...PEDIDO, repo: null });
+  const falar = (texto) => m.esteira.mensagem({ numero: card.numero, texto });
+  const ultima = async () => (await tipos(banco, card.numero, "pergunta")).at(-1).dados.perguntas[0];
+  assert.deepEqual(await falar("criar Loja"), { entregue: true });
+  assert.equal((await ultima()).question, "Posso criar o repo privado acme/loja no GitHub?");
+  assert.deepEqual(criados, []);
+  await falar("sim");
+  assert.equal((await ultima()).question, "Já existe o repo acme/loja. Uso ele ou crio outro com outro nome?");
+  assert.deepEqual((await ultima()).options.map((o) => o.label), ["Criar o repo privado acme/loja-2", "acme/loja"]);
+  for (const vago of ["sim", "não"]) await assert.rejects(falar(vago), (e) => e.status === 400);
+  await falar("loja-nova");
+  assert.equal((await ultima()).question, "Posso criar o repo privado acme/loja-nova no GitHub?");
+  assert.deepEqual(criados, []);
+  await falar("sim");
+  assert.deepEqual(criados, ["acme/loja-nova"]);
+  assert.equal(perguntados.length, 3, "cada pergunta nova vai também ao Telegram");
+  await ate(() => m.chamadas.length === 1);
+  await m.esteira.cancelar(card.numero); await m.esteira.ocioso();
+  const { m: cai } = comGitHub(t, banco, [], { ciclo: { criarRepo: async () => ({ erro: "sem rede" }) } });
+  const outro = await cai.esteira.criarCard({ ...PEDIDO, repo: null, pedido: "Projeto novo chamado x1" });
+  await assert.rejects(cai.esteira.mensagem({ numero: outro.numero, texto: "Criar o repo privado acme/x1" }), (e) => e.status === 400 && e.message === "sem rede");
+  assert.equal((await tipos(banco, outro.numero, "resposta")).length, 0);
+});
+
+test("comando do projeto que não vale aqui: o card trava com a frase e nada roda", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco, { detectar: () => ({ erro: "O repo usa pnpm, que a VPS não tem." }) });
   const card = await cardEm(m, banco);

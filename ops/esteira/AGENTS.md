@@ -10,8 +10,14 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `config.mjs`: `ETAPAS`, `ESTEIRA_PADRAO` (etapas ligadas e freios), `validarEsteira`, `modelosDaEsteira`/`escolhaDoCard` (modelo e esforço do card), as regras de repo
   (`repoValido`, `reposDoPedido`, `repoRecebePush`, `podeMandarNaMain`) e `ehOBrain`. Não há lista de repos: o `repos` antigo é ignorado.
 - `comandos.mjs`: os comandos de checagem e preparo do card (`comandosDoCard`): os do projeto no brain, se houver; senão, detectados
-  no repo (`detectarComandos`: package.json, Makefile). Repo sem teste roda sem checagem e o card ganha um aviso. Os testes ligados rodam
-  `ESTEIRA_TESTES_JUNTOS` arquivos por vez (`testesJuntos`, padrão 2).
+  no repo (`detectarComandos`: comando do spec, linguagens, Makefile da raiz, teste em shell, pytest solto). Repo sem teste roda sem checagem
+  e o card ganha um aviso. Os testes ligados rodam `ESTEIRA_TESTES_JUNTOS` arquivos por vez (`testesJuntos`, padrão 2).
+- `linguagens.mjs`: acha as unidades de teste do repo (JavaScript, Python, Go, Rust, PHP, Ruby, Java, .NET, Elixir, Deno), uma por pasta com
+  manifesto. Script da linguagem vence o Makefile, que vence a convenção. Com mais de uma unidade, só rodam as que o diff toca. O CI do repo
+  só escolhe entre comandos daqui: nada escrito nele vira comando, e caminho com caractere de shell fica de fora.
+- `ferramentas.mjs`: o ambiente que prende a instalação na worktree (`ISOLAMENTO`), a versão que não serve (`naoServeAqui`), a linha de falha
+  das outras linguagens (`falhaDaLinha`) e os textos do que não rodou (`fraseDoAviso` ao dono, `linhasDosTestes` na PR).
+- `repo-novo.mjs`: projeto do zero. A pergunta do repo ganha a opção "Criar o repo privado dono/nome"; nome digitado ou já usado vira outra pergunta.
 - `etapas.mjs`: ordem das etapas (`seguinte`), skills de cada uma (`SKILLS_DA_ETAPA`, `skillsDaEtapa` pelo nível), o pedido
   (`pedidoDaEtapa`), a rodada anterior de cada conferência (`rodadaAnterior`) e quando uma etapa está pronta. Funções puras.
   `lerQa` e `lerReview` aceitam deslize de formato: print com `*` casa com os de `prints/`, citado que não existe é ignorado;
@@ -84,6 +90,10 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   duas vezes por mensagem. Evento antigo, sem `id`, nunca reabre card. Toda entrega passa por `oferecer`, que não repete mensagem no mesmo processo.
 - Mensagem para card `cancelado`, ou concluído e já limpo, é recusada (409). Com a pergunta do repo aberta, a mensagem é a resposta dela; o repo
   vale por `dono/nome`, link ou só o nome (achado em `reposUsados` e `ciclo.reposRecentes`).
+- Repo no GitHub só nasce pela opção que mostra o nome inteiro (ou por um "sim" quando ela é a única da pergunta), sempre privado e na conta
+  daquele nome. O evento `repo-criado` evita criar de novo se a resposta caiu no meio. Nada aqui apaga repo nem o torna público.
+- Ferramenta que falta, ou versão que não serve, nunca é falha de teste nem volta ao Dev: o evento `checagem` leva `semFerramenta` ou `avisos`,
+  o dono vê a frase no card e a PR a repete em Checks. O mesmo vale para submódulo e LFS que não vieram (`faltas`, no estado do ciclo).
 - Resposta do dono grava a pergunta e a resposta como falas da conversa (`responder`): a tela mostra a pergunta só enquanto ela está aberta.
 - O dono muda o escopo depois do plano: a fala posterior vence o critério antigo do spec. O Dev é mandado atualizar o `spec.md` e o
   `decisoes.md` antes de implementar; o Dev e as conferências recebem as falas do dono desde o último `concluida` do Grill, Produto ou
