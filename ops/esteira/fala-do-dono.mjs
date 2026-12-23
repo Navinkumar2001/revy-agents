@@ -86,11 +86,14 @@ function falaPede(acao, fala, alvo) {
   return false;
 }
 
-// A pergunta de uma linha que o chat faz quando a fala não basta. O "sim" só vale para ela, letra por letra.
-export function perguntaDe(acao, { card, repo }) {
-  if (acao === "criar-repo") return `Criar o repo privado ${repo} para a tarefa #${card.numero}?`;
-  const o = { aprovar: "Aprovar o plano da tarefa", cancelar: "Cancelar a tarefa", desfazer: "Desfazer o que a tarefa mudou, a" }[acao];
-  return `${o} #${card.numero} (${String(card.titulo ?? "").replace(/\s+/g, " ").trim()})?`;
+// A pergunta de uma linha que o chat faz quando a fala não basta, no idioma do dono. O "sim" só vale para ela, palavra por palavra.
+const PERGUNTAS = {
+  pt: { aprovar: "Aprovar o plano da tarefa", cancelar: "Cancelar a tarefa", desfazer: "Desfazer o que mudou na tarefa", "criar-repo": (repo, n) => `Criar o repo privado ${repo} para a tarefa #${n}?` },
+  en: { aprovar: "Approve the plan of task", cancelar: "Cancel task", desfazer: "Undo what changed in task", "criar-repo": (repo, n) => `Create the private repo ${repo} for task #${n}?` },
+};
+export function perguntaDe(acao, { card, repo, idioma = "pt" }) {
+  const p = (PERGUNTAS[idioma] ?? PERGUNTAS.pt)[acao];
+  return typeof p === "function" ? p(repo, card.numero) : `${p} #${card.numero} (${String(card.titulo ?? "").replace(/\s+/g, " ").trim()})?`;
 }
 const ehSim = (fala) => { const p = palavras(normalizar(fala)); return p.length > 0 && p.length <= 5 && !/\?/.test(fala) && p.every((x) => SIM.has(x)); };
 
@@ -100,7 +103,7 @@ export function pediu(acao, { falas = [], ultima = null, card, candidatos = [], 
   const depois = (i) => falas.slice(i + 1).some((f) => { const t = normalizar(f); return PARA.test(t) || /^(nao|no)\b/.test(t); });
   if (falas.length && ehSim(falas[0]) && !depois(0)) {
     const linha = normalizar(String(ultima ?? "").trim().split("\n").at(-1)).replace(/[*_]/g, "");
-    if (linha === normalizar(perguntaDe(acao, { card, repo })).replace(/[*_]/g, "")) return true;
+    if (Object.keys(PERGUNTAS).some((idioma) => linha === normalizar(perguntaDe(acao, { card, repo, idioma })).replace(/[*_]/g, ""))) return true;
   }
   return falas.some((f, i) => falaPede(acao, f, { card, candidatos, repo }) && !depois(i));
 }

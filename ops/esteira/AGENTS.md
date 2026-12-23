@@ -46,10 +46,22 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `avisos.mjs`: uma linha no Telegram quando o card entra em `pr-pronta` ou `travou`, a pergunta, o plano e a resposta. Com `avisarAgente`
   (o painel passa o de `ops/operacao/aviso-de-agente.mjs`), o mesmo evento vai também ao push e ao sino do dono, depois do Telegram e sem mudar
   o que ele devolve. `dizer` só vai além do Telegram com `{ evento }` (`conferir`, `no-ar`, `deploy-falhou`).
+- `tarefas-tools.mjs`: o chat como orquestrador (`esteira.chat: true` na ficha do agente; desligado, tudo como antes). As ferramentas `tarefa_*`
+  (`TOOLS_DE_TAREFA`), a regra do chat (`REGRA_DO_CHAT`) e quando ele vale (`chatLigado`). Quem executa é `site/servidor/tarefas-do-chat.mjs`,
+  pelas mesmas funções da tela; o `brain-mcp.mjs` só leva o pedido ao painel (`ROTA_TAREFAS`).
+- `fala-do-dono.mjs`: se a fala do dono pede aquela ação (`pediu`) e a pergunta que o chat devolve (`perguntaDe`). Funções puras.
+- `conversa-do-chat.mjs`: o que a conversa mostra de cada card: papel (`papeisDe`), ação aberta (`acaoDe`) e avisos (`avisosDoCard`). Funções puras.
 - Rotas do painel: `site/servidor/esteira.mjs` (`/api/esteira/*`), só montam respostas; quem decide é `criarEsteira`.
 
 ## Invariantes
 
+- Card criado pelo chat guarda a conversa de onde veio em `origem`; a `conversa` do card continua sendo a dele (sessão e worktree próprias).
+  A ordem da fila é `coalesce(ordem, numero)`.
+- Aprovar plano, cancelar, desfazer e criar repo pelo chat só valem quando a fala do dono pede, e quem confere é o servidor. A fala vem da mensagem
+  que o painel ou o Telegram recebeu, nunca de argumento do modelo. Sem ela, a ferramenta devolve a pergunta; um "sim" só vale se essa pergunta
+  foi a última linha da resposta anterior. Cada ação vale uma vez por card e por turno. Turno sem fala do dono só lista e mostra.
+- O token do chat é de um turno e morre com ele. No gateway, a chave da conversa vem do gancho do plugin, por cima do modelo.
+- Aviso na conversa sai dos eventos já gravados, com id do fato: não acorda modelo nem se repete no reinício. Volta da revisão ao Dev não é aviso.
 - O estado durável fica no banco (`cards.mjs`); em memória só os processos vivos, as perguntas esperando resposta e os relógios do vigia (`lidasPR`, `alcances`).
 - Card em `fazendo` ou `grill` sem ninguém neste processo (nem rodada, fase, ida para a main, resposta, nem espera da vaga) por dois tiques
   e 30 s volta pelo caminho do `recuperar` (`recuperarPerdidos`). Coisa nova que segure um card em memória entra no `semDono`, senão o
@@ -63,7 +75,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - Segundo plano (`despacharFila`): o primeiro card da fila parte como sempre; outro só com folga agora (memória, CPU, uma vaga de `claude` para o chat)
   e dentro do teto: 1 com 8 GB, 2 com 16 GB, até `freios.processos` com 32 GB. Sem medida, 1. A revisão com os dois lados juntos conta dois processos.
   A etapa com o dono não disputa essas vagas.
-- A ordem é a do número do card. Quem espera folga não é ultrapassado (`cheio`); quem espera um card que mexe no mesmo arquivo do mesmo repo fica em
+- A ordem é a do número do card, ou a que o dono escolheu (`reordenar`). Quem espera folga não é ultrapassado (`cheio`); quem espera um card que mexe no mesmo arquivo do mesmo repo fica em
   `na-fila` com o motivo de `motivoDaEspera`, e quem mexe no arquivo dele espera atrás (`parados`). Entre a última conferência e a reserva não há await.
 - Ordem: Dev, checagem, revisão (Review e Segurança juntas), QA, PR. A revisão é uma rodada só (`iniciarRevisao`): um `despacho`, uma entrada em
   `vivas` (o segundo lado em `entrada.par`), um Parar para os dois. Sem vaga, processo ou memória para dois (`cabemDois`), um roda depois do outro.

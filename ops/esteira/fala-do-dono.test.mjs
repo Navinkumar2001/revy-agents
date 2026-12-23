@@ -44,6 +44,7 @@ test("sim: só confirma quando a última fala do chat fez a pergunta exata desta
   const q = (acao, card = login) => perguntaDe(acao, { card });
   for (const f of ["sim", "Sim!", "pode", "ok, pode sim", "yes"]) assert.equal(ve("aprovar", f, { ultima: `O plano ficou pronto.\n${q("aprovar")}`, candidatos: dois }), true, f);
   assert.equal(ve("cancelar", "sim", { ultima: q("cancelar") }), true);
+  assert.equal(ve("cancelar", "yes", { ultima: perguntaDe("cancelar", { card: login, idioma: "en" }) }), true);
   assert.equal(ve("cancelar", "sim", { ultima: q("aprovar") }), false);
   assert.equal(ve("aprovar", "sim", { ultima: q("aprovar", botao), candidatos: dois }), false);
   assert.equal(ve("aprovar", "sim", { ultima: `${q("aprovar")} Ou prefere mudar?` }), false);

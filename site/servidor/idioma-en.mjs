@@ -733,6 +733,8 @@ export default {
   "critério {0} sem resultado no qa.md": "criterion {0} has no result in qa.md",
   "critério {0} repetido no qa.md": "criterion {0} appears twice in qa.md",
   "critério {0} sem evidência": "criterion {0} has no evidence",
+  "Este card não está na fila.": "This card is not in the queue.",
+  "Lugar na fila inválido.": "Invalid place in the queue.",
   "review.md sem a seção Findings": "review.md has no Findings section",
   "seguranca.md sem a seção Findings": "seguranca.md has no Findings section",
   "a seção Findings do {0} está vazia; sem achado, escreva None.": "the Findings section of {0} is empty; with no findings, write None.",

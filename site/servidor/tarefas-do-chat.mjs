@@ -10,6 +10,7 @@
 // - a tarefa é da mesma pessoa e do mesmo agente da conversa; a dos outros responde como se não existisse.
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { agenteDaEntrada, lerAgentes, pessoaDaEntrada } from "../../ops/agente/agentes.mjs";
+import { idiomaDaPessoa } from "../../ops/agente/idioma.mjs";
 import { erro } from "../../ops/comum/util.mjs";
 import { evento, lerCard, listarCards } from "../../ops/esteira/cards.mjs";
 import { DESFAZER, ehUmSim } from "../../ops/esteira/esteira.mjs";
@@ -129,7 +130,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
   async function exigirPedido(t, acao, card, candidatos, repo = null) {
     const chave = `${acao}:${card.numero}`;
     if (!t.feitas.has(chave) && pediu(acao, { falas: t.falas(), ultima: await ultimaDoChat(t), card, candidatos, repo })) return () => t.feitas.add(chave);
-    const pergunta = perguntaDe(acao, { card, repo });
+    const pergunta = perguntaDe(acao, { card, repo, idioma: idiomaDaPessoa(raiz, t.pessoa) });
     throw erro(409, t.telegram
       ? `Não fiz: a mensagem do dono não pede isso com clareza. Peça para ele escrever ${{ aprovar: `"aprova a #${card.numero}"`, cancelar: `"cancela a #${card.numero}"`, desfazer: `"desfaz a tarefa #${card.numero}"`, "criar-repo": `"cria o repo ${repo}"` }[acao]}.`
       : `Não fiz: a mensagem do dono neste turno não pede isso com clareza. Termine a sua resposta com esta pergunta, sem mudar nada, na última linha: ${pergunta}`);
@@ -198,7 +199,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       if (!espera(c)) throw erro(409, `A tarefa #${c.numero} não está esperando aprovação.`);
       const feito = await exigirPedido(t, "aprovar", c, await candidatas(t, c, espera));
       // O plano que ele aprova é o que existia quando escreveu.
-      if (new Date(c.atualizado).getTime() > t.ultimaFala()) throw erro(409, `O plano da tarefa #${c.numero} mudou depois da mensagem do dono. Mostre o plano e termine com esta pergunta na última linha: ${perguntaDe("aprovar", { card: c })}`);
+      if (new Date(c.atualizado).getTime() > t.ultimaFala()) throw erro(409, `O plano da tarefa #${c.numero} mudou depois da mensagem do dono. Mostre o plano e termine com esta pergunta na última linha: ${perguntaDe("aprovar", { card: c, idioma: idiomaDaPessoa(raiz, t.pessoa) })}`);
       feito();
       aoTocar(t, c.numero);
       await escrever(t, "aprovar", { numero: c.numero });

@@ -11,6 +11,7 @@ Roda o `claude` oficial para o painel (Claude Code no chat), para a esteira e pa
   `Agent` dentro de ajudante e `run_in_background`. Regra e modelo do ajudante em `ops/agente/ajudantes.mjs`.
 - `memoria-mcp.mjs`, `rotina-mcp.mjs`, `equipe-mcp.mjs`: o brain-mcp com uma fatia só (`BRAIN_MCP_SO`), no `--mcp-config` do chat.
   `equipe` dá o `perguntar_ao_agente` (só no chat, nunca na etapa do card); a chave da conversa vai em `BRAIN_MCP_CHAVE`.
+  `tarefas` dá as `tarefa_*` ao chat com `esteira.chat` (`ops/esteira/tarefas-tools.mjs`): a sessão só lê (`configuracaoDoChatDeTarefas`).
 - `login.mjs`, `contas.mjs`: login e conta por assinatura. `repos.mjs`, `escopos.mjs`: repos citados e escopo de escrita.
 - `repo-qualquer.mjs`: o que o `ciclo.mjs` precisa para servir a qualquer repo: branch padrão perguntada ao GitHub, repo vazio (primeiro commit na padrão), submódulos, Git LFS, pastas de instalação fora do commit (no `info/exclude` do clone) e `criarRepoPrivado`. O clone é inteiro: o parcial buscaria arquivo no meio do trabalho, sem credencial.
 - `rotina-gh.mjs`, `rotina-decisao.mjs`, `rotina-hook.mjs`: o Bash do `claude` da rotina por evento. `rotina-gh` classifica o comando
