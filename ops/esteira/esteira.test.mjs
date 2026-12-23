@@ -2197,6 +2197,8 @@ const SPEC2 = "# Spec\n\nExporta o relatório.\n\n## Critérios de aceite\n\n1. 
 const UB = "AcmeLabs/caixa-de-ferramentas";
 const MOTIVO_UB = qaBarrado(UB, { qaBarrado: [UB] });
 const etapasDe = (m) => m.chamadas.map((c) => c.etapa);
+// O Review e a Segurança partem juntos: quem chega primeiro ao `claude` varia. Aqui o Review vem antes.
+const emOrdem = (chamadas) => chamadas.map((c, i) => (c.etapa === "seguranca" && chamadas[i + 1]?.etapa === "review" ? chamadas[i + 1] : c.etapa === "review" && chamadas[i - 1]?.etapa === "seguranca" ? chamadas[i - 1] : c));
 const escrever = (o, nome, texto) => writeFileSync(join(o.extraDirs[0], nome), texto);
 
 test("tudo ligado: um tique roda Dev, Review e QA, nessa ordem, e o card fica pr-pronta com os critérios do QA e No findings.", { skip: semBanco }, async (t) => {
@@ -2929,8 +2931,8 @@ test("trava: rápida que mexe em login sobe para cuidadosa e ganha a revisão in
   await rodada(m);
   const c = await lerCard(banco, card.numero);
   assert.deepEqual([c.estado, c.nivel, c.nivelMinimo], ["pr-pronta", "cuidadosa", "cuidadosa"]);
-  assert.deepEqual(m.chamadas.map((x) => x.etapa), ["dev", "review", "seguranca", "qa"]);
-  assert.match(m.chamadas[1].texto, /^\/code-review/);
+  assert.deepEqual(emOrdem(m.chamadas).map((x) => x.etapa), ["dev", "review", "seguranca", "qa"]);
+  assert.match(emOrdem(m.chamadas)[1].texto, /^\/code-review/);
   assert.deepEqual(await niveis(banco, card.numero), [{ de: "rapida", para: "cuidadosa", por: "sensivel", arquivos: ["site/servidor/login.mjs"] }]);
   assert.equal((await andamentos(banco, card.numero)).filter((x) => x === MAIS_CUIDADO).length, 1);
 });
@@ -2978,15 +2980,15 @@ test("trava: vale na volta aberta por mensagem com a PR pronta, e não desce qua
   m.git.mudados = ["src/senha.mjs"];
   await m.esteira.mensagem({ numero: card.numero, texto: "muda a senha também" });
   await rodada(m); await rodada(m);
-  assert.deepEqual(m.chamadas.map((x) => x.etapa), ["dev", "review", "seguranca", "qa"]);
+  assert.deepEqual(emOrdem(m.chamadas).map((x) => x.etapa), ["dev", "review", "seguranca", "qa"]);
   assert.doesNotMatch(m.chamadas[0].texto, /tarefa rápida|\/implement/, "o pedido segue o de quem só responde");
-  assert.match(m.chamadas[1].texto, /^\/code-review/);
+  assert.match(emOrdem(m.chamadas)[1].texto, /^\/code-review/);
   m.git.mudados = ["src/a.mjs"];
   await m.esteira.mensagem({ numero: card.numero, texto: "desfaz a senha" });
   await rodada(m); await rodada(m);
   const c = await lerCard(banco, card.numero);
   assert.deepEqual([c.estado, c.nivel, c.nivelMinimo], ["pr-pronta", "cuidadosa", "cuidadosa"]);
-  assert.deepEqual(m.chamadas.slice(4).map((x) => x.etapa), ["dev", "review", "seguranca", "qa"]);
+  assert.deepEqual(emOrdem(m.chamadas.slice(4)).map((x) => x.etapa), ["dev", "review", "seguranca", "qa"]);
   assert.equal((await niveis(banco, card.numero)).length, 1);
 });
 
@@ -4948,7 +4950,7 @@ test("trocarEsforco: a etapa rodando termina no esforço antigo e a seguinte já
   const card = await cardEm(m, banco, { nivel: "cuidadosa", modelo: "claude-code", esforco: "high" });
   numero = card.numero;
   await rodada(m);
-  assert.deepEqual(m.chamadas.map((x) => [x.etapa, x.card.esforco]), [["dev", "high"], ["review", "low"], ["seguranca", "low"], ["qa", "low"]]);
+  assert.deepEqual(emOrdem(m.chamadas).map((x) => [x.etapa, x.card.esforco]), [["dev", "high"], ["review", "low"], ["seguranca", "low"], ["qa", "low"]]);
   assert.deepEqual([trocado.esforco, trocado.modelo], ["low", "claude-code"]);
   const linhas = (await tipos(banco, numero, "andamento")).map((e) => e.dados.texto);
   assert.ok(linhas.includes("Esforço trocado para Baixo; vale a partir da próxima etapa."), linhas.join("\n"));

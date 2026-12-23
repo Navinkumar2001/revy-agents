@@ -266,6 +266,6 @@ comBanco("Segurança desligada: a normal não a roda, a cuidadosa roda; a rápid
     const c = await m.card({ nivel });
     await m.rodada();
     assert.equal((await m.ler(c)).estado, "pr-pronta", nivel);
-    assert.deepEqual(m.etapas(), esperado, nivel);
+    assert.deepEqual(m.etapas().sort(), esperado.sort(), nivel);
   }
 });
