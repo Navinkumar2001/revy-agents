@@ -79,6 +79,7 @@ test("voltou: o commit que o deploy desfez; pedido mais novo que a volta é subi
   assert.deepEqual(sit(e), { fase: "voltou", sha: "M1" });
   assert.deepEqual(sit(e, { pular: { sha: "M1", quando: iso(AGORA) } }), { fase: "subindo" });
   assert.deepEqual(sit(e, { pular: { sha: "M1", quando: iso(AGORA - 2 * MIN) } }), { fase: "voltou", sha: "M1" });
+  assert.deepEqual(sit({ ...e, caidos: ["painel"] }), { fase: "caido", servicos: ["painel"] }, "a volta também falhou");
   assert.equal(sit({ ...e, voltou: { sha: "M2", quando: iso(AGORA) } }).fase, "na-main");
   assert.equal(sit({ ...e, segurando: { sha: "M1", desde: iso(AGORA) } }).fase, "segurando", "o conserto a caminho vale mais");
 });

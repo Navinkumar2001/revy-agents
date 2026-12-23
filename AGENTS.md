@@ -84,7 +84,7 @@ Detalhe e modelo de permissão em `docs/arquitetura.md`. Resumo:
 ## Deploy e limites
 
 - **Sem merge na main sem o "sim" do dono.** Trabalhe em branch e abra PR; não faça merge nem push direto.
-- **A main se publica sozinha:** a VPS roda `ops/operacao/deploy.mjs` pelo timer `brain-deploy` e puxa a main depois de 10 minutos de espera (um revert nesse meio recomeça a contagem). Trate todo commit na main como produção.
+- **A main se publica sozinha:** a VPS roda `ops/operacao/deploy.mjs` pelo timer `brain-deploy` e puxa a main depois de 10 minutos de espera (um revert nesse meio recomeça a contagem). No `config/cliente.json`, `esperarTestes` troca a espera pelo `testes.yml` verde e `voltarSozinho` desfaz o deploy que derruba o painel ou o gateway. Trate todo commit na main como produção.
 - **Nunca edite `~/motor` na VPS.** O deploy guarda em `~/motor-patches/` o que foi mexido à mão e volta ao oficial.
 - Mudança que reinicia o painel é decidida por `planejar` em `deploy.mjs`: o fecho de imports de `site/servidor/server.mjs`.
 - Escrita em sistema externo (email, GitHub do cliente, etc.) pede aprovação; veja `ops/aprovacao/`.

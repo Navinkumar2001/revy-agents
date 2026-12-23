@@ -95,6 +95,9 @@ export const EN = {
   "O banco não volta: se já rodou, ficou com {0}.": "The database doesn't go back: if it already ran, it kept {0}.",
   "Depois do deploy de {0}, {1} não está de pé.": "After the deploy of {0}, {1} is not up.",
   "Log na VPS: {0}. O conserto entra como commit novo na main do motor.": "Log on the server: {0}. The fix goes in as a new commit on the engine's main.",
+  // suite-noturna.mjs
+  "suíte noturna não rodou": "the nightly tests didn't run",
+  "Os testes da noite não rodaram: o GitHub recusou. Confira Billing.": "Last night's tests didn't run: GitHub refused them. Check Billing.",
   // timer.mjs e git-sync.mjs
   "erro: tarefa {0} ({1}): {2}": "error: task {0} ({1}): {2}",
   "erro: {0}": "error: {0}",

@@ -868,6 +868,17 @@ test("esperarTestes: checkout destacado ou com commit local volta ao que estava 
   assert.equal(alertas.length, 2, "não repete");
 });
 
+test("esperarTestes desligado com um commit esperando: volta a valer a hora em que ele chegou", async (t) => {
+  const { c, ws, o } = comGh(t, { esperarTestes: true });
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 5;\n" }, "Change a");
+  await rodarDeploy({ ...o, agora: T0 + MIN });
+  escrever(ws.dir, "config/cliente.json", JSON.stringify({ canalMotor: "main" }));
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 2 * MIN })).puxou, "segurando");
+  assert.deepEqual(Object.keys(lerJson(c, "brain-deploy.json").segurando), ["sha", "desde"]);
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 11 * MIN })).puxou, "puxou");
+});
+
 test("esperarTestes desligado (o padrão): nenhuma chamada ao gh e a espera de 10 min de sempre", async (t) => {
   const { c, o, gh, alertas } = comGh(t, {});
   await rodarDeploy({ ...o, agora: T0 });
