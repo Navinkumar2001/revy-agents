@@ -32,6 +32,10 @@
 //   5. confere a sintaxe dos arquivos mudados e importa as entradas do painel e do navegador; falhou, nada reinicia, o
 //      que roda segue como estava e o alerta vai para o tópico Alertas. O mesmo HEAD só é tentado de novo em 15 min.
 //   6. reinicia, espera alguns segundos e confere `is-active`. Deu certo: só o journal registra; serviço que não voltou alerta.
+//   7. com `voltarSozinho` no cliente.json (pastas separadas), o painel também tem de responder HTTP, e painel ou gateway que
+//      não ficou de pé com motor novo faz o checkout voltar ao commit anterior: npm ci, units e config de novo, restart e aviso.
+//      O commit desfeito fica em `voltou` e só sobe de novo com "Publicar agora". O banco não volta: `migrar` só olha as
+//      migrações que o código traz e ignora as que o banco tem a mais, então o código anterior sobe.
 //
 // Uso:
 //   node --env-file=.env ops/operacao/deploy.mjs            o que a unit chama
@@ -49,8 +53,9 @@ import { arquivoDoMarcador, painelOcupado } from "./ocupado.mjs";
 import { gerarUnits } from "./servico.mjs";
 import { ambienteComRaizes, mesmaPasta, raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
+import { urlDoPainel } from "../comum/portas.mjs";
 // Import em ciclo (estado-do-deploy importa SEGURAR_MS daqui): seguro, nenhum dos dois usa o outro ao carregar.
-import { lerPedidoDePular, repoDoMotor } from "./estado-do-deploy.mjs";
+import { forcaAVolta, lerPedidoDePular, repoDoMotor } from "./estado-do-deploy.mjs";
 import { ambienteGit } from "../claude-code/git-seguro.mjs";
 import { testesDoCommit } from "./testes-do-github.mjs";
 
@@ -276,13 +281,15 @@ function puxar({ gitDir, git, agora, travado = false, podeAvancar = () => true }
 
 // Motor por canal (config/cliente.json, canalMotor): `main` segue a main como hoje; `estavel` vai até a tag
 // `estavel` e para nela (o checkout fica destacado na tag).
-export function puxarMotor({ git, gitDir, canal, agora, travado = false, podeAvancar }) {
+// `recusado(sha)`: o commit que já derrubou um serviço e foi desfeito (só o canal estavel usa; no main é o podeAvancar).
+export function puxarMotor({ git, gitDir, canal, agora, travado = false, podeAvancar, recusado = () => false }) {
   if (canal !== "estavel") return puxar({ gitDir, git, agora, travado, podeAvancar });
   if (existsSync(join(gitDir, "brain-sync-pausado"))) return "pausado";
   if (git(["fetch", "-q", "--force", "origin", "tag", "estavel"]).status !== 0) return "offline";
   const tag = git(["rev-parse", "-q", "--verify", "estavel^{commit}"]).stdout.trim();
   if (!tag) return "sem-remoto";
   if (git(["rev-parse", "HEAD"]).stdout.trim() === tag) return "em-dia";
+  if (recusado(tag)) return "segurando";
   return git(["checkout", "-q", "--detach", "estavel"]).status === 0 ? "puxou" : "espera-o-git-sync";
 }
 
@@ -346,6 +353,18 @@ function avisoDosTestes(sha, { estado, jobs = [], link }) {
   };
 }
 
+// O painel está vivo? Qualquer resposta HTTP serve (até 500 ou o login). Sem resposta em ~35 s, não.
+export async function painelResponde({ url = urlDoPainel(), dormir, tentativas = 12 }) {
+  for (let i = 0; i < tentativas; i++) {
+    if (i) await dormir(3000);
+    try {
+      await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(5000) });
+      return true;
+    } catch { /* ainda subindo, ou caiu */ }
+  }
+  return false;
+}
+
 export async function rodarDeploy({
   raiz,
   workspace = raizDoWorkspace(),
@@ -363,6 +382,7 @@ export async function rodarDeploy({
   gerar = gerarUnitsDoCheckout,
   soPlano = false,
   segurarMs = 0,
+  painelResponde: responde = () => painelResponde({ dormir }),
 }) {
   // `raiz` é o checkout do motor. Trava, estado e fecho são dele; o workspace o deploy só observa (quem puxa e
   // empurra os dados é o git-sync). Num repo só (`mesma`), o workspace é a própria raiz e tudo é como antes.
@@ -390,7 +410,9 @@ export async function rodarDeploy({
       return null;
     }
   };
+  const recusado = (sha) => estado.voltou?.sha === sha && !forcaAVolta(pular, estado.voltou);
   const podeAvancar = (sha) => {
+    if (estado.voltou?.sha === sha) return !recusado(sha);
     if (cliente.esperarTestes) {
       if (pular?.sha === sha) return true;
       const s = estado.segurando?.sha === sha ? estado.segurando : { sha, desde: quando };
@@ -418,11 +440,11 @@ export async function rodarDeploy({
       let mexido = null, desvio = null;
       try {
         mexido = guardarMexido({ git, pastaPatches, agora });
-        puxou = puxarMotor({ git, gitDir, canal: cliente.canalMotor, agora, travado: true, podeAvancar });
+        puxou = puxarMotor({ git, gitDir, canal: cliente.canalMotor, agora, travado: true, podeAvancar, recusado });
         if (cliente.canalMotor === "main" && puxou !== "offline") {
           // Commit que ainda não pode subir não entra por aqui: o desvio volta para o que está no ar.
           const passou = ["em-dia", "puxou", "espera-o-git-sync"].includes(puxou);
-          const alvo = !cliente.esperarTestes ? null : passou ? git(["rev-parse", "origin/main"]).stdout.trim() : estado.motor;
+          const alvo = !cliente.esperarTestes && !estado.voltou ? null : passou ? git(["rev-parse", "origin/main"]).stdout.trim() : estado.motor;
           desvio = realinharComMain({ git, pastaPatches, agora, alvo });
           if (desvio) puxou = "realinhou";
         }
@@ -457,7 +479,10 @@ export async function rodarDeploy({
   if (!head) return { status: "sem-head", puxou };
   const headWs = mesma ? null : gitWs(["rev-parse", "HEAD"]).stdout.trim() || null;
   // Motor ainda esperando continua esperando quando o workspace sobe antes dele.
-  const ainda = estado.segurando && estado.segurando.sha !== head ? { segurando: estado.segurando } : {};
+  const ainda = {
+    ...(estado.segurando && estado.segurando.sha !== head && { segurando: estado.segurando }),
+    ...(estado.voltou && estado.motor === head && { voltou: estado.voltou }),
+  };
   const anotar = (extra = {}) => ({ motor: head, ...(headWs ? { workspace: headWs } : {}), quando, ...ainda, ...extra });
   if (!estado.motor) {
     if (!soPlano) gravar(anotar());
@@ -530,8 +555,25 @@ export async function rodarDeploy({
     gravar({ ...estado, aplicando: { sha: chave, desde: quando } });
   } catch { /* só perde o aviso de "subindo agora" */ }
 
+  const npmCi = () => executar("npm", ["ci", "--no-audit", "--no-fund"], { cwd: motor, timeout: 15 * 60 * 1000 });
+  const gerarConfig = () => executar("bash", [join(motor, "ops", "agente", "gateway.sh"), "config", "validate"], { cwd: ws, env: ambienteComRaizes(ws, { motor }) });
+  const systemctl = (...args) => executar("systemctl", ["--user", ...args], {}).status === 0;
+  const unit = (n) => `${cliente.prefixoUnits}${n}.service`;
+  // Reinicia, espera e devolve quem não ficou de pé.
+  const subir = async (reiniciar, tentar) => {
+    const naoReiniciou = reiniciar.filter((n) => !systemctl("restart", unit(n)));
+    for (const n of tentar) systemctl("try-restart", unit(n));
+    if (reiniciar.length) await dormir(esperarMs);
+    const caidos = reiniciar.filter((n) => naoReiniciou.includes(n) || !systemctl("is-active", "--quiet", unit(n)));
+    // is-active segundos depois do restart ainda não prova o painel: ele pode morrer ao abrir a porta e o systemd o subir em laço.
+    if (cliente.voltarSozinho && reiniciar.includes("painel") && !caidos.includes("painel") && !(await responde())) caidos.push("painel");
+    return caidos;
+  };
+  // Serviço que já estava caído e este deploy não reiniciou segue na lista até voltar.
+  const seguemCaidos = (reiniciados) => (Array.isArray(estado.caidos) ? estado.caidos : []).filter((n) => ORDEM.includes(n) && !reiniciados.includes(n) && !systemctl("is-active", "--quiet", unit(n)));
+
   if (plano.npm) {
-    const r = executar("npm", ["ci", "--no-audit", "--no-fund"], { cwd: motor, timeout: 15 * 60 * 1000 });
+    const r = npmCi();
     if (r.status !== 0) return falhar(`npm ci falhou: ${ultimaLinha(r)}`);
   }
   for (const f of plano.checar) {
@@ -552,20 +594,53 @@ export async function rodarDeploy({
     }
   }
   if (plano.configDoGateway) {
-    const r = executar("bash", [join(motor, "ops", "agente", "gateway.sh"), "config", "validate"], { cwd: ws, env: ambienteComRaizes(ws, { motor }) });
+    const r = gerarConfig();
     if (r.status !== 0) return falhar(`a config nova do gateway não passou: ${ultimaLinha(r)}`);
   }
 
   const reiniciar = ORDEM.filter((n) => plano.reiniciar.includes(n) || units.reiniciar.includes(n));
-  const naoReiniciou = reiniciar.filter((n) => executar("systemctl", ["--user", "restart", `${cliente.prefixoUnits}${n}.service`], {}).status !== 0);
-  for (const n of tentarComUnits(plano.tentar, units.mudadas, cliente.prefixoUnits)) executar("systemctl", ["--user", "try-restart", `${cliente.prefixoUnits}${n}.service`], {});
-  if (reiniciar.length) await dormir(esperarMs);
-  const caidos = reiniciar.filter((n) => naoReiniciou.includes(n) || executar("systemctl", ["--user", "is-active", "--quiet", `${cliente.prefixoUnits}${n}.service`], {}).status !== 0);
+  const caidos = await subir(reiniciar, tentarComUnits(plano.tentar, units.mudadas, cliente.prefixoUnits));
+  const linhaDoLog = (nomes) => `Log na VPS: ${nomes.map((n) => join(pastaDeEstado(ws), `brain-servico-${n}.log`)).join(", ")}. O conserto entra como commit novo na main do motor.`;
+
+  // Volta o motor ao último commit que subiu. O que já estava caído antes não conta: o commit anterior também não o levantava.
+  if (cliente.voltarSozinho && !mesma && motorMudou && caidos.some((n) => ["painel", "gateway"].includes(n) && !estado.caidos?.includes(n))) {
+    const anterior = estado.motor, para = anterior.slice(0, 7), voltou = { sha: head, quando };
+    // Anotado antes de mexer: se o processo morrer no meio, a próxima rodada não puxa o commit ruim de novo.
+    gravar({ motor: anterior, ...(estado.workspace && { workspace: estado.workspace }), quando: estado.quando, ...ainda, voltou, caidos, aplicando: { sha: chave, desde: quando } });
+    const passo = (nome, r) => { if (r.status !== 0) throw new Error(`${nome} falhou: ${ultimaLinha(r)}`); };
+    let motivo = null, subidos = reiniciar, depois = caidos;
+    try {
+      passo("git reset", git(["reset", "-q", "--hard", anterior]));
+      const p = planejar(motor, doMotor, { workspace: ws });
+      if (p.npm) passo("npm ci", npmCi());
+      const u = plano.units || p.units ? sincronizarUnits({ motor, workspace: ws, destino: destinoUnits, node, executar, gerar }) : { mudadas: [], reiniciar: [] };
+      subidos = ORDEM.filter((n) => [...reiniciar, ...p.reiniciar, ...u.reiniciar].includes(n));
+      if (p.configDoGateway && !subidos.includes("gateway")) passo("a config do gateway", gerarConfig());
+      depois = await subir(subidos, tentarComUnits([...plano.tentar, ...p.tentar], u.mudadas, cliente.prefixoUnits));
+      if (depois.length) motivo = `${depois.join(", ")} não está de pé`;
+    } catch (e) {
+      motivo = e.message;
+    }
+    // Vale o que ficou no disco: se nem o git voltou, é o commit ruim, e a próxima rodada não tenta tudo de novo.
+    const parados = [...seguemCaidos(subidos), ...depois];
+    gravar(anotar({ motor: git(["rev-parse", "HEAD"]).stdout.trim() || head, voltou, ...(parados.length && { caidos: parados }) }));
+    const migracoes = doMotor.filter((f) => f.startsWith("ops/comum/banco/migracoes/")).map((f) => basename(f));
+    await alertar({
+      chave: `deploy:voltou:${head}:${quando}`,
+      assunto: motivo ? `deploy ${curto}: a volta para ${para} falhou` : `deploy ${curto} desfeito: voltei para ${para}`,
+      linhas: [
+        `Depois do deploy de ${curto}, ${caidos.join(", ")} não está de pé.`,
+        motivo ? `Tentei voltar para ${para} e não deu: ${motivo}. Parei aqui.` : `Voltei para ${para} e está de pé. ${curto} não sobe de novo sozinho; commit novo sobe.`,
+        ...assuntos.map((a) => `- ${a}`),
+        migracoes.length && `O banco não volta: se já rodou, ficou com ${migracoes.join(", ")}.`,
+        linhaDoLog(caidos),
+      ].filter(Boolean),
+    });
+    return { status: motivo ? "caiu" : "voltou", puxou, sha: head, voltouPara: anterior, caidos, ...(motivo && { motivo }) };
+  }
 
   // Aplicado mesmo com serviço caído: tentar de novo o mesmo HEAD não ajuda, o conserto vem num commit novo.
-  // Serviço que já estava caído e este deploy não reiniciou segue na lista até voltar.
-  const aindaCaidos = (Array.isArray(estado.caidos) ? estado.caidos : []).filter((n) => ORDEM.includes(n) && !reiniciar.includes(n) && executar("systemctl", ["--user", "is-active", "--quiet", `${cliente.prefixoUnits}${n}.service`], {}).status !== 0);
-  const parados = [...aindaCaidos, ...caidos];
+  const parados = [...seguemCaidos(reiniciar), ...caidos];
   gravar(anotar(parados.length ? { caidos: parados } : {}));
   const feito = [
     reiniciar.length && `reiniciei ${reiniciar.join(", ")}`,
@@ -575,7 +650,7 @@ export async function rodarDeploy({
     plano.configDoGateway && "gerei a config do gateway",
   ].filter(Boolean);
   if (caidos.length) {
-    await alertar({ chave: `deploy:caiu:${head}`, assunto: `deploy ${curto}: ${caidos.join(", ")} não voltou`, linhas: [`Depois do deploy de ${curto}, ${caidos.join(", ")} não está de pé.`, ...assuntos.map((a) => `- ${a}`), `Log na VPS: ${caidos.map((n) => join(pastaDeEstado(ws), `brain-servico-${n}.log`)).join(", ")}. O conserto entra como commit novo na main do motor.`] });
+    await alertar({ chave: `deploy:caiu:${head}`, assunto: `deploy ${curto}: ${caidos.join(", ")} não voltou`, linhas: [`Depois do deploy de ${curto}, ${caidos.join(", ")} não está de pé.`, ...assuntos.map((a) => `- ${a}`), linhaDoLog(caidos)] });
   }
   // Deploy que deu certo não alerta: eram vários por dia no tópico Alertas e no sino, abafando o que importa.
   // Fica só no journal (a linha JSON do fim deste arquivo, com `feito`).
@@ -592,7 +667,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const r = await rodarDeploy({ raiz, soPlano: process.argv.includes("--plano"), segurarMs: SEGURAR_MS });
     // Rodada sem novidade não enche o log: uma por minuto.
     if (!(r.status === "em-dia" && ["em-dia", "offline", "segurando"].includes(r.puxou))) console.log(JSON.stringify({ quando: new Date().toISOString(), ...r }));
-    process.exit(r.status === "falhou" || r.status === "caiu" ? 2 : 0);
+    process.exit(["falhou", "caiu", "voltou"].includes(r.status) ? 2 : 0);
   } catch (e) {
     console.error(`deploy: ${e.message}`);
     process.exit(1);

@@ -30,8 +30,11 @@ export function lerPedidoDePular(pasta) {
 
 // O que o testes.yml disse do sha que segura (deploy.mjs, `esperarTestes`), na fase que a tela mostra.
 const FASE_DOS_TESTES = { rodando: "esperando-testes", falhou: "testes-falharam", "nao-rodou": "testes-nao-rodaram" };
-// As fases em que "Publicar agora" libera o commit, além da espera por hora ("segurando").
-export const ESPERAS_SEM_HORA = new Set(Object.values(FASE_DOS_TESTES));
+// As fases em que "Publicar agora" libera o commit, além da espera por hora ("segurando"). "voltou": derrubou um serviço e o deploy o desfez.
+export const ESPERAS_SEM_HORA = new Set([...Object.values(FASE_DOS_TESTES), "voltou"]);
+
+// O dono pediu de novo o commit desfeito? Só o pedido feito depois da volta conta: o de antes já foi atendido, e valer de novo seria um laço.
+export const forcaAVolta = (pular, voltou) => pular?.sha === voltou.sha && ms(pular.quando) > ms(voltou.quando);
 
 // Puro. `contem(sha)`: true se `sha` contém o commit do card, false se não, null se a VPS ainda não tem o commit (conta como não).
 // `pular`: o pedido de pular a espera; só vale para o sha que está segurando.
@@ -47,10 +50,12 @@ export function situacaoDoDeploy({ estado, contem, segurarMs = SEGURAR_MS, canal
   const aplicando = e.aplicando && tem(doMotor(e.aplicando.sha)) && t - ms(e.aplicando.desde) < APLICANDO_MAX_MS;
   const segurando = e.segurando && tem(e.segurando.sha) ? e.segurando : null;
   const sobeAs = segurando ? ms(segurando.desde) + segurarMs : null;
-  if (aplicando || (segurando && ((!segurando.testes && sobeAs <= t) || pular?.sha === segurando.sha))) return { fase: "subindo" };
+  const voltou = e.voltou && tem(e.voltou.sha) ? e.voltou : null;
+  if (aplicando || (!segurando && voltou && forcaAVolta(pular, voltou)) || (segurando && ((!segurando.testes && sobeAs <= t) || pular?.sha === segurando.sha))) return { fase: "subindo" };
   if (e.esperando && tem(doMotor(e.esperando.sha))) return { fase: "esperando-conversa" };
   if (segurando?.testes) return { fase: FASE_DOS_TESTES[segurando.testes.estado] ?? "esperando-testes", sha: segurando.sha };
   if (segurando && Number.isFinite(sobeAs)) return { fase: "segurando", sobeAs: new Date(sobeAs), sha: segurando.sha };
+  if (voltou) return Array.isArray(e.caidos) && e.caidos.length ? { fase: "caido", servicos: e.caidos.map(String) } : { fase: "voltou", sha: voltou.sha };
   // Depois de tudo que é tentativa nova: o commit do conserto também contém o do card.
   if (e.falhou && tem(doMotor(e.falhou.sha))) return { fase: "falhou", motivo: String(e.falhou.motivo ?? "") };
   if (canal === "estavel") return { fase: "proxima-versao" };

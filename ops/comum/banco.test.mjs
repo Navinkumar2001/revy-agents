@@ -37,6 +37,16 @@ test("migrar aplica uma vez, em ordem, e a segunda rodada não faz nada", { skip
   assert.equal(await saude(banco), true);
 });
 
+test("código anterior num banco com migração mais nova: abre e não aplica nada (é o que deixa o deploy voltar sozinho)", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t), novo = mkdtempSync(join(tmpdir(), "migracoes-")), velho = mkdtempSync(join(tmpdir(), "migracoes-"));
+  t.after(() => { for (const p of [novo, velho]) rmSync(p, { recursive: true, force: true }); });
+  for (const p of [novo, velho]) writeFileSync(join(p, "001-a.sql"), "create table a (n int);");
+  writeFileSync(join(novo, "002-b.sql"), "alter table a add column m int;");
+  await migrar(banco, novo);
+  assert.deepEqual(await migrar(banco, velho), []);
+  assert.deepEqual(await migracoesPendentes(banco, velho), []);
+});
+
 test("migração com erro não deixa nada pela metade", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t);
   const pasta = mkdtempSync(join(tmpdir(), "migr-")); t.after(() => rmSync(pasta, { recursive: true, force: true }));

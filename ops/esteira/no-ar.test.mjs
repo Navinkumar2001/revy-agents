@@ -53,10 +53,10 @@ test("esperando os testes, vermelho e não rodou: uma linha por sha, sem Telegra
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(banco), card = await novo(banco);
   await entrou(banco, card);
-  for (const fase of ["esperando-testes", "testes-falharam", "testes-nao-rodaram"]) { m.fase = { fase, sha: C1 }; await m.noAr.olhar(); await m.noAr.olhar(); }
+  for (const fase of ["esperando-testes", "testes-falharam", "testes-nao-rodaram", "voltou"]) { m.fase = { fase, sha: C1 }; await m.noAr.olhar(); await m.noAr.olhar(); }
   assert.deepEqual(await linhas(banco, card), [
     "Entrou na main.", "Esperando os testes para subir.", "Os testes falharam e não subiu. O que estava no ar continua.",
-    "Os testes não rodaram e não subiu. O que estava no ar continua.",
+    "Os testes não rodaram e não subiu. O que estava no ar continua.", "Subiu, mas não ficou de pé. Voltei para a versão anterior.",
   ]);
   assert.deepEqual(m.ditos, []);
 });

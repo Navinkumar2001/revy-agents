@@ -25,7 +25,7 @@ test("situação: cada estado do deploy em palavras", async () => {
     [{ fase: "subindo" }, /subindo agora/], [{ fase: "esperando-conversa" }, /esperando outra conversa/],
     [{ fase: "segurando", sobeAs: new Date("2026-12-13T18:10:00Z") }, /sobe às 15:10/], [{ fase: "na-main" }, /ainda não subiu/], [{ fase: "proxima-versao" }, /próxima versão/],
     [{ fase: "esperando-testes" }, /quando os testes passarem.*"Publicar agora"/], [{ fase: "testes-falharam" }, /não subiu: os testes falharam.*"Publicar agora"/],
-    [{ fase: "testes-nao-rodaram" }, /não rodou os testes.*"Publicar agora"/],
+    [{ fase: "testes-nao-rodaram" }, /não rodou os testes.*"Publicar agora"/], [{ fase: "voltou" }, /voltou para a versão anterior.*"Publicar agora"/],
   ];
   for (const [s, frase] of casos) assert.match(await com(s), frase, s.fase);
 });

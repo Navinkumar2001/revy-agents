@@ -13,6 +13,7 @@ const SEM_HORA = {
   "esperando-testes": "Esperando os testes para subir.",
   "testes-falharam": "Os testes falharam e não subiu. O que estava no ar continua.",
   "testes-nao-rodaram": "Os testes não rodaram e não subiu. O que estava no ar continua.",
+  voltou: "Subiu, mas não ficou de pé. Voltei para a versão anterior.",
 };
 
 const hora = (data) => new Intl.DateTimeFormat("pt-BR", { timeZone: fuso(), hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(data);

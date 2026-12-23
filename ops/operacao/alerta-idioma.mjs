@@ -88,6 +88,11 @@ export const EN = {
   "deploy {0} não subiu": "deploy {0} failed",
   "O que estava rodando continua como estava. Corrija na main; o deploy tenta de novo sozinho.": "What was running stays as it was. Fix it on main; the deploy tries again by itself.",
   "deploy {0}: {1} não voltou": "deploy {0}: {1} didn't come back",
+  "deploy {0} desfeito: voltei para {1}": "deploy {0} undone: back to {1}",
+  "deploy {0}: a volta para {1} falhou": "deploy {0}: going back to {1} failed",
+  "Voltei para {0} e está de pé. {1} não sobe de novo sozinho; commit novo sobe.": "I went back to {0} and it is up. {1} won't go live again by itself; a new commit will.",
+  "Tentei voltar para {0} e não deu: {1}. Parei aqui.": "I tried to go back to {0} and it didn't work: {1}. I stopped here.",
+  "O banco não volta: se já rodou, ficou com {0}.": "The database doesn't go back: if it already ran, it kept {0}.",
   "Depois do deploy de {0}, {1} não está de pé.": "After the deploy of {0}, {1} is not up.",
   "Log na VPS: {0}. O conserto entra como commit novo na main do motor.": "Log on the server: {0}. The fix goes in as a new commit on the engine's main.",
   // timer.mjs e git-sync.mjs

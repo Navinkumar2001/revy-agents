@@ -397,6 +397,7 @@ function notaDaEspera(fase) {
   if (fase === 'esperando-testes') return tx('Sobe sozinho quando os testes passarem.');
   if (fase === 'testes-falharam') return tx('Os testes falharam e não subiu. O que estava no ar continua.');
   if (fase === 'testes-nao-rodaram') return tx('Os testes não rodaram e não subiu. O que estava no ar continua.');
+  if (fase === 'voltou') return tx('Subiu, mas não ficou de pé. Voltei para a versão anterior.');
   return null;
 }
 function pintarPe() {

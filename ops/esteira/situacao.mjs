@@ -28,6 +28,7 @@ function emPalavras(s, agora) {
     case "esperando-testes": return `sobe quando os testes passarem no GitHub. ${SO_O_BOTAO}`;
     case "testes-falharam": return `não subiu: os testes falharam no GitHub. O que estava no ar continua. ${SO_O_BOTAO}`;
     case "testes-nao-rodaram": return `não subiu: o GitHub não rodou os testes. O que estava no ar continua. ${SO_O_BOTAO}`;
+    case "voltou": return `subiu, mas derrubou o painel ou o gateway, e o servidor voltou para a versão anterior. Só commit novo sobe. ${SO_O_BOTAO}`;
     case "proxima-versao": return "sobe na próxima versão";
     case "na-main": return "ainda não subiu";
     default: return null;

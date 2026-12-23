@@ -74,6 +74,15 @@ test("esperando os testes, falharam e não rodaram têm fase própria, sem hora;
   }
 });
 
+test("voltou: o commit que o deploy desfez; pedido mais novo que a volta é subindo, o velho não", () => {
+  const e = { motor: "M0", voltou: { sha: "M1", quando: iso(AGORA - MIN) } };
+  assert.deepEqual(sit(e), { fase: "voltou", sha: "M1" });
+  assert.deepEqual(sit(e, { pular: { sha: "M1", quando: iso(AGORA) } }), { fase: "subindo" });
+  assert.deepEqual(sit(e, { pular: { sha: "M1", quando: iso(AGORA - 2 * MIN) } }), { fase: "voltou", sha: "M1" });
+  assert.equal(sit({ ...e, voltou: { sha: "M2", quando: iso(AGORA) } }).fase, "na-main");
+  assert.equal(sit({ ...e, segurando: { sha: "M1", desde: iso(AGORA) } }).fase, "segurando", "o conserto a caminho vale mais");
+});
+
 test("lerPedidoDePular: ausente, vazio, quebrado ou sem sha é null; válido devolve sha e quando", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pular-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

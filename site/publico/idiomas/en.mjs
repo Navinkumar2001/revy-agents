@@ -2898,5 +2898,6 @@ export default {
   "Sobe sozinho às {0}.": "Goes live by itself at {0}.",
   "Sobe sozinho quando os testes passarem.": "Goes live by itself when the tests pass.",
   "Os testes falharam e não subiu. O que estava no ar continua.": "The tests failed and it didn't go live. The previous version is still running.",
+  "Subiu, mas não ficou de pé. Voltei para a versão anterior.": "It went live but didn't stay up. I went back to the previous version.",
   "Os testes não rodaram e não subiu. O que estava no ar continua.": "The tests didn't run and it didn't go live. The previous version is still running.",
 };
