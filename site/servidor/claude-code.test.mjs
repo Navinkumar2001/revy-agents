@@ -1321,13 +1321,15 @@ for (const comNavegador of [false, true]) {
     assert.ok(!JSON.stringify(mcp).includes('cdp-endpoint'));
     assert.equal(sondas, 0, 'nem olha se o navegador compartilhado está no ar');
     assert.ok(settings.permissions.allow.includes('mcp__navegador__*'));
+    assert.ok(!(settings.hooks?.PreToolUse ?? []).some((h) => h.matcher.includes('navegador')), 'o navegador limpo nunca pergunta');
     assert.equal(existsSync(nav.perfil), false, 'o perfil some no fim da etapa');
     assert.equal(existsSync(nav.saida), true, 'os prints ficam');
   });
 }
 
 test('rodarEtapa sem navegador, conversa em vps-playwright e agente com a conta: o --cdp-endpoint aparece como hoje (dev)', async (t) => {
-  const { mcp, sondas } = await etapaComFalso(t, { comNavegador: true, etapa: 'dev' });
+  const { mcp, sondas, settings } = await etapaComFalso(t, { comNavegador: true, etapa: 'dev' });
+  assert.ok(settings.hooks.PreToolUse.some((h) => h.matcher.includes('navegador')), 'o compartilhado, com o login da pessoa, segue a regra do chat');
   assert.ok(mcp.mcpServers.navegador.args.includes('--cdp-endpoint'));
   assert.equal(sondas, 1);
 });

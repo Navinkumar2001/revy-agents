@@ -105,6 +105,17 @@ test('liberada com navegador: soma mcp__navegador__* e nega só as tools perigos
   assert.deepEqual(s.permissions.deny.filter((r) => r.startsWith('mcp__')), NAVEGADOR_NEGADO);
 });
 
+test('P1: o navegador da conversa entra no hook de aprovação, com e sem conexões; o próprio da etapa (sem vigiaNavegador), não', () => {
+  const s = (extra) => configuracaoDaSessao({ escrita: true, navegador: true, aprovacao: { script: '/a.mjs', args: ['--raiz', '/r'] }, ...hook, reposDir: '/r', ...extra }).hooks;
+  assert.equal(s({ vigiaNavegador: true }).PreToolUse[0].matcher, 'mcp__(?:navegador)__.*');
+  const com = s({ vigiaNavegador: true, conexoes: ['loja'] }).PreToolUse[0];
+  assert.equal(com.matcher, 'mcp__(?:loja|navegador)__.*');
+  assert.match(com.hooks[0].command, /"--conexoes" "loja" \|\| exit 2$/);
+  assert.equal(s({}), undefined);
+  assert.equal(s({ conexoes: ['loja'] }).PreToolUse[0].matcher, 'mcp__(?:loja)__.*');
+  assert.equal(s({ vigiaNavegador: true, navegador: false }), undefined);
+});
+
 test('caixa-de-ferramentas continua só lendo e com o hook', () => {
   const c = configuracaoDaSessao({ repoTravado: true, ...hook, reposDir: '/home/g/repos' });
   assert.deepEqual(c.permissions.allow, ['Read', 'Glob', 'Grep']);

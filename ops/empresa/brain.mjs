@@ -18,11 +18,13 @@ import { pathToFileURL } from "node:url";
 import { EXT_PROJETO, MAX_REFERENCIA, adicionarArquivo, filtrarLinks, lerProjeto, podeVer } from "./projetos.mjs";
 import { exigirSemTelefone, lerCrons, validarAgenteDaRotina, validarHorario } from "../aprovacao/crons.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
-import { lerAgentes, tipoDoAgente } from "../agente/agentes.mjs";
+import { lerAgentes, REVY, tipoDoAgente } from "../agente/agentes.mjs";
 import { moduloLigado } from "../comum/cliente.mjs";
 import { descreverEntrega, descreverExecutor, descreverGatilho, executorDe, validarEntrega, validarExecutor, validarGatilho } from "../rotinas/evento.mjs";
 import { acharSegredos, sync } from "./git-sync.mjs";
 import { bancoPreguicoso, urlDoBanco } from "../comum/banco.mjs";
+import { naTabela } from "../aprovacao/autonomia-banco.mjs";
+import { rotinaDeOutroLigado } from "../aprovacao/autonomia-dos-outros.mjs";
 import { criarFila, filaEmMemoria } from "./fila.mjs";
 import { riscosDaRotina, validarAcoes, versaoDaRotina } from "../aprovacao/rotinas.mjs";
 import { registrarSinal } from "./sinais.mjs";
@@ -172,9 +174,15 @@ export function usarFila(raiz, fila) { filas.set(resolve(raiz), fila); }
 export function temFila(raiz) {
   return filas.has(resolve(raiz)) || Boolean(urlDoBanco({ raiz }));
 }
+const bancos = new Map();
+function bancoDe(raiz) {
+  const chave = resolve(raiz);
+  if (!bancos.has(chave)) bancos.set(chave, bancoPreguicoso({ raiz }));
+  return bancos.get(chave);
+}
 export function filaDe(raiz) {
   const chave = resolve(raiz);
-  if (!filas.has(chave)) filas.set(chave, criarFila(bancoPreguicoso({ raiz })));
+  if (!filas.has(chave)) filas.set(chave, criarFila(bancoDe(raiz)));
   return filas.get(chave);
 }
 
@@ -958,6 +966,11 @@ function fechaDonoEDev(aprovacoes) {
 export async function aprovar(raiz, id, { por, agora = Date.now(), peloPainel = false, direto = false }) {
   exigirPessoa(por);
   exigirId(id);
+  // Escrita direta não muda a rotina de outro agente que age sozinho: quem chama manda à fila (brain-mcp.mjs), e aqui é a trava.
+  if (direto) {
+    const p = await filaDe(raiz).carregar(id);
+    if (p?.tipo === "cron" && p.muda && (await rotinaDeOutroLigado({ raiz, banco: naTabela(bancoDe(raiz)), quem: p.agente ?? REVY, rotina: cronsDe(raiz, p.pessoa).find((c) => c.id === p.muda) }))) throw new Error("a rotina é de outro agente, que age sozinho: o dono confirma no painel");
+  }
   return filaDe(raiz).resolver(id, (proposta) => {
     // O clique do dono no painel vale como o "sim", mesmo em pedido que saiu do chat dele.
     // Quem tem papel de dono (config/pessoas.json) também aprova o próprio pedido: decisão de 10 out 2026.

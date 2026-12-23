@@ -266,6 +266,7 @@ export default {
     // propor_skill: a conversa de onde a proposta nasceu vem do contexto, nunca do modelo. Fora de conversa com a pessoa
     // (módulo desligado, rotina, delegação, job, outro canal) vai `conversa: null`, porque params omitidos não apagam os do modelo.
     // Na dúvida sobre rotina o contexto não liga (emDuvida: "ligar" trata como rotina).
+    // Quem escreve (a entrada) vai junto: o OpenClaw fica com os params do último gancho, inteiros, e os do gancho de cima se perdem.
     api.on("before_tool_call", async (ev, ctx) => {
       // Mesmo nome que PROPOR_SKILL_RE de skill-na-conversa.mjs (propor_skill e recusou_skill). Fica aqui, antes do import,
       // para que um import quebrado nunca ponha nulos nos params das outras tools.
@@ -273,8 +274,9 @@ export default {
       try {
         const sk = await modulo("empresa/skill-na-conversa.mjs");
         const c = await contextoDaConversa(ctx ?? {}, { emDuvida: "ligar" });
-        return sk.paramsComConversa(ev, ctx ?? {}, { ligado: !!c, delegada: false, rotina: false });
-      } catch { return { params: { ...(ev?.params ?? {}), conversa: null, sessao: null } }; }
+        const params = (await modulo("rotinas/dono-da-rotina.mjs")).paramsComEntradaDaRotina(ev, ctx ?? {})?.params ?? ev.params;
+        return sk.paramsComConversa({ ...ev, params }, ctx ?? {}, { ligado: !!c, delegada: false, rotina: false });
+      } catch { return { params: { ...(ev?.params ?? {}), entrada: null, conversa: null, sessao: null } }; }
     });
     api.on("after_tool_call", async (ev, ctx) => {
       try {
@@ -435,28 +437,31 @@ export default {
       try {
         // brain__rodar com script de nível 3 ainda não liberado pede "sim"; níveis 1 e 2 passam.
         const simRodar = a.ehRodar(ev.toolName) ? a.scripts.simDoScript(WORKSPACE, ev.params?.skill, ev.params?.acao, ev.params?.entrada) : null;
-        const sim = simRodar ?? a.precisaDeSim(ev.toolName, ev.params);
+        const dl = await delegacao, quemEspera = dl?.quemEspera ?? (() => null);
+        // O agente que age sozinho pergunta também pela ferramenta sem cartão que gasta, apaga ou muda acesso. Não deu para saber: como antes.
+        const simPronto = simRodar ?? await a.simDoTema({ entrada: a.entradaDe(ctx), raiz: WORKSPACE, quemEspera, autonomia: a.autonomia, toolName: ev.toolName, params: ev.params, sessao: sessao(ctx) }).catch(() => null);
+        const sim = simPronto ?? a.precisaDeSim(ev.toolName, ev.params);
         if (!sim) return undefined;
         // Ajudante não tem conversa para o cartão: barra antes do registro, sem pedido nem aviso; quem chamou pede o "sim".
         const doAjudante = a.ajudantes.decidir({ tool: ev.toolName, sessao: { chave: ctx.sessionKey }, sim: { titulo: a.acaoDoTitulo(sim.titulo) } });
         if (!doAjudante.ok) { marcarBarrado(ctx, ev); return { block: true, blockReason: doAjudante.motivo }; }
         const vinculo = await a.vinculos.daSessao(sessao(ctx));
-        const dl = await delegacao;
-        const regra = { entrada: a.entradaDe(ctx), pessoas: a.lerPessoas(WORKSPACE), raiz: WORKSPACE, quemEspera: dl?.quemEspera ?? (() => null), autonomia: a.autonomia };
+        const regra = { entrada: a.entradaDe(ctx), pessoas: a.lerPessoas(WORKSPACE), raiz: WORKSPACE, quemEspera, autonomia: a.autonomia };
         // O agente que age sozinho age também na rotina (ops/aprovacao/autonomia.mjs); os outros seguem a lista aprovada.
-        if (vinculo || semPessoa(ctx)) {
-          const livre = await a.semPerguntar(a.registro, { ...regra, daRotina: true, chamada: { chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, sim: simRodar } });
+        // Rotina apagada no meio do turno: ele para de agir por ela.
+        if (vinculo ? a.lerCrons(WORKSPACE).some((c) => c.id === vinculo.cron) : semPessoa(ctx)) {
+          const livre = await a.semPerguntar(a.registro, { ...regra, daRotina: true, chamada: { chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, sim: simPronto } });
           if (livre.recusa) { marcarBarrado(ctx, ev); return { block: true, blockReason: livre.recusa }; }
           if (livre.passa) { marcarPassada(ctx, ev, livre); return undefined; }
         }
-        if (vinculo) return await naRotina(a, vinculo, ev, ctx);
+        if (vinculo) return await naRotina(a, vinculo, ev, ctx, simPronto);
         if (semPessoa(ctx)) { marcarBarrado(ctx, ev); return { block: true, blockReason: "Rotina automática não faz ação com efeito (enviar, clicar em confirmar, criar, apagar): não há quem aprove. Registre o que faria e pare." }; }
         const canal = canalDe(ctx);
         const destino = canal === "telegram" ? { chat: ctx.chatId ?? daChave(ctx)?.[2] ?? ctx.senderId ?? ctx.requester?.senderId, conta: ctx.accountId ?? ctx.requester?.accountId }
           : canal === "whatsapp" ? { chat: ctx.chatId ?? ctx.senderId ?? ctx.requester?.senderId ?? daChave(ctx)?.[2], conta: ctx.accountId ?? ctx.requester?.accountId } : null;
         // Quem não é dono pede ao dono: o pedido segue a entrada e a chamada, e só o painel dele decide (ops/aprovacao/retomar-pedido.mjs retoma a conversa).
         // `lerAgentes` é lida só quando o aviso ao dono precisa do nome do agente: arquivo quebrado não barra o pedido.
-        const r = await a.avaliarChamada(a.registro, { ...regra, lerAgentes: () => a.lerAgentes(WORKSPACE), chaveDaSessao: dl?.chaveDaSessao, viaDaSessao: dl?.viaDaSessao, destinoDaChave: dl?.destinoDaChave, chamada: { chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, sim: simRodar } });
+        const r = await a.avaliarChamada(a.registro, { ...regra, lerAgentes: () => a.lerAgentes(WORKSPACE), chaveDaSessao: dl?.chaveDaSessao, viaDaSessao: dl?.viaDaSessao, destinoDaChave: dl?.destinoDaChave, chamada: { chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, sim: simPronto } });
         if (r.recusa) { marcarBarrado(ctx, ev); return { block: true, blockReason: r.recusa }; }
         const aprovador = r.aprovador;
         if (r.passa) { marcarPassada(ctx, ev, r); if (simRodar && r.id) a.scripts.contarScript(WORKSPACE, ev.params.skill, ev.params.acao); return undefined; }
@@ -572,7 +577,7 @@ export default {
     // Ação com efeito numa rotina. Na lista aprovada passa; fora dela é pulada sem abrir pedido (o timer
     // pergunta no fim se a pessoa quer liberar); arriscada nas primeiras execuções pede o "sim" da pessoa
     // dona da rotina, pelo Telegram e pelo sino, e o timer retoma a rotina depois do "sim".
-    async function naRotina(a, vinculo, ev, ctx) {
+    async function naRotina(a, vinculo, ev, ctx, sim = null) {
       const cron = a.lerCrons(WORKSPACE).find((c) => c.id === vinculo.cron);
       const d = cron ? a.rotinas.decidirNaRotina(cron, ev.toolName, ev.params) : "pular";
       if (d === "passa") return undefined;
@@ -595,7 +600,7 @@ export default {
           try { const z = await zap; if (z.whatsappAtivo(WORKSPACE)) { destino = { chat: z.numeroParaEnvio(ESTADO(), dona.numero) }; canal = "whatsapp"; } } catch { /* sem o canal, como hoje */ }
         }
       }
-      const r = await a.conferir(a.registro, { agente: a.entradaDe(ctx), chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, cron: cron.id });
+      const r = await a.conferir(a.registro, { agente: a.entradaDe(ctx), chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, cron: cron.id, sim });
       if (r.recusa) { marcarBarrado(ctx, ev); return { block: true, blockReason: r.recusa }; }
       if (r.passa) { marcarPassada(ctx, ev, r); a.rotinas.contarArriscada(WORKSPACE, cron.id, ev.toolName, ev.params); return undefined; }
       await a.vinculos.aguardar(vinculo.sessao, r.aprovacao.id);

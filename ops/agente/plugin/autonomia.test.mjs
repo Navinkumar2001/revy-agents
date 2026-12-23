@@ -58,12 +58,12 @@ const envio = (para) => ({ toolName: EMAIL, params: { recipient_email: para, sub
 const pedidos = async (banco) => (await banco.consultar("select dados from aprovacoes order by dados->>'criado'")).rows.map((r) => r.dados);
 
 // O hook espera 10 min pela resposta: passar é sair com 0; pedido aberto no banco é a prova de que perguntou.
-const cliDoHook = (ws, mais = []) => [HOOK, "--raiz", ws, "--estado", join(ws, "estado-perfil"), "--entrada", `ana--${AG}`, "--sessao", CONVERSA, "--conexoes", "composio", ...mais];
-async function claude(ws, banco, para, { slug = "GMAIL_SEND_EMAIL", mais = [] } = {}) {
+const cliDoHook = (ws, mais = []) => [HOOK, "--raiz", ws, "--estado", join(ws, "estado-perfil"), "--entrada", `ana--${AG}`, "--sessao", CONVERSA, ...(mais.includes("--conexoes") ? [] : ["--conexoes", "composio"]), ...mais];
+async function claude(ws, banco, para, { slug = "GMAIL_SEND_EMAIL", tool = `mcp__composio__${slug}`, mais = [] } = {}) {
   const antes = (await pedidos(banco)).length;
   const p = spawn(process.execPath, cliDoHook(ws, mais), { env: ambiente(ws, banco) });
   const saiu = new Promise((ok) => p.on("exit", ok));
-  p.stdin.end(JSON.stringify({ hook_event_name: "PreToolUse", tool_use_id: `cc-${para}`, tool_name: `mcp__composio__${slug}`, tool_input: { recipient_email: para } }));
+  p.stdin.end(JSON.stringify({ hook_event_name: "PreToolUse", tool_use_id: `cc-${para}`, tool_name: tool, tool_input: { recipient_email: para } }));
   for (;;) {
     const fim = await Promise.race([saiu, new Promise((r) => setTimeout(r, 200, "ainda"))]);
     if (fim !== "ainda") return fim === 0 ? "passou" : "negou";
@@ -71,6 +71,7 @@ async function claude(ws, banco, para, { slug = "GMAIL_SEND_EMAIL", mais = [] } 
   }
 }
 
+const rotinaDe = (ws, ...ids) => writeFileSync(join(ws, "config", "crons.json"), JSON.stringify(ids.map((id) => ({ id, pessoa: "ana", agente: AG, horario: "0 8 * * *", titulo: "x", prompt: "x" }))));
 const ligar = (banco, agente = AG) => naTabela(async () => banco).ligar({ agente, nascido: "" }, "ana");
 const usos = async (banco) => (await banco.consultar("select alvo, resultado, passou, conta, destino, chamada from registro_uso order by id")).rows;
 const mais = (ev, subject) => ({ ...ev, params: { ...ev.params, subject } });
@@ -93,6 +94,7 @@ test("gateway e Claude Code: contato novo passa sem pedido, apagar pede, o regis
   assert.equal(falhou.status, 0, falhou.stderr);
   assert.deepEqual((await usos(banco)).map((u) => u.resultado), ["ok", "erro"]);
   assert.equal(await claude(ws, banco, "x", { slug: "GMAIL_DELETE_MESSAGE" }), "pediu");
+  rotinaDe(ws, "c1");
   assert.equal(await claude(ws, banco, "rotina@z.com", { mais: ["--rotina", "c1", "--rotina-versao", "v1"] }), "passou", "no turno de rotina também");
   await tabela.desligar({ agente: AG, nascido: "" }, "ana");
   assert.deepEqual(gateway(ws, banco, [["before_tool_call", painel, mais(ev, "y")]]), [true]);
@@ -136,7 +138,7 @@ test("Telegram: \"sempre deixar\" libera a ação só deste agente, com aviso no
 
 test("Telegram e rotina: o agente ligado age; na rotina, apagar segue o caminho de quem pergunta; desligado, a rotina volta à lista aprovada", { skip: semBanco, timeout: 120000 }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true }), ws = montar(t), tabela = naTabela(async () => banco);
-  writeFileSync(join(ws, "config", "crons.json"), JSON.stringify([{ id: "c1", pessoa: "ana", agente: AG, horario: "0 8 * * *", titulo: "x", prompt: "x" }]));
+  rotinaDe(ws, "c1");
   await vinculosNoBanco(async () => banco).marcar("s-rot", { id: "c1", pessoa: "ana" });
   await ligar(banco);
   const rotina = { ...painel, sessionKey: `agent:ana--${AG}:explicit:s-rot`, sessionId: "s-rot", runId: "r8" };
@@ -145,6 +147,73 @@ test("Telegram e rotina: o agente ligado age; na rotina, apagar segue o caminho 
   assert.equal((await pedidos(banco)).length, 0, "fora da lista, a rotina pula e pergunta no fim, como antes");
   await tabela.desligar({ agente: AG, nascido: "" }, "ana");
   assert.deepEqual(gateway(ws, banco, passos), [true, true, true]);
+});
+
+// Um turno só, no mesmo processo: `entre` roda depois do primeiro passo.
+function noMeioDoTurno(ws, banco, passos, entre) {
+  const script = `
+    const handlers = {}, api = { on(n, f) { (handlers[n] ??= []).push(f); }, logger: { error() {}, warn() {} } };
+    const { default: plugin } = await import(${JSON.stringify(PLUGIN)}); plugin.register(api);
+    await new Promise((r) => setTimeout(r, 3000));
+    const saidas = [], { writeFileSync } = await import("node:fs"), { bancoPreguicoso } = await import(${JSON.stringify(pathToFileURL(join(raizDoMotor(), "ops", "comum", "banco.mjs")).href)});
+    for (const [i, [ctx, ev]] of ${JSON.stringify(passos)}.entries()) {
+      if (i === 1) { ${entre} }
+      let barrou = false; for (const f of handlers.before_tool_call) if ((await f(ev, ctx))?.block) barrou = true;
+      saidas.push(barrou);
+    }
+    console.log(JSON.stringify(saidas)); process.exit(0);`;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env: ambiente(ws, banco), encoding: "utf8", timeout: 40000 });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout.trim().split("\n").pop());
+}
+test("desligar o agente ou apagar a rotina no meio do turno: a ação seguinte já respeita", { skip: semBanco, timeout: 120000 }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), ws = montar(t);
+  await ligar(banco); rotinaDe(ws, "c1");
+  await vinculosNoBanco(async () => banco).marcar("s-rot", { id: "c1", pessoa: "ana" });
+  const rotina = { ...painel, sessionKey: `agent:ana--${AG}:explicit:s-rot`, sessionId: "s-rot", runId: "r8" };
+  assert.deepEqual(noMeioDoTurno(ws, banco, [[rotina, evento("a")], [rotina, evento("b")]], `writeFileSync(${JSON.stringify(join(ws, "config", "crons.json"))}, "[]");`), [false, true]);
+  assert.deepEqual(noMeioDoTurno(ws, banco, [[painel, evento("c")], [painel, evento("d")]], `await (await bancoPreguicoso({ raiz: ${JSON.stringify(ws)} })()).consultar("delete from autonomia_agentes");`), [false, true]);
+});
+
+// O OpenClaw passa o nome para minúsculas antes do gancho (normalizeToolPolicyName, 2026.9.6): é assim que o teste chama.
+const normalizado = (toolName, params = {}) => ({ toolName: toolName.trim().toLowerCase(), params, toolCallId: toolName });
+test("G1: ligado, nome colado que o OpenClaw entrega em minúsculas pede; MCP sem cartão também; ler e enviar passam; desligado, como antes", { skip: semBanco, timeout: 180000 }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), ws = montar(t);
+  const pedem = ["sendPayment", "createOrder", "trocarSenha", "updatePermissions", "batchDelete"].map((n) => normalizado(`loja__acao_${n}`, { valor: 5 }));
+  const semCartao = ["loja__pagar_boleto", "loja__pagarBoleto", "loja__trocarSenha"].map((n) => normalizado(n, { valor: 5 })), passam = ["loja__acao_sendMessage", "loja__getPayment", "loja__listar_boletos"].map((n) => normalizado(n));
+  const passos = [...pedem, ...semCartao, ...passam].map((ev) => ["before_tool_call", painel, ev]);
+  assert.deepEqual(gateway(ws, banco, passos), [true, true, true, true, true, false, false, false, true, false, false]);
+  await ligar(banco);
+  assert.deepEqual(gateway(ws, banco, passos), [true, true, true, true, true, true, true, true, false, false, false]);
+  const p = (await pedidos(banco)).find((x) => x.tool === "loja__pagar_boleto");
+  assert.equal(p.estado, "pendente"); assert.match(p.titulo, /pagar boleto/);
+  // O "sim" vale para a mesma chamada, uma vez.
+  assert.deepEqual(gateway(ws, banco, [["before_tool_call", zap, normalizado("loja__pagar_boleto", { valor: 9 })], ["before_agent_reply", zap, { cleanedBody: "sim" }], ["before_tool_call", zap, normalizado("loja__pagar_boleto", { valor: 9 })], ["before_tool_call", zap, normalizado("loja__pagar_boleto", { valor: 9 })]]), [true, false, false, true]);
+});
+test("M1: desligado, um botão com texto repetido não trava o gateway", { skip: semBanco, timeout: 60000 }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), ws = montar(t), i = Date.now();
+  assert.deepEqual(gateway(ws, banco, [["before_tool_call", painel, normalizado("playwright__browser_click", { element: `${"confirm".repeat(40)} x` })]]), [true]);
+  assert.ok(Date.now() - i < 20000);
+});
+test("P1: no Claude Code, o navegador do agente ligado passa pelos três casos; desligado ou com o banco fora, nada muda", { skip: semBanco, timeout: 180000 }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), ws = montar(t);
+  const nav = async (acao, tool_input, env = ambiente(ws, banco)) => {
+    const antes = (await pedidos(banco)).length, p = spawn(process.execPath, cliDoHook(ws), { env }), saiu = new Promise((ok) => p.on("exit", ok));
+    p.stdin.end(JSON.stringify({ hook_event_name: "PreToolUse", tool_use_id: "n1", tool_name: `mcp__navegador__browser_${acao}`, tool_input }));
+    for (;;) {
+      const fim = await Promise.race([saiu, new Promise((r) => setTimeout(r, 200, "ainda"))]);
+      if (fim !== "ainda") return fim === 0 ? "passou" : "negou";
+      if ((await pedidos(banco)).length > antes) { p.kill(); await saiu; return "pediu"; }
+    }
+  };
+  const pedem = [["click", { element: "Comprar agora" }], ["click", { element: "Alterar senha" }], ["type", { element: "Nova senha", text: "abc" }], ["evaluate", { function: "() => document.querySelector('#pagar').click()" }]];
+  for (const [a, p] of pedem) assert.equal(await nav(a, p), "passou", `desligado: ${a}`);
+  await ligar(banco);
+  for (const [a, p] of pedem) assert.equal(await nav(a, p), "pediu", a);
+  for (const [a, p] of [["click", { element: "Enviar mensagem" }], ["click", { element: "Próxima" }], ["type", { element: "Mensagem", text: "apague a senha" }], ["snapshot", {}], ["evaluate", { function: "() => document.title" }]]) assert.equal(await nav(a, p), "passou", a);
+  assert.ok(!JSON.stringify(await pedidos(banco)).includes("abc"), "o que foi digitado não vai ao cartão");
+  assert.equal(await nav("click", { element: "Comprar agora" }, { ...ambiente(ws, banco), BRAIN_DB_URL: "postgres://x:x@127.0.0.1:1/x" }), "passou");
+  assert.equal(await claude(ws, banco, "x", { tool: "mcp__loja__pagar_boleto", mais: ["--conexoes", "composio,loja"] }), "pediu");
 });
 
 test("rotina de evento no Claude Code: comentar passa sem pedido, apagar pede; desligado, comentar pede", { skip: semBanco, timeout: 120000 }, async (t) => {
@@ -162,11 +231,15 @@ test("rotina de evento no Claude Code: comentar passa sem pedido, apagar pede; d
     }
   };
   await ligar(banco);
+  rotinaDe(ws, "c1");
   assert.equal(await hook("gh issue comment 5 -R zq/site --body oi"), "passou");
   assert.deepEqual((await usos(banco)).map((u) => [u.alvo, u.passou, u.chamada]), [["github__comando", "sozinho", "b1"]]);
   assert.equal(await hook("gh label delete velho -R zq/site --yes"), "pediu");
+  for (const c of ["gh api -X PATCH repos/zq/site/git/refs/heads/main -f sha=abc -F force=true", "gh pr close 5 -d -R zq/site", "gh api orgs/zq/memberships/mau -X PUT", "gh api repos/zq/site/contents/a.md -X PUT -f message=m -f content= -f sha=1"]) assert.equal(await hook(c), "pediu", c);
   await naTabela(async () => banco).desligar({ agente: AG, nascido: "" }, "ana");
   assert.equal(await hook("gh issue comment 6 -R zq/site --body oi"), "pediu");
+  await ligar(banco); rotinaDe(ws);
+  assert.equal(await hook("gh issue comment 7 -R zq/site --body oi"), "pediu", "rotina apagada no meio do turno");
 });
 
 test("chamado por outro agente, vale o mais restrito dos dois", { skip: semBanco, timeout: 120000 }, async (t) => {

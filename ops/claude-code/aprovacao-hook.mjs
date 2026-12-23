@@ -2,11 +2,12 @@
 // Hook PreToolUse do Claude Code para as tools de conexão (composio e logins diretos): pede o "sim" pelo mesmo registro do
 // OpenClaw e espera. Uso: node aprovacao-hook.mjs --raiz <dir> --estado <dir> --entrada <e> --sessao <uuid> --conexoes a,b
 // Turno de rotina leva também --rotina <id> --rotina-versao <versão>: o que a pessoa aprovou nela passa sem outro "sim".
+// O navegador só entra para o agente que age sozinho; com ele desligado, passa como sempre passou.
 // Os argumentos vêm do comando do hook (permissoes.mjs), nunca do JSON de entrada.
 // No PostToolUseFailure, só acerta o registro de uso: a chamada que passou deu erro.
 // Fail-closed: negar é sair com 2 e o motivo no stderr; exceção, entrada ilegível, banco fora ou argumento faltando também negam.
-import { ESPERA_MS, esperarAprovacao, servidorDaTool } from "./aprovacao-espera.mjs";
-import { registroNoBanco } from "../aprovacao/aprovacao.mjs";
+import { ESPERA_MS, ehNavegador, esperarAprovacao, nomeDoPedido, servidorDaTool } from "./aprovacao-espera.mjs";
+import { registroNoBanco, simDoTema } from "../aprovacao/aprovacao.mjs";
 import { lerCrons } from "../aprovacao/crons.mjs";
 import { bancoPreguicoso } from "../comum/banco.mjs";
 import { registrarPasso } from "../agente/passos.mjs";
@@ -37,15 +38,18 @@ process.stdin.on("end", async () => {
     const tool = e?.tool_name;
     if (typeof tool !== "string") return negar("aprovação: tool ilegível.");
     if (!tool.startsWith("mcp__")) return process.exit(0); // nem é MCP: outros hooks cuidam
-    const conexoes = (arg("conexoes") ?? "").split(",").filter(Boolean);
-    if (!conexoes.length) return negar("aprovação: faltam as conexões do hook.");
-    if (!servidorDaTool(tool, conexoes)) return process.exit(0); // MCP que não é conta (navegador, prospecção)
+    const conexoes = (arg("conexoes") ?? "").split(",").filter(Boolean), navegador = ehNavegador(tool);
+    if (!conexoes.length && !navegador) return negar("aprovação: faltam as conexões do hook.");
+    if (!navegador && !servidorDaTool(tool, conexoes)) return process.exit(0); // MCP que não é conta (prospecção)
     const raiz = arg("raiz"), estado = arg("estado"), entrada = arg("entrada"), sessao = arg("sessao");
     if (!raiz || !estado || !entrada || !sessao) return negar("aprovação: faltam argumentos do hook.");
-    if (e.hook_event_name === "PostToolUseFailure") { await usoFalhou(raiz, e.tool_use_id); return process.exit(0); }
-    const banco = bancoPreguicoso({ raiz });
+    if (e.hook_event_name === "PostToolUseFailure") { await usoFalhou(raiz, e.tool_use_id).catch((x) => { if (!navegador) throw x; }); return process.exit(0); }
+    const banco = bancoPreguicoso({ raiz }), autonomia = autonomiaDe({ raiz, banco: naTabela(banco) });
+    // Só o agente que age sozinho pergunta pelo que hoje passa sem "sim": o navegador e a ferramenta sem cartão, nos três casos.
+    const sim = await simDoTema({ entrada, raiz, quemEspera, autonomia, toolName: nomeDoPedido(tool, entrada, conexoes), params: e.tool_input ?? {}, sessao, navegadorSemCartao: navegador }).catch(() => null);
+    if (navegador && !sim) return process.exit(0);
     const r = await esperarAprovacao({
-      registro: registroNoBanco(banco), autonomia: autonomiaDe({ raiz, banco: naTabela(banco) }), quemEspera,
+      registro: registroNoBanco(banco), autonomia, quemEspera, sim,
       // O gateway registra toda tool (ops/operacao/uso.mjs); aqui, a ação com efeito que passou, e como passou.
       aoPassar: ({ toolName, params, passou, conta }) => registrarUso(raiz, { pessoa: pessoaDaEntrada(entrada), tipo: "tool", alvo: toolName, modo: "escrita", resultado: "ok", args: params, passou, conta, destino: destinoDaAcao(toolName, params), chamada: e.tool_use_id }),
       entrada, sessao, tool, params: e.tool_input ?? {},

@@ -213,9 +213,9 @@ const desfeito = (t) => t.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromC
 const APROVAR_TEXTO = /\b(?:APPROVE|REQUEST_CHANGES)\b/;
 const caminhosDe = (a) => a.pos.map((p) => desfeito(p).replace(/^\/+/, ""));
 // graphql, /graphql, graphql/, https://api.github.com/graphql: o gh manda os campos como corpo da consulta.
-const ehGraphql = (a) => caminhosDe(a).some((p) => /(?:^|\/)graphql(?:[/?#]|$)/i.test(p));
+export const ehGraphql = (a) => caminhosDe(a).some((p) => /(?:^|\/)graphql(?:[/?#]|$)/i.test(p));
 // O gh api escreve: método explícito que não é GET, ou campos/--input sem método (o gh faz POST); no GraphQL, só mutation.
-function apiEscreve(a) {
+export function apiEscreve(a) {
   const campos = [...a.raw, ...a.field];
   if (ehGraphql(a)) return campos.some((f) => MUTATION.test(desfeito(f))) || a.input.length > 0;
   const metodo = (a.method.at(-1) ?? "").toUpperCase();
@@ -348,7 +348,7 @@ function negacaoNoComando(cmd, review = false) {
 
 // Subcomando e ação do gh, pulando `-R/--repo <valor>` (o gh aceita `gh pr -R x/y merge 1`). Outra opção antes da ação: null.
 // Devolve também os índices dos dois em `args` (-1 quando falta).
-function posicionais(args) {
+export function posicionais(args) {
   const out = [], onde = [];
   for (let k = 0; k < args.length && out.length < 2; k++) {
     const a = args[k];
@@ -366,7 +366,7 @@ const temJq = (args) => args.some((a) => a === "--jq" || a.startsWith("--jq=") |
 const API_CURTO = { X: "method", f: "raw", F: "field", H: "header", q: "jq", t: "template", p: "preview" };
 const API_LONGO = { "--method": "method", "--raw-field": "raw", "--field": "field", "--header": "header", "--jq": "jq", "--template": "template", "--preview": "preview", "--input": "input", "--cache": "cache", "--hostname": "hostname" };
 const API_BOOL = new Set(["--include", "--paginate", "--silent", "--slurp"]);
-function lerApi(args) {
+export function lerApi(args) {
   const r = { method: [], raw: [], field: [], header: [], jq: [], template: [], preview: [], input: [], cache: [], hostname: [], bools: new Set(), pos: [], erro: null };
   for (let k = 0; k < args.length && !r.erro; k++) {
     const a = args[k];
@@ -399,7 +399,7 @@ function lerApi(args) {
   }
   return r;
 }
-const endpoint = (a) => (a.pos.length === 1 ? a.pos[0].replace(/^\//, "") : null);
+export const endpoint = (a) => (a.pos.length === 1 ? a.pos[0].replace(/^\//, "") : null);
 
 const CAMPO_DO_REVIEW = /^(?:body|commit_id|comments\[\]\[(?:path|line|side|start_line|start_side|body)\])=/;
 const CHAVES_DO_REVIEW = new Set(["commit_id", "body", "comments"]);

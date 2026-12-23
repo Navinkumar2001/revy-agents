@@ -20,7 +20,7 @@ import { cartaoDoEnvio } from "../conexoes/whatsapp-pessoal/envio.mjs";
 import { MAX_TEXTO_COMENTARIO, REVIEW_EM_PAUTA_MS, VALIDADE_REVIEW_MS, eventoDoReview } from "../rotinas/constantes.mjs";
 import { lerEscolha, limpo, responderNoCanal, escolhas as escolhasDoSim } from "./escolha-do-sim.mjs";
 import { SIM } from "../canal/proposta-de-card.mjs";
-import { linhasDoDestino } from "./destinos-do-cartao.mjs";
+import { linhasDoDestino, semSegredo } from "./destinos-do-cartao.mjs";
 import { noFuso, fuso } from "../comum/fuso.mjs";
 import { locale, tx, txFrase } from "../comum/texto.mjs";
 
@@ -135,7 +135,7 @@ function detalhesDoMcp(toolName, params, { conta = false } = {}) {
     if (saida.length >= teto) break;
     const v = params?.[campo];
     if (v === undefined || v === null || v === "" || SEGREDO.test(campo) || saida.some(([r]) => r === rotulo)) continue;
-    saida.push([rotulo, dataLegivel(v) ?? corta(Array.isArray(v) ? v.join(", ") : typeof v === "object" ? JSON.stringify(v) : v, 160)]);
+    saida.push([rotulo, dataLegivel(v) ?? corta(Array.isArray(v) ? v.join(", ") : typeof v === "object" ? JSON.stringify(v, semSegredo) : v, 160)]);
   }
   return saida;
 }
@@ -464,6 +464,22 @@ export async function semPerguntar(registro, { entrada, pessoas, raiz, quemEsper
   if (recusa) return { ...livre, passa: false, recusa };
   await registro.gravar({ id: randomBytes(8).toString("hex"), agente: entrada, chave: chamada.chave ?? null, sessao: chamada.sessao ?? null, canal: null, destino: null, hash: hashDaChamada(toolName, params), tool: String(toolName), ...sim, sozinho: true, criado: agora, expira: agora + VALIDADE_MS, estado: "usado", decidido: agora, usado: agora });
   return livre;
+}
+
+// O cartão da chamada que passaria sem nenhum e que, com o agente ligado, cai num dos três casos: `pagar_boleto` de um MCP do workspace,
+// o botão "Alterar senha". null: segue como sempre. `navegadorSemCartao`: no Claude Code o navegador não pede "sim", nem no que tem cartão.
+export async function simDoTema({ entrada, raiz, quemEspera, autonomia, toolName, params = {}, sessao, navegadorSemCartao = false }) {
+  const sim = precisaDeSim(toolName, params);
+  if (!autonomia?.perguntaAMais || (sim && !navegadorSemCartao)) return null;
+  if (!(await autonomia.perguntaAMais({ entrada, toolName, params, comCartao: Boolean(sim), espera: () => quemEspera?.(raiz, entrada, sessao) }))) return null;
+  if (sim) return sim;
+  const nome = String(toolName), nav = /^playwright__browser_(.+)$/.exec(nome), p = params && typeof params === "object" ? params : {};
+  if (nav) {
+    const alvo = corta(String(p.element ?? "").replace(/["“”]/g, ""), 160);
+    return { titulo: nav[1] === "click" ? `Clicar em "${alvo}"` : `Usar o navegador: ${corta(nav[1].replace(/_/g, " "), 60)}`, onde: "Navegador · seu Chrome", detalhes: alvo && nav[1] !== "click" ? [["Elemento", alvo]] : [] };
+  }
+  const [, servidor, tool] = /^(.+?)__(.+)$/.exec(nome), onde = ondeDoMcp(servidor, tool);
+  return { titulo: perguntaDaAcao(tool, p, onde, false), onde, detalhes: detalhesDoMcp(nome, p) };
 }
 
 export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerAgentes, raiz, chaveDaSessao, viaDaSessao, destinoDaChave, quemEspera, autonomia = null, daRotina = false, chamada }, agora = Date.now()) {
