@@ -162,9 +162,9 @@ export function detectarComandos(pasta, { tem = binarioExiste, ligados = testesD
 }
 
 // `desde`: o commit da última checagem verde, para a checagem de um ticket que não é o último (detectarComandos).
-export function comandosDoCard({ raiz, card, worktree, detectar = detectarComandos, brain, desde = null, spec = "" }) {
+export function comandosDoCard({ raiz, card, worktree, detectar = detectarComandos, brain, desde = null, spec = "", instrucoes = undefined }) {
   if (ehOBrain(card?.repo, brain === undefined ? {} : { brain })) return null;
-  const cmds = lerComandos(raiz, card?.projeto);
+  const cmds = lerComandos(raiz, card?.projeto, instrucoes);
   if (cmds.checagem) return { checagem: cmds.checagem, preparo: cmds.preparo, origem: "projeto" };
   if (!worktree) return null;
   const extra = { ...(desde && { desde }), ...(spec && LINHA_DO_SPEC.test(spec) && { spec }) };

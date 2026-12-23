@@ -56,7 +56,8 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   confirmação marca os mesmos arquivos.
 - `plano-do-dono.mjs`: o que o dono aprova, inteiro (`planoDoDono`): título, pedido com a origem, arquivos, anexos, instruções do projeto, o que ele
   disse e o que voltou. `ONDE_FICA` diz, de cada campo que o pedido do Dev e das etapas seguintes lê, onde o dono o vê; `versaoVista` é a última
-  versão que o popup mostrou à pessoa (evento `plano-visto`).
+  versão que o popup mostrou à pessoa (evento `plano-visto`). O Aprovar guarda o texto das instruções do projeto no evento `aprovado`: no card do
+  chat, o Dev, quem confere e a checagem leem essa cópia (`instrucoesDaEtapa`), e o que mudar depois só vale para a próxima tarefa.
 - `fala-do-dono.mjs`: o atalho, quando a mensagem inteira do dono é uma ordem curta (`ordemCurta`). Função pura.
 - `conversa-do-chat.mjs`: o que a conversa mostra de cada card: papel (`papeisDe`), ação aberta (`acaoDe`) e avisos (`avisosDoCard`). Funções puras.
 - Rotas do painel: `site/servidor/esteira.mjs` (`/api/esteira/*`), só montam respostas; quem decide é `criarEsteira`.

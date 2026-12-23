@@ -445,18 +445,21 @@ export default {
         // brain__rodar com script de nível 3 ainda não liberado pede "sim"; níveis 1 e 2 passam.
         const simRodar = a.ehRodar(ev.toolName) ? a.scripts.simDoScript(WORKSPACE, ev.params?.skill, ev.params?.acao, ev.params?.entrada) : null;
         const dl = await delegacao, quemEspera = dl?.quemEspera ?? (() => null);
+        // O chat das tarefas, e o agente que ele chama, só leem: ali "Age sozinho" e "Sempre deixar" não valem.
+        const autonomia = dl?.turnoSoLe(WORKSPACE, a.entradaDe(ctx), sessao(ctx)) ? a.autonomia.soLendo() : a.autonomia;
         // O agente que age sozinho pergunta também pela ferramenta sem cartão que gasta, apaga ou muda acesso. Não deu para saber: como antes.
-        const simPronto = simRodar ?? await a.simDoTema({ entrada: a.entradaDe(ctx), raiz: WORKSPACE, quemEspera, autonomia: a.autonomia, toolName: ev.toolName, params: ev.params, sessao: sessao(ctx) }).catch(() => null);
+        const simPronto = simRodar ?? await a.simDoTema({ entrada: a.entradaDe(ctx), raiz: WORKSPACE, quemEspera, autonomia, toolName: ev.toolName, params: ev.params, sessao: sessao(ctx) }).catch(() => null);
         const sim = simPronto ?? a.precisaDeSim(ev.toolName, ev.params);
         if (!sim) return undefined;
         // Ajudante não tem conversa para o cartão: barra antes do registro, sem pedido nem aviso; quem chamou pede o "sim".
         const doAjudante = a.ajudantes.decidir({ tool: ev.toolName, sessao: { chave: ctx.sessionKey }, sim: { titulo: a.acaoDoTitulo(sim.titulo) } });
         if (!doAjudante.ok) { marcarBarrado(ctx, ev); return { block: true, blockReason: doAjudante.motivo }; }
         const vinculo = await a.vinculos.daSessao(sessao(ctx));
-        const regra = { entrada: a.entradaDe(ctx), pessoas: a.lerPessoas(WORKSPACE), raiz: WORKSPACE, quemEspera, autonomia: a.autonomia };
+        const cron = vinculo ? a.lerCrons(WORKSPACE).find((c) => c.id === vinculo.cron) : null;
+        const regra = { entrada: a.entradaDe(ctx), pessoas: a.lerPessoas(WORKSPACE), raiz: WORKSPACE, quemEspera, autonomia: cron?.soLe === true ? a.autonomia.soLendo() : autonomia };
         // O agente que age sozinho age também na rotina (ops/aprovacao/autonomia.mjs); os outros seguem a lista aprovada.
         // Rotina apagada no meio do turno: ele para de agir por ela.
-        if (vinculo ? a.lerCrons(WORKSPACE).some((c) => c.id === vinculo.cron) : semPessoa(ctx)) {
+        if (vinculo ? cron : semPessoa(ctx)) {
           const livre = await a.semPerguntar(a.registro, { ...regra, daRotina: true, chamada: { chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, sim: simPronto } });
           if (livre.recusa) { marcarBarrado(ctx, ev); return { block: true, blockReason: livre.recusa }; }
           if (livre.passa) { marcarPassada(ctx, ev, livre); return undefined; }

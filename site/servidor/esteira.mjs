@@ -22,7 +22,7 @@ import { caminhosDasTarefas } from "../../ops/esteira/caminho.mjs";
 import { acaoDe, avisosDoCard, papeisDe } from "../../ops/esteira/conversa-do-chat.mjs";
 import { criarConfirmacoes } from "../../ops/esteira/confirmacoes.mjs";
 import { comentariosDoHtml, versaoDoPlano } from "../../ops/esteira/plano.mjs";
-import { ABRA_O_PLANO, planoDoDono, versaoVista } from "../../ops/esteira/plano-do-dono.mjs";
+import { ABRA_O_PLANO, PLANO_MUDOU, planoDoDono, versaoVista } from "../../ops/esteira/plano-do-dono.mjs";
 import { soVisivel } from "../../ops/comum/invisivel.mjs";
 import { algumChatLigado, chatLigado } from "../../ops/esteira/tarefas-tools.mjs";
 import { entregasDoCard } from "../../ops/esteira/entregas.mjs";
@@ -36,7 +36,6 @@ export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco", "/api/esteira/ordem", "/api/esteira/confirmacao", "/api/esteira/plano-visto",
 ]);
 const NADA_ESPERANDO = "Não há nada esperando.";
-const PLANO_MUDOU = "O plano mudou depois que você abriu. Leia de novo antes de aprovar.";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ORDEM = ["grill", "produto", "design", "aprovacao", "dev", "review", "seguranca", "qa", "pr"];
@@ -566,7 +565,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
           return r;
         }
         case "/api/esteira/mensagem": {
-          const r = await esteira.mensagem({ numero: d.numero, texto: d.texto, agora: d.agora === true, ...comAnexos(dono, d.anexos) });
+          const r = await esteira.mensagem({ numero: d.numero, texto: d.texto, pessoa: dono, agora: d.agora === true, ...comAnexos(dono, d.anexos) });
           if (r?.reaberta) tiqueSeLigado(esteira, raiz); // o card parado voltou à fila: começa já, sem esperar o relógio
           return r;
         }
@@ -575,7 +574,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
         case "/api/esteira/parar": return { card: await esteira.parar(d.numero) };
         case "/api/esteira/aprovar": {
           await conferirPlano(d);
-          const card = await esteira.aprovar(d.numero);
+          const card = await esteira.aprovar(d.numero, { versao: d.versao });
           if (algumChatLigado(raiz)) await confirmacoes.planoAprovado(card?.numero ?? Number(d.numero)).catch(() => { /* o plano já foi aprovado; a confirmação cai sozinha */ });
           // Não espera o relógio (até 1 min): o tique começa já, em segundo plano. Ele nunca rejeita.
           tiqueSeLigado(esteira, raiz);

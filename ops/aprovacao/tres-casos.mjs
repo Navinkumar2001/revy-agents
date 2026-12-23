@@ -96,6 +96,16 @@ function doTexto(texto, ctx) {
 // ---- navegador ----
 const VAGA = inteira("emitir", "sim", "yes", "ok", "confirm\\w*", "conclu\\w*", "finaliz\\w*", "submeter", "submit"), LIGA = inteira("botao", "button", "de", "o", "a", "do", "da", "the");
 const NAO_AGE = /^(navigate|navigate_back|navigate_forward|reload|snapshot|find|take_screenshot|hover|press_key|wait_for|tabs|close|resize|console_messages|network_requests?|file_upload|drop)$/;
+// O turno que só lê (ops/agente/delegacao.mjs, turnoSoLe) pergunta por toda ação na página, não só nos três casos. Lista fechada: o que
+// o Playwright MCP ganhar numa versão nova pergunta. Endereço que não é de página (`javascript:`, `data:`) age: roda código.
+const SO_OLHA = /^(navigate|navigate_back|navigate_forward|reload|snapshot|find|take_screenshot|hover|wait_for|tabs|close|resize|console_messages|network_requests?)$/;
+const DE_PAGINA = (url) => { const u = String(url).replace(/[\p{Cc}\s]/gu, ""); return /^(https?:\/\/|about:blank$|[\w.-]+:\d+(\/|$))/i.test(u) || !/^[a-z][a-z0-9+.-]*:/i.test(u); };
+export function navegadorAge(toolName, params = {}) {
+  const acao = /^playwright__browser_(.+)$/s.exec(String(toolName ?? ""))?.[1], p = params && typeof params === "object" ? params : {};
+  if (!acao) return false;
+  if (acao === "handle_dialog") return p.accept !== false;
+  return !SO_OLHA.test(acao) || (p.url !== undefined && !DE_PAGINA(p.url));
+}
 // No clique, três coisas que só parecem do tema: ver ou baixar a fatura, o menu de pedidos, e tirar o filtro ou a busca da tela.
 const VE = inteira("ver", "view", "mostrar", "show", "visualizar", "exibir", "consultar"), BAIXA = inteira("baixar", "download"), LIGACAO = inteira("botao", "button", "link", "aba", "tab", "menu", "de", "do", "da", "o", "a", "os", "as", "the", "todos", "todas", "all", "meus", "minhas", "my");
 const CONTA = inteira("faturas?", "invoices?", "boletos?"), CONTA_OU_PEDIDO = inteira("faturas?", "invoices?", "boletos?", "pedidos?", "orders?", "pagamentos?", "payments?"), NO_MENU = inteira("pedidos", "orders", "faturas", "invoices");

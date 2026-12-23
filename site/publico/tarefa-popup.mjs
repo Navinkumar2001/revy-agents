@@ -85,9 +85,19 @@ function aoFecharDialogo() {
 // ---- Ler e agir ----
 // O servidor guarda qual versão do plano esta pessoa teve na tela: é a que o "aprova a #N" dela vale. Se falhar, ele pede para abrir o plano.
 function mostrou(c) {
-  const versao = c.plano?.versao; if (!versao || t.vista === versao || document.hidden) return;
+  const versao = c.plano?.versao; if (!versao || t.mudou || t.vista === versao || document.hidden) return;
   const esta = t; esta.vista = versao;
   mandar('plano-visto', { numero: c.numero, versao }).catch(() => { if (esta.vista === versao) esta.vista = null; });
+}
+// O plano na tela só troca quando a pessoa pede: se mudou enquanto ela lia, o novo espera em `mudou`, o pé avisa e o Aprovar para.
+function segurarPlano(esta) {
+  const novo = esta.c.plano ?? null;
+  if (novo && esta.plano && novo.versao !== esta.plano.versao) { esta.mudou = novo; esta.c.plano = esta.plano; esta.erro = ''; return; }
+  esta.plano = novo; esta.mudou = null;
+}
+function verPlanoNovo() {
+  t.plano = t.c.plano = t.mudou; t.mudou = null; t.aba = 'plano'; t.erro = '';
+  pintar(); partes.aba.scrollTop = partes.meio.scrollTop = 0;
 }
 async function reler() {
   const esta = t, vez = ++esta.vez;
@@ -96,7 +106,7 @@ async function reler() {
     const r = await ler(`/api/esteira/card?numero=${encodeURIComponent(esta.numero)}`);
     if (t !== esta || vez !== esta.vez) return;
     // Os campos do cartão e os da tarefa inteira num objeto só; os da inteira valem.
-    esta.c = { ...r, ...r.card, nivel: r.nivel, podeTrocarNivel: r.podeTrocarNivel }; esta.completa = true; esta.falha = null;
+    esta.c = { ...r, ...r.card, nivel: r.nivel, podeTrocarNivel: r.podeTrocarNivel }; esta.completa = true; esta.falha = null; segurarPlano(esta);
   } catch (e) {
     if (t !== esta || vez !== esta.vez) return;
     esta.falha = { sumiu: e.status === 404, texto: e.message };
@@ -376,7 +386,7 @@ function acoesDoPe(c) {
     return [botao(tx('Responder'), () => mandarResposta(textos()), { cheio: true, k: `responder-${id}`, desligado: textos().some((x) => !x) })];
   }
   // Sem o texto do plano na tela não há o que aprovar: o botão espera a leitura.
-  if (tipo === 'aprovar') return [botao(tx('Aprovar'), () => { const { versao } = t.c.plano; agir('aprovar', { versao }); }, { cheio: true, desligado: !c.plano?.spec && !c.plano?.decisoes }), campo(tx('Mudar o plano'), 'produto'), c.arquivos?.design && campo(tx('Mudar a tela'), 'design')];
+  if (tipo === 'aprovar') return [botao(tx('Aprovar'), () => { const { versao } = t.c.plano; agir('aprovar', { versao }); }, { cheio: true, desligado: Boolean(t.mudou) || (!c.plano?.spec && !c.plano?.decisoes) }), campo(tx('Mudar o plano'), 'produto'), c.arquivos?.design && campo(tx('Mudar a tela'), 'design')];
   if (tipo === 'retomar') return [botao(tx('Retomar'), () => agir('retomar'), { cheio: true }), campo(tx('Dizer o que mudar'), 'retomar')];
   if (tipo === 'conferir') return [botao(tx('Conferido'), () => agir('conferido'), { cheio: true }), pr && link(tx('Abrir a PR'), pr.url, { class: 'ta-bt', 'data-k': 'abrir-pr' })];
   if (tipo === 'pr' || tipo === 'comentario') return [irAPr, campo(tx('Pedir ajuste'), 'ajuste'), main];
@@ -392,7 +402,8 @@ function pintarPe() {
     c.acao?.tipo === 'aprovar' && c.plano?.comentariosNaTela.length > 0 && tx('A tela tem comentários que não aparecem nela. Estão no fim do plano.'),
     c.esperaAoVivo && tx`Sobe sozinho às ${new Date(c.esperaAoVivo.sobeAs).toLocaleTimeString(document.documentElement.lang || 'pt-BR', { hour: '2-digit', minute: '2-digit' })}.`,
   ].filter(Boolean).map((texto) => el('p', { class: 'ta-nota' }, texto));
-  const erro = t.erro && el('p', { class: 'ta-erro', role: 'alert' }, t.erro);
+  const erro = [t.erro && el('p', { class: 'ta-erro', role: 'alert' }, t.erro),
+    t.mudou && el('div', { class: 'ta-mudou', role: 'alert' }, el('span', {}, tx('O plano mudou. Leia de novo antes de aprovar.')), botao(tx('Ver o plano novo'), verPlanoNovo, { k: 'plano-novo' }))];
   if (t.campo) {
     const qual = CAMPOS[t.campo], enviar = () => { const texto = escrito(t.campo).trim(); if (texto && !t.enviando) qual.fazer(texto, t.c); };
     const voltar = () => { const de = t.campo; t.campo = null; pintarPe(); partes.pe.querySelector(`[data-k="campo-${de}"]`)?.focus(); };

@@ -475,8 +475,10 @@ export async function simDoTema({ entrada, raiz, quemEspera, autonomia, toolName
   if (sim) return sim;
   const nome = String(toolName), nav = /^playwright__browser_(.+)$/.exec(nome), p = params && typeof params === "object" ? params : {};
   if (nav) {
-    const alvo = corta(String(p.element ?? "").replace(/["“”]/g, ""), 160);
-    return { titulo: nav[1] === "click" ? `Clicar em "${alvo}"` : `Usar o navegador: ${corta(nav[1].replace(/_/g, " "), 60)}`, onde: "Navegador · seu Chrome", detalhes: alvo && nav[1] !== "click" ? [["Elemento", alvo]] : [] };
+    const alvo = corta(String(p.element ?? "").replace(/["“”]/g, ""), 160), campos = (Array.isArray(p.fields) ? p.fields : []).map((f) => String(f?.name ?? "")).filter(Boolean).join(", ");
+    // O que foi digitado não vai ao cartão: uma tecla só também pode ser pedaço de senha.
+    const detalhes = [["Elemento", nav[1] !== "click" && alvo], ["Campos", corta(campos, 160)], ["Endereço", corta(p.url, 160)], ["Tecla", String(p.key ?? "").length > 1 && corta(p.key, 40)]].filter(([, v]) => v);
+    return { titulo: nav[1] === "click" ? `Clicar em "${alvo}"` : `Usar o navegador: ${corta(nav[1].replace(/_/g, " "), 60)}`, onde: "Navegador · seu Chrome", detalhes };
   }
   const [, servidor, tool] = /^(.+?)__(.+)$/.exec(nome), onde = ondeDoMcp(servidor, tool);
   return { titulo: perguntaDaAcao(tool, p, onde, false), onde, detalhes: detalhesDoMcp(nome, p) };

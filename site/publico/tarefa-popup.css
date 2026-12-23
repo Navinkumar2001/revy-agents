@@ -70,6 +70,7 @@
 .tarefa .ta-bt{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:8px 20px;border-radius:21px;box-shadow:inset 0 0 0 1px var(--line-forte);font-size:15px;font-weight:600;line-height:1.3;text-align:center;overflow-wrap:anywhere}.ta-bt svg{width:16px;height:16px}
 .tarefa .ta-bt:not(:disabled):hover{background:var(--raised);box-shadow:inset 0 0 0 1px var(--ink)}.tarefa .ta-bt.cheio{background:var(--ink);box-shadow:none;color:var(--bg)}.tarefa .ta-bt.cheio:not(:disabled):hover{background:color-mix(in srgb,var(--ink) 86%,var(--bg))}
 .ta-bt.certo{color:var(--error)}.ta-nota{color:var(--muted);font-size:14px}.ta-erro{color:var(--error);font-size:14px;overflow-wrap:anywhere}
+.ta-mudou{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;font-size:14px}
 .ta-osso{display:grid;gap:12px;padding:6px 0}.ta-osso i{height:12px;border-radius:6px;background:var(--raised)}.ta-osso i:nth-child(2){width:70%}.ta-osso i:nth-child(3){width:45%}
 
 /* Com altura para isso, o cabeçalho, a trilha e os números ficam parados e só a aba rola. */

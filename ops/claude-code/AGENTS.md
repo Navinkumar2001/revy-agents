@@ -12,7 +12,8 @@ Roda o `claude` oficial para o painel (Claude Code no chat), para a esteira e pa
 - `memoria-mcp.mjs`, `rotina-mcp.mjs`, `equipe-mcp.mjs`: o brain-mcp com uma fatia só (`BRAIN_MCP_SO`), no `--mcp-config` do chat.
   `equipe` dá o `perguntar_ao_agente` (só no chat, nunca na etapa do card); a chave da conversa vai em `BRAIN_MCP_CHAVE`.
   `tarefas` dá as `tarefa_*` ao chat com `esteira.chat` (`ops/esteira/tarefas-tools.mjs`): a sessão só lê (`configuracaoDoChatDeTarefas`),
-  e com o chat ligado toda outra sessão desse agente no painel também (`travado`, em `site/servidor/claude-code.mjs`).
+  e com o chat ligado toda outra sessão desse agente no painel também (`travado`, em `site/servidor/claude-code.mjs`). O hook de aprovação recebe
+  `--so-le`: "Age sozinho" não vale, e clicar, digitar ou rodar código na página pede o sim. A etapa do card não leva a marca.
 - `login.mjs`, `contas.mjs`: login e conta por assinatura. `repos.mjs`, `escopos.mjs`: repos citados e escopo de escrita.
 - `repo-qualquer.mjs`: o que o `ciclo.mjs` precisa para servir a qualquer repo: branch padrão perguntada ao GitHub, repo vazio (primeiro commit na padrão), submódulos, Git LFS, pastas de instalação fora do commit (no `info/exclude` do clone) e `criarRepoPrivado`. O clone é inteiro: o parcial buscaria arquivo no meio do trabalho, sem credencial.
 - `so-na-pasta.mjs` e `so-na-pasta-hook.mjs`: a etapa do card do chat antes do plano aprovado (`soNaPasta` do `rodar`): sem terminal nem rede, e só

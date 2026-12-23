@@ -36,9 +36,9 @@ import {
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
 import { ESTADOS_COM_TROCA, NIVEIS, abaixo, assuntoDe, nivelDo, podeTrocarNivel, sensiveis } from "./nivel.mjs";
-import { anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, instrucoesDoProjeto, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, publicar } from "./pasta.mjs";
-import { limparPlano } from "./plano.mjs";
-import { ABRA_O_PLANO, versaoVista } from "./plano-do-dono.mjs";
+import { anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, publicar } from "./pasta.mjs";
+import { limparPlano, versaoDoPlano } from "./plano.mjs";
+import { ABRA_O_PLANO, PLANO_MUDOU, instrucoesDaEtapa, planoDoDono, textoDaEtapa, versaoVista } from "./plano-do-dono.mjs";
 import { numeroDaPR } from "./vigia.mjs";
 import { avaliarCI, separarComentarios } from "./vigia-regras.mjs";
 import { cabeMais, medirRecursos } from "./recursos.mjs";
@@ -869,7 +869,7 @@ export function criarEsteira({
     let gasto = null;
     try {
       const r = await durante(() => claudeCode.rodarEtapa({
-        card: { ...card, esforco: esforcoDaEtapa(card, etapa, { mecanico: entrada.mecanico === true }), modelo: modeloDaEtapa(card, etapa) }, etapa, texto, sessao, primeira, extraDirs: [pasta], sinal: entrada.parar.signal, ...(navegador && { navegador }),
+        card: { ...card, esforco: esforcoDaEtapa(card, etapa, { mecanico: entrada.mecanico === true }), modelo: modeloDaEtapa(card, etapa) }, etapa, texto: textoDaEtapa(card, texto), sessao, primeira, extraDirs: [pasta], sinal: entrada.parar.signal, ...(navegador && { navegador }),
         ...(entrada.pluginDoMotor && { pluginDirs: [entrada.pluginDoMotor] }),
         aoPergunta: (p) => aoPergunta(card, entrada, p),
         aoControle: (c) => {
@@ -1105,7 +1105,8 @@ export function criarEsteira({
       entrada.comNavegador = gravado.tela === true && (etapa === "qa" || (etapa === "dev" && nivelDo(gravado) === "rapida" && !soResponde({ etapa, retorno, conflitos })));
       const pasta = pastaDeTrabalho(raiz, numero);
       // Só o QA usa os comandos (o preparo); a detecção no repo lê arquivos e pergunta pelo binário, então fica só nele.
-      const cmds = etapa === "qa" ? comandosDoCard({ raiz, card: gravado, worktree: ciclo.estadoDe?.(gravado.conversa)?.worktree, detectar }) : null;
+      const instrucoes = instrucoesDaEtapa({ raiz, card: gravado, lidos, etapa });
+      const cmds = etapa === "qa" ? comandosDoCard({ raiz, card: gravado, worktree: ciclo.estadoDe?.(gravado.conversa)?.worktree, detectar, instrucoes }) : null;
       const testes = etapa === "dev" ? testesDaChecagem(gravado, lidos) : null;
       const lote = loteDoCard(gravado);
       const doLote = lote.tickets.slice(lote.inicio, lote.fim);
@@ -1119,7 +1120,7 @@ export function criarEsteira({
       const inicial = pedidoDaEtapa({
         card: gravado, etapa, pasta, comandos: cmds?.checagem ? { checagem: cmds.checagem, preparo: cmds.preparo } : null, mensagens, retorno,
         padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior, anterior,
-        instrucoes: instrucoesDoProjeto(raiz, gravado.projeto), anexos: anexosDoCard(raiz, numero), situacao: bloco,
+        instrucoes, anexos: anexosDoCard(raiz, numero), situacao: bloco,
         ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos, testes, ate: lote.fim }), estado,
         falasDoDono: falasDoDono(lidos), naoRodou: oQueNaoRodouNaChecagem(lidos),
       });
@@ -1266,7 +1267,7 @@ export function criarEsteira({
     const worktree = ciclo.estadoDe?.(card.conversa)?.worktree;
     if (!worktree || ehOBrain(card.repo)) return null;
     let cmds;
-    try { cmds = comandosDoCard({ raiz, card, worktree, detectar, desde: desdeDoCard(card, lidos), spec: specDo(card.numero) }); } catch { return null; }
+    try { cmds = comandosDoCard({ raiz, card, worktree, detectar, desde: desdeDoCard(card, lidos), spec: specDo(card.numero), instrucoes: instrucoesDaEtapa({ raiz, card, lidos, etapa: "dev" }) }); } catch { return null; }
     if (cmds?.nadaLigado) return cmds.origem === "linguagens" ? null : [];
     if (!/^node --test\b/.test(cmds?.checagem ?? "")) return null;
     return cmds.checagem.split(/\s+/).filter((p) => /\.test\.[cm]?js$/.test(p));
@@ -1276,7 +1277,7 @@ export function criarEsteira({
     const cwd = ciclo.estadoDe?.(card.conversa)?.worktree;
     if (!cwd) throw new Error("Não achei a worktree deste card.");
     if (ehOBrain(card.repo)) { await aoRodar(); return { comando: "brain gate", ...(await checagem.checagemDoBrain({ cwd, raiz, sinal })) }; }
-    const cmds = comandosDoCard({ raiz, card, worktree: cwd, detectar, desde, spec: specDo(card.numero) });
+    const cmds = comandosDoCard({ raiz, card, worktree: cwd, detectar, desde, spec: specDo(card.numero), instrucoes: instrucoesDaEtapa({ raiz, card, lidos: await eventos(banco, card.numero), etapa: "dev" }) });
     if (cmds.erro) return { travar: cmds.erro };
     // O que não roda neste computador (a linguagem que falta, submódulo ou LFS que não vieram): vai ao dono e à PR, nunca ao Dev.
     const faltas = ciclo.estadoDe?.(card.conversa)?.faltas ?? [], avisos = [...faltas, ...(cmds.avisos ?? [])], comAvisos = avisos.length ? { avisos } : {};
@@ -1775,7 +1776,7 @@ export function criarEsteira({
     const pedido = [pedidoDaEtapa({
       card, etapa, pasta, mensagens: daCabeca ? doDono.mensagens : [], descartados: descartadosDe(lidos), padrao: ciclo.estadoDe?.(card.conversa)?.padrao,
       anterior, diff: { completo, novo }, segurancaAParte: precisa(card, "seguranca", ligadas), codigoAParte: precisa(card, "review", ligadas),
-      instrucoes: instrucoesDoProjeto(raiz, card.projeto), anexos: anexosDoCard(raiz, numero), situacao: bloco, estado: estadoDa(lado), falasDoDono: falasDoDono(lidos), naoRodou: oQueNaoRodouNaChecagem(lidos),
+      instrucoes: instrucoesDaEtapa({ raiz, card, lidos, etapa }), anexos: anexosDoCard(raiz, numero), situacao: bloco, estado: estadoDa(lado), falasDoDono: falasDoDono(lidos), naoRodou: oQueNaoRodouNaChecagem(lidos),
     }), daCabeca && doDono.respondidas].filter(Boolean).join("\n\n");
     const trocarSessao = async (nova) => {
       if (!(daCabeca ? await mudar(banco, numero, { sessao: nova }, { despacho }) : await aindaDono(numero, despacho))) return false;
@@ -2943,7 +2944,7 @@ export function criarEsteira({
     return LI.jaRespondo;
   }
 
-  async function mensagem({ numero, texto, agora: jaNaHora = false, anexos = [] }) {
+  async function mensagem({ numero, texto, agora: jaNaHora = false, anexos = [], pessoa = null }) {
     numero = numeroDoCard(numero);
     if (typeof texto !== "string" || !texto.trim() || texto.length > LIMITE_MENSAGEM) throw erro(400, "Texto inválido.");
     let card = await lerCard(banco, numero);
@@ -2984,9 +2985,10 @@ export function criarEsteira({
     if (card.estado === "spec-para-aprovar") {
       // Um sim vale pelo Aprovar. Antes ele ia ao Design como pedido de mudança: a mesma tela era refeita e mostrada de novo.
       if (!anexos.length && ehUmSim(texto)) {
-        // Card do chat: o sim escrito aqui só vale para o plano que o popup mostrou por último a ele.
-        if (nasceuNoChat(card) && !versaoVista({ raiz, card, lidos: await eventos(banco, numero) })) throw erro(409, ABRA_O_PLANO(numero));
-        await aprovar(numero);
+        // Card do chat: o sim escrito aqui só vale para o plano que o popup mostrou por último a quem o escreveu.
+        const versao = nasceuNoChat(card) ? versaoVista({ raiz, card, lidos: await eventos(banco, numero), pessoa }) : undefined;
+        if (versao === null) throw erro(409, ABRA_O_PLANO(numero));
+        await aprovar(numero, { versao });
         await naConversa(card, "user", texto);
         return { entregue: false, reaberta: true, aprovado: true };
       }
@@ -3051,11 +3053,14 @@ export function criarEsteira({
 
   // Aprovar e pedir mudança gravam só sobre o card que leram (o despacho lido troca de dono): dois cliques, ou aprovar e
   // pedir mudança juntos, e só um vale; o outro leva 409.
-  async function aprovar(numero) {
+  // `versao`: a do plano que a pessoa leu. No card do chat, o que ela aprovou fica guardado com o sim: o texto das instruções do projeto.
+  async function aprovar(numero, { versao } = {}) {
     const card = await exigirEstado(numero, ["spec-para-aprovar"], "Este card não está esperando aprovação.");
+    const plano = nasceuNoChat(card) ? planoDoDono({ raiz, card, lidos: await eventos(banco, card.numero) }) : null;
+    if (plano && versao !== undefined && versao !== versaoDoPlano(plano)) throw erro(409, PLANO_MUDOU);
     const c = await mudar(banco, card.numero, { estado: "na-fila", etapa: "dev", motivo: null, despacho: randomUUID(), ...(card.exigePlano != null && { exigePlano: false }) }, { despacho: card.despacho });
     if (!c) throw erro(409, MUDOU);
-    await anotar(card.numero, "aprovado", {});
+    await anotar(card.numero, "aprovado", plano ? { instrucoes: plano.instrucoes } : {});
     return c;
   }
 

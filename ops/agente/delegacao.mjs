@@ -173,10 +173,23 @@ export function sessaoDelegada(raiz, entrada, sessao) {
 // por aqui. Com a origem ilegível, vale como se fosse dele. Com o chat desligado em todos, nada muda.
 const GRAVA = new RegExp(`^(write|edit|apply_patch)$|^brain_[a-z0-9-]+__(${ESCRITAS_NO_BRAIN.join("|")}|propor_cron)$`, "i");
 export const FRASE_SO_LEITURA_DO_CHAT = "Este pedido veio do chat das tarefas, que só lê: aqui não gravo nada. Diga o que gravaria; a pessoa pede direto se quiser.";
-export function barradoPeloChat(raiz, entrada, sessao, toolName) {
-  if (!GRAVA.test(String(toolName ?? "")) || !algumChatLigado(raiz) || !sessaoDelegada(raiz, entrada, sessao)) return null;
-  const origem = quemChama(pessoaDaEntrada(String(entrada)), chaveDaSessao(raiz, entrada, sessao));
-  return origem && !chatLigado(raiz, origem.agente) ? null : FRASE_SO_LEITURA_DO_CHAT;
+export const barradoPeloChat = (raiz, entrada, sessao, toolName) => (GRAVA.test(String(toolName ?? "")) && vemDoChat(raiz, entrada, sessao) ? FRASE_SO_LEITURA_DO_CHAT : null);
+
+// Alguém desta corrente é o chat das tarefas: quem começou, ou quem espera no meio dela. `semSaber`: a resposta quando se lê quem começou, que
+// não é ele, mas não quem está no meio (o pedido some do disco depois de 10 min). Pedir o "sim" ali não custa; barrar a escrita pararia o
+// trabalho de quem não tem nada com o chat.
+function vemDoChat(raiz, entrada, sessao, semSaber = false) {
+  if (!algumChatLigado(raiz) || !sessaoDelegada(raiz, entrada, sessao)) return false;
+  const origem = quemChama(pessoaDaEntrada(String(entrada)), chaveDaSessao(raiz, entrada, sessao)), esperando = quemEspera(raiz, entrada, sessao);
+  if (!origem || [origem.agente, ...(esperando ?? [])].some((a) => chatLigado(raiz, a))) return true;
+  return !esperando && semSaber;
+}
+
+// Este turno só lê? É a regra única dos dois motores para "Age sozinho" e "Sempre deixar" não valerem (ops/aprovacao/autonomia.mjs, soLendo).
+// `travado`: no Claude Code quem sabe é o painel, porque a etapa de um card roda no mesmo agente e não é o chat; no gateway, basta o chat
+// ligado no agente. `rotina`: a que nasceu no chat, também depois de ele ser desligado.
+export function turnoSoLe(raiz, entrada, sessao, { travado = chatLigado(raiz, agenteDaEntrada(String(entrada))), rotina = null } = {}) {
+  return travado === true || rotina?.soLe === true || vemDoChat(raiz, entrada, sessao, true);
 }
 
 // Quem espera a resposta desta sessão, do começo da corrente até quem chamou: [] quando a pessoa fala direto; null quando a

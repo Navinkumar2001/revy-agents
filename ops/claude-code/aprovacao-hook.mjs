@@ -2,7 +2,8 @@
 // Hook PreToolUse do Claude Code para as tools de conexão (composio e logins diretos): pede o "sim" pelo mesmo registro do
 // OpenClaw e espera. Uso: node aprovacao-hook.mjs --raiz <dir> --estado <dir> --entrada <e> --sessao <uuid> --conexoes a,b
 // Turno de rotina leva também --rotina <id> --rotina-versao <versão>: o que a pessoa aprovou nela passa sem outro "sim".
-// O navegador só entra para o agente que age sozinho; com ele desligado, passa como sempre passou.
+// `--so-le`: o turno só lê (o chat das tarefas e a rotina que nasceu nele). "Age sozinho" e "Sempre deixar" não valem, e agir na página pede.
+// Nos outros, o navegador só entra para o agente que age sozinho; com ele desligado, passa como sempre passou.
 // Os argumentos vêm do comando do hook (permissoes.mjs), nunca do JSON de entrada.
 // No PostToolUseFailure, só acerta o registro de uso: a chamada que passou deu erro.
 // Fail-closed: negar é sair com 2 e o motivo no stderr; exceção, entrada ilegível, banco fora ou argumento faltando também negam.
@@ -14,7 +15,7 @@ import { registrarPasso } from "../agente/passos.mjs";
 import { autonomiaDe } from "../aprovacao/autonomia.mjs";
 import { naTabela } from "../aprovacao/autonomia-banco.mjs";
 import { destinoDaAcao } from "../aprovacao/destinos-do-cartao.mjs";
-import { quemEspera } from "../agente/delegacao.mjs";
+import { quemEspera, turnoSoLe } from "../agente/delegacao.mjs";
 import { registrarUso, usoFalhou } from "../operacao/uso.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { lerAgentes, pessoaDaEntrada } from "../agente/agentes.mjs";
@@ -44,9 +45,10 @@ process.stdin.on("end", async () => {
     const raiz = arg("raiz"), estado = arg("estado"), entrada = arg("entrada"), sessao = arg("sessao");
     if (!raiz || !estado || !entrada || !sessao) return negar("aprovação: faltam argumentos do hook.");
     if (e.hook_event_name === "PostToolUseFailure") { await usoFalhou(raiz, e.tool_use_id).catch((x) => { if (!navegador) throw x; }); return process.exit(0); }
-    const banco = bancoPreguicoso({ raiz }), autonomia = autonomiaDe({ raiz, banco: naTabela(banco) });
+    const banco = bancoPreguicoso({ raiz }), doAgente = autonomiaDe({ raiz, banco: naTabela(banco) });
+    const soLe = turnoSoLe(raiz, entrada, sessao, { travado: process.argv.includes("--so-le") }), autonomia = soLe ? doAgente.soLendo() : doAgente;
     // Só o agente que age sozinho pergunta pelo que hoje passa sem "sim": o navegador e a ferramenta sem cartão, nos três casos.
-    const sim = await simDoTema({ entrada, raiz, quemEspera, autonomia, toolName: nomeDoPedido(tool, entrada, conexoes), params: e.tool_input ?? {}, sessao, navegadorSemCartao: navegador }).catch(() => null);
+    const sim = await simDoTema({ entrada, raiz, quemEspera, autonomia, toolName: nomeDoPedido(tool, entrada, conexoes), params: e.tool_input ?? {}, sessao, navegadorSemCartao: navegador }).catch((x) => { if (soLe) throw x; return null; });
     if (navegador && !sim) return process.exit(0);
     const r = await esperarAprovacao({
       registro: registroNoBanco(banco), autonomia, quemEspera, sim,
