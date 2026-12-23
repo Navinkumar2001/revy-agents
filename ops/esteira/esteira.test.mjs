@@ -1975,13 +1975,39 @@ test("resposta guardada: o Parar do card que ocupa a vaga a libera, e a etapa qu
   assert.deepEqual(await m.esteira.responder({ numero: a.numero, id: "qa", respostas: { x: "1" } }), { entregue: false, guardada: true });
   assert.equal(m.esteira.vivo(a.numero), false);
   await m.esteira.parar(b.numero);
-  await ate(() => m.chamadas.length === 3);
+  // >= e não ===: o Grill reaberto acaba na hora e o Produto, a quarta chamada, começa uns 50 ms depois. Num computador lento o
+  // `ate` olha uma vez com duas chamadas e a seguinte já com quatro.
+  await ate(() => m.chamadas.length >= 3);
   assert.equal(m.chamadas[2].card.numero, a.numero);
   assert.match(m.chamadas[2].texto, /Respostas: \{"x":"1"\}/);
   assert.equal(m.chamadas[2].primeira, false);
   assert.equal((await lerCard(banco, b.numero)).estado, "travou", "o B fica parado esperando o dono");
   await m.esteira.ocioso();
   assert.equal(m.chamadas.filter((c) => c.card.numero === a.numero && /Respostas:/.test(c.texto)).length, 1, "reaberta uma vez só");
+});
+
+test("resposta guardada: a vaga libera antes de o processo do próprio card fechar; quando ele fecha, a etapa reabre, sem o tique", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let fecharA; const aFechou = new Promise((r) => { fecharA = r; });
+  const m = montar(t, banco, { claudeCode: { rodarEtapa: async (o) => {
+    m.chamadas.push(o);
+    const abortou = new Promise((_, rej) => o.sinal.addEventListener("abort", () => rej(Object.assign(new Error("cancelado"), { cancelado: true })), { once: true }));
+    if (o.card.titulo === "Primeiro" && o.primeira) { o.aoPergunta({ id: "qa", perguntas: [] }); await abortou.catch(() => {}); await aFechou; throw Object.assign(new Error("cancelado"), { cancelado: true }); }
+    return abortou;
+  } } });
+  const a = await m.esteira.criarCard({ ...PEDIDO, pedido: "Primeiro" });
+  await ate(() => m.esteira.perguntaAberta(a.numero).length === 1);
+  const b = await m.esteira.criarCard({ ...PEDIDO, pedido: "Segundo" });
+  await ate(() => m.chamadas.length === 2);
+  assert.deepEqual(await m.esteira.responder({ numero: a.numero, id: "qa", respostas: { x: "1" } }), { entregue: false, guardada: true });
+  await m.esteira.parar(b.numero);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(m.chamadas.length, 2, "o processo do A ainda fecha: nada abre na mesma sessão");
+  fecharA();
+  await ate(() => m.chamadas.length >= 3);
+  assert.equal(m.chamadas[2].card.numero, a.numero);
+  assert.match(m.chamadas[2].texto, /Respostas: \{"x":"1"\}/);
+  await m.esteira.parar(a.numero);
 });
 
 test("recuperar com o Gustavo: sem pergunta reabre com a mesma sessão; com pergunta espera a resposta; com a vaga ocupada fica como está", { skip: semBanco }, async (t) => {

@@ -896,7 +896,9 @@ export function criarEsteira({
       entrada.controle = null; entrada.rodou = true;
       const n = (rodando.get(card.numero) ?? 1) - 1;
       if (n > 0) rodando.set(card.numero, n); else rodando.delete(card.numero);
-      if (soltarVaga) { soltarVaga(); vagaLiberou(); }
+      soltarVaga?.();
+      // Com ou sem vaga global: o card que esperava a vaga pode ser este mesmo, pulado enquanto o processo dele fechava (reabrirPresos).
+      vagaLiberou();
     }
   }
 
