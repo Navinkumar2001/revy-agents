@@ -1,8 +1,4 @@
-/* Telas Novo agente e Configurar: a prévia e seus botões, o retrato, o aviso "Salvo". Só os tokens do painel. */
-.previa .ag{pointer-events:none;animation:none}
-.previa .acoes{margin-top:14px;display:grid;grid-template-columns:1fr auto;gap:8px}
-.previa .acao.pri{min-height:48px;font-size:15px;text-align:center}
-.previa .acoes .fantasma{min-height:48px;display:grid;place-items:center}
+/* Tela Configurar. Só os tokens do painel. */
 .erro{margin:10px 0 0;color:var(--red);font-size:14px;line-height:1.5}
 
 .config{--gap-cartoes:18px;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap-cartoes)}
@@ -58,8 +54,6 @@
 .agente-pagina .linha small{font-size:13px}
 .agente-pagina .agente-form .brand-chip,.agente-pagina .linhas .brand-chip{width:40px;height:40px;border-radius:10px}
 .agente-pagina .agente-form .brand-chip img,.agente-pagina .agente-form .brand-chip svg,.agente-pagina .linhas .brand-chip img,.agente-pagina .linhas .brand-chip svg{width:22px;height:22px}
-@media(max-width:700px){.previa .acoes{grid-template-columns:1fr}}
-.previa .falta{margin:10px 0 0;color:var(--muted);font-size:13px}
 #sumidas>li:first-child{border-top:1px solid var(--line)}
 
 /* Quem fala com ele */
@@ -81,7 +75,6 @@ body.casa:has(.config){overflow:visible}
 #salvar:disabled{opacity:1;background:var(--surface);color:var(--muted);border-color:var(--line)}
 
 /* Anel com a etapa (espera.mjs): embaixo da prévia no Novo agente, ao lado do Salvar e dentro do diálogo de apagar. */
-.previa .aguarde{justify-content:center;text-align:center;margin-top:12px}
 .config>.barra-salvar .aguarde{margin-top:10px}
 .apagar .aguarde{margin-top:18px;padding:14px 16px;border-radius:12px;background:var(--poco);border:1px solid var(--line)}
 

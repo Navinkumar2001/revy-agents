@@ -1,4 +1,4 @@
-// Tela Equipe no servidor de verdade: a lista (Revy em cima, uma linha por agente), "Esperando você" e colaborador só com a Revy.
+// Tela Equipe no servidor de verdade: a Revy na cena, um cartão por agente, "Esperando você" e colaborador só com a Revy.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -88,11 +88,10 @@ test('colaborador: sem botão Configurar', { skip: !CHROME, timeout: 60000 }, as
 });
 
 test('celular 390x844: sem rolagem lateral, o que espera você logo abaixo da Revy e a lista depois', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, { largura: 390, altura: 844 });
-  const c = await p.evaluate(() => ({ rolagem: document.documentElement.scrollWidth - innerWidth, revy: document.querySelector('.eq-revy').getBoundingClientRect().bottom, topo: document.querySelector('.lado-espera').getBoundingClientRect().top, fundo: document.querySelector('.lado-espera').getBoundingClientRect().bottom, estante: document.querySelector('#equipe').getBoundingClientRect().top, alturaLinha: document.querySelector('.eq-item:not(.eq-revy)').getBoundingClientRect().height }));
+  const p = await subir(t, { ...comItens, largura: 390, altura: 844 });
+  const c = await p.evaluate(() => ({ rolagem: document.documentElement.scrollWidth - innerWidth, revy: document.querySelector('.eq-revy').getBoundingClientRect().bottom, topo: document.querySelector('.lado-espera').getBoundingClientRect().top, fundo: document.querySelector('.lado-espera').getBoundingClientRect().bottom, lista: document.querySelector('#equipe').getBoundingClientRect().top }));
   assert.ok(c.rolagem <= 0, 'sem rolagem lateral');
-  assert.ok(c.topo >= c.revy - 1 && c.estante > c.fundo, `Revy (${c.revy}), espera (${c.topo} a ${c.fundo}), estante (${c.estante})`);
-  assert.ok(c.alturaLinha >= 56 && c.alturaLinha <= 110, `linha confortável para o dedo e ainda uma linha (${c.alturaLinha})`);
+  assert.ok(c.topo >= c.revy - 1 && c.lista > c.fundo, `Revy (${c.revy}), espera (${c.topo} a ${c.fundo}), lista (${c.lista})`);
 });
 
 test('colaborador: só a linha da Revy, sem "+" nem engrenagem', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -120,8 +119,8 @@ test('aside: pedido pendente com Aceitar/Recusar/Abrir conversa, .eq-cracha na l
   assert.equal(await p.locator('a.eq-link', { hasText: 'Revy' }).locator('.eq-cracha').count(), 0);
   assert.equal(await p.locator('a.eq-link', { hasText: 'Revy' }).locator('.eq-previa').textContent(), 'Seu agente do dia a dia: lembretes, anotações e qualquer pedido.');
   // O CSP bloqueia style="...": o tamanho do avatar tem de vir por CSSOM.
-  assert.equal(await fin.locator('.ag-av').evaluate(e => e.getBoundingClientRect().width), 48);
-  assert.equal(await p.locator('a.eq-link', { hasText: 'Revy' }).locator(".ag-av").evaluate(e => e.getBoundingClientRect().width), 88);
+  assert.equal(await p.locator('#espera .ag-av').evaluate(e => e.getBoundingClientRect().width), 104);
+  assert.match(await fin.locator('.ag-av img').getAttribute('src'), /financas\.png$/, 'o personagem inteiro, não o rosto');
   const linha = p.locator('#espera .aviso');
   assert.equal(await linha.count(), 1);
   assert.equal(await linha.locator('p').textContent(), 'Pagar a conta <b>de luz</b>?'); // texto escapado
@@ -387,7 +386,7 @@ test('módulo desligado: /api/esteira/esperando dá 404 e a Equipe desenha sem e
   assert.deepEqual(erros, []);
 });
 
-// "Esperando você" fica ao lado da Revy (embaixo dela no celular), nos três tamanhos; o vazio e a lista cabem sem rolagem lateral.
+// Com pedido, "Esperando você" fica ao lado da Revy (embaixo dela no celular), com a mesma altura; vazio, é uma frase na cena dela.
 const CONVERSA = '00000000-0000-4000-8000-000000000007';
 const comItens = { rotas: async ctx => { await ctx.route('**/api/esteira/esperando', r => r.fulfill({ json: { itens: [{ numero: 7, titulo: 'Tela de contas', tipo: 'aprovar', conversa: CONVERSA }, { numero: 8, titulo: 'Qual repositório?', tipo: 'pergunta', conversa: CONVERSA.replace(/7$/, '8') }] } })); } };
 for (const [largura, altura] of [[1440, 900], [1920, 1080], [390, 844]]) {
@@ -397,11 +396,12 @@ for (const [largura, altura] of [[1440, 900], [1920, 1080], [390, 844]]) {
       const painel = p.locator('aside.lado-espera');
       await painel.waitFor();
       if (estado === 'lista') await p.locator('#espera a.card-esperando').first().waitFor(); else await p.locator('#espera .vazio').waitFor();
-      const c = await painel.evaluate(e => { const r = e.getBoundingClientRect(), revy = document.querySelector('.eq-revy').getBoundingClientRect(), cad = e.closest('.equipe').getBoundingClientRect(); return { revyDireita: revy.right, revyTopo: revy.top, revyFundo: revy.bottom, dentro: r.left >= cad.left && r.right <= cad.right, x: r.left, w: r.width, topo: r.top, rolagem: document.documentElement.scrollWidth - innerWidth }; });
+      const c = await painel.evaluate(e => { const r = e.getBoundingClientRect(), revy = document.querySelector('.eq-revy').getBoundingClientRect(), cad = e.closest('.equipe').getBoundingClientRect(); return { revyDireita: revy.right, revyTopo: revy.top, revyFundo: revy.bottom, dentro: r.left >= cad.left && r.right <= cad.right, x: r.left, w: r.width, topo: r.top, fundo: r.bottom, rolagem: document.documentElement.scrollWidth - innerWidth }; });
       assert.ok(c.dentro, 'dentro da tela da Equipe');
       assert.ok(c.rolagem <= 0, 'sem rolagem lateral');
       assert.ok(c.x + c.w <= largura + 0.5, 'painel dentro da tela');
-      if (largura >= 1440) assert.ok(c.x >= c.revyDireita && Math.abs(c.topo - c.revyTopo) <= 1, 'ao lado da Revy, na mesma altura');
+      if (estado === 'vazio') assert.ok(c.topo >= c.revyTopo && c.fundo <= c.revyFundo && c.x + c.w <= c.revyDireita, 'dentro da cena da Revy');
+      else if (largura >= 1440) assert.ok(c.x >= c.revyDireita && Math.abs(c.topo - c.revyTopo) <= 1 && Math.abs(c.fundo - c.revyFundo) <= 1, 'ao lado da Revy, mesmo topo e mesmo pé');
       else assert.ok(c.topo >= c.revyFundo - 1, 'embaixo da Revy');
       if (estado === 'lista') {
         assert.equal(await p.locator('#espera-n').textContent(), '2');
@@ -412,7 +412,6 @@ for (const [largura, altura] of [[1440, 900], [1920, 1080], [390, 844]]) {
         assert.equal(await p.locator('#espera-n').isHidden(), true);
         assert.match(await p.locator('#espera .vazio').textContent(), /Nada esperando por você\./);
       }
-      if (largura === 1440 && process.env.FOTOS) { await p.waitForTimeout(1200); await p.screenshot({ path: join(process.env.FOTOS, `equipe-${estado}-1440.png`) }); }
     });
   }
 }
@@ -439,11 +438,11 @@ test('ordem: Revy em destaque, soltos sem título, grupos em ordem alfabética, 
   // A Revy fica em cima, fora da lista; os soltos, na lista sem título; os grupos têm o deles.
   assert.equal(await p.locator('#revy .eq-revy').count(), 1);
   assert.equal(await p.locator('#equipe > .eq-lista .eq-nome b').count(), 2);
-  // A cor do personagem fica no círculo do rosto: um tom por personagem, nunca transparente.
-  const discos = await p.locator('#equipe .eq-item .ag-av').evaluateAll((l) => l.map((e) => getComputedStyle(e).backgroundColor));
-  assert.equal(discos.length, 7);
-  assert.ok(discos.every((c) => c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent'), discos.join(' '));
-  assert.equal(new Set(discos).size, 7, 'sete personagens, sete tons');
+  // A cor do personagem é o fundo do cartão: um tom por personagem, nunca transparente.
+  const tons = await p.locator('#equipe .eq-item').evaluateAll((l) => l.map((e) => getComputedStyle(e).backgroundColor));
+  assert.equal(tons.length, 7);
+  assert.ok(tons.every((c) => c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent'), tons.join(' '));
+  assert.equal(new Set(tons).size, 7, 'sete personagens, sete tons');
   assert.deepEqual(await p.locator('.eq-papel').allTextContents(), ['Ajudante', 'Agente', 'Escritor', 'Secretária']);
 });
 
@@ -459,18 +458,13 @@ test('link da linha e engrenagem são irmãos, e a engrenagem tem alvo de 44px q
   assert.equal(alvo, 'eq-config', 'por cima do link da capa');
 });
 
-test('hora e prévia: hoje, ontem, dia da semana, data; "Você:" nas minhas; sem conversa vale o "faz" e sem hora', { skip: !CHROME, timeout: 60000 }, async t => {
+test('prévia: a última mensagem, "Você:" nas minhas; sem conversa vale o "faz"; sem hora na tela', { skip: !CHROME, timeout: 60000 }, async t => {
   const ultimas = { revy: { quando: meioDia(0), texto: 'Bom dia', minha: false }, ana: { quando: meioDia(-1), texto: 'Fechado', minha: true }, vic: { quando: meioDia(-3), texto: 'Sobrou dinheiro', minha: false }, bob: { quando: meioDia(-20), texto: 'Faz tempo', minha: false } };
   const p = await subir(t, { agentes: REGISTRO.agentes, conversas: { ultimasPorAgente: async () => ultimas } });
   const linha = (nome) => p.locator('.eq-item', { hasText: nome });
-  const dd = (iso) => { const d = new Date(iso); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`; };
-  assert.equal(await linha('Revy').locator('time').count(), 0, 'a Revy em cima não mostra hora, só a última conversa');
-  assert.equal(await linha('Ana').locator('time').textContent(), 'ontem');
-  assert.match(await linha('Vic').locator('time').textContent(), /^(dom|seg|ter|qua|qui|sex|sáb)$/);
-  assert.equal(await linha('Bob').locator('time').textContent(), dd(ultimas.bob.quando));
+  assert.equal(await p.locator('.eq-item time').count(), 0);
   assert.equal(await linha('Revy').locator('.eq-previa').textContent(), 'Bom dia');
   assert.equal(await linha('Ana').locator('.eq-previa').textContent(), 'Você: Fechado');
-  assert.equal(await linha('Calvin').locator('time').count(), 0, 'sem mensagem, sem hora');
   assert.equal(await linha('Calvin').locator('.eq-previa').textContent(), 'Faz coisas de Calvin.');
 });
 
@@ -507,19 +501,73 @@ test('celular 390x844 com a lista cheia: sem rolagem lateral, nome e papel longo
   assert.ok(gear.w >= 44);
 });
 
-for (const [largura, altura, escuro, arquivo] of [[1440, 900, true, 'inicio-1440-escuro'], [1440, 900, false, 'inicio-1440-claro'], [1920, 1000, true, 'inicio-1920-escuro'], [390, 844, true, 'inicio-390-escuro']]) {
+// Fotos (FOTOS=<pasta>): três agentes e vinte e poucos, com e sem algo esperando, em três larguras, claro e escuro.
+const TIPOS = ['financas', 'agenda', 'trabalho', 'vendas', 'atendimento', 'carreira', 'prospeccao', 'ideias', 'divulgacao'];
+const NOMES = ['Vic', 'Ana', 'Desenvolvedor', 'Paty', 'Bob', 'Calvin', 'Prospecção', 'Nutricionista', 'Zeca', 'Cobranças', 'Reuniões', 'Suporte da loja', 'Contratos', 'Viagens', 'Leitura', 'Estoque', 'Marketing', 'Casa', 'Currículo', 'Impostos', 'Clientes antigos', 'Pesquisa'];
+const GRUPOS = [null, 'Trabalho', 'Trabalho', 'Trabalho', 'Trabalho', 'Trabalho', 'Trabalho', null, 'Loja', 'Loja', 'Loja', 'Loja', 'Loja', 'Pessoal', 'Pessoal', 'Loja', 'Loja', 'Pessoal', 'Estudos', 'Pessoal', 'Trabalho', 'Estudos'];
+const muitos = Object.fromEntries(NOMES.map((n, i) => [`a${i}`, reg(n, TIPOS[i % TIPOS.length], { ...(i % 3 === 1 && { papel: 'Secretária' }), ...(GRUPOS[i] && { grupo: GRUPOS[i] }), criadoEm: new Date(Date.UTC(2026, 11, 1, 0, 0, i)).toISOString() })]));
+const poucos = { a0: reg('Vic', 'financas', { faz: 'Cuida das contas e avisa antes de vencer.' }), a1: reg('Ana', 'agenda', { papel: 'Secretária', faz: 'Marca reuniões.', criadoEm: '2026-12-01T00:00:01.000Z' }) };
+const FALAS = { revy: { quando: meioDia(0), texto: 'Bom dia! Hoje você tem duas reuniões e uma fatura vencendo.', minha: false }, a0: { quando: meioDia(0), texto: 'A conta de luz vence amanhã. Quer que eu deixe agendada?', minha: false }, a1: { quando: meioDia(-1), texto: 'Pode marcar para quinta às 15h.', minha: true }, a4: { quando: meioDia(-3), texto: 'Respondi os três clientes que faltavam.', minha: false } };
+const PEDIDOS = [
+  { id: 'ap1', agente: 'a0', caminho: 'telegram', titulo: 'Enviar o resumo do mês para o contador?', detalhes: [['Para', 'contador@exemplo.com'], ['Assunto', 'Resumo de dezembro']], criado: Date.now() - 120000, expira: Date.now() + 3600000 },
+  { id: 'ap2', tipo: 'review', agente: 'a1', caminho: 'rotina', titulo: 'Enviar o review da #530', detalhes: [['PR', '#530 de ana'], ['Comentários', '2']], criado: Date.now() - 6e6, expira: Date.now() + 36e5, review: { slug: 'acme/app', numero: 530, corpo: 'Ok.', explicacao: 'A PR troca o ticket pela issue do GitHub. Está certa e testada. Recomendo aprovar.', comentarios: [] } },
+];
+const daCena = ({ cheia, pedidos }) => ({ agentes: cheia ? muitos : poucos, conversas: { ultimasPorAgente: async () => FALAS }, rotas: async ctx => {
+  await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: PEDIDOS.slice(0, pedidos) } }));
+  await ctx.route('**/api/agente/andamento', r => r.fulfill({ json: { andamento: cheia ? [{ conversa: 'x', agente: 'a2' }] : [], falhas: [] } }));
+  if (pedidos > 1) await ctx.route('**/api/esteira/esperando', r => r.fulfill({ json: { itens: [{ numero: 7, titulo: 'Tela de contas', tipo: 'aprovar', conversa: CONVERSA }] } }));
+} });
+for (const [largura, altura] of [[1440, 900], [1920, 1080], [390, 844]]) for (const escuro of [false, true]) for (const cheia of [false, true]) for (const pedidos of [0, 1, 2]) {
+  const arquivo = `${cheia ? 'muitos' : 'tres'}-${['nada', 'um', 'varios'][pedidos]}-${largura}-${escuro ? 'escuro' : 'claro'}`;
   test(`foto ${arquivo}`, { skip: !CHROME || !process.env.FOTOS, timeout: 60000 }, async t => {
-    const ultimas = { revy: { quando: meioDia(0), texto: 'Bom dia! Hoje você tem duas reuniões e uma fatura vencendo.', minha: false }, ana: { quando: meioDia(0), texto: 'Esse corte tá certo pra eu seguir?', minha: false }, calvin: { quando: meioDia(-1), texto: 'Certo. Tudo que eu escrever vai para a revisão.', minha: true }, paty: { quando: meioDia(-3), texto: 'Agenda desta semana tá leve: só terça.', minha: false }, vic: { quando: meioDia(-9), texto: 'Recuperação Dorme 7–8h.', minha: false } };
-    const pedido = { id: 'ap1', agente: 'ana', caminho: 'telegram', titulo: 'Enviar o resumo para o cliente?', criado: Date.now() - 120000, expira: Date.now() + 3600000 };
-    const p = await subir(t, { agentes: REGISTRO.agentes, largura, altura, escuro, conversas: { ultimasPorAgente: async () => ultimas }, rotas: async ctx => { await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [pedido] } })); } });
-    await p.locator('#espera .aviso').waitFor(); await p.waitForTimeout(500);
+    const p = await subir(t, { ...daCena({ cheia, pedidos }), largura, altura, escuro });
+    await p.waitForFunction(() => [...document.images].every((i) => i.complete)); await p.waitForTimeout(700);
     await p.screenshot({ path: join(process.env.FOTOS, `${arquivo}.png`), fullPage: true });
   });
 }
-test('foto inicio-so-revy (o caso de hoje)', { skip: !CHROME || !process.env.FOTOS, timeout: 60000 }, async t => {
-  const p = await subir(t, { agentes: { a: reg('Finanças', 'financas', { criadoEm: '2026-12-01T00:00:01.000Z' }), b: reg('Desenvolvedor', 'trabalho', { criadoEm: '2026-12-01T00:00:02.000Z' }) }, largura: 1440, altura: 900, escuro: true, conversas: { ultimasPorAgente: async () => ({ revy: { quando: meioDia(0), texto: 'Anotado. Te lembro amanhã às 9h.', minha: false } }) } });
-  await p.waitForTimeout(500);
-  await p.screenshot({ path: join(process.env.FOTOS, 'inicio-so-revy.png'), fullPage: true });
+
+for (const largura of [1440, 390]) for (const [arquivo, opcoes] of [
+  ['sem-agentes', { agentes: {} }], ['colaborador', { dono: false }],
+  ['erro', { rotas: (ctx) => ctx.route((u) => u.pathname === '/api/agentes', r => r.fulfill({ status: 500, json: { erro: 'x' } })) }],
+  ['carregando', { esperar: '.osso-tela', rotas: (ctx) => ctx.route((u) => u.pathname === '/api/agentes', () => {}) }],
+]) test(`foto ${arquivo}-${largura}`, { skip: !CHROME || !process.env.FOTOS, timeout: 60000 }, async t => {
+  const p = await subir(t, { ...opcoes, largura }); await p.waitForTimeout(900);
+  await p.screenshot({ path: join(process.env.FOTOS, `${arquivo}-${largura}.png`), fullPage: true });
+});
+
+// Cartões da mesma linha com a mesma altura, as linhas na mesma grade, e nada passando da tela.
+for (const largura of [1440, 1920, 1024, 390]) for (const cheia of [false, true]) test(`cartões a ${largura}, ${cheia ? 'muitos' : 'três'}: mesma altura na linha, mesmas colunas, sem rolagem lateral`, { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { ...daCena({ cheia, pedidos: 1 }), largura });
+  const c = await p.evaluate(() => ({ rolagem: document.documentElement.scrollWidth - innerWidth, coluna: document.querySelector('#equipe').getBoundingClientRect().toJSON(),
+    cartoes: [...document.querySelectorAll('#equipe .eq-item')].map((e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), vaza: e.querySelector('.eq-link').scrollHeight > r.height + 1 }; }) }));
+  assert.ok(c.rolagem <= 0, `sem rolagem lateral (${c.rolagem})`);
+  assert.equal(c.cartoes.length, cheia ? 22 : 2);
+  assert.equal(new Set(c.cartoes.map((x) => x.h)).size, 1, `uma altura só: ${c.cartoes.map((x) => x.h)}`);
+  const larguras = c.cartoes.map((x) => x.w); assert.ok(Math.max(...larguras) - Math.min(...larguras) <= 1, `uma largura só: ${larguras}`);
+  assert.ok(c.cartoes.every((x) => !x.vaza), 'o texto cabe no cartão');
+  const esperadas = largura === 390 ? 1 : !cheia ? 2 : { 1440: 3, 1920: 4, 1024: 2 }[largura];
+  assert.equal(new Set(c.cartoes.map((x) => x.x)).size, esperadas, 'colunas');
+  // Na mesma linha, os cartões começam juntos: nenhum se sobrepõe em altura sem ter o mesmo topo.
+  for (const a of c.cartoes) for (const b of c.cartoes) if (a.y !== b.y) assert.ok(Math.abs(a.y - b.y) >= a.h, `fora de linha: ${a.y} e ${b.y}`);
+  if (!cheia && largura !== 390) { const fim = Math.max(...c.cartoes.map((x) => x.x + x.w)); assert.ok(Math.abs(fim - c.coluna.right) <= 2, 'dois cartões enchem a linha'); }
+});
+
+test('trabalhando: o cartão de quem tem turno em curso diz "Trabalhando" no lugar da última mensagem', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, daCena({ cheia: true, pedidos: 0 }));
+  const dev = p.locator('.eq-item', { hasText: 'Desenvolvedor' });
+  await dev.locator('.eq-trabalha').waitFor();
+  assert.equal(await dev.locator('.eq-trabalha').textContent(), 'Trabalhando');
+  assert.equal(await dev.locator('.eq-previa').isVisible(), false);
+  assert.equal(await p.locator('.eq-trabalha:visible').count(), 1);
+});
+
+test('muito pedido rola dentro do painel, e o último botão se alcança pelo teclado', { skip: !CHROME, timeout: 60000 }, async t => {
+  const pedidos = Array.from({ length: 8 }, (_, i) => ({ ...PEDIDOS[0], id: `p${i}`, agente: 'financas' }));
+  const p = await subir(t, { largura: 1440, rotas: async ctx => { await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: pedidos } })); } });
+  assert.ok((await p.locator('.lado-espera').boundingBox()).height <= 541);
+  const ultimo = p.locator('#espera button').last(); await ultimo.focus();
+  const [b, painel] = [await ultimo.boundingBox(), await p.locator('.lado-espera').boundingBox()];
+  assert.ok(b.y >= painel.y && b.y + b.height <= painel.y + painel.height, 'o foco traz o botão para a vista');
 });
 
 // Equipe e Conexões usam a mesma largura: mesma borda esquerda e direita. Na Conexões o conteúdo é o #tela (87169a8 tirou o .duas).
@@ -530,24 +578,6 @@ test('A 1920 a Equipe usa a largura toda, igual a Conexões', { skip: !CHROME, t
   // Sem Composio no teste, a tela guarda as colunas: espera ela decidir (o passo aparece) e as mostra.
   await p.goto(new URL('/conexoes', p.url()).href); await p.waitForSelector('#passo:not([hidden])'); await p.evaluate(() => { document.getElementById('tela').hidden = false; });
   assert.deepEqual(equipe, await bordas('#tela'));
-});
-
-// A lista: uma linha por agente, uma embaixo da outra, e a Revy maior em cima de todas.
-for (const [largura, altura] of [[1280, 900], [390, 844]]) test(`lista a ${largura}: uma linha por agente, empilhadas, e a Revy maior em cima`, { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, { agentes: REGISTRO.agentes, largura, altura });
-  const c = await p.evaluate(() => {
-    const caixa = (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, fim: r.bottom }; };
-    return { revy: caixa(document.querySelector('.eq-revy')), linhas: [...document.querySelectorAll('#equipe .eq-item')].map(caixa), coluna: caixa(document.querySelector('#equipe')), rolagem: document.documentElement.scrollWidth - innerWidth };
-  });
-  assert.equal(c.linhas.length, 7);
-  assert.ok(c.rolagem <= 0, 'sem rolagem lateral');
-  for (const [i, l] of c.linhas.entries()) {
-    assert.ok(l.h >= 56 && l.h <= 110, `linha ${i} com altura de linha (${l.h})`);
-    assert.ok(Math.abs(l.x - c.linhas[0].x) <= 1 && l.w >= c.coluna.w * 0.9, `linha ${i} ocupa a coluna inteira`);
-    if (i) assert.ok(l.y >= c.linhas[i - 1].fim - 1, `linha ${i} embaixo da anterior`);
-  }
-  assert.ok(c.revy.fim <= c.linhas[0].y, 'a Revy em cima da lista');
-  assert.ok(c.revy.h >= c.linhas[0].h * 1.25, `a Revy maior que uma linha (${c.revy.h} x ${c.linhas[0].h})`);
 });
 
 test('Esperando você quase some quando vazio e aparece quando há pedido', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -588,6 +618,7 @@ test('dono sem outros agentes: a lista convida a criar o primeiro', { skip: !CHR
   await criar.waitFor();
   assert.equal(await criar.getAttribute('href'), '/agentes/novo');
   assert.match(await criar.textContent(), /Criar um agente/);
+  assert.equal(await p.locator('#novo-agente').isHidden(), true, 'um botão só para a mesma coisa');
   assert.equal(await p.locator('#equipe .eq-item').count(), 0);
   assert.ok((await criar.boundingBox()).height >= 52);
 });
@@ -610,15 +641,13 @@ test('erro ao ler a equipe: a Revy fica, a lista diz o que houve e oferece tenta
   assert.equal(await p.locator('#equipe .eq-erro').count(), 0);
 });
 
-test('esqueleto no formato da lista: a Revy em cima e linhas com o círculo do rosto, sem vazar a 390', { skip: !CHROME, timeout: 60000 }, async t => {
+test('esqueleto no formato da tela: a cena da Revy e os cartões, sem vazar a 390', { skip: !CHROME, timeout: 60000 }, async t => {
   let soltar; const segura = new Promise((r) => { soltar = r; });
   const p = await subir(t, { largura: 390, altura: 844, esperar: null, rotas: async ctx => { await ctx.route((u) => u.pathname === '/api/agentes', async r => { await segura; await r.fallback(); }); } });
   await p.locator('#equipe[aria-busy=true] > .osso-tela').waitFor();
-  assert.ok(await p.locator('#equipe .osso-tela .osso-linha').count() >= 3);
-  assert.equal(await p.locator('#revy[aria-busy=true] > .osso-tela .osso-av').count(), 1);
-  const c = await p.evaluate(() => ({ rolagem: document.documentElement.scrollWidth - innerWidth, redondo: getComputedStyle(document.querySelector('#equipe .osso-av')).borderRadius }));
-  assert.ok(c.rolagem <= 0);
-  assert.equal(c.redondo, '50%');
+  assert.ok(await p.locator('#equipe .osso-tela .osso').count() >= 3);
+  assert.equal(await p.locator('#revy[aria-busy=true] > .osso-tela .osso').count(), 1);
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0);
   soltar();
   await p.locator('.eq-item', { hasText: 'Finanças' }).waitFor();
   assert.equal(await p.locator('.osso-tela:visible').count(), 0);

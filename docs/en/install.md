@@ -264,7 +264,7 @@ person already has something of theirs in `~/.openclaw-revy`:
   "terminal": false,
   "ocultar": ["tela", "whatsapp", "telegram"],
   "esteira": { "donosMain": [], "orgsBarradas": [], "qaBarrado": [] },
-  "modulos": { "pessoas": true, "memoriaProjetos": true, "entrevista": true, "promocaoMemoria": true, "contasClaude": true, "desenvolvedor": true }
+  "modulos": { "pessoas": true, "memoriaProjetos": true, "entrevista": true, "promocaoMemoria": true, "contasClaude": true, "desenvolvedor": true, "rotinas": true, "telegramAgentes": true }
 }
 ```
 

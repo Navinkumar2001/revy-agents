@@ -483,3 +483,16 @@ test('agente inventado: prints do cartão a 1440 e 390, claro e escuro', { skip:
     }
   }
 });
+
+test('só um canal vale nesta instalação: o texto não fala em ligar os dois', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const frase = (p) => p.locator('#onde-falar .canais-cab p');
+  const dois = canais(); const a = await subir(t, doAgente({ rotas: dois.rotas }));
+  await zapP(a.p).waitFor();
+  assert.match(await frase(a.p).innerText(), /um canal ou os dois/);
+  const sem = canais({ tg409: true }); const b = await subir(t, doAgente({ rotas: sem.rotas }));
+  await tgP(b.p).waitFor({ state: 'hidden' });
+  assert.equal(await frase(b.p).innerText(), `Ligue o WhatsApp para conversar com ${FICHA_AG.nome} pelo celular.`);
+  const semZap = canais({ wa404: true }); const c = await subir(t, doAgente({ rotas: semZap.rotas }));
+  await zapP(c.p).waitFor({ state: 'hidden' });
+  assert.equal(await frase(c.p).innerText(), `Ligue o Telegram para conversar com ${FICHA_AG.nome} pelo celular.`);
+});

@@ -12,7 +12,7 @@ import { nomeDoTipo } from "../../site/publico/agente-form.mjs";
 
 test("lerModelos devolve os modelos do motor, e cada um passa em validarAgente", () => {
   const m = lerModelos();
-  assert.deepEqual(m.map((x) => x.id).sort(), ["anuncios", "apresentacoes", "instagram", "lembretes", "pesquisador", "propostas", "reunioes", "secretaria", "tarefas"]);
+  assert.deepEqual(m.map((x) => x.id).sort(), ["anuncios", "apresentacoes", "instagram", "lembretes", "nutricionista", "pesquisador", "propostas", "reunioes", "secretaria", "tarefas"]);
   for (const x of m) assert.doesNotThrow(() => validarAgente({ nome: x.nome, personagem: x.personagem, faz: x.faz, instrucoes: x.instrucoes, contas: x.contas }));
   const s = modeloPorId("secretaria");
   assert.deepEqual(s.contas, ["gmail", "googlecalendar"]);

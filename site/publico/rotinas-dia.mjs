@@ -7,12 +7,12 @@ const SEMANA_CURTA = [tx('dom'), tx('seg'), tx('ter'), tx('qua'), tx('qui'), tx(
 const MESES = [tx('janeiro'), tx('fevereiro'), tx('março'), tx('abril'), tx('maio'), tx('junho'), tx('julho'), tx('agosto'), tx('setembro'), tx('outubro'), tx('novembro'), tx('dezembro')];
 const diaDoMes = (d) => (idioma === 'en' ? `${MESES[d.getUTCMonth()]} ${d.getUTCDate()}` : `${d.getUTCDate()} de ${MESES[d.getUTCMonth()]}`);
 const MESES_CURTOS = [tx('jan'), tx('fev'), tx('mar'), tx('abr'), tx('mai'), tx('jun'), tx('jul'), tx('ago'), tx('set'), tx('out'), tx('nov'), tx('dez')];
-const ORDEM_SEMANA = [1, 2, 3, 4, 5, 6, 0];
+export const ORDEM_SEMANA = [1, 2, 3, 4, 5, 6, 0];
 const pad = (n) => String(n).padStart(2, '0');
 const sp = (iso) => { const ms = Date.parse(iso); return new Date(ms + deslocamento(ms)); };
 const meioDia = (dia) => new Date(`${dia}T12:00:00Z`);
 
-export { SEMANA, SEMANA_CURTA, MESES, MESES_CURTOS };
+export { SEMANA, SEMANA_CURTA };
 export const horaSP = (iso) => { const d = sp(iso); return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`; };
 export const minutoSP = (iso) => { const d = sp(iso); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
 export const diaSP = (iso) => sp(iso).toISOString().slice(0, 10);
@@ -20,10 +20,6 @@ export const diasEntre = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Da
 export const somarDias = (dia, n) => new Date(meioDia(dia).getTime() + n * 864e5).toISOString().slice(0, 10);
 export const diaDaSemana = (dia) => meioDia(dia).getUTCDay();
 
-export function diaEmPalavras(dia) {
-  const d = meioDia(dia), w = d.getUTCDay(), nome = SEMANA[w] + (idioma !== 'en' && w > 0 && w < 6 ? '-feira' : '');
-  return tx`${nome[0].toUpperCase()}${nome.slice(1)}, ${d.getUTCDate()} de ${MESES[d.getUTCMonth()]}`;
-}
 // "Hoje", "Amanhã", "Ontem" ou o dia da semana.
 export function nomeDoDia(hoje, dia) {
   const k = diasEntre(hoje, dia);
@@ -34,35 +30,35 @@ export function nomeDoDia(hoje, dia) {
   return s[0].toUpperCase() + s.slice(1);
 }
 export const dataCurta = (dia) => { const d = meioDia(dia); return diaDoMes(d); };
-// "7 a 11 de dezembro"; na virada do mês, "29 de novembro a 3 de dezembro".
-export function faixaDeDias([primeiro, ultimo]) {
-  const a = meioDia(primeiro), z = meioDia(ultimo);
-  return a.getUTCMonth() === z.getUTCMonth() ? tx`${a.getUTCDate()} a ${z.getUTCDate()} de ${MESES[z.getUTCMonth()]}` : tx`${dataCurta(primeiro)} a ${dataCurta(ultimo)}`;
+// A semana de segunda a domingo que contém o dia, e os dias do mês dele.
+export const semanaDe = (dia) => { const seg = somarDias(dia, -((diaDaSemana(dia) + 6) % 7)); return Array.from({ length: 7 }, (_, i) => somarDias(seg, i)); };
+export function mesDe(dia) {
+  const d = meioDia(dia), n = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate(), um = `${dia.slice(0, 8)}01`;
+  return Array.from({ length: n }, (_, i) => somarDias(um, i));
+}
+// O mesmo dia n meses adiante; o 31 cai no último dia do mês mais curto.
+export function somarMeses(dia, n) {
+  const d = meioDia(dia), alvo = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1, 12)), dias = mesDe(alvo.toISOString().slice(0, 10));
+  return dias[Math.min(d.getUTCDate(), dias.length) - 1];
+}
+const inicial = (t) => t[0].toUpperCase() + t.slice(1);
+// "Dezembro 2026"; a semana que pega dois meses, "Nov – Dez 2026".
+export function tituloDosDias(dias) {
+  const a = meioDia(dias[0]), z = meioDia(dias.at(-1));
+  if (a.getUTCMonth() === z.getUTCMonth()) return `${inicial(MESES[z.getUTCMonth()])} ${z.getUTCFullYear()}`;
+  return `${inicial(MESES_CURTOS[a.getUTCMonth()])} – ${inicial(MESES_CURTOS[z.getUTCMonth()])} ${z.getUTCFullYear()}`;
 }
 
-const PARTES = [[0, tx('Madrugada')], [6 * 60, tx('Manhã')], [12 * 60, tx('Tarde')], [18 * 60, tx('Noite')]];
+// As três partes do Dia: até 12h, até 18h e o resto. A madrugada entra na manhã.
+export const PARTES = [[0, tx('Manhã')], [12 * 60, tx('Tarde')], [18 * 60, tx('Noite')]];
 export const parteDoDia = (min) => PARTES.filter(([m]) => min >= m).at(-1)[1];
 
-export function proximaEmPalavras(iso, hoje) {
-  const n = diasEntre(hoje, diaSP(iso)), d = sp(iso);
-  const quando = n === 0 ? tx('hoje') : n === 1 ? tx('amanhã') : n < 7 ? SEMANA[d.getUTCDay()] : diaDoMes(d);
-  return tx`${quando}, às ${horaSP(iso)}`;
-}
 export function passadoCurto(iso, hoje) {
   const n = diasEntre(diaSP(iso), hoje), d = sp(iso);
   if (n === 0) return tx`hoje ${horaSP(iso)}`;
   if (n === 1) return tx`ontem ${horaSP(iso)}`;
   return `${SEMANA_CURTA[d.getUTCDay()]} ${d.getUTCDate()} ${MESES_CURTOS[d.getUTCMonth()]}, ${horaSP(iso)}`;
 }
-// "hoje às 09:00", "ontem às 18:00", "sexta às 17:00" (até 6 dias), "em 20 nov".
-export function quandoFoi(iso, hoje) {
-  const n = diasEntre(diaSP(iso), hoje), d = sp(iso);
-  if (n === 0) return tx`hoje às ${horaSP(iso)}`;
-  if (n === 1) return tx`ontem às ${horaSP(iso)}`;
-  if (n < 7) return tx`${SEMANA[d.getUTCDay()]} às ${horaSP(iso)}`;
-  return idioma === 'en' ? `on ${MESES_CURTOS[d.getUTCMonth()]} ${d.getUTCDate()}` : `em ${d.getUTCDate()} ${MESES_CURTOS[d.getUTCMonth()]}`;
-}
-
 // ---- o horário cron, lido no navegador: horas do dia, dias da semana, intervalo, data do lembrete ----
 function campo(texto, min, max) {
   const s = new Set();
@@ -100,51 +96,42 @@ export function rodaNoDia(r, dia, h = lerHorario(r)) {
   if (h.diasDoMes) return h.diasDoMes.includes(d.getUTCDate());
   return h.dias.has(d.getUTCDay());
 }
-// "Todo dia", "Seg a sex", "Sáb e dom", "Toda sexta", "Seg, qua e sex"; lembrete: "Só hoje" / "Só em 12 dez".
-export function diasEmTexto(r, hoje, h = lerHorario(r)) {
-  if (r.deUmaVez && h.data) {
-    const d = meioDia(hoje);
-    if (d.getUTCDate() === h.data.dia && d.getUTCMonth() + 1 === h.data.mes) return tx('Só hoje');
-    return tx`Só em ${h.data.dia} ${MESES_CURTOS[h.data.mes - 1]}`;
-  }
-  if (h.diasDoMes) return String(r.quando ?? '').split(', ')[0] || tx('Todo mês');
-  const ds = ORDEM_SEMANA.filter((d) => h.dias.has(d));
-  if (ds.length === 7) return tx('Todo dia');
-  if (ds.join() === '1,2,3,4,5') return tx('Seg a sex');
-  if (ds.join() === '6,0') return tx('Sáb e dom');
-  if (ds.length === 1) return `${ds[0] === 0 || ds[0] === 6 ? tx('Todo') : tx('Toda')} ${SEMANA[ds[0]]}`;
-  const nomes = ds.map((d) => SEMANA_CURTA[d]);
-  const t = tx`${nomes.slice(0, -1).join(', ')} e ${nomes.at(-1)}`;
-  return t[0].toUpperCase() + t.slice(1);
+// O nome da combinação de dias, só quando ela tem um.
+export function diasEmTexto(dias) {
+  const t = [...dias].sort().join();
+  return t === '0,1,2,3,4,5,6' ? tx('Todo dia') : t === '1,2,3,4,5' ? tx('Segunda a sexta') : t === '0,6' ? tx('Sábado e domingo') : '';
 }
 
-// O estado de uma execução (dia + minuto). Hoje vem de `hoje`; dia que passou, de `ultimas` (até 5); sem linha, 'passou' (sem frase).
-export function estadoEm(r, dia, min, { hoje, agoraMin }) {
-  if (!r.ligada) return 'desligada';
-  const n = diasEntre(hoje, dia);
-  if (n > 0) return 'futuro';
-  if (n === 0) {
-    const h = (r.hoje ?? []).find((x) => minutoSP(x.quando) === min);
-    return h ? h.estado : (min > agoraMin ? 'previsto' : 'passou');
-  }
-  const u = r.ultimas.find((x) => diaSP(x.quando) === dia && Math.abs(minutoSP(x.quando) - min) < 60);
-  return u ? u.resultado : 'passou';
-}
 export const PALAVRA = { entregue: tx('Entregue'), nada: tx('Nada a avisar'), falha: tx('Falhou'), 'sem entrega': tx('Não entregou'), 'sem registro': tx('Não ficou registrado') };
-// A frase sob o nome: só quando há o que dizer.
-export function fraseDoCartao(r, estado) {
-  const resultado = PALAVRA[estado] ?? '';
-  if (!r.ligada) return tx('Desligada');
-  if (r.deUmaVez) return resultado ? `Lembrete, ${resultado.toLowerCase()}` : tx('Lembrete');
-  return resultado;
+// A marca do cartão: deu certo, falhou ou rodou sem entregar. O que não se sabe fica sem marca.
+export const marcaDe = (estado) => ({ entregue: 'ok', nada: 'ok', falha: 'falha', 'sem entrega': 'alerta' })[estado] ?? '';
+// A próxima vez, até um ano à frente: "Hoje, 18:00", "Sexta, 09:00", "9 de janeiro, 09:00". Null quando não há.
+export function proximaVez(r, { hoje, agoraMin }) {
+  const h = lerHorario(r);
+  if (h.intervalo) return h.intervalo;
+  for (let i = 0; i <= 366; i += 1) {
+    const dia = somarDias(hoje, i), x = rodaNoDia(r, dia, h) && h.horas.find((y) => i > 0 || y.min > agoraMin);
+    if (x) return `${i < 7 ? nomeDoDia(hoje, dia) : dataCurta(dia)}, ${x.texto}`;
+  }
+  return null;
 }
-// As execuções de um dia, em ordem de hora e depois de nome. A faixa de intervalo não entra: ela tem lugar próprio.
-export function vezesDoDia(rotinas, dia, ctx) {
-  const vezes = [];
+// As execuções de um dia, em ordem de hora e depois de nome. A que roda o dia todo não entra: ela tem lugar próprio.
+// Dia que passou é o que rodou de verdade (`historico`, na hora em que rodou, mesmo que o horário tenha mudado depois). Hoje e
+// o que vem saem do horário; a desligada só aparece hoje se já rodou.
+export function vezesDoDia(rotinas, dia, { hoje, agoraMin }) {
+  const vezes = [], n = diasEntre(hoje, dia);
   for (const r of rotinas) {
     const h = lerHorario(r);
-    if (h.intervalo || !rodaNoDia(r, dia, h)) continue;
-    for (const x of h.horas) vezes.push({ r, x, estado: estadoEm(r, dia, x.min, ctx) });
+    if (h.intervalo) continue;
+    if (n < 0) {
+      for (const u of r.historico ?? []) if (diaSP(u.quando) === dia) vezes.push({ r, x: { texto: horaSP(u.quando), min: minutoSP(u.quando) }, estado: u.resultado });
+      continue;
+    }
+    if (!rodaNoDia(r, dia, h)) continue;
+    for (const x of h.horas) {
+      const estado = n > 0 ? 'futuro' : (r.hoje ?? []).find((y) => minutoSP(y.quando) === x.min)?.estado ?? (x.min > agoraMin ? 'previsto' : 'sem registro');
+      if (r.ligada || PALAVRA[estado]) vezes.push({ r, x, estado });
+    }
   }
   return vezes.sort((p, q) => p.x.min - q.x.min || p.r.nome.localeCompare(q.r.nome, locale));
 }

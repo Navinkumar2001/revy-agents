@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
+import { preferenciasDe } from './perfil.mjs';
 import { comFormatoDoPainel, semFormatoDoPainel } from './apresentacao.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
@@ -198,6 +199,15 @@ test('apresentação: conversa inválida ou já existente não gasta a marca; re
   await writeFile(arquivoAgentes(s.raiz), JSON.stringify({ agentes: antigas }));
   assert.equal((await s.post('/api/agente/mensagem', { conversa: ID(15), agente: 'novo', apresentacao: true })).status, 200);
   assert.equal(s.marcas().novo.faltaSeApresentar, undefined);
+});
+
+test('criar com a IA escolhida guarda a preferência da pessoa para esse agente; escolha torta não derruba o criar', async (t) => {
+  const s = await subir(t), dados = { nome: 'Agente Qualquer', personagem: 'agenda', faz: 'x', instrucoes: '', contas: [] };
+  const criado = await (await s.post('/api/agentes/criar', { dados, escolha: { agente: 'outro', modelo: 'claude-code:opus', esforco: 'high' } })).json();
+  assert.deepEqual(preferenciasDe(s.raiz, 'ana').escolhas, { [criado.id]: { modelo: 'claude-code:opus', esforco: 'high' } });
+  const torta = await s.post('/api/agentes/criar', { dados: { ...dados, nome: 'Outro' }, escolha: { modelo: '<b>' } });
+  assert.equal(torta.status, 200);
+  assert.deepEqual(Object.keys(preferenciasDe(s.raiz, 'ana').escolhas), [criado.id]);
 });
 
 test('criar com modelo "secretaria" deixa a proposta "Resumo da manhã, seg-sex 08:00" na fila; sem modelo, nenhuma', async (t) => {
