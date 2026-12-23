@@ -38,6 +38,7 @@ A ligação com o **gateway OpenClaw**: quem gera a config dele, quais agentes e
   - `sessoes/<sessao>.chave` e `.via`: a aprovação do chamado cai na conversa de origem (`ops/aprovacao/aprovacao.mjs`,
     `conversa` e `via`); o plugin espelha o cartão na conversa do painel de origem, e o "Não fiz" de 30 min sai pelo bot
     daquela conversa (`avisoDoNaoFiz`).
+  - Pergunta que veio do chat das tarefas (`esteira.chat`): o agente chamado não grava arquivo nem brain (`barradoPeloChat`).
   - Segunda camada: na sessão delegada (`sessaoDelegada`: `pessoa--revy` sempre; nos outros, existir o arquivo da sessão),
     o plugin barra `exec`/`process`/`code_execution`/`wait`/`tool_search_code`, `rodar` e `prospeccao_*` (`barradoNaDelegacao`).
 - `agentes.mjs` também guarda o bot do agente (`definirBot`: só `{usuario,id}`; o token vai ao `.env` como `TELEGRAM_BOT_TOKEN_<AGENTE>`). Com o módulo `telegramAgentes`, `config.mjs` cria `accounts["agente-<id>"]` (allowlist) e bindings; `defaultAccount` segue `"default"` (a Revy). Sem bot, a config não muda.

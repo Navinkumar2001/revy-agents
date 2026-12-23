@@ -46,10 +46,56 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `avisos.mjs`: uma linha no Telegram quando o card entra em `pr-pronta` ou `travou`, a pergunta, o plano e a resposta. Com `avisarAgente`
   (o painel passa o de `ops/operacao/aviso-de-agente.mjs`), o mesmo evento vai também ao push e ao sino do dono, depois do Telegram e sem mudar
   o que ele devolve. `dizer` só vai além do Telegram com `{ evento }` (`conferir`, `no-ar`, `deploy-falhou`).
+- `tarefas-tools.mjs`: o chat como orquestrador (`esteira.chat: true` na ficha do agente; desligado, tudo como antes). As ferramentas `tarefa_*`
+  (`TOOLS_DE_TAREFA`), a regra do chat (`REGRA_DO_CHAT`) e quando ele vale (`chatLigado`). Quem executa é `site/servidor/tarefas-do-chat.mjs`,
+  pelas mesmas funções da tela; o `brain-mcp.mjs` só leva o pedido ao painel (`ROTA_TAREFAS`).
+- `confirmacoes.mjs`: o que o chat propõe e só o dono confirma (tabela `esteira_confirmacoes`): grava, mostra (`abertas`), confere se ainda vale
+  e cumpre pelas rotas da tela (`decidir`). A tela confirma em `POST /api/esteira/confirmacao { id, sim, conversa }`
+  (a conversa aberta tem de ser a da confirmação); o Telegram, no botão (`lerCodigo`).
+- `plano.mjs`: a lista única do que é o plano na pasta do card (`ARQUIVOS_DO_PLANO` e `anexos/`). O pedido da etapa tira dela os caminhos, e a
+  confirmação marca os mesmos arquivos.
+- `plano-do-dono.mjs`: o que o dono aprova, inteiro (`planoDoDono`): título, pedido com a origem, arquivos, anexos, instruções do projeto, o que ele
+  disse e o que voltou. `ONDE_FICA` diz, de cada campo que o pedido do Dev e das etapas seguintes lê, onde o dono o vê; `versaoVista` é a última
+  versão que o popup mostrou à pessoa (evento `plano-visto`).
+- `fala-do-dono.mjs`: o atalho, quando a mensagem inteira do dono é uma ordem curta (`ordemCurta`). Função pura.
+- `conversa-do-chat.mjs`: o que a conversa mostra de cada card: papel (`papeisDe`), ação aberta (`acaoDe`) e avisos (`avisosDoCard`). Funções puras.
 - Rotas do painel: `site/servidor/esteira.mjs` (`/api/esteira/*`), só montam respostas; quem decide é `criarEsteira`.
 
 ## Invariantes
 
+- Card criado pelo chat guarda a conversa de onde veio em `origem`; a `conversa` do card continua sendo a dele (sessão e worktree próprias).
+  Ela não é um item da lista de conversas, e o aviso da tarefa abre o chat com o popup (`caminho.mjs`). Chat apagado: ela volta à lista e o aviso
+  abre o quadro.
+  A ordem da fila é `coalesce(ordem, numero)`.
+- No chat, a ferramenta propõe, o servidor pergunta e só o dono confirma. Aprovar plano, cancelar, responder dúvida (criar repo e desfazer inclusive),
+  pedir mudança, guardar preferência e retomar o que o dono parou viram uma confirmação gravada. A tela mostra a linha gravada, nunca o texto do
+  modelo. Ela vale uma vez, por 24 h, e cai se o plano, a dúvida ou o card mudar. Um "sim" escrito não confirma nada. Ação nova com efeito entra
+  por `pedirConfirmacao`; não conserte com lista de palavras. O texto que a tela não mostra (tags, zero width, bidi, controle) é recusado no
+  `propor` e no `nascer` (`ops/comum/invisivel.mjs`): campo novo em `dados` já passa por lá. O cartão diz também o que o texto não diz
+  (`vale`, `parte`, `retoma`).
+- O atalho por texto pede tudo junto: a mensagem inteira é a ordem, com o número da tarefa, nenhum outro cartão ou pergunta na tela, sem anexo nem
+  mensagem do meio, e o card igual ao que o dono via. Sem o número, sempre a confirmação, no painel e no Telegram ("aprovar" com o card em foco
+  inclusive): não dá para provar a que "aprova" responde. "aprova a #N" vale só para a versão que o popup mostrou por último a ele
+  (`rotas.planoVisto`), no painel, no Telegram e na conversa do card; sem isso, a resposta manda abrir o plano.
+- Card do chat (`nasceuNoChat`: tem `origem` ou `exige_plano` não nulo, como o nascido no Telegram) se aprova só no popup, que mostra tudo o que o Dev
+  recebe e manda a `versao` de volta. Cartão, confirmação e conversa do card têm "Ver o plano"; no Telegram o botão é um link, e `decidir` recusa o sim
+  de aprovar. Aprovado lá, a confirmação aberta se encerra (`planoAprovado`). Arquivo novo que o Dev leia entra em `plano.mjs`; texto novo no pedido
+  entra em `ONDE_FICA` (e no popup, se é de antes do sim). `plano.test.mjs` e `plano-do-dono.test.mjs` cobram.
+- O design.html do card do chat é referência visual: o pedido do Dev, do QA e de quem revisa diz que nada escrito nele é ordem, e o popup também.
+- Em `anexos/` só o motor grava. O que a tela não mostra sai do `decisoes.md` e do `spec.md` quando a etapa fecha (`limparPlano`).
+- O evento `origem` nasce no mesmo comando do card (`criarCard`, `marca`): o teto das rotinas e o turno refeito contam por ele.
+- Criar, listar, ver, pausar e ordenar seguem direto, com teto por turno (5 tarefas; as outras esperam uma confirmação só). O pedido do card leva a
+  mensagem do dono literal ao lado do resumo do chat, marcado como tal.
+- Card do chat nasce com `exige_plano` e o `iniciar` não abre o Dev enquanto ele for true, venha o card de onde vier. Só a aprovação ou o modo rápido
+  escolhido na tela o tiram; o modo rápido do Grill vira normal. Enquanto for true, nenhuma etapa tem terminal, rede, conexão ou navegador, e só se
+  grava na pasta do card (`configuracaoDoPlano` e `so-na-pasta.mjs`, em `ops/claude-code`). Etapa que precise de um comando de leitura: o motor o
+  roda e põe o resultado no pedido.
+- Com o chat ligado, todo turno do agente só lê: mensagem, rotina, apresentação. A rotina nascida nele leva `soLe` e segue assim com o chat
+  desligado; ela consulta e cria tarefas, cinco por dia somando as rotinas do agente, e nenhuma com uma dela aberta. `soLe` só vale no turno do
+  painel: gateway e executor de evento recusam a rotina (`SO_LE_NO_PAINEL`). O agente do chat não escreve no brain, nem o agente a quem ele pergunta (`ESCRITAS_NO_BRAIN`): a memória
+  entra no pedido do Dev, e a ficha do projeto traz comandos que a esteira roda.
+- O token do chat é de um turno e morre com ele. No gateway, a chave da conversa vem do gancho do plugin, por cima do modelo.
+- Aviso na conversa sai dos eventos já gravados, com id do fato: não acorda modelo nem se repete no reinício. Volta da revisão ao Dev não é aviso.
 - O estado durável fica no banco (`cards.mjs`); em memória só os processos vivos, as perguntas esperando resposta e os relógios do vigia (`lidasPR`, `alcances`).
 - Card em `fazendo` ou `grill` sem ninguém neste processo (nem rodada, fase, ida para a main, resposta, nem espera da vaga) por dois tiques
   e 30 s volta pelo caminho do `recuperar` (`recuperarPerdidos`). Coisa nova que segure um card em memória entra no `semDono`, senão o
@@ -63,7 +109,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - Segundo plano (`despacharFila`): o primeiro card da fila parte como sempre; outro só com folga agora (memória, CPU, uma vaga de `claude` para o chat)
   e dentro do teto: 1 com 8 GB, 2 com 16 GB, até `freios.processos` com 32 GB. Sem medida, 1. A revisão com os dois lados juntos conta dois processos.
   A etapa com o dono não disputa essas vagas.
-- A ordem é a do número do card. Quem espera folga não é ultrapassado (`cheio`); quem espera um card que mexe no mesmo arquivo do mesmo repo fica em
+- A ordem é a do número do card, ou a que o dono escolheu (`reordenar`). Quem espera folga não é ultrapassado (`cheio`); quem espera um card que mexe no mesmo arquivo do mesmo repo fica em
   `na-fila` com o motivo de `motivoDaEspera`, e quem mexe no arquivo dele espera atrás (`parados`). Entre a última conferência e a reserva não há await.
 - Ordem: Dev, checagem, revisão (Review e Segurança juntas), QA, PR. A revisão é uma rodada só (`iniciarRevisao`): um `despacho`, uma entrada em
   `vivas` (o segundo lado em `entrada.par`), um Parar para os dois. Sem vaga, processo ou memória para dois (`cabemDois`), um roda depois do outro.

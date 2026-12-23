@@ -116,7 +116,7 @@ async function rodarComPainel(t, passos, responder, preparo = "") {
   writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ dona: { dono: true, telegram: { id: 111 } }, bia: { telegram: { id: 222 } } }));
   writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: { desenvolvedor: true, prospeccao: true } }));
   const base = { personagem: "financas", faz: "", instrucoes: "", contas: [] };
-  writeFileSync(join(ws, "config", "agentes.json"), JSON.stringify({ agentes: { oficina: { ...base, nome: "Oficina", esteira: {} }, vitrine: { ...base, nome: "Vitrine", prospeccao: {} }, caixa: { ...base, nome: "Caixa" } } }));
+  writeFileSync(join(ws, "config", "agentes.json"), JSON.stringify({ agentes: { oficina: { ...base, nome: "Oficina", esteira: {} }, orquestra: { ...base, nome: "Orquestra", esteira: { chat: true } }, vitrine: { ...base, nome: "Vitrine", prospeccao: {} }, caixa: { ...base, nome: "Caixa" } } }));
   const token = "t".repeat(43);
   writeFileSync(join(ws, "estado", "canal-interno.json"), JSON.stringify({ porta: painel.address().port, token }));
   const script = `
@@ -239,4 +239,10 @@ test("Telegram do Dev: o prompt do dono leva a regra da proposta e os cards do p
   assert.match(saidas[1].appendSystemContext, /não é feito por aqui no Telegram/);
   assert.doesNotMatch(saidas[1].appendSystemContext, /```card/);
   assert.deepEqual(recebidos.map((r) => r.corpo), [{ entrada: "dona--oficina", contexto: true }]);
+});
+
+test("Telegram do Dev com o chat das tarefas ligado: a regra das ferramentas no lugar da proposta", async (t) => {
+  const { saidas } = await rodarComPainel(t, [["before_prompt_build", { agentId: "dona--orquestra", channel: "telegram", sessionKey: "agent:dona--orquestra:telegram:direct:111" }]], () => [200, { nota: "Nenhum card andando agora com o dono." }]);
+  assert.match(saidas[0].appendSystemContext, /crie a tarefa com tarefa_criar/);
+  assert.doesNotMatch(saidas[0].appendSystemContext, /```card/);
 });

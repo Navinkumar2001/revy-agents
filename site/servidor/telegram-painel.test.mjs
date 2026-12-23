@@ -301,6 +301,20 @@ test("Prospecção: os blocos do painel viram texto no Telegram; a rotina propos
   assert.deepEqual(propostas, [["dona", "vitrine", fala]]);
 });
 
+test("Desenvolvedor com o chat das tarefas: 'aprovar' e 'retomar' sem o número vão ao modelo, que pede a confirmação; com o número valem", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), raiz = workspace(t), f = join(raiz, "config", "agentes.json"), d = JSON.parse(readFileSync(f, "utf8"));
+  d.agentes.oficina.esteira.chat = true; writeFileSync(f, JSON.stringify(d));
+  const { pedidos, falar } = devNoTelegram(t, banco, raiz), c = await card(banco, { estado: "spec-para-aprovar" });
+  for (const x of ["aprovar", "aprova o plano"]) assert.deepEqual(await falar(x), NAO_E_DAQUI, x);
+  await mudar(banco, c.numero, { estado: "travou" });
+  assert.deepEqual(await falar("retomar"), NAO_E_DAQUI);
+  assert.deepEqual(pedidos, []);
+  await falar(`#${c.numero} retomar`);
+  await mudar(banco, c.numero, { estado: "spec-para-aprovar" });
+  await falar(`#${c.numero} aprovar`);
+  assert.deepEqual(pedidos.map(([caminho]) => caminho), ["/api/esteira/retomar", "/api/esteira/aprovar"]);
+});
+
 test("Desenvolvedor: 'continua', 'segue' e 'pode seguir' não aprovam o plano nem retomam o travado; só 'aprovar' e 'retomar'", comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const raiz = workspace(t);

@@ -251,6 +251,13 @@ export default {
         return /^brain_[a-z0-9-]+__perguntar_ao_agente$/.test(String(ev?.toolName ?? "")) ? { block: true, blockReason: "Não consegui identificar esta conversa, então não passei o pedido." } : undefined;
       }
     });
+    // tarefa_*: a conversa vem do contexto, nunca do modelo; o painel confere nela a fala do dono. Sem o gancho a tool é barrada.
+    api.on("before_tool_call", async (ev, ctx) => {
+      if (!/^brain_[a-z0-9-]+__tarefa_/.test(String(ev?.toolName ?? ""))) return undefined;
+      try { return (await modulo("esteira/tarefas-tools.mjs")).paramsDaTarefa(ev, ctx ?? {}) ?? { block: true, blockReason: "Ferramenta desconhecida." }; } catch {
+        return { block: true, blockReason: "Não consegui identificar esta conversa, então não mexi na tarefa." };
+      }
+    });
     // aprender: a entrada (de que agente é a anotação) vem do contexto, nunca do modelo. Sem o gancho a tool é barrada, não adivinhada.
     api.on("before_tool_call", async (ev, ctx) => {
       try { return (await modulo("empresa/preferencias.mjs")).paramsComEntrada(ev ?? {}, ctx ?? {}); } catch {
@@ -574,6 +581,14 @@ export default {
         return { block: true, blockReason: "Não consegui conferir se este pedido veio de outro agente, então não fiz." };
       }
     });
+    // O agente a quem o chat das tarefas pergunta não grava (barradoPeloChat): esse chat só lê, e o pedido não dá a volta por aqui.
+    api.on("before_tool_call", async (ev = {}, ctx = {}) => {
+      if (!/^(write|edit|apply_patch)$|^brain_/i.test(String(ev.toolName ?? ""))) return undefined;
+      const motivo = (await delegacao.catch(() => null))?.barradoPeloChat(WORKSPACE, String(ctx.agentId ?? ""), sessao(ctx), ev.toolName);
+      if (!motivo) return undefined;
+      marcarBarrado(ctx, ev);
+      return { block: true, blockReason: motivo };
+    });
     // Ação com efeito numa rotina. Na lista aprovada passa; fora dela é pulada sem abrir pedido (o timer
     // pergunta no fim se a pessoa quer liberar); arriscada nas primeiras execuções pede o "sim" da pessoa
     // dona da rotina, pelo Telegram e pelo sino, e o timer retoma a rotina depois do "sim".
@@ -636,8 +651,9 @@ export default {
           const ponte = await modulo("canal/telegram-painel.mjs");
           if (id && ponte.entradaDoPainel(WORKSPACE, entrada)?.tipo === "desenvolvedor") {
             // O dono com o Dev: conversa solta, e o pedido de trabalho vira proposta de card (ops/canal/proposta-de-card.mjs).
-            const { REGRA_DA_PROPOSTA } = await modulo("canal/proposta-de-card.mjs");
-            partes.push(REGRA_DA_PROPOSTA, await ponte.contextoDoPainel({ raiz: WORKSPACE, entrada }));
+            // Com o chat das tarefas ligado, ele cria e cuida delas com as ferramentas tarefa_* (ops/esteira/tarefas-tools.mjs).
+            const { REGRA_DA_PROPOSTA } = await modulo("canal/proposta-de-card.mjs"), { REGRA_DO_CHAT, chatLigado } = await modulo("esteira/tarefas-tools.mjs");
+            partes.push(chatLigado(WORKSPACE, id) ? REGRA_DO_CHAT : REGRA_DA_PROPOSTA, await ponte.contextoDoPainel({ raiz: WORKSPACE, entrada }));
           } else if (id) {
             const agente = lerAgentes(WORKSPACE)[id], dominio = process.env.PAINEL_DOMINIO;
             partes.push(notaDoDesenvolvedor({ agente, id, dominio }), notaDaProspeccao({ agente, id, dominio }));

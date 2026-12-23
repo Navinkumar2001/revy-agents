@@ -8,8 +8,8 @@ import { lerCliente, moduloLigado } from "../../ops/comum/cliente.mjs";
 import { pastaEsteira } from "../../ops/comum/caminhos.mjs";
 import { segredosPadrao, mascarar } from "../../ops/comum/mascara.mjs";
 import { erro } from "../../ops/comum/util.mjs";
-import { cardDaConversa, cardsTerminados, evento, eventos, eventosDosCards, lerCard, listarCards } from "../../ops/esteira/cards.mjs";
-import { TICKETS_JUNTOS, esforcosDoCard, podeMandarNaMain, modelosDaEsteira, nomeDoModeloDoCard } from "../../ops/esteira/config.mjs";
+import { cardDaConversa, cardsDaOrigem, cardsTerminados, evento, eventos, eventosDosCards, lerCard, listarCards, lugarNaFila, nasceuNoChat } from "../../ops/esteira/cards.mjs";
+import { ESTEIRA_PADRAO, TICKETS_JUNTOS, esforcosDoCard, podeMandarNaMain, modelosDaEsteira, nomeDoModeloDoCard } from "../../ops/esteira/config.mjs";
 import { CLAUDE_CODE } from "../../ops/agente/modelo.mjs";
 import { lerContas } from "../../ops/claude-code/contas.mjs";
 import { ESTADOS_COM_ESFORCO, PARADO_PELO_DONO, comentariosAbertos, discordanciasAbertas, perguntaDeDesfazer } from "../../ops/esteira/esteira.mjs";
@@ -18,6 +18,13 @@ import { localizarArquivo } from "./arquivos.mjs";
 import { CONFERENCIAS, DA_REVISAO, MAX_DESIGN, ehFecho, lerQa, lerReview, lerTickets, precisa } from "../../ops/esteira/etapas.mjs";
 import { avisoInterno, linhaDaEtapa } from "../../ops/esteira/voz.mjs";
 import { cardDaEspera } from "../../ops/esteira/lugar.mjs";
+import { caminhosDasTarefas } from "../../ops/esteira/caminho.mjs";
+import { acaoDe, avisosDoCard, papeisDe } from "../../ops/esteira/conversa-do-chat.mjs";
+import { criarConfirmacoes } from "../../ops/esteira/confirmacoes.mjs";
+import { comentariosDoHtml, versaoDoPlano } from "../../ops/esteira/plano.mjs";
+import { ABRA_O_PLANO, planoDoDono, versaoVista } from "../../ops/esteira/plano-do-dono.mjs";
+import { soVisivel } from "../../ops/comum/invisivel.mjs";
+import { algumChatLigado, chatLigado } from "../../ops/esteira/tarefas-tools.mjs";
 import { entregasDoCard } from "../../ops/esteira/entregas.mjs";
 import { enxuto, nivelDo, podeTrocarNivel } from "../../ops/esteira/nivel.mjs";
 import { contagemDosCards, modoDoCard, progressoDoCard } from "../../ops/esteira/progresso.mjs";
@@ -26,9 +33,10 @@ import { TIPOS_DO_HISTORICO, perfilDoCard, pesosDe, tempoDoCard } from "../../op
 export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/parar", "/api/esteira/aprovar", "/api/esteira/mudar",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/decidir", "/api/esteira/retomar",
-  "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco",
+  "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco", "/api/esteira/ordem", "/api/esteira/confirmacao", "/api/esteira/plano-visto",
 ]);
 const NADA_ESPERANDO = "Não há nada esperando.";
+const PLANO_MUDOU = "O plano mudou depois que você abriu. Leia de novo antes de aprovar.";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ORDEM = ["grill", "produto", "design", "aprovacao", "dev", "review", "seguranca", "qa", "pr"];
@@ -42,7 +50,7 @@ const LIMITE_PRINT = 20 * 1024 * 1024;
 const SEM_TELA = "Este card não tem tela.";
 // Os eventos que a lista lê de cada card aberto: a pergunta, os comentários, o progresso, o modo e o tempo.
 const DA_LISTA = ["pergunta", "pergunta-expirou", "resposta", "etapa", "retomado", "comentario-terceiro", "comentario-atendido", "comentario-ignorado",
-  "concluida", "aprovado", "entregas", "subcard", "checagem", "gasto", "barrou", "reprovou", "qa", "review", "seguranca", "volta", "mudou", "nivel", "pr"];
+  "concluida", "aprovado", "entregas", "subcard", "checagem", "gasto", "barrou", "reprovou", "qa", "review", "seguranca", "volta", "mudou", "nivel", "pr", "discordancia", "decisao"];
 const VALE_O_HISTORICO = 10 * 60_000;
 const FECHADOS = ["feito", "cancelado"];
 
@@ -96,7 +104,7 @@ export function respondendoAoDono(card, todos = []) {
 
 // `gastos`: os dados dos eventos gasto; cada etapa leva o `ms` somado dos processos dela, quando há. `respondendo`: respondendoAoDono.
 // `todos`: os eventos do card. O Review e a Segurança rodam juntos: com o card em um deles, o estado de cada um sai do que ele já gravou.
-function etapasDoCard(card, esteira, gastos = [], respondendo = false, todos = []) {
+export function etapasDoCard(card, esteira, gastos = [], respondendo = false, todos = []) {
   const ligadas = esteira?.etapas ?? {};
   const curto = enxuto(card), rapida = nivelDo(card) === "rapida";
   const atual = ORDEM.indexOf(card.etapa);
@@ -283,7 +291,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       numero: c.numero, titulo: c.titulo, repo: c.repo, projeto: c.projeto ?? null, modelo: c.modelo ?? null, modeloNome: nomeDoModeloDoCard(c.modelo), esforco: c.esforco ?? null,
       // O esforço muda no meio do card (o modelo não): os do modelo do card, enquanto ele não fechou.
       esforcos: esforcosDoCard(c.modelo), podeTrocarEsforco: ESTADOS_COM_ESFORCO.includes(c.estado), estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
-      motivo: c.motivo, retomarEm: c.retomarEm ?? null, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado,
+      motivo: c.motivo, retomarEm: c.retomarEm ?? null, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado, agente: c.agente, origem: c.origem ?? null, noChat: nasceuNoChat(c), lugar: lugarNaFila(c),
       // Na fila atrás de um card que mexe nos mesmos arquivos: o número dele.
       esperandoCard: c.estado === "na-fila" ? cardDaEspera(c.motivo) : null,
       // Parado pelo Parar do dono: a tela diz "Parado" e não "Travou" (o estado é o mesmo: a mensagem ou o Retomar seguem).
@@ -291,6 +299,10 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       esperandoVoce: c.estado === "spec-para-aprovar" || c.estado === "travou" || c.estado === "conferir" || pergunta !== null || comentarios.length > 0,
       // progresso { pct, corrigindo, frase }, modo { nivel, motivo, por } e tempo { tipo, ... }: ops/esteira/progresso.mjs e tempo.mjs.
       ...andamentoDoCard(c, lidos, { ...mais, pergunta: pergunta !== null, parado }),
+      // Quem está com a tarefa e o que ela espera do dono (conversa-do-chat.mjs). `entregou`: a última conferência que fechou, para a tarefa pronta dizer de quem veio.
+      papeis: papeisDe(c, lidos), entregou: lidos.findLast((e) => CONFERENCIAS.includes(e.tipo))?.tipo ?? null,
+      acao: acaoDe(c, { pergunta, parado, decidir: c.estado === "travou" && discordanciasAbertas(lidos).length > 0, comentarios: comentarios.length > 0 }),
+      podeParar: c.estado !== "cancelado" && esteira.podeParar?.(c.numero, c) === true, podeTrocarNivel: podeTrocarNivel(c) && esteira.fase?.(c.numero)?.nome !== "pr",
     };
   };
 
@@ -301,7 +313,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     const chave = (c) => (c.marca ? `${FECHADOS.includes(c.estado) ? "fechado" : "aberto"}:${c.marca}` : null);
     const mudaram = lista.filter((c) => !chave(c) || guardados.get(c.numero)?.chave !== chave(c));
     const [fechados, abertos] = [true, false].map((f) => mudaram.filter((c) => FECHADOS.includes(c.estado) === f).map((c) => c.numero));
-    const novos = await eventosDosCards(banco, abertos, DA_LISTA, { soNivel: fechados });
+    const novos = await eventosDosCards(banco, abertos, DA_LISTA, { soNivel: fechados, manter: ["perguntas"] });
     for (const c of mudaram) guardados.set(c.numero, { chave: chave(c), lidos: novos.get(c.numero) });
     return new Map(lista.map((c) => [c.numero, guardados.get(c.numero).lidos]));
   };
@@ -319,11 +331,54 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     return { cards: saida, resumo: contagemDosCards(saida) };
   }
 
+  // As tarefas pedidas numa conversa do chat e os avisos delas (ops/esteira/conversa-do-chat.mjs). Só as da pessoa que lê; conversa sem
+  // tarefa devolve as duas listas vazias.
+  async function conversa(consulta, dono) {
+    const id = consulta.get("conversa") ?? "";
+    if (!UUID.test(id)) throw erro(400, "Conversa inválida.");
+    const lista = await cardsDaOrigem(banco, id.toLowerCase(), { pessoa: dono });
+    const esperando = await confirmacoes.abertas({ pessoa: dono, conversa: id.toLowerCase() });
+    // `deCard`: a conversa é a de um card, com a tela dela.
+    if (!lista.length) return { tarefas: [], avisos: [], confirmacoes: esperando, ...((await cardDaConversa(banco, id.toLowerCase())) && { deCard: true }) };
+    const [lidos, perfis] = await Promise.all([eventosDosCards(banco, lista.map((c) => c.numero), [...DA_LISTA, "fato"], { manter: ["perguntas", "respostas", "achados"] }), historico()]);
+    const agentes = lerAgentes(raiz), segredos = segredosPadrao(), limpar = (t) => mascarar(String(t), segredos);
+    const tarefas = [], avisos = [];
+    for (const c of lista) {
+      const doCard = lidos.get(c.numero), pergunta = perguntaDo(c, doCard);
+      const comentarios = c.estado === "pr-pronta" ? comentariosAbertos(doCard) : [];
+      const r = resumo(c, doCard, { bloco: agentes[c.agente]?.esteira ?? null, perfis, comentarios });
+      tarefas.push({ ...r, motivo: r.motivo ? limpar(r.motivo) : null, ...(c.estado === "spec-para-aprovar" && { plano: planoNoChat(c) }) });
+      avisos.push(...avisosDoCard(c, doCard, { pergunta, limpar }));
+    }
+    return { tarefas, avisos: avisos.sort((a, b) => new Date(a.quando) - new Date(b.quando)), confirmacoes: esperando };
+  }
+  // O cartão do chat mostra só as partes do plano que espera o dono: quem aprova é o popup, com o plano inteiro.
+  const planoNoChat = (c) => ({ partes: lerTickets(lerArquivo(join(pastaEsteira(raiz), String(c.numero)), "spec.md")) });
+  // O que o chat propôs e espera o dono confirmar. Cumprir usa as mesmas rotas de baixo.
+  const confirmacoes = criarConfirmacoes({ raiz, banco, duvidaDe: async (c) => perguntaDo(c, await eventos(banco, c.numero)), escrever: (...a) => rotas.escrever(...a) });
+
+  // O plano que o Aprovar vale, inteiro (plano-do-dono.mjs): o popup mostra tudo o que está aqui. `comentariosNaTela`: o que a tela do
+  // Designer tem escrito em comentário e não mostra. Só enquanto espera o dono.
+  function planoParaAprovar(c, pasta, lidos) {
+    if (c.estado !== "spec-para-aprovar" || !pasta) return null;
+    const p = planoDoDono({ raiz, card: c, lidos });
+    return { versao: versaoDoPlano(p), pedido: p.pedido, decisoes: p.arquivos.decisoes ?? "", spec: p.arquivos.spec ?? "", anexos: p.anexos.map((a) => ({ nome: soVisivel(a.nome), tamanho: a.tamanho })), comentariosNaTela: comentariosDoHtml(p.arquivos.design),
+      instrucoes: p.instrucoes ?? "", falas: p.falas, voltas: p.voltas };
+  }
+  // O sim vale para o plano que o popup mostrou, venha de onde vier. Sem versão, só passa a tarefa que não nasceu do chat.
+  async function conferirPlano(d) {
+    const n = Number(d.numero), c = Number.isSafeInteger(n) && n > 0 ? await lerCard(banco, n) : null;
+    if (!c || c.estado !== "spec-para-aprovar" || (d.versao === undefined && !nasceuNoChat(c))) return;
+    if (d.versao === undefined) throw erro(409, ABRA_O_PLANO(n));
+    if (d.versao !== versaoDoPlano(planoDoDono({ raiz, card: c, lidos: await eventos(banco, n) }))) throw erro(409, PLANO_MUDOU);
+  }
+
+  // Por `conversa` (a conversa do card) ou por `numero` (o quadro e o popup da tarefa).
   async function card(consulta) {
-    const conversa = consulta.get("conversa") ?? "";
-    if (!UUID.test(conversa)) throw erro(400, "Conversa inválida.");
-    const c = await cardDaConversa(banco, conversa.toLowerCase());
-    if (!c) throw erro(404, "Conversa não encontrada.");
+    const conversa = consulta.get("conversa") ?? "", numero = consulta.get("numero") ?? "";
+    if (numero ? !/^[1-9]\d{0,8}$/.test(numero) : !UUID.test(conversa)) throw erro(400, numero ? "Card inválido." : "Conversa inválida.");
+    const c = numero ? await lerCard(banco, Number(numero)) : await cardDaConversa(banco, conversa.toLowerCase());
+    if (!c) throw erro(404, numero ? "Card não encontrado." : "Conversa não encontrada.");
     const bloco = lerAgentes(raiz)[c.agente]?.esteira ?? null;
     // Só lê: a pasta não é criada por uma consulta.
     const caminho = join(pastaEsteira(raiz), String(c.numero));
@@ -354,6 +409,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       // design: só se há tela; o HTML vai pela rota de design, nunca no JSON. designVersao (só com tela): o mtime do
       // design.html em ms, que muda quando o Design reescreve; a tela do pacote troca o iframe por ele.
       arquivos: { decisoes: pasta ? lerArquivo(pasta, "decisoes.md") : "", spec, qa, review, seguranca, ...comTela(pasta && designDoCard(raiz, c.numero)) },
+      plano: planoParaAprovar(c, pasta, todos),
+      voltas: bloco?.freios?.voltas ?? ESTEIRA_PADRAO.freios.voltas, // o máximo, para a "volta 2 de 5"
       // Os mesmos arquivos já lidos pelo motor (lerQa/lerReview), para a tela não reler o texto.
       // Os prints de cada critério são os que existem (um nome com * vale pelos que casam com ele).
       criterios: qa ? lerQa(qa, { prints }).criterios : [],
@@ -412,7 +469,9 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       if (tipo === "aprovar") item.comTela = !c.limpoEm && designDoCard(raiz, c.numero) !== null;
       itens.push(item);
     }
-    return { itens };
+    // A tarefa nascida no chat abre lá, com o popup dela (ops/esteira/caminho.mjs). Sem isso, a conversa do card.
+    let links = new Map(); try { links = await caminhosDasTarefas({ raiz, banco }, lista); } catch { /* o aviso vale mais que o atalho */ }
+    return { itens: itens.map((i) => (links.has(i.numero) ? { ...i, link: links.get(i.numero) } : i)) };
   }
 
   async function vps(dono) {
@@ -424,7 +483,13 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
   // Erro sem status (ciclo, gh) vira 409 com a frase dele; os com status (403 de repo sem envio direto) passam como estão.
   const como409 = (e) => { throw e?.status ? e : erro(409, mascarar(e?.message ?? "Não consegui concluir.", segredosPadrao())); };
 
-  return {
+  const rotas = {
+    confirmacoes,
+    /** A última versão do plano que o popup mostrou a esta pessoa, se é a de agora; senão null. */
+    async planoVisto({ pessoa, numero }) {
+      const c = await lerCard(banco, numero);
+      return c?.estado === "spec-para-aprovar" ? versaoVista({ raiz, card: c, lidos: await eventos(banco, numero), pessoa }) : null;
+    },
     // GET /api/esteira/print: { tipo, dados } ou erro. Sem mkdir (um GET não cria pasta) e sem ler fora de prints/.
     print(consulta) {
       const n = consulta.get("numero") ?? "", nome = consulta.get("nome") ?? "";
@@ -473,6 +538,15 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     async ler(caminho, consulta, { dono }) {
       if (caminho === "/api/esteira/cards") return cards(consulta);
       if (caminho === "/api/esteira/card") return card(consulta);
+      if (caminho === "/api/esteira/arquivos") {
+        const n = consulta.get("numero") ?? "";
+        if (!/^[1-9]\d{0,8}$/.test(n)) throw erro(400, "Card inválido.");
+        // É do popup: com o chat desligado a rota não existe.
+        const c = await lerCard(banco, Number(n));
+        if (c && !chatLigado(raiz, c.agente)) throw erro(404, "Card não encontrado.");
+        return { arquivos: await esteira.arquivosMudados(Number(n)) };
+      }
+      if (caminho === "/api/esteira/conversa") return conversa(consulta, dono);
       if (caminho === "/api/esteira/esperando") return esperando();
       if (caminho === "/api/esteira/vps") return vps(dono);
       if (caminho === "/api/esteira/opcoes") {
@@ -481,10 +555,11 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       }
       return undefined;
     },
-    async escrever(caminho, d, { dono }) {
+    // `doChat`: só o servidor o passa (tarefas-do-chat.mjs), nunca o corpo do pedido: a conversa de origem, o modo do card e a marca de quem pediu.
+    async escrever(caminho, d, { dono, doChat = null }) {
       if (!comAcesso(raiz)) throw erro(409, SEM_ACESSO);
       switch (caminho) {
-        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...comAnexos(dono, d.anexos) }) };
+        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...(doChat && { exigePlano: true, origem: doChat.origem ?? null, nivel: doChat.nivel ?? null, marca: doChat.marca ?? null }), ...comAnexos(dono, d.anexos) }) };
         case "/api/esteira/responder": {
           const r = await esteira.responder({ numero: d.numero, id: d.id, respostas: d.respostas, ...comAnexos(dono, d.anexos) });
           if (r?.reaberta) tiqueSeLigado(esteira, raiz); // resposta que chegou depois do prazo e virou mensagem
@@ -499,10 +574,21 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
         // Parar: o mesmo de todo agente. O card para e espera o dono; não cancela nada.
         case "/api/esteira/parar": return { card: await esteira.parar(d.numero) };
         case "/api/esteira/aprovar": {
+          await conferirPlano(d);
           const card = await esteira.aprovar(d.numero);
+          if (algumChatLigado(raiz)) await confirmacoes.planoAprovado(card?.numero ?? Number(d.numero)).catch(() => { /* o plano já foi aprovado; a confirmação cai sozinha */ });
           // Não espera o relógio (até 1 min): o tique começa já, em segundo plano. Ele nunca rejeita.
           tiqueSeLigado(esteira, raiz);
           return { card };
+        }
+        // O popup mostrou este plano ao dono: é a esta versão que o "aprova a #N" dele vale. Outra que não a de agora é recusada.
+        case "/api/esteira/plano-visto": {
+          const n = Number(d.numero), c = Number.isSafeInteger(n) && n > 0 ? await lerCard(banco, n) : null;
+          if (!c) throw erro(404, "Card não encontrado.");
+          const lidos = await eventos(banco, n);
+          if (c.estado !== "spec-para-aprovar" || d.versao !== versaoDoPlano(planoDoDono({ raiz, card: c, lidos }))) throw erro(409, PLANO_MUDOU);
+          if (versaoVista({ raiz, card: c, lidos, pessoa: dono }) !== d.versao) await evento(banco, n, "plano-visto", { pessoa: dono, versao: d.versao });
+          return { visto: true };
         }
         case "/api/esteira/mudar": {
           const etapa = d.etapa === undefined ? "produto" : d.etapa;
@@ -534,8 +620,21 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
         case "/api/esteira/esforco": return { card: await esteira.trocarEsforco({ numero: d.numero, esforco: d.esforco, pessoa: dono }) };
         case "/api/esteira/retomar": return { card: await esteira.retomar({ numero: d.numero, texto: d.texto }) };
         case "/api/esteira/publicar": return publicar(d.numero);
+        // O dono decidiu uma confirmação do chat: { id, sim, conversa }. O que vale é o que está gravado; do corpo só sai qual, se sim e a conversa
+        // aberta, que tem de ser a da confirmação. A do Telegram (sem conversa) só se decide por lá.
+        case "/api/esteira/confirmacao": {
+          if (!algumChatLigado(raiz)) return undefined;
+          return confirmacoes.decidir({ pessoa: dono, id: d.id, sim: d.sim, conversa: d.conversa ?? "" });
+        }
+        // O lugar na fila: "primeira", "ultima" ou { antesDe: <número> }.
+        case "/api/esteira/ordem": {
+          const card = await esteira.reordenar({ numero: d.numero, lugar: d.lugar });
+          tiqueSeLigado(esteira, raiz);
+          return { card };
+        }
         default: return undefined;
       }
     },
   };
+  return rotas;
 }

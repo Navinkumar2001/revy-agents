@@ -107,15 +107,15 @@ export function contaDaEntrada(raiz, entrada) {
 // Envio pelo bot do agente da entrada (conversa com o bot dele). Relê o registro e só manda ao id cadastrado da pessoa da
 // entrada, com o token do bot no .env: nunca pelo da Revy. Vale com telegramMultipessoa desligado, porque o bot do agente
 // fala com quem usa o agente sem ele. O dono também conversa com o bot, então o chat dele vale para a entrada dele.
-export async function enviarPeloBotDoAgente(raiz, { entrada, chat }, texto, { ambiente = process.env, buscar } = {}) {
+export async function enviarPeloBotDoAgente(raiz, { entrada, chat }, texto, { ambiente = process.env, buscar, cru = false, botoes = null } = {}) {
   if (!contaDaEntrada(raiz, entrada)) throw new Error("bot do agente desligado");
   const pessoas = lerRegistro(raiz);
   const pessoa = pessoaDaEntrada(entrada);
   const idPessoa = idValido(pessoas?.[pessoa]?.telegram?.id);
   if (idPessoa == null || String(chat) !== String(idPessoa)) throw new Error("destino do Telegram fora do cadastro");
-  if (gravarNaSaida(raiz, ambiente, { pessoa, entrada, chat: idPessoa, texto })) return;
+  if (gravarNaSaida(raiz, ambiente, { pessoa, entrada, chat: idPessoa, texto, ...(botoes && { botoes }) })) return;
   let token;
   try { token = lerVariaveis(raiz)[variavelDoBot(agenteDaEntrada(entrada))]?.trim(); } catch { token = undefined; }
   if (!token) throw new Error("bot do agente sem token no .env");
-  await enviarTelegram({ token }, { para: "pessoa", chat: idPessoa, texto }, buscar ? { buscar } : undefined);
+  await enviarTelegram({ token }, { para: "pessoa", chat: idPessoa, texto, ...(cru && { cru }), ...(botoes && { botoes }) }, buscar ? { buscar } : undefined);
 }

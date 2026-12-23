@@ -20,7 +20,7 @@ import { avisoDoAmbiente } from "../operacao/aviso-de-agente.mjs";
 import { linkDoCard } from "../esteira/avisos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { deslocamento, diaLocal, horaRepetida, instanteLocal, noFuso, fuso } from "../comum/fuso.mjs";
-import { tx } from "../comum/texto.mjs";
+import { tx, txFrase } from "../comum/texto.mjs";
 
 const JANELA_MAX_MS = 60 * 60 * 1000;
 const NAO_RODOU = "não rodou, o servidor estava parado";
@@ -250,6 +250,10 @@ export function validarAgenteDaRotina(raiz, agente, pessoa) {
   if (!eDono(raiz, pessoa)) throw erro(400, "só o dono tem agentes: a rotina de outra pessoa roda na Revy dela");
   return agente;
 }
+
+// A rotina que nasceu no chat das tarefas só lê (`soLe`), e quem garante isso é o turno do painel (site/servidor/claude-code.mjs). O gateway e o
+// executor de evento dão terminal: nela, eles não rodam nada.
+export const SO_LE_NO_PAINEL = "ela só pode ler, e fora da conversa do agente dela isso não se garante";
 
 // O agente em que a rotina roda de fato: o dela, se ainda existir, senão a Revy. `perdido` diz que o agente dela sumiu.
 export function agenteDaRotina(raiz, cron) {
@@ -489,11 +493,18 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
       nota = `${notaDoProjeto(projeto)}\n`;
     }
     // Rotina de agente que foi apagado (ou registro ilegível): roda na Revy da pessoa e o dono fica sabendo.
-    const { agente, perdido } = agenteDaRotina(raiz, c);
+    const { agente, perdido } = agenteDaRotina(raiz, c), noPainel = Boolean(chat) && agente !== REVY && !perdido && chat.rodaNoPainel(c);
+    if (c.soLe === true && !noPainel) {
+      registrar({ id: c.id, pessoa: c.pessoa, erro: SO_LE_NO_PAINEL });
+      falhas.push({ id: c.id, erro: SO_LE_NO_PAINEL, causa: SO_LE_NO_PAINEL });
+      anotar(c, SO_LE_NO_PAINEL);
+      registrarAviso(raiz, { tipo: "alerta", titulo: c.nome || c.pedido, texto: tx`A rotina "${c.nome || c.pedido}" não rodou: ${txFrase(SO_LE_NO_PAINEL)}.`, agora });
+      continue;
+    }
     if (perdido) {
       registrarAviso(raiz, { tipo: "alerta", titulo: c.nome || c.pedido, texto: tx`A rotina "${c.nome || c.pedido}" era do agente ${c.agente}, que não existe mais. Ela rodou com a Revy.`, agora });
     }
-    if (chat && agente !== REVY && !perdido && chat.rodaNoPainel(c)) {
+    if (noPainel) {
       try {
         const conversa = await chat.enfileirar(c, { agora });
         registrar({ id: c.id, pessoa: c.pessoa, conversa, noPainel: true });

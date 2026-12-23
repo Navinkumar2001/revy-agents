@@ -21,6 +21,7 @@ import { ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
 import { agenteDaEntrada, entradaDaRevyChamada, ehRevyChamada, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, REVY } from "./agentes.mjs";
 import { agentesDaPessoa, donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 import { ehAjudante } from "./ajudantes.mjs";
+import { ESCRITAS_NO_BRAIN, algumChatLigado, chatLigado } from "../esteira/tarefas-tools.mjs";
 
 const DEZ_MIN = 600_000;
 const UM_DIA = 86_400_000;
@@ -166,6 +167,16 @@ export function sessaoDelegada(raiz, entrada, sessao) {
   if (ehRevyChamada(String(entrada ?? ""))) return true;
   const arq = arquivoDaSessao(raiz, entrada, sessao, "chave");
   return Boolean(arq) && existsSync(arq);
+}
+
+// O chat das tarefas só lê, e o que ele lê pode mandar escrever: o agente a quem ele pergunta também não grava, senão o pedido dava a volta
+// por aqui. Com a origem ilegível, vale como se fosse dele. Com o chat desligado em todos, nada muda.
+const GRAVA = new RegExp(`^(write|edit|apply_patch)$|^brain_[a-z0-9-]+__(${ESCRITAS_NO_BRAIN.join("|")}|propor_cron)$`, "i");
+export const FRASE_SO_LEITURA_DO_CHAT = "Este pedido veio do chat das tarefas, que só lê: aqui não gravo nada. Diga o que gravaria; a pessoa pede direto se quiser.";
+export function barradoPeloChat(raiz, entrada, sessao, toolName) {
+  if (!GRAVA.test(String(toolName ?? "")) || !algumChatLigado(raiz) || !sessaoDelegada(raiz, entrada, sessao)) return null;
+  const origem = quemChama(pessoaDaEntrada(String(entrada)), chaveDaSessao(raiz, entrada, sessao));
+  return origem && !chatLigado(raiz, origem.agente) ? null : FRASE_SO_LEITURA_DO_CHAT;
 }
 
 // Quem espera a resposta desta sessão, do começo da corrente até quem chamou: [] quando a pessoa fala direto; null quando a

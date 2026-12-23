@@ -25,8 +25,10 @@ import { randomUUID } from "node:crypto";
 import { lerAgentes } from "../../ops/agente/agentes.mjs";
 import { entradaDoPainel } from "../../ops/canal/telegram-painel.mjs";
 import { conversaDoDia, guardarConversaDoDia, lerFoco, ligarCard, marcarFoco } from "../../ops/canal/telegram-cards.mjs";
-import { cardDaConversa, lerCard, listarCards } from "../../ops/esteira/cards.mjs";
+import { cardDaConversa, lerCard, listarCards, nasceuNoChat } from "../../ops/esteira/cards.mjs";
 import { linkDoCard, textoDaPergunta } from "../../ops/esteira/avisos.mjs";
+import { linkDaTarefa } from "../../ops/esteira/caminho.mjs";
+import { chatLigado } from "../../ops/esteira/tarefas-tools.mjs";
 import { NOTA_DO_CARTAO } from "../../ops/prospeccao/fala.mjs";
 import { escolhaDoChat } from "../../ops/rotinas/no-chat.mjs";
 import { confirmaAbrir, ehConfirmacao, pedidoValido } from "../../ops/canal/proposta-de-card.mjs";
@@ -82,7 +84,7 @@ export function respostasDoTexto(perguntas, texto) {
  * `durante(fn)` segura o deploy enquanto o turno roda. `proporDaFala(pessoa, agente, fala)`: a proposta de rotina escrita na
  * fala vira o cartão de aprovar, como no chat do painel.
  */
-export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claudeCode = null, conversas = null, enviarPeloAgente, pendencias = async () => 0, proporDaFala = async () => {}, agora = () => Date.now(), durante = (fn) => fn(), env = process.env, avisoDemoraMs = AVISO_DEMORA_MS }) {
+export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claudeCode = null, conversas = null, enviarPeloAgente, pendencias = async () => 0, proporDaFala = async () => {}, agora = () => Date.now(), durante = (fn) => fn(), env = process.env, avisoDemoraMs = AVISO_DEMORA_MS, tarefas = null }) {
   const emVoo = new Set();
   const acompanhar = (p) => { emVoo.add(p); p.finally(() => emVoo.delete(p)); return p; };
   // A fila da Prospecção pelo Telegram, por agente: uma mensagem por vez, na ordem em que chegaram.
@@ -178,6 +180,8 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
       // Card em foco parado (na fila, plano esperando, travado) e a mensagem não é comando nem resposta: é conversa.
       if (!escolhido && !comando && !temPergunta && !RODANDO.includes(card.estado)) return { tratada: false };
       if (temPergunta) { const lista = await varios(); if (lista) return lista; }
+      // Com o chat das tarefas, "aprovar" sem o número pode ser a resposta a outro assunto: o modelo pede a confirmação, com os botões.
+      if ((aprovar || retomar) && !escolhido && chatLigado(raiz, agente)) return { tratada: false };
       // A marca vem antes da ação: a fala que responde ao dono pode chegar antes de a rota voltar.
       tocou(agente, n);
       try {
@@ -186,7 +190,13 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
           return { tratada: true, resposta: tx`Parei o card #${n}. Escreva "retomar" para seguir, ou "#${n}" e o que mudar.` };
         }
         if (aprovar) {
-          await escrever("/api/esteira/aprovar", { numero: n }, pessoa);
+          // A do chat, só na versão que o popup mostrou por último a ele: aqui o plano não cabe.
+          const versao = nasceuNoChat(card) ? await rotasEsteira.planoVisto({ pessoa, numero: n }) : undefined;
+          if (versao === null) {
+            const link = await linkDaTarefa({ raiz, banco }, card, env);
+            return { tratada: true, resposta: link ? tx`Abra o plano da tarefa #${n} para ler e aprovar: ${link}` : tx`Abra o plano da tarefa #${n} para ler e aprovar no painel.` };
+          }
+          await escrever("/api/esteira/aprovar", { numero: n, ...(versao && { versao }) }, pessoa);
           return { tratada: true, resposta: tx`Aprovado. O card #${n} segue para o Dev.` };
         }
         if (retomar) {
@@ -280,7 +290,20 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
       if (!quem) return { tratada: false };
       const { pessoa, agente, tipo } = quem;
       if (!Object.hasOwn(lerAgentes(raiz), agente)) return { tratada: false };
-      if (tipo === "desenvolvedor") return doDesenvolvedor({ pessoa, agente, texto: texto.trim(), proposta });
+      if (tipo === "desenvolvedor") {
+        // O botão de uma confirmação do chat das tarefas: nem comando de card, nem fala para o modelo.
+        try {
+          const resposta = await tarefas?.doTelegram({ pessoa, agente, texto });
+          if (resposta) { tarefas.calou(entrada); return { tratada: true, resposta }; }
+        } catch (e) {
+          if (!e?.status) console.error(`Telegram do painel: ${e?.message ?? e}`);
+          return { tratada: true, resposta: e?.status ? txFrase(e.message) : tx("Não consegui falar com a esteira agora. Tente de novo em instantes.") };
+        }
+        const r = await doDesenvolvedor({ pessoa, agente, texto: texto.trim(), proposta });
+        // O que segue para o modelo é a fala do dono que as ferramentas de tarefa conferem (tarefas-do-chat.mjs); a tratada aqui encerra a anterior.
+        if (r.tratada) tarefas?.calou(entrada); else tarefas?.falou({ entrada, pessoa, agente, texto: texto.trim() });
+        return r;
+      }
       if (tipo === "prospeccao") return daProspeccao({ pessoa, agente, texto: texto.trim() });
       return { tratada: false };
     },

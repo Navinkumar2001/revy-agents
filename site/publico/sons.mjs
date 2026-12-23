@@ -6,7 +6,7 @@ const NOTAS = { // [frequência, começo em s, duração em s, volume]
   resposta: [[659, 0, .2, .12], [988, .085, .34, .1]],
   aviso: [[784, 0, .16, .13], [1047, .12, .16, .13], [1319, .24, .46, .12]],
 };
-const VALE = { resposta: 30_000, aviso: 5 * 60_000 }, VALE_DO_PEDIDO = 24 * 3600_000; // o id do pedido é único
+const VALE = { resposta: 30_000, aviso: 5 * 60_000 }, VALE_DO_PEDIDO = 24 * 3600_000; // o id do pedido, e o da confirmação de uma tarefa, é único
 const JUNTOS = 2000, MESMO_FATO = 60_000, MAX_CHAVES = 200;
 
 /**
@@ -19,7 +19,7 @@ export function decidir(memoria, { tipo, chaves = [], conversa = null }, agora) 
   const nova = { chaves: Object.fromEntries(vivas), conversas: { ...memoria?.conversas }, ultimo: memoria?.ultimo ?? 0 };
   if (tipo === 'enviar') { delete nova.conversas[conversa]; return { tocar: true, memoria: nova }; }
   const repetido = chaves.length > 0 && chaves.every((c) => c in nova.chaves);
-  for (const c of chaves) nova.chaves[c] = agora + (c.startsWith('aprov-') ? VALE_DO_PEDIDO : VALE[tipo]);
+  for (const c of chaves) nova.chaves[c] = agora + (/^(aprov|conf)-/.test(c) ? VALE_DO_PEDIDO : VALE[tipo]);
   nova.chaves = Object.fromEntries(Object.entries(nova.chaves).slice(-MAX_CHAVES));
   const antes = conversa ? nova.conversas[conversa] : null;
   const jaSoou = Boolean(antes && antes.tipo !== tipo && agora - antes.quando < MESMO_FATO);

@@ -19,7 +19,7 @@ import { PASTA_SKILLS_DO_MOTOR, montarPluginDoMotor, temNoMotor } from "./skills
 import { lerCliente } from "../comum/cliente.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { erro, ehObjeto as objeto, gravarAtomico } from "../comum/util.mjs";
-import { comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, mudarComAntes, reposUsados } from "./cards.mjs";
+import { comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, lugarNaFila, mudarComAntes, nasceuNoChat, reposUsados } from "./cards.mjs";
 import { linkDoCard } from "./avisos.mjs";
 import { criarNoAr } from "./no-ar.mjs";
 import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
@@ -32,11 +32,13 @@ import { opcaoDoPedido, pedeRepoNovo, tratarRepoNovo } from "./repo-novo.mjs";
 import { ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, esforcosDoCard, nomeDoEsforco, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, CONFERENCIAS, DA_REVISAO, EM_SEGUNDO_PLANO, EMBUTIDAS, NOME_DA_CONFERENCIA, SKILLS_DA_ETAPA, ehFecho, ligada, precisa, relatorioDaFala, semRelatorio, areaDoLote, blocoDeMensagens, desdeDaChecagem, lerCriterios, linhaDoEstado, loteAtual, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, mecanicoDoTicket, notaDeQuemNaoMuda, pedidoDaEtapa,
-  falasDoDono, pedeDesfazer, pronta, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, reservaDoTitulo, tituloDaPr, tituloDoPedido, ultimoRetorno, voltaDoReview,
+  falasDoDono, pedeDesfazer, pendentes, pronta, respondidasEm, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, reservaDoTitulo, tituloDaPr, tituloDoPedido, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
 import { ESTADOS_COM_TROCA, NIVEIS, abaixo, assuntoDe, nivelDo, podeTrocarNivel, sensiveis } from "./nivel.mjs";
 import { anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, instrucoesDoProjeto, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, publicar } from "./pasta.mjs";
+import { limparPlano } from "./plano.mjs";
+import { ABRA_O_PLANO, versaoVista } from "./plano-do-dono.mjs";
 import { numeroDaPR } from "./vigia.mjs";
 import { avaliarCI, separarComentarios } from "./vigia-regras.mjs";
 import { cabeMais, medirRecursos } from "./recursos.mjs";
@@ -143,6 +145,7 @@ const SEM_VAGA = "Já há etapas demais rodando. Espere uma acabar.";
 const MUDOU = "O card mudou; recarregue.";
 const FECHANDO = "A etapa anterior deste card ainda está fechando. Tente de novo em instantes.";
 // A resposta que bate nestes 409 fica gravada e espera a vaga (guardarAteAVaga).
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ESPERA_A_VAGA = [OUTRO_CARD, SEM_VAGA, FECHANDO];
 const CONFLITO_NA_MAIN = "A main mudou no mesmo lugar que este card e deu conflito. Vou arrumar e testar de novo. Quando ficar pronto, toque em Mandar na main outra vez.";
 const SEM_MAIN = "Este repo não aceita envio direto na main.";
@@ -327,12 +330,7 @@ export function discordanciasAbertas(lidos) {
   const decididos = new Set(lidos.slice(i + 1).filter((e) => e.tipo === "decisao").map((e) => e.dados?.achado));
   return (lidos[i].dados?.achados ?? []).filter((a) => !decididos.has(a.achado));
 }
-// As mensagens do dono sem resposta, na ordem em que chegaram. A de versão antiga, sem `id`, não entra: nunca reabre card.
-const respondidasEm = (lidos) => new Set(lidos.filter((e) => e.tipo === "respondida").flatMap((e) => e.dados?.ids ?? []));
-export function pendentes(lidos) {
-  const respondidas = respondidasEm(lidos);
-  return lidos.filter((e) => e.tipo === "mensagem" && e.dados?.id && typeof e.dados.texto === "string" && !respondidas.has(e.dados.id)).map((e) => ({ id: e.dados.id, texto: e.dados.texto }));
-}
+export { pendentes };
 // Os comentários de terceiros na PR que esperam o Atender ou o Ignorar.
 export function comentariosAbertos(lidos) {
   const decididos = new Set(lidos.filter((e) => COMENTARIOS_DECIDIDOS.includes(e.tipo)).map((e) => e.dados?.id));
@@ -548,7 +546,7 @@ export function criarEsteira({
   // antes vem do próprio UPDATE). O card já mudou; o envio não é esperado nem repetido, e a falha vira o evento aviso-falhou.
   const mudar = async (bancoDe, numero, campos, opcoes) => {
     const { calado, ...resto } = opcoes ?? {}; // calado: o card volta a pr-pronta sem novidade (só respondeu ao dono)
-    const r = await mudarComAntes(bancoDe, numero, campos, resto);
+    const r = await mudarComAntes(bancoDe, numero, campos, { ...resto, fatos: !calado });
     if (!r) return null;
     // Entrou na fila: o despachante olha já.
     if (r.depois.estado === "na-fila" && r.antes !== "na-fila") despertar();
@@ -895,7 +893,9 @@ export function criarEsteira({
       entrada.controle = null; entrada.rodou = true;
       const n = (rodando.get(card.numero) ?? 1) - 1;
       if (n > 0) rodando.set(card.numero, n); else rodando.delete(card.numero);
-      if (soltarVaga) { soltarVaga(); vagaLiberou(); }
+      soltarVaga?.();
+      // Com ou sem vaga global: o card que esperava a vaga pode ser este mesmo, pulado enquanto o processo dele fechava (reabrirPresos).
+      vagaLiberou();
     }
   }
 
@@ -1014,6 +1014,12 @@ export function criarEsteira({
     if (barrado) {
       if (atual) soltar(atual);
       await travar(numero, barrado, dono, { etapa: "qa" });
+      return null;
+    }
+    // Card do chat sem plano aprovado, venha de onde vier (fila, mensagem, Retomar): espera o dono em vez de abrir o Dev.
+    if (etapa === "dev" && (await lerCard(banco, numero))?.exigePlano === true) {
+      if (atual) soltar(atual);
+      await mudar(banco, numero, { estado: "spec-para-aprovar", etapa: "aprovacao", motivo: null }, { despacho: dono });
       return null;
     }
     for (const outra of conferirVaga(numero, comDono, freiosDe(card.agente))) encerrar(outra, "preemptada");
@@ -1186,6 +1192,7 @@ export function criarEsteira({
       if (parou !== undefined) return parou;
     }
     const pasta = pastaDeTrabalho(raiz, numero);
+    if (dono.exigePlano === true) limparPlano(pasta);
     const p = pronta(etapa, pasta, { ligadas: ligadasDe(dono.agente), card: dono });
     if (!p.ok) {
       await anotar(numero, "incompleta", { etapa, motivo: p.motivo });
@@ -1200,7 +1207,9 @@ export function criarEsteira({
     // ou reabre o Grill, ou acha o card na fila; nunca um card decidido e parado. O nível que o dono escolheu vale sobre o do Grill.
     const m = etapa === "grill" ? lerMarcador(readFileSync(join(pasta, "decisoes.md"), "utf8")) : null;
     // O nome curto que o Grill deu vira o título do card (e da conversa, logo abaixo).
-    const decidido = (c) => ({ ...(m && { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: c.nivel ?? m.nivel }), ...(m?.titulo && { titulo: m.titulo }) });
+    // No card do chat, quem escolhe o modo rápido, que pula a aprovação do plano, é o dono na tela: o do Grill vira normal.
+    const doGrill = (c) => (c.exigePlano != null && m.nivel === "rapida" ? "normal" : m.nivel);
+    const decidido = (c) => ({ ...(m && { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: c.nivel ?? doGrill(c) }), ...(m?.titulo && { titulo: m.titulo }) });
     const depoisDe = (c) => seguinte({ ...c, ...decidido(c), etapa }, ligadasDe(c.agente));
     const gravado = await sobreONivel(dono, despacho, (c) => ({
       ...decidido(c), ...(depoisDe(c) === "dev" && { estado: "na-fila", etapa: "dev", motivo: null, retomar: false, despacho: randomUUID() }),
@@ -1209,7 +1218,7 @@ export function criarEsteira({
     const atual = gravado.depois, prox = depoisDe(atual);
     if (atual.titulo !== gravado.antes.titulo) await renomearConversa(atual, gravado.antes.titulo);
     // Por que o Grill escolheu este nível: a linha do modo no card (modoDoCard, progresso.mjs). O nível que o dono já tinha escolhido fica.
-    if (m?.porque && !gravado.antes.nivel) await anotar(numero, "nivel", { de: null, para: m.nivel, por: "grill", motivo: mascarar(m.porque, segredos()) });
+    if (m?.porque && !gravado.antes.nivel) await anotar(numero, "nivel", { de: null, para: doGrill(gravado.antes), por: "grill", motivo: mascarar(m.porque, segredos()) });
     if (prox === "dev") await naConversa(atual, "assistant", comecoDaRapida(atual.titulo));
     await publicarNoBrain(atual);
     await anotar(numero, "concluida", { etapa });
@@ -1922,7 +1931,8 @@ export function criarEsteira({
     if (outro) return (await lerCard(banco, outro))?.titulo ?? null;
     const viva = [...vivas.values()].find((v) => !v.comDono && v.numero !== numero);
     if (viva) return (await lerCard(banco, viva.numero))?.titulo ?? null;
-    return (await listarCards(banco, { estados: ["na-fila"] })).find((c) => c.numero < numero && !(c.retomarEm && new Date(c.retomarEm).getTime() > agora()))?.titulo ?? null;
+    const na = await listarCards(banco, { estados: ["na-fila"], fila: true }), eu = na.findIndex((c) => c.numero === numero);
+    return na.find((c, i) => (eu < 0 ? c.numero < numero : i < eu) && !(c.retomarEm && new Date(c.retomarEm).getTime() > agora()))?.titulo ?? null;
   }
 
   // Card pronto ou concluído com mensagem sem resposta: volta ao Dev com elas. null se nada mudou. `emCurso`: a mensagem que um
@@ -2130,6 +2140,12 @@ export function criarEsteira({
     const mudados = await Promise.resolve(ciclo.arquivosMudados?.({ conversa: card.conversa })).catch(() => null);
     return [...arquivosDoPlano(specDo(card.numero)), ...(Array.isArray(mudados) ? mudados : [])];
   }
+  // Só para a tela: o que a branch do card mudou até agora, com as linhas. null sem worktree (card limpo ou que ainda não começou).
+  async function arquivosMudados(numero) {
+    const card = await lerCard(banco, numeroDoCard(numero));
+    if (!card) throw erro(404, "Card não encontrado.");
+    return (await Promise.resolve(ciclo.linhasMudadas?.({ conversa: card.conversa })).catch(() => null)) ?? null;
+  }
   // O primeiro dos `outros` que mexe no mesmo arquivo do mesmo repo, ou null. `lidos`: o que esta volta da fila já leu, por card.
   async function quemEstaNoCaminho(card, outros, lidos) {
     const ler = async (numero) => {
@@ -2145,7 +2161,7 @@ export function criarEsteira({
     return null;
   }
 
-  // A fila anda por ordem de chegada (o número do card). Em segundo plano, o primeiro parte como sempre; os outros só com folga no
+  // A fila anda por ordem de chegada (o número do card), ou na que o dono pôs (`ordem`, reordenar). Em segundo plano, o primeiro parte como sempre; os outros só com folga no
   // computador agora, um de cada vez. Dois que mexem no mesmo arquivo não andam juntos, e quem chegou depois não passa na frente de
   // quem espera: nem por falta de folga (`cheio`), nem por mexer no que ele vai mexer (`parados`).
   // `naHora`: a volta do despertar (a fila andou fora do relógio): o card que acabou de voltar com 409 espera o tique.
@@ -2153,7 +2169,7 @@ export function criarEsteira({
     const ms = t.getTime();
     const parados = [], arquivos = new Map();
     let cheio = false, medida;
-    for (const card of await listarCards(banco, { estados: ["na-fila"] })) {
+    for (const card of await listarCards(banco, { estados: ["na-fila"], fila: true })) {
       if (card.retomarEm && new Date(card.retomarEm).getTime() > ms) continue;
       if (naHora && voltaram.has(card.numero)) continue;
       if (vagas && vagas.livres() < 1) return;
@@ -2382,7 +2398,11 @@ export function criarEsteira({
   // card com o dono está parado numa pergunta: a mesma regra de quem responde na hora (conferirVaga).
   async function reabrirPresos() {
     const donoOcupado = () => [...vivas.values()].some((v) => v.comDono);
-    for (const numero of [...presos]) {
+    // Na ordem em que chegaram; com um lugar escolhido pelo dono, ele vale.
+    const lidos = new Map(await Promise.all([...presos].map(async (n) => [n, await lerCard(banco, n)])));
+    const naOrdem = [...presos];
+    if ([...lidos.values()].some((c) => c?.ordem != null)) naOrdem.sort((a, b) => lugarNaFila(lidos.get(a) ?? { numero: a }) - lugarNaFila(lidos.get(b) ?? { numero: b }));
+    for (const numero of naOrdem) {
       if (vivas.has(numero) || fechando(numero)) continue;
       const card = await lerCard(banco, numero);
       if (!card || card.estado !== "grill" || !card.despacho || !COM_O_DONO.includes(card.etapa)
@@ -2423,7 +2443,7 @@ export function criarEsteira({
   // Segundo plano volta à fila para o tique retomar; com o dono, espera a resposta ou reabre na hora, se houver vaga.
   async function recuperar() {
     const feito = { fila: [], esperando: [], reabertos: [], parados: [] };
-    for (const card of await listarCards(banco, { estados: ["fazendo", "grill"] })) {
+    for (const card of await listarCards(banco, { estados: ["fazendo", "grill"], fila: true })) {
       if (!card.despacho || vivas.has(card.numero) || fechando(card.numero)) continue;
       await recuperarCard(card, feito);
     }
@@ -2563,12 +2583,16 @@ export function criarEsteira({
 
   // O repo do card: o do corpo; senão, o único que o pedido nomeia; senão, nenhum, e o card nasce com a pergunta do repo
   // no diário, sem vaga e sem grill. `conta`, `modelo` e `esforco` ficam no card até o fim; o DeepSeek não usa conta.
-  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null, anexos = [] }) {
+  // `origem`: a conversa do chat que pediu a tarefa (tarefas.mjs). Vários pedidos numa mensagem viram vários cards: sem a vaga com o dono,
+  // o card nasce mesmo assim e o Grill dele começa quando ela liberar. `nivel`: o modo que o dono pediu; o Grill não o troca.
+  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null, anexos = [], origem = null, nivel = null, exigePlano = null, marca = null }) {
     if (typeof pessoa !== "string" || !pessoa) throw erro(400, "Pessoa inválida.");
     const esteira = typeof agente === "string" ? esteiraDe(agente) : null;
     if (!esteira) throw erro(400, "Este agente não tem esteira.");
     if (typeof pedido !== "string" || !pedido.trim() || pedido.length > LIMITE_PEDIDO) throw erro(400, "Pedido inválido.");
     if (conta !== null && conta !== undefined && (typeof conta !== "string" || !conta.trim())) throw erro(400, "Conta inválida.");
+    if (origem !== null && (typeof origem !== "string" || !UUID.test(origem))) throw erro(400, "Conversa inválida.");
+    if (nivel !== null && !NIVEIS.includes(nivel)) throw erro(400, "Nível inválido.");
     const escolha = escolhaDoCard({ modelo, esforco }, env);
     const semConta = ehClaudeCodeOpencode(escolha.modelo);
     let slug = null, opcoes = [];
@@ -2588,9 +2612,12 @@ export function criarEsteira({
     if (slug) slug = await conferirRepo(slug);
     const { projeto, outros } = slug ? projetoDoRepo(raiz, slug) : { projeto: null, outros: [] };
     // Com repo, a vaga é conferida antes de criar e fica reservada até o grill ocupá-la: sem card nem conversa soltos no 409.
-    const chave = slug ? Symbol("reserva") : null;
+    let chave = slug ? Symbol("reserva") : null;
     if (chave) {
-      conferirVaga(chave, true, esteira.freios);
+      try { conferirVaga(chave, true, esteira.freios); }
+      catch (e) { if (!origem || e?.status !== 409 || !ESPERA_A_VAGA.includes(e.message)) throw e; chave = null; }
+    }
+    if (chave) {
       vivas.set(chave, { numero: chave, comDono: true, reserva: true });
     }
     let card;
@@ -2601,7 +2628,7 @@ export function criarEsteira({
       const conversa = randomUUID();
       await conversas.registrar(pessoa, { id: conversa, agente, titulo, mensagens: [{ role: "user", texto: pedido, ...nomesDe(anexos) }] }, { titulo });
       // Com repo, já nasce com despacho: sem ele, o Grill que não abre não teria quem o travasse nem quem o recuperasse.
-      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa, ...(slug && { despacho: randomUUID() }) });
+      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa, ...(slug && { despacho: randomUUID() }), ...(origem && { origem: origem.toLowerCase() }), ...(nivel && { nivel }), ...(exigePlano === true && { exigePlano }), ...(marca && { marca }) });
       guardarAnexos(raiz, card.numero, anexos);
       if (escolhida.aviso) await anotar(card.numero, "aviso", { texto: escolhida.aviso });
       if (slug) await avisosDoRepo(card, outros);
@@ -2610,7 +2637,10 @@ export function criarEsteira({
       if (chave) vivas.delete(chave);
       throw e;
     }
-    if (!chave) return card;
+    if (!chave) {
+      if (slug) { presos.add(card.numero); reabrirAgora(); }
+      return card;
+    }
     vivas.delete(chave);
     // O card já existe: daqui em diante o erro fica nele, não na resposta (quem recebesse o erro pediria outra vez).
     try { return (await iniciar(card, "grill", { dono: card.despacho })) ?? (await lerCard(banco, card.numero)); }
@@ -2954,6 +2984,8 @@ export function criarEsteira({
     if (card.estado === "spec-para-aprovar") {
       // Um sim vale pelo Aprovar. Antes ele ia ao Design como pedido de mudança: a mesma tela era refeita e mostrada de novo.
       if (!anexos.length && ehUmSim(texto)) {
+        // Card do chat: o sim escrito aqui só vale para o plano que o popup mostrou por último a ele.
+        if (nasceuNoChat(card) && !versaoVista({ raiz, card, lidos: await eventos(banco, numero) })) throw erro(409, ABRA_O_PLANO(numero));
         await aprovar(numero);
         await naConversa(card, "user", texto);
         return { entregue: false, reaberta: true, aprovado: true };
@@ -3021,7 +3053,7 @@ export function criarEsteira({
   // pedir mudança juntos, e só um vale; o outro leva 409.
   async function aprovar(numero) {
     const card = await exigirEstado(numero, ["spec-para-aprovar"], "Este card não está esperando aprovação.");
-    const c = await mudar(banco, card.numero, { estado: "na-fila", etapa: "dev", motivo: null, despacho: randomUUID() }, { despacho: card.despacho });
+    const c = await mudar(banco, card.numero, { estado: "na-fila", etapa: "dev", motivo: null, despacho: randomUUID(), ...(card.exigePlano != null && { exigePlano: false }) }, { despacho: card.despacho });
     if (!c) throw erro(409, MUDOU);
     await anotar(card.numero, "aprovado", {});
     return c;
@@ -3070,8 +3102,10 @@ export function criarEsteira({
         if (card.nivelMinimo !== "cuidadosa") throw erro(409, NIVEL_SEM_LISTA);
         throw erro(409, NIVEL_SENSIVEL(assuntoDe((await eventos(banco, numero)).find((e) => e.tipo === "nivel" && e.dados?.por === "sensivel")?.dados.arquivos)));
       }
-      if (card.nivel === nivel) return card;
-      const c = await mudar(banco, numero, { nivel }, { de: ESTADOS_COM_TROCA, nivelDe: card });
+      // O dono escolheu o modo rápido na tela: o card do chat não espera mais a aprovação. Se volta atrás, espera.
+      const exigePlano = card.exigePlano == null || (nivel !== "rapida" && nivelDo(card) !== "rapida") ? card.exigePlano : nivel !== "rapida";
+      if (card.nivel === nivel && card.exigePlano === exigePlano) return card;
+      const c = await mudar(banco, numero, { nivel, ...(card.exigePlano !== exigePlano && { exigePlano }) }, { de: ESTADOS_COM_TROCA, nivelDe: card });
       if (!c) continue; // o estado ou o nível mudou depois da leitura: confere tudo de novo
       if (nivelDo(card) !== nivel) await anotar(numero, "nivel", { de: nivelDo(card), para: nivel, por: "dono" });
       return c;
@@ -3133,6 +3167,30 @@ export function criarEsteira({
     f?.parar.abort();
     pararRespostas(card.numero);
     await anotar(card.numero, "parado", { etapa: card.etapa, ...(f && { fase: f.nome }) });
+    return c;
+  }
+
+  // O dono muda a vez de um card que ainda espera: `lugar` é "primeira", "ultima" ou { antesDe: numero }. Só troca a ordem em que a fila
+  // anda; quem já roda não para, e as conferências de sempre (memória, mesmo arquivo, limite) seguem valendo.
+  async function reordenar({ numero, lugar } = {}) {
+    numero = numeroDoCard(numero);
+    const esperam = (await listarCards(banco, { estados: ["na-fila", "grill"], fila: true })).filter((c) => c.estado === "na-fila" || presos.has(c.numero));
+    const card = esperam.find((c) => c.numero === numero);
+    if (!card) { if (await lerCard(banco, numero)) throw erro(409, "Este card não está na fila."); throw erro(404, "Card não encontrado."); }
+    const outros = esperam.filter((c) => c.numero !== numero).map(lugarNaFila);
+    let ordem;
+    if (lugar === "primeira") ordem = outros.length ? outros[0] - 1 : lugarNaFila(card);
+    else if (lugar === "ultima") ordem = outros.length ? outros.at(-1) + 1 : lugarNaFila(card);
+    else {
+      const alvo = objeto(lugar) ? esperam.find((c) => c.numero === lugar.antesDe && c.numero !== numero) : null;
+      if (!alvo) throw erro(400, "Lugar na fila inválido.");
+      const i = outros.indexOf(lugarNaFila(alvo));
+      ordem = i > 0 ? (outros[i - 1] + outros[i]) / 2 : outros[i] - 1;
+    }
+    const c = await mudar(banco, numero, { ordem }, { de: ["na-fila", "grill"] });
+    if (!c) throw erro(409, MUDOU);
+    await anotar(numero, "ordem", { ordem });
+    despertar();
     return c;
   }
 
@@ -3336,7 +3394,7 @@ export function criarEsteira({
   const perguntaAberta = (numero) => [...(perguntas.get(Number(numero))?.keys() ?? [])];
 
   return {
-    criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, parar, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
-    mandarNaMain, conferido, trocarNivel, trocarEsforco, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora,
+    criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, reordenar, parar, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
+    mandarNaMain, conferido, trocarNivel, trocarEsforco, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora, arquivosMudados,
   };
 }

@@ -812,6 +812,9 @@ test('arquivosMudados: tudo o que o card mudou desde a main, mesmo em commits an
   writeFileSync(join(p.cwd, 'b.txt'), 'b\n');
   await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add b' });
   assert.deepEqual((await cl.arquivosMudados({ conversa: CONVERSA })).sort(), ['a.txt', 'b.txt', 'entrada.txt', 'migrações/1 x.sql']);
+  const linhas = await cl.linhasMudadas({ conversa: CONVERSA });
+  assert.deepEqual(linhas.map((l) => l.nome).sort(), ['a.txt', 'b.txt', 'entrada.txt', 'migrações/1 x.sql']);
+  assert.ok(linhas.every((l) => Number.isInteger(l.mais) && Number.isInteger(l.menos)));
   git(p.cwd, 'update-ref', '-d', 'refs/remotes/origin/main');
   assert.equal(await cl.arquivosMudados({ conversa: CONVERSA }), null);
 });

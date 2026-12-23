@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { cardDaConversa, criarCard, esperandoDeploy, evento, eventos, lerCard, listarCards, mudar, proximoNaFila, reposUsados, vencidosParaLimpar } from "./cards.mjs";
+import { cardDaConversa, cardsDaOrigem, criarCard, esperandoDeploy, evento, eventos, lerCard, listarCards, mudar, proximoNaFila, reposUsados, vencidosParaLimpar } from "./cards.mjs";
 
 const novo = (banco, extra = {}) => criarCard(banco, { agente: "dev", pessoa: "gustavo", repo: "gustavocardoso/x", projeto: "x", titulo: "T", pedido: "P", conversa: randomUUID(), ...extra });
 const DIA = 24 * 3600 * 1000;
@@ -20,6 +20,26 @@ test("criar e ler: nasce em grill, etapa grill, volta 0, retomar false", { skip:
   assert.equal(await lerCard(banco, 99999), null);
   assert.equal((await listarCards(banco, { agente: "dev", estados: ["grill"] })).length, 1);
   assert.equal((await listarCards(banco, { agente: "dev", estados: ["feito"] })).length, 0);
+});
+
+test("origem: vários cards na mesma conversa de origem, cada um com a conversa dele; sem origem, nada muda", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), origem = randomUUID();
+  const antigo = await novo(banco), a = await novo(banco, { origem, nivel: "rapida" }), b = await novo(banco, { origem }), alheio = await novo(banco, { origem, pessoa: "outra" });
+  assert.deepEqual([antigo.origem, antigo.ordem, antigo.nivel, a.nivel], [null, null, null, "rapida"]);
+  assert.deepEqual((await cardsDaOrigem(banco, origem, { pessoa: "gustavo" })).map((c) => c.numero), [a.numero, b.numero]);
+  assert.equal((await cardsDaOrigem(banco, origem)).at(-1).numero, alheio.numero);
+  assert.notEqual(a.conversa, b.conversa);
+  assert.equal(await cardDaConversa(banco, origem), null, "a conversa do chat não é a de nenhum card");
+});
+
+test("fila: vale o lugar escolhido; sem ele, o número", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const [a, b, c] = [await novo(banco), await novo(banco), await novo(banco)];
+  for (const x of [a, b, c]) await mudar(banco, x.numero, { estado: "na-fila" });
+  await mudar(banco, c.numero, { ordem: a.numero - 1 });
+  assert.deepEqual((await listarCards(banco, { fila: true })).map((x) => x.numero), [c.numero, a.numero, b.numero]);
+  assert.deepEqual((await listarCards(banco)).map((x) => x.numero), [a.numero, b.numero, c.numero], "a lista da tela segue pelo número");
+  assert.equal((await proximoNaFila(banco, new Date())).numero, c.numero);
 });
 
 test("cardDaConversa acha o card pela conversa", { skip: semBanco }, async (t) => {

@@ -13,13 +13,21 @@ const CONTA = /^[a-z0-9][a-z0-9-]{0,30}$/; // o mesmo nome de ops/claude-code/co
 
 // Linhas do banco -> o formato que o painel guardava no navegador.
 function montar(conversas, mensagens) {
-  const por = new Map(conversas.map((c) => [c.id, { id: c.id, titulo: c.titulo, quando: c.atualizada.toISOString(), projeto: c.projeto ?? undefined, canal: c.canal, modelo: c.modelo ?? undefined, esforco: c.esforco ?? undefined, contaClaude: c.conta_claude ?? undefined, agente: c.agente ?? undefined, ...(c.titulo_proprio && { tituloProprio: true }), mensagens: [] }]));
+  const por = new Map(conversas.map((c) => [c.id, { id: c.id, titulo: c.titulo, quando: c.atualizada.toISOString(), projeto: c.projeto ?? undefined, canal: c.canal, modelo: c.modelo ?? undefined, esforco: c.esforco ?? undefined, contaClaude: c.conta_claude ?? undefined, agente: c.agente ?? undefined, ...(c.do_chat && { doChat: c.do_chat }), ...(c.titulo_proprio && { tituloProprio: true }), mensagens: [] }]));
   for (const m of mensagens) { const { daTela: _, ...dados } = m.dados; por.get(m.conversa)?.mensagens.push({ ...dados, role: m.papel, texto: m.texto }); }
   return [...por.values()];
 }
 
-export async function listar(banco, pessoa, { limite = MAX_HIST, agente = null } = {}) {
-  const { rows: conversas } = await banco.consultar(
+// `semTarefas` (o agente com o chat das tarefas): a conversa própria de uma tarefa nascida num chat fica fora enquanto esse chat existir, para
+// não tomar o lugar dos chats; `com` é a que a página tem aberta: vem sempre, com o chat dela em `doChat` quando é de tarefa.
+const SEM_TAREFAS = `select id, titulo, titulo_proprio, projeto, canal, modelo, esforco, conta_claude, agente, atualizada, do_chat from (
+    select c.*, k.origem as do_chat, row_number() over (partition by k.origem is null order by c.atualizada desc) as n
+      from conversas c left join esteira_cards k on k.conversa = c.id
+       and exists (select 1 from conversas o where o.id = k.origem and o.pessoa = c.pessoa and o.agente is not distinct from c.agente and not o.oculta)
+     where c.pessoa = $1 and not c.oculta and c.agente is not distinct from $3
+  ) x where (do_chat is null and n <= $2) or id = $4 order by atualizada desc`;
+export async function listar(banco, pessoa, { limite = MAX_HIST, agente = null, semTarefas = false, com = null } = {}) {
+  const { rows: conversas } = semTarefas ? await banco.consultar(SEM_TAREFAS, [pessoa, limite, agente, UUID.test(com ?? "") ? com.toLowerCase() : null]) : await banco.consultar(
     "select id, titulo, titulo_proprio, projeto, canal, modelo, esforco, conta_claude, agente, atualizada from conversas where pessoa = $1 and not oculta and agente is not distinct from $3 order by atualizada desc limit $2",
     [pessoa, limite, agente === "revy" ? null : agente],
   );

@@ -20,13 +20,13 @@ export const nunca = () => new Promise(() => {});
 export const ate = async (fn, ms = 20_000) => { const fim = Date.now() + ms; while (!(await fn())) { if (Date.now() > fim) throw new Error("não aconteceu"); await new Promise((r) => setTimeout(r, 15)); } };
 export const portao = () => { let abrir; const p = new Promise((r) => { abrir = r; }); return { p, abrir }; };
 
-export function montar(t, banco, { etapas = {}, rodar = {}, ciclo = {}, freios = null, raiz = null, checar = null, ...extra } = {}) {
+export function montar(t, banco, { etapas = {}, rodar = {}, ciclo = {}, freios = null, raiz = null, checar = null, chat = false, ...extra } = {}) {
   const home = mkdtempSync(join(tmpdir(), "rev-home-"));
   raiz ??= mkdtempSync(join(tmpdir(), "rev-raiz-"));
   mkdirSync(join(raiz, "config"), { recursive: true });
-  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { dev: { nome: "Dev", personagem: "trabalho", faz: "programa", instrucoes: "x", modelo: "claude", contas: [], esteira: { etapas, ...(freios && { freios }) } } } }));
-  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ esteira: { donosMain: ["acme"], orgsBarradas: [], qaBarrado: [] } }));
-  for (const s of ["implement", "tdd", "ponytail", "receiving-code-review", "verification-before-completion", "code-review", "ponytail-review", "grilling"]) {
+  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { dev: { nome: "Dev", personagem: "trabalho", faz: "programa", instrucoes: "x", modelo: "claude", contas: [], esteira: { etapas, ...(freios && { freios }), ...(chat && { chat }) } } } }));
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ esteira: { donosMain: ["acme"], orgsBarradas: [], qaBarrado: [] }, ...(chat && { terminal: true, modulos: { desenvolvedor: true } }) }));
+  for (const s of ["implement", "tdd", "ponytail", "receiving-code-review", "verification-before-completion", "code-review", "ponytail-review", "grilling", "to-spec"]) {
     mkdirSync(join(home, ".claude", "skills", s), { recursive: true });
     writeFileSync(join(home, ".claude", "skills", s, "SKILL.md"), `---\nname: ${s}\ndescription: x\n---\n`);
   }

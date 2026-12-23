@@ -96,6 +96,7 @@ export const avisoDaVoz = ({ pessoa, conversa, erro = null }) =>
 /**
  * `push`: o de ops/operacao/push.mjs (avisar, vendo). `preferencias`: { ler(pessoa, agente) }. `sino(dados)`: registrarAviso.
  * No `avisar`: `titulo` é a linha curta do push e do sino; `tituloDoPush` (opcional) troca só a do push (a tela bloqueada);
+ * `origem`: o chat onde a tarefa nasceu; quem está com ele aberto também não recebe o push.
  * `texto` (opcional) só no sino, recolhido; `link` (caminho do painel) vale no lugar da conversa; `telegram()` é o envio de
  * sempre de quem chama. `pedeODono` (opcional; sem ele, vale o evento) e `assunto` (opcional, o lead) só ordenam a janela e
  * escolhem a tag: quem passa no nível continua sendo o evento.
@@ -123,7 +124,7 @@ export function criarAvisoDeAgente({ raiz, push, preferencias, agora = () => Dat
     return mandar(escolhido.pessoa, aviso, escolhido.conversa);
   };
 
-  async function avisar({ pessoa, agente = null, evento, titulo, tituloDoPush = null, texto = "", conversa = null, link = null, noSino = false, telegram = null, pedeODono = null, assunto = null }) {
+  async function avisar({ pessoa, agente = null, evento, titulo, tituloDoPush = null, texto = "", conversa = null, origem = null, link = null, noSino = false, telegram = null, pedeODono = null, assunto = null }) {
     const saida = { telegram: null, sino: false, push: null };
     // 1. O Telegram de sempre, primeiro e sem depender do resto.
     if (typeof telegram === "function") {
@@ -133,8 +134,10 @@ export function criarAvisoDeAgente({ raiz, push, preferencias, agora = () => Dat
       const quem = quemAvisa(raiz, agente);
       const url = typeof link === "string" && LINK_DO_PAINEL.test(link) ? link : conversa ? `/conversa?abrir=${encodeURIComponent(conversa)}` : "/conversa";
       const chave = conversa ?? `${quem.id}-${evento}`;
-      let vendo = false;
-      if (pessoa && conversa && typeof push.vendo === "function") { try { vendo = await push.vendo(pessoa, conversa, { agora: agora() }); } catch { vendo = false; } }
+      const abertaPor = async (c) => { if (!pessoa || !c || typeof push.vendo !== "function") return false; try { return await push.vendo(pessoa, c, { agora: agora() }); } catch { return false; } };
+      const vendo = await abertaPor(conversa);
+      // Quem está com o chat de onde a tarefa nasceu (`origem`) já a vê lá: o push o deixa de fora. O sino fica como é.
+      const onde = conversa && origem ? [conversa, origem] : conversa;
       // 2. O sino: só os eventos de estado que o sino não lê de outro lugar; a resposta que a pessoa já está vendo não fica lá.
       if (noSino && !SINO_PELO_ESTADO.includes(evento) && !(vendo && evento === "resposta")) {
         saida.sino = Boolean(sino({ tipo: "agente", agente: quem.id, titulo: curto(titulo, 120), rotulo: ROTULO_DO_EVENTO[evento] ?? null, texto, agora: agora(), link: url, chave: `agente-${chave}` }));
@@ -147,7 +150,7 @@ export function criarAvisoDeAgente({ raiz, push, preferencias, agora = () => Dat
       const aviso = formatoDoAviso(quem, { titulo: tituloDoPush || titulo, url, chave, tag: tagDoAviso(chave, { pede, assunto }) });
       const id = `${pessoa}|${chave}`, j = janelas.get(id);
       if (j && agora() - j.ultimo < janelaMs) {
-        j.juntos.push({ pessoa, aviso, conversa, pede });
+        j.juntos.push({ pessoa, aviso, conversa: onde, pede });
         if (!j.timer) { j.timer = relogio.esperar(() => fechar(id), Math.max(0, j.ultimo + janelaMs - agora())); j.timer?.unref?.(); }
         saida.push = "junto";
         return saida;
@@ -157,8 +160,8 @@ export function criarAvisoDeAgente({ raiz, push, preferencias, agora = () => Dat
       janelas.set(id, nova);
       // A janela fecha sozinha: sem nada junto, ela some; com algo, o resumo sai.
       nova.timer = relogio.esperar(() => fechar(id), janelaMs); nova.timer?.unref?.();
-      await mandar(pessoa, aviso, conversa);
-      saida.push = vendo ? "outros" : "saiu";
+      await mandar(pessoa, aviso, onde);
+      saida.push = vendo || await abertaPor(origem) ? "outros" : "saiu";
     } catch (e) {
       erro(`aviso de agente: ${e?.message ?? e}`);
     }

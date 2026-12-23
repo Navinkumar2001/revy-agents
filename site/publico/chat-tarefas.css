@@ -1,0 +1,150 @@
+/* As tarefas do Desenvolvedor dentro da conversa (chat-tarefas.mjs). O chat fica neutro: a cor do papel (--td, time-do-dev.css) só aparece
+   na faixa lateral do cartão, ao lado do rosto. --p é o px do desenho no tamanho de texto de 100%: tudo acompanha o A− e o A+. */
+.com-tarefas{--p:calc(var(--fs,17px)/17)}
+
+/* topo: o rosto e o nome no lugar do cabeçalho grande, e o Quadro com quantos esperam por ele */
+.com-tarefas #cabeca-agente,.com-tarefas #nome-agente{display:none}
+.editor-page .com-tarefas .cv-topo h1{position:static;flex:0 1 auto;width:auto;height:auto;min-width:0;margin-left:6px;overflow:hidden;clip-path:none;text-overflow:ellipsis;white-space:nowrap;font-size:17px;letter-spacing:-.02em}
+#tarefas-rosto{flex:none;display:block;width:var(--t);height:var(--t);border-radius:32%;overflow:hidden;background:var(--raised)}
+#tarefas-rosto img{display:block;width:100%;height:100%;object-fit:cover}
+.ch-quadro{flex:none;display:flex;align-items:center;gap:8px;height:36px;margin-left:auto;padding:0 14px;border:1px solid var(--line);border-radius:99px;color:var(--ink);font-size:14px;font-weight:600;text-decoration:none}
+.ch-quadro:hover{background:var(--hover)}
+.editor-page .ch-quadro:focus-visible{border-radius:99px}
+.ch-quadro em{display:grid;place-items:center;min-width:18px;height:18px;margin-right:-5px;padding:0 5px;border-radius:99px;background:var(--ink);color:var(--bg);font-size:11.5px;font-style:normal;font-weight:750;line-height:1;font-variant-numeric:tabular-nums}
+.com-tarefas .cv-tamanho{margin-left:0}
+.com-tarefas .cv-topo .cv-ajustes{margin-left:0}
+
+/* a faixa da cor de quem está com a tarefa */
+.ch-ct,.ch-pede{position:relative}
+.ch-ct::before,.ch-pede::before{content:"";position:absolute;left:0;top:calc(10*var(--p));bottom:calc(10*var(--p));width:3px;border-radius:0 3px 3px 0;background:var(--td,transparent);transition:background .3s}
+.ch-pede::before{top:calc(16*var(--p));bottom:calc(16*var(--p))}
+.ch-quem{display:flex;align-items:center;gap:calc(8*var(--p));min-width:0;min-height:calc(28*var(--p));color:var(--muted);font-size:calc(14.5*var(--p));line-height:1.35}
+.ch-quem b{flex:none;color:var(--ink);font-weight:650}
+.ch-quem .ag-av,.ch-anda .ag-av{flex:none;display:block;width:calc(28*var(--p));height:calc(28*var(--p));border-radius:32%;overflow:hidden}
+.ch-quem .ag-av img,.ch-anda .ag-av img{display:block;width:100%;height:100%;object-fit:cover}
+.editor-page .ch-alvo{min-width:0;min-height:0;padding:2px 0;border:0;background:none;color:var(--muted);font-size:calc(15*var(--p));font-weight:450;line-height:1.35;text-align:left;overflow-wrap:anywhere}
+.editor-page .ch-alvo:hover{background:none;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.ch-quem b+.ch-alvo{margin-left:calc(6*var(--p))}
+
+/* no meio da conversa: a tarefa criada e a linha do que ele decidiu */
+.ch-criadas{display:flex;flex-wrap:wrap;gap:calc(10*var(--p));margin:calc(4*var(--p)) 0 calc(22*var(--p))}
+.editor-page .ch-ct{display:grid;gap:calc(5*var(--p));flex:0 1 calc(310*var(--p));min-width:0;min-height:0;padding:calc(12*var(--p)) calc(16*var(--p)) calc(13*var(--p)) calc(18*var(--p));border:1px solid var(--line);border-radius:calc(14*var(--p));background:var(--surface);font-size:calc(16*var(--p));font-weight:400;text-align:left}
+.editor-page .ch-ct:hover{border-color:var(--line-forte);background:var(--surface)}
+.editor-page .ch-ct:focus-visible{border-radius:calc(14*var(--p))}
+.ch-ct.sem-papel .ch-quem b{color:var(--muted);font-weight:550}
+.ch-nome{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;line-height:1.4}
+.ch-nota{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px calc(14*var(--p));margin:calc(4*var(--p)) 0 calc(14*var(--p)) 2px;color:var(--muted);font-size:calc(15*var(--p));line-height:1.7}
+.ch-nota>span{min-width:0;overflow-wrap:anywhere}
+.cv-msg.user.com-tarefa{flex-wrap:wrap}
+.ch-de{flex:1 0 100%;margin:0 4px calc(4*var(--p));color:var(--muted);font-size:calc(14.5*var(--p));line-height:1.35;text-align:right;overflow-wrap:anywhere}
+
+/* o pedido aberto, um por vez */
+.ch-pede{width:min(calc(640*var(--p)),100%);box-sizing:border-box;margin:calc(22*var(--p)) 0 calc(10*var(--p));padding:calc(16*var(--p)) calc(20*var(--p)) calc(20*var(--p)) calc(22*var(--p));border:1px solid var(--line);border-radius:calc(18*var(--p));background:var(--surface);font-size:calc(16*var(--p));line-height:1.5}
+.ch-pede .ch-quem{margin-bottom:calc(10*var(--p))}
+.ch-pede h4{margin:calc(4*var(--p)) 0 calc(14*var(--p));color:var(--ink);font-size:calc(20*var(--p));font-weight:650;line-height:1.35;letter-spacing:-.015em;overflow-wrap:anywhere}
+.ch-cru{white-space:pre-wrap}
+.ch-pede p{margin:calc(-8*var(--p)) 0 calc(16*var(--p));color:var(--muted);overflow-wrap:anywhere}
+.ch-pede ol{display:grid;gap:calc(5*var(--p));margin:calc(-4*var(--p)) 0 calc(18*var(--p));padding-left:calc(21*var(--p));list-style:decimal}
+.ch-pede ol li{padding-left:4px;overflow-wrap:anywhere}
+.ch-pede ol li::marker{color:var(--muted);font-variant-numeric:tabular-nums}
+.ch-pede p:is(.ch-vale,.ch-passo){margin:0 0 calc(12*var(--p));font-size:calc(15*var(--p))}
+.ch-texto{margin:0 0 calc(16*var(--p));color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.ch-texto[tabindex]{max-height:min(calc(300*var(--p)),42vh);overflow:auto;overscroll-behavior:contain;padding:calc(12*var(--p)) calc(14*var(--p));border:1px solid var(--line);border-radius:calc(12*var(--p));background:var(--bg);font-size:calc(15*var(--p));font-variant-ligatures:none;line-height:1.55}
+.ch-respostas{display:grid;gap:2px;margin:0 0 calc(16*var(--p))}
+.ch-respostas dt{color:var(--muted);font-size:calc(15*var(--p))}
+.ch-respostas dd{margin:0 0 calc(8*var(--p));font-weight:600}
+.ch-respostas :is(dt,dd){white-space:pre-wrap;overflow-wrap:anywhere}
+.ch-novas{display:grid;gap:calc(12*var(--p));margin:0 0 calc(18*var(--p));padding:0;list-style:none}
+.ch-novas li{display:grid;gap:1px;min-width:0;overflow-wrap:anywhere}
+.ch-novas b{font-weight:600}
+.ch-pede small{color:var(--muted);font-size:calc(14.5*var(--p))}
+.ch-novas small:empty{display:none}
+.ch-anexos{gap:calc(6*var(--p))}
+.ch-anexos li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 calc(14*var(--p));overflow-wrap:anywhere}
+.ch-anexos span{min-width:0}
+.ch-mais summary{display:flex;align-items:center;gap:6px;width:fit-content;min-height:calc(32*var(--p));color:var(--muted);font-size:calc(15*var(--p));list-style:none;cursor:pointer}
+.ch-mais summary::-webkit-details-marker,.ch-anda summary::-webkit-details-marker{display:none}
+.ch-mais summary:hover{color:var(--ink)}
+.ch-mais .ch-texto{margin:calc(4*var(--p)) 0 0;color:var(--muted)}
+.ch-ponta svg{flex:none;width:calc(15*var(--p));height:calc(15*var(--p));fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ch-ponta summary svg{transition:transform .2s}
+.ch-ponta details[open]>summary svg{transform:rotate(90deg)}
+.ch-opcoes{display:grid;gap:calc(8*var(--p))}
+.editor-page .ch-opcao{display:grid;gap:1px;align-content:center;min-height:calc(62*var(--p));padding:calc(10*var(--p)) calc(18*var(--p));border:1px solid var(--line-forte);border-radius:calc(15*var(--p));background:none;font-size:calc(16*var(--p));font-weight:400;line-height:1.4;text-align:left;overflow-wrap:anywhere}
+.ch-opcao b{font-weight:650}
+.editor-page .ch-opcao:hover{border-color:var(--ink);background:var(--raised)}
+.editor-page .ch-opcao[aria-pressed=true]{border-color:var(--ink);background:var(--raised);box-shadow:inset 0 0 0 1px var(--ink);color:var(--ink)}
+.editor-page .ch-opcao:focus-visible{border-radius:calc(15*var(--p))}
+.ch-acoes{display:flex;flex-wrap:wrap;gap:calc(8*var(--p))}
+.ch-opcoes+.ch-acoes{margin-top:calc(12*var(--p))}
+.ch-acoes+.ch-acoes{margin-top:calc(12*var(--p))}
+.editor-page .ch-bt{display:inline-flex;align-items:center;justify-content:center;min-height:calc(42*var(--p));box-sizing:border-box;padding:calc(6*var(--p)) calc(20*var(--p));border:1px solid var(--line-forte);border-radius:99px;background:none;color:var(--ink);font-size:calc(15*var(--p));font-weight:600;line-height:1.3;text-decoration:none;overflow-wrap:anywhere}
+.editor-page .ch-bt:hover{border-color:var(--ink);background:var(--raised)}
+.editor-page .ch-bt.cheio{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+.editor-page .ch-bt.cheio:hover{background:color-mix(in srgb,var(--ink) 88%,var(--bg))}
+.editor-page .ch-bt.quieto{min-height:calc(34*var(--p));padding:0;border:0;color:var(--muted);font-weight:500}
+.editor-page .ch-bt.quieto:hover{background:none;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.editor-page .ch-bt:focus-visible{border-radius:99px}
+.editor-page .ch-bt:disabled{cursor:default;opacity:.45}
+.ch-pede.indo :is(.ch-bt,.ch-opcao){pointer-events:none;opacity:.55}
+.editor-page .ch-outro{display:flex;align-items:center;gap:7px;min-height:calc(36*var(--p));margin-left:2px;padding:0;border:0;background:none;color:var(--muted);font-size:calc(15*var(--p));font-weight:450}
+.editor-page .ch-outro:hover{background:none;color:var(--ink)}
+.ch-recado{display:flex;align-items:center;justify-content:space-between;gap:calc(10*var(--p));width:min(calc(640*var(--p)),100%);box-sizing:border-box;margin:calc(18*var(--p)) 0 0;padding:calc(6*var(--p)) calc(6*var(--p)) calc(6*var(--p)) calc(18*var(--p));border:1px solid var(--line);border-radius:calc(14*var(--p));color:var(--ink);font-size:calc(15*var(--p));line-height:1.45}
+.ch-recado span{min-width:0;overflow-wrap:anywhere}
+.editor-page .ch-x{flex:none;display:grid;place-items:center;width:32px;height:32px;min-height:32px;padding:0;border:0;border-radius:8px;background:none;color:var(--muted)}
+.editor-page .ch-x:hover{background:var(--hover);color:var(--ink)}
+.ch-x svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+
+/* o que está andando: uma linha que abre a lista */
+.ch-anda{margin:calc(16*var(--p)) 0 calc(6*var(--p));color:var(--muted);font-size:calc(16*var(--p));line-height:1.4}
+.ch-anda summary,.editor-page .ch-anda-um{display:flex;align-items:center;gap:calc(10*var(--p));width:fit-content;max-width:100%;min-height:calc(44*var(--p));padding:0;color:var(--muted);text-align:left}
+.ch-anda summary{list-style:none;cursor:pointer}
+.editor-page .ch-anda-um{border:0;background:none;font-size:calc(16*var(--p));font-weight:400}
+.ch-anda summary:hover,.editor-page .ch-anda-um:hover{background:none;color:var(--ink)}
+.ch-anda b{color:var(--ink);font-weight:650}
+.ch-anda .ag-av{width:calc(30*var(--p));height:calc(30*var(--p));animation:ch-calmo 2.8s ease-in-out infinite}
+@keyframes ch-calmo{50%{transform:scale(1.07)}}
+.ch-anda span{min-width:0;overflow-wrap:anywhere}
+.ch-anda small{flex:none;font-size:calc(15*var(--p));white-space:nowrap}
+.ch-anda small::before{content:"·";margin-right:calc(10*var(--p))}
+.ch-anda em{display:none;font-size:calc(14*var(--p));font-style:normal;line-height:1.35}
+.ch-anda[open] em{display:block}
+.ch-anda[open] :is(summary,.ch-anda-um){min-height:calc(52*var(--p))}
+.editor-page .ch-anda em .ch-alvo{padding:0;font-size:inherit}
+.ch-anda ul{max-height:min(calc(320*var(--p)),42vh);margin:0;padding:0;overflow:auto;overscroll-behavior:contain;list-style:none}
+
+/* a tarefa ligada ao campo */
+.ch-liga{flex:1 0 100%;display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;padding:2px 4px calc(4*var(--p)) calc(12*var(--p));color:var(--muted);font-size:calc(15*var(--p))}
+.ch-liga span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* conversa vazia */
+.com-tarefas .cv-inicio{gap:calc(16*var(--p));padding-top:clamp(12px,9vh,120px)}
+.com-tarefas .cv-inicio[hidden]{display:none}
+.com-tarefas #chat-inicio .ag-av{width:calc(100*var(--p));height:calc(100*var(--p));box-sizing:border-box;margin:0;padding:calc(6*var(--p));border-radius:calc(30*var(--p))}
+.com-tarefas #chat-inicio .ag-av img{object-fit:contain}
+.editor-page .com-tarefas .cv-inicio h2{margin:0;font:650 calc(32*var(--p))/1.2 Sora,Manrope,sans-serif;letter-spacing:-.03em}
+.com-tarefas .cv-sugestoes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:calc(10*var(--p));width:min(calc(680*var(--p)),100%);max-width:none;margin-top:calc(14*var(--p))}
+.editor-page .com-tarefas .cv-sugestoes button{display:flex;align-items:center;gap:calc(13*var(--p));min-height:calc(60*var(--p));padding:calc(10*var(--p)) calc(17*var(--p));border:1px solid var(--line);border-radius:calc(15*var(--p));background:var(--surface);color:var(--ink);font-size:calc(16*var(--p));font-weight:550;text-align:left}
+.editor-page .com-tarefas .cv-sugestoes button:hover:not(:disabled){border-color:var(--line-forte);background:var(--raised)}
+.editor-page .com-tarefas .cv-sugestoes button:focus-visible{border-radius:calc(15*var(--p))}
+.com-tarefas .cv-sugestoes svg{flex:none;width:calc(20*var(--p));height:calc(20*var(--p));fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+@media (max-width:760px){
+  .ch-quadro{height:44px;padding:0 13px}
+  #tarefas-rosto{display:none}
+  .editor-page .com-tarefas .cv-topo h1{margin-left:0;font-size:15px}
+  .editor-page .ch-ct{flex:1 1 100%}
+  .ch-pede{padding:calc(14*var(--p)) calc(16*var(--p)) calc(16*var(--p)) calc(18*var(--p))}
+  .ch-pede h4{font-size:calc(18*var(--p))}
+  .ch-pede .ch-quem{flex-wrap:wrap}
+  .ch-pede .ch-quem b+.ch-alvo{flex:1 0 100%;margin:0}
+  .editor-page .ch-bt,.editor-page .ch-outro,.ch-mais summary{min-height:44px}
+  .editor-page .ch-alvo{min-height:32px}
+  .editor-page .ch-liga .ch-x,.editor-page .ch-recado .ch-x{width:44px;height:36px;min-height:36px}
+  .com-tarefas #chat-inicio .ag-av{width:calc(84*var(--p));height:calc(84*var(--p))}
+  .editor-page .com-tarefas .cv-inicio h2{font-size:calc(27*var(--p))}
+  .com-tarefas .cv-sugestoes{grid-template-columns:minmax(0,1fr)}
+}
+/* Sem lugar para o nome ao lado do Quadro: ele fica só para o leitor de tela, como no chat de todo agente no celular. */
+@media (max-width:359px){.editor-page .com-tarefas .cv-topo h1{position:absolute;width:1px;height:1px;clip-path:inset(50%)}}
+@media (prefers-reduced-motion:reduce){.ch-anda .ag-av{animation:none}.ch-ponta summary svg,.ch-ct::before,.ch-pede::before{transition:none}}

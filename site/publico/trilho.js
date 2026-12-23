@@ -114,7 +114,7 @@ if (abrirBarra && recolherBarra) {
 
 // Grupo Agentes: a lista da Equipe (só o dono lê /api/agentes; os outros veem só a Revy), com o sinal de cada um. A página
 // da Conversa diz qual agente está aberto e entrega a lista de conversas dele (mostrarConversas), que mora embaixo dele.
-// Fora da Conversa nenhum agente fica aberto. A primeira pintura vem do guardado (trilho-cedo.js), sem agente aberto.
+// Fora da Conversa nenhum agente fica aberto (o quadro por agente só acende o dele). A primeira pintura vem do guardado (trilho-cedo.js), sem agente aberto.
 const listaAgentes = document.getElementById('sb-lista');
 const SO_REVY = [{ id: 'revy', nome: tx('Revy'), personagem: 'revy' }];
 const lidos = { agentes: null, esperando: {}, trabalhando: new Set() };
@@ -150,7 +150,9 @@ function agenteNaBarra({ agente: a, sinal }) {
 }
 // Põe a lista de conversas embaixo do agente aberto. Mover um nó tira o foco dele: quem estava focado lá volta a estar.
 function encaixarConversas() {
-  if (!aberta) return;
+  // Página de um agente que não é a Conversa (o quadro por agente): o servidor diz qual, em data-atual. Só acende.
+  const atual = listaAgentes.dataset.atual;
+  if (!aberta) { if (atual) [...listaAgentes.children].find((x) => x.dataset.id === atual)?.querySelector('.sb-ag-link')?.setAttribute('aria-current', 'true'); return; }
   const li = [...listaAgentes.children].find((x) => x.dataset.id === aberta.agente);
   for (const a of listaAgentes.querySelectorAll('.sb-ag-link[aria-current]')) { a.removeAttribute('aria-current'); a.removeAttribute('aria-expanded'); a.removeAttribute('aria-controls'); }
   if (!li) return;

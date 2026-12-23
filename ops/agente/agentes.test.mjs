@@ -113,6 +113,14 @@ test("esteira: salvar a esteira sem freios (o painel não os edita) mantém os g
   salvarAgente(r, outro, { ...dev, nome: "Outro", esteira: { repos: [] } });
   assert.deepEqual(lerAgentes(r)[outro].esteira.freios, ESTEIRA_PADRAO.freios);
 });
+test("esteira: o chat ligado no arquivo fica quando a tela salva sem falar dele, e chat: false o desliga", () => {
+  const r = tmp(); const dev = { ...ok, nome: "Dev" };
+  const { id } = criarAgente(r, { ...dev, esteira: { chat: true } });
+  salvarAgente(r, id, { ...dev, esteira: { etapas: { qa: false } } });
+  assert.equal(lerAgentes(r)[id].esteira.chat, true);
+  salvarAgente(r, id, { ...dev, esteira: { chat: false } });
+  assert.equal("chat" in lerAgentes(r)[id].esteira, false);
+});
 test("esteira: o bloco vale sem modelo e com qualquer modelo antigo, e salvar sem o bloco mantém o gravado", () => {
   const r = tmp(); const dev = { ...ok, nome: "Dev" };
   assert.equal("modelo" in dev, false);

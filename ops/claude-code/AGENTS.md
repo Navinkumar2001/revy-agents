@@ -11,8 +11,12 @@ Roda o `claude` oficial para o painel (Claude Code no chat), para a esteira e pa
   `Agent` dentro de ajudante e `run_in_background`. Regra e modelo do ajudante em `ops/agente/ajudantes.mjs`.
 - `memoria-mcp.mjs`, `rotina-mcp.mjs`, `equipe-mcp.mjs`: o brain-mcp com uma fatia só (`BRAIN_MCP_SO`), no `--mcp-config` do chat.
   `equipe` dá o `perguntar_ao_agente` (só no chat, nunca na etapa do card); a chave da conversa vai em `BRAIN_MCP_CHAVE`.
+  `tarefas` dá as `tarefa_*` ao chat com `esteira.chat` (`ops/esteira/tarefas-tools.mjs`): a sessão só lê (`configuracaoDoChatDeTarefas`),
+  e com o chat ligado toda outra sessão desse agente no painel também (`travado`, em `site/servidor/claude-code.mjs`).
 - `login.mjs`, `contas.mjs`: login e conta por assinatura. `repos.mjs`, `escopos.mjs`: repos citados e escopo de escrita.
 - `repo-qualquer.mjs`: o que o `ciclo.mjs` precisa para servir a qualquer repo: branch padrão perguntada ao GitHub, repo vazio (primeiro commit na padrão), submódulos, Git LFS, pastas de instalação fora do commit (no `info/exclude` do clone) e `criarRepoPrivado`. O clone é inteiro: o parcial buscaria arquivo no meio do trabalho, sem credencial.
+- `so-na-pasta.mjs` e `so-na-pasta-hook.mjs`: a etapa do card do chat antes do plano aprovado (`soNaPasta` do `rodar`): sem terminal nem rede, e só
+  grava na pasta do card, menos em `anexos/` (do dono). A mesma regra responde ao pedido de permissão e ao hook, que pega os ajudantes. Ferramenta nova nasce negada.
 - `rotina-gh.mjs`, `rotina-decisao.mjs`, `rotina-hook.mjs`: o Bash do `claude` da rotina por evento. `rotina-gh` classifica o comando
   (passa, pede o "sim" do dono ou nega), `rotina-decisao` monta o cartão e abre o pedido (`github__comando`), `rotina-hook` é a
   casca do hook PreToolUse (falha fechada: nega com 2). As settings vêm de `configuracaoDaRotina` (`permissoes.mjs`). Com

@@ -1799,6 +1799,17 @@ test('design: Mudar a tela e Mudar o plano abrem o mesmo campo e mandam a etapa;
   assert.deepEqual(r.erros, []);
 });
 
+test('esteira: a tarefa que nasceu no chat não se aprova na conversa dela; o botão abre o plano inteiro no popup, na aba do plano', sem, async (t) => {
+  for (const telaPronta of [false, true]) {
+    const card = CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Spec\n\nFazer a tela.', ...(telaPronta && { design: true, designVersao: 1 }) }, plano: { versao: 'v1', pedido: { texto: 'O pedido inteiro', de: 'telegram' }, spec: '# Spec', decisoes: '', anexos: [], comentariosNaTela: [], falas: [], voltas: '', instrucoes: '' } }, { ...PARA_APROVAR, noChat: true, agente: 'dev', acao: { tipo: 'aprovar' }, papeis: [] });
+    const r = await abrir(t, DO_CARD, { banco: bancoDoCard, design: DESIGN_TESTE, preparar: stubEsteira({ card }) });
+    const botoes = botoesDaFala(r); await botoes.first().waitFor();
+    assert.deepEqual(await botoes.allTextContents(), ['Ver o plano', telaPronta ? 'Mudar a tela' : 'Pedir mudança']); assert.equal(await r.p.getByRole('button', { name: 'Aprovar', exact: true }).count(), 0);
+    await botoes.first().click(); await r.p.locator('dialog.tarefa[open] .ta-cru').first().waitFor();
+    assert.equal(await r.p.locator('dialog.tarefa[open] .ta-cru').first().textContent(), 'O pedido inteiro'); assert.equal(await r.p.locator('dialog.tarefa[open]').getByRole('button', { name: 'Aprovar', exact: true }).isEnabled(), true); assert.ok(!r.posts.some((x) => x.url === '/api/esteira/aprovar'));
+  }
+});
+
 test('design: Mudar o plano manda etapa produto e Aprovar faz o POST do card', sem, async (t) => {
   const r = await abrir(t, DO_CARD, comTela());
   await r.p.locator('details.es-plano summary').click();

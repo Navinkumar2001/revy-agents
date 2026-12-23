@@ -6,7 +6,7 @@ const CAMPOS = {
   tipo: "tipo", tamanho: "tamanho", tela: "tela", nivel: "nivel", nivelMinimo: "nivel_minimo", estado: "estado", motivo: "motivo", etapa: "etapa",
   volta: "volta", semProgresso: "sem_progresso", subcard: "subcard", falhas: "falhas",
   sessao: "sessao", despacho: "despacho", pid: "pid", retomarEm: "retomar_em", retomar: "retomar",
-  branch: "branch", pr: "pr", fim: "fim", limpoEm: "limpo_em",
+  branch: "branch", pr: "pr", fim: "fim", limpoEm: "limpo_em", ordem: "ordem", exigePlano: "exige_plano",
 };
 const JSON_COLS = new Set(["falhas"]);
 
@@ -14,17 +14,28 @@ const card = (r) => r && ({
   numero: Number(r.numero), agente: r.agente, pessoa: r.pessoa, repo: r.repo, projeto: r.projeto, conta: r.conta, modelo: r.modelo, esforco: r.esforco,
   titulo: r.titulo, pedido: r.pedido, tipo: r.tipo, tamanho: r.tamanho, tela: r.tela, nivel: r.nivel, nivelMinimo: r.nivel_minimo, estado: r.estado,
   motivo: r.motivo, etapa: r.etapa, volta: r.volta, semProgresso: r.sem_progresso, subcard: r.subcard,
-  falhas: r.falhas, conversa: r.conversa, sessao: r.sessao, despacho: r.despacho, pid: r.pid,
+  falhas: r.falhas, conversa: r.conversa, origem: r.origem, ordem: r.ordem, exigePlano: r.exige_plano, sessao: r.sessao, despacho: r.despacho, pid: r.pid,
   retomarEm: r.retomar_em, retomar: r.retomar, branch: r.branch, pr: r.pr,
   criado: r.criado, atualizado: r.atualizado, fim: r.fim, limpoEm: r.limpo_em,
 });
 
 const um = async (banco, sql, valores) => card((await banco.consultar(sql, valores)).rows[0] ?? null);
 
-export const criarCard = (banco, { agente, pessoa, repo = null, projeto = null, conta = null, modelo = null, esforco = null, titulo, pedido, conversa, despacho = null }) =>
-  um(banco, `insert into esteira_cards (agente, pessoa, repo, projeto, conta, modelo, esforco, titulo, pedido, conversa, despacho)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning *`,
-    [agente, pessoa, repo, projeto, conta, modelo, esforco, titulo, pedido, conversa, despacho]);
+// `origem`: a conversa do chat em que o card nasceu; sem ela, o card é a conversa dele, como sempre. `nivel`: o modo pedido.
+// `exigePlano`: true no card que o chat criou, até o dono aprovar o plano. `marca`: quem o pediu, no evento `origem`. Vai no mesmo comando:
+// sem ela o teto das rotinas e o turno refeito não contam o card, então ou ficam os dois, ou nenhum.
+export const criarCard = (banco, { agente, pessoa, repo = null, projeto = null, conta = null, modelo = null, esforco = null, titulo, pedido, conversa, despacho = null, origem = null, nivel = null, exigePlano = null, marca = null }) =>
+  um(banco, `${marca ? "with novo as (" : ""}insert into esteira_cards (agente, pessoa, repo, projeto, conta, modelo, esforco, titulo, pedido, conversa, despacho, origem, nivel, exige_plano)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning *${marca ? `),
+             marcado as (insert into esteira_eventos (card, tipo, dados) select numero, 'origem', $15 from novo) select * from novo` : ""}`,
+    [agente, pessoa, repo, projeto, conta, modelo, esforco, titulo, pedido, conversa, despacho, origem, nivel, exigePlano, ...(marca ? [JSON.stringify(marca)] : [])]);
+
+/** Nasceu de um pedido ao chat das tarefas, na tela, no Telegram (sem `origem`) ou por uma rotina. O da tela tem os dois nulos. */
+export const nasceuNoChat = (c) => c?.exigePlano != null || Boolean(c?.origem);
+
+// Os cards que nasceram numa conversa do chat, na ordem em que foram criados.
+export const cardsDaOrigem = async (banco, origem, { pessoa } = {}) =>
+  (await banco.consultar("select * from esteira_cards where origem = $1 and ($2::text is null or pessoa = $2) order by numero", [origem, pessoa ?? null])).rows.map(card);
 
 // Repos dos cards do agente, sem repetir, do card mais novo para o mais velho.
 export async function reposUsados(banco, { agente, limite = 8 }) {
@@ -38,14 +49,18 @@ export const lerCard = (banco, numero) => um(banco, "select * from esteira_cards
 
 export const cardDaConversa = (banco, conversa) => um(banco, "select * from esteira_cards where conversa = $1", [conversa]);
 
+// O lugar do card na fila: o que alguém escolheu, ou o número dele.
+export const lugarNaFila = (c) => c.ordem ?? c.numero;
+const NA_ORDEM = "coalesce(ordem, numero), numero";
+// `fila`: na ordem em que a fila anda, e não na do número.
 // `marca`: cada card leva `marca`, quantos eventos ele tem e o último. Mudou a marca, mudou o diário (até numa resposta desfeita).
-export async function listarCards(banco, { agente, estados, marca = false } = {}) {
+export async function listarCards(banco, { agente, estados, marca = false, fila = false } = {}) {
   const onde = [];
   const valores = [];
   if (agente) { valores.push(agente); onde.push(`agente = $${valores.length}`); }
   if (estados?.length) { valores.push(estados); onde.push(`estado = any($${valores.length})`); }
   const filtro = onde.length ? `where ${onde.join(" and ")}` : "";
-  if (!marca) return (await banco.consultar(`select * from esteira_cards ${filtro} order by numero`, valores)).rows.map(card);
+  if (!marca) return (await banco.consultar(`select * from esteira_cards ${filtro} order by ${fila ? NA_ORDEM : "numero"}`, valores)).rows.map(card);
   const { rows } = await banco.consultar(
     `select c.*, m.marca from (select * from esteira_cards ${filtro}) c
      left join (select card, count(*) || ':' || max(id) as marca from esteira_eventos group by card) m on m.card = c.numero order by c.numero`, valores);
@@ -63,7 +78,10 @@ export async function mudar(banco, numero, campos, opcoes = {}) {
 // O mesmo mudar, mas devolve também o estado de antes ({ antes, depois }, ou null se nada gravou). O estado antigo vem na
 // mesma instrução (CTE que trava a linha), nunca de uma leitura anterior: quem avisa da entrada em pr-pronta/travou não
 // pode enxergar um estado que outra rodada já trocou.
-export async function mudarComAntes(banco, numero, campos, { despacho, de, nivelDe } = {}) {
+// `fatos`: o card que nasceu numa conversa do chat e entrou num estado que espera o dono (plano, PR pronta, travou) ganha, na mesma
+// instrução, o evento `fato` que vira o aviso lá (tarefas.mjs). Junto do estado, ele nunca falta nem sai duas vezes, mesmo caindo no meio.
+export const VIRA_FATO = Object.freeze(["spec-para-aprovar", "pr-pronta", "travou"]);
+export async function mudarComAntes(banco, numero, campos, { despacho, de, nivelDe, fatos = false } = {}) {
   const sets = [];
   const valores = [numero];
   for (const [k, v] of Object.entries(campos ?? {})) {
@@ -81,9 +99,13 @@ export async function mudarComAntes(banco, numero, campos, { despacho, de, nivel
     valores.push(nivelDe.nivel, nivelDe.nivelMinimo);
     onde += ` and esteira_cards.nivel is not distinct from $${valores.length - 1} and esteira_cards.nivel_minimo is not distinct from $${valores.length}`;
   }
-  const { rows } = await banco.consultar(
-    `with velho as (select estado from esteira_cards where numero = $1 for update)
-     update esteira_cards set ${sets.join(", ")} from velho where ${onde} returning esteira_cards.*, velho.estado as estado_antes`, valores);
+  const troca = `update esteira_cards set ${sets.join(", ")} from velho where ${onde} returning esteira_cards.*, velho.estado as estado_antes`;
+  const velho = "with velho as (select estado from esteira_cards where numero = $1 for update)";
+  const comFato = fatos && VIRA_FATO.includes(campos?.estado);
+  const { rows } = await banco.consultar(!comFato ? `${velho} ${troca}` : `${velho}, novo as (${troca}),
+     fato as (insert into esteira_eventos (card, tipo, dados) select numero, 'fato', jsonb_build_object('estado', estado, 'motivo', motivo, 'pr', pr)
+              from novo where origem is not null and estado <> estado_antes)
+     select * from novo`, valores);
   if (!rows[0]) return null;
   return { antes: rows[0].estado_antes, depois: card(rows[0]) };
 }
@@ -110,13 +132,13 @@ export async function eventos(banco, numero, { desde = 0 } = {}) {
 // O que pesa num evento e nenhuma lista usa: a saída dos testes, os textos do QA e do Review, a foto do worktree.
 const PESADOS = ["saida", "itens", "achados", "criterios", "foto", "comando", "perguntas", "respostas", "texto"];
 // Os eventos de vários cards numa consulta só, sem os campos pesados: Map do número do card para a lista dele (sempre há uma).
-// `tipos` vale para `numeros`; dos cards de `soNivel` vêm só os eventos `nivel`.
-export async function eventosDosCards(banco, numeros, tipos, { soNivel = [] } = {}) {
+// `tipos` vale para `numeros`; dos cards de `soNivel` vêm só os eventos `nivel`. `manter`: campos pesados que quem chama usa.
+export async function eventosDosCards(banco, numeros, tipos, { soNivel = [], manter = [] } = {}) {
   const mapa = new Map([...numeros, ...soNivel].map((n) => [n, []]));
   if (!mapa.size) return mapa;
   const { rows } = await banco.consultar(
     `select id, card, quando, tipo, dados - $3::text[] as dados from esteira_eventos
-     where (card = any($1::bigint[]) and tipo = any($2::text[])) or (card = any($4::bigint[]) and tipo = 'nivel') order by id`, [numeros, tipos, PESADOS, soNivel]);
+     where (card = any($1::bigint[]) and tipo = any($2::text[])) or (card = any($4::bigint[]) and tipo = 'nivel') order by id`, [numeros, tipos, PESADOS.filter((c) => !manter.includes(c)), soNivel]);
   for (const r of rows) mapa.get(Number(r.card))?.push(doEvento(r));
   return mapa;
 }
@@ -159,7 +181,7 @@ export async function esperandoDeploy(banco, agora, dias = 7) {
 
 export const proximoNaFila = (banco, agora) =>
   um(banco, `select * from esteira_cards where estado = 'na-fila' and (retomar_em is null or retomar_em <= $1)
-             order by numero limit 1`, [agora]);
+             order by ${NA_ORDEM} limit 1`, [agora]);
 
 export async function vencidosParaLimpar(banco, agora, dias = 7) {
   const { rows } = await banco.consultar(

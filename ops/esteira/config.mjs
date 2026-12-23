@@ -22,6 +22,8 @@ const REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._][A-Za-z0-9
 const MAX_DONO = 39, MAX_NOME = 100;
 const FREIOS_MAX = { voltas: 20, semProgresso: 20, mesmaFalha: 20, processos: 4, ticketsJuntos: TICKETS_JUNTOS_MAX };
 
+// `chat` (interruptor, desligado): a conversa do agente é um chat que cria e acompanha os cards (tarefas.mjs), em vez de cada conversa ser
+// um card. Só entra no bloco quando ligado: desligado, o bloco gravado e tudo o que sai dele são os de sempre.
 // `v.repos` (a lista de repos que existiu até 11 dez) é ignorado em qualquer formato e some no próximo Salvar.
 export function validarEsteira(v) {
   if (v === undefined) return structuredClone(ESTEIRA_PADRAO);
@@ -44,7 +46,8 @@ export function validarEsteira(v) {
       freios[k] = n;
     }
   }
-  return { etapas, freios };
+  if (v.chat !== undefined && typeof v.chat !== "boolean") throw erro(400, "O chat da esteira deve ser ligado ou desligado.");
+  return { etapas, freios, ...(v.chat === true && { chat: true }) };
 }
 
 const donoDe = (repo) => String(repo).split("/")[0].toLowerCase();

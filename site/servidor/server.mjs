@@ -47,10 +47,14 @@ import { criarExecutorDeRotinas } from '../../ops/rotinas/executor-claude.mjs';
 import { filaNoBanco } from '../../ops/rotinas/fila.mjs';
 import { criarGitHub } from '../../ops/rotinas/github.mjs';
 import { criarAvisos } from '../../ops/esteira/avisos.mjs';
+import { caminhoDaTarefa } from '../../ops/esteira/caminho.mjs';
 import { criarLeitorDoDeploy } from '../../ops/operacao/estado-do-deploy.mjs';
 import { criarLeitorGitHub } from '../../ops/esteira/vigia.mjs';
 import { enviosDoMotor } from '../../ops/aprovacao/envios-do-motor.mjs';
 import { criarRotasEsteira, ligarEsteira, ROTAS_POST_ESTEIRA } from './esteira.mjs';
+import { criarTarefasDoChat } from './tarefas-do-chat.mjs';
+import { tx } from '../../ops/comum/texto.mjs';
+import { LIMITE_TAREFAS, ROTA_TAREFAS, chatLigado } from '../../ops/esteira/tarefas-tools.mjs';
 import { criarBuscas } from '../../ops/prospeccao/busca.mjs';
 import { ehLoopbackDireto } from './loopback.mjs';
 import { LIMITE_TOOL, ROTA_TOOL, bancoDaProspeccao, criarRotasProspeccao, ehRotaPostProspeccao } from './prospeccao.mjs';
@@ -118,7 +122,7 @@ import { criarRotinasNoChat } from '../../ops/rotinas/no-chat.mjs';
 import { adicionarPessoa, definirTelegramPelaTela, definirTimesheet, estadoPessoas, pessoaValida, salvarAgentesDaPessoa, salvarPessoa } from './pessoas.mjs';
 import { contaDaEntrada, telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs';
 import { LIMITE_CANAL, ROTA_CANAL_TELEGRAM, abrirCanalInterno } from '../../ops/canal/telegram-painel.mjs';
-import { cardLigado, desligarCard, marcarFoco } from '../../ops/canal/telegram-cards.mjs';
+import { cardLigado, desligarCard, ligarCard, marcarFoco } from '../../ops/canal/telegram-cards.mjs';
 import { cardDe, criarTelegramNoPainel } from './telegram-painel.mjs';
 import { listarPendencias } from '../../ops/prospeccao/pendencias.mjs';
 import { idDaConversa } from '../../ops/canal/historico.mjs';
@@ -156,6 +160,8 @@ export const PAGINAS = {
 const COMUNS = { '/diff.mjs': 'diff.mjs', '/fila-modelo.mjs': 'fila-modelo.mjs' };
 // `?v=` nos endereços do painel, para o navegador guardar JS, CSS e fonte entre páginas (site/servidor/versao-estatica.mjs).
 const VERSAO = criarVersaoEstatica({ pastas: [PUBLICA], arquivos: Object.fromEntries(Object.entries(COMUNS).map(([e, n]) => [e, resolve(COMUM, n)])) });
+// O quadro por agente, no lugar do de três raias, para o Desenvolvedor com o chat das tarefas ligado (esteira.chat).
+const QUADRO_POR_AGENTE = 'quadro-agentes.html';
 const comprimir = criarCompressao();
 // Todo o resto de site/publico/ sai por extensão, com sessão. Html só pela tabela PAGINAS.
 const TIPOS = {
@@ -211,8 +217,10 @@ async function pagina(arquivo, caminho, dono = false, fila = false, rotinas = fa
   for (const s of ocultar) trilho = trilho.replace(new RegExp(`^<a [^>]*data-s="${s}".*\r?\n`, 'm'), '');
   // A versão do painel com que esta página saiu: a pílula "Nova versão do painel" compara com /api/versao-painel.
   trilho = trilho.replace('data-versao=""', `data-versao="${VERSAO.geral()}"`);
-  const ativo = TRILHO_ATIVO[caminho];
-  const pronta = traduzirHtml(idioma, html.replace('<!--trilho-->', () => trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`)));
+  // O quadro por agente é do agente: acende o rosto dele na lista (trilho.js), e não a Equipe.
+  const doAgente = arquivo === QUADRO_POR_AGENTE ? new URLSearchParams(consulta).get('agente') : null, ativo = TRILHO_ATIVO[caminho];
+  const aceso = /^[\w-]+$/.test(doAgente ?? '') ? trilho.replace('id="sb-lista"', `id="sb-lista" data-atual="${doAgente}"`) : trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`);
+  const pronta = traduzirHtml(idioma, html.replace('<!--trilho-->', () => aceso));
   // Módulos e leituras da página pedidos já no <head>, em vez de em cascata.
   return adiantar(pronta, { caminho, consulta, idioma, versao: VERSAO, navegador });
 }
@@ -345,7 +353,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
   const pendentesDoMeio = (r) => (Array.isArray(r?.naoLidas) ? r.naoLidas : []).filter(m => typeof m?.texto === 'string' && m.texto.trim()).map(m => ({ role: 'user', texto: m.texto, naoLida: true, ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.anexos?.length && { anexos: m.anexos.map(nome => ({ nome })) }) }));
   const gravarRetomado = async (t, r) => {
     const anexos = Array.isArray(t.anexos) && t.anexos.length ? t.anexos.map(nome => ({ nome })) : null;
-    const pergunta = { role: 'user', texto: t.texto ?? '', ...(typeof t.skill === 'string' && { skill: t.skill }), ...(anexos && { anexos }) };
+    const pergunta = { role: 'user', texto: t.texto ?? '', ...(typeof t.skill === 'string' && { skill: t.skill }), ...(anexos && { anexos }), ...(t.sobre && { tarefa: t.sobre.numero }) };
     const texto = mascarar(String(r.mensagem ?? ''), segredosPadrao()) || '(sem texto)';
     const modelo = r.modelo ?? t.modelo ?? t.escolha?.modelo ?? null;
     const fala = { role: 'assistant', texto, ...(modelo && { modelo }), ...(Number.isFinite(r.custo) && { custo: r.custo }), ...(r.uso && { uso: r.uso }), ...(r.interrompido && { interrompido: true, continuar: r.continuar }), retomada: true };
@@ -371,7 +379,8 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
     if (t.motor === 'claude-code') {
       return claudeCode.enviar({ texto, conversa: t.conversa, esforco: t.esforco ?? undefined, pessoa: t.dono, conta: t.conta ?? undefined, anexos: t.anexos?.length ? t.anexos : undefined, modelo: t.modelo ?? undefined,
         ...(typeof t.skill === 'string' && { skill: t.skill, chamada: t.chamada === true }), ...(t.projeto && { projeto: t.projeto }), ...(t.resumo && { resumo: t.resumo }), ...(motor && { agente: motor.agente }),
-        ouvirNoMeio: true, nota, meioAntes, aoMeio, aoProcesso });
+        ouvirNoMeio: true, nota, meioAntes, aoMeio, aoProcesso,
+        ...comTarefas({ pessoa: t.dono, agente: motor?.agente, conversa: t.conversa, escolha: { modelo: t.modelo ?? null, conta: t.conta ?? null, esforco: t.esforco ?? null }, desde: t.comecou ?? t.desde, refeito: true, sobre: t.sobre ?? null }) });
     }
     if (motor?.soClaudeCode) throw erro(409, 'Este agente não roda nesse modelo. Escolha outro no seletor.');
     return noGateway(t.escolha, () => agente.enviar({ texto, conversa: t.conversa, ...(typeof t.skill === 'string' && { skill: t.skill, chamada: t.chamada === true }), ...(t.anexos?.length && { anexos: t.anexos }), ...(t.projeto && { projeto: t.projeto }), ...(t.navegador && { navegador: t.navegador }),
@@ -416,10 +425,10 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
   const whatsappPessoal = criarWhatsappPessoal({ raiz, abrirBanco: typeof banco === 'function' ? banco : async () => banco, paraSvg: (t) => QRCode.toString(t, { type: 'svg', margin: 1 }), agora });
   const bancoEsteira = typeof banco === 'function' ? { consultar: async (...a) => (await banco()).consultar(...a) } : banco;
   // O bot de um agente, no privado do dono (enviarPeloBotDoAgente: só ao id cadastrado, com o token do agente). false sem bot.
-  const peloBotDoAgente = async (pessoa, agente, texto) => {
+  const peloBotDoAgente = async (pessoa, agente, texto, mais) => {
     const entrada = idDaEntrada(pessoa, agente);
     if (agente === REVY || !contaDaEntrada(raiz, entrada)) return false;
-    await enviosDoMotor(raiz, { ambiente: env ?? process.env }).enviarPeloBot({ entrada, chat: lerPessoas(raiz)[pessoa]?.telegram?.id }, texto);
+    await enviosDoMotor(raiz, { ambiente: env ?? process.env }).enviarPeloBot({ entrada, chat: lerPessoas(raiz)[pessoa]?.telegram?.id }, texto, mais);
     return true;
   };
   // Os avisos do card saem pelo bot do agente do card, se ele tem um (o dono responde ao card por lá); senão pelo principal.
@@ -434,7 +443,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
     enviarPeloAgente: async (card, texto, { foco = false } = {}) => { const foi = await peloBotDoAgente(card.pessoa, card.agente, texto); if (foi && foco) marcarFoco(raiz, card.agente, card.numero, agora()); return foi; },
     cardDe: cardDe(bancoEsteira), ligado: (numero) => cardLigado(raiz, numero),
     // Os eventos do card vão também ao push e ao sino, como os de qualquer agente.
-    avisarAgente: avisoDeAgente.avisar,
+    avisarAgente: avisoDeAgente.avisar, caminhoDe: (card) => caminhoDaTarefa({ raiz, banco: bancoEsteira }, card),
   });
   const esteira = moduloLigado('desenvolvedor', raiz)
     ? (esteiraInjetada ?? criarEsteira({
@@ -450,6 +459,16 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
     : null;
   const rotasEsteira = esteira ? criarRotasEsteira({ raiz, banco: bancoEsteira, esteira, claudeCode, deploy, env: env ?? process.env }) : null;
   const esteiraLigada = () => rotasEsteira !== null && moduloLigado('desenvolvedor', raiz);
+  // O chat do Desenvolvedor que cria e acompanha as tarefas (esteira.chat na config do agente, desligado por padrão).
+  const tarefasDoChat = rotasEsteira ? criarTarefasDoChat({
+    raiz, banco: bancoEsteira, rotas: rotasEsteira, agora, env: env ?? process.env, historico: async (pessoa, conversa) => (await conversas.historico?.(pessoa, conversa)) ?? [],
+    // As respostas da tarefa vão para onde o dono falou dela: o Telegram, ou só o painel.
+    aoTocar: (turno, numero) => { try { if (turno.telegram) { marcarFoco(raiz, turno.agente, numero, agora()); ligarCard(raiz, numero, agora()); } else desligarCard(raiz, numero); } catch { /* sem a marca, nada muda */ } },
+    // A confirmação vai crua: o texto é do modelo, e nada nele vira link nem negrito.
+    mandarNoTelegram: async (pessoa, agente, partes, codigo, botoes) => peloBotDoAgente(pessoa, agente, [...partes, codigo && tx`Sem os botões, escreva: confirmar ${codigo}`].filter(Boolean).join('\n\n'), { cru: true, botoes }),
+  }) : null;
+  // `agente`: o da conversa, já conferido. Sem ele, com o chat desligado ou fora da esteira: nada, e o turno é o de sempre.
+  const comTarefas = (t) => { const tarefas = tarefasDoChat?.paraOTurno({ ...t, porta: () => servidor.address()?.port }); return tarefas ? { tarefas } : {}; };
   // Agente de Prospecção: como a esteira, só existe com o módulo ligado na subida. Um criarBuscas por processo (a fila
   // de containers mora nele); quem recupera as buscas interrompidas é a subida do painel, em iniciar().
   const bancoProspeccao = bancoDaProspeccao(banco);
@@ -467,7 +486,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
   // O dono escreve ao bot do Desenvolvedor ou da Prospecção: o gancho do gateway entrega aqui (ops/canal/telegram-painel.mjs).
   const tokenDoCanal = randomBytes(32).toString('base64url');
   const telegramNoPainel = criarTelegramNoPainel({
-    raiz, banco: bancoEsteira, rotasEsteira, claudeCode, conversas, agora, durante, env: env ?? process.env,
+    raiz, banco: bancoEsteira, rotasEsteira, claudeCode, conversas, agora, durante, env: env ?? process.env, tarefas: tarefasDoChat,
     enviarPeloAgente: async (agente, texto) => {
       const dono = Object.entries(lerPessoas(raiz)).find(([, p]) => p?.dono === true)?.[0];
       if (!dono || !(await peloBotDoAgente(dono, agente, texto))) throw new Error('bot do agente desligado');
@@ -712,6 +731,19 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
         if (typeof dadosCanal.texto !== 'string') throw erro(400,'Pedido inválido.');
         const proposta = typeof dadosCanal.proposta?.pedido === 'string' ? { pedido: dadosCanal.proposta.pedido } : null;
         return json(200,await telegramNoPainel.receber({ entrada: dadosCanal.entrada, texto: dadosCanal.texto, proposta }));
+      }
+      // As ferramentas do chat do Desenvolvedor (tarefas-do-chat.mjs), por loopback direto: o token do turno do Claude Code, ou o do canal
+      // com a chave da conversa que o gancho do gateway pôs.
+      if (caminho === ROTA_TAREFAS) {
+        if (!esteiraLigada()) return json(404,{erro:'Página não encontrada.'});
+        if (pedido.method !== 'POST') return json(405,{erro:'Método não permitido.'});
+        const bearer = /^Bearer (\S{1,200})$/.exec(pedido.headers.authorization ?? '')?.[1];
+        if (!ehLoopbackDireto(pedido) || !bearer) return json(403,{erro:'Não permitido.'});
+        let t;
+        try { t = JSON.parse(await corpo(pedido, LIMITE_TAREFAS)); } catch (e) { if (e.status) throw e; throw erro(400,'Envie JSON.'); }
+        const certo = Buffer.from(tokenDoCanal), dado = Buffer.from(bearer);
+        const doCanal = dado.length === certo.length && timingSafeEqual(dado, certo);
+        return json(200, doCanal ? await tarefasDoChat.peloGateway({ chave: t?.chave, pessoa: t?.pessoa }, t?.nome, t?.args) : await tarefasDoChat.pelaSessao(bearer, t?.nome, t?.args));
       }
       // As tools da prospecção (MCP do claude, na mesma máquina): sem cookie nem CSRF; vale o token da execução, só por loopback direto.
       const rotaTool = ROTA_TOOL.exec(caminho);
@@ -1094,11 +1126,15 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
             if (umaId !== null) {
               const gravada = await conversas.daPessoa?.(umaId.toLowerCase(),dono());
               if (!gravada) return json(404,{erro:'Conversa não encontrada.'});
-              return json(200,{conversa:{id:gravada.id ?? umaId.toLowerCase(),...(ehDono() && gravada.agente && {agente:gravada.agente})}});
+              // Conversa com tarefas: elas e os avisos já vêm prontos (o mesmo de /api/esteira/conversa, que a tela relê).
+              const comChat = ehDono() && gravada.agente && esteiraLigada() && chatLigado(raiz, gravada.agente);
+              const doChat = comChat ? traduzirResposta(idioma(), '/api/esteira/conversa', await rotasEsteira.ler('/api/esteira/conversa',new URLSearchParams({conversa:umaId}),{dono:dono()})) : null;
+              return json(200,{conversa:{id:gravada.id ?? umaId.toLowerCase(),...(ehDono() && gravada.agente && {agente:gravada.agente}),...doChat}});
             }
             if (!agente) return json(200,{conversas:await conversas.listar(dono())});
             const quem = dono(); if (!ehDono()) throw erro(403,'Só o dono.');
-            return json(200,{conversas:await conversas.listar(quem,{agente})});
+            // Com o chat das tarefas, a conversa própria da tarefa nascida nele não é um item; `com`: a que a página tem aberta vem mesmo assim.
+            return json(200,{conversas:await conversas.listar(quem,{agente,...(esteiraLigada() && chatLigado(raiz,agente) && {semTarefas:true,com:busca.get('com')})})});
           }
           // Turnos que o agente ainda está respondendo: quem volta à página redesenha a pergunta e a bolha.
           if (caminho === '/api/agente/andamento') {
@@ -1435,7 +1471,9 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
           if (!ehDono()) throw erro(403,'Só o dono.'); dono();
           const r = await rotasEsteira.escrever(caminho,dados,{dono:dono()});
           // O dono escreveu ao card pelo painel: as respostas dele ficam no painel, não vão mais ao Telegram.
-          if (Number.isSafeInteger(dados?.numero)) { try { desligarCard(raiz, dados.numero); } catch { /* sem a marca, nada muda */ } }
+          if (r === undefined) return json(404,{erro:'Página não encontrada.'});
+          const tocado = caminho === '/api/esteira/confirmacao' ? (r.sim ? r.numero : null) : dados?.numero;
+          if (Number.isSafeInteger(tocado)) { try { desligarCard(raiz, tocado); } catch { /* sem a marca, nada muda */ } }
           return json(200,r);
         }
         if (caminho.startsWith('/api/prospeccao/')) {
@@ -1726,7 +1764,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
           if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
           // Conversa de card: só a esteira fala nela (o claude-code.mjs também recusa pela marca do ciclo).
           if (esteiraLigada() && await rotasEsteira.ehDeCard(dados.conversa)) throw erro(409,DO_CARD);
-          const quem = dono();
+          const quem = dono(), pedidoEm = agora();
           // Com `agente`: a entrada vem do registro; o modelo e o esforço são os da conversa, como na Revy.
           const motor = await motorDaConversa(dados,quem);
           // Claude Code com DeepSeek (OpenCode Go): só com a chave no ambiente; não usa conta, então não grava nem devolve conta.
@@ -1749,19 +1787,23 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
           if (typeof dados.conversa === 'string' && retomada.ocupada(quem,dados.conversa)) throw erro(503,RETOMANDO);
           // Continuar do aviso de interrompido: as do meio que o agente não leu vão numa nota antes do pedido; a bolha fica só com o pedido.
           const notaContinuar = dados.continuar === true && typeof dados.conversa === 'string' ? notaDoContinuar(turnosDoChat.lerContinuar(quem,dados.conversa.toLowerCase())) : null;
+          // A tarefa a que o dono ligou a mensagem na tela (chat do Desenvolvedor): vai numa nota do painel, e o texto fica como ele escreveu.
+          const sobre = (await tarefasDoChat?.ligada({pessoa:quem,agente:motor?.agente,numero:dados.tarefa})) ?? null;
           // O marcador de ocupado cobre a rota toda (envio, gravação e push): o deploy não reinicia o painel no meio.
           const soltarConversa = ocuparConversa(quem,dados.conversa,motor?.agente);
           const desfazerApresentacao = await comecarApresentacao(dados,motor,quem).catch(e => { soltarConversa(); throw e; });
           // O turno em curso fica em disco até a troca ir para o banco, com as mensagens do meio (retomar-chat.mjs).
-          const turno = desfazerApresentacao || typeof dados.conversa !== 'string' ? null : turnosDoChat.abrir({ motor:'claude-code', dono:quem, conversa:dados.conversa.toLowerCase(), agente:motor?.agente ?? null, texto:typeof dados.texto === 'string' ? dados.texto : '', ...(typeof dados.skill === 'string' && {skill:dados.skill,chamada:dados.chamada === true}), ...(Array.isArray(dados.anexos) && dados.anexos.length && {anexos:dados.anexos.filter(a => typeof a === 'string')}), ...(typeof dados.projeto === 'string' && {projeto:dados.projeto}), ...(typeof dados.resumo === 'string' && {resumo:dados.resumo}), modelo:modeloCC, esforco:typeof dados.esforco === 'string' ? dados.esforco : null, ...(conta && {conta}), ...(notaContinuar && {nota:notaContinuar}), podePropor:true, desde:agora(), comecou:agora() });
+          const turno = desfazerApresentacao || typeof dados.conversa !== 'string' ? null : turnosDoChat.abrir({ motor:'claude-code', dono:quem, conversa:dados.conversa.toLowerCase(), agente:motor?.agente ?? null, ...(sobre && {sobre}), texto:typeof dados.texto === 'string' ? dados.texto : '', ...(typeof dados.skill === 'string' && {skill:dados.skill,chamada:dados.chamada === true}), ...(Array.isArray(dados.anexos) && dados.anexos.length && {anexos:dados.anexos.filter(a => typeof a === 'string')}), ...(typeof dados.projeto === 'string' && {projeto:dados.projeto}), ...(typeof dados.resumo === 'string' && {resumo:dados.resumo}), modelo:modeloCC, esforco:typeof dados.esforco === 'string' ? dados.esforco : null, ...(conta && {conta}), ...(notaContinuar && {nota:notaContinuar}), podePropor:true, desde:agora(), comecou:agora() });
           const r = await durante(async () => {
             const anexos = Array.isArray(dados.anexos) && dados.anexos.length ? dados.anexos : undefined;
             // Skill, projeto e resumo: as mesmas notas do chat no gateway (contexto-da-conversa.mjs).
             const contexto = {...(dados.skill !== undefined && dados.skill !== null && {skill:dados.skill,chamada:dados.chamada === true}),...(dados.projeto !== undefined && dados.projeto !== null && {projeto:dados.projeto}),...(dados.resumo !== undefined && dados.resumo !== null && {resumo:dados.resumo})};
-            const r = await claudeCode.enviar({texto:paraOAgente(dados.texto),conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos,modelo:modeloCC,...contexto,...(motor && {agente:motor.agente}),ouvirNoMeio:!desfazerApresentacao,...(notaContinuar && {nota:notaContinuar}),...(turno && {aoMeio:(meio) => turno.atualizar({meio}),aoProcesso:(processo) => turno.atualizar({processo})})});
+            const r = await claudeCode.enviar({texto:paraOAgente(dados.texto),conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos,modelo:modeloCC,...contexto,...(motor && {agente:motor.agente}),ouvirNoMeio:!desfazerApresentacao,...(notaContinuar && {nota:notaContinuar}),...(turno && {aoMeio:(meio) => turno.atualizar({meio}),aoProcesso:(processo) => turno.atualizar({processo})}),
+              // A apresentação não é fala do dono: sem as ferramentas de tarefa.
+              ...(!desfazerApresentacao && comTarefas({pessoa:quem,agente:motor?.agente,conversa:dados.conversa,escolha:{modelo:modeloCC,conta:comConta ? conta : null,esforco:dados.esforco ?? null},desde:pedidoEm,sobre}))});
             // Turno que terminou (respondido ou parado): o guardado de um Continuar antigo sai, usado ou não (o aviso dele já não é a última fala).
             if (typeof dados.conversa === 'string') turnosDoChat.apagarContinuar(dados.conversa.toLowerCase());
-            const pergunta = {role:'user',texto:dados.texto,...(typeof dados.skill === 'string' && {skill:dados.skill}),...(anexos && {anexos:anexos.map(nome => ({nome}))})};
+            const pergunta = {role:'user',texto:dados.texto,...(typeof dados.skill === 'string' && {skill:dados.skill}),...(anexos && {anexos:anexos.map(nome => ({nome}))}),...(sobre && {tarefa:sobre.numero})};
             // As mensagens que o Claude leu no meio do turno ficam onde ele as leu, entre os blocos da resposta (troca-do-turno.mjs).
             const fala = {role:'assistant',texto:r.mensagem,modelo:r.modelo,...(r.uso && {uso:r.uso})};
             // A apresentação não grava a pergunta: o pedido escondido nunca é mensagem do dono.
@@ -1961,7 +2003,8 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
         if (caminho === '/vps') resposta.setHeader('Content-Security-Policy', CSP_VPS);
         // Voz ligada e dono: a conversa pode abrir o WebSocket do Google. Desligado, a CSP é a de sempre.
         if (caminho === '/conversa' && vozLigada() && donoDaSessao(sessaoAtual)) resposta.setHeader('Content-Security-Policy', CSP_VOZ);
-        return terminar(200, VERSAO.marcar(await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && rotinasLigado(raiz), ocultar, idioma(), raiz, { consulta, navegador: pedido.headers['user-agent'] }), caminho));
+        const arquivo = caminho === '/quadro' && chatLigado(raiz, new URLSearchParams(consulta).get('agente') ?? '') ? QUADRO_POR_AGENTE : PAGINAS[caminho];
+        return terminar(200, VERSAO.marcar(await pagina(arquivo, caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && rotinasLigado(raiz), ocultar, idioma(), raiz, { consulta, navegador: pedido.headers['user-agent'] }), caminho));
       }
       // Arquivos voz*: com o módulo desligado são o mesmo 404 de arquivo que não existe.
       if (/^\/voz[-.]/.test(caminhoDecodificado(caminho)) && !vozLigada()) return terminar(404, 'Página não encontrada.');
@@ -2002,6 +2045,8 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
   servidor.on('close', () => clearInterval(varrerTelas));
   servidor.esteira = esteira;
   servidor.telegramNoPainel = telegramNoPainel;
+  // A rotina do chat das tarefas consulta e cria; o resto espera o dono na conversa. Só a do dono, como o chat.
+  servidor.tarefasDaRotina = ({ pedido, rotina, nomeDaRotina, ...t }) => (lerPessoas(raiz)[t.pessoa]?.dono === true ? comTarefas({ ...t, desde: agora(), rotina: { id: rotina, nome: nomeDaRotina, pedido } }) : {});
   // O gancho do gateway acha a porta e o token da ponte do Telegram aqui (estado/canal-interno.json, 0600).
   servidor.on('listening', () => { try { const { port, address } = servidor.address(); abrirCanalInterno(raiz, port, tokenDoCanal, address); } catch (e) { console.error(`Painel: a ponte do Telegram não abriu: ${e?.message ?? e}`); } });
   servidor.buscasDaProspeccao = buscasDaProspeccao;
@@ -2114,7 +2159,7 @@ function iniciar() {
       {
         const rotinasNoChat = criarRotinasNoChat({
           raiz: raizDoPainel, fila: filaNoBanco(servidor.abrirBanco), conversas: criarConversas(banco), claudeCode,
-          enviar: entregaDoAmbiente(raizDoPainel, { ambiente: process.env }), durante: (fn) => (ocupacao ? ocupacao.durante(fn) : fn()), avisar: servidor.avisarAgente,
+          enviar: entregaDoAmbiente(raizDoPainel, { ambiente: process.env }), durante: (fn) => (ocupacao ? ocupacao.durante(fn) : fn()), avisar: servidor.avisarAgente, tarefas: servidor.tarefasDaRotina,
         });
         let relogioNoChat = null, noChatFechado = false;
         servidor.on('close', () => { noChatFechado = true; clearInterval(relogioNoChat); });

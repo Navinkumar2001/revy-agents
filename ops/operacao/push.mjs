@@ -86,7 +86,7 @@ export function criarPush({ raiz, abrirBanco, env = process.env, enviar = (i, co
     },
     // { titulo, corpo, url, tag, icone? }. Não manda para o aparelho com o painel visível (a página já avisa);
     // os outros aparelhos da pessoa recebem. Devolve quantos saíram. `presenca: false` (aviso de agente) manda também ao
-    // aparelho com o painel aberto em outra tela; `excetoVendo` (id da conversa) deixa de fora só o aparelho que está com
+    // aparelho com o painel aberto em outra tela; `excetoVendo` (id da conversa, ou uma lista) deixa de fora só o aparelho que está com
     // aquela conversa na tela agora.
     async avisar(pessoa, aviso, { agora = Date.now(), presenca = true, excetoVendo = null } = {}) {
       // Guarda para o app de desktop, que busca em vez de receber push. Falha aqui não segura o push.
@@ -98,8 +98,8 @@ export function criarPush({ raiz, abrirBanco, env = process.env, enviar = (i, co
       try { ({ rows: todas } = await q("select endpoint, chaves, visto, vendo from push_inscricoes where pessoa = $1", [pessoa])); }
       catch { ({ rows: todas } = await q("select endpoint, chaves, visto from push_inscricoes where pessoa = $1", [pessoa])); } // sem a migração 038
       const recente = (r) => r.visto != null && agora - Number(r.visto) < PRESENCA_MS;
-      const conversa = typeof excetoVendo === "string" && excetoVendo ? excetoVendo.toLowerCase() : null;
-      const rows = todas.filter((r) => !(presenca && recente(r)) && !(conversa && r.vendo === conversa && recente(r)));
+      const conversas = [excetoVendo].flat().filter((c) => typeof c === "string" && c).map((c) => c.toLowerCase());
+      const rows = todas.filter((r) => !(presenca && recente(r)) && !(conversas.includes(r.vendo) && recente(r)));
       if (!rows.length) return 0;
       const { publicKey, privateKey } = vapid();
       let enviados = 0;

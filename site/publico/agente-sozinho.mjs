@@ -61,7 +61,7 @@ export function montarSozinho({ atual, csrf, marca, aoMudar = () => {} }) {
     ev.preventDefault();
     if (sim.disabled) return;
     travar(true); erro.hidden = true;
-    try { await gravar({ autonomia: 'sozinho', senha: senha.value }); certeza.fechar(); } catch (e) { erro.textContent = e.message; erro.hidden = false; senha.select(); }
+    try { await gravar({ autonomia: 'sozinho', senha: senha.value }); senha.value = ''; certeza.fechar(); } catch (e) { erro.textContent = e.message; erro.hidden = false; senha.select(); }
     travar(false);
   });
   lista.addEventListener('click', () => jSempre.abrir());

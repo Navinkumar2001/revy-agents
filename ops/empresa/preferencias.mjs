@@ -6,6 +6,7 @@
 // A pasta de agentes/ fica fora do git (.gitignore da sincronização); o MEMORY.md da pessoa sai no commit do timer.
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { SUJEIRA } from "../comum/invisivel.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { PERFIL_REFLEXAO, PESSOA_COLETA } from "../pessoas/pessoa-base.mjs";
 import { agentesDaPessoa, lerPessoas } from "../pessoas/pessoa.mjs";
@@ -85,8 +86,7 @@ export function aprender({ raiz, pessoa, entrada, texto, vale, agora = Date.now(
 }
 
 // Controle, quebras de linha, direção do texto e invisíveis: o texto vem do modelo (nome/quando da skill) e vai para uma
-// linha de MEMORY.md, onde uma segunda linha "- data: fato" seria memória forjada.
-const SUJEIRA = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/gu;
+// linha de MEMORY.md, onde uma segunda linha "- data: fato" seria memória forjada (SUJEIRA, ops/comum/invisivel.mjs).
 export const PREFIXO_RECUSA_SKILL = "Não quer guardar como skill: ";
 
 // A pessoa recusou uma skill proposta na conversa: vira uma linha na memória dela, para o agente não oferecer de novo algo

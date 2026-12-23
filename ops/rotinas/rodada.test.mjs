@@ -9,6 +9,7 @@ import { CONSULTA_MS, MAX_NOVOS_POR_LEITURA, ORCAMENTO_AGENTE_MS, dentroDoHorari
 import { filaEmMemoria } from "./fila.mjs";
 import { decidir, registroEmMemoria } from "../aprovacao/aprovacao.mjs";
 import { VALIDADE_ATRASADOS_MS } from "./constantes.mjs";
+import { SO_LE_NO_PAINEL } from "../aprovacao/crons.mjs";
 import { PREAMBULO_EVENTO, consultarFontes, mensagemDoItem, rodarItensDoAgente, rotinasEventoDoTimer, perguntarAtrasados } from "./rodada.mjs";
 
 const GATILHO = { tipo: "github", alvo: "prs", consulta: "is:open" };
@@ -591,4 +592,13 @@ test("rotina desligada no meio da rodada (o agente dela foi apagado): os itens q
   await rodar(); assert.deepEqual(pedidos, [1]);
   gravar({ veioDe: "Zeca" });
   await rodar(); assert.deepEqual(pedidos, [1, 2]);
+});
+
+test("rodarItensDoAgente: a rotina que só lê não vai ao gateway, e o dono fica sabendo", async () => {
+  const c = cron({ soLe: true }), raiz = montar([c]), fila = filaEmMemoria();
+  await consultarFontes({ raiz, agora: 0, fila, ler: ler([]) });
+  await consultarFontes({ raiz, agora: CONSULTA_MS, fila, ler: ler([item(1)]) });
+  const r = await rodarItensDoAgente({ raiz, agora: CONSULTA_MS, fila, cadastrada: () => true, orcamentoMs: 60_000, perguntar: async () => { throw new Error("rodou"); }, enviar: async () => {} });
+  assert.deepEqual([r.rodados, r.falhas.map((x) => x.causa)], [0, [SO_LE_NO_PAINEL]]);
+  assert.equal(await fila.proximo([c.id], CONSULTA_MS), null);
 });

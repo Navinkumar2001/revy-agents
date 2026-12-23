@@ -26,7 +26,7 @@ export function enviosDoMotor(raiz, { ambiente = process.env } = {}) {
       await enviarTelegram(cfg, { para: "dono", texto, cru });
     },
     enviarAPessoa: (alvo, texto) => enviarAPessoaNoTelegram(raiz, alvo, texto, { ambiente: env }),
-    enviarPeloBot: (alvo, texto) => enviarPeloBotDoAgente(raiz, alvo, texto, { ambiente: env }),
+    enviarPeloBot: (alvo, texto, mais = {}) => enviarPeloBotDoAgente(raiz, alvo, texto, { ...mais, ambiente: env }),
     enviarPeloZap: (destino, texto) => enviarWhatsapp(destino, texto, { raiz, env: ambiente }),
   };
 }

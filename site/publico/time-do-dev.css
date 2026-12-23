@@ -1,0 +1,8 @@
+/* A cor de cada papel do Desenvolvedor, tirada do personagem (time-do-dev.mjs). Use só na faixa lateral do cartão e no anel da etapa atual. */
+:root { --td-pm: #4b8bf5; --td-designer: #e8d9c5; --td-dev: #f5801f; --td-reviewer: #a56bea; --td-qa: #36a852; }
+[data-theme=light] { --td-pm: #1557ce; --td-designer: #3b332e; --td-dev: #c25400; --td-reviewer: #6e33b5; --td-qa: #1b7a37; }
+.td-pm { --td: var(--td-pm); }
+.td-designer { --td: var(--td-designer); }
+.td-dev { --td: var(--td-dev); }
+.td-reviewer, .td-seguranca { --td: var(--td-reviewer); }
+.td-qa { --td: var(--td-qa); }

@@ -7,6 +7,7 @@ import { abrirReview, temReview } from '/review-popup.mjs';
 import { linkDaPR } from '/link-pr.mjs';
 import { esperarTela } from '/espera.mjs';
 import { organizar, resumo } from '/equipe-lista.mjs';
+import { linkSeguro } from '/sino-itens.mjs';
 import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
 import { lerJunto } from '/leitura-junta.mjs';
 import { trabalhandoPorAgente } from '/barra-lista.mjs';
@@ -143,7 +144,7 @@ function desenhar() {
   pintarTrabalho();
   const cardsEsperando = cards.map((i) => {
     const a = document.createElement('a');
-    a.className = `aviso card-esperando${dev ? ` ${cor(dev)}` : ' sem-rosto'}`; a.href = `/conversa?abrir=${encodeURIComponent(i.conversa ?? '')}`;
+    a.className = `aviso card-esperando${dev ? ` ${cor(dev)}` : ' sem-rosto'}`; const link = linkSeguro(i.link); a.href = link ?? `/conversa?abrir=${encodeURIComponent(i.conversa ?? '')}`;
     const q = document.createElement('div'); q.className = 'q';
     if (dev) {
       a.insertAdjacentHTML('beforeend', avatarHtml(dev, 44, 'deco'));
@@ -152,7 +153,7 @@ function desenhar() {
     }
     const frase = i.tipo === 'aprovar' && i.comTela === true ? tx('Aprovar spec e tela') : FRASE_CARD[i.tipo];
     const p = document.createElement('p'); p.textContent = `${frase}: ${i.titulo ?? ''}`;
-    const ir = document.createElement('span'); ir.className = 'ir'; ir.innerHTML = tx`Abrir conversa${SETA}`;
+    const ir = document.createElement('span'); ir.className = 'ir'; ir.innerHTML = link ? tx`Abrir a tarefa${SETA}` : tx`Abrir conversa${SETA}`;
     q.append(p, ir); a.append(q); return a;
   });
   espera.innerHTML = abertas.length ? abertas.map((p) => {

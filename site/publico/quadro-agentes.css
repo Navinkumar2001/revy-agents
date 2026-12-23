@@ -1,0 +1,106 @@
+/* Quadro por agente (quadro-agentes.html): PM, Designer, Dev, Reviewer, QA e Com você sempre abertas e iguais; Fila e Pronto são faixas que
+   abrem no clique. A cor é só a do papel, na barra lateral do cartão (time-do-dev.css). DESIGN.md, "Quadro do Desenvolvedor". */
+.editor-page.qa-page:not(:has(.conversa-workspace)){gap:0;padding:0 0 0 var(--sb-ocupa);background:var(--bg)}
+.qa{--qa-falta:#343434;--qa-espera:var(--warn)}
+/* No claro, --surface sai igual ao fundo: as colunas são brancas, como no desenho aprovado. */
+[data-theme=light] .qa{--qa-falta:#d9d9d9;--qa-espera:#d99a00;--surface:#fff}
+.qa{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;container-type:inline-size;font:450 15px/1.45 var(--font-body)}
+.qa :where(h1,h2,h3,p){margin:0;font-family:inherit}
+.qa button{min-height:0;padding:0;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:start}
+.qa button:hover{background:none}
+.qa svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.qa .tf-gh{width:14px;height:14px;fill:currentColor;stroke:none}
+.qa :focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+#qa-colunas:focus{outline:0}
+
+/* O sino flutua no canto direito, com 44px: o topo guarda o lugar dele. */
+.qa-topo{flex:none;display:flex;align-items:center;gap:12px;padding:12px 72px 10px 24px}
+.qa-voltar{flex:none;display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--line);border-radius:12px;color:var(--muted)}
+.qa-voltar:hover{background:var(--hover);color:var(--ink)}
+.qa-nome{flex:1;min-width:0;display:flex;align-items:baseline;gap:10px}
+.qa-nome h1{flex:none;font-size:17px;font-weight:650;letter-spacing:-.02em;line-height:1.4}
+.qa-nome span{min-width:0;color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qa-resumo{flex:none;display:flex;gap:16px;margin-right:6px;color:var(--muted);font-size:14px;white-space:nowrap}
+.qa-resumo b{display:flex;align-items:center;gap:8px;color:var(--ink);font-weight:600}
+.qa-resumo b::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--qa-espera)}
+
+.qa-cols{--fila:48px;--pronto:48px;flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr)/var(--fila) repeat(6,minmax(0,1fr)) var(--pronto);gap:8px;padding:6px 24px 20px}
+.qa-cols[data-fila]{--fila:minmax(0,1fr)}.qa-cols[data-pronto]{--pronto:minmax(0,1fr)}
+.qa-col{display:flex;flex-direction:column;min-width:0;min-height:0;padding:0 6px;border-radius:16px;background:var(--surface);overflow:hidden}
+.qa-col h2{flex:none;display:flex;align-items:center;gap:8px;height:44px;padding:0 9px;font-size:14px;font-weight:650;letter-spacing:0;line-height:1.45;white-space:nowrap}
+.qa-col h2 span:not(.ag-av){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.qa-col h2 em{color:var(--muted);font-style:normal;font-weight:550;font-variant-numeric:tabular-nums}
+.qa-col h2 .ag-av{margin:0 -1px 0 -3px}
+.qa-col.vazia h2{color:var(--muted);font-weight:550}.qa-col.vazia .ag-av{opacity:.6}
+.qa-lista{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:hidden auto;padding-bottom:6px;border-radius:12px 12px 0 0}
+.qa-lista>*{flex:none}
+
+.qa-col h2:has(.qa-dobra){height:auto;padding:0}
+.qa .qa-dobra{display:flex;align-items:center;gap:8px;width:100%;height:44px;padding:0 9px;border-radius:12px}
+.qa-dobra svg{width:16px;height:16px;color:var(--muted)}.qa-dobra:hover svg{color:var(--ink)}
+.qa .qa-dobra:focus-visible{outline-offset:-2px}
+.qa-col.fechada{padding:0;transition:background .15s}.qa-col.fechada:hover{background:var(--raised)}
+.fechada h2:has(.qa-dobra){flex:1;min-height:0}
+.qa .fechada .qa-dobra{flex-direction:column;gap:12px;height:100%;padding:14px 0;border-radius:16px}
+.fechada .qa-dobra svg{order:-1}.qa-col.fechada h2 span{flex:none;writing-mode:vertical-rl;overflow:visible}
+[data-coluna=fila]:not(.fechada) .qa-dobra svg,[data-coluna=pronto].fechada .qa-dobra svg{transform:rotate(180deg)}
+
+.qa-tc{position:relative;display:flex;flex-direction:column;gap:9px;padding:11px 12px 12px;border:1px solid transparent;border-radius:12px;background:var(--raised);cursor:pointer;transition:border-color .3s}
+.qa-tc:hover{border-color:var(--line-forte)}
+[data-theme=light] .qa-tc{background:var(--bg);border-color:var(--line)}[data-theme=light] .qa-tc:hover{border-color:var(--line-forte)}
+.qa-tc[class*=" td-"]{padding-left:16px}
+.qa-tc[class*=" td-"]::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:var(--td)}
+.qa-tc[draggable=true]{cursor:grab}.qa-tc.puxada{opacity:.4}
+.qa-tc h3{padding-right:24px;font-size:15px;font-weight:650;line-height:1.35;letter-spacing:-.01em;overflow-wrap:anywhere}
+.qa-tc h3 button{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;width:100%;border-radius:4px}
+.qa .qa-pts{position:absolute;top:9px;right:7px;display:grid;place-items:center;width:28px;height:28px;color:var(--muted)}
+.qa .qa-pts:hover,.qa .qa-pts[aria-expanded=true]{background:var(--hover);color:var(--ink)}
+.qa-repo{display:flex;align-items:center;gap:6px;min-width:0;margin-top:-4px;color:var(--muted);font-size:13px}
+.qa-repo span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qa-fr{display:flex;align-items:flex-start;gap:8px;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+.qa-fr .ag-av{margin:-2px 0 0 -2px}.qa-fr>span:last-child{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;line-clamp:6;overflow:hidden;text-wrap:pretty}
+.qa-fr b{font-weight:650}.qa-fr.fraca{color:var(--muted);font-size:13px}
+.qa-meta{color:var(--muted);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.qa-barra{display:flex;gap:3px;height:4px}.qa-barra i{flex:1;min-width:0;border-radius:2px;background:var(--qa-falta)}
+.qa-barra .feita{background:var(--muted)}.qa-barra .agora{background:linear-gradient(90deg,var(--muted) 50%,var(--qa-falta) 50%)}
+.qa-acoes{display:flex;flex-wrap:wrap;gap:6px}.qa-acoes:empty{display:none}
+.qa .qa-bt{flex:1 1 auto;display:inline-flex;align-items:center;justify-content:center;min-height:36px;min-width:0;padding:6px 10px;border-radius:18px;background:var(--hover);font-size:13.5px;font-weight:600;line-height:1.3;text-align:center;overflow-wrap:anywhere}
+.qa .qa-bt:hover{background:var(--qa-falta)}
+.qa .qa-bt.cheio{background:var(--ink);color:var(--bg)}.qa .qa-bt.cheio:hover{background:color-mix(in srgb,var(--ink) 86%,var(--bg))}
+.qa-tc.chega{animation:qa-chega 1.4s ease-out}@keyframes qa-chega{0%,50%{border-color:var(--ink)}}
+.qa-osso{display:grid;gap:10px;padding:16px 12px;border-radius:12px;background:var(--raised)}.qa-osso i{height:10px;border-radius:5px;background:var(--hover)}.qa-osso i:nth-child(2){width:70%}.qa-osso i:nth-child(3){width:45%}
+
+.qa-erro{flex:none;display:flex;align-items:center;justify-content:space-between;gap:14px;margin:4px 24px 8px;padding:10px 10px 10px 16px;border:1px solid color-mix(in srgb,var(--error) 45%,transparent);border-radius:12px}
+.qa-erro p{min-width:0;font-size:14px;overflow-wrap:anywhere}
+.qa .qa-erro button{flex:none;min-height:36px;padding:0 16px;border-radius:18px;background:var(--raised);font-size:14px;font-weight:600}.qa .qa-erro button:hover{background:var(--hover)}
+.qa-vazio{margin:auto;padding:24px;color:var(--muted);text-align:center;text-wrap:balance}
+.qa-rodando{flex:none;padding:0 24px 14px;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.qa-cols:has(+.qa-rodando:not([hidden])){padding-bottom:10px}
+.qa-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* Sem largura para as oito: três por linha, com a Fila em cima e o Pronto embaixo, deitados. */
+@container(max-width:1190px){
+  .qa-cols{grid-template:auto repeat(2,minmax(0,1fr)) auto/repeat(3,minmax(0,1fr))}
+  .qa-col:has(.qa-dobra){grid-column:1/-1}.qa-col:has(.qa-dobra):not(.fechada){max-height:236px}
+  .qa-col:has(.qa-dobra) .qa-lista:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
+  .qa .fechada .qa-dobra{flex-direction:row;gap:8px;height:44px;padding:0 15px}.qa-col.fechada h2 span{flex:1;writing-mode:horizontal-tb}
+  .fechada .qa-dobra svg{order:0}.qa-col:not(.fechada) .qa-dobra svg{transform:rotate(-90deg)}.qa-col.fechada .qa-dobra svg{transform:rotate(90deg)}
+}
+@container(max-width:760px){.qa-cols,.qa-col:has(.qa-dobra) .qa-lista:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Estreito ou baixo demais para as duas linhas: a página inteira rola, e não cada coluna. */
+@media(max-width:1180px),(max-height:560px){
+  .editor-page.qa-page:not(:has(.conversa-workspace)){height:auto;min-height:100dvh}
+  .qa-cols{flex:none;grid-template-rows:none;grid-auto-rows:auto}.qa-lista{overflow:visible}
+  .qa-col{min-height:150px}.qa-col:has(.qa-dobra){min-height:0}.qa-col:has(.qa-dobra):not(.fechada){max-height:none}
+}
+/* No celular, uma coluna só: com você primeiro, e coluna sem tarefa não ocupa lugar. */
+@media(max-width:760px){
+  /* O botão da barra e o sino flutuam nos cantos: a primeira linha fica entre os dois. */
+  .qa-topo{flex-wrap:wrap;padding:8px 64px}
+  .qa-resumo{order:9;flex:0 0 calc(100% + 104px);margin:0 -52px;padding:0 4px;flex-wrap:wrap;gap:4px 16px}
+  .qa-cols,.qa-col:has(.qa-dobra) .qa-lista:not([hidden]){grid-template-columns:minmax(0,1fr)}
+  .qa-cols{padding:6px 12px 20px}.qa-col{min-height:0}.qa-col.vazia{display:none}.qa-cols:has(.qa-osso) .qa-col{display:flex}.qa-col[data-coluna=voce]{order:-1}
+  .qa-tc h3{padding-right:36px}.qa .qa-pts{top:0;right:0;width:44px;height:44px}
+  .qa .qa-bt{flex:0 1 auto;min-height:44px;padding:8px 16px;border-radius:22px}.qa .qa-erro button{min-height:44px;border-radius:22px}
+  .qa-erro{margin:4px 12px 8px}.qa-rodando{padding:0 16px 16px;white-space:normal}
+}
+@media(prefers-reduced-motion:reduce){.qa-tc.chega{animation:none}.qa *{transition:none!important}}

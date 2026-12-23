@@ -18,10 +18,11 @@ export function anexosDoItem(lista) {
 // O item como ele é guardado: id, texto, skill, anexos (só a referência) e a aba dona.
 // `id`: estável enquanto o item existe (tirar, editar e rodar agora o acham por ele, não pela posição, que outra aba pode
 // mudar). Item que volta à fila (devolver, adiantar) guarda o id que já tinha.
+// `tarefa`: o número da tarefa a que o dono ligou a mensagem (chat-tarefas.mjs).
 // `continuar`: o Continuar do aviso de interrompido (o servidor junta as do meio que o agente não leu).
 const ID_DO_ITEM = /^[\w-]{1,64}$/;
 const novoId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-const itemGuardado = ({ id, texto = '', skill = null, anexos, continuar } = {}, aba) => ({ id: typeof id === 'string' && ID_DO_ITEM.test(id) ? id : novoId(), texto: String(texto ?? ''), skill: skill ?? null, anexos: anexosDoItem(anexos), aba, ...(continuar === true && { continuar: true }) });
+const itemGuardado = ({ id, texto = '', skill = null, anexos, continuar, tarefa } = {}, aba) => ({ id: typeof id === 'string' && ID_DO_ITEM.test(id) ? id : novoId(), texto: String(texto ?? ''), skill: skill ?? null, anexos: anexosDoItem(anexos), aba, ...(continuar === true && { continuar: true }), ...(Number.isSafeInteger(tarefa) && tarefa > 0 && { tarefa }) });
 
 export function criarFilas({
   guardar = globalThis.localStorage,
