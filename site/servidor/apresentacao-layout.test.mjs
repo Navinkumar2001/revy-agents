@@ -23,7 +23,7 @@ const SAUDACAO = `Oi, Ana! Eu trago as notícias de IA, mas quero acertar o form
 const ROTINA = bloco('rotina', { nome: 'Notícias de IA', horario: '0 8 * * 1-5', pedido: 'Resumir as notícias de IA do dia' });
 
 // `respostas`: o que o agente falso diz, por ordem de chamada (a primeira é a apresentação).
-async function subir(t, { respostas }) {
+async function subir(t, { respostas, aviso }) {
   const raiz = await mkdtemp(join(tmpdir(), 'apresenta-layout-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   const base = { personagem: 'financas', contas: [], instrucoes: '' };
@@ -37,7 +37,7 @@ async function subir(t, { respostas }) {
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   usarFila(raiz, filaEmMemoria());
   const envios = [], guardadas = new Map();
-  const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [], cancelar: () => true,
+  const agente = { estado: () => ({ dono: 'ana', disponivel: true, ...(aviso && { aviso }) }), andamento: () => [], falhas: () => [], cancelar: () => true,
     enviar: async (a) => { envios.push(a); return { mensagem: respostas[Math.min(envios.length - 1, respostas.length - 1)], custo: null, modelo: a.escolha?.modelo, uso: null }; } };
   const claudeCode = { estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => [], enviar: async () => ({ mensagem: 'x', modelo: 'claude-code' }), escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => [], cancelar: () => true, falhas: () => [] };
   // O banco falso guarda o que o servidor registra e o que a página salva, para a segunda abertura achar a conversa.
@@ -51,8 +51,8 @@ async function subir(t, { respostas }) {
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
-async function abrir(t, caminho, { respostas, largura = 1440, altura = 900, tema = 'claro' }) {
-  const srv = await subir(t, { respostas });
+async function abrir(t, caminho, { respostas, aviso, largura = 1440, altura = 900, tema = 'claro' }) {
+  const srv = await subir(t, { respostas, aviso });
   const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
@@ -268,4 +268,14 @@ test('fotos: Revy com o cartão de opções e o de rotina, claro e escuro, 1440 
     await foto(r.p, `revy-rotina-${tema}-${largura}.png`);
     assert.deepEqual(r.erros, []);
   }
+});
+
+test('agente novo sem modelo nenhum: não pede a primeira fala, mostra um aviso só e a apresentação fica para depois', sem, async (t) => {
+  const aviso = 'Conecte um modelo no passo DeepSeek ou no passo Claude de Configurações.';
+  const r = await abrir(t, '/conversa?agente=noticias', { respostas: [SAUDACAO], aviso });
+  await r.p.locator('#agente-motivo', { hasText: 'Conecte um modelo' }).waitFor();
+  await r.p.waitForTimeout(500);
+  assert.deepEqual(r.posts.filter((x) => x.url.endsWith('/mensagem')), []);
+  assert.equal((await r.p.locator('body').innerText()).split('Conecte um modelo').length - 1, 1);
+  assert.equal(JSON.parse(readFileSync(arquivoAgentes(r.raiz), 'utf8')).agentes.noticias.faltaSeApresentar, true);
 });

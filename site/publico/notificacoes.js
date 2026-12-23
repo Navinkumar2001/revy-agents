@@ -5,7 +5,7 @@
 // O × de cada item e o "Limpar" do cabeçalho só tiram do sino (sino-dispensa.mjs, guardado no servidor por item e versão):
 // não decidem nada, e o item segue decidível na conversa do agente ou em "Esperando você".
 import { escolherSozinho } from './fuso.mjs';
-import { locale, tx } from './idioma.mjs';
+import { locale, tx, txDado } from './idioma.mjs';
 import { decidirPedido } from '/decidir-aprovacao.mjs';
 import { agruparColheita, resumoDaProposta, tipoDe } from '/fila-modelo.mjs';
 import { dispensado, versaoDe } from '/sino-dispensa.mjs';
@@ -16,7 +16,7 @@ import { abrirReview, ESCOLHAS_DO_REVIEW } from '/review-popup.mjs';
 import { OBRIGATORIOS, contaNoPlacar, placar, pronto as prontoDaConfig } from '/configuracoes-modelo.mjs';
 import { itemDaConfiguracao, itemDoPedido, itemDoAvisoDeProspeccao, itemDoCardEsperando, cardNoSino, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaColheita, itemDaProposta, ordenar, montarItem, com } from '/sino-itens.mjs';
 const botao = document.getElementById('notif-botao'), contador = document.getElementById('notif-n');
-const TIPO_PROPOSTA = { 'skill nova': tx('Nova skill'), 'edição': tx('Edição de arquivo'), rotina: tx('Nova rotina'), linha: tx('Linha para a memória'), anexo: tx('Anexo') };
+const TIPO_PROPOSTA = { 'skill nova': tx('Nova skill'), 'edição': tx('Edição de arquivo'), rotina: tx('Nova rotina'), linha: tx('Linha para a memória'), anexo: tx('Anexo'), 'ainda vale?': tx('Ainda vale?') };
 function gruposDaColheita(g) {
   const mk = (tag, texto, classe) => { const n = document.createElement(tag); if (texto !== undefined) n.textContent = texto; if (classe) n.className = classe; return n; };
   const grupo = (classe, titulo, n, filhos, classeLista = 'col-itens') => {
@@ -28,9 +28,9 @@ function gruposDaColheita(g) {
   if (g.propostas.length) saida.push(grupo('propostas', tx('Propostas para aprovar'), g.propostas.length, g.propostas.map(p => item(p.alvo, [TIPO_PROPOSTA[p.tipo] ?? p.tipo, p.resumo].filter(Boolean).join(' · ')))));
   if (g.erros.length) saida.push(grupo('erros', tx('Erros que se repetem'), g.erros.length, g.erros.map(e => item(e.nome, e.vezes + tx(' vezes · ') + e.pessoas + (e.pessoas === 1 ? tx(' pessoa') : tx(' pessoas')) + ' · ' + e.periodo))));
   if (g.skills.length) saida.push(grupo('skills', tx('Skills que falharam no teste'), g.skills.length, g.skills.map(s => item(s.nome, s.casos.length ? tx('Caso: ') + s.casos.join('; ') : tx('Falhou')))));
-  if (g.numeros.length) saida.push(grupo('numeros', tx('Na semana'), g.numeros.length, g.numeros.map(x => { const d = mk('div', undefined, 'col-numero'); d.append(mk('b', String(x.valor)), mk('span', x.rotulo)); return d; }), 'col-numeros'));
+  if (g.numeros.length) saida.push(grupo('numeros', tx('Na semana'), g.numeros.length, g.numeros.map(x => { const d = mk('div', undefined, 'col-numero'); d.append(mk('b', String(x.valor)), mk('span', txDado(x.rotulo))); return d; }), 'col-numeros'));
   if (g.lint.length) saida.push(grupo('lint', tx('Achados do lint'), g.lint.length, g.lint.map(x => item(x.texto))));
-  if (g.outros.length) saida.push(mk('pre', g.outros.join('\n'), 'col-bruto'));
+  if (g.outros.length) saida.push(mk('pre', g.outros.map(txDado).join('\n'), 'col-bruto'));
   return saida.length ? saida : [mk('p', tx('Nada para colher esta semana.'))];
 }
 const resumoDaColheita = (g) => {
@@ -44,7 +44,7 @@ if (botao) {
   // Configuração pendente (só o dono): { prontos, total, faltam, sessao } quando falta algum obrigatório; null quando não.
   let configuracao = null, configOff = false;
   // Pendências e avisos da Prospecção: só existem com o módulo ligado e para o dono.
-  let prospeccao = [], prospAvisos = [], prospeccaoOff = false; // 404 = módulo desligado: para de perguntar nesta sessão
+  let prospeccao = [], prospAvisos = [], prospeccaoOff = false; // sem agente dela (o módulo desligado tira o tipo) ou 404: não pergunta
   // Cards que esperam o dono (pergunta, plano, PR pronta, travou): saem sozinhos quando o card anda. Só com um agente de esteira na
   // lista do dono (o módulo desligado tira a esteira dos agentes; quem não é o dono não lê /api/agentes), como a barra.
   let cardsEsperando = [];
@@ -376,10 +376,11 @@ if (botao) {
   function lerAgentes() {
     return lendoAgentes ??= (async () => {
       try {
-        const r = await lerJunto('/api/agentes'); if (!r.ok) return;
+        const r = await lerJunto('/api/agentes'); if (r.status === 403) prospeccaoOff = true; if (!r.ok) return;
         const lista = (await r.json()).agentes ?? [];
         for (const a of lista) if (a?.id) agentes[a.id] = { nome: a.nome, personagem: a.personagem };
         temEsteira = lista.some(a => a && a.esteira !== undefined);
+        prospeccaoOff = !lista.some(a => a?.tipo === 'prospeccao');
         assinaturaVoce = ''; pintarVoce(); assinaturaSaber = ''; pintarSaber();
       } catch {}
     })();
@@ -387,8 +388,9 @@ if (botao) {
   async function lerColheita() {
     try {
       const r = await fetch('/api/fila/colheita', { cache: 'no-store' }); if (!r.ok) return;
-      const texto = (await r.json()).texto;
-      if (typeof texto !== 'string' || !texto.trim()) { colheita = null; return; }
+      const { texto, itens } = await r.json();
+      // Semana sem nada (instalação nova, por exemplo): não há relatório para avisar.
+      if (itens === 0 || typeof texto !== 'string' || !texto.trim()) { if (colheita) { colheita = null; pintarSaber(true); } return; }
       const g = agruparColheita(texto);
       colheita = { grupos: gruposDaColheita(g), resumo: resumoDaColheita(g) }; pintarSaber(true);
     } catch {}

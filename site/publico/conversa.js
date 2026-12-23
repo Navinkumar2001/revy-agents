@@ -1378,7 +1378,9 @@ addEventListener('focus', () => { if ($('conversa').querySelector('.cv-rotina[da
 
 // Agente criado agora: na primeira abertura, sem mensagens, ele fala primeiro. O pedido é escondido (o servidor o monta e
 // marca "já se apresentou" antes de rodar); pelo mesmo caminho e modelo de uma mensagem normal, sem mensagem do dono na tela.
-const podeApresentar = () => Boolean(agenteFixo?.faltaSeApresentar && !agenteApagado && agente?.disponivel && !somenteLeitura && !cardAtual && !esteiraDoAgente() && !criando && atuais.length === 0 && conversa && !ocupada());
+// Sem modelo que rode (o aviso do topo já diz), ela espera a próxima abertura.
+let semModelo = false;
+const podeApresentar = () => Boolean(agenteFixo?.faltaSeApresentar && !agenteApagado && agente?.disponivel && !semModelo && !somenteLeitura && !cardAtual && !esteiraDoAgente() && !criando && atuais.length === 0 && conversa && !ocupada());
 async function apresentar() {
   if (!podeApresentar()) return;
   const id = conversa, abortar = new AbortController();
@@ -2343,6 +2345,7 @@ async function abrir() {
     $('nome-agente').textContent = !agente.disponivel ? tx('Agente indisponível') : agente.donoNome ? tx`Agente de ${agente.donoNome}` : tx('Agente');
     // Aviso de modelo: o do seletor deste agente; sem ele (agente de teste), o aviso que o agente deu.
     const msg = agente.disponivel ? (doTipo && 'aviso' in doTipo ? doTipo.aviso : agente.aviso) : (agente.motivo || tx('O agente não está disponível.'));
+    semModelo = Boolean(agente.disponivel && msg);
     $('agente-motivo').hidden = !msg;
     $('agente-motivo').textContent = msg ?? '';
     // Aviso de modelo faltando (só o dono recebe avisoPasso): o botão abre o assistente no passo que resolve.
