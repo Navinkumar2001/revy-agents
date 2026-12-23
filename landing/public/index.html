@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Conheça a Revy</title>
+<meta name="claude:search" content="Página de apresentação da Revy, um time de agentes de IA que trabalha no seu computador. Traz uma demo clicável do painel com sons, os recursos, o uso em empresas, uma comparação com OpenBot, OpenClaw e Hermes Agent, os downloads e as perguntas comuns. Colorida, com os personagens da Revy.">
+<meta name="description" content="Um assistente para o seu dia e um time de agentes de IA para a sua empresa. Grátis e de código aberto.">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:url" content="https://revy-agents.g-cherubini.workers.dev/">
+<meta property="og:title" content="Conheça a Revy">
+<meta property="og:description" content="Um assistente para o seu dia e um time de agentes de IA para a sua empresa. Grátis e de código aberto.">
+<meta property="og:image" content="https://revy-agents.g-cherubini.workers.dev/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://revy-agents.g-cherubini.workers.dev/">
+<link rel="alternate" hreflang="pt-BR" href="https://revy-agents.g-cherubini.workers.dev/">
+<link rel="alternate" hreflang="en" href="https://revy-agents.g-cherubini.workers.dev/en/">
+<link rel="alternate" hreflang="x-default" href="https://revy-agents.g-cherubini.workers.dev/">
+<link rel="icon" href="favicon.svg">
+<link rel="preload" href="assets/fonts/sora.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body data-cor="revy">
+<a class="pular" href="#demo">Ir para a demo</a>
+
+<div class="palco">
+  <header class="topo">
+    <a class="marca" href="#inicio" aria-label="Revy, início"><img src="assets/logo/revy-logo-preto.svg" alt="Revy" width="88" height="32"></a>
+    <nav aria-label="Páginas">
+      <a href="#demo">Demo</a><a href="#faz">O que faz</a><a href="#empresas">Empresas</a><a href="#fabrica">Software</a><a href="#comparar">Comparar</a><a href="#perguntas">Perguntas</a>
+    </nav>
+    <a class="botao menor" href="#baixar">Baixar</a>
+  </header>
+
+  <section class="capa" id="inicio">
+    <h1>Conheça a Revy</h1>
+    <p>Um assistente para o seu dia e um time de agentes para a sua empresa. Você pede, eles fazem.</p>
+    <div class="acoes">
+      <a class="botao" id="baixar-ja" href="#baixar">Baixar grátis</a>
+      <a class="botao claro" href="https://github.com/gacherubini/revy">Ver no GitHub</a>
+    </div>
+  </section>
+
+  <section class="demo" id="demo" aria-label="Demo da Revy">
+    <div class="elenco" id="elenco" role="group" aria-label="Escolha um agente"></div>
+    <div class="janela">
+      <aside class="lado">
+        <div class="lado-topo"><span class="simbolo" aria-hidden="true"></span><b>Revy</b></div>
+        <button class="nova" id="denovo" type="button"></button>
+        <div class="vistas" id="vistas" role="group" aria-label="Telas"></div>
+        <h2>Agentes</h2>
+        <div class="agentes" id="agentes"></div>
+        <div class="dona" aria-hidden="true"><i>J</i><span><b>Júlia</b>Dona</span></div>
+      </aside>
+      <div class="centro">
+        <div class="barra">
+          <div class="quem" id="quem"></div>
+          <div class="barra-acoes">
+            <button class="icone" id="som" type="button" aria-pressed="true"></button>
+          </div>
+        </div>
+        <div class="tela" id="tela" tabindex="0" aria-live="polite"></div>
+        <div class="sugestoes" id="sugestoes"></div>
+        <form class="escrever" id="escrever">
+          <label class="so-leitor" for="texto">Mensagem</label>
+          <input id="texto" autocomplete="off" maxlength="160">
+          <button class="modelo" id="modelo" type="button" aria-haspopup="true" aria-expanded="false"></button>
+          <button class="mandar" type="submit" aria-label="Enviar"></button>
+          <div class="menu" id="menu" hidden></div>
+        </form>
+      </div>
+      <div class="avisos" id="avisos" aria-live="polite"></div>
+    </div>
+    <p class="nota">As pessoas, contas e números desta demo são inventados.</p>
+  </section>
+</div>
+
+<main>
+  <section class="faz" id="faz">
+    <h2>O que a Revy faz</h2>
+    <div class="grade">
+      <article class="bloco sim cor-revy">
+        <div><h3>Eles fazem, você acompanha</h3><p>Rotinas e software andam sozinhos. No chat, ligue “Age sozinho” nos agentes em que você confia. Tudo fica escrito.</p></div>
+        <ol class="feitos" id="feitos"></ol>
+        <img src="assets/time/revy.webp" alt="" loading="lazy" width="512" height="512">
+      </article>
+      <article class="bloco juntos cor-prospeccao">
+        <h3>Um agente chama o outro</h3><p>Cada um tem o seu trabalho, as suas contas e a sua memória. Quando precisam, pedem ajuda entre si.</p>
+        <div class="dupla"><img src="assets/time/prospeccao.webp" alt="" loading="lazy" width="512" height="512"><p class="fala">Achei 12 lojas. Escreve para elas?</p><p class="fala dir">Deixa comigo.</p><img src="assets/time/atendimento.webp" alt="" loading="lazy" width="512" height="512"></div>
+      </article>
+      <article class="bloco rotinas cor-agenda">
+        <h3>Trabalha enquanto você dorme</h3><p>“Todo dia às 8, resuma o meu email.” Você escreve assim mesmo.</p>
+        <div class="relogio"><b id="hora">08:00</b><span id="dias"></span></div>
+      </article>
+      <article class="bloco memoria cor-financas">
+        <h3>Uma memória que você lê</h3><p>O que ela aprende fica em arquivos de texto, numa pasta sua. Dá para abrir, corrigir e apagar.</p>
+        <pre class="arquivo"><b>sobre-voce.md</b>
+Prefere reunião depois das 10h.
+Contador: manda o resumo dia 5.
+Não responde cliente no domingo.</pre>
+      </article>
+      <article class="bloco plano cor-atendimento">
+        <h3>Usa o plano que você já paga</h3><p>Entre com o Claude Pro ou Max, ou use uma chave do DeepSeek. Troque o modelo de um agente e a conversa continua.</p>
+        <div class="tomadas" id="tomadas"></div>
+      </article>
+    </div>
+  </section>
+
+  <section class="empresas" id="empresas">
+    <div class="faixa">
+      <div class="dizer">
+        <h2>Monte o time da sua empresa</h2>
+        <p>Crie um agente para cada área. Cada pessoa ganha um assistente só dela e usa os agentes que você liberar.</p>
+      </div>
+      <div class="pessoas" id="pessoas" role="group" aria-label="Ver como"></div>
+      <div class="acesso">
+        <div class="liberados" id="liberados"></div>
+        <dl id="regras" aria-live="polite"></dl>
+      </div>
+      <ul>
+        <li><b>Cada um no seu canto</b>As conversas e a memória de uma pessoa não aparecem para outra.</li>
+        <li><b>O pessoal fica pessoal</b>Uma conta marcada “Só minha” nunca chega à equipe, nem por um agente.</li>
+        <li><b>No servidor da empresa</b>Roda numa máquina de vocês, com limite de gasto por pessoa.</li>
+      </ul>
+      <div class="chamada"><p>Quer ajuda para instalar na sua empresa?</p><a class="botao claro" href="https://github.com/gacherubini/revy/discussions">Fale com a gente</a></div>
+    </div>
+  </section>
+
+  <section class="fabrica cor-trabalho" id="fabrica">
+    <div class="oficina">
+      <div class="dizer">
+        <h2>Uma fábrica de software</h2>
+        <p>Mande um pedido. Um time inteiro planeja, desenha, programa, testa e entrega a PR pronta.</p>
+      </div>
+      <p class="encomenda" id="encomenda"></p>
+      <div class="linha" id="linha" role="group" aria-label="Etapas"></div>
+      <div class="peca" id="peca"></div>
+    </div>
+  </section>
+
+  <section class="comparar" id="comparar">
+    <h2>Compare antes de escolher</h2>
+    <div class="abas" id="rivais" role="group" aria-label="Comparar a Revy com"></div>
+    <div id="placar"></div>
+  </section>
+
+  <section class="baixar" id="baixar">
+    <h2>Baixe a Revy</h2>
+    <div class="grade3">
+      <article class="cor-atendimento"><svg viewBox="2 1.8 20.5 20.5" aria-hidden="true"><path d="M2 4.6 10.6 3.4v8.1H2zM11.7 3.2 22 1.8v9.7H11.7zM2 12.6h8.6v8.1L2 19.5zM11.7 12.6H22v9.7l-10.3-1.4z"/></svg>
+        <h3>Windows</h3><p>Windows 10 ou mais novo, 64 bits. Roda tudo no seu computador.</p>
+        <a class="botao" href="https://github.com/gacherubini/revy-releases/releases/download/v0.3.9/Revy-0.3.9-instalador.exe">Baixar para Windows</a></article>
+      <article class="cor-prospeccao"><svg viewBox="3.9 2.8 18.9 18.9" aria-hidden="true"><path d="M16.6 12.7c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.2-2.8.8-3.5.8-.8 0-1.9-.8-3.1-.8-1.6 0-3.1.9-3.9 2.4-1.7 2.9-.4 7.1 1.2 9.5.8 1.1 1.7 2.4 3 2.4 1.200 0 1.700-.8 3.100-.8 1.500 0 1.900.8 3.200.8s2.100-1.200 2.900-2.300c.9-1.300 1.300-2.600 1.300-2.700 0 0-2.800-1-2.800-4zM14.300 5.800c.6-.8 1.100-1.900 1-3-.9 0-2.100.6-2.800 1.400-.6.7-1.100 1.800-1 2.900 1.100.1 2.100-.5 2.800-1.300z"/></svg>
+        <h3>Mac</h3><p>O app do Mac se conecta a uma Revy que já roda num servidor seu.</p>
+        <div class="dois"><a class="botao" href="https://github.com/gacherubini/revy-releases/releases/download/v0.3.9/Revy-0.3.9-arm64-mac.dmg">Apple silicon</a><a class="botao claro" href="https://github.com/gacherubini/revy-releases/releases/download/v0.3.9/Revy-0.3.9-x64-mac.dmg">Intel</a></div></article>
+      <article class="cor-financas"><svg viewBox="3 3 18 18" aria-hidden="true"><path d="M3 3h18v7H3zm0 11h18v7H3zM6 5.700v1.600h2V5.700zm0 11v1.600h2v-1.600zM11 5.700v1.600h7V5.700zm0 11v1.600h7v-1.600z" fill-rule="evenodd"/></svg>
+        <h3>Servidor ou Linux</h3><p>Com Docker, em qualquer máquina. Abre no navegador do computador e do celular.</p>
+        <button class="botao" id="copiar" type="button">Copiar o comando</button></article>
+    </div>
+    <pre class="comando" id="comando">git clone https://github.com/gacherubini/revy.git &amp;&amp; cd revy &amp;&amp; docker compose up -d</pre>
+  </section>
+
+  <section class="perguntas" id="perguntas">
+    <h2>Perguntas</h2>
+    <div>
+      <details open><summary>É grátis mesmo?</summary><p>É. O código é aberto, com licença MIT. Você paga só o modelo que usar: o seu plano do Claude ou a sua chave do DeepSeek.</p></details>
+      <details><summary>Posso usar na minha empresa?</summary><p>Pode, sem pagar licença. Cada instalação tem um dono e quantas pessoas você quiser. Para a equipe acessar, instale num servidor.</p></details>
+      <details><summary>Para onde vão os meus dados?</summary><p>Conversas, memória e arquivos ficam no computador ou no servidor onde a Revy roda. O que você escreve vai também para o modelo que você escolheu, e para os aplicativos que você conectar.</p></details>
+      <details><summary>Os agentes agem sozinhos?</summary><p>Agem. O Desenvolvedor trabalha sozinho, e uma rotina pede o seu sim só nas primeiras vezes das ações delicadas. Você liga “Age sozinho” em cada agente em que confia, e ele passa a mandar mensagens, publicar e mexer nas suas contas sem perguntar, no chat, no Telegram e nas rotinas. Só chama você antes de gastar dinheiro, apagar de vez ou mudar senha e acesso. Vem desligado: você liga um por um, com a sua senha, porque um e-mail ou site mal-intencionado pode enganar o agente. Se você instalar com Docker, os agentes também têm um terminal dentro do container, e por ele fazem de tudo sem perguntar. Dá para desligar.</p></details>
+      <details><summary>Tem para celular?</summary><p>Não tem aplicativo de celular. Quando a Revy roda num servidor, o painel abre no navegador do celular, e você também conversa pelo Telegram.</p></details>
+      <details><summary>O Windows disse que não conhece o instalador. E agora?</summary><p>O instalador ainda não tem assinatura digital paga, por isso o aviso. Clique em “Mais informações” e depois em “Executar assim mesmo”.</p></details>
+    </div>
+  </section>
+</main>
+
+<section class="fim">
+  <h2>Comece com um agente</h2>
+  <a class="botao claro" href="#baixar">Baixar grátis</a>
+  <div class="turma" id="turma" aria-hidden="true"></div>
+</section>
+<footer>
+  <img src="assets/logo/revy-logo-preto.svg" alt="Revy" width="77" height="28">
+  <nav aria-label="Rodapé"><a href="https://github.com/gacherubini/revy">GitHub</a><a href="https://github.com/gacherubini/revy/discussions">Discussões</a><a href="https://github.com/gacherubini/revy-releases/releases">Versões</a><a href="#empresas">Empresas</a><a href="#comparar">Comparar</a><a href="/en/" hreflang="en" lang="en">English</a></nav>
+</footer>
+<script type="module" src="js/site.js"></script>
+</body>
+</html>
