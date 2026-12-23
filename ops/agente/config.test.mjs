@@ -1519,6 +1519,16 @@ test("Revy de produção: sem número de agente, o WhatsApp e os bindings saem i
   assert.deepEqual(c.plugins.entries.whatsapp, { enabled: true });
 });
 
+test("chat das tarefas: ligado, só a entrada do dono com aquele agente tem as ferramentas; desligado, a config não muda", () => {
+  const outro = { nome: "Outro", personagem: "trabalho", faz: "", instrucoes: "", modelo: "claude", contas: [] };
+  const comChat = (chat) => comZapAg({ dono: DONO_PROD, bia: { ...bia, agentes: ["desenvolvedor"] } }, { ...REGISTRO_PROD, outro, desenvolvedor: { ...REGISTRO_PROD.desenvolvedor, esteira: chat === undefined ? {} : { chat } } });
+  assert.deepEqual(comChat(false), comChat(undefined));
+  assert.equal(JSON.stringify(comChat(undefined)).includes("tarefa_"), false);
+  const { entries } = comChat(true).agents, nega = (e, p) => entries[e].tools.deny.includes(`brain_${p}__tarefa_*`);
+  assert.deepEqual(Object.keys(entries).filter((e) => /^(dono|bia)(--|$)/.test(e)).map((e) => [e, nega(e, e.split("--")[0])]).sort(),
+    [["bia", true], ["bia--desenvolvedor", true], ["bia--revy", true], ["dono", true], ["dono--desenvolvedor", false], ["dono--outro", true], ["dono--revy", true]]);
+});
+
 test("Revy de produção com um agente de número: a conta da Revy continua a mesma, sem QR novo", () => {
   const registro = { ...REGISTRO_PROD, [AGENTE_ZAP]: fichaZap() };
   const antes = comZapAg({ dono: DONO_PROD }, REGISTRO_PROD, { whatsapp: true, telegramAgentes: true }, ["desenvolvedor"]);

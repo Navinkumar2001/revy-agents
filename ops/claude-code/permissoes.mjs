@@ -88,6 +88,13 @@ export function configuracaoDaConferencia({ ajudantes = null, node }) {
   };
 }
 
+// O chat do Desenvolvedor que cuida das tarefas: só lê, e as mudanças vão para a equipe pelas tools tarefa_*. O `deny` ganha do `allow` e
+// vale também nos ajudantes. As conexões seguem com o hook de aprovação que já vinha na sessão.
+export function configuracaoDoChatDeTarefas(sessao) {
+  const base = configuracaoDaSessao({ ...sessao, escrita: false });
+  return { ...base, permissions: { allow: [...base.permissions.allow, "mcp__tarefas__*"], deny: [...new Set([...base.permissions.deny, "PowerShell", "NotebookEdit"])] } };
+}
+
 // Sessão do `claude` de uma rotina por evento (revisão de PR sem ninguém olhando; Task 2.3). Só leitura e Bash, e o Bash passa
 // por `rotina-hook.mjs` (classificar): leitura passa, o resto pede o "sim" do dono ou nega. `deny` ganha de `allow`.
 // Read/Glob/Grep não entram em `allow`: a leitura no cwd e nos --add-dir já vale, e um `Read` solto abriria o servidor todo.

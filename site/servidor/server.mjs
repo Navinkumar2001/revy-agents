@@ -51,6 +51,8 @@ import { criarLeitorDoDeploy } from '../../ops/operacao/estado-do-deploy.mjs';
 import { criarLeitorGitHub } from '../../ops/esteira/vigia.mjs';
 import { enviosDoMotor } from '../../ops/aprovacao/envios-do-motor.mjs';
 import { criarRotasEsteira, ligarEsteira, ROTAS_POST_ESTEIRA } from './esteira.mjs';
+import { criarTarefasDoChat } from './tarefas-do-chat.mjs';
+import { LIMITE_TAREFAS, ROTA_TAREFAS, chatLigado } from '../../ops/esteira/tarefas-tools.mjs';
 import { criarBuscas } from '../../ops/prospeccao/busca.mjs';
 import { ehLoopbackDireto } from './loopback.mjs';
 import { LIMITE_TOOL, ROTA_TOOL, bancoDaProspeccao, criarRotasProspeccao, ehRotaPostProspeccao } from './prospeccao.mjs';
@@ -116,7 +118,7 @@ import { criarRotinasNoChat } from '../../ops/rotinas/no-chat.mjs';
 import { adicionarPessoa, definirTelegramPelaTela, definirTimesheet, estadoPessoas, pessoaValida, salvarAgentesDaPessoa, salvarPessoa } from './pessoas.mjs';
 import { contaDaEntrada, telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs';
 import { LIMITE_CANAL, ROTA_CANAL_TELEGRAM, abrirCanalInterno } from '../../ops/canal/telegram-painel.mjs';
-import { cardLigado, desligarCard, marcarFoco } from '../../ops/canal/telegram-cards.mjs';
+import { cardLigado, desligarCard, ligarCard, marcarFoco } from '../../ops/canal/telegram-cards.mjs';
 import { cardDe, criarTelegramNoPainel } from './telegram-painel.mjs';
 import { listarPendencias } from '../../ops/prospeccao/pendencias.mjs';
 import { idDaConversa } from '../../ops/canal/historico.mjs';
@@ -364,7 +366,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     if (t.motor === 'claude-code') {
       return claudeCode.enviar({ texto, conversa: t.conversa, esforco: t.esforco ?? undefined, pessoa: t.dono, conta: t.conta ?? undefined, anexos: t.anexos?.length ? t.anexos : undefined, modelo: t.modelo ?? undefined,
         ...(typeof t.skill === 'string' && { skill: t.skill, chamada: t.chamada === true }), ...(t.projeto && { projeto: t.projeto }), ...(t.resumo && { resumo: t.resumo }), ...(motor && { agente: motor.agente }),
-        ouvirNoMeio: true, nota, meioAntes, aoMeio, aoProcesso });
+        ouvirNoMeio: true, nota, meioAntes, aoMeio, aoProcesso,
+        ...comTarefas({ pessoa: t.dono, agente: motor?.agente, conversa: t.conversa, escolha: { modelo: t.modelo ?? null, conta: t.conta ?? null, esforco: t.esforco ?? null }, desde: t.comecou ?? t.desde, refeito: true }) });
     }
     if (motor?.soClaudeCode) throw erro(409, 'Este agente não roda nesse modelo. Escolha outro no seletor.');
     return noGateway(t.escolha, () => agente.enviar({ texto, conversa: t.conversa, ...(typeof t.skill === 'string' && { skill: t.skill, chamada: t.chamada === true }), ...(t.anexos?.length && { anexos: t.anexos }), ...(t.projeto && { projeto: t.projeto }), ...(t.navegador && { navegador: t.navegador }),
@@ -442,6 +445,14 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     : null;
   const rotasEsteira = esteira ? criarRotasEsteira({ raiz, banco: bancoEsteira, esteira, claudeCode, deploy, env: env ?? process.env }) : null;
   const esteiraLigada = () => rotasEsteira !== null && moduloLigado('desenvolvedor', raiz);
+  // O chat do Desenvolvedor que cria e acompanha as tarefas (esteira.chat na config do agente, desligado por padrão).
+  const tarefasDoChat = rotasEsteira ? criarTarefasDoChat({
+    raiz, banco: bancoEsteira, rotas: rotasEsteira, agora, historico: async (pessoa, conversa) => (await conversas.historico?.(pessoa, conversa)) ?? [],
+    // As respostas da tarefa vão para onde o dono falou dela: o Telegram, ou só o painel.
+    aoTocar: (turno, numero) => { try { if (turno.telegram) { marcarFoco(raiz, turno.agente, numero, agora()); ligarCard(raiz, numero, agora()); } else desligarCard(raiz, numero); } catch { /* sem a marca, nada muda */ } },
+  }) : null;
+  // `agente`: o da conversa, já conferido. Sem ele, com o chat desligado ou fora da esteira: nada, e o turno é o de sempre.
+  const comTarefas = (t) => { const tarefas = tarefasDoChat?.paraOTurno({ ...t, porta: () => servidor.address()?.port }); return tarefas ? { tarefas } : {}; };
   // Agente de Prospecção: como a esteira, só existe com o módulo ligado na subida. Um criarBuscas por processo (a fila
   // de containers mora nele); quem recupera as buscas interrompidas é a subida do painel, em iniciar().
   const bancoProspeccao = bancoDaProspeccao(banco);
@@ -459,7 +470,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // O dono escreve ao bot do Desenvolvedor ou da Prospecção: o gancho do gateway entrega aqui (ops/canal/telegram-painel.mjs).
   const tokenDoCanal = randomBytes(32).toString('base64url');
   const telegramNoPainel = criarTelegramNoPainel({
-    raiz, banco: bancoEsteira, rotasEsteira, claudeCode, conversas, agora, durante, env: env ?? process.env,
+    raiz, banco: bancoEsteira, rotasEsteira, claudeCode, conversas, agora, durante, env: env ?? process.env, tarefas: tarefasDoChat,
     enviarPeloAgente: async (agente, texto) => {
       const dono = Object.entries(lerPessoas(raiz)).find(([, p]) => p?.dono === true)?.[0];
       if (!dono || !(await peloBotDoAgente(dono, agente, texto))) throw new Error('bot do agente desligado');
@@ -691,6 +702,19 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (typeof dadosCanal.texto !== 'string') throw erro(400,'Pedido inválido.');
         const proposta = typeof dadosCanal.proposta?.pedido === 'string' ? { pedido: dadosCanal.proposta.pedido } : null;
         return json(200,await telegramNoPainel.receber({ entrada: dadosCanal.entrada, texto: dadosCanal.texto, proposta }));
+      }
+      // As ferramentas do chat do Desenvolvedor (tarefas-do-chat.mjs), por loopback direto: o token do turno do Claude Code, ou o do canal
+      // com a chave da conversa que o gancho do gateway pôs.
+      if (caminho === ROTA_TAREFAS) {
+        if (!esteiraLigada()) return json(404,{erro:'Página não encontrada.'});
+        if (pedido.method !== 'POST') return json(405,{erro:'Método não permitido.'});
+        const bearer = /^Bearer (\S{1,200})$/.exec(pedido.headers.authorization ?? '')?.[1];
+        if (!ehLoopbackDireto(pedido) || !bearer) return json(403,{erro:'Não permitido.'});
+        let t;
+        try { t = JSON.parse(await corpo(pedido, LIMITE_TAREFAS)); } catch (e) { if (e.status) throw e; throw erro(400,'Envie JSON.'); }
+        const certo = Buffer.from(tokenDoCanal), dado = Buffer.from(bearer);
+        const doCanal = dado.length === certo.length && timingSafeEqual(dado, certo);
+        return json(200, doCanal ? await tarefasDoChat.peloGateway({ chave: t?.chave, pessoa: t?.pessoa }, t?.nome, t?.args) : await tarefasDoChat.pelaSessao(bearer, t?.nome, t?.args));
       }
       // As tools da prospecção (MCP do claude, na mesma máquina): sem cookie nem CSRF; vale o token da execução, só por loopback direto.
       const rotaTool = ROTA_TOOL.exec(caminho);
@@ -1073,7 +1097,10 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             if (umaId !== null) {
               const gravada = await conversas.daPessoa?.(umaId.toLowerCase(),dono());
               if (!gravada) return json(404,{erro:'Conversa não encontrada.'});
-              return json(200,{conversa:{id:gravada.id ?? umaId.toLowerCase(),...(ehDono() && gravada.agente && {agente:gravada.agente})}});
+              // Conversa com tarefas: elas e os avisos já vêm prontos (o mesmo de /api/esteira/conversa, que a tela relê).
+              const comChat = ehDono() && gravada.agente && esteiraLigada() && chatLigado(raiz, gravada.agente);
+              const doChat = comChat ? await rotasEsteira.ler('/api/esteira/conversa',new URLSearchParams({conversa:umaId}),{dono:dono()}) : null;
+              return json(200,{conversa:{id:gravada.id ?? umaId.toLowerCase(),...(ehDono() && gravada.agente && {agente:gravada.agente}),...doChat}});
             }
             if (!agente) return json(200,{conversas:await conversas.listar(dono())});
             const quem = dono(); if (!ehDono()) throw erro(403,'Só o dono.');
@@ -1683,7 +1710,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
           // Conversa de card: só a esteira fala nela (o claude-code.mjs também recusa pela marca do ciclo).
           if (esteiraLigada() && await rotasEsteira.ehDeCard(dados.conversa)) throw erro(409,DO_CARD);
-          const quem = dono();
+          const quem = dono(), pedidoEm = agora();
           // Com `agente`: a entrada vem do registro; o modelo e o esforço são os da conversa, como na Revy.
           const motor = await motorDaConversa(dados,quem);
           // Claude Code com DeepSeek (OpenCode Go): só com a chave no ambiente; não usa conta, então não grava nem devolve conta.
@@ -1715,7 +1742,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             const anexos = Array.isArray(dados.anexos) && dados.anexos.length ? dados.anexos : undefined;
             // Skill, projeto e resumo: as mesmas notas do chat no gateway (contexto-da-conversa.mjs).
             const contexto = {...(dados.skill !== undefined && dados.skill !== null && {skill:dados.skill,chamada:dados.chamada === true}),...(dados.projeto !== undefined && dados.projeto !== null && {projeto:dados.projeto}),...(dados.resumo !== undefined && dados.resumo !== null && {resumo:dados.resumo})};
-            const r = await claudeCode.enviar({texto:paraOAgente(dados.texto),conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos,modelo:modeloCC,...contexto,...(motor && {agente:motor.agente}),ouvirNoMeio:!desfazerApresentacao,...(notaContinuar && {nota:notaContinuar}),...(turno && {aoMeio:(meio) => turno.atualizar({meio}),aoProcesso:(processo) => turno.atualizar({processo})})});
+            const r = await claudeCode.enviar({texto:paraOAgente(dados.texto),conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos,modelo:modeloCC,...contexto,...(motor && {agente:motor.agente}),ouvirNoMeio:!desfazerApresentacao,...(notaContinuar && {nota:notaContinuar}),...(turno && {aoMeio:(meio) => turno.atualizar({meio}),aoProcesso:(processo) => turno.atualizar({processo})}),
+              // A apresentação não é fala do dono: sem as ferramentas de tarefa.
+              ...(!desfazerApresentacao && comTarefas({pessoa:quem,agente:motor?.agente,conversa:dados.conversa,escolha:{modelo:modeloCC,conta:comConta ? conta : null,esforco:dados.esforco ?? null},desde:pedidoEm}))});
             // Turno que terminou (respondido ou parado): o guardado de um Continuar antigo sai, usado ou não (o aviso dele já não é a última fala).
             if (typeof dados.conversa === 'string') turnosDoChat.apagarContinuar(dados.conversa.toLowerCase());
             const pergunta = {role:'user',texto:dados.texto,...(typeof dados.skill === 'string' && {skill:dados.skill}),...(anexos && {anexos:anexos.map(nome => ({nome}))})};

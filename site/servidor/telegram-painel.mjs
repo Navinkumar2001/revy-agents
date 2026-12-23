@@ -82,7 +82,7 @@ export function respostasDoTexto(perguntas, texto) {
  * `durante(fn)` segura o deploy enquanto o turno roda. `proporDaFala(pessoa, agente, fala)`: a proposta de rotina escrita na
  * fala vira o cartão de aprovar, como no chat do painel.
  */
-export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claudeCode = null, conversas = null, enviarPeloAgente, pendencias = async () => 0, proporDaFala = async () => {}, agora = () => Date.now(), durante = (fn) => fn(), env = process.env, avisoDemoraMs = AVISO_DEMORA_MS }) {
+export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claudeCode = null, conversas = null, enviarPeloAgente, pendencias = async () => 0, proporDaFala = async () => {}, agora = () => Date.now(), durante = (fn) => fn(), env = process.env, avisoDemoraMs = AVISO_DEMORA_MS, tarefas = null }) {
   const emVoo = new Set();
   const acompanhar = (p) => { emVoo.add(p); p.finally(() => emVoo.delete(p)); return p; };
   // A fila da Prospecção pelo Telegram, por agente: uma mensagem por vez, na ordem em que chegaram.
@@ -280,7 +280,12 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
       if (!quem) return { tratada: false };
       const { pessoa, agente, tipo } = quem;
       if (!Object.hasOwn(lerAgentes(raiz), agente)) return { tratada: false };
-      if (tipo === "desenvolvedor") return doDesenvolvedor({ pessoa, agente, texto: texto.trim(), proposta });
+      if (tipo === "desenvolvedor") {
+        const r = await doDesenvolvedor({ pessoa, agente, texto: texto.trim(), proposta });
+        // O que segue para o modelo é a fala do dono que as ferramentas de tarefa conferem (tarefas-do-chat.mjs); a tratada aqui encerra a anterior.
+        if (r.tratada) tarefas?.calou(entrada); else tarefas?.falou({ entrada, pessoa, agente, texto: texto.trim() });
+        return r;
+      }
       if (tipo === "prospeccao") return daProspeccao({ pessoa, agente, texto: texto.trim() });
       return { tratada: false };
     },

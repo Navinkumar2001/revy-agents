@@ -18,7 +18,8 @@ import { acharRepo, atualizarSoLeitura, ehBaseDeRotina, garantirClone, listarLoc
 import { listaSoLeitura, nomeDaPasta, remotoSoLeitura, slugSoLeitura } from '../../ops/claude-code/so-leitura.mjs';
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
-import { configuracaoDaConferencia, configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspeccao, configuracaoRestrita, semReescreverOAgente, soLeituraEm } from '../../ops/claude-code/permissoes.mjs';
+import { REGRA_DO_CHAT } from '../../ops/esteira/tarefas-tools.mjs';
+import { configuracaoDaConferencia, configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspeccao, configuracaoDoChatDeTarefas, configuracaoRestrita, semReescreverOAgente, soLeituraEm } from '../../ops/claude-code/permissoes.mjs';
 import { contaSemOModelo, fraseDaFalhaDefinitiva, nomeDoModelo } from './falha-do-modelo.mjs';
 import { PEDIDO_DE_RESUMO, conferirResumo, notaDaSkill, notaDoProjeto, notaDoResumo, pastasDoContexto, projetoDaConversa, resumoDaResposta } from './contexto-da-conversa.mjs';
 import { NAVEGADORES, SOB_DEMANDA, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao, navegadoresDoLugar } from '../../ops/claude-code/navegadores.mjs';
@@ -364,6 +365,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     // Turno de rotina: o hook confere a ação contra o que a pessoa aprovou nela. Id ou versão fora do formato: segue pedindo o "sim".
     const daRotina = /^[a-z0-9-]{1,80}$/i.test(rotina?.id ?? '') && /^[0-9a-f]{1,64}$/.test(rotina?.versao ?? '') ? ['--rotina', rotina.id, '--rotina-versao', rotina.versao] : [];
     const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(extras.mcpConfig?.mcpServers.navegador), prospeccao: extras.prospeccao, aprende: extras.aprende, rotina: extras.rotina, equipe: extras.equipe, conexoes: extras.conexoes, aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id, ...daRotina] }, ajudantes, node: process.execPath, script: HOOK, reposDir };
+    if (extras.tarefas) return configuracaoDoChatDeTarefas(sessao);
     return prospeccaoDoAgente ? configuracaoDoAgenteProspeccao({ ...sessao, ...prospeccaoDoAgente }) : configuracaoDaSessao({ ...sessao, escrita: true });
   }
 
@@ -414,6 +416,17 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   }
   const apelidos = () => { try { return JSON.parse(readFileSync(join(raiz, 'config', 'claude-repos.json'), 'utf8')); } catch { return {}; } };
 
+  // O repo que a mensagem cita e que não é o da conversa, clonado para ler: { nome, slug, pasta }. Sem clone, sem `pasta`. Nunca lança.
+  async function outroRepo(texto, repo, { soLeitura, donos }) {
+    try {
+      const achado = acharRepo(texto, { local: listarLocais(reposDir), apelidos: apelidos(), soLeitura, donos });
+      if (!achado || achado.nome === repo?.nome) return null;
+      const pasta = join(reposDir, achado.nome);
+      try { await clonar({ nome: achado.nome, repo: achado.repo, reposDir, executar, donos, soLeitura }); } catch { return { nome: achado.nome, slug: achado.repo ?? null, pasta: null }; }
+      return { nome: achado.nome, slug: achado.repo ?? repoValido(/github\.com[/:]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(remotoDe(pasta))?.[1]), pasta };
+    } catch { return null; }
+  }
+
   // `modelo`: 'claude-code' ou 'claude-code:<versão>' (assinatura, pela conta), ou 'claude-code-deepseek' (OpenCode Go, sem conta nem login).
   // `skill` (com `chamada`), `projeto` e `resumo`: as mesmas notas e conferências do chat no gateway (contexto-da-conversa.mjs),
   // com caminho absoluto; as pastas delas entram como --add-dir só de leitura.
@@ -445,8 +458,11 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // Retomada depois de o painel reiniciar (retomar-chat.mjs): `nota` vai antes do pedido (o andamento segue com o texto do dono);
   // `meioAntes` são as do meio do turno cortado, que entram na conversa antes da resposta, como lidas; `aoMeio(lista)` recebe as
   // do meio a cada mudança (chegou, foi lida), para o painel guardar o turno em curso em disco.
-  async function enviar({ texto, conversa, esforco, pessoa, conta = 'pessoal', anexos, modelo = CLAUDE_CODE.ref, agente = null, skill = null, chamada = false, projeto = null, resumo = null, ouvirNoMeio = false, nota: notaDeFora = null, meioAntes = [], aoMeio = null, aoProcesso = null, rotina = null }) {
+  // `tarefas` (tarefas-do-chat.mjs, paraOTurno): a conversa cuida das tarefas da equipe. Ela só lê, e as mudanças vão pelas tools tarefa_*,
+  // que valem enquanto este turno roda. Quem o passa é a rota da mensagem do dono e a retomada dela; nenhum outro turno tem as tools.
+  async function enviar({ texto, conversa, esforco, pessoa, conta = 'pessoal', anexos, modelo = CLAUDE_CODE.ref, agente = null, skill = null, chamada = false, projeto = null, resumo = null, ouvirNoMeio = false, nota: notaDeFora = null, meioAntes = [], aoMeio = null, aoProcesso = null, rotina = null, tarefas = null }) {
     let arquivos;
+    const chegou = agora();
     ({ texto, arquivos } = conferirMensagem({ texto, anexos, pessoa }));
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
     if (esforco !== undefined && esforco !== null && !CLAUDE_CODE.esforcos.includes(esforco)) throw erro(400, 'Esforço indisponível para o Claude.');
@@ -534,13 +550,13 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     const { passo, aoEvento: gravarEvento } = passosDoTurno(id);
     const aoEvento = (e) => { trabalhou ||= ehTrabalho(e); if ((e?.tipo === 'parcial' || e?.tipo === 'texto') && String(e.texto ?? '').trim()) escrevendo = true; const antes = meio.evento(e); if (antes) gravarEvento(antes); gravarEvento(e); };
     // Execução do agente de Prospecção (token do MCP): fecha logo que o claude acaba e, sem falta, no finally.
-    let execProsp = null, notaDoCartao = null;
+    let execProsp = null, notaDoCartao = null, doTurno = null;
     const gasto = gastoDoTurno({ pessoa, conversa: id, modelo });
     const soltarExecucao = async (estado) => { if (execProsp) { const e = execProsp; execProsp = null; try { await fecharExecucao(prospeccaoDoPainel.banco, e.id, estado); } catch (err) { console.error(`Painel: não fechei a execução da prospecção: ${err?.message ?? err}`); } } };
     try {
       // Repo: o da conversa (fixo desde a primeira mensagem) ou o que a mensagem cita; sem nenhum, o brain.
       const salvo = ciclo.estadoDe(id);
-      let repo = null;
+      let repo = null, semClone = null;
       // Estado só com a liberação (Liberar antes da primeira mensagem) ainda não tem repo: segue para achar (revisão final, I1).
       // Repos do cliente (config/cliente.json): os só leitura e as contas que a conversa comum aceita.
       const { soLeitura: listaSL = [], donos = [] } = lerCliente(raiz).repos ?? {};
@@ -548,7 +564,12 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const porPasta = (nome) => soLeitura.find((s) => nomeDaPasta(s).toLowerCase() === String(nome).toLowerCase()) ?? null;
       if (salvo && salvo.nome !== undefined) repo = salvo.nome === null ? null : { nome: salvo.nome, repoTravado: salvo.repoTravado, slug: salvo.slug ?? null };
       else {
-        const achado = acharRepo(doDono, { local: listarLocais(reposDir), apelidos: apelidos(), soLeitura, donos });
+        let achado = acharRepo(doDono, { local: listarLocais(reposDir), apelidos: apelidos(), soLeitura, donos });
+        // No chat das tarefas o repo citado pode ainda nem existir: sem o clone a conversa segue, e a tarefa resolve o repo dela.
+        if (achado && tarefas) {
+          try { await clonar({ nome: achado.nome, repo: achado.repo, reposDir, executar, donos, soLeitura }); }
+          catch (e) { console.error(`Painel: não clonei ${achado.nome} para ler: ${e.message}`); semClone = achado.nome; achado = null; }
+        }
         if (achado) {
           try { await clonar({ nome: achado.nome, repo: achado.repo, reposDir, executar, donos, soLeitura }); }
           catch (e) { throw erro(400, `Não consegui preparar o repo ${achado.nome}: ${e.message}`); }
@@ -576,13 +597,16 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const slug = repo ? (repo.repoTravado ? slugUB : (repo.slug ?? est?.slug ?? null)) : null;
       // Acesso completo sempre (19 dez 2026): a primeira mensagem (ou a primeira de uma conversa que era só leitura) escolhe a PR.
       const primeiraLiberada = est?.modoVisto !== 'escrita';
-      let citada = slug && (primeiraLiberada || est?.pr) ? acharPR(doDono, slug) : null;
+      let citada = !tarefas && slug && (primeiraLiberada || est?.pr) ? acharPR(doDono, slug) : null;
       if (citada && est?.prAberta && String(est.prAberta).endsWith(`/pull/${citada}`)) citada = null;
       if (citada && est.pr && citada !== est.pr.numero) avisoPR = `Esta conversa já trabalha na PR #${est.pr.numero}; para a PR #${citada}, abra uma conversa nova.`;
       else if (citada && !est.pr) {
         const c = await conferir({ slug, numero: citada, executar });
         if (c.ok) pr = c; else avisoPR = `Não vou trabalhar na PR #${citada}: ${c.motivo}. Segui na branch da conversa.`;
       }
+      // A conversa das tarefas pode falar de outro repo: ele entra só para leitura, e a tarefa pedida nesta mensagem é nele.
+      const outro = tarefas && !semClone ? await outroRepo(doDono, repo, { soLeitura, donos }) : null;
+      if (outro?.pasta) pastasLidas.push(outro.pasta);
       const titulo = doDono.split('\n')[0];
       let p;
       try { p = await ciclo.preparar({ conversa: id, repo, titulo, pr }); }
@@ -599,7 +623,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const ehAgente = Boolean(agente && agente !== REVY);
       // App de desktop sem Acesso completo (`terminal: false`): Claude Code sem Bash e nunca livre (claudeNoChat).
       const semShell = lerCliente(raiz).terminal !== true;
-      const livre = !ehAgente && !semShell;
+      const livre = !ehAgente && !semShell && !tarefas;
       // Agente de Prospecção: perfil sem terminal (settings e tools próprias); o MCP dele só com o módulo ligado e o banco à mão.
       const ehProspeccao = ehAgente && tipoDoAgente(lerAgentes(raiz)[agente]) === 'prospeccao';
       const pastaPropria = pastaDaEntrada(raiz, pessoa, agente || REVY);
@@ -628,19 +652,28 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           return { prefixo, servidores: configMcpDoAgenteDeProspeccao({ execucao: execProsp.id, token: execProsp.token, porta: prospeccaoDoPainel.porta, perfil: 'dono' }) };
         } : null,
       } });
-      const { mcpConfig, semNavegador } = extras;
-      const sistema = [extras.sistema, notaDaPasta(pastaPropria)].filter(Boolean).join('\n\n');
+      const { semNavegador } = extras;
+      if (tarefas) {
+        doTurno = tarefas.abrir({ falas: () => [doDono, ...entrada.meio.map((m) => semFormatoDoPainel(m.texto))], ultimaFala: () => Math.max(chegou, ...entrada.meio.map((m) => m.quando)), repo: () => outro?.slug ?? slug ?? ciclo.estadoDe(id)?.slug ?? null });
+        extras.tarefas = true;
+      }
+      const mcpConfig = doTurno ? { mcpServers: { ...extras.mcpConfig?.mcpServers, ...doTurno.servidores } } : extras.mcpConfig;
+      const sistema = [extras.sistema, ...(tarefas ? [REGRA_DO_CHAT] : []), notaDaPasta(pastaPropria)].filter(Boolean).join('\n\n');
       const settingsDoTurno = soLeituraEm(settingsDaEntrada({ p, soLeitura, pessoa, agente, id, extras, rotina,
         ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: pastaDosAjudantes(raiz) } : null,
         prospeccaoDoAgente: ehProspeccao ? { pastaDoAgente: pastaProspeccao, raiz, mcp: execProsp !== null } : null }), pastasLidas);
       const settings = ehAgente ? semReescreverOAgente(settingsDoTurno, pastaPropria) : settingsDoTurno;
       // O agente de Prospecção não tem a nota de commit: escreve na pasta dele e o commit não é dele.
-      const nota = ehProspeccao ? null : semShell ? NOTA_SEM_SHELL(p.branch) : NOTA(p.cwd, p.branch, livre, !repo, env.BRAIN_SUPERVISOR === 'docker');
+      const nota = ehProspeccao || tarefas ? null : semShell ? NOTA_SEM_SHELL(p.branch) : NOTA(p.cwd, p.branch, livre, !repo, env.BRAIN_SUPERVISOR === 'docker');
       const avisos = [...((p.nota ?? p.primeira) && nota ? [nota] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
       if (ciclo.consumirParado(id)) avisos.unshift(NOTA_PARADO);
       if (typeof notaDeFora === 'string' && notaDeFora) avisos.unshift(notaDeFora);
       if (arquivos.length) avisos.push(notaDeAnexosDoClaude(anexosDaEntrada(pessoa, agente, arquivos)));
       if (notaDoCartao) avisos.push(notaDoCartao);
+      if (semClone) avisos.push(`[Painel: não consegui baixar o repo ${semClone} para você ler.]`);
+      if (outro?.pasta) avisos.push(`[Painel: o repo ${outro.nome}, só para leitura, está em ${outro.pasta}.]`);
+      const dasTarefas = tarefas ? await tarefas.nota() : '';
+      if (dasTarefas) avisos.push(dasTarefas);
       avisos.push(...notasDoContexto);
       // Sessão nova numa conversa que já tem mensagens no banco (trocou de motor no seletor): as últimas vão antes de tudo, só
       // o texto e só desta conversa da pessoa (historico-da-conversa.mjs). Conversa nova não tem o que contar e segue igual.
@@ -653,7 +686,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // O turno anterior desta conversa já fechou (Parar, painel reiniciado): os ajudantes dele que o hook ainda conta não existem.
       esquecerAjudantes(raiz, id);
       let r, recomecou = false, retomou = Boolean(doBanco), semResposta = [];
-      const rodarCom = (primeira, pedido, troca = {}) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(!ehProspeccao && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}` }), extraDirs: [pastaPropria, ...pastasLidas], pluginDirs: [PASTA_SUPERPOWERS], ...(versao && { modelo: versao }), provedor, parciais: true, sinal: parar.signal, aoEvento, ...(envConta && { env: envConta }),
+      const rodarCom = (primeira, pedido, troca = {}) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(tarefas && { ferramentas: `${TOOLS_LEITURA}${ajudantes ? ',Agent' : ''}` }), ...(!ehProspeccao && !tarefas && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}` }), extraDirs: [pastaPropria, ...pastasLidas], pluginDirs: tarefas ? [] : [PASTA_SUPERPOWERS], ...(versao && { modelo: versao }), provedor, parciais: true, sinal: parar.signal, aoEvento, ...(envConta && { env: envConta }),
         ...(ouvirNoMeio && { entradaAberta: true, aoControle: lerNoMeio, aoLida: leu }),
         ...(typeof aoProcesso === 'function' && { aoProcesso }),
         // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
@@ -793,7 +826,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       falhas.anotar(pessoa, id, e?.message ?? String(e));
       if (trabalhou) visto.leu('claude', id);
       throw e;
-    } finally { entrada.ouvindo = false; passo({ tipo: 'fim' }); soltarTrava(trava, entrada); soltarVaga(); await soltarExecucao('interrompida').catch(() => {}); await gasto.gravar(); }
+    } finally { doTurno?.fechar(); entrada.ouvindo = false; passo({ tipo: 'fim' }); soltarTrava(trava, entrada); soltarVaga(); await soltarExecucao('interrompida').catch(() => {}); await gasto.gravar(); }
   }
 
   // Mensagem do dono com o turno do Claude Code em curso nesta conversa: vai ao stdin do processo e entra na próxima pausa entre

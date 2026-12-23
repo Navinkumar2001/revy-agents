@@ -28,6 +28,7 @@ import { anotarLog } from "../skills/skills.mjs";
 import { marcarLeitura } from "./limpeza.mjs";
 import { ferramentasDaProspeccao } from "../prospeccao/ferramentas.mjs";
 import { delegar } from "../agente/delegacao.mjs";
+import { TOOLS_DE_TAREFA, algumChatLigado, chamarTarefa, ehDeTarefa } from "../esteira/tarefas-tools.mjs";
 import { agenteDaProposta } from "../rotinas/dono-da-rotina.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { ajustarArgumentos } from "./argumentos.mjs";
@@ -408,17 +409,21 @@ const TOOLS = [
     },
     rodar: (a) => executar(RAIZ, { pessoa: PESSOA, skill: a.skill, acao: a.acao, entrada: a.entrada ?? {} }),
   },
+  // O chat do Desenvolvedor cuida das tarefas: quem confere e executa é o painel.
+  ...TOOLS_DE_TAREFA.map((t) => ({ ...t, rodar: (a) => chamarTarefa({ raiz: RAIZ, pessoa: PESSOA, nome: t.name, args: a }) })),
 ];
 
-// BRAIN_MCP_SO: o Claude Code do painel enxerga só as tools da prospecção (prospeccao), só o `aprender` (aprender), só as rotinas (rotina: propor_cron e crons) ou só o perguntar_ao_agente (equipe). Outro valor, ignora.
+// BRAIN_MCP_SO: o Claude Code do painel enxerga só as tools da prospecção (prospeccao), só o `aprender` (aprender), só as rotinas (rotina: propor_cron e crons), só o perguntar_ao_agente (equipe) ou só as tarefas do Desenvolvedor (tarefas). Outro valor, ignora.
 const SO = process.env.BRAIN_MCP_SO;
-const SO_PROSPECCAO = SO === "prospeccao", SO_APRENDER = SO === "aprender", SO_ROTINA = SO === "rotina", SO_EQUIPE = SO === "equipe";
+const SO_PROSPECCAO = SO === "prospeccao", SO_APRENDER = SO === "aprender", SO_ROTINA = SO === "rotina", SO_EQUIPE = SO === "equipe", SO_TAREFAS = SO === "tarefas";
+// As tarefas só aparecem no MCP delas ou, no gateway, para o dono com o chat de um Desenvolvedor ligado (lido a cada tools/list).
+const comTarefas = () => SO_TAREFAS || (!SO && ehDono(RAIZ, PESSOA) && algumChatLigado(RAIZ));
 // No Claude Code o processo do MCP dura um turno do chat: o id dele junta as perguntas do mesmo pedido da pessoa no mesmo teto.
 const TURNO_DO_PROCESSO = randomUUID();
 // perguntar_ao_agente só aparece para quem tem agente a quem passar o pedido (a reflexão, quem não tem equipe e o registro ilegível ficam sem ela).
 // Lido a cada tools/list: um agente liberado depois vale sem reiniciar o servidor.
 const temEquipe = () => { try { return agentesDaPessoa(lerPessoas(RAIZ)[PESSOA], lerAgentes(RAIZ)).length > 0; } catch { return false; } };
-const visivel = (t) => (t.name !== "recusou_skill" || moduloLigado("guardarSkill", RAIZ)) && (!["prospeccao_pausar", "prospeccao_retomar"].includes(t.name) || moduloLigado("prospeccao", RAIZ)) && (!SO_PROSPECCAO || t.name.startsWith("prospeccao_")) && (!SO_APRENDER || t.name === "aprender") && (!SO_ROTINA || ["propor_cron", "crons"].includes(t.name)) && (!SO_EQUIPE || t.name === "perguntar_ao_agente") && (t.name !== "perguntar_ao_agente" || temEquipe());
+const visivel = (t) => (t.name !== "recusou_skill" || moduloLigado("guardarSkill", RAIZ)) && (!["prospeccao_pausar", "prospeccao_retomar"].includes(t.name) || moduloLigado("prospeccao", RAIZ)) && (!SO_PROSPECCAO || t.name.startsWith("prospeccao_")) && (!SO_APRENDER || t.name === "aprender") && (!SO_ROTINA || ["propor_cron", "crons"].includes(t.name)) && (!SO_EQUIPE || t.name === "perguntar_ao_agente") && (ehDeTarefa(t.name) ? comTarefas() : !SO_TAREFAS) && (t.name !== "perguntar_ao_agente" || temEquipe());
 // O texto do perguntar_ao_agente: quando chamar e a quem (a Revy e os agentes que a pessoa usa, com o que cada um faz).
 function descricaoDaEquipe() {
   let lista = "";

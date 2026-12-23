@@ -78,6 +78,15 @@ test("perguntar_ao_agente: a chave, a sessão e o turno do contexto vencem os qu
   assert.deepEqual(motivos(r), []);
 });
 
+test("tarefa_*: a chave é a da conversa do contexto, nunca a do modelo; sem contexto vai nula e o painel recusa", (t) => {
+  const [r, sem] = rodar(montar(t), [
+    [{ ...painelDoA, sessionKey: "agent:bia--zq-a:telegram:direct:1" }, "brain_bia__tarefa_aprovar_plano", { numero: 3, chave: "agent:bia--zq-a:telegram:direct:2" }],
+    [{ agentId: "bia--zq-a" }, "brain_bia__tarefa_cancelar", { numero: 3, chave: "forjada" }],
+  ]);
+  assert.deepEqual(r.find((x) => x?.params)?.params, { numero: 3, chave: "agent:bia--zq-a:telegram:direct:1" });
+  assert.deepEqual(sem.find((x) => x?.params)?.params, { numero: 3, chave: null });
+});
+
 test("sessão aberta por outro agente: comando, script e prospecção barrados (a Revy chamada também); fora dela, não", (t) => {
   const ws = montar(t);
   const [cmdRevy, script, prosp, leitura, cmdPainel, vazia, codeMode] = rodar(ws, [
