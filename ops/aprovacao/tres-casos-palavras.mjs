@@ -21,7 +21,7 @@ export const tem = (tokens, re) => tokens.some((t) => re.test(t));
 export const EDITA = inteira("updat\\w*", "edit\\w*", "patch", "modify", "set", "replac\\w*", "put", "writ\\w*", "upsert", "change", "atualiz\\w*", "alter\\w*", "mudar", "salvar", "save", "substitu\\w*");
 export const CRIA = inteira("create", "add", "insert", "new", "make", "place", "submit", "criar", "adicionar", "fazer", "confirm\\w*", "finaliz\\w*");
 // Apps que só servem para dinheiro: qualquer escrita pede. `mercado_pago` e `google-ads` valem juntos.
-const DE_DINHEIRO = inteira("stripe", "paypal", "mercadopago", "asaas", "pagarme", "pagseguro", "wise", "brex", "ramp", "revolut", "Banco Exemplo", "mercury", "square", "coinbase", "binance", "kraken", "alpaca", "gocardless", "adyen", "razorpay", "googleads", "metaads", "facebookads", "tiktokads", "linkedinads",
+const DE_DINHEIRO = inteira("stripe", "paypal", "mercadopago", "asaas", "pagarme", "pagseguro", "wise", "brex", "ramp", "revolut", "\\w*bank(ing)?", "mercury", "square", "coinbase", "binance", "kraken", "alpaca", "gocardless", "adyen", "razorpay", "googleads", "metaads", "facebookads", "tiktokads", "linkedinads",
   "uber", "lyft", "ifood", "rappi", "doordash", "instacart");
 export const appDeDinheiro = (t) => t.some((x, i) => DE_DINHEIRO.test(x) || DE_DINHEIRO.test(`${x}${t[i + 1] ?? ""}`));
 export const REDE_SOCIAL = inteira("linkedin", "twitter", "x", "facebook", "instagram", "youtube", "tiktok", "threads", "pinterest", "reddit", "bluesky");
