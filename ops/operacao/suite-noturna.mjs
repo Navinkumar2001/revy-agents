@@ -95,11 +95,11 @@ export function falhasDoTap(saida, { raiz = null } = {}) {
 }
 
 // Os dois modos do workflow: "inteira" (domingo e à mão) e "sem-tela" (as outras noites). Teste de tela é o arquivo que
-// abre um navegador: importa o playwright ou procura o Chrome com encontrarChrome. O critério mora só aqui; o workflow pede
+// abre um navegador: importa o playwright, procura o Chrome com encontrarChrome ou se chama *-layout (o navegador pode vir de um arquivo comum). O critério mora só aqui; o workflow pede
 // a lista com `arquivos <modo>`.
 export const MODOS = Object.freeze(["sem-tela", "inteira"]);
 export const ABRE_NAVEGADOR = /from\s*['"]playwright['"]|import\(\s*['"]playwright['"]\s*\)|encontrarChrome\(/;
-const TESTE = /\.test\.[cm]?js$/;
+const TESTE = /\.test\.[cm]?js$/, TELA_NO_NOME = /-layout(-\d+)?\.test\.[cm]?js$/;
 const FORA = new Set(["node_modules", ".git"]);
 
 // Os arquivos de teste que o `node --test` acharia sozinho (*.test.mjs/js/cjs fora de node_modules), relativos à raiz.
@@ -121,7 +121,7 @@ export const ehDeTela = (texto) => ABRE_NAVEGADOR.test(String(texto ?? ""));
 export function arquivosDaSuite(raiz, modo) {
   if (!MODOS.includes(modo)) throw new Error(`modo inválido: ${modo} (${MODOS.join(" ou ")})`);
   const todos = arquivosDeTeste(raiz);
-  return modo === "inteira" ? todos : todos.filter((f) => !ehDeTela(readFileSync(join(raiz, f), "utf8")));
+  return modo === "inteira" ? todos : todos.filter((f) => !TELA_NO_NOME.test(f) && !ehDeTela(readFileSync(join(raiz, f), "utf8")));
 }
 
 // A execução que conta: a mais nova já terminada (a que ainda roda espera a próxima rodada do timer).
