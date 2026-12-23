@@ -8,6 +8,14 @@ import { tx } from "../comum/texto.mjs";
 
 const LIMITE_MOTIVO = 200;
 
+// Esperas sem hora marcada (estado-do-deploy.mjs). Só a linha no card: quem alerta o dono é o próprio deploy.
+const SEM_HORA = {
+  "esperando-testes": "Esperando os testes para subir.",
+  "testes-falharam": "Os testes falharam e não subiu. O que estava no ar continua.",
+  "testes-nao-rodaram": "Os testes não rodaram e não subiu. O que estava no ar continua.",
+  voltou: "Subiu, mas não ficou de pé. Voltei para a versão anterior.",
+};
+
 const hora = (data) => new Intl.DateTimeFormat("pt-BR", { timeZone: fuso(), hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(data);
 
 export function criarNoAr({ banco, deploy, avisos, anotar = (numero, tipo, dados) => evento(banco, numero, tipo, dados), agora = () => Date.now(), segredos = segredosPadrao }) {
@@ -45,7 +53,8 @@ export function criarNoAr({ banco, deploy, avisos, anotar = (numero, tipo, dados
     if (sit.fase === "segurando") {
       const cedo = tem(`${base}segurando:`);
       await dizer(`segurando:${sit.sha}`, `${cedo ? "Entrou outra mudança. Agora sobe" : "Sobe"} às ${hora(sit.sobeAs)}.`);
-    } else if (sit.fase === "esperando-conversa") await dizer("esperando", "Esperando outra conversa terminar para subir.");
+    } else if (SEM_HORA[sit.fase]) await dizer(`${sit.fase}:${sit.sha}`, SEM_HORA[sit.fase]);
+    else if (sit.fase === "esperando-conversa") await dizer("esperando", "Esperando outra conversa terminar para subir.");
     else if (sit.fase === "subindo") await dizer("subindo", "Subindo agora.");
     else if (sit.fase === "falhou") {
       const m = motivo(sit.motivo);

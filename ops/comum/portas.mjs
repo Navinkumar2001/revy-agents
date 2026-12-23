@@ -11,6 +11,13 @@ export function portaDoGateway(env = process.env) {
   return n >= 1024 && n <= 65535 ? n : PORTA_GATEWAY_PADRAO;
 }
 
+// Onde o painel responde nesta máquina (PAINEL_PORT e PAINEL_HOST, como em site/servidor/server.mjs). Aberto para a rede: loopback.
+export function urlDoPainel(env = process.env) {
+  const host = String(env.PAINEL_HOST ?? "").trim();
+  const aqui = !host || host === "0.0.0.0" ? "127.0.0.1" : host === "::" ? "::1" : host;
+  return `http://${aqui.includes(":") ? `[${aqui}]` : aqui}:${Number(env.PAINEL_PORT) || 8787}/`;
+}
+
 // Abre e fecha um servidor na porta: true se conseguiu abrir.
 export function portaLivre(porta, { host = "127.0.0.1" } = {}) {
   return new Promise((resolver) => {

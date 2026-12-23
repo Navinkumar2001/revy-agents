@@ -78,6 +78,15 @@ test('o rosto é o do agente da rotina, de qualquer agente; agente que não exis
   assert.match(await cartoes(p, '2026-12-07').first().getAttribute('aria-label'), /Jardineiro/);
 });
 
+test('Semana em tela de notebook: o rosto não cobre a hora', opcoes, async (t) => {
+  const { p } = await abrir(t);
+  for (const width of [820, 1180, 1280, 1340, 1366, 1440]) {
+    await p.setViewportSize({ width, height: 800 });
+    const folga = await p.locator('.rt-coluna .rt-cartao').evaluateAll((ns) => Math.min(...ns.map((n) => { const r = document.createRange(); r.selectNodeContents(n.querySelector('time')); return n.querySelector('.rt-rosto').getBoundingClientRect().left - r.getBoundingClientRect().right; })));
+    assert.ok(folga >= 0, `${width}: a hora entra ${-folga}px no rosto`);
+  }
+});
+
 test('andar: setas por semana, Hoje volta; dia que passou mostra o que rodou, com a falha marcada', opcoes, async (t) => {
   const { p } = await abrir(t);
   await p.click('#rt-antes');

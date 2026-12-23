@@ -7,6 +7,9 @@
 //     e ainda não tratada, abre UM card para o Desenvolvedor no repo do motor, pelo mesmo caminho do painel (conversa +
 //     card no banco), já na fila: o tique da esteira abre o Grill quando a vaga do dono estiver livre.
 //
+// Vermelha em que nenhum job chegou a rodar um passo (cota, pagamento ou runner) não é trabalho para o Desenvolvedor: vira um
+// alerta ao dono, no máximo um por dia.
+//
 // Nunca duplica: o run tratado fica em <git-dir do workspace>/brain-suite-noturna.json e, com um card "Suíte noturna
 // vermelha" ainda aberto, não abre outro. Só age onde o deploy automático do motor roda (o brain-deploy.json do checkout
 // do motor): o PC e as instalações dos amigos nunca abrem esse card. Nada aqui lança no caminho comum: o gh que falha só
@@ -31,7 +34,9 @@ import { registrar } from "../empresa/conversas.mjs";
 import { criarCard, listarCards, mudar } from "../esteira/cards.mjs";
 import { escolhaDoCard } from "../esteira/config.mjs";
 import { projetoDoRepo } from "../esteira/pasta.mjs";
+import { alertar as alertarDeVerdade } from "./alerta.mjs";
 import { criarLeitorDoDeploy } from "./estado-do-deploy.mjs";
+import { falhasDosJobs, vermelha } from "./testes-do-github.mjs";
 import { fuso } from "../comum/fuso.mjs";
 
 export const WORKFLOW = "suite-noturna.yml";
@@ -39,8 +44,6 @@ export const PREFIXO_DO_TITULO = "Suíte noturna vermelha";
 export const ARQUIVO_DO_ESTADO = "brain-suite-noturna.json";
 // O artifact de cada parte do workflow: suite-falhas-<parte>, com falhas.txt dentro.
 export const PADRAO_DO_ARTIFACT = "suite-falhas-*";
-// Vermelho de verdade. `cancelled` (alguém parou à mão) e `skipped` não abrem card.
-const VERMELHAS = new Set(["failure", "timed_out", "startup_failure"]);
 // Card nesses estados já saiu das mãos do Desenvolvedor: a próxima noite vermelha abre outro.
 const FECHADOS = new Set(["feito", "cancelado", "conferir"]);
 const MAX_NO_PEDIDO = 30;
@@ -128,7 +131,7 @@ export function ultimaTerminada(lista) {
   return terminadas[0] ?? null;
 }
 
-export const vermelha = (run) => VERMELHAS.has(String(run?.conclusion ?? ""));
+export { vermelha };
 
 // A data do run no fuso de Brasília (a noite em que ele rodou), AAAA-MM-DD.
 export function dataDoRun(run) {
@@ -222,11 +225,11 @@ function ghDe(executar) {
   };
 }
 
-// Uma olhada. Devolve o que fez ({ pulou }, { verde }, { jaTratado }, { cardAberto }, { card }), para o log e os testes.
+// Uma olhada. Devolve o que fez ({ pulou }, { verde }, { jaTratado }, { naoRodou }, { cardAberto }, { card }), para o log e os testes.
 // `motor`/`slug`/`noDeploy`/`agente`/`pessoa` vêm do ambiente; os testes passam os seus.
 export async function olharSuiteNoturna({
   raiz, motor = raiz, abrirBanco, executar = executarPadrao, env = process.env,
-  slug, noDeploy, agente, pessoa, arquivoDoEstado, abrir = abrirCard,
+  slug, noDeploy, agente, pessoa, arquivoDoEstado, abrir = abrirCard, alertar = (o) => alertarDeVerdade(raiz, o),
 }) {
   // Na ordem, e só o necessário: fora da VPS do deploy, nada além de um existsSync.
   if (!(noDeploy ?? deployDoMotor(motor))) return { pulou: "sem deploy automático do motor aqui" };
@@ -238,7 +241,7 @@ export async function olharSuiteNoturna({
   if (!pessoa) return { pulou: "sem dono" };
   arquivoDoEstado ??= join(pastaDeEstado(raiz), ARQUIVO_DO_ESTADO);
   const gh = ghDe(executar);
-  const r = await gh(["run", "list", "--repo", slug, "--workflow", WORKFLOW, "--branch", "main", "--limit", "10", "--json", "databaseId,status,conclusion,headSha,createdAt,url"]);
+  const r = await gh(["run", "list", "--repo", slug, "--workflow", WORKFLOW, "--branch", "main", "--limit", "10", "--json", "databaseId,attempt,status,conclusion,headSha,createdAt,url"]);
   let lista = null;
   try { lista = r ? JSON.parse(r.stdout) : null; } catch { lista = null; }
   if (!Array.isArray(lista)) return { pulou: "o gh não leu as execuções" };
@@ -246,7 +249,17 @@ export async function olharSuiteNoturna({
   if (!run) return { pulou: "nenhuma execução terminada" };
   if (!vermelha(run)) return { verde: run.databaseId };
   const estado = lerEstado(arquivoDoEstado);
-  if (estado.run === run.databaseId) return { jaTratado: run.databaseId };
+  // Por tentativa: rodada de novo depois de acertar a cobrança, a mesma execução pode ficar vermelha de verdade.
+  const tentativa = `${run.databaseId}:${run.attempt ?? 1}`;
+  if (estado.run === run.databaseId || estado.naoRodou === tentativa) return { jaTratado: run.databaseId };
+  let jobs = null;
+  try { jobs = JSON.parse((await gh(["run", "view", String(run.databaseId), "--repo", slug, "--json", "jobs"])).stdout).jobs; } catch { /* sem ler os jobs, vale o card */ }
+  const { nomes, rodou } = falhasDosJobs(jobs);
+  if (nomes.length && !rodou) {
+    const saiu = await alertar({ chave: "suite-noturna:nao-rodou", assunto: "suíte noturna não rodou", linhas: ["Os testes da noite não rodaram: o GitHub recusou. Confira Billing.", run.url] });
+    if (saiu !== "falhou") gravarAtomico(arquivoDoEstado, JSON.stringify({ naoRodou: tentativa, quando: new Date().toISOString() }) + "\n");
+    return { naoRodou: run.databaseId };
+  }
   const banco = await abrirBanco();
   const aberto = (await listarCards(banco, { agente })).find(abertoDaSuite);
   if (aberto) {

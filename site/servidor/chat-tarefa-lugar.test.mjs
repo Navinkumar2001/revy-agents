@@ -8,6 +8,7 @@ import { caminhoDaTarefa } from "../../ops/esteira/caminho.mjs";
 import { criarCard, mudar } from "../../ops/esteira/cards.mjs";
 import { S, comBanco } from "../../ops/testes/esteira-de-teste.mjs";
 import { painelDoChat } from "../../ops/testes/painel-do-chat.mjs";
+import { lugarDoMarco, marcosDaConversa } from "../publico/chat-tarefas.mjs";
 
 const CHAT = S(1);
 /** O painel com um chat, uma tarefa nascida nele e um card criado na tela, cada um com a conversa gravada. */
@@ -64,4 +65,23 @@ comBanco("chat desligado: a lista e os avisos são os de sempre, também para a 
   assert.deepEqual(ids(l), [CHAT, doChat.conversa, daTela.conversa].sort()); assert.ok(l.every((c) => !("doChat" in c)));
   assert.deepEqual([...await links()], [[doChat.numero, undefined], [daTela.numero, undefined]]);
   assert.equal(await caminhoDaTarefa({ raiz: p.raiz, banco }, doChat), null);
+});
+
+// Reaberta, a conversa só tem o que está gravado: sem a hora das falas, o cartão e as notas iam todos para o fim.
+comBanco("a página reaberta mostra a tarefa logo depois da resposta que a criou, e não no fim da conversa", async (t, banco) => {
+  const p = await painelDoChat(t, banco);
+  await p.dizer("o que o site faz?", CHAT, async () => "Um mural.");
+  await p.dizer("põe um botão de limpar", CHAT, async (_, usar) => { await usar("criar", { pedido: "Botão de limpar" }); return "Criei a tarefa."; });
+  await p.dizer("e aí?", CHAT, async () => "Andando.");
+  const [c] = await p.get("/api/conversas?agente=dev").then((r) => r.conversas), falas = c.mensagens.map((m) => ({ texto: m.texto, quando: m.quando, minha: m.role === "user" }));
+  assert.ok(falas.every((f, i) => Number.isFinite(f.quando) && f.quando >= (falas[i - 1]?.quando ?? 0)), JSON.stringify(falas));
+  const [criada] = marcosDaConversa((await p.get(`/api/esteira/conversa?conversa=${CHAT}`)).avisos);
+  assert.equal(falas[lugarDoMarco(criada, falas)]?.texto, "Criei a tarefa.");
+});
+
+comBanco("chat desligado: a troca é gravada como sempre, sem hora", async (t, banco) => {
+  const p = await painelDoChat(t, banco, { chat: false });
+  await p.dizer("oi", CHAT, async () => "Oi.");
+  const { rows } = await banco.consultar("select dados from mensagens where conversa = $1", [CHAT]);
+  assert.equal(rows.length, 2); assert.ok(rows.every((r) => !("quando" in r.dados)));
 });

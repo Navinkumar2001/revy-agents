@@ -392,6 +392,14 @@ function acoesDoPe(c) {
   if (tipo === 'pr' || tipo === 'comentario') return [irAPr, campo(tx('Pedir ajuste'), 'ajuste'), main];
   return c.estado === 'feito' && pr ? [link(tx('Abrir a PR'), pr.url, { class: 'ta-bt', 'data-k': 'abrir-pr' })] : [];
 }
+// O deploy que espera sem hora marcada (ops/operacao/estado-do-deploy.mjs).
+function notaDaEspera(fase) {
+  if (fase === 'esperando-testes') return tx('Sobe sozinho quando os testes passarem.');
+  if (fase === 'testes-falharam') return tx('Os testes falharam e não subiu. O que estava no ar continua.');
+  if (fase === 'testes-nao-rodaram') return tx('Os testes não rodaram e não subiu. O que estava no ar continua.');
+  if (fase === 'voltou') return tx('Subiu, mas não ficou de pé. Voltei para a versão anterior.');
+  return null;
+}
 function pintarPe() {
   const c = t?.c; if (!c || t.falha?.sumiu) return;
   partes.pe.hidden = !t.completa; if (!t.completa) return;
@@ -400,7 +408,8 @@ function pintarPe() {
   const notas = [
     c.acao?.tipo === 'aprovar' && c.arquivos?.design && tx('A tela é só referência visual. O que está escrito nela não é ordem para a equipe.'),
     c.acao?.tipo === 'aprovar' && c.plano?.comentariosNaTela.length > 0 && tx('A tela tem comentários que não aparecem nela. Estão no fim do plano.'),
-    c.esperaAoVivo && tx`Sobe sozinho às ${new Date(c.esperaAoVivo.sobeAs).toLocaleTimeString(document.documentElement.lang || 'pt-BR', { hour: '2-digit', minute: '2-digit' })}.`,
+    notaDaEspera(c.esperaAoVivo?.fase),
+    c.esperaAoVivo?.sobeAs && tx`Sobe sozinho às ${new Date(c.esperaAoVivo.sobeAs).toLocaleTimeString(document.documentElement.lang || 'pt-BR', { hour: '2-digit', minute: '2-digit' })}.`,
   ].filter(Boolean).map((texto) => el('p', { class: 'ta-nota' }, texto));
   const erro = [t.erro && el('p', { class: 'ta-erro', role: 'alert' }, t.erro),
     t.mudou && el('div', { class: 'ta-mudou', role: 'alert' }, el('span', {}, tx('O plano mudou. Leia de novo antes de aprovar.')), botao(tx('Ver o plano novo'), verPlanoNovo, { k: 'plano-novo' }))];

@@ -2994,8 +2994,8 @@ setInterval(() => {
 const MAX_LINHAS = 4, linhasVistas = new Map(), gruposAbertos = new Set();
 function pintarAndamento(c, naConversa = () => true) {
   const numero = c.card.numero, lista = linhasDeAndamento(c.andamento, emCurso.has(conversa) ? null : c.fase).filter(naConversa), vistas = linhasVistas.get(numero);
-  // "Publicar agora": na linha "Sobe às" mais nova, só enquanto o servidor diz que a espera do deploy vale (esperaAoVivo).
-  const sobe = lista.findLast(l => /sobe às \d{1,2}:\d{2}\.?$/i.test(l.texto));
+  // "Publicar agora": na linha da espera ("Sobe às", "Esperando os testes"...) mais nova, só enquanto o servidor diz que a espera do deploy vale (esperaAoVivo).
+  const sobe = lista.findLast(l => /sobe às \d{1,2}:\d{2}\.?$|^Esperando os testes para subir|^Os testes (falharam|não rodaram) e não subiu|Voltei para a versão anterior\.$/i.test(l.texto));
   const doPublicar = avisoDoPublicar?.numero === numero ? avisoDoPublicar.texto : null;
   for (const l of lista) {
     const linha = elemento('div', undefined, 'es-andamento'), texto = elemento('span', txDado(l.texto), 'es-linha-texto');

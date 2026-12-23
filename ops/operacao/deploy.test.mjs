@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { TETO_ESPERA_BUSCA_MS, buscasAbertasNoBanco, fecho, entradasDoGateway, gerarUnitsDoCheckout, guardarMexido, planejar, tentarComUnits, puxarMotor, rodarDeploy, sincronizarUnits } from "./deploy.mjs";
+import { TETO_ESPERA_BUSCA_MS, buscasAbertasNoBanco, fecho, entradasDoGateway, gerarUnitsDoCheckout, guardarMexido, painelResponde, planejar, tentarComUnits, puxarMotor, rodarDeploy, sincronizarUnits } from "./deploy.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarOcupacao, painelOcupado } from "./ocupado.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
@@ -742,4 +743,339 @@ test("buscasAbertasNoBanco sem BRAIN_DB_URL nem .env: lista vazia, sem abrir con
   delete process.env.BRAIN_DB_URL;
   t.after(() => { if (antes !== undefined) process.env.BRAIN_DB_URL = antes; });
   assert.deepEqual(await buscasAbertasNoBanco({ workspace: tmp }), []);
+});
+
+// ---- esperarTestes: o motor só sobe com o testes.yml verde ----
+const URL_DO_RUN = "https://github.com/dono/motor/actions/runs/9";
+// O `separados` com as chaves do cliente e um gh falso: `gh.runs(sha)` e `gh.jobs` são o que o GitHub diria (null: fora do ar).
+function comGh(t, chaves, extra = {}) {
+  const gh = { conclusao: null, jobs: [], fora: false, chamadas: [] };
+  const b = separados(t, { segurarMs: 10 * MIN, ...extra });
+  escrever(b.ws.dir, "config/cliente.json", JSON.stringify({ nome: "Escritório", canalMotor: "main", ...chaves }));
+  git(b.ws.dir, "add", "-A"); git(b.ws.dir, "commit", "-q", "--allow-empty", "-m", "cliente");
+  const base = b.o.executar;
+  b.o.executar = (cmd, args, op) => {
+    if (cmd === "git" && args[0] === "remote") return { status: 0, stdout: "git@github-motor:dono/motor.git\n", stderr: "" };
+    if (cmd !== "gh") return base(cmd, args, op);
+    gh.chamadas.push(args);
+    if (gh.fora) return { status: 1, stdout: "", stderr: "timeout" };
+    if (args[1] === "view") return { status: 0, stdout: JSON.stringify({ jobs: gh.jobs }), stderr: "" };
+    const headSha = args[args.indexOf("--commit") + 1];
+    const run = gh.conclusao && { databaseId: 9, attempt: 1, status: gh.conclusao === "rodando" ? "in_progress" : "completed", conclusion: gh.conclusao, headSha, createdAt: "2026-12-03T12:01:00Z", url: URL_DO_RUN };
+    return { status: 0, stdout: JSON.stringify(run ? [run] : []), stderr: "" };
+  };
+  return { ...b, gh };
+}
+const COM_PASSO = [{ name: "tests", conclusion: "failure", steps: [{ name: "Tests" }] }];
+
+test("esperarTestes: rodando espera além dos 10 min, sem aviso; verde sobe na hora", async (t) => {
+  const { c, o, gh, alertas } = comGh(t, { esperarTestes: true });
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 5;\n" }, "Change a");
+  gh.conclusao = "rodando";
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + MIN })).puxou, "segurando");
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 12 * MIN })).puxou, "segurando", "o relógio não libera");
+  assert.equal(lerJson(c, "brain-deploy.json").segurando.testes.estado, "rodando");
+  assert.equal(gh.chamadas.length, 2, "uma consulta por rodada");
+  gh.conclusao = "success";
+  const r = await rodarDeploy({ ...o, agora: T0 + 13 * MIN });
+  assert.deepEqual([r.puxou, r.status], ["puxou", "ok"]);
+  assert.equal("segurando" in lerJson(c, "brain-deploy.json"), false);
+  assert.deepEqual(alertas, []);
+});
+
+test("esperarTestes: já verde na primeira rodada sobe sem esperar 10 min", async (t) => {
+  const { c, o, gh } = comGh(t, { esperarTestes: true });
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 5;\n" }, "Change a");
+  gh.conclusao = "success";
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + MIN })).puxou, "puxou");
+});
+
+test("esperarTestes: vermelho não sobe, avisa uma vez com o job e o link (nem no dia seguinte); commit novo recomeça", async (t) => {
+  const { c, o, gh, alertas } = comGh(t, { esperarTestes: true });
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 6;\n" }, "Break a");
+  gh.conclusao = "failure"; gh.jobs = COM_PASSO;
+  for (const m of [1, 2, 20, 26 * 60]) assert.equal((await rodarDeploy({ ...o, agora: T0 + m * MIN })).puxou, "segurando");
+  assert.equal(alertas.length, 1);
+  assert.match(alertas[0].assunto, /os testes falharam/);
+  assert.match(alertas[0].linhas.join("\n"), /tests/);
+  assert.ok(alertas[0].linhas.join("\n").includes(URL_DO_RUN));
+  assert.equal(gh.chamadas.filter((a) => a[1] === "view").length, 1, "os jobs só uma vez");
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 7;\n" }, "Fix a");
+  await rodarDeploy({ ...o, agora: T0 + 27 * 60 * MIN });
+  assert.equal(alertas.length, 2, "sha novo, aviso novo");
+  gh.conclusao = "success";
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 27 * 60 * MIN + MIN })).puxou, "puxou");
+});
+
+test("esperarTestes: alerta que não saiu é tentado de novo na rodada seguinte", async (t) => {
+  let saidas = 0;
+  const { c, o, gh } = comGh(t, { esperarTestes: true }, { alertar: async () => (++saidas === 1 ? "falhou" : "enviado") });
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 6;\n" }, "Break a");
+  gh.conclusao = "failure"; gh.jobs = COM_PASSO;
+  for (const m of [1, 2, 3]) await rodarDeploy({ ...o, agora: T0 + m * MIN });
+  assert.equal(saidas, 2);
+});
+
+test("esperarTestes: job sem nenhum passo (cota), nenhuma execução e gh fora do ar não sobem e avisam uma vez; Publicar agora libera", async (t) => {
+  for (const [nome, preparar, primeiro] of [
+    ["cota", (gh) => { gh.conclusao = "failure"; gh.jobs = [{ name: "tests", conclusion: "failure", steps: [] }]; }, 1],
+    ["nenhuma execução", () => {}, 31],
+    ["gh fora do ar", (gh) => { gh.fora = true; }, 31],
+  ]) {
+    const { c, o, gh, alertas } = comGh(t, { esperarTestes: true });
+    await rodarDeploy({ ...o, agora: T0 });
+    c.empurrar({ "site/servidor/a.mjs": "export const a = 5;\n" }, "Change a");
+    preparar(gh);
+    for (const m of [1, 12, 31, 32, 60]) {
+      assert.equal((await rodarDeploy({ ...o, agora: T0 + m * MIN })).puxou, "segurando", nome);
+      assert.equal(alertas.length, m >= primeiro ? 1 : 0, `${nome} aos ${m} min`);
+    }
+    assert.match(alertas[0].assunto, /os testes não rodaram/, nome);
+    assert.match(alertas[0].linhas.join("\n"), /"Publicar agora"/, nome);
+    pedirPular(c, lerJson(c, "brain-deploy.json").segurando.sha);
+    assert.equal((await rodarDeploy({ ...o, agora: T0 + 61 * MIN })).puxou, "puxou", nome);
+  }
+});
+
+test("esperarTestes: Publicar agora libera também com teste vermelho", async (t) => {
+  const { c, o, gh } = comGh(t, { esperarTestes: true });
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 6;\n" }, "Break a");
+  gh.conclusao = "failure"; gh.jobs = COM_PASSO;
+  await rodarDeploy({ ...o, agora: T0 + MIN });
+  pedirPular(c, lerJson(c, "brain-deploy.json").segurando.sha);
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 2 * MIN })).puxou, "puxou");
+});
+
+test("esperarTestes: checkout destacado ou com commit local volta ao que estava no ar, não à main sem teste", async (t) => {
+  const { c, o, gh, alertas } = comGh(t, { esperarTestes: true });
+  await rodarDeploy({ ...o, agora: T0 });
+  const bom = git(c.raiz, "rev-parse", "HEAD");
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 6;\n" }, "Untested");
+  gh.conclusao = "rodando";
+  git(c.raiz, "checkout", "-q", "--detach", "HEAD");
+  await rodarDeploy({ ...o, agora: T0 + MIN });
+  assert.deepEqual([git(c.raiz, "rev-parse", "HEAD"), git(c.raiz, "symbolic-ref", "--short", "HEAD")], [bom, "main"]);
+  escrever(c.raiz, "ops/comum/util.mjs", "export const u = 9;\n"); git(c.raiz, "commit", "-q", "-am", "local");
+  await rodarDeploy({ ...o, agora: T0 + 2 * MIN });
+  assert.equal(git(c.raiz, "rev-parse", "HEAD"), bom);
+  assert.equal(alertas.filter((a) => a.chave === "motor-mexido").length, 2);
+  await rodarDeploy({ ...o, agora: T0 + 3 * MIN });
+  assert.equal(alertas.length, 2, "não repete");
+});
+
+test("esperarTestes desligado com um commit esperando: volta a valer a hora em que ele chegou", async (t) => {
+  const { c, ws, o } = comGh(t, { esperarTestes: true });
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 5;\n" }, "Change a");
+  await rodarDeploy({ ...o, agora: T0 + MIN });
+  escrever(ws.dir, "config/cliente.json", JSON.stringify({ canalMotor: "main" }));
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 2 * MIN })).puxou, "segurando");
+  assert.deepEqual(Object.keys(lerJson(c, "brain-deploy.json").segurando), ["sha", "desde"]);
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 11 * MIN })).puxou, "puxou");
+});
+
+test("esperarTestes desligado (o padrão): nenhuma chamada ao gh e a espera de 10 min de sempre", async (t) => {
+  const { c, o, gh, alertas } = comGh(t, {});
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 5;\n" }, "Change a");
+  await rodarDeploy({ ...o, agora: T0 + MIN });
+  assert.deepEqual(Object.keys(lerJson(c, "brain-deploy.json").segurando), ["sha", "desde"]);
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 11 * MIN })).puxou, "puxou");
+  assert.deepEqual([gh.chamadas.length, alertas.length], [0, 1]);
+});
+
+// ---- voltarSozinho: o deploy que derruba o painel ou o gateway volta ao commit anterior ----
+// `caiCom(texto)`: com este conteúdo em site/servidor/a.mjs o painel não responde. É o disco que decide, como na VPS.
+function comVolta(t, { caiCom = (a) => a.includes("ruim"), chaves = { voltarSozinho: true }, ...extra } = {}) {
+  const visto = { respondeu: 0 };
+  const b = comGh(t, chaves, { segurarMs: 0, painelResponde: async () => { visto.respondeu++; return !caiCom(readFileSync(join(b.c.raiz, "site/servidor/a.mjs"), "utf8")); }, ...extra });
+  return { ...b, visto, head: () => git(b.c.raiz, "rev-parse", "HEAD") };
+}
+const RUIM = { "site/servidor/a.mjs": "export const a = 'ruim';\n" };
+const pedirPularEm = (c, sha, em) => writeFileSync(join(c.raiz, ".git", "brain-deploy-pular.json"), JSON.stringify({ sha, quando: new Date(em).toISOString() }));
+
+test("voltarSozinho: painel que não responde faz o motor voltar, reiniciar e avisar; o sha ruim não é tentado de novo", async (t) => {
+  const { c, s, o, alertas, head } = comVolta(t);
+  await rodarDeploy({ ...o, agora: T0 });
+  const bom = head();
+  c.empurrar(RUIM, "Break the panel");
+  const r = await rodarDeploy({ ...o, agora: T0 + MIN });
+  const ruim = git(c.raiz, "rev-parse", "origin/main");
+  assert.deepEqual([r.status, r.sha, r.voltouPara, r.caidos], ["voltou", ruim, bom, ["painel"]]);
+  assert.deepEqual([head(), git(c.raiz, "symbolic-ref", "--short", "HEAD")], [bom, "main"]);
+  assert.equal(s.chamadas.filter((x) => x.endsWith("restart brain-painel.service")).length, 2, "sobe o ruim, sobe o anterior");
+  const e = lerDeploy(c);
+  assert.deepEqual([e.motor, e.voltou.sha, "caidos" in e, "aplicando" in e], [bom, ruim, false, false]);
+  assert.equal(alertas.length, 1);
+  assert.match(alertas[0].assunto, new RegExp(`deploy ${ruim.slice(0, 7)} desfeito: voltei para ${bom.slice(0, 7)}`));
+  assert.ok(alertas[0].linhas.includes("- Break the panel"));
+
+  s.chamadas.length = 0;
+  for (const m of [2, 3, 20, 26 * 60]) assert.equal((await rodarDeploy({ ...o, agora: T0 + m * MIN })).status, "em-dia");
+  assert.deepEqual([s.chamadas, alertas.length, head()], [[], 1, bom], "nada em laço");
+
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 'bom';\n" }, "Fix the panel");
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 27 * 60 * MIN })).status, "ok", "commit novo sobe");
+  assert.equal("voltou" in lerDeploy(c), false);
+});
+
+test("voltarSozinho: o workspace que muda depois da volta não apaga a marca nem traz o sha ruim", async (t) => {
+  const { c, ws, o, head } = comVolta(t);
+  await rodarDeploy({ ...o, agora: T0 });
+  const bom = head();
+  c.empurrar(RUIM, "Break");
+  await rodarDeploy({ ...o, agora: T0 + MIN });
+  escrever(ws.dir, "config/pessoas.json", '{ "bia": {} }\n'); git(ws.dir, "commit", "-q", "-am", "pessoas");
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 2 * MIN })).status, "ok");
+  // Mexido, commit local e checkout destacado: guardarMexido e realinharComMain voltam ao bom, nunca à main ruim.
+  escrever(c.raiz, "ops/comum/util.mjs", "mexido\n");
+  await rodarDeploy({ ...o, agora: T0 + 3 * MIN });
+  escrever(c.raiz, "ops/comum/util.mjs", "export const u = 9;\n"); git(c.raiz, "commit", "-q", "-am", "local");
+  await rodarDeploy({ ...o, agora: T0 + 4 * MIN });
+  assert.equal(head(), bom);
+  git(c.raiz, "checkout", "-q", "--detach", "HEAD");
+  await rodarDeploy({ ...o, agora: T0 + 5 * MIN });
+  assert.equal(head(), bom);
+  assert.equal(lerDeploy(c).voltou.sha, git(c.raiz, "rev-parse", "origin/main"));
+});
+
+test("voltarSozinho: Publicar agora força o sha ruim uma vez; o pedido velho não vira laço", async (t) => {
+  const { c, s, o, head } = comVolta(t);
+  await rodarDeploy({ ...o, agora: T0 });
+  const bom = head();
+  c.empurrar(RUIM, "Break");
+  await rodarDeploy({ ...o, agora: T0 + MIN });
+  const ruim = lerDeploy(c).voltou.sha;
+  pedirPularEm(c, ruim, T0 + 2 * MIN);
+  s.chamadas.length = 0;
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 3 * MIN })).status, "voltou");
+  for (const m of [4, 5]) assert.equal((await rodarDeploy({ ...o, agora: T0 + m * MIN })).status, "em-dia");
+  assert.equal(s.chamadas.filter((x) => x.includes(" restart ")).length, 2);
+  assert.equal(head(), bom);
+  // Conserto por fora (o .env, por exemplo): forçado de novo, agora fica.
+  const { o: o2 } = { o: { ...o, painelResponde: async () => true } };
+  pedirPularEm(c, ruim, T0 + 6 * MIN);
+  assert.equal((await rodarDeploy({ ...o2, agora: T0 + 7 * MIN })).status, "ok");
+  assert.equal(head(), ruim);
+});
+
+test("voltarSozinho: com o lock mudado roda npm ci na ida e na volta; o gateway caído também faz voltar", async (t) => {
+  let ruimNoAr = false;
+  const { c, s, o, head } = comVolta(t, { caiCom: () => false });
+  const base = o.executar;
+  o.executar = (cmd, args, op) => {
+    if (cmd === "systemctl" && args.includes("is-active") && args.at(-1) === "brain-gateway.service") { base(cmd, args, op); return { status: ruimNoAr && existsSync(join(c.raiz, "novo.txt")) ? 1 : 0, stdout: "", stderr: "" }; }
+    return base(cmd, args, op);
+  };
+  await rodarDeploy({ ...o, agora: T0 });
+  const bom = head();
+  ruimNoAr = true;
+  c.empurrar({ "package-lock.json": '{"v":2}\n', "novo.txt": "x\n" }, "Bump lock");
+  const r = await rodarDeploy({ ...o, agora: T0 + MIN });
+  assert.deepEqual([r.status, r.caidos, head()], ["voltou", ["gateway"], bom]);
+  assert.equal(s.chamadas.filter((x) => x.startsWith("npm ci")).length, 2);
+  assert.ok(s.chamadas.lastIndexOf("npm ci --no-audit --no-fund") < s.chamadas.lastIndexOf("systemctl --user restart brain-gateway.service"));
+});
+
+test("voltarSozinho: se a volta também falha, para e alerta, sem tentar de novo", async (t) => {
+  const { c, s, o, alertas, head } = comVolta(t, { caiCom: () => ligado });
+  let ligado = false;
+  await rodarDeploy({ ...o, agora: T0 });
+  const bom = head();
+  ligado = true;
+  c.empurrar(RUIM, "Break");
+  const r = await rodarDeploy({ ...o, agora: T0 + MIN });
+  assert.equal(r.status, "caiu");
+  assert.equal(head(), bom);
+  assert.deepEqual(lerDeploy(c).caidos, ["painel"]);
+  assert.equal(alertas.length, 1);
+  assert.match(alertas[0].assunto, /a volta para .* falhou/);
+  s.chamadas.length = 0;
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 2 * MIN })).status, "em-dia");
+  assert.deepEqual(s.chamadas, []);
+  // Já estava caído: o commit seguinte que também não levanta não tem para onde voltar.
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 'ruim 2';\n" }, "Try again");
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 3 * MIN })).status, "caiu");
+  assert.equal(s.chamadas.filter((x) => x.includes(" restart ")).length, 1);
+});
+
+test("voltarSozinho: git ou npm que falha na volta alerta e não entra em laço", async (t) => {
+  for (const onde of ["git", "npm"]) {
+    const { c, s, o, alertas } = comVolta(t);
+    const base = o.executar;
+    let ida = 0;
+    o.executar = (cmd, args, op) => {
+      if (onde === "git" && cmd === "git" && args[0] === "reset" && args.at(-1) !== "HEAD") return { status: 1, stdout: "", stderr: "index.lock" };
+      if (onde === "npm" && cmd === "npm" && ++ida > 1) return { status: 1, stdout: "", stderr: "ENOSPC" };
+      return base(cmd, args, op);
+    };
+    await rodarDeploy({ ...o, agora: T0 });
+    c.empurrar({ ...RUIM, "package-lock.json": '{"v":2}\n' }, "Break");
+    assert.equal((await rodarDeploy({ ...o, agora: T0 + MIN })).status, "caiu", onde);
+    assert.match(alertas[0].linhas.join("\n"), onde === "git" ? /index\.lock/ : /ENOSPC/);
+    s.chamadas.length = 0;
+    assert.equal((await rodarDeploy({ ...o, agora: T0 + 2 * MIN })).status, "em-dia", onde);
+    assert.deepEqual([s.chamadas, alertas.length], [[], 1], onde);
+  }
+});
+
+test("voltarSozinho: a migração que já rodou não impede a volta, e o aviso diz qual ficou no banco", async (t) => {
+  const { c, o, alertas, head } = comVolta(t);
+  await rodarDeploy({ ...o, agora: T0 });
+  const bom = head();
+  c.empurrar({ ...RUIM, "ops/comum/banco/migracoes/042-nova.sql": "select 1;\n" }, "Break with migration");
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + MIN })).status, "voltou");
+  assert.equal(head(), bom);
+  assert.match(alertas[0].linhas.join("\n"), /042-nova\.sql/);
+});
+
+test("voltarSozinho no canal estavel: volta para a versão anterior e não refaz o checkout da tag ruim", async (t) => {
+  const { c, o, head } = comVolta(t, { chaves: { voltarSozinho: true, canalMotor: "estavel" } });
+  const marcar = () => { git(c.raiz, "fetch", "-q", "origin"); git(c.raiz, "push", "-q", "-f", "origin", "origin/main:refs/tags/estavel"); };
+  marcar();
+  await rodarDeploy({ ...o, agora: T0 });
+  await rodarDeploy({ ...o, agora: T0 });
+  const bom = head();
+  c.empurrar(RUIM, "Break"); marcar();
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + MIN })).status, "voltou");
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 2 * MIN })).puxou, "segurando");
+  assert.equal(head(), bom);
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 'bom';\n" }, "Fix"); marcar();
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 3 * MIN })).status, "ok");
+});
+
+test("voltarSozinho desligado, um repo só, ou navegador caído: só o alerta de sempre", async (t) => {
+  const desligado = comVolta(t, { chaves: {} });
+  await rodarDeploy({ ...desligado.o, agora: T0 });
+  desligado.c.empurrar(RUIM, "Break");
+  assert.equal((await rodarDeploy({ ...desligado.o, agora: T0 + MIN })).status, "ok", "sem a chave vale só o is-active");
+  assert.equal(desligado.visto.respondeu, 0);
+
+  const c = montar(t), s = sistema({ falhar: (cmd, args) => cmd === "systemctl" && args.includes("is-active") });
+  const { o } = opcoes(c, s, { painelResponde: async () => false });
+  escrever(c.raiz, "config/cliente.json", JSON.stringify({ voltarSozinho: true }));
+  git(c.raiz, "add", "-A"); git(c.raiz, "commit", "-q", "-m", "cliente"); git(c.raiz, "push", "-q", "origin", "main");
+  await rodarDeploy(o);
+  escrever(c.raiz, "site/servidor/a.mjs", RUIM["site/servidor/a.mjs"]); git(c.raiz, "commit", "-q", "-am", "Break");
+  const ruim = git(c.raiz, "rev-parse", "HEAD");
+  assert.equal((await rodarDeploy(o)).status, "caiu");
+  assert.equal(git(c.raiz, "rev-parse", "HEAD"), ruim, "a pasta com os dados do cliente nunca é desfeita");
+});
+
+test("painelResponde: qualquer resposta HTTP conta como vivo; porta fechada, não, depois das tentativas", async (t) => {
+  const servidor = createServer((_, res) => { res.statusCode = 500; res.end("x"); });
+  await new Promise((ok) => servidor.listen(0, "127.0.0.1", ok));
+  const url = `http://127.0.0.1:${servidor.address().port}/`;
+  let dormidas = 0;
+  const dormir = async () => { dormidas++; };
+  assert.equal(await painelResponde({ url, dormir }), true);
+  assert.equal(dormidas, 0);
+  servidor.closeAllConnections(); await new Promise((ok) => servidor.close(ok));
+  assert.equal(await painelResponde({ url, dormir, tentativas: 3 }), false);
+  assert.equal(dormidas, 2);
 });

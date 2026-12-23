@@ -14,7 +14,7 @@ test("o alerta sai em inglês com os valores no lugar, e em português como semp
 });
 
 test("toda frase da lista ainda existe no código que alerta", () => {
-  const codigo = ["vigia.mjs", "backup.mjs", "deploy.mjs", "timer.mjs", "../agente/provedor.mjs", "../comum/cliente.mjs", "../empresa/git-sync.mjs"]
+  const codigo = ["vigia.mjs", "backup.mjs", "deploy.mjs", "timer.mjs", "suite-noturna.mjs", "../agente/provedor.mjs", "../comum/cliente.mjs", "../empresa/git-sync.mjs"]
     .map((f) => readFileSync(new URL(f, import.meta.url), "utf8")).join("\n");
   for (const chave of Object.keys(EN)) {
     const pedacos = chave.replace(/^(erro|segredo|sem-push|conflito): /, "").split(/\{\d\}/).map((p) => p.replace(/^[\s:.,()]+|[\s:.,()]+$/g, "")).filter((p) => p.length > 8);

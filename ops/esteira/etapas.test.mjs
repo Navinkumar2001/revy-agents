@@ -302,6 +302,9 @@ test("lerQa lê resumo, resultado, evidência e prints", () => {
   assert.equal(q.criterios[1].passou, false);
   assert.deepEqual(q.criterios[1].prints, []);
   assert.deepEqual(lerQa("(print: a.png, b.png)\n## Criteria\n- C1 [pass] t — evidence: e (print: a.png, b.png)").criterios[0].prints, ["a.png", "b.png"]);
+  // O QA de verdade escreveu mais uma frase depois dos prints: eles sumiam do critério e da PR.
+  const { prints, evidencia } = lerQa("## Criteria\n- C3 [pass] t — evidence: the error was empty (print: a.png, b.png). The only console error was the expected 400 (print: c.png).").criterios[0];
+  assert.deepEqual([prints, evidencia], [["a.png", "b.png", "c.png"], "the error was empty. The only console error was the expected 400."]);
 });
 test("lerReview: bloqueante, não bloqueante e None.", () => {
   const r = lerReview("## Findings\n- R1 [blocking] src/a.mjs:12 — quebra\n- R2 [non-blocking] src/b.mjs:40 — gosto\n");

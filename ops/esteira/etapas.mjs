@@ -805,13 +805,8 @@ export function lerQa(txt, { prints: existentes } = {}) {
   for (const l of linhasDaSecao(txt, "Criteria") ?? []) {
     const m = l.match(/^[-*]\s*C(\d+)\s*\[(pass|fail|pending)\]\s*(.*)$/i);
     if (!m) continue;
-    let resto = m[3];
     const prints = [];
-    const p = resto.match(/\(prints?:\s*([^)]*)\)\s*$/i);
-    if (p) {
-      prints.push(...p[1].split(",").map((x) => x.trim()).filter(Boolean));
-      resto = resto.slice(0, p.index).trim();
-    }
+    const resto = m[3].replace(/\s*\(prints?:\s*([^)]*)\)/gi, (_, nomes) => { prints.push(...nomes.split(",").map((x) => x.trim()).filter(Boolean)); return ""; }).trim();
     const ev = resto.match(/^(.*?)\s*[—–-]+\s*evidence:\s*(.*)$/i);
     criterios.push({
       numero: Number(m[1]), passou: m[2].toLowerCase() !== "fail", pendente: m[2].toLowerCase() === "pending", titulo: (ev ? ev[1] : resto).trim(), evidencia: (ev ? ev[2] : "").trim(),

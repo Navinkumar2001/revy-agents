@@ -65,6 +65,25 @@ test("pedido de pular para o sha que segura: subindo; para outro sha: segurando 
   assert.equal(sit({ motor: "M0" }, { pular: { sha: "M1" } }).fase, "na-main");
 });
 
+test("esperando os testes, falharam e não rodaram têm fase própria, sem hora; o pedido de pular vale nas três", () => {
+  for (const [estado, fase] of [["rodando", "esperando-testes"], ["falhou", "testes-falharam"], ["nao-rodou", "testes-nao-rodaram"]]) {
+    // Passados os 10 min: com os testes na conta, o relógio não diz mais "subindo".
+    const e = { motor: "M0", segurando: { sha: "M1", desde: iso(AGORA - 40 * MIN), testes: { estado } } };
+    assert.deepEqual(sit(e), { fase, sha: "M1" });
+    assert.deepEqual(sit(e, { pular: { sha: "M1", quando: iso(AGORA) } }), { fase: "subindo" });
+  }
+});
+
+test("voltou: o commit que o deploy desfez; pedido mais novo que a volta é subindo, o velho não", () => {
+  const e = { motor: "M0", voltou: { sha: "M1", quando: iso(AGORA - MIN) } };
+  assert.deepEqual(sit(e), { fase: "voltou", sha: "M1" });
+  assert.deepEqual(sit(e, { pular: { sha: "M1", quando: iso(AGORA) } }), { fase: "subindo" });
+  assert.deepEqual(sit(e, { pular: { sha: "M1", quando: iso(AGORA - 2 * MIN) } }), { fase: "voltou", sha: "M1" });
+  assert.deepEqual(sit({ ...e, caidos: ["painel"] }), { fase: "caido", servicos: ["painel"] }, "a volta também falhou");
+  assert.equal(sit({ ...e, voltou: { sha: "M2", quando: iso(AGORA) } }).fase, "na-main");
+  assert.equal(sit({ ...e, segurando: { sha: "M1", desde: iso(AGORA) } }).fase, "segurando", "o conserto a caminho vale mais");
+});
+
 test("lerPedidoDePular: ausente, vazio, quebrado ou sem sha é null; válido devolve sha e quando", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pular-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -144,6 +163,15 @@ test("publicarAgora: só com a espera valendo grava o pedido do sha que segura e
   // Segundo clique: já não segura, nada a mais.
   assert.deepEqual(await leitor.publicarAgora(card), { publicou: false });
   assert.equal(disparos.length, 1);
+});
+
+test("publicarAgora libera o commit que espera os testes ou que ficou vermelho", async (t) => {
+  for (const estado of ["rodando", "falhou", "nao-rodou"]) {
+    const r = repo(t), base = r.commitar("a.txt", "1", "base"), card = r.commitar("b.txt", "2", "card");
+    r.estado({ motor: base, segurando: { sha: card, desde: iso(AGORA - 40 * MIN), testes: { estado } } });
+    const leitor = criarLeitorDoDeploy({ motor: r.dir, canal: "main", agora: () => AGORA, disparar: async () => true });
+    assert.deepEqual(await leitor.publicarAgora(card), { publicou: true, sha: card, disparou: true }, estado);
+  }
 });
 
 test("publicarAgora: disparo que falha devolve disparou false e o pedido fica gravado", async (t) => {

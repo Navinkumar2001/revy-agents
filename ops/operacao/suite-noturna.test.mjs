@@ -160,12 +160,13 @@ test("agenteDaEsteira: o agente com esteira, o de id desenvolvedor primeiro; sem
 });
 
 // O gh falso: `run list` devolve `runs`; `run download` grava um falhas.txt por parte na pasta pedida.
-function ghFalso({ runs = [], partes = { "suite-falhas-1": "ops/a.test.mjs › quebra\n" }, listaFalha = false, downloadFalha = false } = {}) {
+function ghFalso({ runs = [], partes = { "suite-falhas-1": "ops/a.test.mjs › quebra\n" }, listaFalha = false, downloadFalha = false, jobs = null } = {}) {
   const chamadas = [];
   const executar = async (cmd, args) => {
     chamadas.push([cmd, ...args]);
     if (cmd !== "gh") return { status: 1, stdout: "", stderr: "" };
     if (args[0] === "run" && args[1] === "list") return listaFalha ? { status: 1, stdout: "", stderr: "HTTP 404" } : { status: 0, stdout: JSON.stringify(runs), stderr: "" };
+    if (args[0] === "run" && args[1] === "view" && jobs) return { status: 0, stdout: JSON.stringify({ jobs }), stderr: "" };
     if (args[0] === "run" && args[1] === "download") {
       if (downloadFalha) return { status: 1, stdout: "", stderr: "no artifacts" };
       const dir = args[args.indexOf("--dir") + 1];
@@ -191,13 +192,14 @@ const RUN_VERDE = { ...RUN_VERMELHO, databaseId: 78, conclusion: "success", crea
 function cenario(t, { runs, cards = [], ...gh } = {}) {
   const raiz = pasta(t);
   const falso = ghFalso({ runs, ...gh });
-  const abertos = [];
+  const abertos = [], alertas = [];
   const arquivoDoEstado = join(raiz, "estado.json");
   const olhar = (extra = {}) => olharSuiteNoturna({
+    alertar: async (a) => { alertas.push(a); return "enviado"; },
     raiz, executar: falso.executar, abrirBanco: async () => bancoFalso(cards), noDeploy: true, slug: "dono/motor", agente: "desenvolvedor", pessoa: "gustavo",
     arquivoDoEstado, abrir: async (_banco, dados) => { abertos.push(dados); return { numero: 100 + abertos.length }; }, ...extra,
   });
-  return { raiz, olhar, abertos, chamadas: falso.chamadas, arquivoDoEstado };
+  return { raiz, olhar, abertos, alertas, chamadas: falso.chamadas, arquivoDoEstado };
 }
 
 test("olhar: fora da VPS do deploy não chama o gh nem abre card", async (t) => {
@@ -255,6 +257,25 @@ test("olhar: vermelha abre um card no repo do motor com o link e os testes; a me
 
   assert.deepEqual(await c.olhar(), { jaTratado: 77 });
   assert.equal(c.abertos.length, 1);
+});
+
+// Como o GitHub respondeu em 23/12/2026, com a cota acabada: o primeiro job falha em segundos, sem passo, e o outro é pulado.
+const SEM_COTA = [{ name: "decidir", conclusion: "failure", steps: [] }, { name: "suite", conclusion: "skipped", steps: [] }];
+
+test("olhar: vermelha em que nenhum job rodou um passo (cota) não abre card: avisa o dono, uma vez por execução", async (t) => {
+  const c = cenario(t, { runs: [RUN_VERMELHO], jobs: SEM_COTA });
+  assert.deepEqual(await c.olhar(), { naoRodou: 77 });
+  assert.deepEqual(await c.olhar(), { jaTratado: 77 });
+  assert.equal(c.abertos.length, 0);
+  assert.deepEqual(c.alertas, [{ chave: "suite-noturna:nao-rodou", assunto: "suíte noturna não rodou", linhas: ["Os testes da noite não rodaram: o GitHub recusou. Confira Billing.", RUN_VERMELHO.url] }]);
+});
+
+test("olhar: alerta que não saiu é tentado de novo; a mesma execução rodada de novo e vermelha de verdade abre card", async (t) => {
+  const c = cenario(t, { runs: [RUN_VERMELHO], jobs: SEM_COTA });
+  await c.olhar({ alertar: async () => "falhou" });
+  assert.deepEqual(await c.olhar(), { naoRodou: 77 });
+  const { executar } = ghFalso({ runs: [{ ...RUN_VERMELHO, attempt: 2 }], jobs: [{ name: "suite", conclusion: "failure", steps: [{ name: "Suíte" }] }] });
+  assert.equal((await c.olhar({ executar })).card, 101);
 });
 
 test("olhar: sem o artifact o card sai assim mesmo, só com o link", async (t) => {
