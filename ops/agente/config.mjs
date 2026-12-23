@@ -38,6 +38,7 @@ import { TOOLS_DE_AJUDANTE, configOpenClaw } from "./ajudantes.mjs";
 import { donoDoWhatsapp, pessoasComConta } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { itemNoOpenclaw, nomesDeServidorNoOpenclaw } from "./nomes-openclaw.mjs";
 import { fuso } from "../comum/fuso.mjs";
+import { ESCRITAS_NO_BRAIN } from "../esteira/tarefas-tools.mjs";
 
 // Voz no painel: o modelo e a voz do Google e as regras que a voz segue. Genéricas, sem nome de cliente.
 // Sem prazo próprio o OpenClaw desiste da lista de ferramentas de um servidor MCP em 1,5 s e o agente fica sem ela.
@@ -305,7 +306,9 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // As ferramentas de tarefa só saem no MCP do dono, e só com o chat de um Desenvolvedor ligado (esteira.chat): aí toda entrada que não é a
   // dele as nega. Sem nenhum ligado, a config é a de sempre.
   const chats = Object.keys(registroAgentes).filter((a) => registroAgentes[a]?.esteira?.chat === true);
-  const semTarefas = (p, a) => (chats.length && !(pessoas[p].dono === true && chats.includes(a)) ? [`brain_${p}__tarefa_*`] : []);
+  const doChat = (p, a) => pessoas[p].dono === true && chats.includes(a);
+  // A dele, em troca, só lê: não grava na pasta nem no brain (ESCRITAS_NO_BRAIN).
+  const semTarefas = (p, a) => (!chats.length ? [] : doChat(p, a) ? ESCRITAS_NO_BRAIN.map((n) => `brain_${p}__${n}`) : [`brain_${p}__tarefa_*`]);
   const diretas = Object.keys(externas).filter((n) => externas[n].login === "oauth");
   const agentesDasPessoas = nomes.flatMap((p) => agentesDaPessoa(pessoas[p], registroAgentes)
     .filter((a) => registroAgentes[a] && typeof registroAgentes[a] === "object").map((a) => ({ p, a })));
@@ -395,7 +398,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
 
   for (const { p, a } of agentesDasPessoas) {
     const conexao = regrasDeConexao({ p, a, r: conexoes[idDaEntrada(p, a)], eDono: pessoas[p].dono === true, timesheetAcoes: pessoas[p].timesheetAcoes === true, ...comuns });
-    entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende: aprendeLigado(registroAgentes[a]), ajudante, tipo: tipoDoAgente(registroAgentes[a]), eDono: pessoas[p].dono === true, semTarefas: semTarefas(p, a) });
+    entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende: aprendeLigado(registroAgentes[a]), ajudante, tipo: tipoDoAgente(registroAgentes[a]), eDono: pessoas[p].dono === true, semTarefas: semTarefas(p, a), soLeitura: doChat(p, a) });
   }
 
   // A Revy chamada por outro agente (perguntar_ao_agente): entrada pessoa--revy, com a pasta da Revy só para ler e o perfil de agente.

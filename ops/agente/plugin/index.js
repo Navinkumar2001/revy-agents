@@ -563,6 +563,14 @@ export default {
         return { block: true, blockReason: "Não consegui conferir se este pedido veio de outro agente, então não fiz." };
       }
     });
+    // O agente a quem o chat das tarefas pergunta não grava (barradoPeloChat): esse chat só lê, e o pedido não dá a volta por aqui.
+    api.on("before_tool_call", async (ev = {}, ctx = {}) => {
+      if (!/^(write|edit|apply_patch)$|^brain_/i.test(String(ev.toolName ?? ""))) return undefined;
+      const motivo = (await delegacao.catch(() => null))?.barradoPeloChat(WORKSPACE, String(ctx.agentId ?? ""), sessao(ctx), ev.toolName);
+      if (!motivo) return undefined;
+      marcarBarrado(ctx, ev);
+      return { block: true, blockReason: motivo };
+    });
     // Ação com efeito numa rotina. Na lista aprovada passa; fora dela é pulada sem abrir pedido (o timer
     // pergunta no fim se a pessoa quer liberar); arriscada nas primeiras execuções pede o "sim" da pessoa
     // dona da rotina, pelo Telegram e pelo sino, e o timer retoma a rotina depois do "sim".

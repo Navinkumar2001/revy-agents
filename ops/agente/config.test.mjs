@@ -1527,6 +1527,11 @@ test("chat das tarefas: ligado, só a entrada do dono com aquele agente tem as f
   const { entries } = comChat(true).agents, nega = (e, p) => entries[e].tools.deny.includes(`brain_${p}__tarefa_*`);
   assert.deepEqual(Object.keys(entries).filter((e) => /^(dono|bia)(--|$)/.test(e)).map((e) => [e, nega(e, e.split("--")[0])]).sort(),
     [["bia", true], ["bia--desenvolvedor", true], ["bia--revy", true], ["dono", true], ["dono--desenvolvedor", false], ["dono--outro", true], ["dono--revy", true]]);
+  // A entrada do chat só lê; a rotina ela propõe, e quem a roda é o painel, só lendo.
+  const tools = (c, e) => c.agents.entries[e].tools, dev = tools(comChat(true), "dono--desenvolvedor");
+  for (const x of ["write", "edit", "apply_patch", "brain_dono__propor", "brain_dono__propor_edicao", "brain_dono__propor_skill", "brain_dono__propor_script", "brain_dono__propor_arquivo", "brain_dono__aprender"]) { assert.ok(dev.deny.includes(x), x); assert.ok(!dev.allow.includes(x), x); }
+  assert.ok(!dev.deny.includes("brain_dono__propor_cron"));
+  assert.ok(tools(comChat(true), "dono--outro").allow.includes("write"));
 });
 
 test("Revy de produção com um agente de número: a conta da Revy continua a mesma, sem QR novo", () => {

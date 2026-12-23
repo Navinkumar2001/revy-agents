@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { raizDoMotor } from "../../comum/raizes.mjs";
-import { FRASE_BARRADO_NA_DELEGACAO } from "../delegacao.mjs";
+import { FRASE_BARRADO_NA_DELEGACAO, FRASE_SO_LEITURA_DO_CHAT } from "../delegacao.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../../testes/banco-teste.mjs";
 
 const PLUGIN = pathToFileURL(join(raizDoMotor(), "ops", "agente", "plugin", "index.js")).href;
@@ -85,6 +85,20 @@ test("tarefa_*: a chave é a da conversa do contexto, nunca a do modelo; sem con
   ]);
   assert.deepEqual(r.find((x) => x?.params)?.params, { numero: 3, chave: "agent:bia--zq-a:telegram:direct:1" });
   assert.deepEqual(sem.find((x) => x?.params)?.params, { numero: 3, chave: null });
+});
+
+test("pergunta vinda do chat das tarefas: o agente chamado não grava; com o chat desligado, ou de outra origem, grava como sempre", (t) => {
+  const ws = montar(t), chamadas = [[zqC, "write", { path: "a.md" }], [zqC, "brain_bia__propor_edicao", {}], [zqC, "brain_bia__propor_cron", {}], [zqC, "brain_bia__aprender", {}], [zqDVazia, "edit", {}], [zqC, "brain_bia__ler", {}], [painelDoA, "write", { path: "a.md" }], [revyNoPainel, "write", { path: "a.md" }]];
+  const barra = () => rodar(ws, chamadas).map((r) => motivos(r).includes(FRASE_SO_LEITURA_DO_CHAT));
+  assert.deepEqual(barra(), Array(8).fill(false));
+  const ligar = (id) => {
+    writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: { desenvolvedor: true } }));
+    writeFileSync(join(ws, "config", "agentes.json"), JSON.stringify({ agentes: { "zq-a": { nome: "ZQ-A", esteira: {} }, "zq-c": { nome: "ZQ-C" }, "zq-e": { nome: "ZQ-E", esteira: {} }, [id]: { nome: id, esteira: { chat: true } } } }));
+  };
+  ligar("zq-a");
+  assert.deepEqual(barra(), [true, true, true, true, true, false, false, false]);
+  ligar("zq-e");
+  assert.deepEqual(barra(), [false, false, false, false, true, false, false, false], "origem ilegível conta como se fosse do chat");
 });
 
 test("sessão aberta por outro agente: comando, script e prospecção barrados (a Revy chamada também); fora dela, não", (t) => {

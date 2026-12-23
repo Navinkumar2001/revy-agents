@@ -137,11 +137,11 @@ test("timer: Claude (assinatura) leva a conta do bloco, ou a padrão da prospec�
   assert.equal(conversas.todas.get(ID).contaClaude, "pessoal1");
 });
 
-function painel(t, { enviarClaude, enviar = async () => {}, env = {}, estado, ...opcoes } = {}) {
+function painel(t, { enviarClaude, enviar = async () => {}, env = {}, estado, tarefas, ...opcoes } = {}) {
   const r = raiz(t, opcoes), registros = [], falsas = conversasFalsas(), conversas = { todas: falsas.todas, registrar: (p, e, o) => { registros.push(e); return falsas.registrar(p, e, o); } }, fila = filaEmMemoria(), pedidos = [], entregues = [];
   let relogio = T;
   const claudeCode = { enviar: async (p) => { pedidos.push(p); return enviarClaude ? enviarClaude(p) : { mensagem: "Enfileirei 12 aberturas." }; }, ...(estado && { estado }) };
-  const executor = criarRotinasNoChat({ raiz: r, fila, conversas, claudeCode, enviar: async (d, texto) => { entregues.push([d, texto]); await enviar(d, texto); }, agora: () => relogio, env: { PAINEL_DOMINIO: "painel.exemplo.test", ...env } });
+  const executor = criarRotinasNoChat({ raiz: r, fila, conversas, claudeCode, enviar: async (d, texto) => { entregues.push([d, texto]); await enviar(d, texto); }, agora: () => relogio, env: { PAINEL_DOMINIO: "painel.exemplo.test", ...env }, ...(tarefas && { tarefas }) });
   const chat = chatDasRotinas({ raiz: r, conversas, fila, novoId: () => ID });
   return { r, conversas, registros, fila, pedidos, entregues, executor, chat, andar: (ms) => { relogio += ms; } };
 }
@@ -158,6 +158,14 @@ test("painel: roda o pedido no Claude Code na conversa da rotina, grava a respos
   assert.deepEqual([aviso.tipo, aviso.titulo, aviso.texto, aviso.link], ["rotina", "Prospecção da manhã", "Enfileirei 12 aberturas.", `/conversa?abrir=${ID}`]);
   assert.equal(await p.executor.tique(), "vazio", "um item roda uma vez");
   assert.ok(readFileSync(arquivoCronsLog(p.r), "utf8").includes(`"conversa":"${ID}"`));
+});
+
+test("painel: a rotina do chat das tarefas leva o soLe dela e as ferramentas de tarefa que o painel der", async (t) => {
+  const pedidas = [], p = painel(t, { tarefas: (o) => { pedidas.push(o); return { tarefas: "as da rotina" }; }, crons: [{ ...CRON, soLe: true }] });
+  await p.chat.enfileirar(CRON, { agora: T });
+  assert.equal(await p.executor.tique(), "feito");
+  assert.deepEqual([p.pedidos[0].rotina.soLe, p.pedidos[0].tarefas], [true, "as da rotina"]);
+  assert.deepEqual([pedidas[0].pedido, pedidas[0].conversa, pedidas[0].agente], [CRON.pedido, ID, CRON.agente]);
 });
 
 test("painel: agente ocupado (409) tenta de novo em 2 min sem gastar tentativa; depois de 1 h desiste e diz na conversa", async (t) => {

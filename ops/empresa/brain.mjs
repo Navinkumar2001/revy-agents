@@ -27,6 +27,7 @@ import { criarFila, filaEmMemoria } from "./fila.mjs";
 import { riscosDaRotina, validarAcoes, versaoDaRotina } from "../aprovacao/rotinas.mjs";
 import { registrarSinal } from "./sinais.mjs";
 import { anotarRecusaDeSkill } from "./preferencias.mjs";
+import { chatLigado } from "../esteira/tarefas-tools.mjs";
 import { ehDesenvolvedor } from "../pessoas/pessoa.mjs";
 import { comConf, ehMemoria, gravarFato, removerLinha, renovarLinha, vencidos } from "./memoria.mjs";
 import { TIPOS, UNICOS, escreverFato, lerFato } from "./fatos.mjs";
@@ -603,6 +604,8 @@ export async function proporCron(raiz, opcoes = {}) {
     acoes: comEfeito,
     ...(riscos.length ? { riscos } : {}),
     ...(id ? { muda: id } : {}),
+    // Nascida no agente do chat das tarefas, que só lê: a rotina também só lê, mesmo que o chat seja desligado depois.
+    ...(chatLigado(raiz, doAgente) ? { soLe: true } : {}),
     criadaEm: new Date(agora).toISOString(),
     estado: "pendente",
   };
@@ -927,6 +930,7 @@ function aplicarCron(raiz, proposta, { por, agora, direto = false }) {
   };
   // Mudar pela conversa não religa a rotina que o dono desligou na tela.
   if (antiga >= 0 && lista[antiga].ligada === false) entrada.ligada = false;
+  if (proposta.soLe === true || (antiga >= 0 && lista[antiga].soLe === true)) entrada.soLe = true;
   if (antiga >= 0) lista[antiga] = entrada; else lista.push(entrada);
   mkdirSync(dirname(arquivo), { recursive: true });
   gravarAtomico(arquivo, JSON.stringify(lista, null, 2) + "\n");
