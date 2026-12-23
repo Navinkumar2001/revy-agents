@@ -8,10 +8,10 @@ const LIMITE_MOTIVO = 200;
 export const uma = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
 
 // https://<dominio>/conversa?abrir=<conversa>, com o PAINEL_DOMINIO sem espaços e em minúsculas, como o painel lê. Sem domínio: null.
-export function linkDoCard(conversa, env = process.env) {
+export const linkDoCard = (conversa, env = process.env) => (conversa ? linkDoPainel(`/conversa?abrir=${encodeURIComponent(conversa)}`, env) : null);
+export function linkDoPainel(caminho, env = process.env) {
   const dominio = String(env?.PAINEL_DOMINIO ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
-  if (!dominio || !conversa) return null;
-  return `https://${dominio}/conversa?abrir=${encodeURIComponent(conversa)}`;
+  return dominio && caminho ? `https://${dominio}${caminho}` : null;
 }
 
 // Uma linha só: espaços e quebras juntados, motivo cortado em 200 caracteres. Outro estado: null.
@@ -57,9 +57,11 @@ export function textoDaPergunta(card, lista, { link = null } = {}) {
  * `avisarAgente` (o `avisar` de ops/operacao/aviso-de-agente.mjs): depois do Telegram, que segue igual, o mesmo evento vai ao
  * push e ao sino do dono do card, como o de qualquer agente (veja `alemDoTelegram`).
  */
-export function criarAvisos({ enviarAoDono, enviarPeloAgente = null, cardDe = null, ligado = () => false, env = process.env, segredos = segredosPadrao, avisarAgente = null } = {}) {
-  const metodos = soTelegram({ enviarAoDono, enviarPeloAgente, cardDe, ligado, env, segredos });
-  return avisarAgente ? alemDoTelegram(metodos, { avisarAgente, cardDe, segredos }) : metodos;
+// `caminhoDe(card)`: onde a tarefa nascida no chat abre (caminho.mjs), ou null para a conversa do card, que vale também se ele falhar.
+export function criarAvisos({ enviarAoDono, enviarPeloAgente = null, cardDe = null, ligado = () => false, env = process.env, segredos = segredosPadrao, avisarAgente = null, caminhoDe = null } = {}) {
+  const caminho = async (card) => { try { return card ? (await caminhoDe?.(card)) ?? null : null; } catch { return null; } };
+  const metodos = soTelegram({ enviarAoDono, enviarPeloAgente, cardDe, ligado, env, segredos, caminho, comCaminho: caminhoDe !== null });
+  return avisarAgente ? alemDoTelegram(metodos, { avisarAgente, cardDe, segredos, caminho }) : metodos;
 }
 
 // O título curto de cada evento do card no push e no sino (o Telegram tem os dele, acima). Sem o texto da conversa.
@@ -86,12 +88,13 @@ export function tituloDoPushDoCard(card, evento) {
 // Os avisos do card também no push e no sino. O Telegram sai antes e devolve o de sempre; o resto nunca muda o resultado nem
 // lança. `dizer` só vai além do Telegram com `{ evento }` (conferir, no-ar); sem ele é uma linha solta, só no Telegram.
 // O aviso de agente decide o sino: pergunta, plano, PR pronta e travou o sino lê do card (GET /api/esteira/esperando), o resto vai ao Para saber.
-function alemDoTelegram(metodos, { avisarAgente, cardDe, segredos }) {
+function alemDoTelegram(metodos, { avisarAgente, cardDe, segredos, caminho }) {
   const limpo = (t) => uma(mascarar(t, segredos()));
   const avisar = async (card, evento, titulo, { noSino = true } = {}) => {
     try {
       if (!card?.conversa) return;
-      await avisarAgente({ pessoa: card.pessoa ?? null, agente: card.agente ?? null, evento, titulo: limpo(titulo ?? TITULO_DO_EVENTO[evento]({ titulo: uma(card.titulo) })), tituloDoPush: limpo(tituloDoPushDoCard(card, evento)), conversa: card.conversa, noSino });
+      const link = await caminho(card);
+      await avisarAgente({ pessoa: card.pessoa ?? null, agente: card.agente ?? null, evento, titulo: limpo(titulo ?? TITULO_DO_EVENTO[evento]({ titulo: uma(card.titulo) })), tituloDoPush: limpo(tituloDoPushDoCard(card, evento)), conversa: card.conversa, noSino, ...(link && { link }) });
     } catch { /* cortesia: o Telegram já saiu */ }
   };
   return {
@@ -117,7 +120,8 @@ function alemDoTelegram(metodos, { avisarAgente, cardDe, segredos }) {
   };
 }
 
-function soTelegram({ enviarAoDono, enviarPeloAgente, cardDe, ligado, env, segredos }) {
+function soTelegram({ enviarAoDono, enviarPeloAgente, cardDe, ligado, env, segredos, caminho, comCaminho }) {
+  const linkDe = async (card, conversa = card?.conversa) => linkDoPainel(await caminho(card), env) ?? linkDoCard(conversa, env);
   const peloAgente = async (card, texto, foco = false) => {
     if (!card || !enviarPeloAgente) return false;
     try { return (await enviarPeloAgente(card, texto, { foco })) === true; } catch { return false; }
@@ -125,20 +129,20 @@ function soTelegram({ enviarAoDono, enviarPeloAgente, cardDe, ligado, env, segre
   const ligadoAoTelegram = (card) => { try { return Boolean(card) && ligado(card.numero) === true; } catch { return false; } };
   // Pelo bot do agente do card, se ele tem; senão pelo principal.
   const enviar = async (card, texto, foco = false) => { if (!(await peloAgente(card, texto, foco))) await enviarAoDono(texto); };
-  const comLink = (texto, conversa) => { const limpo = uma(mascarar(texto, segredos())); const link = linkDoCard(conversa, env); return link ? `${limpo} ${link}` : limpo; };
+  const comLink = async (texto, card, conversa) => { const limpo = uma(mascarar(texto, segredos())); const link = await linkDe(card, conversa); return link ? `${limpo} ${link}` : limpo; };
   const nunca = async (fn) => { try { return await fn(); } catch (e) { return { erro: String(e?.message ?? e) }; } };
   return {
     // Uma linha solta (está no ar, não subiu) com o link do card. Nunca lança.
     dizer: (texto, conversa) => nunca(async () => {
       let card = null;
-      if (cardDe && enviarPeloAgente) { try { card = await cardDe(conversa); } catch { card = null; } }
-      await enviar(card, comLink(texto, conversa));
+      if (cardDe && (enviarPeloAgente || comCaminho)) { try { card = await cardDe(conversa); } catch { card = null; } }
+      await enviar(card, await comLink(texto, card, conversa));
       return { enviado: true };
     }),
     depois: (antes, depois) => nunca(async () => {
       const estadoAntes = typeof antes === "string" ? antes : antes?.estado;
       if (depois?.estado === estadoAntes) return { enviado: false };
-      const texto = textoDoAviso(depois, { link: linkDoCard(depois?.conversa, env), segredos: segredos() });
+      const texto = textoDoAviso(depois, { link: await linkDe(depois), segredos: segredos() });
       if (!texto) return { enviado: false };
       await enviar(depois, texto, true);
       return { enviado: true };
@@ -148,16 +152,16 @@ function soTelegram({ enviarAoDono, enviarPeloAgente, cardDe, ligado, env, segre
     pergunta: (card, lista, { emFundo = false } = {}) => nunca(async () => {
       const noTelegram = ligadoAoTelegram(card);
       if (!emFundo && !noTelegram) return { enviado: false };
-      if (await peloAgente(card, mascarar(textoDaPergunta(card, lista, { link: linkDoCard(card?.conversa, env) }), segredos()), true)) return { enviado: true };
+      if (await peloAgente(card, mascarar(textoDaPergunta(card, lista, { link: await linkDe(card) }), segredos()), true)) return { enviado: true };
       if (!emFundo) return { enviado: false };
       const texto = (lista ?? []).map((p) => p?.question).filter(Boolean).join(" ");
-      await enviarAoDono(comLink(`Pergunta: ${card?.titulo}: ${texto}`, card?.conversa));
+      await enviarAoDono(await comLink(`Pergunta: ${card?.titulo}: ${texto}`, card));
       return { enviado: true };
     }),
     // O plano esperando aprovação, quando o dono toca o card pelo Telegram: ele aprova ou pede mudança por lá. Só pelo bot do agente.
     plano: (card) => nunca(async () => {
       if (!ligadoAoTelegram(card)) return { enviado: false };
-      const link = linkDoCard(card?.conversa, env);
+      const link = await linkDe(card);
       const texto = `${tx`Card #${card.numero}: o plano de "${uma(card.titulo)}" está pronto para você aprovar.`}${link ? ` ${link}` : ""}\n\n${tx`Responda "aprovar" para seguir, ou "#${card.numero}" e o que mudar.`}`;
       return { enviado: await peloAgente(card, mascarar(texto, segredos()), true) };
     }),

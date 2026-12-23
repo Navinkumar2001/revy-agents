@@ -398,6 +398,8 @@ export function criarChatDeTarefas(d) {
     guardar: () => (ligado ? { rosto: $('tarefas-rosto').querySelector('img').getAttribute('src'), nome: d.agente().nome, quadro: tx('Quadro'), exemplos: EXEMPLOS.map(([ic, frase]) => [TRACOS[ic], frase]) } : null),
     /** Trocou de conversa: o que era da outra sai. A tarefa ligada fica com a conversa dela. */
     trocar() { limpar(); pintarLigada(); },
+    /** O popup que o aviso pediu (?popup=N). Fechado, o foco volta ao campo. */
+    abrirPopup(numero) { if (ligado && Number.isSafeInteger(numero) && numero > 0) abrirTarefa(numero, $('pedido')); },
     abrirCom(id, numero) { if (Number.isSafeInteger(numero) && numero > 0) { aLigar = { id, numero }; ligarDoEndereco(); } },
     /** A dica do campo, ou '' sem tarefa ligada e com conversa começada. */
     dica(vazia) { const l = ligada(); return l ? dicaDaLigada(tarefa(l.numero)) : ligado && vazia ? tx('Novo pedido: o que você quer que eu faça?') : ''; },

@@ -138,14 +138,19 @@ const DO_CARD = {
   comentario: (c) => [tx`Comentário na PR: ${c.titulo}`, tx('Alguém comentou na PR. Veja na conversa do card.')],
   travou: (c) => [tx`Travou: ${c.titulo}`, tx('Veja o motivo na conversa do card e retome.')],
 };
+// A tarefa nascida no chat (`link`) abre com o popup dela: o que fazer é ali, não numa conversa do card.
+const NA_TAREFA = {
+  pergunta: () => tx('Responda na tarefa.'), aprovar: (c) => (c.comTela === true ? tx('Leia o plano, veja a tela e aprove.') : tx('Leia o plano e aprove.')),
+  'pr-pronta': () => tx('Revise e mande para a main.'), comentario: () => tx('Veja o que comentaram.'), travou: () => tx('Veja o motivo e retome.'),
+};
 export const CARD_NO_SINO = Object.freeze(Object.keys(DO_CARD));
 export const cardNoSino = (c) => Boolean(c) && CARD_NO_SINO.includes(c.tipo) && !(c.tipo === 'travou' && c.parado === true);
 export function itemDoCardEsperando(c, { agentes = {}, agora = Date.now() } = {}) {
   const rosto = agenteDe(c.agente, agentes), quem = { ...rosto, foto: `/personagens/${rosto.cor}-rosto.png` };
-  const [titulo, fazer] = DO_CARD[c.tipo](c), criado = Date.parse(c.atualizado ?? '') || 0, quando = ha(c.atualizado, agora);
+  const link = linkSeguro(c.link), [titulo, naConversa] = DO_CARD[c.tipo](c), fazer = link ? NA_TAREFA[c.tipo](c) : naConversa, criado = Date.parse(c.atualizado ?? '') || 0, quando = ha(c.atualizado, agora);
   const conversa = typeof c.conversa === 'string' && /^[0-9a-f-]{8,64}$/i.test(c.conversa) ? c.conversa : null;
   return { chave: `card-${c.numero}-${c.tipo}`, tipo: 'card', quem, titulo: ponto(titulo), fazer, citacao: null, mais: null,
-    pri: { rotulo: tx('Abrir conversa'), acao: 'link', href: conversa ? `/conversa?abrir=${encodeURIComponent(conversa)}` : '/conversa' }, sec: null,
+    pri: { rotulo: link ? tx('Abrir a tarefa') : tx('Abrir conversa'), acao: 'link', href: link ?? (conversa ? `/conversa?abrir=${encodeURIComponent(conversa)}` : '/conversa') }, sec: null,
     onde: quando ? `${quem.nome} · ${quando}` : quem.nome, vence: null, criado, card: { numero: c.numero, atualizado: c.atualizado ?? null } };
 }
 // Link do servidor: só caminho deste painel ("/prospeccao?…"), nunca outro site nem javascript:.
@@ -219,7 +224,7 @@ export function itemDoAviso(a, { novo = false, agentes = {} } = {}) {
     const fazer = [tipos.length ? tx`Antes: ${tipos.join(' · ')}.` : '', longo ? `${texto.slice(0, 160).trimEnd()}…` : texto].filter(Boolean).join('\n');
     const link = linkSeguro(a.link);
     return { chave: `aviso-${a.id}`, tipo: 'aviso', quem, titulo: ponto(maiuscula(a.titulo)), fazer, citacao: null, mais: longo ? { rotulo: tx('Ver tudo'), texto } : null,
-      pri: link ? { rotulo: /^\/prospeccao/.test(link) ? tx('Ver no Quadro') : tx('Abrir conversa'), acao: 'link', href: link } : null, sec: null, onde: `${quem.nome} · ${hora}`, vence: null, novo, falhou: false };
+      pri: link ? { rotulo: /^\/prospeccao/.test(link) ? tx('Ver no Quadro') : /[?&](popup|tarefa)=\d/.test(link) ? tx('Abrir a tarefa') : tx('Abrir conversa'), acao: 'link', href: link } : null, sec: null, onde: `${quem.nome} · ${hora}`, vence: null, novo, falhou: false };
   }
   if (a.tipo === 'rotina') titulo = tx`A rotina ${a.titulo} terminou.`;
   else if (a.tipo === 'lembrete') titulo = linhas.length === 1 && linhas[0].length <= 140 && /^(?:lembrete|reminder)/i.test(linhas[0]) ? ponto(linhas.shift()) : tx`Lembrete: ${ponto(minuscula(a.titulo))}`;

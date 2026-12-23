@@ -14,7 +14,7 @@ import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome(), FOTOS = process.env.CHAT_TAREFAS_FOTOS, sem = { skip: !CHROME, timeout: 180_000 };
 const MIN = 60_000, AGORA = Date.now(), em = (min) => new Date(AGORA + min * MIN).toISOString();
-const CHAT = '11111111-1111-4111-8111-111111111111', OUTRA = '22222222-2222-4222-8222-222222222222', DO_CARD = '33333333-3333-4333-8333-333333333333';
+const CHAT = '11111111-1111-4111-8111-111111111111', OUTRA = '22222222-2222-4222-8222-222222222222', DO_CARD = '33333333-3333-4333-8333-333333333333', DA_TAREFA = '44444444-4444-4444-8444-000000000001';
 const PAPEL = { pm: 'PM', designer: 'Designer', dev: 'Dev', reviewer: 'Reviewer', seguranca: 'Segurança', qa: 'QA' };
 const T = (numero, titulo, x = {}) => ({ numero, titulo, repo: 'acme/loja', conversa: `44444444-4444-4444-8444-${String(numero).padStart(12, '0')}`, estado: 'fazendo', etapa: 'dev', atualizado: em(numero - 30), acao: null, motivo: null, pr: null, progresso: { frase: 'Escrevendo o código, parte 3 de 4' }, esperandoVoce: Boolean(x.acao), ...x, papeis: (x.papeis ?? ['dev']).map((id) => ({ id, nome: PAPEL[id] })) });
 const criada = (t, min) => ({ id: `criada-${t.numero}`, numero: t.numero, titulo: t.titulo, tipo: 'criada', quando: em(min), aberto: false });
@@ -73,19 +73,24 @@ async function pagina(t, casa, mundo, { largura = 1440, altura = 900, tema = 'da
   const p = await ctx.newPage(); p.setDefaultTimeout(15_000);
   p.on('pageerror', (e) => mundo.erros.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) mundo.erros.push(m.text()); });
   const conversas = () => [{ id: CHAT, titulo: 'Loja de dezembro', agente: 'dev', quando: em(-4), mensagens: mundo.falas }, { id: OUTRA, titulo: 'App do motorista', agente: 'dev', quando: em(-90), mensagens: FALAS.slice(0, 2) }, { id: DO_CARD, titulo: 'Um card antigo', agente: 'dev', quando: em(-200), mensagens: [{ role: 'user', texto: 'faz isso', quando: AGORA - 200 * MIN }, { role: 'assistant', texto: 'Entendi.', quando: AGORA - 199 * MIN }] }];
+  // A conversa própria da tarefa 1, que nasceu no chat: a lista só a traz para quem está com ela aberta (`com`), ou com o chat apagado.
+  const daTarefa = () => ({ id: DA_TAREFA, titulo: tarefas[0].titulo, agente: 'dev', quando: em(-20), mensagens: [{ role: 'user', texto: 'cupom', quando: AGORA - 20 * MIN }], ...(!mundo.semChat && { doChat: CHAT }) });
+  const listar = (com) => [...conversas().filter((x) => !mundo.semChat || x.id !== CHAT), ...(mundo.semChat || com === DA_TAREFA ? [daTarefa()] : [])];
   await p.route(/\/api\/(esteira|conversas|claude-code\/mensagem)/, async (r) => {
     const req = r.request(), u = new URL(req.url()), rota = u.pathname;
     const json = (corpo, status = 200) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ csrf: 'x', ...corpo }) });
     if (req.method() === 'POST') { const corpo = req.postDataJSON(); mundo.posts.push([rota, corpo]); const x = await mundo.responder?.(rota, corpo); return json(x?.corpo ?? { ok: true, id: corpo?.id }, x?.status); }
     mundo.gets.push(rota + u.search);
     const c = u.searchParams.get('conversa') ?? u.searchParams.get('id');
-    const daConversa = () => (c === CHAT ? mundo.dados : c === DO_CARD ? { ...vazio, deCard: true } : vazio);
+    const daConversa = () => (c === CHAT ? mundo.dados : c === DO_CARD || c === DA_TAREFA ? { ...vazio, deCard: true } : vazio);
     if (rota === '/api/esteira/conversa') return json(daConversa());
     if (rota === '/api/esteira/cards') return json({ cards: mundo.cards ?? [...mundo.dados.tarefas.map((x) => ({ ...x, origem: CHAT })), { ...T(9, 'Um card antigo', { estado: 'feito' }), conversa: DO_CARD }] });
     if (rota === '/api/esteira/card' && u.searchParams.get('numero')) return json(mundo.card);
+    if (rota === '/api/esteira/card' && c === DA_TAREFA) return json({ card: { ...tarefas[0], origem: CHAT, agente: 'dev' }, etapas: [], respostas: 1 });
     if (rota === '/api/esteira/card') return c === DO_CARD ? json({ card: { ...T(9, 'Um card antigo', { estado: 'feito' }), conversa: DO_CARD, agente: 'dev' }, etapas: [], respostas: 1 }) : json({ erro: 'Card não encontrado.' }, 404);
     if (rota === '/api/esteira/opcoes') return json({ modelos: [] });
-    if (rota === '/api/conversas') return c ? json({ conversa: { id: c, agente: 'dev', ...(mundo.comTarefas !== false && daConversa()) } }) : json({ conversas: mundo.semConversas ? [] : conversas() });
+    if (rota === '/api/conversas') return c ? json({ conversa: { id: c, agente: 'dev', ...(mundo.comTarefas !== false && daConversa()) } }) : json({ conversas: mundo.semConversas ? [] : listar(u.searchParams.get('com')) });
+    if (rota === '/api/esteira/esperando') return json({ itens: mundo.esperando ?? [] });
     return json({ ok: true });
   });
   mundo.ir = async (x = id) => { await p.goto(`${casa.url}/conversa?agente=dev${x ? `&abrir=${x}` : ''}`); await p.waitForSelector('#workspace:not(.carregando)', { state: 'attached' }); };
@@ -314,6 +319,44 @@ test('com o popup de verdade: tocar no cartão abre, "Falar no chat" fecha e lig
   assert.equal(await p.locator('#tarefa-ligada span').innerText(), tarefas[0].titulo);
   assert.equal(await p.evaluate(() => document.activeElement.id), 'pedido');
   assert.deepEqual(m.erros, []);
+});
+
+const naLista = (p) => p.evaluate(() => [...document.querySelectorAll('#historico .hist-item')].map((n) => [n.dataset.id.slice(0, 4), n.querySelector('.hist-abrir')?.getAttribute('aria-current') ?? '']));
+
+test('a conversa própria da tarefa: aberta, a lista acende o chat; a recarga fica nela; apagar o chat a traz de volta', sem, async (t) => {
+  const casa = await subir(t), m = {}, p = await pagina(t, casa, m);
+  assert.deepEqual(await naLista(p), [['1111', 'true'], ['2222', ''], ['3333', '']]);
+  await m.ir(DA_TAREFA); await p.waitForSelector('#painel-chat.com-card');
+  assert.deepEqual(await naLista(p), [['1111', 'true'], ['2222', ''], ['3333', '']]);
+  assert.equal(await p.locator('#conversa .cv-msg.user').first().innerText().then((x) => x.includes('cupom')), true);
+  await m.ir(''); await p.waitForSelector('#painel-chat.com-card'); assert.deepEqual((await naLista(p))[0], ['1111', 'true']);
+  await foto(p, 'conversa-da-tarefa-1440');
+  // De volta ao chat pela lista, e depois para outra: nada sobra aceso nem na lista.
+  await p.locator(`#historico [data-id="${CHAT}"] .hist-abrir`).click(); await p.waitForSelector('.ch-ct');
+  await p.locator(`#historico [data-id="${OUTRA}"] .hist-abrir`).click();
+  assert.deepEqual(await naLista(p), [['1111', ''], ['2222', 'true'], ['3333', '']]);
+  // O chat some da lista e do banco: a conversa da tarefa vira um item.
+  await p.locator(`#historico [data-id="${CHAT}"]`).hover(); await p.locator(`#historico [data-id="${CHAT}"] .hist-apagar`).click();
+  m.semChat = true; await p.locator('#pedido').click(); // sem o foco, o aviso com Desfazer vai embora e a conversa é apagada
+  await p.waitForFunction((id) => document.querySelector(`#historico [data-id="${id}"]`), DA_TAREFA);
+  assert.deepEqual((await naLista(p)).map(([id]) => id).sort(), ['2222', '3333', '4444']);
+  assert.deepEqual(m.erros, []);
+});
+
+test('o sino: tarefa do chat abre o chat com o popup; sem o chat, o quadro; card da tela, a conversa dele', sem, async (t) => {
+  const casa = await subir(t), noChat = `/conversa?agente=dev&abrir=${CHAT}&popup=1`, item = (numero, titulo, x) => ({ numero, titulo, tipo: 'travou', agente: 'dev', atualizado: em(-3), ...x });
+  const m = { esperando: [item(1, 'Cupom', { conversa: DA_TAREFA, link: noChat }), item(9, 'Um card antigo', { conversa: DO_CARD })] }, p = await pagina(t, casa, m, { id: OUTRA });
+  m.card = { card: { ...tarefas[0], origem: CHAT, agente: 'dev' }, etapas: [], respostas: 0, tickets: [], eventos: [], comentarios: [], arquivos: {}, criterios: [], perguntas: null };
+  await p.locator('#notif-botao').click();
+  const links = p.locator('a.notif-pri[href*="abrir="]');
+  await links.first().waitFor();
+  assert.deepEqual(await links.evaluateAll((l) => l.map((a) => [a.textContent.trim(), a.getAttribute('href')])), [['Abrir a tarefa', noChat], ['Abrir conversa', `/conversa?abrir=${DO_CARD}`]]);
+  await links.first().click();
+  await p.waitForSelector('dialog[open]'); await p.waitForSelector('.ch-ct');
+  assert.equal(await p.locator('dialog[open] h2').first().innerText(), tarefas[0].titulo);
+  assert.ok(!p.url().includes('popup=')); assert.deepEqual((await naLista(p))[0], ['1111', 'true']);
+  await p.keyboard.press('Escape'); await p.waitForFunction(() => !document.querySelector('dialog[open]'));
+  m.semChat = true; await p.goto(casa.url + noChat); await p.waitForURL('**/quadro?agente=dev&tarefa=1');
 });
 
 test('a segunda visita já abre com o topo e os exemplos do chat, antes da rede', sem, async (t) => {

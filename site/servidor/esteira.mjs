@@ -18,6 +18,7 @@ import { localizarArquivo } from "./arquivos.mjs";
 import { CONFERENCIAS, DA_REVISAO, MAX_DESIGN, ehFecho, lerQa, lerReview, lerTickets, precisa } from "../../ops/esteira/etapas.mjs";
 import { avisoInterno, linhaDaEtapa } from "../../ops/esteira/voz.mjs";
 import { cardDaEspera } from "../../ops/esteira/lugar.mjs";
+import { caminhosDasTarefas } from "../../ops/esteira/caminho.mjs";
 import { acaoDe, avisosDoCard, papeisDe } from "../../ops/esteira/conversa-do-chat.mjs";
 import { criarConfirmacoes } from "../../ops/esteira/confirmacoes.mjs";
 import { comentariosDoHtml, lerPlano, versaoDoPlano } from "../../ops/esteira/plano.mjs";
@@ -467,7 +468,9 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       if (tipo === "aprovar") item.comTela = !c.limpoEm && designDoCard(raiz, c.numero) !== null;
       itens.push(item);
     }
-    return { itens };
+    // A tarefa nascida no chat abre lá, com o popup dela (ops/esteira/caminho.mjs). Sem isso, a conversa do card.
+    let links = new Map(); try { links = await caminhosDasTarefas({ raiz, banco }, lista); } catch { /* o aviso vale mais que o atalho */ }
+    return { itens: itens.map((i) => (links.has(i.numero) ? { ...i, link: links.get(i.numero) } : i)) };
   }
 
   async function vps(dono) {

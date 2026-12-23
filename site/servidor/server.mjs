@@ -47,6 +47,7 @@ import { criarExecutorDeRotinas } from '../../ops/rotinas/executor-claude.mjs';
 import { filaNoBanco } from '../../ops/rotinas/fila.mjs';
 import { criarGitHub } from '../../ops/rotinas/github.mjs';
 import { criarAvisos } from '../../ops/esteira/avisos.mjs';
+import { caminhoDaTarefa } from '../../ops/esteira/caminho.mjs';
 import { criarLeitorDoDeploy } from '../../ops/operacao/estado-do-deploy.mjs';
 import { criarLeitorGitHub } from '../../ops/esteira/vigia.mjs';
 import { enviosDoMotor } from '../../ops/aprovacao/envios-do-motor.mjs';
@@ -439,7 +440,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     enviarPeloAgente: async (card, texto, { foco = false } = {}) => { const foi = await peloBotDoAgente(card.pessoa, card.agente, texto); if (foi && foco) marcarFoco(raiz, card.agente, card.numero, agora()); return foi; },
     cardDe: cardDe(bancoEsteira), ligado: (numero) => cardLigado(raiz, numero),
     // Os eventos do card vão também ao push e ao sino, como os de qualquer agente.
-    avisarAgente: avisoDeAgente.avisar,
+    avisarAgente: avisoDeAgente.avisar, caminhoDe: (card) => caminhoDaTarefa({ raiz, banco: bancoEsteira }, card),
   });
   const esteira = moduloLigado('desenvolvedor', raiz)
     ? (esteiraInjetada ?? criarEsteira({
@@ -1126,7 +1127,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             }
             if (!agente) return json(200,{conversas:await conversas.listar(dono())});
             const quem = dono(); if (!ehDono()) throw erro(403,'Só o dono.');
-            return json(200,{conversas:await conversas.listar(quem,{agente})});
+            // Com o chat das tarefas, a conversa própria da tarefa nascida nele não é um item; `com`: a que a página tem aberta vem mesmo assim.
+            return json(200,{conversas:await conversas.listar(quem,{agente,...(esteiraLigada() && chatLigado(raiz,agente) && {semTarefas:true,com:busca.get('com')})})});
           }
           // Turnos que o agente ainda está respondendo: quem volta à página redesenha a pergunta e a bolha.
           if (caminho === '/api/agente/andamento') {

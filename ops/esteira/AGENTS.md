@@ -61,6 +61,8 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 ## Invariantes
 
 - Card criado pelo chat guarda a conversa de onde veio em `origem`; a `conversa` do card continua sendo a dele (sessão e worktree próprias).
+  Ela não é um item da lista de conversas, e o aviso da tarefa abre o chat com o popup (`caminho.mjs`). Chat apagado: ela volta à lista e o aviso
+  abre o quadro.
   A ordem da fila é `coalesce(ordem, numero)`.
 - No chat, a ferramenta propõe, o servidor pergunta e só o dono confirma. Aprovar plano, cancelar, responder dúvida (criar repo e desfazer inclusive),
   pedir mudança, guardar preferência e retomar o que o dono parou viram uma confirmação gravada. A tela mostra a linha gravada, nunca o texto do

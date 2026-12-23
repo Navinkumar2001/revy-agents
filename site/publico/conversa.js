@@ -320,10 +320,16 @@ function lerEscolhas(id, quando) {
 function lerAtiva() {
   try { const { antiga, atual } = chaves(); localStorage.removeItem(antiga); return localStorage.getItem(atual) || null; } catch { return null; /* sem armazenamento: abre conversa nova */ }
 }
+function eraDeTarefa(id) { try { return Boolean(id) && localStorage.getItem(`${chaves().atual}:tarefa`) === id; } catch { return false; } }
 // A lista vem do banco; banco fora deixa a lista vazia e o aviso na tela.
-async function lerHist(doAgente = agenteId, quieto = false) {
+// A conversa própria de uma tarefa nascida num chat (`doChat`) não é um item da lista: ela abre pelo popup, e a lista acende o chat. O
+// servidor só a manda quando a página diz que está com ela (`com`); se o chat foi apagado, ela volta a ser um item como os outros.
+const chatDaConversa = new Map();
+const doChatVivo = id => { const chat = chatDaConversa.get(id); return chat && !ocultando.has(chat) ? chat : null; };
+async function lerHist(doAgente = agenteId, quieto = false, com = chatLigadoNa(agenteFixo) && doAgente === agenteId ? conversa : null) {
   try {
-    const { conversas } = await pedir('/api/conversas' + (doAgente ? `?agente=${encodeURIComponent(doAgente)}` : ''));
+    const { conversas } = await pedir('/api/conversas' + (doAgente ? `?agente=${encodeURIComponent(doAgente)}${com ? `&com=${encodeURIComponent(com)}` : ''}` : ''));
+    for (const e of conversas) if (typeof e?.doChat === 'string') chatDaConversa.set(e.id, e.doChat); else chatDaConversa.delete(e?.id);
     const itens = conversas.filter(e => e && typeof e.id === 'string' && Array.isArray(e.mensagens) && !ocultando.has(e.id)).map(e => ({ ...e, projeto: typeof e.projeto === 'string' ? e.projeto : undefined }));
     limparErroDoHist(); return { itens };
   } catch (e) { if (!quieto) { erroDoHist = e.message; avisar(e.message); } return { itens: [] }; }
@@ -337,6 +343,8 @@ function gravarHist() {
     const { atual } = chaves();
     if (hist.ativa) localStorage.setItem(atual, hist.ativa);
     else localStorage.removeItem(atual);
+    // A recarga na conversa de uma tarefa: a lista não a traz, e é isto que diz para pedi-la (abrir).
+    if (doChatVivo(hist.ativa)) localStorage.setItem(`${atual}:tarefa`, hist.ativa); else localStorage.removeItem(`${atual}:tarefa`);
   } catch { /* sem armazenamento: o ponteiro fica só na memória */ }
 }
 let naFila = 0;
@@ -445,10 +453,11 @@ function pintarHist() {
   repintandoHist = true;
   lista.replaceChildren();
   repintandoHist = false;
-  contaHist.textContent = hist.itens.length ? String(hist.itens.length) : '';
-  const grupos = conversasPorDia(hist.itens);
+  const naLista = hist.itens.filter(e => !doChatVivo(e.id)), acesa = doChatVivo(conversa) ?? conversa;
+  contaHist.textContent = naLista.length ? String(naLista.length) : '';
+  const grupos = conversasPorDia(naLista);
   const ordem = grupos.flatMap(g => g.itens.map(x => x.conversa.id));
-  const fica = new Set(histTudo ? ordem : ordem.filter((id, i) => i < VISIVEIS || id === conversa || emCurso.has(id)));
+  const fica = new Set(histTudo ? ordem : ordem.filter((id, i) => i < VISIVEIS || id === acesa || emCurso.has(id)));
   const escondidas = ordem.length - fica.size, mais = maisHist;
   mais.hidden = ordem.length <= VISIVEIS;
   mais.textContent = histTudo ? tx('Ver menos') : tx`Ver mais (${escondidas})`;
@@ -458,11 +467,11 @@ function pintarHist() {
     if (!itens.length) continue;
     lista.append(elemento('li', dia, 'sb-dia'));
     for (const { conversa: e, hora } of itens) {
-      const li = elemento('li', undefined, `hist-item${e.id === conversa ? ' atual' : ''}${emCurso.has(e.id) ? ' respondendo' : prontas.has(e.id) ? ' pronta' : ''}`);
+      const li = elemento('li', undefined, `hist-item${e.id === acesa ? ' atual' : ''}${emCurso.has(e.id) ? ' respondendo' : prontas.has(e.id) ? ' pronta' : ''}`);
       li.dataset.id = e.id;
       const abrir = elemento('button', undefined, 'hist-abrir');
       abrir.type = 'button';
-      if (e.id === conversa) abrir.setAttribute('aria-current', 'true');
+      if (e.id === acesa) abrir.setAttribute('aria-current', 'true');
       const zap = canalDeZap(e.canal), meta = elemento('span', undefined, 'hist-meta');
       // A bolinha diz o estado pela cor; a dica e o nome do botão dizem em palavras.
       const bola = bolinhas.has(e.id) ? bolinhas.get(e.id) : chatsEsperando.has(e.id) ? 'voce' : emCurso.has(e.id) ? 'trabalhando' : null;
@@ -494,7 +503,7 @@ function pintarHist() {
       lista.append(li);
     }
   }
-  if (!hist.itens.length) lista.append(elemento('li', tx('Nenhuma conversa ainda. Escreva no chat para começar.'), 'sb-nada'));
+  if (!naLista.length) lista.append(elemento('li', tx('Nenhuma conversa ainda. Escreva no chat para começar.'), 'sb-nada'));
   // A barra (trilho.js) pode mudar a lista de lugar: o blur dessa mudança também não conta.
   repintandoHist = true;
   mostrarConversas({ agente: agenteId ?? 'revy', caixa: caixaHist, trabalhando: emCurso.size > 0 });
@@ -2273,7 +2282,7 @@ const ID_DE_AGENTE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 // Os pedidos saem juntos: /api/agentes, a conversa de ?abrir= e a lista do agente do endereço não esperam um pelo outro
 // (antes eram três idas e voltas em fila). Só a lista de um agente que a conversa de ?abrir= revelou espera a conversa.
 // As tarefas da conversa de ?abrir= já vêm na mesma resposta: a abertura não as pede de novo (conferirConversa).
-let lidasNaAbertura = null;
+let lidasNaAbertura = null, popupPedido = 0;
 async function resolverAgente(pedido, abrirId) {
   const doEndereco = pedido && pedido !== 'revy' && ID_DE_AGENTE.test(pedido) ? pedido : null;
   const registroP = pedir('/api/agentes', undefined, undefined, { junto: true });
@@ -2368,6 +2377,9 @@ async function abrir() {
     // Retoma de onde parou, reusando o id: a conversa ativa volta para a tela.
     skills = await skillsP; // sem skills: o `/` não abre a lista
     hist = { ...(await (resolvido?.lista ?? histP ?? lerHist())), ativa: lerAtiva() };
+    // Com o chat das tarefas, a que o endereço pede ou a que estava aberta pode não vir na lista: só aí há uma leitura a mais.
+    const faltando = chatLigadoNa(agenteFixo) && [q0.get('abrir'), eraDeTarefa(hist.ativa) && hist.ativa].find(id => id && !hist.itens.some(e => e.id === id));
+    if (faltando) { const { itens } = await lerHist(agenteId, true, faltando); if (itens.length) hist.itens = itens; }
     await adotarAndamento(andamentoP);
     const anterior = hist.ativa ? hist.itens.find(e => e.id === hist.ativa) : null;
     if (anterior) mostrar(anterior);
@@ -2392,7 +2404,11 @@ async function abrir() {
       // (uma vez só; decidirDeFora desenha o cartão que faltar ou diz por que não deu).
       const q = new URLSearchParams(location.search), aprov = q.get('aprov'), decisao = q.get('decisao');
       history.replaceState(null, '', enderecoLimpo()); tarefas.abrirCom(abrirId, Number(q.get('tarefa')));
-      if (abrirId !== conversa && hist.itens.some(e => e.id === abrirId)) retomar(abrirId); inicio();
+      const achou = hist.itens.some(e => e.id === abrirId), popup = chatLigadoNa(agenteFixo) ? Number(q.get('popup')) : 0;
+      // O aviso de uma tarefa cujo chat já não existe: o quadro mostra a mesma tarefa.
+      if (popup > 0 && !achou) { location.replace(`/quadro?agente=${encodeURIComponent(agenteId)}&tarefa=${popup}`); return; }
+      if (popup > 0) popupPedido = popup;
+      if (abrirId !== conversa && achou) retomar(abrirId); inicio();
       if (aprov && (decisao === 'aceitar' || decisao === 'recusar')) decidirDeFora(abrirId, aprov, decisao);
     }
     else if (tipo) { nova(); abrirCriacao(tipo); } else if (deTela && dados.tela) {
@@ -2411,6 +2427,7 @@ async function abrir() {
     rolar(true);
     trocouConversa();
     paginaPronta = true; lidasNaAbertura = null; lerBolinhas(true); guardarCedo();
+    if (popupPedido) { tarefas.abrirPopup(popupPedido); popupPedido = 0; }
     apresentar();
   } catch (e) { aberturaFalhou = true; avisar(e.message); }
   controles();
@@ -3243,7 +3260,7 @@ async function recarregarMensagens() {
 // `aoVivo`: a leitura que acompanha um card rodando; a de voltar à aba não soa.
 function aplicarMensagens(id, novo, { aoVivo = false } = {}) {
   if (!novo.itens.length) return;
-  const resumo = itens => JSON.stringify(itens.map(e => [e.id, e.titulo, e.quando])), mudou = resumo(novo.itens) !== resumo(hist.itens);
+  const resumo = itens => JSON.stringify(itens.map(e => [e.id, e.titulo, e.quando, e.doChat])), mudou = resumo(novo.itens) !== resumo(hist.itens);
   hist.itens = novo.itens;
   const daqui = novo.itens.find(e => e.id === id);
   if (daqui) {
@@ -4660,7 +4677,7 @@ function apagarComDesfazer(texto, ids, antes, pos = 0) {
     .then(r => { if (!r.ok) throw new Error(String(r.status)); }).catch(() => naoSalvo({ antes, ids })).finally(soltar);
   mostrarAviso(texto, { ms: 6000, focar: true,
     acao: { texto: tx('Desfazer'), fazer: () => { soltar(); devolver(antes, ids); } },
-    aoSumir: (motivo) => { if (motivo === 'saida') ocultarJa(); else enfileirar('/api/conversas/ocultar', { ids }).finally(soltar); },
+    aoSumir: (motivo) => { if (motivo === 'saida') ocultarJa(); else enfileirar('/api/conversas/ocultar', { ids }).finally(() => { soltar(); if (chatLigadoNa(agenteFixo)) recarregar(); }); }, // as conversas das tarefas dele voltam à lista
     voltarFoco: () => { const itens = listaHist.querySelectorAll('.hist-item .hist-abrir'); return itens[Math.min(pos, itens.length - 1)] ?? $('pedido'); } });
 }
 // A gravação da saída falhou: as conversas seguem no banco. Com a aba escondida, ninguém veria o aviso; ele espera a

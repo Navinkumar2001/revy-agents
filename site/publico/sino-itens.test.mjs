@@ -170,6 +170,7 @@ test('itemDoAviso de agente: rosto e nome do agente (id inventado), os de antes 
   assert.deepEqual([m.quem.nome, m.quem.cor, m.quem.foto], ['Faísca', 'ideias', '/personagens/ideias-rosto.png']);
   assert.deepEqual(m.pri, { rotulo: 'Abrir conversa', acao: 'link', href: '/conversa?abrir=abc' });
   assert.equal(m.falhou, false);
+  assert.equal(itemDoAviso({ id: 't', tipo: 'agente', titulo: 'No ar', quando: 0, link: '/quadro?agente=zq&tarefa=3' }).pri.rotulo, 'Abrir a tarefa');
   const lead = itemDoAviso({ id: 'y', tipo: 'agente', agente: 'zq-sumiu', titulo: 'Lead 3 quer fechar', quando: 0, link: '/prospeccao?agente=zq-sumiu' }, { agentes });
   assert.equal(lead.pri.rotulo, 'Ver no Quadro');
   assert.equal(lead.quem.cor, 'revy', 'agente que sumiu: o rosto padrão');
@@ -187,6 +188,10 @@ test('itemDoCardEsperando: pergunta, plano, PR pronta e comentário vão ao Prec
   assert.deepEqual(m.pri, { rotulo: 'Abrir conversa', acao: 'link', href: `/conversa?abrir=${conversa}` });
   assert.equal(card('aprovar', { comTela: true }).fazer, 'Leia o plano, veja a tela e aprove na conversa.');
   assert.equal(card('pr-pronta', { conversa: 'javascript:x' }).pri.href, '/conversa', 'conversa estranha não vira link');
+  // A tarefa nascida no chat vem com o caminho dela: abre o popup, e a frase não fala da conversa do card. Link de fora não vale.
+  const link = '/conversa?agente=zq&abrir=abc&popup=12';
+  assert.deepEqual([card('travou', { link }).pri, card('travou', { link }).fazer], [{ rotulo: 'Abrir a tarefa', acao: 'link', href: link }, 'Veja o motivo e retome.']);
+  assert.equal(card('travou', { link: '//fora.com/x' }).pri.href, `/conversa?abrir=${conversa}`);
   // Tirado do sino com o ×, volta quando o card muda (pergunta nova, outra rodada).
   assert.notEqual(versaoDe(card('pergunta')), versaoDe(card('pergunta', { atualizado: '2026-12-20T15:09:00Z' })));
   // Travado também espera o dono; o que ele mesmo parou não é alarme e fica fora. Conferir fica no Para saber.
