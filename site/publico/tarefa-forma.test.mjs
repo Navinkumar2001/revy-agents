@@ -18,7 +18,7 @@ test('cada tarefa cai em uma coluna só', () => {
 test('com o dono, a tarefa mostra quem a entregou; na fila e pronta, ninguém', () => {
   assert.deepEqual(papeisDaTarefa({ estado: 'pr-pronta', entregou: 'review', papeis: [] }), ['reviewer']);
   assert.deepEqual(papeisDaTarefa({ estado: 'pr-pronta', entregou: 'qa', papeis: [] }), ['qa']);
-  assert.deepEqual(papeisDaTarefa({ estado: 'pr-pronta', entregou: null, papeis: [] }), []);
+  assert.deepEqual(papeisDaTarefa({ estado: 'pr-pronta', entregou: null, papeis: [] }), ['dev']);
   assert.deepEqual(papeisDaTarefa({ estado: 'fazendo', papeis: p('reviewer', 'seguranca', '__proto__') }), ['reviewer', 'seguranca']);
   assert.deepEqual(papeisDaTarefa({ estado: 'na-fila', papeis: p('dev') }), []);
 });
@@ -53,10 +53,10 @@ test('mover na fila: cada pedido no formato da rota, e null quando ela já está
   assert.deepEqual([v(9, 4), v(4, 7), v(4, null), v(9, null), v(5, 'sobe'), v(4, 5)], [{ antesDe: 4 }, null, 'ultima', null, null, null]);
 });
 
-test('a trilha: a aprovação marca a etapa antes dela, e as puladas somem', () => {
+test('a trilha: esperando a aprovação o anel é do Plano e a Tela já está feita; as puladas somem', () => {
   const e = (etapa, estado) => ({ etapa, estado });
-  assert.deepEqual(trilhaDaTarefa([e('grill', 'feita'), e('produto', 'feita'), e('design', 'pulada'), e('aprovacao', 'agora'), e('dev', 'falta')]).map((x) => [x.nome, x.papel, x.estado]), [['Entender', 'pm', 'feita'], ['Plano', 'pm', 'agora'], ['Código', 'dev', 'falta']]);
-  assert.deepEqual(trilhaDaTarefa([e('review', 'agora'), e('seguranca', 'agora')]).map((x) => x.estado), ['agora', 'agora']);
+  assert.deepEqual(trilhaDaTarefa({ estado: 'spec-para-aprovar', etapa: 'aprovacao', papeis: p('pm'), etapas: [e('grill', 'feita'), e('produto', 'feita'), { ...e('design', 'feita'), ms: 9 }, e('aprovacao', 'agora'), e('dev', 'falta'), e('qa', 'pulada')] }).map((x) => [x.nome, x.papel, x.estado, x.ms]), [['Entender', 'pm', 'feita', null], ['Plano', 'pm', 'agora', null], ['Tela', 'designer', 'feita', 9], ['Código', 'dev', 'falta', null]]);
+  assert.deepEqual(trilhaDaTarefa({ estado: 'fazendo', etapa: 'review', papeis: p('reviewer', 'seguranca'), etapas: [e('review', 'agora'), e('seguranca', 'agora')] }).map((x) => x.estado), ['agora', 'agora']);
   assert.deepEqual(trilhaDaTarefa(null), []);
   assert.equal(agoraNaTrilha({ estado: 'travou', parado: true }), 'pausada'); assert.equal(agoraNaTrilha({ estado: 'spec-para-aprovar' }), 'com você'); assert.equal(agoraNaTrilha({ estado: 'fazendo', progresso: { corrigindo: true } }), 'corrigindo');
 });
