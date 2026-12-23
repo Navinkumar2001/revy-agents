@@ -148,6 +148,46 @@ test('a conversa: cartões no lugar em que nasceram, um pedido aberto, a linha d
   assert.deepEqual(m.erros, []);
 });
 
+// O rosto de quem trabalha pensa como o da resposta (.bt-av.vivo): respira, abre o halo e mostra os três pontinhos.
+test('a linha do que anda mostra que o agente está pensando, em todo papel, sem cortar nem cobrir texto', sem, async (t) => {
+  const casa = await subir(t), papeis = Object.keys(PAPEL), m = { dados: { ...structuredClone(vazio), tarefas: papeis.map((id, i) => T(i + 1, `Tarefa ${i + 1}`, { papeis: [id] })) } };
+  const p = await pagina(t, casa, m, { abrir: false });
+  await p.route(/\/tarefa-popup\.mjs/, (r) => r.fulfill({ contentType: 'text/javascript', body: 'export const abrirTarefa = (n) => { window.pediu = n; };' }));
+  await m.ir(); await p.waitForSelector('.ch-anda');
+  // O balãozinho que passa da lista (ela rola, então corta) ou que fica em cima de alguma letra da linha do que anda.
+  const problemas = () => p.evaluate(() => {
+    const lista = document.querySelector('.ch-anda ul'), ruins = [], textos = [], tw = document.createTreeWalker(document.querySelector('.ch-anda'), NodeFilter.SHOW_TEXT);
+    while (tw.nextNode()) { const r = document.createRange(); r.selectNodeContents(tw.currentNode); textos.push(...[...r.getClientRects()].filter((x) => x.width)); }
+    lista.scrollTop = 0;
+    for (const b of document.querySelectorAll('.ch-anda .bt-pontos')) {
+      const r = b.getBoundingClientRect(), c = lista.getBoundingClientRect(); if (!r.width) continue;
+      if (b === lista.querySelector('.bt-pontos') && (r.top < c.top || r.left < c.left)) ruins.push('cortado');
+      if (textos.some((x) => x.left < r.right && x.right > r.left && x.top < r.bottom && x.bottom > r.top)) ruins.push('em cima do texto');
+    }
+    return ruins;
+  });
+  const visiveis = () => p.locator('.ch-anda .bt-av.vivo .bt-pontos:visible').count();
+  assert.equal(await visiveis(), 1, 'recolhida, a linha tem o dela');
+  await p.locator('.ch-anda summary').click(); await p.waitForTimeout(250);
+  assert.equal(await visiveis(), papeis.length, 'aberta, cada papel tem o seu');
+  for (const letra of [15, 17, 22]) for (const largura of [320, 390, 1440]) {
+    await p.setViewportSize({ width: largura, height: 900 }); await p.evaluate((x) => document.documentElement.style.setProperty('--fs', `${x}px`), letra); await p.waitForTimeout(80);
+    assert.deepEqual(await problemas(), [], `letra ${letra}, largura ${largura}`); assert.deepEqual((await semSobra(p)).fora, []);
+  }
+  await p.evaluate(() => document.documentElement.style.removeProperty('--fs'));
+  for (const tema of ['dark', 'light']) for (const largura of [390, 1440]) { await p.evaluate((x) => { document.documentElement.dataset.theme = x; }, tema); await p.setViewportSize({ width: largura, height: 900 }); await p.waitForTimeout(80); await foto(p, `pensando-${tema}-${largura}`); }
+  // Movimento reduzido (o das páginas de teste): visível e parado. Sem ele, os três se mexem.
+  const mexe = () => p.evaluate(() => { const a = document.querySelector('.ch-anda .bt-av'), nome = (n, x) => getComputedStyle(n, x).animationName; return [nome(a.querySelector('.ag-av')), nome(a, '::before'), nome(a.querySelector('.bt-pontos i'))]; });
+  assert.deepEqual(await mexe(), ['none', 'none', 'none']);
+  await p.emulateMedia({ reducedMotion: 'no-preference' }); assert.deepEqual(await mexe(), ['bt-respira', 'bt-halo', 'bt-ponto']); await p.emulateMedia({ reducedMotion: 'reduce' });
+  await p.locator('.ch-anda li .bt-av').first().click(); await p.waitForFunction(() => window.pediu);
+  // Uma só, sem lista; o plano espera o dono: a linha e o indicador somem sem recarregar.
+  m.dados.tarefas.length = 1; await reler(p); assert.equal(await visiveis(), 1);
+  Object.assign(m.dados.tarefas[0], { estado: 'spec-para-aprovar', acao: { tipo: 'aprovar' }, plano: PLANO });
+  await reler(p); assert.equal(await p.locator('.ch-anda, .ch-ponta .bt-pontos').count(), 0);
+  assert.deepEqual(m.erros, []);
+});
+
 test('abrir não faz pedido a mais; a conversa de um card continua com a tela dela', sem, async (t) => {
   const casa = await subir(t), contar = (m) => m.gets.filter((g) => /^\/api\/(esteira\/(card|cards|conversa|opcoes)\b|conversas\?id=)/.test(g)).map((g) => g.replace(/[?=].*/, '')).sort();
   const m = {}, p = await pagina(t, casa, m);

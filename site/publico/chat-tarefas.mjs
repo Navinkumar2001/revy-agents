@@ -74,6 +74,8 @@ export const dicaDaLigada = (t) => O_QUE_ESCREVER[t?.acao?.tipo] ?? tx('Mensagem
 const el = (tag, classe, ...filhos) => { const n = document.createElement(tag); if (classe) n.className = classe; n.append(...filhos.filter((f) => f != null && f !== '')); return n; };
 const deHtml = (html) => { const t = document.createElement('template'); t.innerHTML = html; return t.content.firstElementChild; };
 const rosto = (id, tamanho) => { const r = deHtml(rostoDoPapel(id, tamanho)); ajustarAvatares(el('i', '', r)); return r; };
+// O rosto pensando, o mesmo desenho de rostoVivo (conversa.js); o estilo é o de lá (.bt-av).
+const rostoPensando = (id) => el('span', 'bt-av vivo', rosto(id, 30), deHtml('<span class="bt-pontos" aria-hidden="true"><i></i><i></i><i></i></span>'));
 const TRACOS = {
   dir: 'm9 5 7 7-7 7', x: 'm6 6 12 12M18 6 6 18', quero: 'M12 5v14M5 12h14', fala: 'M4 5.5h16v11H11l-4.5 3.5v-3.5H4Z', sobe: 'm6 14.5 6-6 6 6',
   conserta: 'M14.5 6.500a4 4 0 0 1 5-1.3l-2.7 2.7 1.5 1.8 2.5-2.600a4 4 0 0 1-5.6 4.7L8 19.500a2 2 0 0 1-3-3l7.2-7a4 4 0 0 1 2.3-3Z',
@@ -221,7 +223,7 @@ export function criarChatDeTarefas(d) {
   // ---------- o que anda ----------
 
   function dizer(t) {
-    const q = quemEsta(t), b = el('button', 'ch-anda-um', rosto(q.ids[0], 30), el('span', '', el('b', '', q.nome), ` ${minuscula(t.progresso?.frase ?? '')}`, el('em', '', t.titulo)));
+    const q = quemEsta(t), b = el('button', 'ch-anda-um', rostoPensando(q.ids[0]), el('span', '', el('b', '', q.nome), ` ${minuscula(t.progresso?.frase ?? '')}`, el('em', '', t.titulo)));
     b.type = 'button'; b.title = t.titulo; b.dataset.k = `anda-${t.numero}`; b.addEventListener('click', () => abrirTarefa(t.numero, b)); return b;
   }
   function pintarAnda() {
