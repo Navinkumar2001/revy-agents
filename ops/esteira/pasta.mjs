@@ -9,8 +9,8 @@ import { pastaEsteira } from "../comum/caminhos.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { evento, mudar, vencidosParaLimpar } from "./cards.mjs";
 import { conferirDesign } from "./etapas.mjs";
+import { ARQUIVOS_DO_PLANO, PASTA_DOS_ANEXOS, anexosDaPasta } from "./plano.mjs";
 
-const ARQUIVOS = ["decisoes.md", "spec.md", "design.html"];
 const PROJETO_VALIDO = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const dormir = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -31,17 +31,14 @@ export function pastaDeTrabalho(raiz, numero) {
 }
 
 // Anexos do dono (prints, PDFs): cópias em anexos/, dentro da pasta que toda etapa já pode ler. Devolve os caminhos das cópias.
-const pastaDosAnexos = (raiz, numero) => join(pastaEsteira(raiz), String(exigirNumero(numero)), "anexos");
+const pastaDosAnexos = (raiz, numero) => join(pastaEsteira(raiz), String(exigirNumero(numero)), PASTA_DOS_ANEXOS);
 export function guardarAnexos(raiz, numero, arquivos = []) {
   if (!arquivos?.length) return [];
   const pasta = pastaDosAnexos(raiz, numero);
   mkdirSync(pasta, { recursive: true });
   return arquivos.map((de) => { const para = join(pasta, basename(de)); copyFileSync(de, para); return para; });
 }
-export function anexosDoCard(raiz, numero) {
-  const pasta = pastaDosAnexos(raiz, numero);
-  return existsSync(pasta) ? readdirSync(pasta).sort().map((n) => join(pasta, n)) : [];
-}
+export const anexosDoCard = (raiz, numero) => anexosDaPasta(join(pastaEsteira(raiz), String(exigirNumero(numero))));
 
 // Navegador da etapa de QA (Chromium próprio): os prints ficam (o painel e a PR mostram); o perfil é temporário,
 // apagado pelo rodarEtapa no fim da etapa. Só os caminhos: quem roda a etapa cria as pastas.
@@ -69,7 +66,7 @@ export async function publicar(raiz, card, { sincronizar, tentativas = 3, pausaM
   const rel = pastaNoBrain(card);
   if (rel === null) return { commit: "sem-projeto", pulados: [] };
   const caminhos = [], pulados = [];
-  for (const nome of ARQUIVOS) {
+  for (const nome of Object.values(ARQUIVOS_DO_PLANO)) {
     const de = join(origem, nome);
     if (!existsSync(de)) continue;
     if (nome === "design.html") {

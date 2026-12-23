@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { JANELA_DE_COMPACTACAO } from "../agente/modelo.mjs";
 import { ESTEIRA_PADRAO } from "./config.mjs";
 import { NIVEIS, enxuto, nivelDo } from "./nivel.mjs";
+import { caminhosDoPlano } from "./plano.mjs";
 
 export const SKILLS_DA_ETAPA = Object.freeze({
   grill: Object.freeze(["grilling", "research-skills-matt", "domain-modeling"]),
@@ -95,8 +96,6 @@ export function seguinte(card, ligadas = ESTEIRA_PADRAO.etapas) {
 
 // O Dev aberto por mensagem do dono só responde e faz o que ele pediu: não ganha o roteiro de nenhum nível.
 export const soResponde = ({ etapa, retorno, conflitos }) => etapa === "dev" && retorno?.origem === "dono" && !conflitos?.length;
-
-const ARQUIVOS = (pasta) => ({ decisoes: join(pasta, "decisoes.md"), spec: join(pasta, "spec.md") });
 
 // Um `npm ci` por cima de um atalho apaga as dependências do alvo (aconteceu com o motor em produção).
 const SEM_ATALHO = "Precisa das dependências? Instale nesta pasta (`npm ci`). Nunca ligue node_modules por atalho a outra pasta.";
@@ -225,7 +224,7 @@ const JA_DESCARTADOS = (descartados) => {
 // designAnterior (Design: o design.html da rodada anterior, já guardado com outro nome), padrao (revisão: a branch de comparação),
 // anterior (QA, Review e Segurança: { arquivo, commit, rodada, criterios?, achados? } da rodada anterior; com ela, só o que mudou).
 export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
-  const { decisoes, spec } = ARQUIVOS(pasta);
+  const { decisoes, spec, design } = caminhosDoPlano(pasta);
   if (etapa === "grill") {
     return [
       "Você está na etapa Grill do painel. Antes de perguntar, escolha o nível da tarefa. Na dúvida entre dois, escolha o do meio:",
@@ -263,7 +262,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
   if (etapa === "design") {
     return [
       `Você está na etapa Design do painel. Leia ${decisoes} e ${spec} antes.`,
-      `Grave \`${join(pasta, "design.html")}\`: um arquivo só, com CSS e JS dentro dele, sem nada de fora (sem \`src\` nem \`href\` para a rede, sem \`fetch\`; imagem só em \`data:\`), até 1 MB.`,
+      `Grave \`${design}\`: um arquivo só, com CSS e JS dentro dele, sem nada de fora (sem \`src\` nem \`href\` para a rede, sem \`fetch\`; imagem só em \`data:\`), até 1 MB.`,
       // Na rodada de ajuste estas linhas soavam como "faça a página de novo": ficam só na primeira.
       ...(extras.designAnterior ? [] : [
         "Mostre a tela do `spec.md` com dados de exemplo realistas e os estados que o spec cita (vazio, erro, carregando) como abas ou botões dentro da página.",
@@ -290,7 +289,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       : lote
         ? `Leia ${spec} e ${decisoes}. Trabalhe nos tickets ${n ?? 1} a ${extras.ate} do "## Entregas" do spec (em spec antigo, "## Tickets"); os outros ficam para as próximas voltas. Quando a checagem passa, o servidor commita e marca cada um como feito no quadro de entregas do dono, com o commit.\n${comoFazerOLote(n ?? 1, extras.ate)}`
         : `Leia ${spec} e ${decisoes}. Se o spec tiver "## Entregas" (em spec antigo, "## Tickets"), trabalhe só no ticket ${n ?? 1}; os outros ficam para as próximas voltas. Quando a checagem passa, o servidor commita e marca o ticket como feito no quadro de entregas do dono, com o commit.`;
-    const tela = `Se existir \`${join(pasta, "design.html")}\`, a tela segue ele. Não copie o design.html para o repo; ele é só a referência da tela.`;
+    const tela = `Se existir \`${design}\`, a tela segue ele. Não copie o design.html para o repo; ele é só a referência da tela.`;
     if (nivelDo(card) === "rapida") {
       return [
         "Você está na etapa Dev do painel, num worktree do repo do card. É uma tarefa rápida: faça a menor mudança que resolve o pedido e nada além dela.",
@@ -449,7 +448,7 @@ export const pedeDesfazer = (itens = []) => itens.some((c) => DESFAZER.some((r) 
 // As falas do dono depois do plano, no pedido do QA, da revisão e do Dev: a decisão posterior dele vence o critério antigo.
 export function blocoDasFalas(etapa, falas, pasta) {
   if (!falas?.length) return "";
-  const { spec } = ARQUIVOS(pasta);
+  const { spec } = caminhosDoPlano(pasta);
   const lista = `O dono falou isto depois que o plano fechou, da fala mais antiga para a mais nova:\n${falas.map((f) => `- ${f}`).join("\n")}`;
   const regra = "Uma decisão posterior do dono vale mais que um critério antigo do spec.";
   if (etapa === "qa") {
@@ -491,7 +490,7 @@ function fimDoRetorno(retorno) {
 // O dono escreveu com o card pronto: responder não precisa do roteiro de programar. O que ele mudar passa pela checagem e pelo
 // nível do card como sempre.
 function pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao, estado }) {
-  const { decisoes, spec } = ARQUIVOS(pasta);
+  const { decisoes, spec } = caminhosDoPlano(pasta);
   const partes = [`Você é o agente que fez este card${card?.titulo ? ` (${card.titulo})` : ""}. Está num worktree do repo dele, com o código como ficou.`];
   if (situacao) partes.push(situacao);
   partes.push(`Só se precisar: o spec está em ${spec}, as decisões em ${decisoes}${instrucoes ? ` e as instruções do projeto em ${instrucoes}` : ""}.`);
@@ -563,7 +562,7 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno
   if (etapa === "qa") {
     partes.push(SONDA.qaAbre ? ABERTURA_DO_QA : "Abra a skill verification-before-completion e siga o corpo dela.");
   } else if (etapa === "review" && abertura) {
-    partes.push(`${ABERTURA_DO_REVIEW} ponto fixo: \`${anterior?.commit ?? `origin/${padrao || "main"}`}\`; spec: \`${join(pasta, "spec.md")}\``);
+    partes.push(`${ABERTURA_DO_REVIEW} ponto fixo: \`${anterior?.commit ?? `origin/${padrao || "main"}`}\`; spec: \`${caminhosDoPlano(pasta).spec}\``);
   } else if (skill) {
     if (SONDA.comandoAbre) partes.push(`/${skill}`);
     else partes.push(`Abra a skill ${skill} e siga o corpo dela.`);
@@ -707,7 +706,7 @@ export function conferirDesign(arq) {
 // `ligadas`: as etapas do agente; o tipo e o tamanho vêm do marcador do grill (o card ainda não os tem), e o nível
 // também, a menos que o dono já tenha escolhido um.
 export function pronta(etapa, pasta, { ligadas, card } = {}) {
-  const { decisoes, spec } = ARQUIVOS(pasta);
+  const { decisoes, spec } = caminhosDoPlano(pasta);
   if (etapa === "grill") {
     if (!existsSync(decisoes)) return { ok: false, motivo: "falta o decisoes.md" };
     const marcador = lerMarcador(readFileSync(decisoes, "utf8"));
@@ -730,7 +729,7 @@ export function pronta(etapa, pasta, { ligadas, card } = {}) {
     if (falta >= 0) return { ok: false, motivo: `critério ${falta + 1} sem "Como verificar"` };
     return { ok: true };
   }
-  if (etapa === "design") return conferirDesign(join(pasta, "design.html"));
+  if (etapa === "design") return conferirDesign(caminhosDoPlano(pasta).design);
   if (etapa === "qa") {
     const arq = join(pasta, "qa.md");
     const criterios = existsSync(spec) ? criteriosDoSpec(readFileSync(spec, "utf8")) : [];

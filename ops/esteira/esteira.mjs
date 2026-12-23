@@ -37,6 +37,7 @@ import {
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
 import { ESTADOS_COM_TROCA, NIVEIS, abaixo, assuntoDe, nivelDo, podeTrocarNivel, sensiveis } from "./nivel.mjs";
 import { anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, instrucoesDoProjeto, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, publicar } from "./pasta.mjs";
+import { limparPlano } from "./plano.mjs";
 import { numeroDaPR } from "./vigia.mjs";
 import { avaliarCI, separarComentarios } from "./vigia-regras.mjs";
 import { cabeMais, medirRecursos } from "./recursos.mjs";
@@ -1195,6 +1196,7 @@ export function criarEsteira({
       if (parou !== undefined) return parou;
     }
     const pasta = pastaDeTrabalho(raiz, numero);
+    if (dono.exigePlano === true) limparPlano(pasta);
     const p = pronta(etapa, pasta, { ligadas: ligadasDe(dono.agente), card: dono });
     if (!p.ok) {
       await anotar(numero, "incompleta", { etapa, motivo: p.motivo });
@@ -2581,7 +2583,7 @@ export function criarEsteira({
   // no diário, sem vaga e sem grill. `conta`, `modelo` e `esforco` ficam no card até o fim; o DeepSeek não usa conta.
   // `origem`: a conversa do chat que pediu a tarefa (tarefas.mjs). Vários pedidos numa mensagem viram vários cards: sem a vaga com o dono,
   // o card nasce mesmo assim e o Grill dele começa quando ela liberar. `nivel`: o modo que o dono pediu; o Grill não o troca.
-  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null, anexos = [], origem = null, nivel = null, exigePlano = null }) {
+  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null, anexos = [], origem = null, nivel = null, exigePlano = null, marca = null }) {
     if (typeof pessoa !== "string" || !pessoa) throw erro(400, "Pessoa inválida.");
     const esteira = typeof agente === "string" ? esteiraDe(agente) : null;
     if (!esteira) throw erro(400, "Este agente não tem esteira.");
@@ -2624,7 +2626,7 @@ export function criarEsteira({
       const conversa = randomUUID();
       await conversas.registrar(pessoa, { id: conversa, agente, titulo, mensagens: [{ role: "user", texto: pedido, ...nomesDe(anexos) }] }, { titulo });
       // Com repo, já nasce com despacho: sem ele, o Grill que não abre não teria quem o travasse nem quem o recuperasse.
-      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa, ...(slug && { despacho: randomUUID() }), ...(origem && { origem: origem.toLowerCase() }), ...(nivel && { nivel }), ...(exigePlano === true && { exigePlano }) });
+      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa, ...(slug && { despacho: randomUUID() }), ...(origem && { origem: origem.toLowerCase() }), ...(nivel && { nivel }), ...(exigePlano === true && { exigePlano }), ...(marca && { marca }) });
       guardarAnexos(raiz, card.numero, anexos);
       if (escolhida.aviso) await anotar(card.numero, "aviso", { texto: escolhida.aviso });
       if (slug) await avisosDoRepo(card, outros);

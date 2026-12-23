@@ -453,7 +453,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   const esteiraLigada = () => rotasEsteira !== null && moduloLigado('desenvolvedor', raiz);
   // O chat do Desenvolvedor que cria e acompanha as tarefas (esteira.chat na config do agente, desligado por padrão).
   const tarefasDoChat = rotasEsteira ? criarTarefasDoChat({
-    raiz, banco: bancoEsteira, rotas: rotasEsteira, agora, historico: async (pessoa, conversa) => (await conversas.historico?.(pessoa, conversa, { comHora: true })) ?? [],
+    raiz, banco: bancoEsteira, rotas: rotasEsteira, agora, historico: async (pessoa, conversa) => (await conversas.historico?.(pessoa, conversa)) ?? [],
     // As respostas da tarefa vão para onde o dono falou dela: o Telegram, ou só o painel.
     aoTocar: (turno, numero) => { try { if (turno.telegram) { marcarFoco(raiz, turno.agente, numero, agora()); ligarCard(raiz, numero, agora()); } else desligarCard(raiz, numero); } catch { /* sem a marca, nada muda */ } },
     // A confirmação vai crua: o texto é do modelo, e nada nele vira link nem negrito.

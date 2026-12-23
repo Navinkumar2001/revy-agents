@@ -61,6 +61,7 @@ import { localizarArquivo } from './arquivos.mjs';
 import { TICKETS_JUNTOS_MAX, aliasAntigo, ehOBrain, repoValido } from '../../ops/esteira/config.mjs';
 import { DA_REVISAO, semRelatorio } from '../../ops/esteira/etapas.mjs';
 import { pastaDeTrabalho } from '../../ops/esteira/pasta.mjs';
+import { PASTA_DOS_ANEXOS } from '../../ops/esteira/plano.mjs';
 import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
 import { LIMITE as LIMITE_DE_AJUDANTES, orientacao } from '../../ops/agente/ajudantes.mjs';
 import { esquecerAjudantes, pastaDosAjudantes } from '../../ops/claude-code/ajudantes-pasta.mjs';
@@ -969,7 +970,9 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const sistema = semPlano ? [extras.sistema, SEM_PLANO_AINDA(pastaDoCard)].filter(Boolean).join('\n\n') : extras.sistema, mcpConfig = soConfere || semPlano ? null : extras.mcpConfig;
     const ajudantes = { script: HOOK_AJUDANTES, pasta: pastaDosAjudantes(raiz), limite: LIMITE_DE_AJUDANTES_DO_CARD };
     const settings = semPlano ? configuracaoDoPlano({ ajudantes, node: process.execPath, hook: HOOK_SO_NA_PASTA, pasta: pastaDoCard, raiz })
-      : soConfere ? configuracaoDaConferencia({ ajudantes, node: process.execPath }) : settingsDaEntrada({ p, soLeitura, pessoa: card.pessoa, agente, id, extras, ajudantes });
+      : soConfere ? configuracaoDaConferencia({ ajudantes, node: process.execPath })
+        // No card do chat, anexos/ é do dono em toda etapa: só o motor grava lá.
+        : soLeituraEm(settingsDaEntrada({ p, soLeitura, pessoa: card.pessoa, agente, id, extras, ajudantes }), card.exigePlano != null ? [join(pastaDeTrabalho(raiz, card.numero), PASTA_DOS_ANEXOS)] : []);
     const { passo, aoEvento: aoEventoDoTurno } = passosDoTurno(id, { etapa: true, daEsteira: aoEvento });
     // A mensagem que o dono escreve no card com a etapa rodando (esteira.mjs, mandar: `enviar(texto, id, doDono)`) segue a regra do
     // chat (meio-do-turno.mjs): o eco da leitura grava o passo `lida` (a tela fecha ali o bloco do que ele fez e põe a mensagem

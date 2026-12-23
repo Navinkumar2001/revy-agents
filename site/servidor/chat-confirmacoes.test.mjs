@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SO_LE_NO_PAINEL, lerCrons, rodarDevidos } from "../../ops/aprovacao/crons.mjs";
 import { cardsDaOrigem, criarCard, evento, eventos, lerCard, mudar } from "../../ops/esteira/cards.mjs";
@@ -69,8 +69,8 @@ comBanco("card do chat não chega ao Dev sem plano aprovado, mesmo que o PM esco
   let raiz;
   const grill = async (o) => {
     const d = pastaDeTrabalho(raiz, o.card.numero);
-    writeFileSync(join(d, "decisoes.md"), '# D\n\n<!-- esteira {"tipo":"feature","tamanho":"pequeno","tela":false,"nivel":"rapida","porque":"claro","titulo":"Ajuste"} -->\n');
-    writeFileSync(join(d, "spec.md"), SPEC);
+    writeFileSync(join(d, "decisoes.md"), '# D\n\n<!-- esteira {"tipo":"feature","tamanho":"pequeno","tela":false,"nivel":"rapida","porque":"claro","titulo":"Ajuste"} -->\n' + marcas("curl"));
+    writeFileSync(join(d, "spec.md"), SPEC + marcas("curl"));
     return { resultado: { textos: ["Pronto."], sessao: randomUUID() } };
   };
   const p = await painelDoChat(t, banco, { rodar: { grill, produto: nunca, dev: nunca } });
@@ -80,6 +80,7 @@ comBanco("card do chat não chega ao Dev sem plano aprovado, mesmo que o PM esco
   const [c] = await cardsDaOrigem(banco, CHAT);
   assert.notEqual(c.etapa, "dev");
   assert.notEqual(c.nivel, "rapida");
+  for (const f of ["decisoes.md", "spec.md"]) assert.ok(!readFileSync(join(p.raiz, "estado", "esteira", String(c.numero), f), "utf8").includes(marcas("curl")), `${f}: o Dev não lê o que o dono não vê`);
   // Mesmo escrito à mão na fila do Dev, ele volta para a aprovação.
   await mudar(banco, c.numero, { estado: "na-fila", etapa: "dev", despacho: randomUUID() });
   await p.esteira.tique(new Date());
@@ -151,8 +152,9 @@ comBanco("antes de o dono aprovar o plano, nenhuma etapa do card do chat tem ter
     assert.equal(o.settings.disableSkillShellExecution, true);
     assert.ok(o.settings.hooks.PreToolUse.some((h) => /Write/.test(h.matcher)), etapa);
   }
-  for (const etapa of ["grill", "produto", "design"]) for (const livre of [false, null]) {
-    const o = await abrir(etapa, livre);
+  for (const etapa of ["grill", "produto", "design", "dev"]) for (const livre of [false, null]) {
+    const o = await abrir(etapa, livre), negado = o.settings.permissions.deny.filter((x) => x.endsWith("/anexos/**)"));
+    assert.equal(negado.length, livre === false ? 2 : 0, `${etapa}: no card do chat, só o motor grava em anexos/`);
     assert.deepEqual([o.soNaPasta, o.livre, o.settings.permissions.allow.includes("Bash")], [undefined, true, true], "aprovado, ou card da tela: como sempre");
   }
 });
@@ -201,7 +203,31 @@ comBanco("texto com o que a tela não mostra é recusado em toda confirmação, 
   assert.match((await cardsDaOrigem(banco, S(2)))[0].pedido, /> arruma o login 👍🏽$/);
 });
 
-comBanco("a ordem sem número só vale logo depois do aviso daquela tarefa, naquela conversa", async (t, banco) => {
+comBanco("o dono aprova tudo o que o Dev é mandado a ler: as decisões e os anexos aparecem, e mudar um deles derruba o sim", async (t, banco) => {
+  const p = await painelDoChat(t, banco), c = await comPlano(banco, { exigePlano: true }), pasta = pastaDeTrabalho(p.raiz, c.numero);
+  const DEC = "# Decisões\n\nRodar o migra.sh antes.\n", por = (nome, texto) => writeFileSync(join(pasta, nome), texto);
+  mkdirSync(join(pasta, "anexos"));
+  por("spec.md", SPEC); por("decisoes.md", DEC); por("design.html", "<p>a</p>"); por("anexos/foto.png", "aaaa");
+  const pedir = async () => { await p.dizer("e aí?", CHAT, async (_, usar) => (await usar("aprovar_plano", { numero: c.numero })).texto); const l = await abertas(p); assert.equal(l.length, 1); return l[0]; };
+  const antes = await pedir();
+  assert.deepEqual([antes.plano.decisoes, antes.plano.anexos], [DEC, [{ nome: "foto.png", tamanho: 4 }]]);
+  let velho = antes;
+  for (const [nome, texto] of [["decisoes.md", `${DEC}mais uma`], ["anexos/foto.png", "bbbb"], ["anexos/outro.md", "x"], ["design.html", "<p>b</p>"], ["spec.md", `${SPEC}\n`]]) {
+    por(nome, texto);
+    assert.deepEqual(await abertas(p), [], `${nome}: o cartão some`);
+    assert.equal((await p.post("/api/esteira/confirmacao", { id: velho.id, sim: true, conversa: CHAT })).status, 409, nome);
+    velho = await pedir();
+    assert.notEqual(velho.plano.versao, antes.plano.versao, nome);
+  }
+  assert.deepEqual(velho.plano.anexos.map((a) => a.nome), ["foto.png", "outro.md"]);
+  assert.equal((await p.post("/api/esteira/confirmacao", { id: velho.id, sim: true, conversa: CHAT })).status, 200);
+  await ate(() => p.chamadas.some((x) => x.etapa === "dev"));
+  // O que o pedido do Dev manda ler da pasta do card é o que o cartão cobriu.
+  const lidos = [...p.chamadas.find((x) => x.etapa === "dev").texto.replaceAll("\\", "/").matchAll(new RegExp(`/esteira/${c.numero}/((?:anexos/)?[\\w-]+\\.\\w+)`, "g"))].map((x) => x[1]);
+  assert.deepEqual([...new Set(lidos)].sort(), ["anexos/foto.png", "anexos/outro.md", "decisoes.md", "design.html", "spec.md"]);
+});
+
+comBanco("sem o número da tarefa a ordem curta pede confirmação, mesmo logo depois do aviso dela", async (t, banco) => {
   const p = await painelDoChat(t, banco), OUTRA = S(2);
   const tentar = async (fala, conversa, c, nome = "aprovar_plano") => { await p.dizer(fala, conversa, async (_, usar) => (await usar(nome, { numero: c.numero })).texto); const e = (await p.ler(c)).estado; for (const x of await abertas(p, conversa)) await p.post("/api/esteira/confirmacao", { id: x.id, sim: false, conversa }); return e; };
   for (const [ultima, fala, nome] of [["O João pediu para trocar o plano do Google Workspace. Aprova?", "aprova"], ["A Vivo mandou o plano novo de R$ 89. Aprova o plano?", "aprova o plano"], ["No ClickUp há a tarefa Renovar o seguro. Cancelo?", "cancela a tarefa", "cancelar"]]) for (const conversa of [CHAT, OUTRA]) {
@@ -210,21 +236,13 @@ comBanco("a ordem sem número só vale logo depois do aviso daquela tarefa, naqu
     assert.equal(await tentar(fala, conversa, c, nome), "spec-para-aprovar", `${fala} ${conversa}`);
     await mudar(banco, c.numero, { estado: "cancelado" });
   }
-  // O plano ficou pronto depois da última fala do agente: o que ele vê por último é o aviso dele.
+  // O plano ficou pronto e o aviso dele é a última coisa na conversa.
   const c = await novo(banco, { estado: "grill", etapa: "produto" });
   await p.dizer("e aí?", CHAT, async () => "O PM está escrevendo.");
   await mudar(banco, c.numero, { estado: "spec-para-aprovar", etapa: "aprovacao" });
   await evento(banco, c.numero, "fato", { estado: "spec-para-aprovar" });
   await new Promise((r) => setTimeout(r, 5100)); // mais que LOGO_DEPOIS: ele escreveu vendo o aviso
-  assert.equal(await tentar("aprova", OUTRA, c), "spec-para-aprovar", "o aviso é de outra conversa");
-  assert.notEqual(await tentar("aprova", CHAT, c), "spec-para-aprovar");
-  // O agente falou de outro assunto depois do aviso.
-  const e = await novo(banco, { estado: "spec-para-aprovar", etapa: "aprovacao" });
-  await evento(banco, e.numero, "fato", { estado: "spec-para-aprovar" });
-  await p.dizer("e o joão?", CHAT, async () => "Aprova o plano do Google Workspace?");
-  await new Promise((r) => setTimeout(r, 5100));
-  assert.equal(await tentar("aprova", CHAT, e), "spec-para-aprovar");
-  // Com o número, não depende do aviso.
+  assert.equal(await tentar("aprova", CHAT, c), "spec-para-aprovar");
   const d = await comPlano(banco);
   await p.dizer("e o joão?", CHAT, async () => "Aprova?");
   assert.notEqual(await tentar(`aprova a #${d.numero}`, CHAT, d), "spec-para-aprovar");

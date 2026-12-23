@@ -22,11 +22,13 @@ const card = (r) => r && ({
 const um = async (banco, sql, valores) => card((await banco.consultar(sql, valores)).rows[0] ?? null);
 
 // `origem`: a conversa do chat em que o card nasceu; sem ela, o card é a conversa dele, como sempre. `nivel`: o modo pedido.
-// `exigePlano`: true no card que o chat criou, até o dono aprovar o plano.
-export const criarCard = (banco, { agente, pessoa, repo = null, projeto = null, conta = null, modelo = null, esforco = null, titulo, pedido, conversa, despacho = null, origem = null, nivel = null, exigePlano = null }) =>
-  um(banco, `insert into esteira_cards (agente, pessoa, repo, projeto, conta, modelo, esforco, titulo, pedido, conversa, despacho, origem, nivel, exige_plano)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning *`,
-    [agente, pessoa, repo, projeto, conta, modelo, esforco, titulo, pedido, conversa, despacho, origem, nivel, exigePlano]);
+// `exigePlano`: true no card que o chat criou, até o dono aprovar o plano. `marca`: quem o pediu, no evento `origem`. Vai no mesmo comando:
+// sem ela o teto das rotinas e o turno refeito não contam o card, então ou ficam os dois, ou nenhum.
+export const criarCard = (banco, { agente, pessoa, repo = null, projeto = null, conta = null, modelo = null, esforco = null, titulo, pedido, conversa, despacho = null, origem = null, nivel = null, exigePlano = null, marca = null }) =>
+  um(banco, `${marca ? "with novo as (" : ""}insert into esteira_cards (agente, pessoa, repo, projeto, conta, modelo, esforco, titulo, pedido, conversa, despacho, origem, nivel, exige_plano)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning *${marca ? `),
+             marcado as (insert into esteira_eventos (card, tipo, dados) select numero, 'origem', $15 from novo) select * from novo` : ""}`,
+    [agente, pessoa, repo, projeto, conta, modelo, esforco, titulo, pedido, conversa, despacho, origem, nivel, exigePlano, ...(marca ? [JSON.stringify(marca)] : [])]);
 
 // Os cards que nasceram numa conversa do chat, na ordem em que foram criados.
 export const cardsDaOrigem = async (banco, origem, { pessoa } = {}) =>

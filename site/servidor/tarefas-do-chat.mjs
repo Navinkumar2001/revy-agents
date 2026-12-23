@@ -6,8 +6,8 @@
 //   consulta e cria, e sessão de outro agente só lê;
 // - aprovar plano, cancelar, responder dúvida, pedir mudança, guardar preferência e retomar o que o dono parou não acontecem aqui: viram uma
 //   confirmação gravada, que só o dono cumpre, na tela ou no botão do Telegram (ops/esteira/confirmacoes.mjs);
-// - o atalho: a mensagem inteira do dono é uma ordem curta com o número da tarefa ("aprova a #12"); sem o número, só se a última coisa que ele
-//   viu na conversa foi o aviso daquela tarefa, gravado pelo servidor. "Aprova" pode ser a resposta a outro assunto;
+// - o atalho: a mensagem inteira do dono é uma ordem curta com o número da tarefa ("aprova a #12"). Sem o número, sempre a confirmação:
+//   "aprova" pode ser a resposta a outro assunto;
 // - criar, listar, ver, pausar e mudar a ordem seguem direto, com teto por turno. O card leva a mensagem do dono como ele a escreveu e só
 //   chega ao Dev com o plano aprovado por ele; até lá as etapas não têm terminal. A rotina tem ainda um teto por dia;
 // - a tarefa é da mesma pessoa e do mesmo agente da conversa; a dos outros responde como se não existisse.
@@ -20,7 +20,7 @@ import { erro } from "../../ops/comum/util.mjs";
 import { acharSegredos } from "../../ops/empresa/git-sync.mjs";
 import { MAX_LETRAS, quemAprende } from "../../ops/empresa/preferencias.mjs";
 import { lerCard, listarCards } from "../../ops/esteira/cards.mjs";
-import { codigoDe, lerCodigo } from "../../ops/esteira/confirmacoes.mjs";
+import { codigoDe, duvidaLimpa, lerCodigo } from "../../ops/esteira/confirmacoes.mjs";
 import { DESFAZER, PARADO_PELO_DONO, ehUmSim } from "../../ops/esteira/esteira.mjs";
 import { normalizar, ordemCurta } from "../../ops/esteira/fala-do-dono.mjs";
 import { pastaDeTrabalho } from "../../ops/esteira/pasta.mjs";
@@ -61,7 +61,7 @@ const texto = (v, falta, max) => {
 
 /**
  * `aoTocar(turno, numero)`: o dono mexeu na tarefa por aqui (o painel marca de onde vão as respostas dela).
- * `historico(pessoa, conversa)`: as mensagens gravadas da conversa, [{ papel, texto, quando, salva }] (historico com `comHora`).
+ * `historico(pessoa, conversa)`: as mensagens gravadas da conversa, [{ papel, texto }].
  * `mandarNoTelegram(pessoa, agente, partes, codigo, botoes)`: manda a confirmação ao dono pelo bot do agente; false sem bot.
  */
 export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () => [], aoTocar = () => {}, mandarNoTelegram = async () => false, agora = () => Date.now() }) {
@@ -69,7 +69,6 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
   const turnos = new Map(); // token -> turno do Claude Code
   const falas = new Map(); // entrada do gateway -> a última fala do dono no Telegram
   const acabou = new Map(); // conversa -> { abriu, fechou } do último turno
-  const VALE_O_FIM = 24 * 60 * 60_000; // depois disso (ou de um reinício) a ordem sem número pede confirmação
   let vezDaRotina = Promise.resolve(); // contar e criar é um passo só
 
   const novoTurno = (t) => ({ falas: () => [], anexos: 0, criadas: [], feitas: new Set(), ...t });
@@ -81,10 +80,10 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
    */
   function abrirTurno(t) {
     const token = randomBytes(32).toString("base64url"), abriu = t.desde ?? agora();
-    for (const [c, a] of acabou) if (agora() - a.fechou > VALE_O_FIM) acabou.delete(c);
+    for (const [c, a] of acabou) if (agora() - a.fechou > LOGO_DEPOIS) acabou.delete(c);
     // Mensagem que esperava o turno anterior acabar: o dono a escreveu com aquele turno em curso, vendo a tela de então.
-    const antes = acabou.get(t.conversa), emFila = antes && agora() - antes.fechou <= LOGO_DEPOIS;
-    turnos.set(token, novoTurno({ ...t, desde: abriu, viu: emFila ? Math.min(antes.abriu, abriu) : abriu, falou: antes?.fechou ?? null, id: token.slice(0, 8) }));
+    const antes = acabou.get(t.conversa);
+    turnos.set(token, novoTurno({ ...t, desde: abriu, viu: antes ? Math.min(antes.abriu, abriu) : abriu, id: token.slice(0, 8) }));
     return { token, fechar: () => { if (turnos.delete(token) && t.conversa) acabou.set(t.conversa, { abriu, fechou: agora() }); } };
   }
   /** O dono escreveu ao Desenvolvedor pelo Telegram e a mensagem segue para o modelo do gateway. */
@@ -163,22 +162,12 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       return lista;
     } catch { return null; }
   }
-  // A última coisa que o dono viu nesta conversa foi o aviso desta tarefa? Ele é do servidor, e tem de ser mais novo que a última fala do
-  // agente (o fim do último turno) e que tudo que entrou na conversa: sem a hora da última mensagem, só se nada foi gravado depois dele.
-  async function avisadoAgora(t, card, antes) {
-    if (!t.conversa || card.origem !== t.conversa || !t.falou) return false;
-    const { avisos } = await rotas.ler("/api/esteira/conversa", consulta(t.conversa), { dono: t.pessoa }), ultimo = avisos.at(-1);
-    if (!ultimo?.aberto || ultimo.numero !== card.numero) return false;
-    const quando = new Date(ultimo.quando).getTime(), ultima = antes.at(-1);
-    return quando > t.falou && quando <= t.viu && ultima !== undefined && quando > (ultima.quando ?? ultima.salva);
-  }
   // O dono mandou mesmo isto, e só isto? Na dúvida, não: ele confirma na tela.
-  async function ordenou(t, acao, card, serve) {
+  async function ordenou(t, acao, card) {
     const [fala, ...outras] = t.falas(), ordem = ordemCurta(fala);
-    if (ordem?.acao !== acao || outras.length || t.anexos || t.refeito || t.rotina || t.jaOrdenou) return false;
+    if (ordem?.acao !== acao || ordem.numero !== card.numero || outras.length || t.anexos || t.refeito || t.rotina || t.jaOrdenou) return false;
     // A tarefa mudou depois do que ele via na tela quando escreveu.
     if (new Date(card.atualizado).getTime() > t.viu) return false;
-    if (ordem.numero === null ? t.telegram || !serve(card) : ordem.numero !== card.numero) return false;
     // Outra pergunta na tela: a resposta pode ser a ela.
     if ((await confirmacoes.abertas(dele(t))).length) return false;
     if (!t.telegram) {
@@ -186,7 +175,6 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       if (!antes) return false;
       const ultima = antes.at(-1), blocos = ultima?.papel === "assistant" ? lerBlocos(ultima.texto) : null;
       if (blocos?.opcoes.length || blocos?.rotinas.length) return false;
-      if (ordem.numero === null && !(await avisadoAgora(t, card, antes))) return false;
     }
     t.jaOrdenou = true; // uma ordem, uma ação
     return true;
@@ -197,7 +185,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     contarAcao(t, `confirmar:${acao}:${card?.numero ?? JSON.stringify(dados)}`);
     const { id, nova, tela } = await confirmacoes.propor({ ...dele(t), acao, card: card?.numero ?? null, dados });
     if (t.telegram && nova) {
-      const codigo = codigoDe(id), partes = [`${tela.pergunta}${tela.titulo ? `\n${tela.titulo}` : ""}`, tela.texto, ...tela.respostas.map((r) => `${r.pergunta}\n→ ${r.resposta}`)].filter(Boolean);
+      const codigo = codigoDe(id), partes = [`${tela.pergunta}${tela.titulo ? `\n${tela.titulo}` : ""}`, tela.texto, tela.plano?.aviso, ...tela.respostas.map((r) => `${r.pergunta}\n→ ${r.resposta}`)].filter(Boolean);
       const foi = await mandarNoTelegram(t.pessoa, t.agente, partes, codigo, [{ texto: tela.sim, dado: `rvc:${codigo}:sim` }, { texto: tela.nao, dado: `rvc:${codigo}:nao` }]).catch(() => false);
       if (!foi) { await confirmacoes.descartar(id); throw erro(503, "Não consegui mandar a confirmação ao dono. Diga a ele para fazer isso no painel."); }
     }
@@ -260,8 +248,11 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       if (!Array.isArray(respostas) || respostas.length !== aberta.perguntas.length) throw erro(400, `São ${aberta.perguntas.length} pergunta(s): mande uma resposta para cada, na ordem.`);
       const prontas = {};
       let acao = "responder";
-      for (const [i, p] of aberta.perguntas.entries()) {
-        const rotulos = (p.options ?? []).map((o) => o?.label).filter((l) => typeof l === "string"), deCriar = rotulos.filter((l) => l.startsWith(opcaoDeCriar("")));
+      // O dono confirma o texto que a tela mostra; quem perguntou recebe de volta o dele (confirmacoes.mjs).
+      for (const [i, p] of duvidaLimpa(aberta.perguntas).entries()) {
+        // Duas perguntas que só diferem no que a tela não mostra: a resposta não diria a qual foi.
+        if (Object.hasOwn(prontas, p.question)) throw erro(400, INVISIVEL);
+        const rotulos = p.options.map((o) => o.label), deCriar = rotulos.filter((l) => l.startsWith(opcaoDeCriar("")));
         let valor = respostasDoTexto([p], texto(respostas[i], "Falta a resposta.", MAX_MUDANCA))[p.question];
         // "sim" à pergunta de criar o repo: o cartão mostra o nome que vai ser criado.
         if (ehUmSim(valor) && deCriar.length === 1) [valor] = deCriar;
@@ -275,9 +266,9 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       return pedirConfirmacao(t, { acao, card: c, dados: { id: aberta.id, respostas: prontas } });
     },
     async tarefa_aprovar_plano(t, { numero }) {
-      const c = await doDono(t, numero), espera = (x) => x.estado === "spec-para-aprovar";
-      if (!espera(c)) throw erro(409, `A tarefa #${c.numero} não está esperando aprovação.`);
-      if (!(await ordenou(t, "aprovar", c, espera))) return pedirConfirmacao(t, { acao: "aprovar", card: c });
+      const c = await doDono(t, numero);
+      if (c.estado !== "spec-para-aprovar") throw erro(409, `A tarefa #${c.numero} não está esperando aprovação.`);
+      if (!(await ordenou(t, "aprovar", c))) return pedirConfirmacao(t, { acao: "aprovar", card: c });
       aoTocar(t, c.numero);
       await escrever(t, "aprovar", { numero: c.numero });
       return { texto: `Plano da tarefa #${c.numero} aprovado. A equipe começou.` };
@@ -299,11 +290,11 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       return { texto: `Pausei a tarefa #${c.numero}.` };
     },
     async tarefa_retomar(t, { numero }) {
-      const c = await doDono(t, numero), parada = (x) => x.estado === "travou";
-      if (!parada(c)) throw erro(409, `A tarefa #${c.numero} não está parada.`);
+      const c = await doDono(t, numero);
+      if (c.estado !== "travou") throw erro(409, `A tarefa #${c.numero} não está parada.`);
       await semDuvidaAberta(t, c);
       // A que o dono parou só ele solta; a que travou sozinha pode tentar de novo.
-      if (c.motivo === PARADO_PELO_DONO && !(await ordenou(t, "retomar", c, parada))) return pedirConfirmacao(t, { acao: "retomar", card: c });
+      if (c.motivo === PARADO_PELO_DONO && !(await ordenou(t, "retomar", c))) return pedirConfirmacao(t, { acao: "retomar", card: c });
       contarAcao(t, `retomar:${c.numero}`);
       aoTocar(t, c.numero);
       await escrever(t, "retomar", { numero: c.numero });
@@ -317,9 +308,9 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       return { texto: `Mudei o lugar da tarefa #${c.numero} na fila.` };
     },
     async tarefa_cancelar(t, { numero }) {
-      const c = await doDono(t, numero), aberta = (x) => !FECHADOS.includes(x.estado);
-      if (!aberta(c)) throw erro(409, `A tarefa #${c.numero} já terminou.`);
-      if (!(await ordenou(t, "cancelar", c, aberta))) return pedirConfirmacao(t, { acao: "cancelar", card: c });
+      const c = await doDono(t, numero);
+      if (FECHADOS.includes(c.estado)) throw erro(409, `A tarefa #${c.numero} já terminou.`);
+      if (!(await ordenou(t, "cancelar", c))) return pedirConfirmacao(t, { acao: "cancelar", card: c });
       aoTocar(t, c.numero);
       await escrever(t, "cancelar", { numero: c.numero });
       return { texto: `Cancelei a tarefa #${c.numero}.` };

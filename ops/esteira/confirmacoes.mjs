@@ -3,16 +3,15 @@
 // "aprove"; por isso nada que ele diz nem que o dono escreve solto confirma. O que aparece e o que vale é a linha gravada:
 // a ação, a tarefa e o texto exato. Vale uma vez, por 24 horas, e cai se o plano, a dúvida ou a tarefa mudar.
 import { createHash, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { idDaEntrada } from "../agente/agentes.mjs";
 import { idiomaDaPessoa } from "../agente/idioma.mjs";
-import { INVISIVEL, semVao, soVisivel, temInvisivel } from "../comum/invisivel.mjs";
+import { INVISIVEL, limpo, semVao, soVisivel, temInvisivel } from "../comum/invisivel.mjs";
 import { fraseEm } from "../comum/texto.mjs";
 import { erro } from "../comum/util.mjs";
 import { aprender } from "../empresa/preferencias.mjs";
-import { evento, lerCard } from "./cards.mjs";
+import { lerCard } from "./cards.mjs";
 import { pastaDeTrabalho } from "./pasta.mjs";
+import { lerPlano } from "./plano.mjs";
 import { opcaoDeCriar } from "./repo-novo.mjs";
 import { PARADO_PELO_DONO } from "./esteira.mjs";
 import { chatLigado } from "./tarefas-tools.mjs";
@@ -56,6 +55,13 @@ const limpar = (v) => {
   return Object.fromEntries(Object.entries(v).map(([k, x]) => { if (temInvisivel(k)) throw erro(400, INVISIVEL); return [k, limpar(x)]; }));
 };
 
+/** A dúvida como o dono a lê: a pergunta e as opções sem o que a tela não mostra. */
+export const duvidaLimpa = (perguntas) => (perguntas ?? []).map((p) => ({ ...p, question: limpo(p.question), options: (p.options ?? []).filter((o) => typeof o?.label === "string").map((o) => ({ ...o, label: limpo(o.label) })) }));
+// A volta: quem perguntou espera a pergunta e a opção como as escreveu.
+function comoPerguntaram(duvida, respostas) {
+  return Object.fromEntries((duvida?.perguntas ?? []).map((p) => { const dita = respostas[limpo(p.question)]; return [p.question, (p.options ?? []).find((o) => typeof o?.label === "string" && limpo(o.label) === dita)?.label ?? dita]; }));
+}
+
 const linha = (r) => r && ({ id: r.id, pessoa: r.pessoa, agente: r.agente, conversa: r.conversa, acao: r.acao, card: r.card == null ? null : Number(r.card), dados: r.dados, marca: r.marca, criada: r.criada });
 
 /**
@@ -63,7 +69,7 @@ const linha = (r) => r && ({ id: r.id, pessoa: r.pessoa, agente: r.agente, conve
  */
 export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () => Date.now() }) {
   const idioma = (pessoa) => idiomaDaPessoa(raiz, pessoa);
-  const arquivo = (card, nome) => { try { return readFileSync(join(pastaDeTrabalho(raiz, card.numero), nome), "utf8"); } catch { return null; } };
+  const planoDe = (numero) => lerPlano(pastaDeTrabalho(raiz, numero));
 
   // Como a tarefa está, no que importa para esta ação. Outra marca: a confirmação caiu.
   async function marcaDe(acao, numero) {
@@ -73,7 +79,7 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
     const partes = [c.estado, c.repo, c.pr];
     if (acao === "aprovar" || acao === "retomar") partes.push(c.despacho, c.motivo);
     if (acao === "mudar") partes.push(c.motivo === PARADO_PELO_DONO); // o cartão diz que a mudança a retoma
-    if (c.estado === "spec-para-aprovar") partes.push(arquivo(c, "spec.md"), arquivo(c, "design.html"));
+    if (c.estado === "spec-para-aprovar") partes.push(planoDe(numero));
     const d = await duvidaDe(c);
     partes.push(d ? [d.id, d.perguntas] : null);
     return createHash("sha256").update(JSON.stringify(partes)).digest("hex");
@@ -89,6 +95,13 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
     return lista;
   }
 
+  // O que o Dev vai ler além do spec, que a tela já mostra. `versao`: a do plano inteiro, a que o sim vale.
+  function planoNaTela(c, diz) {
+    const { arquivos, anexos } = planoDe(c.card), nomes = anexos.map((a) => soVisivel(a.nome));
+    return { versao: c.marca.slice(0, 12), decisoes: arquivos.decisoes ?? "", anexos: anexos.map((a, i) => ({ nome: nomes[i], tamanho: a.tamanho })),
+      aviso: diz(nomes.length ? `O plano inclui as decisões e os anexos (${nomes.join(", ")}). Leia no painel antes de aprovar.` : "O plano inclui as decisões. Leia no painel antes de aprovar.") };
+  }
+
   async function paraATela(c) {
     const f = FRASES[c.acao], diz = (t) => fraseEm(idioma(c.pessoa), t), card = c.card == null ? null : await lerCard(banco, c.card), d = c.dados;
     // O que o texto sozinho não diz: para quem vale a preferência, que parte muda, e que a tarefa pausada volta a andar.
@@ -99,7 +112,7 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
       texto: d.texto ?? null, ...vai,
       respostas: DA_DUVIDA.includes(c.acao) ? Object.entries(d.respostas).map(([pergunta, resposta]) => ({ pergunta, resposta })) : [],
       tarefas: (d.tarefas ?? []).map((t) => ({ titulo: t.titulo, pedido: t.pedido, repo: t.repo ?? null, modo: t.nivel ?? null })),
-      plano: c.acao === "aprovar" ? { versao: c.marca.slice(0, 12) } : null,
+      plano: c.acao === "aprovar" ? planoNaTela(c, diz) : null,
       sim: diz(f.sim), nao: diz(NAO), quando: c.criada, vence: new Date(new Date(c.criada).getTime() + VALE_MS),
     };
   }
@@ -128,15 +141,14 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
   /** Cria uma tarefa do chat: `t` é { titulo, pedido, repo, nivel, escolha }, e `pedido` já é o texto inteiro que o card recebe. */
   async function nascer({ pessoa, agente, conversa, turno = null, rotina = null }, crua) {
     const t = limpar(crua);
-    const { card } = await escrever("/api/esteira/criar", { agente, repo: t.repo ?? null, pedido: t.pedido, ...(t.escolha ?? {}) }, { dono: pessoa, doChat: { origem: conversa, nivel: t.nivel ?? null } });
-    await evento(banco, card.numero, "origem", { conversa, turno, pedido: t.resumo ?? t.pedido, ...(rotina && { rotina }) }).catch(() => {});
+    const { card } = await escrever("/api/esteira/criar", { agente, repo: t.repo ?? null, pedido: t.pedido, ...(t.escolha ?? {}) }, { dono: pessoa, doChat: { origem: conversa, nivel: t.nivel ?? null, marca: { conversa, turno, pedido: t.resumo ?? t.pedido, ...(rotina && { rotina }) } } });
     return card;
   }
 
   async function cumprir(c) {
     const rota = (nome, dados) => escrever(`/api/esteira/${nome}`, dados, { dono: c.pessoa }), numero = c.card, d = c.dados;
     if (c.acao === "aprovar" || c.acao === "cancelar" || c.acao === "retomar") return rota(c.acao, { numero });
-    if (DA_DUVIDA.includes(c.acao)) return rota("responder", { numero, id: d.id, respostas: d.respostas });
+    if (DA_DUVIDA.includes(c.acao)) return rota("responder", { numero, id: d.id, respostas: comoPerguntaram(await duvidaDe(await lerCard(banco, numero)), d.respostas) });
     if (c.acao === "mudar") return (await lerCard(banco, numero)).estado === "spec-para-aprovar" ? rota("mudar", { numero, texto: d.texto, etapa: d.etapa }) : rota("mensagem", { numero, texto: d.texto });
     if (c.acao === "lembrar") return aprender({ raiz, pessoa: c.pessoa, entrada: idDaEntrada(c.pessoa, c.agente), texto: d.texto, vale: d.vale, agora: agora() });
     // Várias: a que não nasceu fica no cartão, para o dono tentar de novo sem repetir as outras.

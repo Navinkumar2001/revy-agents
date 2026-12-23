@@ -160,7 +160,7 @@ comBanco("confirmação: a falha devolve o cartão; outro texto troca o cartão 
 comBanco("atalho: a mensagem inteira é uma ordem curta, com um alvo só e nada mais na tela", async (t, banco) => {
   const m = chat(t, banco), a = await m.comPlano(), b = await m.comPlano({ titulo: "Troca o botão" });
   const tenta = async (fala, c, mais) => { await m.disse(fala, mais)("aprovar_plano", { numero: c.numero }); const l = await m.abertas(); for (const x of l) await m.clicar(x.id, false); return l.length === 0; };
-  assert.equal(await tenta("aprova o plano", a), false, "sem o número nem o aviso dela: de que ele fala?");
+  assert.equal(await tenta("aprova o plano", a), false, "sem o número: de que ele fala?");
   assert.equal(await tenta(`aprova a #${a.numero}`, b), false, "é da outra");
   assert.equal(await tenta(`aprova a #${a.numero}`, a, { anexos: 1 }), false, "veio com anexo");
   assert.equal(await tenta([`aprova a #${a.numero}`, "e o rodapé?"], a), false, "falou outra coisa no meio");
@@ -207,6 +207,30 @@ comBanco("dúvida: a resposta espera o dono, e a do repo mostra o nome que vai s
   assert.deepEqual([x.tipo, x.pergunta, x.respostas[0].resposta], ["criar-repo", `Criar o repo privado acme/notas para a tarefa #${c.numero}?`, "Criar o repo privado acme/notas"]);
   await m.clicar(x.id);
   assert.deepEqual(m.criados, [{ nome: "notas", conta: "acme" }]);
+});
+
+comBanco("dúvida com caractere invisível: o dono lê e confirma o texto limpo, e a resposta chega à pergunta certa", async (t, banco) => {
+  const m = chat(t, banco), pergunta = "Qual cor?\u200b" + String.fromCodePoint(0xE0041), azul = "Azul\u200b (recomendado)";
+  const c = await criarCard(banco, { agente: "dev", pessoa: PESSOA, repo: "acme/x", projeto: "x", titulo: "G", pedido: "G", conversa: randomUUID(), origem: CHAT });
+  await evento(banco, c.numero, "pergunta", { id: "q1", perguntas: [{ question: pergunta, options: [{ label: azul }, { label: "Verde" }] }, { question: "Qual lugar?" }] });
+  await m.disse("azul, no topo")("responder", { numero: c.numero, respostas: ["azul", "no topo"] });
+  const [x] = await m.abertas();
+  assert.deepEqual(x.respostas, [{ pergunta: "Qual cor?", resposta: "Azul (recomendado)" }, { pergunta: "Qual lugar?", resposta: "no topo" }]);
+  await m.clicar(x.id);
+  assert.deepEqual((await eventos(banco, c.numero)).find((e) => e.tipo === "resposta").dados.respostas, { [pergunta]: azul, "Qual lugar?": "no topo" });
+});
+
+comBanco("criar: sem a marca de quem pediu, a tarefa não nasce", async (t, banco) => {
+  // O teto da rotina e o turno refeito contam por essa marca.
+  let falha = true;
+  const comFalha = new Proxy(banco, { get: (alvo, k) => (k === "consultar" ? async (sql, valores) => { if (falha && /insert into esteira_eventos/.test(sql) && /origem/.test(sql + JSON.stringify(valores))) throw new Error("caiu"); return alvo.consultar(sql, valores); } : typeof alvo[k] === "function" ? alvo[k].bind(alvo) : alvo[k]) });
+  const m = chat(t, comFalha);
+  await assert.rejects(m.disse("arruma o rodapé")("criar", { pedido: "Arrumar o rodapé" }));
+  assert.deepEqual(await cardsDaOrigem(banco, CHAT), []);
+  falha = false;
+  await m.disse("arruma o rodapé")("criar", { pedido: "Arrumar o rodapé" });
+  const [c] = await cardsDaOrigem(banco, CHAT);
+  assert.equal((await eventos(banco, c.numero)).find((e) => e.tipo === "origem").dados.pedido, "Arrumar o rodapé");
 });
 
 comBanco("de outra pessoa, de outro agente ou inexistente: a mesma resposta; fora do turno o token não vale", async (t, banco) => {

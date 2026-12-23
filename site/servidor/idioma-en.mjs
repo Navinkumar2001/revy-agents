@@ -775,6 +775,8 @@ export default {
   "Certo, não fiz.": "OK, I didn't do it.",
   "Este texto tem caracteres que a tela não mostra. Escreva de novo sem eles.": "This text has characters the screen doesn't show. Write it again without them.",
   "Esta confirmação não vale mais. Peça de novo no chat.": "This confirmation is no longer valid. Ask again in the chat.",
+  "O plano inclui as decisões. Leia no painel antes de aprovar.": "The plan includes the decisions. Read it in the dashboard before approving.",
+  "O plano inclui as decisões e os anexos ({0}). Leia no painel antes de aprovar.": "The plan includes the decisions and the attachments ({0}). Read it in the dashboard before approving.",
   "A tarefa mudou depois deste pedido. Peça de novo no chat.": "The task changed after this request. Ask again in the chat.",
   "Confirmação inválida.": "Invalid confirmation.",
   "Sem os botões, escreva: confirmar {0}": "Without the buttons, write: confirm {0}",

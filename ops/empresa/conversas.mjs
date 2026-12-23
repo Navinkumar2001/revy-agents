@@ -228,15 +228,14 @@ export async function janelaDoZap(banco, pessoa, id) {
 
 // As últimas mensagens de uma conversa, só se ela é da pessoa: papel e texto, da mais antiga para a mais nova. Anexos, passos,
 // prints e o resto de `dados` não saem. É o que o motor manda ao modelo quando a sessão dele sumiu (historico-da-conversa.mjs).
-// `comHora`: também o `quando` da mensagem (só quem salvou pela tela tem; ms, ou null) e `salva`, a última vez que a conversa foi gravada.
-export async function historico(banco, pessoa, id, { limite = 40, comHora = false } = {}) {
+export async function historico(banco, pessoa, id, { limite = 40 } = {}) {
   if (typeof id !== "string" || !UUID.test(id) || typeof pessoa !== "string" || !pessoa) return [];
   const { rows } = await banco.consultar(
-    `select m.papel, m.texto${comHora ? ", m.dados->'quando' as quando, c.atualizada" : ""} from mensagens m join conversas c on c.id = m.conversa
+    `select m.papel, m.texto from mensagens m join conversas c on c.id = m.conversa
      where c.id = $1 and c.pessoa = $2 order by m.ordem desc limit $3`,
     [id.toLowerCase(), pessoa, Math.max(1, Math.min(200, Number(limite) || 40))],
   );
-  return rows.reverse().map((r) => ({ papel: r.papel, texto: r.texto, ...(comHora && { quando: r.quando == null ? null : new Date(r.quando).getTime() || null, salva: r.atualizada.getTime() }) }));
+  return rows.reverse().map((r) => ({ papel: r.papel, texto: r.texto }));
 }
 
 // O que o painel usa, preso a um banco aberto sob demanda (bancoPreguicoso): o banco só é tocado quando há pedido.

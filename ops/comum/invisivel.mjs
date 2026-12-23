@@ -23,3 +23,6 @@ export const temInvisivel = (texto) => { const t = String(texto ?? "").replace(/
 
 /** Um vão grande empurraria o resto do texto para fora da vista: duas quebras, ou um espaço, bastam. */
 export const semVao = (texto) => String(texto ?? "").replace(/\r\n?/g, "\n").replace(/\n(?:[^\S\n]*\n){2,}/g, "\n\n").replace(/[^\S\n]{40,}/g, " ");
+
+/** Texto de fora (a pergunta de uma etapa) como o dono o lê: sem o invisível e sem vão. */
+export const limpo = (texto) => semVao(soVisivel(texto));

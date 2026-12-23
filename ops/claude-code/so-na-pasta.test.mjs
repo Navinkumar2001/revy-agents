@@ -24,6 +24,16 @@ test("grava só dentro da pasta do card", () => {
   assert.equal(podeGravar(null, join(pasta, "spec.md")), false);
 });
 
+// O pedido do Dev chama de "Anexos do dono" o que está em anexos/: só o motor grava lá.
+test("a pasta dos anexos do dono não é da etapa, nem com outro jeito de escrever o nome", () => {
+  const { pasta } = montar();
+  const negados = ["anexos/x.md", "ANEXOS/x.md", "anexos", "anexo\u017f/x.md", "anexos./x.md", "anexos /x.md", "a/../anexos/x.md"];
+  for (const p of negados) assert.equal(podeGravar(pasta, `${pasta}/${p}`), false, `sem a pasta: ${p}`);
+  mkdirSync(join(pasta, "anexos"));
+  for (const p of negados) assert.equal(podeGravar(pasta, `${pasta}/${p}`), false, p);
+  for (const p of ["anexos.md", "notas/anexos.md"]) assert.equal(podeGravar(pasta, join(pasta, p)), true, p);
+});
+
 test("atalho dentro da pasta não leva para fora", () => {
   const { raiz, pasta } = montar();
   symlinkSync(join(raiz, "repo"), join(pasta, "fora"), "junction");
