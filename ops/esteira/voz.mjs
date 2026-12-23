@@ -43,6 +43,7 @@ const AVISOS_INTERNOS = Object.freeze([
   /^A sessão da etapa .+ não abriu no Claude Code; a etapa recomeçou do zero/,
   /^Os testes que falharam já falham na main; segui\.$/,
   /^O repo não tem testes \(nem script test no package\.json, nem alvo test no Makefile, nem test_\*\.sh, nem pytest\): a checagem não rodou nada\.$/,
+  /^Não achei testes automáticos neste repo: a checagem não rodou nada\.$/,
   /^Nenhum teste cobre o que esta volta mudou: a checagem não rodou nada\./,
   /; guardei num stash e segui com o código que passou na checagem\.$/,
   /^Já havia arquivos novos no worktree antes do /,
