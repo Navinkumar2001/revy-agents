@@ -60,7 +60,7 @@ import { ehLoopbackDireto } from './loopback.mjs';
 import { LIMITE_TOOL, ROTA_TOOL, bancoDaProspeccao, criarRotasProspeccao, ehRotaPostProspeccao } from './prospeccao.mjs';
 import { retomarNoCanal } from './retomar.mjs';
 import { retomarPedido } from '../../ops/aprovacao/retomar-pedido.mjs';
-import { caminhoDaDecisao, confirmadosSemDono, daConversaDoZap, daSessao, decidir, pendentesDaPessoa, publica, publicaComReview, registroNoBanco, todasDoAgente } from '../../ops/aprovacao/aprovacao.mjs';
+import { caminhoDaDecisao, confirmadosSemDono, daConversaDoZap, daSessao, decidir, fraseDaTool, lerAprovacao, pendentesDaPessoa, publica, publicaComReview, registroNoBanco, todasDoAgente } from '../../ops/aprovacao/aprovacao.mjs';
 import { criarFontes } from './fontes.mjs';
 import { pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/pessoas/senha.mjs';
@@ -112,6 +112,8 @@ import { cancelarPareamento, esperarPareamento, iniciarPareamento, linkDoPareame
 import { agenteDoZap, criarLigacaoWhatsapp, numeroDoDono } from './ligar-whatsapp.mjs';
 import { motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
 import { criarAvisoDeAgente, preferenciasNoBanco, NIVEIS as NIVEIS_DE_AVISO, RESPONDEU, INTERROMPIDA, avisoDaVoz } from '../../ops/operacao/aviso-de-agente.mjs';
+import { nomeDaAcao } from '../../ops/aprovacao/autonomia.mjs';
+import { comAutonomia, liberarSempre, mudarAutonomia, naTabela, tirarSempre } from '../../ops/aprovacao/autonomia-banco.mjs';
 import { definirCor, idDaEntrada, idValido, lerAgentes, REVY, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
 import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDoAgente } from './apresentacao.mjs';
 import { entregaDoAmbiente, gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
@@ -328,7 +330,7 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
   return null;
 }
 
-export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, validador = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env, agora }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
+export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, validador = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env, agora }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
   conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), deploy = criarLeitorDoDeploy({ motor: raizDoMotor() }), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, preferenciasDeAviso: preferenciasInjetadas = null, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados, turnosDoChat = criarTurnosEmCurso({ pasta: PASTA_DOS_TURNOS(raiz) }), lerGateway = null, pararUnidade = pararScopeDoChat, abortarNoGateway = (t) => abortarTurnoNoGateway({ raiz, entrada: t.entrada ?? t.dono, conversa: t.conversa.toLowerCase(), env: env ?? process.env }), matarOrfao = (t) => matarClaudeOrfao({ pid: t.processo.pid, marca: t.conversa }), esperasDaRetomada = {} }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
@@ -419,6 +421,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // Esteira do Desenvolvedor (entrega 1): só existe com o módulo ligado na subida. Desligado, nada muda no painel.
   // Em produção `banco` é a função preguiçosa (ops/comum/banco.mjs); a esteira e as rotas dela esperam o objeto com `consultar`.
   // WhatsApp pessoal da tela Conexões (whatsapp-pessoal.mjs): o da própria pessoa, não o canal WhatsApp da Revy.
+  const autonomia = autonomiaDada ?? naTabela(typeof banco === 'function' ? banco : async () => banco);
   const whatsappPessoal = criarWhatsappPessoal({ raiz, abrirBanco: typeof banco === 'function' ? banco : async () => banco, paraSvg: (t) => QRCode.toString(t, { type: 'svg', margin: 1 }), agora });
   const bancoEsteira = typeof banco === 'function' ? { consultar: async (...a) => (await banco()).consultar(...a) } : banco;
   // O bot de um agente, no privado do dono (enviarPeloBotDoAgente: só ao id cadastrado, com o token do agente). false sem bot.
@@ -614,6 +617,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     if (senhaAntiga && timingSafeEqual(digest(`${usuario}:${tentativa}`), senhaAntiga)) return { pessoa: null, ok: true };
     return { pessoa: null };
   }
+
+  // A senha de quem já entrou, pedida de novo. No login antigo (sem estado/conexoes/senhas.json) vale o PAINEL_SENHA.
+  const senhaDe = (pessoa, tentativa) => (temSenhas() ? quemEntra(raiz, pessoa, tentativa) === pessoa : Boolean(senhaAntiga) && timingSafeEqual(digest(`dono:${tentativa}`), senhaAntiga));
 
   // Só o dono vê a tela da VPS. Sessão sem pessoa (login antigo) vale o único dono.
   const donoDaSessao = sessao => {
@@ -959,7 +965,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho === '/api/agentes/rotinas') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,await rotinasDoAgente(raiz,eu(),new URL(pedido.url,'http://localhost').searchParams.get('id') ?? '')); }
           // A etapa em curso de um criar, salvar ou apagar (o `pedido` que o navegador mandou no POST). Só o dono.
           if (caminho === '/api/agentes/andamento') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{etapa:etapaDoPedido(new URL(pedido.url,'http://localhost').searchParams.get('pedido'))}); }
-          if (caminho === '/api/agentes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); const idUm=new URL(pedido.url,'http://localhost').searchParams.get('id'); if (idUm !== null) validador?.aquecer(); const estado=estadoAgentes(raiz,eu(),idUm); if(idUm===null) estado.agentes=await comUltimas(estado.agentes,()=>conversas.ultimasPorAgente?.(eu())); return json(200,{...estado,csrf}); }
+          if (caminho === '/api/agentes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); const idUm=new URL(pedido.url,'http://localhost').searchParams.get('id'); if (idUm !== null) validador?.aquecer(); const estado=estadoAgentes(raiz,eu(),idUm); estado.agentes=await comAutonomia({raiz,banco:autonomia,agentes:estado.agentes,frase:fraseDaTool,comLista:idUm!==null}); if(idUm===null) estado.agentes=await comUltimas(estado.agentes,()=>conversas.ultimasPorAgente?.(eu())); return json(200,{...estado,csrf}); }
           // Bot do Telegram do agente: o estado (sem o token) e o QR de https://t.me/<usuario>. Só o dono.
           // O da Revy (id=revy) é o bot principal: o estado traz também o que falta para ela responder.
           if (caminho === '/api/agentes/telegram' || caminho === '/api/agentes/telegram/qr' || caminho === '/api/agentes/telegram/parear/qr') {
@@ -1272,7 +1278,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{pendentes:comHorario,multipessoa:true});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(whatsappLigado(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/parte','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/fuso','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(whatsappLigado(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/parte','/api/agentes/autonomia','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/fuso','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
         // Voz: as cinco rotas só existem com o módulo ligado; desligado, caem no 404 de rota desconhecida.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
@@ -1435,10 +1441,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho === '/api/perfil/salvar') return json(200,salvarNome(raiz,eu,dados.nome));
           if (caminho === '/api/perfil/foto') return json(200,definirFoto(raiz,eu,base64(dados.base64,MAX_FOTO)));
           if (caminho === '/api/perfil/remover-foto') return json(200,removerFoto(raiz,eu));
-          // Trocar a senha pede a atual. No login antigo (sem estado/conexoes/senhas.json) a atual é o PAINEL_SENHA,
-          // e depois da troca o usuário passa a ser o da pessoa.
-          const atual = String(dados.atual ?? ''), certa = temSenhas() ? quemEntra(raiz,eu,atual) === eu : Boolean(senhaAntiga) && timingSafeEqual(digest('dono:' + atual),senhaAntiga);
-          if (!certa) throw erro(400,'A senha atual não confere.');
+          // Trocar a senha pede a atual. No login antigo, depois da troca o usuário passa a ser o da pessoa.
+          if (!senhaDe(eu,String(dados.atual ?? ''))) throw erro(400,'A senha atual não confere.');
           try { definirSenha(raiz,eu,String(dados.nova ?? '')); } catch (e) { throw erro(400,e.message.replace(/^a senha/,'A senha nova')); }
           sessoes.renovar(token,eu);
           return json(200,{ok:true,usuario:eu});
@@ -1502,6 +1506,20 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const r = definirCor(raiz, dados.id, dados.cor ?? null);
           return json(200,{ id: r.id, cor: r.agente.cor ?? null, commit: await gravarNoGit([r.arquivo]) });
         }
+        // "Age sozinho" (ligar exige a senha de quem pede, com o mesmo limite de tentativas do login) e o desfazer do "Sempre deixar". Mora no banco, fora do git, e vale na próxima ação: os
+        // motores perguntam a cada chamada. Um agente por pedido.
+        if (caminho === '/api/agentes/autonomia') {
+          if (!ehDono()) throw erro(403,'Só o dono.');
+          const quem = { raiz, banco: autonomia, por: eu(), id: dados.id };
+          const conferirSenha = () => {
+            const chaves = [`u:${eu()}`, `ip:${ipDe(pedido)}`];
+            if (errosRecentes(chaves[0]).length >= TENTATIVAS || errosRecentes(chaves[1]).length >= TENTATIVAS_IP) throw erro(429,'Muitas tentativas. Aguarde um minuto e tente de novo.');
+            const certa = typeof dados.senha === 'string' && senhaDe(eu(),dados.senha);
+            for (const c of chaves) if (certa) falhas.delete(c); else falhas.set(c, [...errosRecentes(c), agora()]);
+            return certa;
+          };
+          return json(200,{ ...(dados.tirar !== undefined ? await tirarSempre({...quem,nome:dados.tirar}) : await mudarAutonomia({...quem,autonomia:dados.autonomia,conferirSenha})), commit: false });
+        }
         // "Melhorar com IA" do "Quem ele é": devolve a sugestão e não grava nada.
         if (caminho === '/api/agentes/melhorar') {
           if (!ehDono()) throw erro(403,'Só o dono.');
@@ -1512,6 +1530,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/agentes/criar' || caminho === '/api/agentes/salvar' || caminho === '/api/agentes/parte' || caminho === '/api/agentes/aprende' || caminho === '/api/agentes/apagar') {
           if (!ehDono()) throw erro(403,'Só o dono.'); dono();
           const { mexidos, ...r } = await aplicarAgente({ raiz, acao: caminho.slice(13), id: dados.id, dados: dados.dados, regenerar, reiniciar: () => reiniciar(['gateway'],{raiz}), agora: agora(), env: env ?? process.env, pessoa: eu(), trabalho: trabalhoDoAgente, pedido: dados.pedido, gravar: gravarNoGit });
+          // O que ele fazia sozinho sai junto. Banco fora: as linhas que ficarem não valem para outro agente (autonomia-banco.mjs, `nascido`).
+          if (caminho === '/api/agentes/apagar') await autonomia.apagar(dados.id,eu()).catch(e => console.error(`Painel: a autonomia do agente apagado não saiu do banco: ${e?.message ?? e}`));
           const proposta = caminho === '/api/agentes/criar' && dados.modelo ? await proporRotinaDoModelo({ raiz, pessoa: eu(), agente: r.id, modelo: dados.modelo, agora: agora() }) : null;
           // A IA escolhida no Novo agente é a da conversa dele, para esta pessoa: a mesma preferência que o seletor do chat grava.
           if (caminho === '/api/agentes/criar' && dados.escolha) { try { salvarPreferencias(raiz,eu(),{escolha:{...dados.escolha,agente:r.id}}); } catch (e) { console.warn(`agente ${r.id}: a escolha da IA não foi guardada: ${e.message}`); } }
@@ -1604,9 +1624,17 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/arquivos/enviar') { resposta.setHeader('Cache-Control','no-store'); return json(200,salvarAnexo(raiz,dono(),dados)); }
         // Aceitar ou Recusar no cartão: só o dono do painel, e só pedido feito no perfil dele.
         if (caminho === '/api/aprovacoes/decidir') {
+          // "Sempre deixar": só o dono, só no Aceitar, e só no pedido que o servidor gravou como liberável (ops/aprovacao/autonomia.mjs).
+          if (dados.sempre === true) {
+            if (!ehDono()) throw erro(403,'Só o dono muda o que o agente faz sozinho.');
+            if (dados.decisao !== 'aceitar' || (await lerAprovacao(aprovacoes,dados.id))?.sempre !== true) throw erro(400,'Esta ação sempre pede o seu sim.');
+          }
           const r = await decidir(aprovacoes,{id:dados.id,pessoa:dono(),decisao:dados.decisao,evento:dados.evento},agora());
           if (r.erro) return json(/^Quem aprova/.test(r.erro) ? 403 : 409,{erro:r.erro,...(r.aprovacao && {aprovacao:publica(r.aprovacao)})});
           if (r.aprovacao.estado === 'recusado') sinalizar({pessoa:dono(),tipo:'recusa_sim',conversa:r.aprovacao.sessao ?? null,detalhe:{titulo:r.aprovacao.titulo,onde:r.aprovacao.onde,tool:r.aprovacao.tool}});
+          // O sim desta vez já vale; se a lista não gravar, o agente só volta a perguntar na próxima.
+          let avisoSempre = false;
+          if (dados.sempre === true) { try { await liberarSempre({raiz,banco:autonomia,por:eu(),pedido:r.aprovacao,acao:nomeDaAcao(r.aprovacao.tool),frase:fraseDaTool(r.aprovacao.tool)}); } catch (e) { console.error(`Painel: o "Sempre deixar" não foi guardado: ${e?.message ?? e}`); avisoSempre = true; } }
           // "Quer liberar?" de uma rotina: o Aceitar acrescenta a tool à lista aprovada dela.
           if (r.aprovacao.estado === 'aceito' && r.aprovacao.tipo === 'liberar') { liberarAcao(raiz,r.aprovacao.cron,r.aprovacao.tool); await gravarNoGit([relativo.crons]); }
           // Pedido do Telegram ou do WhatsApp: o agente retoma lá. Sem esperar, para não segurar a resposta do clique.
@@ -1614,7 +1642,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if ((r.aprovacao.aprovador || r.aprovacao.conversa) && caminhoDaDecisao(r.aprovacao) !== 'claude-code') Promise.resolve().then(() => retomarColaborador(r.aprovacao,dados.decisao)).catch(() => console.error('Painel: a conversa de quem pediu não foi retomada.'));
           const canalDoPedido = r.aprovacao.aprovador ? 'nenhum' : caminhoDaDecisao(r.aprovacao);
           if (['telegram','whatsapp'].includes(canalDoPedido)) Promise.resolve().then(() => retomar(r.aprovacao,dados.decisao)).catch(() => console.error(`Painel: o agente não retomou a conversa do ${canalDoPedido === 'whatsapp' ? 'WhatsApp' : 'Telegram'}.`));
-          return json(200,{aprovacao:publica(r.aprovacao)});
+          return json(200,{aprovacao:publica(r.aprovacao),...(avisoSempre && {avisoSempre:true})});
         }
         // "Resumir e continuar em conversa nova": o resumo sai da sessão da conversa, no modelo dela.
         if (caminho === '/api/agente/resumir') {

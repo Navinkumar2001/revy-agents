@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { nomeDoModelo } from "./ajudantes.mjs";
+import { alvoDaAcao } from "../aprovacao/destinos-do-cartao.mjs";
 import { DO_WHATSAPP, ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { ROTULO_ENVIAR, ROTULO_LER } from "../conexoes/whatsapp-pessoal/rastro.mjs";
 
@@ -54,6 +55,7 @@ const ROTULOS = [
   [/web_fetch/i, "Lendo uma página"],
   [/(gmail|outlook).*(send|reply)/i, "Mandando o e-mail"],
   [/gmail|outlook/i, "Lendo o e-mail"],
+  [/calendar.*(create|insert|update|patch|quick_add|move)/i, "Mexendo na agenda"],
   [/calendar/i, "Olhando a agenda"],
   [/github.*(create|update|merge|push|comment|delete|add)/i, "Mexendo no GitHub"],
   [/github/i, "Olhando o GitHub"],
@@ -219,7 +221,7 @@ function detalheDe(nome, params, modelo) {
     const m = nomeDoModelo(txt(i.model) || modelo);
     d = [m, txt(i.label) || txt(i.task).split("\n")[0]].filter(Boolean).join(": ");
   } else if (n === "agents_wait" && Array.isArray(i.ids)) d = `${i.ids.length} ${i.ids.length === 1 ? "parte" : "partes"}`;
-  else d = primeiraString(i) || n; // o rótulo já diz a ferramenta: o detalhe é só o argumento
+  else d = alvoDaAcao(n, i) || primeiraString(i) || n; // o rótulo já diz a ferramenta: o detalhe é só o argumento
   return d.slice(0, MAX_DETALHE_BRUTO);
 }
 

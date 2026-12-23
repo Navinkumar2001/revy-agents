@@ -353,6 +353,8 @@ function deOnde(u) {
   return app ? { nome: app.nome, slug: app.slug, marca: app.marca } : { nome: u.alvo.split('__')[0], slug: u.alvo.split('__')[0] };
 }
 const RESULTADO = { ok: [tx('Deu certo'), 'ok'], erro: [tx('Falhou'), 'erro'], barrado: [tx('Bloqueado'), 'barrado'] };
+// Como a ação com efeito passou (PASSOU, ops/operacao/uso.mjs): sem perguntar, liberada antes, ou com o sim daquela vez.
+const PASSOU = { sozinho: tx('agiu sozinho'), sempre: tx('sempre deixar'), aprovado: tx('aprovado') };
 
 // Rótulo do dia: Hoje, Ontem, ou a data por extenso (com o ano só quando não é o de hoje).
 function rotuloDoDia(dia, hoje) {
@@ -367,9 +369,9 @@ const quantas = n => (n === 1 ? tx('1 vez') : tx`${n} vezes`);
 function agruparUso(uso) {
   const linhas = [];
   for (const u of uso) {
-    const onde = deOnde(u), dia = DIA.format(new Date(u.quando)), chave = `${dia}|${onde.slug}|${u.modo}|${u.resultado}`, ultima = linhas.at(-1);
+    const onde = deOnde(u), dia = DIA.format(new Date(u.quando)), chave = `${dia}|${onde.slug}|${u.modo}|${u.resultado}|${u.passou ?? ''}`, ultima = linhas.at(-1);
     if (ultima?.chave === chave) ultima.itens.push(u);
-    else linhas.push({ chave, dia, onde, modo: u.modo, resultado: u.resultado, itens: [u] });
+    else linhas.push({ chave, dia, onde, modo: u.modo, resultado: u.resultado, passou: u.passou, itens: [u] });
   }
   return linhas;
 }
@@ -380,12 +382,14 @@ function linhaDeUso(l) {
   const li = el('li'), det = el('details', 'uso-linha'), sum = el('summary'), [res, classe] = RESULTADO[l.resultado] ?? [l.resultado, ''];
   const novo = l.itens[0], t = el('time', null, HORA.format(new Date(novo.quando))); t.dateTime = novo.quando;
   const texto = el('span', 'oque', `${l.modo === 'escrita' ? tx('Fez algo em') : tx('Consultou')} ${l.onde.nome}`);
+  if (PASSOU[l.passou]) texto.append(el('span', 'vezes', ` · ${PASSOU[l.passou]}`));
   if (l.itens.length > 1) texto.append(el('span', 'vezes', ` · ${quantas(l.itens.length)}`));
   sum.append(chip(l.onde.marca, l.onde.slug, l.onde.nome), texto, t, el('span', `res ${classe}`, res));
   const lista = el('ul', 'uso-detalhe');
   for (const u of l.itens) {
     const d = el('li'), h = el('time', null, HORA.format(new Date(u.quando))); h.dateTime = u.quando;
     d.append(h, el('code', null, u.alvo));
+    if (u.destino || u.conta) d.append(el('span', 'uso-destino', [u.destino, u.conta].filter(Boolean).join(' · ')));
     lista.append(d);
   }
   det.append(sum, lista); li.append(det);

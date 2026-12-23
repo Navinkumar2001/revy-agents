@@ -7,7 +7,7 @@ export const PILULA = { trabalhando: tx('Trabalhando'), esperando: tx('Esperando
 
 // Frase do passo (a mesma dos servidores: ops/agente/passos.mjs e ops/claude-code/fluxo.mjs) -> fonte no resumo.
 const FONTES = {
-  'Olhando a agenda': tx('agenda'),
+  'Olhando a agenda': tx('agenda'), 'Mexendo na agenda': tx('agenda'),
   'Lendo o e-mail': tx('e-mail'), 'Mandando o e-mail': tx('e-mail'),
   'Olhando o GitHub': 'GitHub', 'Mexendo no GitHub': 'GitHub',
   'Olhando o Linear': tx('Linear'),

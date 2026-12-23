@@ -115,6 +115,17 @@ test('liberada com navegador: soma mcp__navegador__* e nega só as tools perigos
   assert.deepEqual(s.permissions.deny.filter((r) => r.startsWith('mcp__')), NAVEGADOR_NEGADO);
 });
 
+test('P1: o navegador da conversa entra no hook de aprovação, com e sem conexões; o próprio da etapa (sem vigiaNavegador), não', () => {
+  const s = (extra) => configuracaoDaSessao({ escrita: true, navegador: true, aprovacao: { script: '/a.mjs', args: ['--raiz', '/r'] }, ...hook, reposDir: '/r', ...extra }).hooks;
+  assert.equal(s({ vigiaNavegador: true }).PreToolUse[0].matcher, 'mcp__(?:navegador)__.*');
+  const com = s({ vigiaNavegador: true, conexoes: ['loja'] }).PreToolUse[0];
+  assert.equal(com.matcher, 'mcp__(?:loja|navegador)__.*');
+  assert.match(com.hooks[0].command, /"--conexoes" "loja" \|\| exit 2$/);
+  assert.equal(s({}), undefined);
+  assert.equal(s({ conexoes: ['loja'] }).PreToolUse[0].matcher, 'mcp__(?:loja)__.*');
+  assert.equal(s({ vigiaNavegador: true, navegador: false }), undefined);
+});
+
 test('caixa-de-ferramentas continua só lendo e com o hook', () => {
   const c = configuracaoDaSessao({ repoTravado: true, ...hook, reposDir: '/home/g/repos' });
   assert.deepEqual(c.permissions.allow, ['Read', 'Glob', 'Grep']);
@@ -190,6 +201,7 @@ test('conexões: sem aprovacao lança; com ela o hook entra nos dois modos, cobr
     assert.equal(new RegExp(`^(?:${h.matcher})$`).test('mcp__navegador__browser_click'), false);
     assert.equal(h.hooks[0].timeout, TIMEOUT_DO_HOOK_S); assert.equal(TIMEOUT_DO_HOOK_S, 900);
     assert.equal(h.hooks[0].command, '"/usr/bin/node" "/x/aprovacao-hook.mjs" "--raiz" "/r" "--estado" "/e" "--entrada" "gustavo" "--sessao" "abc" "--conexoes" "composio,linear" || exit 2');
+    assert.deepEqual(hooks.PostToolUseFailure, [{ matcher: h.matcher, hooks: [{ type: 'command', command: h.hooks[0].command.replace(' || exit 2', '') }] }], 'a chamada que falhou acerta o registro de uso');
     assert.equal(hooks.PreToolUse.some((x) => x.matcher === 'Bash'), !escrita, 'o hook do Bash segue só no modo restrito');
   }
   // sem conexões: nada muda (sem hook no modo liberado)
@@ -233,6 +245,7 @@ test('configuracaoDaRotina: o hook PreToolUse de Bash cita tudo com aspa simples
   const [h] = s.hooks.PreToolUse;
   assert.equal(h.matcher, 'Bash');
   assert.deepEqual(h.hooks, [{ type: 'command', command: `env -u GH_TOKEN -u GITHUB_TOKEN '/usr/bin/node' '/srv/rotina-hook.mjs' --raiz '/srv/ws' --entrada 'gustavo' --sessao '${ARGS.sessao}' --cron 'rev-1' --cwd '/srv/base' --cabeca '/srv/cab' --repo 'a/b' --pr '530' || exit 2`, timeout: TIMEOUT_DO_HOOK_S }]);
+  assert.deepEqual(s.hooks.PostToolUseFailure, [{ matcher: 'Bash', hooks: [{ type: 'command', command: h.hooks[0].command.replace(' || exit 2', '') }] }]);
   // opcionais ausentes não viram argumento
   assert.doesNotMatch(configuracaoDaRotina({ node: 'n', hook: 'h', args: ARGS }).hooks.PreToolUse[0].hooks[0].command, /--cabeca|--repo|--pr/);
 });

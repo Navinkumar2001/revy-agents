@@ -58,6 +58,9 @@ No Docker o terminal dos agentes nasce **ligado**. Quem tem terminal roda comand
 "sim"**. O "sim" vale para as ferramentas dos aplicativos conectados (mandar e-mail, criar evento); um comando que faça a mesma
 coisa por outro caminho não passa por ele.
 
+Agente com terminal alcança tudo o que o servidor alcança. Por isso o "Age sozinho" e o "sim" não são barreira contra ele:
+evitam engano, não seguram quem roda comandos. Se isso preocupa, desligue o terminal (abaixo).
+
 | Quem | Terminal |
 | --- | --- |
 | A sua Revy | sim, em toda conversa, no Telegram também |

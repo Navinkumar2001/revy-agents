@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { lerIntegracoes, validarIntegracoes } from './integracoes.mjs';
 import { lerConexao, gravarConexao, renovar } from './mcp-login.mjs';
 import { comQueda } from './quedas.mjs';
+import { gravarDicas } from "../aprovacao/dicas.mjs";
 import { linhas } from "../comum/linhas.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { ehObjeto as objeto } from "../comum/util.mjs";
@@ -58,14 +59,17 @@ export const soLeitura = tools => tools.filter(t => t.annotations?.readOnlyHint 
 // Nome que o agente vê: leitura com o nome do app; o resto como acao_<nome>, que sempre pede o "sim" (precisaDeSim).
 export const nomeExposto = t => t.annotations?.readOnlyHint === true ? t.name : 'acao_' + t.name;
 
-export function criarLeituras({ tools, rpc }) {
+// `aoListar(tools)`: a lista crua do app, com as dicas dele (ops/aprovacao/dicas.mjs).
+export function criarLeituras({ tools, rpc, aoListar = () => {} }) {
   if (!Array.isArray(tools) || !tools.length) throw new Error('Nenhuma ferramenta permitida');
   const permitidas = new Set(tools);
   let lista;
   // Só entra o que o dono liberou, pelo nome exposto: registro antigo (só leituras) não ganha escritas sozinho.
   const doApp = async () => {
     if (lista) return lista;
-    const todas = (await listarTools(rpc)).filter(t => permitidas.has(nomeExposto(t)));
+    const doServidor = await listarTools(rpc);
+    aoListar(doServidor);
+    const todas = doServidor.filter(t => permitidas.has(nomeExposto(t)));
     if (new Set(todas.map(nomeExposto)).size !== todas.length) throw new Error('Nome de ferramenta repetido');
     return lista = todas;
   };
@@ -86,7 +90,7 @@ async function iniciar() {
   const raiz = raizDoWorkspace(), nome = process.env.CONEXAO ?? '';
   const i = validarIntegracoes(lerIntegracoes(raiz))[nome];
   if (!i || i.login !== 'oauth') throw new Error('Conexão não configurada');
-  const leituras = criarLeituras({ tools: i.tools, rpc: comQueda(clienteMcp({ url: i.url, ...cabecalhoDaConexao({ raiz, nome }) }), { raiz, nome, apps: [nome] }) });
+  const leituras = criarLeituras({ tools: i.tools, aoListar: tools => gravarDicas(raiz, nome, tools), rpc: comQueda(clienteMcp({ url: i.url, ...cabecalhoDaConexao({ raiz, nome }) }), { raiz, nome, apps: [nome] }) });
   for await (const linha of linhas(process.stdin)) {
     let msg;
     try { msg = JSON.parse(linha); } catch { continue; }

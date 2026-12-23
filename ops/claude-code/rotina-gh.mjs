@@ -213,9 +213,9 @@ const desfeito = (t) => t.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromC
 const APROVAR_TEXTO = /\b(?:APPROVE|REQUEST_CHANGES)\b/;
 const caminhosDe = (a) => a.pos.map((p) => desfeito(p).replace(/^\/+/, ""));
 // graphql, /graphql, graphql/, https://api.github.com/graphql: o gh manda os campos como corpo da consulta.
-const ehGraphql = (a) => caminhosDe(a).some((p) => /(?:^|\/)graphql(?:[/?#]|$)/i.test(p));
+export const ehGraphql = (a) => caminhosDe(a).some((p) => /(?:^|\/)graphql(?:[/?#]|$)/i.test(p));
 // O gh api escreve: método explícito que não é GET, ou campos/--input sem método (o gh faz POST); no GraphQL, só mutation.
-function apiEscreve(a) {
+export function apiEscreve(a) {
   const campos = [...a.raw, ...a.field];
   if (ehGraphql(a)) return campos.some((f) => MUTATION.test(desfeito(f))) || a.input.length > 0;
   const metodo = (a.method.at(-1) ?? "").toUpperCase();
@@ -348,7 +348,7 @@ function negacaoNoComando(cmd, review = false) {
 
 // Subcomando e ação do gh, pulando `-R/--repo <valor>` (o gh aceita `gh pr -R x/y merge 1`). Outra opção antes da ação: null.
 // Devolve também os índices dos dois em `args` (-1 quando falta).
-function posicionais(args) {
+export function posicionais(args) {
   const out = [], onde = [];
   for (let k = 0; k < args.length && out.length < 2; k++) {
     const a = args[k];
@@ -366,7 +366,7 @@ const temJq = (args) => args.some((a) => a === "--jq" || a.startsWith("--jq=") |
 const API_CURTO = { X: "method", f: "raw", F: "field", H: "header", q: "jq", t: "template", p: "preview" };
 const API_LONGO = { "--method": "method", "--raw-field": "raw", "--field": "field", "--header": "header", "--jq": "jq", "--template": "template", "--preview": "preview", "--input": "input", "--cache": "cache", "--hostname": "hostname" };
 const API_BOOL = new Set(["--include", "--paginate", "--silent", "--slurp"]);
-function lerApi(args) {
+export function lerApi(args) {
   const r = { method: [], raw: [], field: [], header: [], jq: [], template: [], preview: [], input: [], cache: [], hostname: [], bools: new Set(), pos: [], erro: null };
   for (let k = 0; k < args.length && !r.erro; k++) {
     const a = args[k];
@@ -399,7 +399,7 @@ function lerApi(args) {
   }
   return r;
 }
-const endpoint = (a) => (a.pos.length === 1 ? a.pos[0].replace(/^\//, "") : null);
+export const endpoint = (a) => (a.pos.length === 1 ? a.pos[0].replace(/^\//, "") : null);
 
 const CAMPO_DO_REVIEW = /^(?:body|commit_id|comments\[\]\[(?:path|line|side|start_line|start_side|body)\])=/;
 const CHAVES_DO_REVIEW = new Set(["commit_id", "body", "comments"]);
@@ -504,7 +504,7 @@ const M_SERVIDOR = "gh apontado para outro servidor ou repositório fora do form
 // consulta à API do GitHub, não destino, e sai da checagem. O pflag consome a palavra seguinte como valor; subcomando sem
 // a flag faz o gh dar erro sem rodar.
 const OPCAO_DE_TEXTO = new Set(["--jq", "-q", "--template", "-t", "--search", "-S"]);
-function destinoDoGhPermitido(args, leitura = false) {
+export function destinoDoGhPermitido(args, leitura = false) {
   for (let k = 0; k < args.length; k++) {
     const a = args[k];
     if (leitura && OPCAO_DE_TEXTO.has(a)) { k++; continue; }
@@ -671,6 +671,9 @@ function classificarGit(ws, cwd) {
 }
 
 
+// As palavras que não são caminho: o padrão do grep e o script do sed.
+const isentosDe = (nome, args, doSed = nome === "sed" ? sedSoLe(args) : null) => (nome === "grep" || nome === "rg" ? padroesDoGrep(nome, args) : doSed ?? new Set());
+
 function classificarLocal(cmd, ctx) {
   const ws = cmd.palavras.map((w) => w.valor);
   const nome = ws[0], args = ws.slice(1);
@@ -686,7 +689,7 @@ function classificarLocal(cmd, ctx) {
   if (nome === "rg" && args.some((a) => /^--(?:pre|hostname-bin)/.test(a))) return pedir("rg com --pre ou --hostname-bin roda programa: pede o sim do dono.", "rodar rg");
   const doSed = nome === "sed" ? sedSoLe(args) : null;
   if (nome === "sed" && !doSed) return pedir("sed só passa como sed -n com p: este pode gravar ou rodar.", "rodar sed");
-  const isentos = nome === "grep" || nome === "rg" ? padroesDoGrep(nome, args) : nome === "sed" ? doSed : new Set();
+  const isentos = isentosDe(nome, args, doSed);
   if (nome !== "echo" && nome !== "pwd") {
     for (const [k, a] of args.entries()) {
       if (isentos.has(k)) continue;
@@ -698,6 +701,32 @@ function classificarLocal(cmd, ctx) {
   }
   if (nome === "git") return classificarGit(args, ctx.cwd);
   return passa();
+}
+
+// Para quem decide com o agente ligado (ops/aprovacao/tres-casos-comando.mjs): os arquivos e pastas que um comando de leitura abre, ou
+// null quando ele não é só leitura das `pastas`. Só o texto: link simbólico é com quem chama.
+export function lidosPorEle(cmd, { pastas = [], cwd = null } = {}) {
+  const [nome = "", ...args] = cmd.palavras.map((w) => w.valor);
+  if (args.some((a) => a.length > 4096) || classificarLocal(cmd, { pastas: pastas.map(normal), cwd: cwd && normal(cwd) }).decisao !== "passa") return null;
+  const isentos = nome === "grep" || nome === "rg" ? padroesDoGrep(nome, args) : new Set();
+  return args.filter((a, k) => !isentos.has(k) && !a.startsWith("-") && !(/^[+-]?\d+[a-zA-Z]?$/.test(a) && /^-/.test(args[k - 1] ?? "")));
+}
+
+// Tudo que pode ser caminho num comando de leitura, no `git show rev:arquivo` também, para conferir no disco. [] para o que não lê
+// arquivo; null quando são tantos, ou tão longos, que não dá para conferir.
+const MAIS_CAMINHOS = 500;
+export function caminhosDaLeitura(cmd) {
+  const [nome = "", ...args] = cmd.palavras.map((w) => w.valor);
+  if (!LEITURA.has(nome) || nome === "echo" || nome === "pwd") return [];
+  if (nome === "git" && !GIT_LEITURA.has(args.find((a, k) => !a.startsWith("-") && args[k - 1] !== "-C"))) return [];
+  const isentos = isentosDe(nome, args), saida = [];
+  for (const [k, a] of args.entries()) {
+    if (isentos.has(k)) continue;
+    if (a.length > 4096 || saida.length > MAIS_CAMINHOS) return null;
+    saida.push(...candidatos(a));
+    if (nome === "git" && a.includes(":")) saida.push(a.slice(a.indexOf(":") + 1), a.slice(a.lastIndexOf(":") + 1));
+  }
+  return saida.length > MAIS_CAMINHOS ? null : saida;
 }
 
 // ---- Um comando simples ---------------------------------------------------------------------------------------------

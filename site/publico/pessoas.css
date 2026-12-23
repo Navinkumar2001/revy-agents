@@ -162,8 +162,9 @@
 .uso .brand-chip{width:30px;height:30px}.uso .brand-chip svg,.uso .brand-chip img{width:16px;height:16px}
 .uso time{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
 .uso-detalhe{margin:0 0 10px 42px!important;padding:0 0 0 14px!important;border-left:2px solid var(--line);display:grid;gap:6px}
-.uso-detalhe li{display:flex;gap:12px;align-items:baseline;font-size:13px;min-width:0}
+.uso-detalhe li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;font-size:13px;min-width:0}
 .uso-detalhe code{font:12px var(--mono);color:var(--muted);overflow-wrap:anywhere}
+.uso-destino{color:var(--muted);min-width:0;overflow-wrap:anywhere}
 .uso-mais{margin-top:8px;padding-left:0!important;color:var(--claro)!important;font-weight:650;font-size:13px!important}
 .uso-mais[hidden]{display:none}
 .res{font-size:12.5px;font-weight:650;padding:2px 10px;border-radius:999px;border:1px solid var(--line)}

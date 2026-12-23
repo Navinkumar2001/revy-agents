@@ -179,6 +179,14 @@ export function barradoPeloChat(raiz, entrada, sessao, toolName) {
   return origem && !chatLigado(raiz, origem.agente) ? null : FRASE_SO_LEITURA_DO_CHAT;
 }
 
+// Quem espera a resposta desta sessão, do começo da corrente até quem chamou: [] quando a pessoa fala direto; null quando a
+// sessão veio de outro agente mas o pedido sumiu ou está torto (quem pergunta trata como o pior caso).
+export function quemEspera(raiz, entrada, sessao) {
+  if (!sessaoDelegada(raiz, entrada, sessao)) return [];
+  const agente = agenteDaEntrada(String(entrada));
+  return correnteDoPai(pedidoDaSessao(raiz, pessoaDaEntrada(String(entrada)), agente, sessao), agente)?.esperando ?? null;
+}
+
 // Em andamento: pedido com menos de 10 min e sem resposta.
 function emAndamento(raiz, pessoa) {
   const lista = [];

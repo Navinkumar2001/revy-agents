@@ -9,6 +9,7 @@ import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
 import { arquivoAgentes, arquivoComposioContas, relativo } from '../../ops/comum/caminhos.mjs';
 import { PROSPECCAO_PADRAO } from '../../ops/prospeccao/config.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { emMemoria } from '../../ops/aprovacao/autonomia-banco.mjs';
 import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
@@ -39,7 +40,7 @@ async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvol
   await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true });
   await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'github.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" fill="#000"/></svg>');
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
-  const s = criarServidor({ raiz, ...(env && { env }), agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
+  const s = criarServidor({ raiz, autonomia: emMemoria(), ...(env && { env }), agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
@@ -92,7 +93,7 @@ test('Configurar: Salvar manda só o texto que mudou; a conta que sumiu aparece 
   await p.locator('[data-af=faz]').fill('Cuida do dinheiro e das faturas.');
   assert.equal(await p.locator('#salvar').textContent(), 'Salvar');
   await p.locator('#salvar').click();
-  await p.waitForFunction(() => document.querySelector('h1').textContent === 'Configurar Caixa');
+  await p.waitForFunction(() => document.querySelector('h1')?.textContent === 'Configurar Caixa');
   assert.equal(await p.title(), 'Configurar Caixa · Revy');
   assert.equal(await p.getByRole('button', { name: 'Apagar Caixa' }).count(), 1);
   assert.deepEqual(partes(posts), [{ conta: 'navegador', ligada: false }, { nome: 'Caixa', faz: 'Cuida do dinheiro e das faturas.' }]);
@@ -208,7 +209,7 @@ test('Configurar: a Prospecção mostra as quatro linhas e o Avançado fechado, 
   await p.locator('#abre-prospeccao').click();
   await p.getByRole('switch', { name: 'Aprovar cada mensagem antes de sair' }).click();
   await p.locator('#salvar-pc').click();
-  await p.waitForFunction(() => document.querySelector('#salvar-pc').disabled);
+  await p.waitForFunction(() => document.querySelector('#salvar-pc')?.disabled);
   const dados = partes(posts)[1];
   assert.deepEqual(Object.keys(dados), ['prospeccao']);
   assert.deepEqual(Object.keys(dados.prospeccao).sort(), Object.keys(PROSPECCAO_PADRAO).sort(), 'só o bloco: nichos, listas e textos têm rota própria');
@@ -762,7 +763,7 @@ test('Novo: Melhorar com IA troca o texto no campo, tem Desfazer, e a frase curt
   await p.getByRole('button', { name: 'Desfazer' }).click();
   assert.equal(await texto.inputValue(), 'anota o que eu como. e avisa de noite');
   await botaoIa(p).click();
-  await p.waitForFunction((x) => document.getElementById('texto').value === x, SUGESTAO.instrucoes);
+  await p.waitForFunction((x) => document.getElementById('texto')?.value === x, SUGESTAO.instrucoes);
   await criarNo(p);
   await p.waitForURL(/\/conversa\?agente=/);
   const { dados } = posts.find((x) => x.corpo?.dados).corpo;
@@ -954,4 +955,35 @@ test('Melhorar a 390: espera e sugestão sem rolagem lateral, com alvos de 44px 
   for (const nome of ['Usar este texto', 'Gerar outra', 'Descartar']) assert.ok(await alto(p.getByRole('button', { name: nome })) >= 44, nome);
   const longo = await p.locator('[data-ai=sug-instrucoes]').evaluate((e) => ({ h: e.clientHeight, sh: e.scrollHeight, sw: e.scrollWidth, w: e.clientWidth, tab: e.tabIndex }));
   assert.ok(longo.h <= 360 && longo.sh > longo.h && longo.sw <= longo.w && longo.tab === 0, JSON.stringify(longo));
+});
+
+// "Age sozinho" com o servidor de verdade: a senha de quem pede liga, a errada não, e o limite de tentativas aparece na pergunta.
+test('Configurar: Age sozinho nasce desligado, só liga com a senha e desliga na hora; a tela de criar não oferece', { skip: !CHROME, timeout: 60000 }, async t => {
+  const pedidos = [], rotas = async (ctx) => { await ctx.route('**/api/agentes/autonomia', (r) => { pedidos.push(r.request().postDataJSON()); r.continue(); }); };
+  const { p, posts } = await subir(t, { caminho: '/agente?id=financas', largura: 1440, altura: 1000, rotas });
+  const chave = p.locator('[data-sozinho]'), dlg = p.locator('#dlg-certeza'), senha = p.locator('#cf-senha'), na = (v) => p.waitForFunction((x) => document.querySelector('[data-sozinho]')?.getAttribute('aria-checked') === x, v);
+  await chave.waitFor(); await na('false');
+  await chave.click(); await dlg.locator('[data-nao]').click();
+  await chave.click(); await p.keyboard.press('Escape'); await na('false');
+  await chave.click(); await dlg.locator('[data-sim]').click();
+  assert.equal(await dlg.isVisible(), true, 'sem senha não envia'); assert.deepEqual(pedidos, []);
+  await senha.fill('errada'); await dlg.locator('[data-sim]').click();
+  await dlg.getByText('Senha errada.').waitFor(); await na('false');
+  await senha.fill('senha-da-ana-123'); await p.keyboard.press('Enter'); await na('true');
+  assert.equal(await dlg.isVisible(), false);
+  await p.locator('#sb .sb-so').waitFor();
+  await p.reload(); await na('true');
+  await chave.click(); await na('false');
+  assert.equal(await dlg.isVisible(), false, 'desligar não pergunta nem pede senha');
+  await p.locator('#sb .sb-so').waitFor({ state: 'detached' });
+  assert.deepEqual(pedidos, [{ id: 'financas', autonomia: 'sozinho', senha: 'errada' }, { id: 'financas', autonomia: 'sozinho', senha: 'senha-da-ana-123' }, { id: 'financas', autonomia: 'pergunta' }]);
+  assert.deepEqual(partes(posts), []);
+  await chave.click();
+  for (let i = 0; i < 5; i++) { await senha.fill('errada'); await dlg.locator('[data-sim]').click(); await p.waitForFunction((n) => document.querySelector('#dlg-certeza [data-sim]')?.disabled === false && n, true); }
+  await senha.fill('senha-da-ana-123'); await dlg.locator('[data-sim]').click();
+  await dlg.getByText('Muitas tentativas. Aguarde um minuto e tente de novo.').waitFor(); await na('false');
+  const novo = await subir(t, { caminho: '/agentes/novo' });
+  await novo.p.locator('main button').first().waitFor();
+  assert.equal(await novo.p.locator('[data-sozinho]').count(), 0);
+  assert.doesNotMatch(await novo.p.locator('main').textContent(), /Age sozinho/);
 });

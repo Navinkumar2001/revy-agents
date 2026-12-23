@@ -41,6 +41,9 @@ export default {
   Pessoa: 'Person', 'Vai para': 'Moves to', 'A anterior vai para': 'The previous one moves to', Etapa: 'Stage', Prioridade: 'Priority', Prazo: 'Deadline', 'Responsáveis': 'Owners',
   Adicionar: 'Add', Tirar: 'Remove', Motivo: 'Reason', 'Descrição': 'Description', Nota: 'Note', Item: 'Item', Elemento: 'Element', 'Código': 'Code', Comando: 'Command',
   'Comentários': 'Comments', Dispara: 'Triggers', Mensagem: 'Message', 'Ação que ficou de fora': 'Action left out', 'Itens que já esperavam': 'Items already waiting',
+  // Para onde a ação vai (ops/aprovacao/destinos-do-cartao.mjs).
+  'Cópia oculta': 'Bcc', Canal: 'Channel', 'Repositório': 'Repository', Agenda: 'Calendar', Pasta: 'Folder', 'Página': 'Page', 'Quem pode ver': 'Who can see it',
+  'público': 'public', 'só quem tem acesso': 'only people with access',
 };
 
 // "qui 18/12 às 10h30" -> "Thu 12/18 at 10:30".

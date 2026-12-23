@@ -1366,13 +1366,15 @@ for (const comNavegador of [false, true]) {
     assert.ok(!JSON.stringify(mcp).includes('cdp-endpoint'));
     assert.equal(sondas, 0, 'nem olha se o navegador compartilhado está no ar');
     assert.ok(settings.permissions.allow.includes('mcp__navegador__*'));
+    assert.ok(!(settings.hooks?.PreToolUse ?? []).some((h) => h.matcher.includes('navegador')), 'o navegador limpo nunca pergunta');
     assert.equal(existsSync(nav.perfil), false, 'o perfil some no fim da etapa');
     assert.equal(existsSync(nav.saida), true, 'os prints ficam');
   });
 }
 
 test('rodarEtapa sem navegador, conversa em vps-playwright e agente com a conta: o --cdp-endpoint aparece como hoje (dev)', async (t) => {
-  const { mcp, sondas } = await etapaComFalso(t, { comNavegador: true, etapa: 'dev' });
+  const { mcp, sondas, settings } = await etapaComFalso(t, { comNavegador: true, etapa: 'dev' });
+  assert.ok(settings.hooks.PreToolUse.some((h) => h.matcher.includes('navegador')), 'o compartilhado, com o login da pessoa, segue a regra do chat');
   assert.ok(mcp.mcpServers.navegador.args.includes('--cdp-endpoint'));
   assert.equal(sondas, 1);
 });
@@ -1665,7 +1667,9 @@ test('rodarRotina: GH_TOKEN só no env do filho, conta pela pasta, sem livre', a
   for (const k of ['mcpConfig', 'provedor', 'modelo']) assert.equal(o[k] ?? null, null, k);
   assert.equal(Boolean(o.esteira), false); assert.equal(Boolean(o.ajudantes), false);
   // safe.bareRepository=explicit pelo ambiente: repositório plantado pela PR não roda config
-  assert.equal(o.env.GIT_CONFIG_COUNT, '1'); assert.equal(o.env.GIT_CONFIG_KEY_0, 'safe.bareRepository'); assert.equal(o.env.GIT_CONFIG_VALUE_0, 'explicit');
+  assert.equal(o.env.GIT_CONFIG_COUNT, '2'); assert.equal(o.env.GIT_CONFIG_KEY_0, 'safe.bareRepository'); assert.equal(o.env.GIT_CONFIG_VALUE_0, 'explicit');
+  // core.symlinks=false: checkout, merge e clone gravam o link da PR como texto, e o `cat` dele não lê arquivo de fora
+  assert.equal(o.env.GIT_CONFIG_KEY_1, 'core.symlinks'); assert.equal(o.env.GIT_CONFIG_VALUE_1, 'false');
   // o token não aparece em nenhum outro campo do que vai ao rodar
   assert.equal(JSON.stringify({ ...o, env: { ...o.env, GH_TOKEN: null } }).includes(TOKEN_ROTINA), false);
   // não registra passo de conversa
@@ -1697,7 +1701,7 @@ test('rodarRotina com o claude-falso: --restricted, --strict-mcp-config sem --mc
   assert.equal(reg.ghToken, TOKEN_ROTINA, 'o filho recebe o GH_TOKEN');
   assert.ok(reg.ghConfig && !reg.ghConfig.includes('.config'), 'o gh do filho não acha o hosts.yml do servidor');
   assert.equal(reg.temChaveApi, false);
-  assert.deepEqual(reg.gitConfig, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.bareRepository', GIT_CONFIG_VALUE_0: 'explicit' });
+  assert.deepEqual(reg.gitConfig, { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'safe.bareRepository', GIT_CONFIG_VALUE_0: 'explicit', GIT_CONFIG_KEY_1: 'core.symlinks', GIT_CONFIG_VALUE_1: 'false' });
   assert.ok(reg.configDir.replace(/\\/g, '/').endsWith('.claude-contas/trabalho'));
   assert.equal(reg.cwd, r.cwd);
 });
