@@ -49,7 +49,9 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `tarefas-tools.mjs`: o chat como orquestrador (`esteira.chat: true` na ficha do agente; desligado, tudo como antes). As ferramentas `tarefa_*`
   (`TOOLS_DE_TAREFA`), a regra do chat (`REGRA_DO_CHAT`) e quando ele vale (`chatLigado`). Quem executa é `site/servidor/tarefas-do-chat.mjs`,
   pelas mesmas funções da tela; o `brain-mcp.mjs` só leva o pedido ao painel (`ROTA_TAREFAS`).
-- `fala-do-dono.mjs`: se a fala do dono pede aquela ação (`pediu`) e a pergunta que o chat devolve (`perguntaDe`). Funções puras.
+- `confirmacoes.mjs`: o que o chat propõe e só o dono confirma (tabela `esteira_confirmacoes`): grava, mostra (`abertas`), confere se ainda vale
+  e cumpre pelas rotas da tela (`decidir`). A tela confirma em `POST /api/esteira/confirmacao { id, sim }`; o Telegram, no botão (`lerCodigo`).
+- `fala-do-dono.mjs`: o atalho, quando a mensagem inteira do dono é uma ordem curta (`ordemCurta`). Função pura.
 - `conversa-do-chat.mjs`: o que a conversa mostra de cada card: papel (`papeisDe`), ação aberta (`acaoDe`) e avisos (`avisosDoCard`). Funções puras.
 - Rotas do painel: `site/servidor/esteira.mjs` (`/api/esteira/*`), só montam respostas; quem decide é `criarEsteira`.
 
@@ -57,9 +59,19 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 
 - Card criado pelo chat guarda a conversa de onde veio em `origem`; a `conversa` do card continua sendo a dele (sessão e worktree próprias).
   A ordem da fila é `coalesce(ordem, numero)`.
-- Aprovar plano, cancelar, desfazer e criar repo pelo chat só valem quando a fala do dono pede, e quem confere é o servidor. A fala vem da mensagem
-  que o painel ou o Telegram recebeu, nunca de argumento do modelo. Sem ela, a ferramenta devolve a pergunta; um "sim" só vale se essa pergunta
-  foi a última linha da resposta anterior. Cada ação vale uma vez por card e por turno. Turno sem fala do dono só lista e mostra.
+- No chat, a ferramenta propõe, o servidor pergunta e só o dono confirma. Aprovar plano, cancelar, responder dúvida (criar repo e desfazer inclusive),
+  pedir mudança, guardar preferência e retomar o que o dono parou viram uma confirmação gravada. A tela mostra a linha gravada, nunca o texto do
+  modelo. Ela vale uma vez, por 24 h, e cai se o plano, a dúvida ou o card mudar. Um "sim" escrito não confirma nada. Ação nova com efeito entra
+  por `pedirConfirmacao`; não conserte com lista de palavras.
+- O atalho por texto pede tudo junto: a mensagem inteira é a ordem, um alvo só, nenhum outro cartão ou pergunta na tela, sem anexo nem mensagem
+  do meio, e o card igual ao que o dono via. Na dúvida, confirmação.
+- Criar, listar, ver, pausar e ordenar seguem direto, com teto por turno (5 tarefas; as outras esperam uma confirmação só). O pedido do card leva a
+  mensagem do dono literal ao lado do resumo do chat, marcado como tal.
+- Card do chat nasce com `exige_plano` e o `iniciar` não abre o Dev enquanto ele for true, venha o card de onde vier. Só a aprovação ou o modo rápido
+  escolhido na tela o tiram; o modo rápido do Grill vira normal.
+- Com o chat ligado, todo turno do agente só lê: mensagem, rotina, apresentação. A rotina nascida nele leva `soLe` e segue assim com o chat
+  desligado; ela consulta e cria tarefas. O agente do chat não escreve no brain, nem o agente a quem ele pergunta (`ESCRITAS_NO_BRAIN`): a memória
+  entra no pedido do Dev, e a ficha do projeto traz comandos que a esteira roda.
 - O token do chat é de um turno e morre com ele. No gateway, a chave da conversa vem do gancho do plugin, por cima do modelo.
 - Aviso na conversa sai dos eventos já gravados, com id do fato: não acorda modelo nem se repete no reinício. Volta da revisão ao Dev não é aviso.
 - O estado durável fica no banco (`cards.mjs`); em memória só os processos vivos, as perguntas esperando resposta e os relógios do vigia (`lidasPR`, `alcances`).
