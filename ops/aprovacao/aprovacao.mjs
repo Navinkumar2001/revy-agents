@@ -407,7 +407,7 @@ export function publicaComReview(r) {
     },
   };
 }
-export const publica = (r) => ({ id: r.id, tipo: r.tipo ?? null, agente: agenteDaEntrada(r.agente ?? ""), sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r), aprovador: r.aprovador ?? null, pessoa: pessoaDaEntrada(r.agente ?? "") });
+export const publica = (r) => ({ id: r.id, tipo: r.tipo ?? null, agente: agenteDaEntrada(r.agente ?? ""), sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r), aprovador: r.aprovador ?? null, pessoa: pessoaDaEntrada(r.agente ?? ""), ...(r.sempre === true && { sempre: true }) });
 // O pedido como passo do turno (ops/agente/passos.mjs, lido pelo chat em site/publico/passos.mjs): o cartão só nasce de
 // evento com `tipo: "aprovacao"`. O `tipo` de publica() é o do pedido (review, liberar ou null) e vem por último.
 export const eventoDaAprovacao = (r) => ({ ...publica(r), tipo: "aprovacao" });
@@ -443,7 +443,7 @@ export function avisoDoNaoFiz(pedido, { chave, canal, destino } = {}) {
   return { chave: k, canal: c, destino: doChat ? { ...d, chat: doChat } : d };
 }
 
-export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerAgentes, raiz, chaveDaSessao, viaDaSessao, destinoDaChave, chamada }, agora = Date.now()) {
+export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerAgentes, raiz, chaveDaSessao, viaDaSessao, destinoDaChave, autonomia = null, chamada }, agora = Date.now()) {
   // Sem entrada não há de quem é o pedido: lança antes de gravar, e o plugin bloqueia com "Não consegui registrar…".
   if (typeof entrada !== "string" || !entrada) throw new Error("avaliarChamada: chamada sem entrada do agente");
   const aprovador = aprovadorDe(pessoas, entrada);
@@ -463,7 +463,16 @@ export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerA
     }
   }
   const outroVia = typeof via === "string" && /^[a-z][a-z0-9-]*$/.test(via) && via !== agenteDaEntrada(entrada) ? via : null;
-  const r = await conferir(registro, { ...chamada, agente: entrada, aprovador, canal, destino, ...(conversa ? { conversa } : {}), ...(conversa && outroVia ? { via: outroVia } : {}) }, agora);
+  // "Age sozinho" e "Sempre deixar" (ops/aprovacao/autonomia.mjs). Cartão pronto (script de nível 3, comando da rotina) e pedido
+  // de rotina ficam de fora: pedem como sempre. Falha ao avaliar: pede.
+  let livre = { passa: false, sempre: false };
+  const efeito = !chamada?.sim && !chamada?.cron && precisaDeSim(chamada?.toolName, chamada?.params) !== null;
+  if (autonomia && efeito) {
+    try { livre = await autonomia.avaliar({ entrada, pessoas, toolName: chamada.toolName, params: chamada.params, conversa: conversa ?? chamada.chave }); } catch { /* pede */ }
+    if (livre.passa === true) return { passa: true, sozinho: true, aprovador };
+  }
+  const r = await conferir(registro, { ...chamada, sempre: livre.sempre === true, porque: livre.porque ?? null, agente: entrada, aprovador, canal, destino, ...(conversa ? { conversa } : {}), ...(conversa && outroVia ? { via: outroVia } : {}) }, agora);
+  if (r.passa && r.id && autonomia && efeito) await autonomia.aprovada({ entrada, toolName: chamada.toolName, params: chamada.params });
   if (r.passa || r.recusa || !aprovador) return { ...r, aprovador };
   // O registro de agentes só é lido aqui, quando o aviso ao dono precisa do nome; arquivo quebrado não barra a chamada.
   let todos = agentes;
@@ -478,7 +487,7 @@ export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerA
 // `cron` marca o pedido de uma rotina (ops/aprovacao/rotinas.mjs): o "sim" vale de qualquer conversa do Telegram da pessoa.
 // `sim` (opcional) é o cartão já montado por quem sabe mais que o nome da tool: o script de nível 3
 // (ops/skills/scripts-execucao.mjs, simDoScript) pede "sim" por ação, não por nome.
-async function conferirUma(registro, { agente, chave, sessao, toolName, params, canal = null, destino = null, cron = null, sim: simDado = null, aprovador = null, conversa = null, via = null }, agora) {
+async function conferirUma(registro, { agente, chave, sessao, toolName, params, canal = null, destino = null, cron = null, sim: simDado = null, aprovador = null, conversa = null, via = null, sempre = false, porque = null }, agora) {
   const sim = simDado ?? precisaDeSim(toolName, params);
   if (!sim) return { passa: true };
   const hash = hashDaChamada(toolName, params);
@@ -491,7 +500,7 @@ async function conferirUma(registro, { agente, chave, sessao, toolName, params, 
   }
   const pendente = daConversa.find((r) => r.estado === "pendente" && mesmoEnvio(r));
   if (pendente) return { passa: false, nova: false, aprovacao: pendente };
-  const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...(cron ? { cron } : {}), ...(conversa ? { conversa } : {}), ...(conversa && via ? { via } : {}), ...(aprovador ? { aprovador } : {}), ...sim, criado: agora, expira: agora + VALIDADE_MS, estado: "pendente", decidido: null });
+  const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...(cron ? { cron } : {}), ...(conversa ? { conversa } : {}), ...(conversa && via ? { via } : {}), ...(aprovador ? { aprovador } : {}), ...sim, ...(porque ? { detalhes: [...(sim.detalhes ?? []).slice(0, 5), ["Por que perguntou", porque]] } : {}), ...(sempre && !aprovador ? { sempre: true } : {}), criado: agora, expira: agora + VALIDADE_MS, estado: "pendente", decidido: null });
   return { passa: false, nova: true, aprovacao: r };
 }
 
@@ -626,9 +635,11 @@ export function fonteDeAprovacoes({ registro, entrada, chave, escolhas: esc, tex
   return {
     origem: "aprovacao",
     async candidatos() {
-      if (texto !== null && !respostaDeTexto(texto)) return [];
+      const sempre = ehSempreDeixar(texto);
+      if (texto !== null && !respostaDeTexto(texto) && !sempre) return [];
       const r = await alvoDoSim(registro, entrada, chave, agora, texto);
-      return r ? [{ id: r.id, origem: "aprovacao", rotulo: acaoDoTitulo(r.titulo), criado: r.criado }] : [];
+      // "sempre deixar" só responde ao pedido que ofereceu isso; nos outros, a mensagem vai ao agente.
+      return r && (!sempre || r.sempre === true) ? [{ id: r.id, origem: "aprovacao", rotulo: acaoDoTitulo(r.titulo), criado: r.criado }] : [];
     },
     async executar(c, decisao, { porEscolha = false } = {}) {
       // O comando do hook só se decide com "sim"/"não" exatos e ele sozinho (alvoDoSim): nunca pelo número de uma lista.
@@ -644,7 +655,7 @@ export function fonteDeAprovacoes({ registro, entrada, chave, escolhas: esc, tex
           ? `A pessoa escolheu pelo número e aprovou: ${rotulo}. Refaça exatamente a mesma chamada que foi barrada, com os mesmos parâmetros.`
           : `A pessoa escolheu pelo número e recusou: ${rotulo}. Pergunte o que mudar.`);
       }
-      await aoDecidir(d);
+      await aoDecidir({ ...d, sempre: !porEscolha && decisao === "aceitar" && ehSempreDeixar(texto) && d.aprovacao.sempre === true });
       return undefined;
     },
   };
@@ -778,7 +789,7 @@ export function responderComReview({ registro, entrada, agora = Date.now() }) {
 export function decidirPeloTexto(registro, { agente, chave, texto, escolhas: esc = escolhasDoSim(), aoDecidir = async () => {}, review = true }, agora = Date.now()) {
   const fontes = [fonteDeAprovacoes({ registro, entrada: agente, chave, escolhas: esc, texto, aoDecidir, agora })];
   if (review) fontes.push(fonteDeReview({ registro, entrada: agente, texto, agora }));
-  const decisao = respostaDeTexto(texto) ?? (review && eventoDaPalavra(normalizar(texto)) !== null ? "aceitar" : null);
+  const decisao = respostaDeTexto(texto) ?? (ehSempreDeixar(texto) ? "aceitar" : null) ?? (review && eventoDaPalavra(normalizar(texto)) !== null ? "aceitar" : null);
   return { decisao, fontes, responder: responderComReview({ registro, entrada: agente, agora }) };
 }
 
@@ -836,6 +847,9 @@ export function respostaDeTexto(texto) {
   return null;
 }
 
+// "sempre deixar", a terceira resposta do pedido que a oferece. A frase inteira: "sempre" sozinho responde a outras perguntas.
+export const ehSempreDeixar = (texto) => /^(pode )?sempre deixar$|^deixar sempre$|^always allow$/.test(normalizar(texto));
+
 // O que o modelo lê no lugar do resultado da tool.
 export function motivoDoBloqueio({ aprovacao, nova }) {
   const quando = new Date(aprovacao.expira).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: fuso() });
@@ -859,6 +873,7 @@ export function perguntaDoTelegram(a) {
   const ate = (ms) => new Date(ms).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", timeZone: fuso() });
   if (a.tool === "github__comando" && Number.isFinite(a.criado)) linhas.push(tx`Responda só sim ou não, até ${ate(a.criado + ESPERA_DO_HOOK_MS)}.`);
   else if (a.tipo === "review") linhas.push(tx("Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças. Vale por 7 dias."));
+  else if (a.sempre === true) linhas.push(tx('Responda sim, não ou "sempre deixar". Vale por 30 min.'));
   else linhas.push(tx(a.envio && a.cron ? "Decida no painel, em Esperando você. Vale por 30 min." : "Responda sim ou não. Vale por 30 min."));
   return linhas.join("\n");
 }

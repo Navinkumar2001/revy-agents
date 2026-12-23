@@ -1427,7 +1427,9 @@ function cartaoDeAprovacao(a) {
   aceitar.type = recusar.type = 'button';
   aceitar.addEventListener('click', () => decidirAprovacao(a.id, 'aceitar'));
   recusar.addEventListener('click', () => decidirAprovacao(a.id, 'recusar'));
-  pe.append(aceitar, recusar, elemento('span', undefined, 'cv-aprov-tempo'));
+  pe.append(aceitar, recusar);
+  if (a.sempre) { const sempre = elemento('button', tx('Sempre deixar'), 'cv-aprov-sempre'); sempre.type = 'button'; sempre.title = tx('Aceita e não pergunta mais por esta ação neste agente.'); sempre.addEventListener('click', () => decidirAprovacao(a.id, 'aceitar', true)); pe.append(sempre); }
+  pe.append(elemento('span', undefined, 'cv-aprov-tempo'));
   card.append(topo, elemento('div', txDado(a.titulo), 'cv-aprov-acao'));
   if (linhas.children.length) card.append(linhas);
   card.append(pe);
@@ -1531,13 +1533,14 @@ async function aprovarPeloSim() {
   await decidirAprovacao(alvo.id, 'aceitar');
   return true;
 }
-async function decidirAprovacao(id, decisao) {
+async function decidirAprovacao(id, decisao, sempre = false) {
   const a = aprovacaoEm(id), card = $('conversa').querySelector(`.cv-aprov[data-id="${id}"]`);
   if (!a || !card) { erroDoChat(tx('Não achei o pedido nesta conversa.')); return; }
   for (const b of card.querySelectorAll('button')) b.disabled = true;
   try {
-    const r = await pedir('/api/aprovacoes/decidir', { id, decisao });
+    const r = await pedir('/api/aprovacoes/decidir', { id, decisao, ...(sempre && { sempre: true }) });
     atualizarAprovacao(r.aprovacao);
+    if (r.avisoSempre) erroDoChat(tx('Aceitei esta vez, mas não consegui guardar o "Sempre deixar".'));
     // Pedido do Telegram: o servidor acorda o agente lá; aqui não se manda mensagem nenhuma.
     if (a.caminho === 'telegram' || a.caminho === 'whatsapp' || a.caminho === 'delegado' || a.caminho === 'claude-code' || somenteLeitura) { const aviso = card.querySelector('.cv-aprov-aviso'); if (aviso) aviso.textContent = decisao === 'aceitar' ? (a.caminho === 'delegado' ? tx('Aprovado.') : a.caminho === 'claude-code' ? tx('O Claude Code continua.') : tx`O agente continua pelo ${a.caminho === 'whatsapp' ? 'WhatsApp' : tx('Telegram')}.`) : tx('Recusado.'); return; }
     // A mensagem visível é o que faz o agente retomar: ele refaz a chamada ou pergunta o que mudar.

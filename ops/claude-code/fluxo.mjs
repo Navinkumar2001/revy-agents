@@ -3,6 +3,7 @@
 // O painel mostra o argumento (`detalhe`) e a saída de cada tool; a máscara de segredos e o corte
 // ficam em registrarPasso (ops/agente/passos.mjs, ops/comum/mascara.mjs), não aqui.
 // O rótulo é a frase do cartão do chat (site/publico/cartao.mjs), sem argumento: esse vai no `detalhe`.
+import { alvoDaAcao } from "../aprovacao/autonomia.mjs";
 import { anoteiDaSaida, MAX_TEXTO, rotuloDaTool, trilhaDaSaida, usoDe } from "../agente/passos.mjs";
 import { nomeDoModelo } from "../agente/ajudantes.mjs";
 import { DO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
@@ -73,7 +74,7 @@ function detalheDe(nome, input, cwd, modeloDoAjudante) {
   else if (n === "WebSearch") d = texto(i.query);
   // O modelo vai na frente: a linha do cartão corta o fim.
   else if (/^(Task|Agent)$/.test(n)) d = [nomeDoModelo(modeloDoAjudante || texto(i.model)), texto(i.description)].filter(Boolean).join(": ");
-  else d = primeiraString(i);
+  else d = alvoDaAcao(n.replace(/^mcp__/, ""), i) || primeiraString(i);
   return String(d ?? "").slice(0, MAX_DETALHE);
 }
 const saidaDe = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x?.type === "text" && typeof x.text === "string").map((x) => x.text).join("\n") : "").slice(-MAX_SAIDA);

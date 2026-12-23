@@ -55,7 +55,7 @@ import { ehLoopbackDireto } from './loopback.mjs';
 import { LIMITE_TOOL, ROTA_TOOL, bancoDaProspeccao, criarRotasProspeccao, ehRotaPostProspeccao } from './prospeccao.mjs';
 import { retomarNoCanal } from './retomar.mjs';
 import { retomarPedido } from '../../ops/aprovacao/retomar-pedido.mjs';
-import { caminhoDaDecisao, confirmadosSemDono, daConversaDoZap, daSessao, decidir, pendentesDaPessoa, publica, publicaComReview, registroNoBanco, todasDoAgente } from '../../ops/aprovacao/aprovacao.mjs';
+import { caminhoDaDecisao, confirmadosSemDono, daConversaDoZap, daSessao, decidir, lerAprovacao, pendentesDaPessoa, publica, publicaComReview, registroNoBanco, todasDoAgente } from '../../ops/aprovacao/aprovacao.mjs';
 import { criarFontes } from './fontes.mjs';
 import { pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/pessoas/senha.mjs';
@@ -107,7 +107,8 @@ import { cancelarPareamento, esperarPareamento, iniciarPareamento, linkDoPareame
 import { agenteDoZap, criarLigacaoWhatsapp, numeroDoDono } from './ligar-whatsapp.mjs';
 import { motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
 import { criarAvisoDeAgente, preferenciasNoBanco, NIVEIS as NIVEIS_DE_AVISO, RESPONDEU, INTERROMPIDA, avisoDaVoz } from '../../ops/operacao/aviso-de-agente.mjs';
-import { definirCor, idDaEntrada, idValido, lerAgentes, REVY, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
+import { anotarCitados, destinosNoBanco, nomeDaAcao } from '../../ops/aprovacao/autonomia.mjs';
+import { agenteDaEntrada, autonomiaDoAgente, definirAutonomia, liberarSempre, tirarSempre, definirCor, idDaEntrada, idValido, lerAgentes, REVY, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
 import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDoAgente } from './apresentacao.mjs';
 import { entregaDoAmbiente, gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
 import { criarValidador } from '../../ops/operacao/validador.mjs';
@@ -402,6 +403,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // Esteira do Desenvolvedor (entrega 1): só existe com o módulo ligado na subida. Desligado, nada muda no painel.
   // Em produção `banco` é a função preguiçosa (ops/comum/banco.mjs); a esteira e as rotas dela esperam o objeto com `consultar`.
   // WhatsApp pessoal da tela Conexões (whatsapp-pessoal.mjs): o da própria pessoa, não o canal WhatsApp da Revy.
+  const destinos = destinosNoBanco(typeof banco === 'function' ? banco : async () => banco);
   const whatsappPessoal = criarWhatsappPessoal({ raiz, abrirBanco: typeof banco === 'function' ? banco : async () => banco, paraSvg: (t) => QRCode.toString(t, { type: 'svg', margin: 1 }), agora });
   const bancoEsteira = typeof banco === 'function' ? { consultar: async (...a) => (await banco()).consultar(...a) } : banco;
   // O bot de um agente, no privado do dono (enviarPeloBotDoAgente: só ao id cadastrado, com o token do agente). false sem bot.
@@ -782,6 +784,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         };
         // Só as rotas do painel conhecem os blocos de opções e de rotina: a instrução vai junto da mensagem daquela vez, a todo
         // agente, a Revy também (agentes iguais). O bloco de rotina só propõe (proporRotinaDaFala): quem cria é o Criar do dono.
+        // Os endereços que a pessoa escreveu valem como destino do agente que age sozinho (ops/aprovacao/autonomia.mjs). Banco fora: ele pergunta.
+        const citou = async (pessoa, { conversa, texto, apresentacao }) => { if (typeof conversa !== 'string' || typeof texto !== 'string' || apresentacao === true) return; try { await anotarCitados(destinos,{pessoa,chave:conversa,texto}); } catch { /* sem anotar: pergunta */ } };
         const paraOAgente = (texto) => typeof texto === 'string' && texto.trim() ? comFormatoDoPainel(texto) : texto; // vazio segue vazio: a validação do 400 vê o que o dono mandou
         // A proposta de rotina escrita na fala: do agente da conversa, ou da Revy (sem `agente`) só para o dono, como o propor_cron dela.
         const proporDaFala = async (quem,motor,fala) => { if (motor || ehDono()) await proporRotinaDaFala(raiz,quem,motor?.agente ?? REVY,fala,agora()); };
@@ -1213,7 +1217,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{pendentes:comHorario,multipessoa:true});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(whatsappLigado(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/fuso','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(whatsappLigado(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/aprende','/api/agentes/cor','/api/agentes/autonomia','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/fuso','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
         // Voz: as cinco rotas só existem com o módulo ligado; desligado, caem no 404 de rota desconhecida.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
@@ -1441,6 +1445,13 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const r = definirCor(raiz, dados.id, dados.cor ?? null);
           return json(200,{ id: r.id, cor: r.agente.cor ?? null, commit: await gravarNoGit([r.arquivo]) });
         }
+        // "Age sozinho" (ligar exige `confirmo`) e o desfazer do "Sempre deixar". Vale na próxima ação: os motores leem o arquivo a cada
+        // chamada, sem reiniciar nada. Um agente por pedido.
+        if (caminho === '/api/agentes/autonomia') {
+          if (!ehDono()) throw erro(403,'Só o dono.');
+          const r = dados.tirar !== undefined ? tirarSempre(raiz,dados.id,dados.tirar) : definirAutonomia(raiz,dados.id,dados.autonomia,dados.confirmo);
+          return json(200,{ id: r.id, autonomia: autonomiaDoAgente(r.agente), commit: await gravarNoGit([r.arquivo]) });
+        }
         // "Melhorar com IA" do "Quem ele é": devolve a sugestão e não grava nada.
         if (caminho === '/api/agentes/melhorar') {
           if (!ehDono()) throw erro(403,'Só o dono.');
@@ -1543,9 +1554,17 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/arquivos/enviar') { resposta.setHeader('Cache-Control','no-store'); return json(200,salvarAnexo(raiz,dono(),dados)); }
         // Aceitar ou Recusar no cartão: só o dono do painel, e só pedido feito no perfil dele.
         if (caminho === '/api/aprovacoes/decidir') {
+          // "Sempre deixar": só o dono, só no Aceitar, e só no pedido que o servidor gravou como liberável (ops/aprovacao/autonomia.mjs).
+          if (dados.sempre === true) {
+            if (!ehDono()) throw erro(403,'Só o dono muda o que o agente faz sozinho.');
+            if (dados.decisao !== 'aceitar' || (await lerAprovacao(aprovacoes,dados.id))?.sempre !== true) throw erro(400,'Esta ação sempre pede o seu sim.');
+          }
           const r = await decidir(aprovacoes,{id:dados.id,pessoa:dono(),decisao:dados.decisao,evento:dados.evento},agora());
           if (r.erro) return json(/^Quem aprova/.test(r.erro) ? 403 : 409,{erro:r.erro,...(r.aprovacao && {aprovacao:publica(r.aprovacao)})});
           if (r.aprovacao.estado === 'recusado') sinalizar({pessoa:dono(),tipo:'recusa_sim',conversa:r.aprovacao.sessao ?? null,detalhe:{titulo:r.aprovacao.titulo,onde:r.aprovacao.onde,tool:r.aprovacao.tool}});
+          // O sim desta vez já vale; se a lista não gravar, o agente só volta a perguntar na próxima.
+          let avisoSempre = false;
+          if (dados.sempre === true) { try { await gravarNoGit([liberarSempre(raiz,agenteDaEntrada(r.aprovacao.agente),nomeDaAcao(r.aprovacao.tool)).arquivo]); } catch (e) { console.error(`Painel: o "Sempre deixar" não foi guardado: ${e?.message ?? e}`); avisoSempre = true; } }
           // "Quer liberar?" de uma rotina: o Aceitar acrescenta a tool à lista aprovada dela.
           if (r.aprovacao.estado === 'aceito' && r.aprovacao.tipo === 'liberar') { liberarAcao(raiz,r.aprovacao.cron,r.aprovacao.tool); await gravarNoGit([relativo.crons]); }
           // Pedido do Telegram ou do WhatsApp: o agente retoma lá. Sem esperar, para não segurar a resposta do clique.
@@ -1553,7 +1572,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if ((r.aprovacao.aprovador || r.aprovacao.conversa) && caminhoDaDecisao(r.aprovacao) !== 'claude-code') Promise.resolve().then(() => retomarColaborador(r.aprovacao,dados.decisao)).catch(() => console.error('Painel: a conversa de quem pediu não foi retomada.'));
           const canalDoPedido = r.aprovacao.aprovador ? 'nenhum' : caminhoDaDecisao(r.aprovacao);
           if (['telegram','whatsapp'].includes(canalDoPedido)) Promise.resolve().then(() => retomar(r.aprovacao,dados.decisao)).catch(() => console.error(`Painel: o agente não retomou a conversa do ${canalDoPedido === 'whatsapp' ? 'WhatsApp' : 'Telegram'}.`));
-          return json(200,{aprovacao:publica(r.aprovacao)});
+          return json(200,{aprovacao:publica(r.aprovacao),...(avisoSempre && {avisoSempre:true})});
         }
         // "Resumir e continuar em conversa nova": o resumo sai da sessão da conversa, no modelo dela.
         if (caminho === '/api/agente/resumir') {
@@ -1587,6 +1606,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (esteiraLigada() && await rotasEsteira.ehDeCard(dados.conversa)) throw erro(409,DO_CARD);
           resposta.setHeader('Cache-Control','no-store');
           if (caminho === '/api/claude-code/na-frente') return json(200,claudeCode.naFrente({conversa:dados.conversa,pessoa:dono()}));
+          await citou(dono(),dados);
           const anexos = Array.isArray(dados.anexos) && dados.anexos.length ? dados.anexos : undefined;
           return json(200,claudeCode.mensagemNoMeio({conversa:dados.conversa,pessoa:dono(),texto:dados.texto,anexos,agora:dados.agora === true}));
         }
@@ -1681,6 +1701,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // Claude Code com DeepSeek (OpenCode Go): só com a chave no ambiente; não usa conta, então não grava nem devolve conta.
           const modeloCC = dados.modelo === undefined || dados.modelo === null ? CLAUDE_CODE.ref : dados.modelo;
           if (!ehClaudeCode(modeloCC) || (ehClaudeCodeOpencode(modeloCC) && !temClaudeCodeDeepseek(env ?? process.env))) throw erro(400,'Modelo indisponível para o Claude.');
+          if (caminho === '/api/claude-code/mensagem') await citou(quem,dados);
           const comConta = contasClaudeLigado() && versaoDoClaude(modeloCC) !== null;
           // Desligado, a conta é sempre a pessoal (o ~/.claude de hoje), venha o que vier do navegador. Ligado, a mesma regra
           // do navegador: a escolhida e, sem ela (aba aberta antes de ligar), a padrão do registro; conta que sumiu cai com aviso.
@@ -1730,6 +1751,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (esteiraLigada() && await rotasEsteira.ehDeCard(dados.conversa)) throw erro(409,DO_CARD);
           resposta.setHeader('Cache-Control','no-store');
           const anexos = Array.isArray(dados.anexos) && dados.anexos.length ? dados.anexos : undefined;
+          await citou(dono(),dados);
           return json(200,await agente.mensagemNoMeio({conversa:dados.conversa,pessoa:sessaoAtual.pessoa ?? undefined,texto:dados.texto,anexos}));
         }
         if (caminho === '/api/agente/mensagem') {
@@ -1744,6 +1766,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // Com `agente`: a entrada vem do registro do agente; o modelo e o esforço são os da conversa, como na Revy.
           const motor = await motorDaConversa(dados,quem);
           if (motor?.soClaudeCode) throw erro(409,'Esse modelo não roda neste agente. Escolha outro no seletor.');
+          await citou(quem,dados);
           const { escolha, aviso } = await escolhaComTeto(escolhaPermitida(dados), quem);
           const conversaDoSinal = typeof dados.conversa === 'string' ? dados.conversa.toLowerCase() : null;
           const refeita = typeof dados.texto === 'string' && dados.apresentacao !== true ? reformulou(quem, dados.texto, agora()) : null;

@@ -694,7 +694,7 @@ test('Espera: Apagar mostra o anel e a etapa no diálogo até voltar à Equipe; 
 
 // "Aprende com você": a chave no Configurar (começa desligada nos agentes que já existem) e no Novo agente (já marcada).
 const FOTOS_APRENDE = process.env.AGENTE_FOTOS;
-const fotoAprende = async (p, nome) => { if (!FOTOS_APRENDE) return; const { mkdirSync } = await import('node:fs'); mkdirSync(FOTOS_APRENDE, { recursive: true }); await p.screenshot({ path: join(FOTOS_APRENDE, nome) }); };
+const fotoAprende = async (p, nome) => { if (!FOTOS_APRENDE) return; await p.waitForTimeout(400); const { mkdirSync } = await import('node:fs'); mkdirSync(FOTOS_APRENDE, { recursive: true }); await p.screenshot({ path: join(FOTOS_APRENDE, nome) }); };
 
 test('Configurar: a chave Aprende com você começa desligada, liga, salva e manda aprende: true; a esteira também tem a chave', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=financas', escuro: true });
@@ -1135,4 +1135,52 @@ test('Melhorar: prints', { skip: !CHROME || !process.env.AGENTE_FOTOS, timeout: 
   await botaoIa(p).click();
   await p.locator('.ai-sug').waitFor(); await p.waitForTimeout(800);
   await p.screenshot({ path: join(process.env.AGENTE_FOTOS, 'claro-1440-5-configurar.png'), fullPage: true });
+});
+
+// "Age sozinho" (agente-sozinho.mjs): a chave ao lado de "Aprende com você", o "tem certeza?" de ligar, desligar direto e a lista do
+// "Sempre deixar". Grava na hora, sem o Salvar.
+test('Configurar: Age sozinho nasce desligado, só liga depois da confirmação e desliga na hora; a tela de criar não oferece', { skip: !CHROME, timeout: 60000 }, async t => {
+  const pedidos = [];
+  const rotas = async (ctx) => { await ctx.route('**/api/agentes/autonomia', (r) => { const c = r.request().postDataJSON(); pedidos.push(c); r.continue(); }); };
+  const { p, posts } = await subir(t, { caminho: '/agente?id=financas', largura: 1440, altura: 1000, rotas });
+  const chave = p.locator('[data-sozinho]'), dlg = p.locator('.af-sozinho dialog');
+  await chave.waitFor();
+  assert.equal(await chave.getAttribute('aria-checked'), 'false');
+  assert.equal(await p.evaluate(() => document.querySelector('.af-sozinho').previousElementSibling.dataset.af), 'aprende-bloco', 'ao lado de Aprende com você');
+  await chave.scrollIntoViewIfNeeded(); await fotoAprende(p, 'configurar-chave.png');
+  await chave.click();
+  assert.equal(await dlg.isVisible(), true);
+  const texto = await dlg.innerText();
+  for (const frase of [/perigoso/i, /sem perguntar/, /Não é recomendado para todos os agentes/]) assert.match(texto, frase);
+  assert.equal(await p.evaluate(() => document.activeElement?.hasAttribute('data-nao')), true, 'o foco cai no Cancelar');
+  await fotoAprende(p, 'configurar-confirmacao.png');
+  await dlg.locator('[data-nao]').click();
+  assert.equal(await chave.getAttribute('aria-checked'), 'false');
+  await chave.click(); await p.keyboard.press('Escape');
+  assert.equal(await chave.getAttribute('aria-checked'), 'false');
+  assert.deepEqual(pedidos, []);
+  await chave.click(); await dlg.locator('[data-sim]').click();
+  await p.waitForFunction(() => document.querySelector('[data-sozinho]').getAttribute('aria-checked') === 'true');
+  assert.equal(await dlg.isVisible(), false);
+  await chave.click();
+  await p.waitForFunction(() => document.querySelector('[data-sozinho]').getAttribute('aria-checked') === 'false');
+  assert.equal(await dlg.isVisible(), false, 'desligar não confirma');
+  assert.deepEqual(pedidos, [{ id: 'financas', autonomia: 'sozinho', confirmo: true }, { id: 'financas', autonomia: 'pergunta' }]);
+  assert.deepEqual(posts.filter((x) => x.rota === 'salvar'), []);
+  const novo = await subir(t, { caminho: '/agentes/novo' });
+  await novo.p.locator('main button').first().waitFor();
+  assert.equal(await novo.p.locator('[data-sozinho]').count(), 0);
+  assert.doesNotMatch(await novo.p.locator('main').textContent(), /Age sozinho/);
+});
+
+test('Configurar: o "Sempre deixar" aparece na ficha e volta a perguntar; 390 sem rolagem lateral', { skip: !CHROME, timeout: 60000 }, async t => {
+  const rotas = async (ctx) => { await ctx.route('**/api/agentes?id=financas', async (r) => { const resp = await r.fetch(), d = await resp.json(); d.agentes[0].sempre = [{ acao: 'composio__gmail_send_email', frase: 'mandar um e-mail' }]; await r.fulfill({ json: d }); }); await ctx.route('**/api/agentes/autonomia', (r) => r.fulfill({ json: { id: 'financas', autonomia: 'pergunta' } })); };
+  const { p } = await subir(t, { caminho: '/agente?id=financas', largura: 390, altura: 844, rotas });
+  const tirar = p.locator('[data-tirar]');
+  await tirar.waitFor(); await tirar.scrollIntoViewIfNeeded();
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await fotoAprende(p, 'configurar-sempre-390.png');
+  await p.locator('[data-sozinho]').click(); await fotoAprende(p, 'configurar-confirmacao-390.png'); await p.locator('.af-sozinho [data-nao]').click();
+  await tirar.click(); await p.waitForFunction(() => !document.querySelector('[data-tirar]'));
+  assert.equal(await p.locator('[data-sempre-bloco]').isVisible(), false);
 });

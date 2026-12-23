@@ -33,6 +33,13 @@ function validarSemContas(v) {
   return [...new Set(v)];
 }
 
+// "Age sozinho" ou "Pergunta antes" (regra em ops/aprovacao/autonomia.mjs). Só "sozinho" vai ao arquivo: ausente ou qualquer outro valor pergunta.
+// Todo agente, novo ou antigo, nasce perguntando: só definirAutonomia liga, um agente por vez e com a confirmação do dono.
+export const SOZINHO = "sozinho", PERGUNTA = "pergunta";
+export const autonomiaDoAgente = (agente) => (agente?.autonomia === SOZINHO ? SOZINHO : PERGUNTA);
+// As ações do "Sempre deixar", com o nome de nomeDaAcao (ops/aprovacao/autonomia.mjs).
+export const sempreDoAgente = (agente) => (Array.isArray(agente?.sempre) ? agente.sempre.filter((t) => typeof t === "string") : []);
+
 export function idValido(id) { return typeof id === "string" && ID_AGENTE.test(id); }
 
 // Id da entrada no gateway: a Revy é só a pessoa; os outros agentes são pessoa--agente.
@@ -197,6 +204,8 @@ export function salvarAgente(raiz, id, dados) {
   if (id !== REVY && gravado[id]?.whatsapp === true) novo.whatsapp = true; else delete novo.whatsapp;
   // Quem não manda papel, grupo, `aprende` ou `cor` (a ficha nunca manda a cor) não os apaga; a Revy fica fora dos grupos.
   for (const campo of ["papel", "grupo", "aprende", "cor"]) if (dados?.[campo] === undefined && gravado[id]?.[campo] !== undefined) novo[campo] = gravado[id][campo];
+  // Autonomia não passa por aqui: o que vier no formulário é ignorado e o gravado fica (definirAutonomia, liberarSempre).
+  for (const campo of ["autonomia", "sempre"]) if (gravado[id]?.[campo] !== undefined) novo[campo] = gravado[id][campo];
   if (id === REVY) delete novo.grupo;
   const semContas = dados?.semContas !== undefined ? validarSemContas(dados.semContas) : semContasLidas(gravado[REVY]?.semContas);
   const maisContas = maisContasLidas(dados?.maisContas !== undefined ? dados.maisContas : gravado[REVY]?.maisContas);
@@ -229,6 +238,29 @@ export function definirAprende(raiz, id, ligado) {
   const agente = ligado ? { ...resto, aprende: true } : resto;
   const arquivo = gravar(raiz, { ...gravado, [id]: agente });
   return { id, agente, arquivo };
+}
+
+// Liga e desliga o "Age sozinho" de um agente. Ligar exige `confirmo: true`, que só o "tem certeza?" da tela manda; desligar não.
+export function definirAutonomia(raiz, id, autonomia, confirmo) {
+  if (![SOZINHO, PERGUNTA].includes(autonomia)) throw erro(400, "Escolha se o agente age sozinho ou pergunta antes.");
+  if (autonomia === SOZINHO && confirmo !== true) throw erro(400, "Confirme que quer deixar este agente agir sozinho.");
+  return mudarGravado(raiz, id, ({ autonomia: _antes, ...resto }) => (autonomia === SOZINHO ? { ...resto, autonomia } : resto));
+}
+export const tirarSempre = (raiz, id, acao) => mudarGravado(raiz, id, ({ sempre: _antes, ...resto }) => {
+  const sempre = sempreDoAgente({ sempre: _antes }).filter((t) => t !== acao);
+  return sempre.length ? { ...resto, sempre } : resto;
+});
+function mudarGravado(raiz, id, mudar) {
+  const gravado = lerArquivo(raiz);
+  if (!idValido(id) || (id !== REVY && !Object.hasOwn(gravado, id))) throw erro(404, "Esse agente não existe mais.");
+  const agente = mudar(objeto(gravado[id]) ? gravado[id] : {});
+  return { id, agente, arquivo: gravar(raiz, { ...gravado, [id]: agente }) };
+}
+
+// "Sempre deixar" do cartão: esta ação deste agente não pergunta mais. Quem chama confere que é o dono e que o pedido a ofereceu.
+export function liberarSempre(raiz, id, acao) {
+  if (typeof acao !== "string" || !/^[a-z0-9][a-z0-9_-]{2,199}$/.test(acao)) throw erro(400, "Ação inválida.");
+  return mudarGravado(raiz, id, (antes) => ({ ...antes, sempre: [...new Set([...sempreDoAgente(antes), acao])] }));
 }
 
 // Cor da conversa (gaveta de ajustes do chat): "#rrggbb" guardado em minúscula, ou null para voltar ao padrão. Mexe só na

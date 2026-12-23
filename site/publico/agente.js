@@ -11,6 +11,7 @@ import { montarProspeccao } from '/prospeccao-config.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import { acaoComEtapas, esperarTela } from '/espera.mjs';
 import { montarCanais } from '/canais.mjs';
+import { montarSozinho } from '/agente-sozinho.mjs';
 
 const raiz = document.getElementById('config');
 const id = new URLSearchParams(location.search).get('id') ?? '';
@@ -108,6 +109,8 @@ ${ehRevy ? '' : txHtml`<div class="bloco vidro apagar-bloco"><button type="butto
   salvar = document.getElementById('salvar'); erro = document.getElementById('erro');
   const melhorar = (corpo, sinal) => enviar('/api/agentes/melhorar', csrf, corpo, sinal);
   f = montarFormulario({ raiz: document.getElementById('form'), opcoes, inicial, melhorar, aoMudar: (e) => { pintarRetrato(e.personagem); salvar.disabled = false; } });
+  // "Age sozinho" ao lado de "Aprende com você": módulo à parte, grava na hora e não passa pelo Salvar.
+  raiz.querySelector('[data-af=aprende-bloco]').after(montarSozinho({ agente, csrf }));
   // O aoMudar do primeiro desenho não conta como mudança.
   salvar.disabled = true;
 

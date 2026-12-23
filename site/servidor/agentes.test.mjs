@@ -3,6 +3,8 @@ import { ligarRotina } from '../../ops/aprovacao/rotinas.mjs';
 import { PROSPECCAO_PADRAO } from '../../ops/prospeccao/config.mjs';
 import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
 import { AVISO_SEM_CHAVE_DOS_DOIS } from '../../ops/agente/modelo.mjs';
+import { registroEmMemoria } from '../../ops/aprovacao/aprovacao.mjs';
+import { liberarSempre } from '../../ops/agente/agentes.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -40,7 +42,7 @@ test('a Revy vem primeiro, os outros por criadoEm; conta sumida do registro some
   assert.equal(e.agentes[1].revy, false);
   assert.deepEqual(e.agentes[2].contas, [{ id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }]);
   assert.deepEqual(e.agentes[0].contas.map((c) => c.id), ['gmail_a', 'notion_c', 'navegador', 'timesheet']);
-  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['aprende', 'contas', 'faz', 'grupo', 'id', 'nome', 'papel', 'personagem', 'quem', 'revy', 'telegram', 'tipo']);
+  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['aprende', 'autonomia', 'contas', 'faz', 'grupo', 'id', 'nome', 'papel', 'personagem', 'quem', 'revy', 'telegram', 'tipo']);
   assert.equal(e.agentes[2].telegram, null);
 });
 
@@ -558,6 +560,60 @@ test('nenhum id técnico na ficha: nomes de tela via nomeDaConta', async (t) => 
   const raiz = await fixture(t);
   const nomes = opcoesDoAgente({ raiz, env: { TS_MCP_URL: 'https://ts/mcp' }, pessoa: 'gustavo' }).contas.map((c) => nomeDaConta(c));
   assert.deepEqual(nomes, ['Gmail · Caixa', 'Notion · Meu', 'Timesheet · login de quem fala']);
+});
+
+test('POST /api/agentes/autonomia: ligar sem `confirmo` é 400, com ele grava só aquele agente; desligar e tirar do sempre na hora; colaborador 403', async (t) => {
+  const raiz = await fixture(t), sinc = [];
+  let regenerou = 0;
+  const s = criarServidor({ raiz, senha: 'x', sincronizar: (o) => { sinc.push(o.apenas); return { status: 'ok' }; }, pausaSync: 0, regenerarConfig: async () => { regenerou++; } });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrar = async (usuario, senha) => ({ cookie: (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) })).headers.get('set-cookie').split(';')[0] });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1'), colab = await entrar('ana', 'senha-da-ana-123');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  const pedir = (quem, corpo) => fetch(url + '/api/agentes/autonomia', { method: 'POST', headers: { ...quem, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) });
+  const gravado = () => JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes;
+  const daLista = async () => (await (await fetch(url + '/api/agentes?id=vendas', { headers: dono })).json()).agentes[0];
+  assert.equal((await daLista()).autonomia, 'pergunta');
+  for (const corpo of [{ id: 'vendas', autonomia: 'sozinho' }, { id: 'vendas', autonomia: 'sozinho', confirmo: 'sim' }, { id: 'vendas', autonomia: 'outro', confirmo: true }]) assert.equal((await pedir(dono, corpo)).status, 400);
+  assert.equal((await pedir(dono, { id: 'sumiu', autonomia: 'sozinho', confirmo: true })).status, 404);
+  assert.equal(gravado().vendas.autonomia, undefined);
+  const r = await pedir(dono, { id: 'vendas', autonomia: 'sozinho', confirmo: true });
+  assert.deepEqual(await r.json(), { id: 'vendas', autonomia: 'sozinho', commit: 'ok' });
+  assert.deepEqual(Object.entries(gravado()).filter(([, a]) => a.autonomia).map(([id]) => id), ['vendas']);
+  assert.equal(regenerou, 0, 'os motores leem o arquivo: nada reinicia');
+  liberarSempre(raiz, 'vendas', 'composio__gmail_send_email');
+  const a = await daLista(); assert.equal(a.autonomia, 'sozinho'); assert.deepEqual(a.sempre.map((x) => x.acao), ['composio__gmail_send_email']); assert.ok(a.sempre[0].frase);
+  assert.equal((await pedir(dono, { id: 'vendas', tirar: 'composio__gmail_send_email' })).status, 200);
+  assert.equal(gravado().vendas.sempre, undefined); assert.equal(gravado().vendas.autonomia, 'sozinho');
+  assert.equal((await pedir(dono, { id: 'vendas', autonomia: 'pergunta' })).status, 200);
+  assert.equal(gravado().vendas.autonomia, undefined);
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
+  assert.equal((await pedir(colab, { id: 'vendas', autonomia: 'sozinho', confirmo: true })).status, 403);
+  assert.equal(gravado().vendas.autonomia, undefined);
+});
+
+test('POST /api/aprovacoes/decidir com `sempre`: grava a ação do agente só no pedido que o servidor marcou; Recusar com sempre é 400', async (t) => {
+  const raiz = await fixture(t), sinc = [];
+  const T = Date.now(), aprovacoes = registroEmMemoria();
+  const s = criarServidor({ raiz, agora: () => T, aprovacoes, senha: 'x', sincronizar: (o) => { sinc.push(o.apenas); return { status: 'ok' }; }, pausaSync: 0, regenerarConfig: async () => {  } });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrar = async (usuario, senha) => ({ cookie: (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) })).headers.get('set-cookie').split(';')[0] });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1'), colab = await entrar('ana', 'senha-da-ana-123');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  const pedido = (n, sempre) => aprovacoes.gravar({ id: String(n).repeat(16), agente: 'gustavo--vendas', chave: 'agent:gustavo--vendas:explicit:x', sessao: null, canal: null, destino: null, hash: String(n), tool: 'composio_gustavo--vendas__GMAIL_SEND_EMAIL', titulo: 'Você quer mandar um e-mail?', onde: 'Gmail', detalhes: [], ...(sempre && { sempre: true }), criado: T, expira: T + 60_000, estado: 'pendente', decidido: null });
+  await pedido(1, true); await pedido(2, false); await pedido(3, true);
+  const decidir = (n, corpo) => fetch(url + '/api/aprovacoes/decidir', { method: 'POST', headers: { ...dono, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ id: String(n).repeat(16), sempre: true, ...corpo }) });
+  const lista = () => JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes.vendas.sempre;
+  assert.equal((await decidir(2, { decisao: 'aceitar' })).status, 400);
+  assert.equal((await decidir(3, { decisao: 'recusar' })).status, 400);
+  assert.equal(lista(), undefined);
+  assert.equal((await aprovacoes.listar()).filter((a) => a.estado !== 'pendente').length, 0, 'recusado o `sempre`, nada é decidido');
+  const r = await decidir(1, { decisao: 'aceitar' });
+  assert.equal(r.status, 200); assert.equal((await r.json()).aprovacao.estado, 'aceito');
+  assert.deepEqual(lista(), ['composio__gmail_send_email']);
+
 });
 
 test('POST /api/agentes/cor: o dono grava a cor da conversa (sem mexer no gateway) e a lista a devolve; cor ruim é 400; colaborador 403', async (t) => {

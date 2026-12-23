@@ -41,6 +41,7 @@ export default {
   Pessoa: 'Person', 'Vai para': 'Moves to', 'A anterior vai para': 'The previous one moves to', Etapa: 'Stage', Prioridade: 'Priority', Prazo: 'Deadline', 'Responsáveis': 'Owners',
   Adicionar: 'Add', Tirar: 'Remove', Motivo: 'Reason', 'Descrição': 'Description', Nota: 'Note', Item: 'Item', Elemento: 'Element', 'Código': 'Code', Comando: 'Command',
   'Comentários': 'Comments', Dispara: 'Triggers', Mensagem: 'Message', 'Ação que ficou de fora': 'Action left out', 'Itens que já esperavam': 'Items already waiting',
+  'Por que perguntou': 'Why it asked', 'É a primeira vez que ele manda para este destino.': 'It is the first time it sends to this recipient.', 'Não deu para saber para quem vai.': 'Could not tell who will receive it.',
 };
 
 // "qui 18/12 às 10h30" -> "Thu 12/18 at 10:30".
