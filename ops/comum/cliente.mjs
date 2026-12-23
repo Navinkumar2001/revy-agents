@@ -12,6 +12,8 @@
 // `repos` (ops/claude-code/so-leitura.mjs e repos.mjs): `soLeitura` são repos `dono/nome` de terceiros que o chat só lê (push
 // desligado, sem gh, fetch pelo servidor); `donos` são as contas cujos repos a conversa comum aceita. Vazio, nos dois: nenhum
 // repo só leitura, e qualquer `dono/nome` válido que o gh/git da pessoa clone.
+// `esperarTestes: true` (canal `main`, pastas separadas): o commit só sobe com o `testes.yml` verde no GitHub, sem a espera de 10 min.
+// `voltarSozinho: true` (pastas separadas): o deploy que derruba o painel ou o gateway volta ao commit anterior. ops/operacao/deploy.mjs.
 // `modulos` liga as peças da fase 2, uma a uma ({ "pessoas": true }); o que não está lá, ou não é true, fica desligado.
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
@@ -36,6 +38,8 @@ export const PADRAO_CLIENTE = Object.freeze({
   pastaDados: ".local/share/brain",
   prefixoBranch: "claude",
   canalMotor: "estavel",
+  esperarTestes: false,
+  voltarSozinho: false,
   usuarioSsh: null,
   ocultar: Object.freeze([]),
   terminal: true,
@@ -68,6 +72,8 @@ const REGRAS = {
   pastaDados: (v) => texto(v) && !posix.isAbsolute(v) && !/^[A-Za-z]:/.test(v) && !v.split(/[\\/]/).includes(".."),
   prefixoBranch: (v) => typeof v === "string" && /^[a-z0-9][a-z0-9-]*$/.test(v),
   canalMotor: (v) => v === "estavel" || v === "main",
+  esperarTestes: (v) => typeof v === "boolean",
+  voltarSozinho: (v) => typeof v === "boolean",
   terminal: (v) => typeof v === "boolean",
   claudeSemTerminal: (v) => typeof v === "boolean",
   local: (v) => typeof v === "boolean",

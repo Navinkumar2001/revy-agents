@@ -9,6 +9,8 @@
 //      Pastas separadas, canal main: commit novo na main do motor espera `segurarMs` (10 min na VPS) antes de entrar no
 //      checkout. O checkout não anda antes, porque timer e MCP leem o disco a cada vez. No começo da espera vai um aviso
 //      para o Alertas; commit novo nesse meio (um revert) recomeça a contagem. O workspace não espera.
+//      Com `esperarTestes` no cliente.json, em vez dos 10 min o commit espera o testes.yml verde no GitHub
+//      (testes-do-github.mjs): vermelho ou não rodado não sobe, com um aviso por sha. "Publicar agora" libera em qualquer caso.
 //   2. compara o HEAD com o último deploy (.git/brain-deploy.json). A primeira rodada só anota o HEAD.
 //   3. decide pelo que mudou entre os dois (`planejar`):
 //        painel     arquivo no fecho de imports de site/servidor/server.mjs (site/publico é lido do disco a cada pedido)
@@ -48,7 +50,9 @@ import { gerarUnits } from "./servico.mjs";
 import { ambienteComRaizes, mesmaPasta, raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 // Import em ciclo (estado-do-deploy importa SEGURAR_MS daqui): seguro, nenhum dos dois usa o outro ao carregar.
-import { lerPedidoDePular } from "./estado-do-deploy.mjs";
+import { lerPedidoDePular, repoDoMotor } from "./estado-do-deploy.mjs";
+import { ambienteGit } from "../claude-code/git-seguro.mjs";
+import { testesDoCommit } from "./testes-do-github.mjs";
 
 // Ordem do restart: o painel por último, que é por onde o dono acompanha.
 const ORDEM = ["gateway", "navegador", "novnc", "painel"];
@@ -285,12 +289,13 @@ export function puxarMotor({ git, gitDir, canal, agora, travado = false, podeAva
 // Pastas separadas, canal main: commit local ou checkout fora da main travaria o deploy em silêncio (o git-sync não
 // cuida do motor). Os commits locais vão para <pastaPatches>/<data>-commits (format-patch) e o motor volta a
 // origin/main. Sem desvio, null.
-export function realinharComMain({ git, pastaPatches, agora = Date.now() }) {
-  if (git(["fetch", "-q", "origin"]).status !== 0) return null;
+// `alvo`: para onde voltar, em vez de origin/main (que pode estar sem teste ou ter derrubado o painel); com ele não puxa nada.
+export function realinharComMain({ git, pastaPatches, agora = Date.now(), alvo = null }) {
+  if (!alvo && git(["fetch", "-q", "origin"]).status !== 0) return null;
   if (git(["rev-parse", "-q", "--verify", "refs/remotes/origin/main"]).status !== 0) return null;
   const ramo = git(["symbolic-ref", "-q", "--short", "HEAD"]).stdout.trim();
   const commits = Number(git(["rev-list", "--count", "origin/main..HEAD"]).stdout.trim()) || 0;
-  if (ramo === "main" && !commits) return null;
+  if (ramo === "main" && (!commits || git(["rev-parse", "HEAD"]).stdout.trim() === alvo)) return null;
   let pasta = null;
   if (commits) {
     pasta = join(pastaPatches, `${new Date(agora).toISOString().slice(0, 16).replace(":", "-")}-commits`);
@@ -298,8 +303,8 @@ export function realinharComMain({ git, pastaPatches, agora = Date.now() }) {
     const r = git(["format-patch", "-q", "-o", pasta, "origin/main..HEAD"]);
     if (r.status !== 0) throw new Error(`git format-patch falhou: ${ultimaLinha(r)}`);
   }
-  const r = git(["checkout", "-q", "-B", "main", "origin/main"]);
-  if (r.status !== 0) throw new Error(`git checkout -B main origin/main falhou: ${ultimaLinha(r)}`);
+  const r = git(["checkout", "-q", "-B", "main", alvo ?? "origin/main"]);
+  if (r.status !== 0) throw new Error(`git checkout -B main ${alvo ?? "origin/main"} falhou: ${ultimaLinha(r)}`);
   return { commits, pasta };
 }
 
@@ -324,6 +329,21 @@ export function guardarMexido({ git, pastaPatches, agora = Date.now() }) {
   passo(["reset", "-q", "--hard", "HEAD"]);
   passo(["clean", "-fdq"]);
   return { arquivo, quantos };
+}
+
+// O aviso do commit que não sobe por causa dos testes (`testes`: testes-do-github.mjs).
+function avisoDosTestes(sha, { estado, jobs = [], link }) {
+  const curto = sha.slice(0, 7), falhou = estado === "falhou";
+  return {
+    chave: `deploy:testes:${estado}:${sha}`,
+    assunto: falhou ? `deploy ${curto}: os testes falharam` : `deploy ${curto}: os testes não rodaram`,
+    linhas: [
+      falhou ? `Falhou no GitHub: ${jobs.join(", ")}.` : "O GitHub não rodou os testes deste commit (cota, pagamento ou fora do ar).",
+      link,
+      "Não subiu: o que estava no ar continua.",
+      falhou ? `Corrija na main: commit novo recomeça. "Publicar agora", no card, sobe assim mesmo.` : `"Publicar agora", no card, libera. Sem card, rode os testes de novo no GitHub.`,
+    ].filter(Boolean),
+  };
 }
 
 export async function rodarDeploy({
@@ -360,10 +380,30 @@ export async function rodarDeploy({
 
   // Espera do motor novo (ver o topo). `estado.segurando` guarda o commit que está esperando e desde quando.
   // "Publicar agora" do dono (arquivo à parte, que esta rodada só lê): libera o sha que está segurando.
-  let comecouEspera = null;
-  const pular = segurarMs ? lerPedidoDePular(gitDir) : null;
+  let comecouEspera = null, esperaTestes = null;
+  const pular = lerPedidoDePular(gitDir);
+  const gh = (args) => {
+    try {
+      const r = executar("gh", args, { cwd: motor, env: ambienteGit(), timeout: 15_000 });
+      return r.status === 0 ? JSON.parse(r.stdout) : null;
+    } catch {
+      return null;
+    }
+  };
   const podeAvancar = (sha) => {
+    if (cliente.esperarTestes) {
+      if (pular?.sha === sha) return true;
+      const s = estado.segurando?.sha === sha ? estado.segurando : { sha, desde: quando };
+      const testes = testesDoCommit({ sha, slug: repoDoMotor({ motor, executar }), antes: s.testes, desde: s.desde, agora, gh });
+      if (testes.estado === "verde") return true;
+      esperaTestes = { ...s, testes };
+      return false;
+    }
     if (!segurarMs) return true;
+    if (estado.segurando?.testes) { // a chave foi desligada com um commit esperando: volta a valer a hora
+      estado.segurando = { sha: estado.segurando.sha, desde: estado.segurando.desde };
+      gravar(estado);
+    }
     if (estado.segurando?.sha === sha) return pular?.sha === sha || agora - Date.parse(estado.segurando.desde) >= segurarMs;
     comecouEspera = { sha, desde: quando };
     return false;
@@ -380,7 +420,10 @@ export async function rodarDeploy({
         mexido = guardarMexido({ git, pastaPatches, agora });
         puxou = puxarMotor({ git, gitDir, canal: cliente.canalMotor, agora, travado: true, podeAvancar });
         if (cliente.canalMotor === "main" && puxou !== "offline") {
-          desvio = realinharComMain({ git, pastaPatches, agora });
+          // Commit que ainda não pode subir não entra por aqui: o desvio volta para o que está no ar.
+          const passou = ["em-dia", "puxou", "espera-o-git-sync"].includes(puxou);
+          const alvo = !cliente.esperarTestes ? null : passou ? git(["rev-parse", "origin/main"]).stdout.trim() : estado.motor;
+          desvio = realinharComMain({ git, pastaPatches, agora, alvo });
           if (desvio) puxou = "realinhou";
         }
       } finally {
@@ -403,6 +446,12 @@ export async function rodarDeploy({
       assunto: `${cliente.nome}: motor sobe em ${Math.round(segurarMs / 60_000)} min`,
       linhas: [...vem.map((a) => `- ${a}`), `Commit ${comecouEspera.sha.slice(0, 7)} na main. Para não subir: revert na main antes disso; commit novo recomeça a contagem.`],
     });
+  }
+  if (esperaTestes) {
+    const { sha, testes, avisou = [] } = esperaTestes;
+    if (testes.estado !== "rodando" && !avisou.includes(testes.estado) && (await alertar(avisoDosTestes(sha, testes))) !== "falhou") esperaTestes.avisou = [...avisou, testes.estado];
+    estado.segurando = esperaTestes;
+    gravar(estado);
   }
   const head = git(["rev-parse", "HEAD"]).stdout.trim();
   if (!head) return { status: "sem-head", puxou };

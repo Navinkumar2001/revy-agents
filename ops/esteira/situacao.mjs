@@ -15,6 +15,8 @@ export function arquivoDoDeploy() {
   } catch { return null; }
 }
 
+const SO_O_BOTAO = 'Se o dono pedir para publicar já, o caminho é o botão "Publicar agora" no card; você não publica, não mexe no deploy e não muda código por isso: responda numa frase apontando o botão';
+
 function emPalavras(s, agora) {
   switch (s?.fase) {
     case "no-ar": return s.quando ? `no ar desde ${horaOuDia(s.quando, agora)}` : "já está no ar";
@@ -22,7 +24,10 @@ function emPalavras(s, agora) {
     case "falhou": return `não subiu: ${mascarar(s.motivo, segredosPadrao())}. O que estava no ar continua`;
     case "subindo": return "subindo agora";
     case "esperando-conversa": return "esperando outra conversa terminar para subir";
-    case "segurando": return `sobe ${aHora(s.sobeAs, agora)}. Se o dono pedir para publicar já, o caminho é o botão "Publicar agora" no card; você não publica, não mexe no deploy e não muda código por isso: responda numa frase apontando o botão`;
+    case "segurando": return `sobe ${aHora(s.sobeAs, agora)}. ${SO_O_BOTAO}`;
+    case "esperando-testes": return `sobe quando os testes passarem no GitHub. ${SO_O_BOTAO}`;
+    case "testes-falharam": return `não subiu: os testes falharam no GitHub. O que estava no ar continua. ${SO_O_BOTAO}`;
+    case "testes-nao-rodaram": return `não subiu: o GitHub não rodou os testes. O que estava no ar continua. ${SO_O_BOTAO}`;
     case "proxima-versao": return "sobe na próxima versão";
     case "na-main": return "ainda não subiu";
     default: return null;

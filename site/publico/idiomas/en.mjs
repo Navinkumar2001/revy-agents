@@ -2896,4 +2896,7 @@ export default {
   "{0} de {1} passaram": "{0} of {1} passed",
   "Comentário de {0}": "Comment from {0}",
   "Sobe sozinho às {0}.": "Goes live by itself at {0}.",
+  "Sobe sozinho quando os testes passarem.": "Goes live by itself when the tests pass.",
+  "Os testes falharam e não subiu. O que estava no ar continua.": "The tests failed and it didn't go live. The previous version is still running.",
+  "Os testes não rodaram e não subiu. O que estava no ar continua.": "The tests didn't run and it didn't go live. The previous version is still running.",
 };

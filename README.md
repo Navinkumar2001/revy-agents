@@ -28,4 +28,4 @@ node ops/operacao/servico.mjs units                                  # units do 
 - `docs/negocio/`, `docs/produto/`: plano 2027 e propostas de produto.
 - `docs/motor/painel-revy-dez-2026.md`: notas do painel Revy e dos campos `ocultar` e `terminal`.
 - Deploy: a VPS segue o canal de `config/cliente.json` (`canalMotor`); no canal `main`, commit novo espera 10 min
-  (`ops/operacao/deploy.mjs`). A VPS do primeiro cliente roda este repo em `~/motor` desde 03/12/2026.
+  ou, com `esperarTestes: true`, o `testes.yml` verde no GitHub (`ops/operacao/deploy.mjs`). A VPS do primeiro cliente roda este repo em `~/motor` desde 03/12/2026.

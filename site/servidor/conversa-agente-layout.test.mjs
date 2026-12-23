@@ -3153,6 +3153,13 @@ test('publicar: o botão fica na linha "Sobe às" só com a espera ao vivo, clar
   const semEspera = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens({ card: comEspera(null) }, MENSAGENS_T1()) });
   await semEspera.p.locator('.es-andamento', { hasText: 'Sobe às 14:10.' }).waitFor();
   assert.equal(await botaoPublicar(semEspera.p).count(), 0);
+  // Sem hora marcada: o botão vai na linha dos testes, a mais nova.
+  const FALHARAM = 'Os testes falharam e não subiu. O que estava no ar continua.';
+  const vermelho = comEspera({ sha: 'd'.repeat(40), fase: 'testes-falharam' }, [LINHA('m', 'Entrou na main.', AGORA - 120_000), LINHA('e', 'Esperando os testes para subir.', AGORA - 110_000), LINHA('f', FALHARAM, AGORA - 100_000)]);
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens({ card: vermelho }, MENSAGENS_T1()) });
+  await botaoPublicar(r.p).waitFor();
+  assert.equal(await botaoPublicar(r.p).count(), 1);
+  assert.equal(await r.p.locator('.es-andamento', { has: r.p.locator('.es-publicar') }).locator('.es-linha-texto').innerText(), FALHARAM);
 });
 
 test('publicar: um clique sem confirmação, o botão trava em Publicando… e, com a resposta, a linha nova entra e o botão some', { ...sem, timeout: 60_000 }, async (t) => {

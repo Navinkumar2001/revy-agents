@@ -28,6 +28,11 @@ export function lerPedidoDePular(pasta) {
   }
 }
 
+// O que o testes.yml disse do sha que segura (deploy.mjs, `esperarTestes`), na fase que a tela mostra.
+const FASE_DOS_TESTES = { rodando: "esperando-testes", falhou: "testes-falharam", "nao-rodou": "testes-nao-rodaram" };
+// As fases em que "Publicar agora" libera o commit, além da espera por hora ("segurando").
+export const ESPERAS_SEM_HORA = new Set(Object.values(FASE_DOS_TESTES));
+
 // Puro. `contem(sha)`: true se `sha` contém o commit do card, false se não, null se a VPS ainda não tem o commit (conta como não).
 // `pular`: o pedido de pular a espera; só vale para o sha que está segurando.
 export function situacaoDoDeploy({ estado, contem, segurarMs = SEGURAR_MS, canal = "main", agora = Date.now(), pular = null }) {
@@ -42,8 +47,9 @@ export function situacaoDoDeploy({ estado, contem, segurarMs = SEGURAR_MS, canal
   const aplicando = e.aplicando && tem(doMotor(e.aplicando.sha)) && t - ms(e.aplicando.desde) < APLICANDO_MAX_MS;
   const segurando = e.segurando && tem(e.segurando.sha) ? e.segurando : null;
   const sobeAs = segurando ? ms(segurando.desde) + segurarMs : null;
-  if (aplicando || (segurando && (sobeAs <= t || pular?.sha === segurando.sha))) return { fase: "subindo" };
+  if (aplicando || (segurando && ((!segurando.testes && sobeAs <= t) || pular?.sha === segurando.sha))) return { fase: "subindo" };
   if (e.esperando && tem(doMotor(e.esperando.sha))) return { fase: "esperando-conversa" };
+  if (segurando?.testes) return { fase: FASE_DOS_TESTES[segurando.testes.estado] ?? "esperando-testes", sha: segurando.sha };
   if (segurando && Number.isFinite(sobeAs)) return { fase: "segurando", sobeAs: new Date(sobeAs), sha: segurando.sha };
   // Depois de tudo que é tentativa nova: o commit do conserto também contém o do card.
   if (e.falhou && tem(doMotor(e.falhou.sha))) return { fase: "falhou", motivo: String(e.falhou.motivo ?? "") };
@@ -54,6 +60,14 @@ export function situacaoDoDeploy({ estado, contem, segurarMs = SEGURAR_MS, canal
 function executarDeVerdade(cmd, args, { cwd } = {}) {
   const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, timeout: 15_000 });
   return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+}
+
+// `dono/nome` do origin do checkout do motor, ou null.
+export function repoDoMotor({ motor, executar }) {
+  const r = executar("git", ["remote", "get-url", "origin"], { cwd: motor });
+  if (r.status !== 0) return null;
+  const m = String(r.stdout).trim().match(/[:/]([^/:]+)\/([^/]+?)(?:\.git)?\/?$/);
+  return m ? `${m[1]}/${m[2]}` : null;
 }
 
 // `motor` é o checkout do motor (de onde sai o brain-deploy.json). `canal` e `segurarMs` se omitidos vêm da config do cliente e do deploy.
@@ -98,16 +112,10 @@ export function criarLeitorDoDeploy({ motor, workspace, executar = executarDeVer
     async publicarAgora(commit) {
       if (!pasta) return { publicou: false };
       const s = await situacao(commit);
-      if (s.fase !== "segurando") return { publicou: false };
+      if (s.fase !== "segurando" && !ESPERAS_SEM_HORA.has(s.fase)) return { publicou: false };
       gravarAtomico(join(pasta, PULAR), JSON.stringify({ sha: s.sha, quando: new Date(agora()).toISOString() }) + "\n");
       return { publicou: true, sha: s.sha, disparou: await disparar() };
     },
-    // `dono/nome` do origin do checkout do motor, ou null.
-    async repo() {
-      const r = executar("git", ["remote", "get-url", "origin"], { cwd: motor });
-      if (r.status !== 0) return null;
-      const m = String(r.stdout).trim().match(/[:/]([^/:]+)\/([^/]+?)(?:\.git)?\/?$/);
-      return m ? `${m[1]}/${m[2]}` : null;
-    },
+    async repo() { return repoDoMotor({ motor, executar }); },
   };
 }

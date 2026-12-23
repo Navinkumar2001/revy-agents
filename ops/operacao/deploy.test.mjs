@@ -743,3 +743,136 @@ test("buscasAbertasNoBanco sem BRAIN_DB_URL nem .env: lista vazia, sem abrir con
   t.after(() => { if (antes !== undefined) process.env.BRAIN_DB_URL = antes; });
   assert.deepEqual(await buscasAbertasNoBanco({ workspace: tmp }), []);
 });
+
+// ---- esperarTestes: o motor só sobe com o testes.yml verde ----
+const URL_DO_RUN = "https://github.com/dono/motor/actions/runs/9";
+// O `separados` com as chaves do cliente e um gh falso: `gh.runs(sha)` e `gh.jobs` são o que o GitHub diria (null: fora do ar).
+function comGh(t, chaves, extra = {}) {
+  const gh = { conclusao: null, jobs: [], fora: false, chamadas: [] };
+  const b = separados(t, { segurarMs: 10 * MIN, ...extra });
+  escrever(b.ws.dir, "config/cliente.json", JSON.stringify({ nome: "Escritório", canalMotor: "main", ...chaves }));
+  git(b.ws.dir, "add", "-A"); git(b.ws.dir, "commit", "-q", "--allow-empty", "-m", "cliente");
+  const base = b.o.executar;
+  b.o.executar = (cmd, args, op) => {
+    if (cmd === "git" && args[0] === "remote") return { status: 0, stdout: "git@github-motor:dono/motor.git\n", stderr: "" };
+    if (cmd !== "gh") return base(cmd, args, op);
+    gh.chamadas.push(args);
+    if (gh.fora) return { status: 1, stdout: "", stderr: "timeout" };
+    if (args[1] === "view") return { status: 0, stdout: JSON.stringify({ jobs: gh.jobs }), stderr: "" };
+    const headSha = args[args.indexOf("--commit") + 1];
+    const run = gh.conclusao && { databaseId: 9, attempt: 1, status: gh.conclusao === "rodando" ? "in_progress" : "completed", conclusion: gh.conclusao, headSha, createdAt: "2026-12-03T12:01:00Z", url: URL_DO_RUN };
+    return { status: 0, stdout: JSON.stringify(run ? [run] : []), stderr: "" };
+  };
+  return { ...b, gh };
+}
+const COM_PASSO = [{ name: "tests", conclusion: "failure", steps: [{ name: "Tests" }] }];
+
+test("esperarTestes: rodando espera além dos 10 min, sem aviso; verde sobe na hora", async (t) => {
+  const { c, o, gh, alertas } = comGh(t, { esperarTestes: true });
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 5;\n" }, "Change a");
+  gh.conclusao = "rodando";
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + MIN })).puxou, "segurando");
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 12 * MIN })).puxou, "segurando", "o relógio não libera");
+  assert.equal(lerJson(c, "brain-deploy.json").segurando.testes.estado, "rodando");
+  assert.equal(gh.chamadas.length, 2, "uma consulta por rodada");
+  gh.conclusao = "success";
+  const r = await rodarDeploy({ ...o, agora: T0 + 13 * MIN });
+  assert.deepEqual([r.puxou, r.status], ["puxou", "ok"]);
+  assert.equal("segurando" in lerJson(c, "brain-deploy.json"), false);
+  assert.deepEqual(alertas, []);
+});
+
+test("esperarTestes: já verde na primeira rodada sobe sem esperar 10 min", async (t) => {
+  const { c, o, gh } = comGh(t, { esperarTestes: true });
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 5;\n" }, "Change a");
+  gh.conclusao = "success";
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + MIN })).puxou, "puxou");
+});
+
+test("esperarTestes: vermelho não sobe, avisa uma vez com o job e o link (nem no dia seguinte); commit novo recomeça", async (t) => {
+  const { c, o, gh, alertas } = comGh(t, { esperarTestes: true });
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 6;\n" }, "Break a");
+  gh.conclusao = "failure"; gh.jobs = COM_PASSO;
+  for (const m of [1, 2, 20, 26 * 60]) assert.equal((await rodarDeploy({ ...o, agora: T0 + m * MIN })).puxou, "segurando");
+  assert.equal(alertas.length, 1);
+  assert.match(alertas[0].assunto, /os testes falharam/);
+  assert.match(alertas[0].linhas.join("\n"), /tests/);
+  assert.ok(alertas[0].linhas.join("\n").includes(URL_DO_RUN));
+  assert.equal(gh.chamadas.filter((a) => a[1] === "view").length, 1, "os jobs só uma vez");
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 7;\n" }, "Fix a");
+  await rodarDeploy({ ...o, agora: T0 + 27 * 60 * MIN });
+  assert.equal(alertas.length, 2, "sha novo, aviso novo");
+  gh.conclusao = "success";
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 27 * 60 * MIN + MIN })).puxou, "puxou");
+});
+
+test("esperarTestes: alerta que não saiu é tentado de novo na rodada seguinte", async (t) => {
+  let saidas = 0;
+  const { c, o, gh } = comGh(t, { esperarTestes: true }, { alertar: async () => (++saidas === 1 ? "falhou" : "enviado") });
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 6;\n" }, "Break a");
+  gh.conclusao = "failure"; gh.jobs = COM_PASSO;
+  for (const m of [1, 2, 3]) await rodarDeploy({ ...o, agora: T0 + m * MIN });
+  assert.equal(saidas, 2);
+});
+
+test("esperarTestes: job sem nenhum passo (cota), nenhuma execução e gh fora do ar não sobem e avisam uma vez; Publicar agora libera", async (t) => {
+  for (const [nome, preparar, primeiro] of [
+    ["cota", (gh) => { gh.conclusao = "failure"; gh.jobs = [{ name: "tests", conclusion: "failure", steps: [] }]; }, 1],
+    ["nenhuma execução", () => {}, 31],
+    ["gh fora do ar", (gh) => { gh.fora = true; }, 31],
+  ]) {
+    const { c, o, gh, alertas } = comGh(t, { esperarTestes: true });
+    await rodarDeploy({ ...o, agora: T0 });
+    c.empurrar({ "site/servidor/a.mjs": "export const a = 5;\n" }, "Change a");
+    preparar(gh);
+    for (const m of [1, 12, 31, 32, 60]) {
+      assert.equal((await rodarDeploy({ ...o, agora: T0 + m * MIN })).puxou, "segurando", nome);
+      assert.equal(alertas.length, m >= primeiro ? 1 : 0, `${nome} aos ${m} min`);
+    }
+    assert.match(alertas[0].assunto, /os testes não rodaram/, nome);
+    assert.match(alertas[0].linhas.join("\n"), /"Publicar agora"/, nome);
+    pedirPular(c, lerJson(c, "brain-deploy.json").segurando.sha);
+    assert.equal((await rodarDeploy({ ...o, agora: T0 + 61 * MIN })).puxou, "puxou", nome);
+  }
+});
+
+test("esperarTestes: Publicar agora libera também com teste vermelho", async (t) => {
+  const { c, o, gh } = comGh(t, { esperarTestes: true });
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 6;\n" }, "Break a");
+  gh.conclusao = "failure"; gh.jobs = COM_PASSO;
+  await rodarDeploy({ ...o, agora: T0 + MIN });
+  pedirPular(c, lerJson(c, "brain-deploy.json").segurando.sha);
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 2 * MIN })).puxou, "puxou");
+});
+
+test("esperarTestes: checkout destacado ou com commit local volta ao que estava no ar, não à main sem teste", async (t) => {
+  const { c, o, gh, alertas } = comGh(t, { esperarTestes: true });
+  await rodarDeploy({ ...o, agora: T0 });
+  const bom = git(c.raiz, "rev-parse", "HEAD");
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 6;\n" }, "Untested");
+  gh.conclusao = "rodando";
+  git(c.raiz, "checkout", "-q", "--detach", "HEAD");
+  await rodarDeploy({ ...o, agora: T0 + MIN });
+  assert.deepEqual([git(c.raiz, "rev-parse", "HEAD"), git(c.raiz, "symbolic-ref", "--short", "HEAD")], [bom, "main"]);
+  escrever(c.raiz, "ops/comum/util.mjs", "export const u = 9;\n"); git(c.raiz, "commit", "-q", "-am", "local");
+  await rodarDeploy({ ...o, agora: T0 + 2 * MIN });
+  assert.equal(git(c.raiz, "rev-parse", "HEAD"), bom);
+  assert.equal(alertas.filter((a) => a.chave === "motor-mexido").length, 2);
+  await rodarDeploy({ ...o, agora: T0 + 3 * MIN });
+  assert.equal(alertas.length, 2, "não repete");
+});
+
+test("esperarTestes desligado (o padrão): nenhuma chamada ao gh e a espera de 10 min de sempre", async (t) => {
+  const { c, o, gh, alertas } = comGh(t, {});
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 5;\n" }, "Change a");
+  await rodarDeploy({ ...o, agora: T0 + MIN });
+  assert.deepEqual(Object.keys(lerJson(c, "brain-deploy.json").segurando), ["sha", "desde"]);
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 11 * MIN })).puxou, "puxou");
+  assert.deepEqual([gh.chamadas.length, alertas.length], [0, 1]);
+});

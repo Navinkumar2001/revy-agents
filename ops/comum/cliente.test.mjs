@@ -42,6 +42,13 @@ test("canalMotor inválido registra e usa o padrão", () => {
   assert.equal(erros[0].origem, "agente");
 });
 
+test("esperarTestes e voltarSozinho: desligados no padrão, e só true liga", () => {
+  const vazio = lerCliente(pastaVazia());
+  assert.deepEqual([vazio.esperarTestes, vazio.voltarSozinho], [false, false]);
+  const c = lerCliente(pastaCom({ esperarTestes: true, voltarSozinho: "sim" }), { registrar: () => {} });
+  assert.deepEqual([c.esperarTestes, c.voltarSozinho], [true, false]);
+});
+
 test("campo de tipo errado vale o padrão e os outros continuam", () => {
   const erros = [];
   const c = lerCliente(pastaCom({ nome: "Escritório", prefixoUnits: 7, pastaDados: "../fora" }), { registrar: (_, e) => erros.push(e) });

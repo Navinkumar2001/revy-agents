@@ -26,6 +26,7 @@ import { ABRA_O_PLANO, PLANO_MUDOU, planoDoDono, versaoVista } from "../../ops/e
 import { soVisivel } from "../../ops/comum/invisivel.mjs";
 import { algumChatLigado, chatLigado } from "../../ops/esteira/tarefas-tools.mjs";
 import { entregasDoCard } from "../../ops/esteira/entregas.mjs";
+import { ESPERAS_SEM_HORA } from "../../ops/operacao/estado-do-deploy.mjs";
 import { enxuto, nivelDo, podeTrocarNivel } from "../../ops/esteira/nivel.mjs";
 import { contagemDosCards, modoDoCard, progressoDoCard } from "../../ops/esteira/progresso.mjs";
 import { TIPOS_DO_HISTORICO, perfilDoCard, pesosDe, tempoDoCard } from "../../ops/esteira/tempo.mjs";
@@ -211,12 +212,14 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     const motor = await deploy.repo();
     return motor && motor.toLowerCase() === String(entrou.repo ?? c.repo).toLowerCase() ? entrou.commit : null;
   };
-  // A espera de 10 min lida ao vivo do deploy (o "Sobe às" do diário é escrito uma vez): é dela que a tela decide o botão.
+  // A espera lida ao vivo do deploy (a linha do diário é escrita uma vez): é dela que a tela decide o botão. Sem hora marcada
+  // (esperando os testes, testes que falharam), vem a fase no lugar da hora.
   const esperaAoVivo = async (c, todos) => {
     try {
       const commit = await commitNoDeploy(c, todos);
       const s = commit ? await deploy.situacao(commit) : null;
-      return s?.fase === "segurando" ? { sha: s.sha, sobeAs: s.sobeAs.toISOString() } : null;
+      if (s?.fase === "segurando") return { sha: s.sha, sobeAs: s.sobeAs.toISOString() };
+      return ESPERAS_SEM_HORA.has(s?.fase) ? { sha: s.sha, fase: s.fase } : null;
     } catch { return null; }
   };
   // "Publicar agora": um pedido por vez, para dois cliques juntos não porem a linha duas vezes.

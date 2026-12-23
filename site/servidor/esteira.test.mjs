@@ -1158,7 +1158,7 @@ function bancoDoPublicar({ repo = MOTOR, entrou = { commit: COMMIT, repo: MOTOR,
 function deployFalso({ fase = 'segurando', disparou = true } = {}) {
   const d = { pedidos: [], fase };
   d.repo = async () => MOTOR;
-  d.situacao = async () => (d.fase === 'segurando' ? { fase: 'segurando', sobeAs: SOBE, sha: TOPO } : { fase: d.fase });
+  d.situacao = async () => (d.fase === 'segurando' ? { fase: 'segurando', sobeAs: SOBE, sha: TOPO } : { fase: d.fase, sha: TOPO });
   d.publicarAgora = async (commit) => {
     if (d.fase !== 'segurando') return { publicou: false };
     d.pedidos.push(commit); d.fase = 'subindo';
@@ -1178,6 +1178,7 @@ const linhasDePublicar = (banco) => banco.evs.filter((e) => e.tipo === 'andament
 test('card: esperaAoVivo vem só com o commit do motor segurando; nas outras fases e em outro repo, null', async (t) => {
   const ler = async (o) => { const { url, dono } = await comPublicar(t, o); return (await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json()).esperaAoVivo; };
   assert.deepEqual(await ler({}), { sha: TOPO, sobeAs: SOBE.toISOString() });
+  for (const fase of ['esperando-testes', 'testes-falharam', 'testes-nao-rodaram']) assert.deepEqual(await ler({ deploy: deployFalso({ fase }) }), { sha: TOPO, fase }, fase);
   for (const fase of ['subindo', 'no-ar', 'na-main']) assert.equal(await ler({ deploy: deployFalso({ fase }) }), null, fase);
   assert.equal(await ler({ banco: bancoDoPublicar({ repo: 'acme/app', entrou: { commit: COMMIT, repo: 'acme/app' } }) }), null, 'outro repo');
   assert.equal(await ler({ banco: bancoDoPublicar({ entrou: null }) }), null, 'sem commit na main');
