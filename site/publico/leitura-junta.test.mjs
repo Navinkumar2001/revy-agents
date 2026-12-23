@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lerJunto } from './leitura-junta.mjs';
+import { esquecer, lerJunto } from './leitura-junta.mjs';
 
 const servidor = () => {
   const pedidos = [];
@@ -38,4 +38,10 @@ test('lerJunto: o status e o corpo de erro passam para todos (401, 403)', async 
   const buscar = async () => new Response('{"erro":"só o dono"}', { status: 403, headers: { 'content-type': 'application/json' } });
   const r = await lerJunto('/x4', { buscar });
   assert.equal(r.status, 403); assert.equal(r.ok, false); assert.deepEqual(await r.json(), { erro: 'só o dono' });
+});
+
+test('esquecer: quem mudou o recurso lê de novo, mesmo dentro da janela', async () => {
+  const s = servidor();
+  await lerJunto('/x5', { buscar: s.buscar }); esquecer('/x5');
+  assert.deepEqual(await (await lerJunto('/x5', { buscar: s.buscar })).json(), { n: 2 });
 });

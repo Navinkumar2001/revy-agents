@@ -5,6 +5,8 @@
 // Só para leitura (GET) que pode ser repetida sem diferença: nada que muda a cada segundo (passos do turno, QR).
 export const JANELA_MS = 2000;
 const vivas = new Map();
+// Quem acabou de mudar o recurso não pode ler a resposta de antes da mudança.
+export const esquecer = (url) => vivas.delete(url);
 
 export function lerJunto(url, { buscar = globalThis.fetch, janela = JANELA_MS } = {}) {
   let lida = vivas.get(url);

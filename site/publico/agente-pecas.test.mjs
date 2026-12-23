@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { casas, linhasDasContas, porServico } from './agente-pecas.mjs';
+import { casas, linhasDasContas, partesDaFrase, porServico, servicoDaAcao } from './agente-pecas.mjs';
 
 const c = (id, toolkit, apelido, resto = {}) => ({ id, toolkit, apelido, ...resto });
 
@@ -22,4 +22,9 @@ test('casas: até sete serviços sobra a casa de conectar; de oito em diante a �
 test('linhasDasContas: nome e endereço, e nunca duas linhas iguais', () => {
   const l = linhasDasContas([c('a', 'gmail', 'Trabalho', { endereco: 'a@x.example' }), c('b', 'gmail', 'Trabalho', { endereco: 'b@x.example' }), c('c', 'gmail', ''), c('d', 'gmail', ''), c('e', 'gmail', '', { endereco: 'e@x.example' })]);
   assert.deepEqual(l.map((x) => [x.nome, x.endereco]), [['Trabalho', 'a@x.example'], ['Trabalho', 'b@x.example'], ['Gmail (conta 1)', ''], ['Gmail (conta 2)', ''], ['e@x.example', '']]);
+});
+test('Sempre deixar: o serviço da ação e a conta separada da frase', () => {
+  assert.equal(servicoDaAcao('composio__gmail_send_email@ca_1'), 'gmail'); assert.equal(servicoDaAcao('timesheet__registrar'), 'timesheet');
+  assert.deepEqual(partesDaFrase('mandar um e-mail pelo Gmail (Caixa (velha))'), { acao: 'mandar um e-mail pelo Gmail', conta: 'Caixa (velha)' });
+  assert.deepEqual(partesDaFrase('atualizar no Notion'), { acao: 'atualizar no Notion', conta: '' });
 });

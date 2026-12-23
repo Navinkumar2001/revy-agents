@@ -3,7 +3,7 @@
 // 25 larguras de 320 a 2560 e três alturas, em todos os agentes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHROME, fecharNavegador, montarTela } from './agente-tela-teste.mjs';
+import { CHROME, fecharNavegador, montarTela, SENHA } from './agente-tela-teste.mjs';
 
 const TUDO = process.env.VARREDURA === 'completa';
 test.after(fecharNavegador);
@@ -11,7 +11,7 @@ test.after(fecharNavegador);
 // Roda na página. Só o <small> (o resumo embaixo do rótulo) pode terminar em reticências.
 function mede() {
   const out = [], janela = [...document.querySelectorAll('dialog[open]')].at(-1), raiz = janela ?? document.querySelector('main'), vis = (e) => e.checkVisibility({ visibilityProperty: true });
-  const caixas = 'button,a.cf-bt,a.cf-app,.cf-lin,.cf-cena,.cf-item,dialog,section,.cf-topo', doc = document.documentElement;
+  const caixas = 'button,a.cf-bt,a.cf-app,.cf-lin,.cf-perigo,.cf-cena,.cf-item,dialog,section,.cf-topo', doc = document.documentElement;
   if (doc.scrollWidth > innerWidth) out.push('PÁGINA rola de lado');
   if (innerWidth > 1180 && !janela && doc.scrollHeight > innerHeight) out.push('PÁGINA rola para baixo');
   if (janela) { const m = janela.querySelector('.cf-d-meio'); if (m && m.scrollWidth > m.clientWidth + 1) out.push('JANELA rola de lado'); const r = janela.getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight) out.push('JANELA maior que a tela'); }
@@ -31,7 +31,7 @@ function mede() {
     if (cortado) { if (cortado.tagName !== 'SMALL') out.push(`cortado: ${nome}`); } else if (t.left < q.left - 1 || t.right > q.right + 1 || t.top < q.top - 1 || t.bottom > q.bottom + 1) out.push(`fora da caixa: ${nome}`);
   }
   // A barra do Salvar flutua no celular de propósito.
-  const bs = [...raiz.querySelectorAll('button,a.cf-bt,a.cf-app,a.cf-elo,.cf-lin,.cf-rot,input,textarea,h1,.cf-cena')].filter((e) => vis(e) && !e.closest('.cf-salva')).map((e) => [e, visto(e.parentElement, e.getBoundingClientRect())]);
+  const bs = [...raiz.querySelectorAll('button,a.cf-bt,a.cf-app,a.cf-elo,.cf-lin,.cf-perigo,.cf-rot,input,textarea,h1,.cf-cena')].filter((e) => vis(e) && !e.closest('.cf-salva')).map((e) => [e, visto(e.parentElement, e.getBoundingClientRect())]);
   for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) {
     const [x, a] = bs[i], [y, c] = bs[j]; if (x.contains(y) || y.contains(x)) continue;
     const l = Math.min(a.right, c.right) - Math.max(a.left, c.left), h = Math.min(a.bottom, c.bottom) - Math.max(a.top, c.top);
@@ -47,7 +47,7 @@ function mede() {
 const LARGURAS = TUDO ? [320, 360, 390, 430, 600, 761, 900, 1024, 1181, 1240, 1280, 1366, 1439, 1440, 1536, 1600, 1659, 1660, 1700, 1760, 1812, 1890, 1920, 2200, 2560] : [320, 390, 761, 1024, 1181, 1240, 1280, 1440, 1660, 1760, 1920];
 const LARGURAS_DA_JANELA = TUDO ? [320, 390, 761, 1181, 1440, 1890] : [320, 390, 1181, 1440];
 const alturas = (w) => (w < 1181 ? [844] : TUDO ? [680, 760, 1000] : [680, 1000]);
-const JANELAS = ['trocar-p', 'abre-telegram', 'abre-whatsapp', 'app-gmail', 'app-todas', 'abre-modelo', 'abre-esteira', 'abre-prospeccao', 'abre-rotinas', 'abre-pessoas', 'melhorar', 'apagar-abrir'];
+const JANELAS = ['trocar-p', 'abre-telegram', 'abre-whatsapp', 'app-gmail', 'app-todas', 'sempre', 'abre-modelo', 'abre-esteira', 'abre-prospeccao', 'abre-rotinas', 'abre-pessoas', 'melhorar', 'apagar-abrir'];
 
 async function varrer(t, id, idioma) {
   const { p, abrir, agentes } = await montarTela(t, { idioma });
@@ -71,7 +71,10 @@ async function varrer(t, id, idioma) {
     await passar(q, LARGURAS_DA_JANELA);
     await p.keyboard.press('Escape'); await p.waitForFunction(() => !document.querySelector('dialog[open]'));
   }
-  await p.locator('#cf-faz').fill('Mudou.'); await passar('por salvar', LARGURAS);
+  await p.locator('[data-sozinho]').click(); await passar('certeza', LARGURAS_DA_JANELA);
+  await p.locator('#cf-senha').fill('errada'); await p.locator('#dlg-certeza [data-sim]').click(); await p.locator('#dlg-certeza .cf-erro:visible').waitFor(); await passar('certeza, senha errada', LARGURAS_DA_JANELA);
+  await p.locator('#cf-senha').fill(SENHA); await p.locator('#dlg-certeza [data-sim]').click(); await p.locator('.cf-perigo.on').waitFor(); await semAviso();
+  await p.locator('#cf-faz').fill('Mudou.'); await passar('ligado, por salvar', LARGURAS);
   await p.locator('.cf-volta').click(); await p.locator('#dlg-sair').waitFor(); await passar('sair', LARGURAS_DA_JANELA);
   return { achados: [...achados].map(([k, v]) => `${k} em ${v.length > 6 ? `${v.slice(0, 5).join(', ')} e mais ${v.length - 5}` : v.join(', ')}`), medidas };
 }

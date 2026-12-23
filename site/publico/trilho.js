@@ -6,7 +6,7 @@ import { agentesDaBarra, esperandoPorAgente, trabalhandoPorAgente } from '/barra
 import { PERSONAGENS } from '/personagens.mjs';
 import { pegarRapido, registrarServiceWorker } from '/pegar-rapido.mjs';
 import { guardarTrilho } from '/trilho-guardado.mjs';
-import { lerJunto } from '/leitura-junta.mjs';
+import { esquecer, lerJunto } from '/leitura-junta.mjs';
 import { ligarPilula } from '/pilula-atualizacao.mjs';
 import { definirTecnico } from '/preferencias.mjs';
 const botao = document.getElementById('eu-botao'), menu = document.getElementById('eu-menu');
@@ -130,13 +130,21 @@ function agenteNaBarra({ agente: a, sinal }) {
   av.className = 'sb-av'; av.setAttribute('aria-hidden', 'true'); img.src = `/personagens/${p}-rosto.png`; img.alt = ''; av.append(img);
   const n = document.createElement('span'); n.className = 'sb-ag-nome'; n.textContent = nome;
   link.append(av, n);
+  // "Age sozinho" ligado: o triângulo pequeno ao lado do nome.
+  const so = a.autonomia === 'sozinho';
+  if (so) {
+    const t = document.createElement('span'); t.className = 'sb-so'; t.setAttribute('aria-hidden', 'true');
+    t.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3.2 2.4 20h19.2Z"/><path d="M12 10v4.6M12 17.4v.01"/></svg>';
+    link.append(t);
+  }
   const texto = sinal?.tipo === 'espera' ? tx`${sinal.n} ${sinal.n === 1 ? tx('pedido esperando') : tx('pedidos esperando')} o seu sim` : sinal ? 'trabalhando' : '';
   if (sinal) {
     const s = document.createElement('span'); s.className = 'sb-sinal'; s.dataset.sinal = sinal.tipo; s.setAttribute('aria-hidden', 'true');
     if (sinal.tipo === 'espera') s.textContent = String(sinal.n);
     link.append(s);
   }
-  link.setAttribute('aria-label', texto ? `${nome}, ${texto}` : nome); link.title = texto ? `${nome}: ${texto}` : nome;
+  const dicas = [so && tx('age sozinho'), texto].filter(Boolean).join(', ');
+  link.setAttribute('aria-label', dicas ? `${nome}, ${dicas}` : nome); link.title = dicas ? `${nome}: ${dicas}` : nome;
   li.append(link);
   return li;
 }
@@ -165,7 +173,7 @@ function pintarAgentes() {
     // A página da conversa sabe do turno dela antes do servidor: para o agente aberto, vale o que ela diz.
     if (aberta) { trabalhando.delete(aberta.agente); if (aberta.trabalhando) trabalhando.add(aberta.agente); }
     const itens = agentesDaBarra({ agentes, esperando: lidos.esperando, trabalhando });
-    const cara = JSON.stringify(itens.map((x) => [x.agente.id, x.agente.nome, x.agente.personagem, x.sinal]));
+    const cara = JSON.stringify(itens.map((x) => [x.agente.id, x.agente.nome, x.agente.personagem, x.sinal, x.agente.autonomia]));
     if (cara !== caraDosAgentes) {
       caraDosAgentes = cara;
       const foco = aberta?.caixa.contains(document.activeElement) ? document.activeElement : null;
@@ -197,9 +205,12 @@ listaAgentes?.addEventListener('click', (e) => {
 });
 // Junto com a Conversa e o sino: /api/agentes e /api/agente/andamento saem uma vez só na abertura (leitura-junta.mjs).
 const lerJson = (url) => lerJunto(url).then(async (r) => ({ status: r.status, corpo: r.ok ? await r.json() : null })).catch(() => ({ status: 0, corpo: null }));
+let leitura = 0;
 async function lerAgentes() {
   if (!listaAgentes || document.hidden) return;
+  const vez = ++leitura;
   const [ag, pend, andamento] = await Promise.all(['/api/agentes', '/api/aprovacoes/pendentes', '/api/agente/andamento'].map(lerJson));
+  if (vez !== leitura) return; // uma leitura mais nova já saiu
   // 403 é quem não é o dono (só a Revy); outra falha deixa a última lista.
   if (Array.isArray(ag.corpo?.agentes)) lidos.agentes = ag.corpo.agentes; else if (ag.status === 403) lidos.agentes = SO_REVY; else if (!lidos.agentes) return;
   // Os cards esperando só existem com um agente de esteira na lista (o módulo desligado tira a esteira dos agentes).
@@ -211,8 +222,8 @@ async function lerAgentes() {
 lerAgentes();
 setInterval(lerAgentes, 20_000);
 document.addEventListener('visibilitychange', lerAgentes);
-// O Configurar mudou o nome ou o personagem de um agente: a barra acompanha na hora.
-document.addEventListener('revy-agentes', lerAgentes);
+// O Configurar mudou o nome ou a autonomia de um agente: a barra acompanha na hora.
+document.addEventListener('revy-agentes', () => { esquecer('/api/agentes'); lerAgentes(); });
 registrarServiceWorker();
 // A pílula do pé da barra: atualização do app pronta, ou versão nova do painel (pilula-atualizacao.mjs).
 ligarPilula();

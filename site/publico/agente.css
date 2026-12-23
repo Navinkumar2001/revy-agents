@@ -22,7 +22,7 @@
 :is(.cf-topo,.cf-dlg) .cf-bt.cheio{background:var(--ink);color:var(--bg)}:is(.cf-topo,.cf-dlg) .cf-bt.cheio:hover{background:color-mix(in srgb,var(--ink) 88%,var(--bg))}
 :is(.cf-topo,.cf-dlg) .cf-bt.cheio:disabled{background:var(--raised);color:var(--muted);cursor:default}
 :is(.cf-topo,.cf-dlg) .cf-bt.nu{padding:0 12px;background:none;color:var(--muted)}:is(.cf-topo,.cf-dlg) .cf-bt.nu:hover{color:var(--ink)}
-
+.cf-dlg .cf-bt.risco{background:none;color:var(--perigo-txt);box-shadow:inset 0 0 0 1.5px var(--perigo-linha)}.cf-dlg .cf-bt.risco:hover{background:var(--perigo-fundo)}
 .cf-dlg .cf-bt:disabled{cursor:default;opacity:.6}
 :is(.cf-topo,.cf-dlg) .cf-ico{flex:none;display:grid;place-items:center;width:48px;height:48px;border-radius:13px}:is(.cf-topo,.cf-dlg) .cf-ico:hover{background:var(--hover)}
 
@@ -44,9 +44,9 @@
 .agente-pagina .cf-rot{display:flex;align-items:center;justify-content:space-between;gap:12px;height:28px;margin-bottom:10px;font:700 16px/1.3 Manrope,system-ui,sans-serif;letter-spacing:0;white-space:nowrap}
 .cf-rot button{display:flex;align-items:center;gap:7px;min-height:44px;margin:-8px -8px -8px auto;padding:0 8px;border-radius:10px;font-size:15px;font-weight:650;color:var(--muted)}.cf-rot button:hover{color:var(--ink)}.cf-rot button svg{width:17px}.cf-i.brilho{fill:currentColor;stroke:none}
 .cf-conta-letras{color:var(--muted);font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;margin-left:auto}.cf-conta-letras:not([hidden])+button{margin-left:0}
-.agente-pagina :is(.cf-tela,.ai-outra) :is(input,textarea){display:block;width:100%;padding:0 16px;border:1px solid var(--line-forte);border-radius:14px;background:var(--bg);color:var(--ink)}.agente-pagina :is(.cf-tela,.ai-outra) input{height:56px;text-overflow:ellipsis}.agente-pagina .cf-tela textarea{padding:14px 16px;resize:none;line-height:1.6}
+.agente-pagina :is(.cf-tela,.ai-outra,#f-certeza) :is(input,textarea){display:block;width:100%;padding:0 16px;border:1px solid var(--line-forte);border-radius:14px;background:var(--bg);color:var(--ink)}.agente-pagina :is(.cf-tela,.ai-outra,#f-certeza) input{height:56px;text-overflow:ellipsis}.agente-pagina .cf-tela textarea{padding:14px 16px;resize:none;line-height:1.6}
 .cf-tela ::placeholder{color:var(--muted);opacity:1}
-.agente-pagina :is(.cf-tela,.ai-outra) :is(input,textarea):focus{outline:2px solid var(--ink);outline-offset:0}
+.agente-pagina :is(.cf-tela,.ai-outra,#f-certeza) :is(input,textarea):focus{outline:2px solid var(--ink);outline-offset:0;box-shadow:none}
 .agente-pagina .cf-tela .nome input{font:600 19px/1.3 Sora,sans-serif;letter-spacing:-.02em}
 .cf-tres{display:grid;grid-template-columns:1.45fr 1fr 1fr;gap:12px}.cf-tres.dois{grid-template-columns:1.2fr 1fr}.cf-campo{min-width:0}
 .cf-cresce{flex:1;display:flex;flex-direction:column}.cf-cresce textarea{flex:1;min-height:196px}
@@ -65,9 +65,15 @@
 .cf-apps .cf-app.mais{background:none;box-shadow:inset 0 0 0 1.5px var(--line-forte)}.cf-app.mais>.cf-i{position:static;width:22px;height:22px}.cf-app.mais strong{margin:auto;font-size:20px;font-weight:700}
 .cf-apps .cf-app.so{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:center;gap:10px}
 .cf-pilha{display:grid;gap:8px}
-.cf-lin,.cf-tela button.cf-lin{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:0 18px;border-radius:16px;background:var(--raised);font-weight:650;line-height:1.25}button.cf-lin:hover{background:var(--hover)}.cf-lin>span:first-of-type{flex:1;min-width:0}button.cf-lin>span:first-of-type{flex:1 0 auto}
-.cf-lin>.cf-i{width:18px;color:var(--muted)}.cf-lin>small{min-width:0;overflow:hidden;color:var(--muted);font-size:15px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+.cf-lin,.cf-tela button.cf-lin{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:0 18px;border-radius:16px;background:var(--raised);font-weight:650;line-height:1.25}button.cf-lin:hover{background:var(--hover)}.cf-lin>span:first-of-type{flex:1;min-width:0}button.cf-lin>span:first-of-type{flex:1 0 auto}#sempre>span:first-of-type{flex:1}
+.cf-lin>.cf-i{width:18px;color:var(--muted)}.cf-lin>small{min-width:0;overflow:hidden;color:var(--muted);font-size:15px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}.cf-logos{flex:none;display:flex;align-items:center;gap:8px;font-style:normal}.cf-logos b{color:var(--muted);font-weight:650}
 .agente-pagina .cf-elo{display:inline-flex;align-items:center;min-height:44px;padding:0 6px;font-size:15px;font-weight:600;color:var(--muted);text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--line-forte)}.agente-pagina .cf-elo:hover{color:var(--ink)}
+/* Age sozinho: a caixa é igual às vizinhas; desligada, a linha avisa em vermelho; ligada, só o ícone, a linha e a chave levam a cor. */
+.cf-perigo{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-content:center;align-items:center;gap:2px 12px;padding:14px 18px;border-radius:16px;background:var(--raised)}
+.cf-perigo>.cf-i{color:var(--perigo-txt)}.cf-perigo b{font-weight:650;line-height:1.25}
+.cf-perigo small{grid-column:1/-1;font-size:14px;font-weight:550;line-height:1.35;color:var(--perigo-txt);text-wrap:pretty}
+.cf-perigo .cf-chave::after{content:"";position:absolute;inset:0;border-radius:16px}.agente-pagina .cf-perigo .cf-chave:focus-visible{outline:0;box-shadow:none}.cf-perigo .cf-chave:focus-visible::after{outline:2px solid var(--ink);outline-offset:3px}
+.agente-pagina .cf-perigo.on .cf-chave{background:#fff}.cf-perigo.on .cf-chave::before,[data-theme=light] .cf-perigo.on .cf-chave::before{background:var(--perigo)}[data-theme=light] .cf-perigo.on .cf-chave{box-shadow:inset 0 0 0 1px var(--perigo-linha)}
 
 /* janelas */
 .cf-dlg{width:min(520px,calc(100vw - 32px));max-width:none;max-height:min(780px,calc(100dvh - 32px));box-sizing:border-box;padding:0;overflow:hidden;border:1px solid var(--line);border-radius:24px;background:var(--surface);color:var(--ink);font:450 16px/1.5 Manrope,system-ui,sans-serif}
@@ -88,6 +94,10 @@
 .ai-linha{display:flex;align-items:center;gap:10px;font-weight:600}.ai-ossos{display:grid;gap:14px;margin-top:18px}.ai-ossos .osso{height:16px}.ai-ossos .frase{width:70%}.ai-ossos .larga{width:96%}.ai-ossos .curto{width:44%}
 .agente-pagina .cf-dlg .ai-caixa{max-height:240px;overflow:auto;margin-bottom:16px;padding:14px 16px;border-radius:14px;background:var(--raised);overflow-wrap:anywhere;white-space:pre-wrap}
 .ai-outra{display:flex;gap:8px}.ai-outra input{flex:1;min-width:0}.ai-outra .cf-bt{flex:none}.cf-d-meio>.cf-erro{margin-top:14px}
+/* Tem certeza? */
+.cf-dlg.certeza{width:min(560px,calc(100vw - 32px));border-color:var(--perigo-linha)}.certeza .cf-d-topo>.cf-i{width:28px;height:28px;color:var(--perigo-txt)}
+#dlg-certeza-p{display:grid;gap:12px;text-wrap:pretty;overflow-wrap:anywhere}.cf-terminal{font-weight:700;color:var(--perigo-txt)}
+#f-certeza{margin-top:18px}#f-certeza .cf-erro{margin-top:8px}.certeza .cf-d-pe{padding-top:0}.certeza .cf-d-pe .cf-bt{min-height:50px;height:auto;padding-block:8px;white-space:normal}
 /* Como ele trabalha e Prospecção */
 #esteira .linha{padding:12px 0;gap:14px}#esteira .linha strong{font-size:16px}#esteira .linha small{font-size:14.5px;white-space:normal}#esteira .es-nota{font-size:15px}
 .cf-dlg.grande{width:min(1040px,calc(100vw - 32px));max-height:calc(100dvh - 32px)}.grande .cf-d-meio{padding-top:0}.grande .pc-tela{padding:0;border:0;border-radius:0;background:none;backdrop-filter:none}.grande .cf-d-pe{justify-content:flex-end;padding-block:14px;border-top:1px solid var(--line)}.grande .cf-d-pe .cf-bt{flex:none;min-width:160px}
@@ -115,13 +125,13 @@ body.agente-pagina{overflow:visible;padding-top:18px;padding-bottom:40px}
   .cf-cena{height:auto;min-height:0;padding:12px;border-radius:22px}.cf-cena .cf-troca{padding:0 10px}
   .cf-canais{grid-template-columns:minmax(0,1fr);margin-top:10px}.cf-canais .cf-canal{height:54px}
   .cf-apps .cf-app{height:72px;padding:10px 11px}.cf-apps .brand-chip{width:24px!important;height:24px!important}
-  .cf-aut{flex:1;min-height:0;display:flex;flex-direction:column}.cf-pilha{flex:1;grid-auto-rows:minmax(0,1fr)}.cf-lin,.cf-tela button.cf-lin{min-height:50px}
+  .cf-aut{flex:1;min-height:0;display:flex;flex-direction:column}.cf-pilha{flex:1;grid-template-rows:minmax(0,1fr) auto;grid-auto-rows:minmax(0,1fr)}.cf-lin,.cf-tela button.cf-lin{min-height:44px}.cf-perigo{padding:10px 18px}
   .cf-osso.cena{min-height:0;height:100%}.cf-osso.texto{min-height:0}
 }
 @media(min-width:1660px){.cf-tela,.cf-colunas{gap:36px}.cf-apps .cf-app{height:78px}}
 @media(min-width:1181px) and (max-width:1439px){body.agente-pagina{padding-right:24px;padding-left:calc(var(--sb-ocupa) + 24px)}.cf-tela{gap:20px;grid-template-columns:188px minmax(0,1fr)}.cf-colunas{gap:20px;grid-template-columns:minmax(0,1fr) minmax(0,1.24fr)}.cf-apps{gap:6px}.cf-apps .cf-app{padding:10px 9px;font-size:14px}.cf-cena .cf-troca{padding:0 2px;gap:6px;font-size:14.5px;letter-spacing:-.01em}}
 /* janela baixa: aperta as peças da direita antes de encostar umas nas outras */
-@media(min-width:1181px) and (max-height:759px){.cf-lin,.cf-tela button.cf-lin{min-height:44px}.cf-pilha{gap:6px}.cf-apps .cf-app{height:64px;padding-top:8px;padding-bottom:7px}.cf-app>b,.cf-app>.cf-i{top:9px}.cf-col{gap:12px}.agente-pagina .cf-elo{min-height:40px}}
+@media(min-width:1181px) and (max-height:759px){.cf-lin,.cf-tela button.cf-lin{min-height:40px}.cf-perigo{padding:7px 18px}.cf-perigo small{font-size:13px;line-height:1.3}.cf-pilha{gap:6px}.cf-apps .cf-app{height:64px;padding-top:8px;padding-bottom:7px}.cf-app>b,.cf-app>.cf-i{top:9px}.cf-col{gap:12px}.agente-pagina .cf-elo{min-height:40px}}
 /* Coluna estreita: com Grupo, o Nome fica numa linha só dele, senão Papel e Grupo viram reticências. */
 @media(min-width:1181px) and (max-width:1439px){.cf-tres:not(.dois){grid-template-columns:repeat(2,minmax(0,1fr))}.cf-tres:not(.dois)>.nome{grid-column:1/-1}}
 @media(min-width:1181px) and (max-width:1239px){.cf-apps .cf-app{padding-left:7px;padding-right:4px;font-size:13px;letter-spacing:-.01em}}
@@ -132,11 +142,12 @@ body.agente-pagina{overflow:visible;padding-top:18px;padding-bottom:40px}
   .cf-cena{height:400px;padding:14px}.cf-osso.cena{height:400px;min-height:0}.cf-osso.titulo{margin-top:52px}.cf-canais .cf-canal{padding:0 11px;gap:9px}.cf-canal small{font-size:13.5px}
   .cf-tres,.cf-tres.dois{grid-template-columns:repeat(2,minmax(0,1fr))}.cf-tres>.nome,.cf-tres.dois>*{grid-column:1/-1}
   .cf-apps{grid-template-columns:repeat(2,minmax(0,1fr))}.cf-apps .cf-app{flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;height:60px;padding:0 14px;font-size:15px}.cf-app>span:last-of-type:not(.brand-chip){flex:1;min-width:0}.cf-app>b,.cf-app>.cf-i{position:static}.cf-apps .cf-app.mais{justify-content:center}.cf-app.mais>span:last-of-type{flex:none!important}
-  .cf-lin,.cf-tela button.cf-lin{padding:0 14px}
+  .cf-perigo{padding:14px}.cf-lin,.cf-tela button.cf-lin{padding:0 14px}
+  .certeza .cf-d-pe{flex-direction:column;align-items:stretch}.certeza .cf-d-pe .cf-bt{flex:none}
   .cf-d-topo{padding:16px 10px 6px 20px}.cf-d-meio{padding:4px 20px 20px}.cf-d-pe{padding:14px 20px 20px}
   .agente-pagina .toast{bottom:92px}
 }
-@media(max-width:430px){.cf-item.desconectada{flex-wrap:wrap}.cf-item.desconectada .cf-txt{flex:1 0 100%}#dlg-sair .cf-d-pe{flex-direction:column-reverse;align-items:stretch}#dlg-sair .cf-d-pe .cf-bt{flex:none}.cf-ias button{flex-direction:column;gap:3px;height:66px;font-size:14.5px}}
+@media(max-width:430px){.cf-item.desconectada{flex-wrap:wrap}.cf-item.desconectada .cf-txt{flex:1 0 100%}#dlg-sempre .cf-item{gap:10px}#dlg-sempre .cf-item .cf-bt{padding:0 12px;font-size:14px}#dlg-sair .cf-d-pe{flex-direction:column-reverse;align-items:stretch}#dlg-sair .cf-d-pe .cf-bt{flex:none}.cf-ias button{flex-direction:column;gap:3px;height:66px;font-size:14.5px}}
 @media(max-width:350px){.agente-pagina .cf-volta{font-size:14.5px;white-space:nowrap}.cf-canais{grid-template-columns:minmax(0,1fr)}.cf-cena{height:470px}.cf-apps .cf-app{padding:0 10px;gap:8px;font-size:14px}.cf-dlg .cf-d-meio{padding-left:12px;padding-right:12px}}
 @media(prefers-reduced-motion:reduce){.cf-fig img.pula{animation:none}.cf-cena,.cf-chave,.cf-chave::before{transition:none}}
 
