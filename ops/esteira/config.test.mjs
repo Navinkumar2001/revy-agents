@@ -246,8 +246,8 @@ test("versão do Claude no card: gravada na criação; vale em tudo menos pergun
     const modelo = `claude-code:${versao}`;
     assert.deepEqual(escolhaDoCard({ modelo }, {}), { modelo, esforco: "high" });
     assert.deepEqual(escolhaDoCard({ modelo, esforco: "max" }, {}), { modelo, esforco: "max" });
-    for (const etapa of ["grill", "qa", "review"]) assert.equal(modeloDaEtapa({ modelo }, etapa), "sonnet", `${etapa} ${versao}`);
-    for (const etapa of ["produto", "design", "dev", "seguranca"]) assert.equal(modeloDaEtapa({ modelo }, etapa), modelo, `${etapa} ${versao}`);
+    for (const etapa of ["grill", "qa", "review", "seguranca"]) assert.equal(modeloDaEtapa({ modelo }, etapa), "sonnet", `${etapa} ${versao}`);
+    for (const etapa of ["produto", "design", "dev"]) assert.equal(modeloDaEtapa({ modelo }, etapa), modelo, `${etapa} ${versao}`);
     assert.equal(nomeDoModeloDoCard(modelo), nome);
     assert.equal(esforcoDaEtapa({ modelo, esforco: "max" }, "qa"), "medium");
   }

@@ -28,8 +28,11 @@ import { pegarTrava } from "../empresa/git-sync.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { podeMandarNaMain, repoRecebePush, repoValido } from "../esteira/config.mjs";
+import { acharPadrao, criarRepoPrivado, estaVazio, ignorarInstalacao, semear, subirLfs, trazerOQueFalta } from "./repo-qualquer.mjs";
 
 const DIA = 86_400_000;
+// Repo grande: buscar, enviar e montar a worktree passam dos 2 min do `executar`.
+const TEMPO_DE_REPO_GRANDE = 15 * 60_000;
 // Mensagem do commit de um pedido parado no meio (`guardar`).
 const PARADO = "Save work in progress";
 export const DIAS_PARADA = 7;
@@ -195,14 +198,16 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   };
   // `rede`: push/fetch precisam de credencial; o resto roda sem helper de credencial.
   // Todo git do servidor: hooks e fsmonitor desligados, e ambiente por allowlist (nada do .env).
-  const git = (cwd, args, env = {}, { rede = false } = {}) => executar("git", [...TRAVAS_GIT, ...(rede ? [] : ["-c", "credential.helper="]), ...args], { cwd, ambiente: ambienteGit({ ...SEM_PROMPT, ...env }) });
+  // GIT_LFS_SKIP_SMUDGE: sem credencial, o filtro do LFS derrubaria o `worktree add` e o merge; os arquivos vêm depois (trazerOQueFalta).
+  const git = (cwd, args, env = {}, { rede = false, demora = rede, entrada } = {}) => executar("git", [...TRAVAS_GIT, ...(rede ? [] : ["-c", "credential.helper="]), ...args],
+    { cwd, ambiente: ambienteGit({ ...SEM_PROMPT, GIT_LFS_SKIP_SMUDGE: "1", ...env }), ...(demora && { tempo: TEMPO_DE_REPO_GRANDE }), ...(entrada !== undefined && { entrada }) });
   // O gh do servidor. Sem ele instalado o spawn lança: volta como uma falha comum, com o que fazer.
   const gh = async (args, o) => {
     try { return await executar("gh", args, o); }
     catch (e) { if (e?.code === "ENOENT" && existsSync(o.cwd)) return { status: 127, stdout: "", stderr: SEM_GH }; throw e; }
   };
-  async function exigir(cwd, args, env) {
-    const r = await git(cwd, args, env);
+  async function exigir(cwd, args, env, opcoes) {
+    const r = await git(cwd, args, env, opcoes);
     if (r.status !== 0) throw new Error(`git ${args[0]} falhou: ${fim(r.stderr || r.stdout, 400)}`);
     return r.stdout.trim();
   }
@@ -240,9 +245,14 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
 
   async function ramoAtualDaRaiz() { return exigir(raiz, ["rev-parse", "--abbrev-ref", "HEAD"]); }
 
-  async function padraoDoRepo(dir) {
-    const r = await git(dir, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
-    return r.status === 0 ? r.stdout.trim().replace(/^origin\//, "") : "main";
+  // Repo sem commit nenhum: o servidor cria o primeiro na branch padrão, com a mesma conferência de destino de todo push.
+  async function comecarRepo(e, principal, branch) {
+    if (!REMOTA.test(e.padrao)) throw new Error(`branch padrão inválida: ${e.padrao}`);
+    const alvo = { ...e, principal, branch };
+    const dest = await (verificarDestino ?? ((x) => destinoPermitido(x, true, { noClone: true })))(alvo);
+    if (!dest.ok) throw new Error(`O repo está vazio e não posso criar o primeiro commit nele. ${dest.erro}`);
+    const slug = dest.slug ?? e.slug;
+    await semear(git, principal, { padrao: e.padrao, nome: String(slug ?? e.nome).split("/").pop(), autor: ambienteDeAutor(identidadeDe(raiz, slug)) });
   }
 
   // repo: null (brain) ou { nome, repoTravado?, slug? } (`repoTravado`: repo só leitura). Devolve onde o Claude roda.
@@ -278,16 +288,21 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       mkdirSync(dirname(wt), { recursive: true });
       let base;
       // O repo só leitura é buscado pelo servidor antes (atualizarSoLeitura, com a config do clone conferida).
-      if (repo) { if (!e.repoTravado) await git(principal, ["fetch", "origin"], {}, { rede: true }); e.padrao = await padraoDoRepo(principal); base = `origin/${e.padrao}`; const t = await git(principal, ["rev-parse", "--verify", base]); if (t.status !== 0) base = e.padrao; }
+      if (repo) { if (!e.repoTravado) await git(principal, ["fetch", "origin"], {}, { rede: true }); e.padrao = await acharPadrao(git, principal, { rede: !e.repoTravado }); if (!e.repoTravado && await estaVazio(git, principal)) await comecarRepo(e, principal, branch); base = `origin/${e.padrao}`; const t = await git(principal, ["rev-parse", "--verify", base]); if (t.status !== 0) base = e.padrao; }
       else { const atual = await ramoAtualDaRaiz(); base = atual === "HEAD" ? await exigir(principal, ["rev-parse", "HEAD"]) : atual; e.padrao = atual; }
       const existe = (await git(principal, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])).status === 0;
-      await exigir(principal, existe ? ["worktree", "add", wt, branch] : ["worktree", "add", "-b", branch, wt, base]);
+      await exigir(principal, existe ? ["worktree", "add", wt, branch] : ["worktree", "add", "-b", branch, wt, base], {}, { demora: true });
       e.base = base;
     }
     e.cwd = wt; e.worktree = wt; e.branch = branch; e.principal = principal.replace(/\\/g, "/");
     e.gitdir = await gitdirDa(principal, wt);
     if (pr && !e.pr) await fixarPR(e, pr);
     const avanco = nova || pr ? { avancou: null } : await avancar(e);
+    if (repo && !e.repoTravado) {
+      // Submódulo e LFS: na worktree nova, na que andou e na que ficou sem eles da outra vez.
+      if (nova || pr || avanco.avancou || e.faltas?.length) { e.faltas = await trazerOQueFalta(git, gitWt, e); if (!e.faltas.length) delete e.faltas; }
+      await ignorarInstalacao(git, gitWt, e);
+    }
     gravar(e);
     return { cwd: wt, ub: e.repoTravado, branch, primeira: !e.iniciada, escrita, nota, avancou: avanco.avancou, aviso: avanco.aviso ?? null, estado: e };
   }
@@ -340,6 +355,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   const slugDe = (e) => (e.repoTravado ? slugSoLeituraDe(e) : e.slug ?? null);
   async function commitar(e, resumo, reserva = "") {
     conferirPonteiro(e);
+    if (e.nome !== null && !e.repoTravado) await ignorarInstalacao(git, gitWt, e);
     let sujo = (await exigirWt(e, ["status", "--porcelain"])).length > 0;
     let foraDoCommit = [];
     if (sujo) {
@@ -442,11 +458,12 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (login) conta = login;
     return login;
   }
-  async function destinoPermitido(e, fresco = false) {
+  // `noClone`: o push sai do clone, sem worktree ainda (o primeiro commit de um repo vazio); o remoto é lido ali.
+  async function destinoPermitido(e, fresco = false, { noClone = false } = {}) {
     const card = e.card != null;
     const recusa = (motivo) => ({ ok: false, erro: `Remoto não confere (${motivo}): commit ficou local em ${e.branch}.` });
-    try { conferirPonteiro(e); } catch (x) { return { ok: false, erro: x.message }; }
-    const linhas = async (args) => { const r = await gitWt(e, args); return r.status === 0 ? r.stdout.split("\n").map((l) => l.trim()).filter(Boolean) : []; };
+    if (!noClone) try { conferirPonteiro(e); } catch (x) { return { ok: false, erro: x.message }; }
+    const linhas = async (args) => { const r = await (noClone ? git(e.principal, args) : gitWt(e, args)); return r.status === 0 ? r.stdout.split("\n").map((l) => l.trim()).filter(Boolean) : []; };
     const fetches = await linhas(["remote", "get-url", "--all", "origin"]);
     const pushes = await linhas(["remote", "get-url", "--push", "--all", "origin"]);
     if (!fetches.length || !pushes.length) return recusa("o remoto não é um repo do GitHub");
@@ -465,7 +482,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
         if (alcance.ok && alcance.arquivado) return { ok: false, erro: `O repo ${d.slug} está arquivado no GitHub: commit ficou local em ${e.branch}.` };
         return { ok: false, erro: `O GitHub do servidor não pode empurrar para ${d.slug} (permissão: ${alcance.permissao || "desconhecida"}): commit ficou local em ${e.branch}.` };
       }
-      e.visto = d.slug; gravar(e);
+      e.visto = d.slug; if (!noClone) gravar(e);
     } else if (!card && (fresco || e.visto !== d.slug)) {
       const g = await gh(["repo", "view", d.slug, "--json", "isPrivate,owner"], { cwd: e.principal, ambiente: GH });
       let j = null; try { j = JSON.parse(g.stdout); } catch { /* sem resposta: trata como não permitido */ }
@@ -473,7 +490,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       const donos = (reposDoCliente().donos ?? []).map((x) => String(x).toLowerCase());
       const daConta = dono !== "" && (donos.length ? donos.includes(dono) : dono === await contaDoGh());
       if (g.status !== 0 || j?.isPrivate !== true || !daConta) return { ok: false, erro: `Repo público ou de terceiros: commit ficou local em ${e.branch}.` };
-      e.visto = d.slug; gravar(e);
+      e.visto = d.slug; if (!noClone) gravar(e);
     }
     return { ok: true, slug: d.slug };
   }
@@ -503,6 +520,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     let args;
     try { args = argumentosDoPush({ local: e.branch, remota, padrao: e.padrao, destino: ub ? (urlRepoTravado ?? urlSoLeitura(repo)) : "origin" }); } catch (x) { return { erro: `Não empurrei (${x.message}).` }; }
     conferirPonteiro(e);
+    const lfs = ub ? null : await subirLfs(gitWt, e);
+    if (lfs) return { erro: lfs };
     const p = await gitWt(e, args, {}, { rede: true });
     if (p.status !== 0) {
       if (/rejected|non-fast-forward|fetch first/i.test(p.stderr)) return { erro: `A branch ${remota} andou no GitHub e tem commits que esta conversa não tem. Nada foi forçado: o trabalho ficou na branch local ${e.branch}. Integre à mão (git pull na branch) ou abra uma conversa nova a partir da PR.` };
@@ -563,6 +582,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     let args;
     try { args = argumentosDoPushNaPadrao({ local: e.branch, padrao: e.padrao }); } catch (x) { return { erro: `Não empurrei (${x.message}).` }; }
     conferirPonteiro(e);
+    const lfs = await subirLfs(gitWt, e);
+    if (lfs) return { erro: lfs };
     const p = await gitWt(e, args, {}, { rede: true });
     if (p.status !== 0) return volta(`o GitHub recusou o push na ${e.padrao}: ${fim(p.stderr, 200)}`);
     await git(e.principal, ["fetch", "origin"], {}, { rede: true });
@@ -615,12 +636,18 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
 
   // Empurra a branch do card e abre a PR pronta (ou reaproveita a que já existe). Nunca merge, nunca enviarNaPadrao; no brain
   // vai pelo origin do brain, sem portão nem juntarNoBrain. Sem URL de PR volta { erro }: o card não vira pr-pronta.
-  async function entregarCard({ conversa, titulo, corpo }) {
+  // `cabeca`: o commit que as conferências viram. Com ele, só ele vai para a PR: o que estiver solto na worktree não é commitado, e um
+  // HEAD diferente volta como erro.
+  async function entregarCard({ conversa, titulo, corpo, cabeca = null }) {
     let e = ler(conversa);
     if (!e?.branch) return { erro: "Não achei a worktree deste card." };
     try {
       e = await comWorktree(e);
-      await commitar(e, titulo);
+      if (cabeca) {
+        conferirPonteiro(e);
+        const atual = await exigirWt(e, ["rev-parse", "HEAD"]);
+        if (atual !== cabeca) return { erro: `O código do card mudou depois da última conferência (${cabeca.slice(0, 7)} virou ${atual.slice(0, 7)}): não abri a PR. Clique em Retomar para conferir de novo.` };
+      } else await commitar(e, titulo);
       // Entrega fora do repo (pasta do card): sem commit além da base não há PR a abrir (o GitHub a recusa). Sem ler a
       // base (ref sumida), segue para a PR como antes: o erro do gh é melhor que um "sem mudança" que não se conferiu.
       const n = await gitWt(e, ["rev-list", "--count", `${e.base}..HEAD`]);
@@ -715,6 +742,33 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       const base = await exigirWt(e, ["merge-base", "HEAD", e.base ?? `origin/${e.padrao ?? "main"}`]);
       return (await exigirWt(e, ["diff", "--name-only", "--no-renames", "-z", base, "HEAD"])).split("\0").filter(Boolean);
     } catch { return null; }
+  }
+
+  // Os arquivos que mudaram do commit `desde` até o HEAD do card. null se não deu para saber (sem worktree, commit que não existe
+  // mais, git falhou): quem chama trata como "mudou tudo".
+  async function arquivosEntre({ conversa, desde }) {
+    const e = ler(conversa);
+    if (!e?.worktree || !/^[0-9a-f]{7,64}$/.test(desde ?? "")) return null;
+    try {
+      conferirPonteiro(e);
+      return (await exigirWt(e, ["diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", desde, "HEAD"])).split("\0").filter(Boolean);
+    } catch { return null; }
+  }
+
+  // O diff do card gravado em `arquivo`, para quem revisa sem terminal: o resumo por arquivo e o patch, do commit `desde` (ou do ponto
+  // em que o card saiu da branch padrão) até o HEAD. Sem diff externo nem textconv: os dois rodam programa que o repo escolhe.
+  async function diffDoCard({ conversa, desde = null, arquivo }) {
+    const e = ler(conversa);
+    if (!e?.worktree) return { erro: "não achei a worktree deste card" };
+    try {
+      if (desde !== null && !/^[0-9a-f]{7,64}$/.test(desde)) throw new Error("commit inválido");
+      conferirPonteiro(e);
+      const de = desde ?? await exigirWt(e, ["merge-base", "HEAD", e.base ?? `origin/${e.padrao ?? "main"}`]);
+      rmSync(arquivo, { force: true });
+      await exigirWt(e, ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--patch-with-stat", `--output=${arquivo}`, de, "HEAD"]);
+      if (!existsSync(arquivo)) throw new Error("o git não gravou o diff");
+      return { ok: true };
+    } catch (erro) { rmSync(arquivo, { force: true }); return { erro: String(erro?.message ?? erro) }; }
   }
 
   // O commit ainda faz parte do que está no worktree do card? false sem worktree ou se o git falhar.
@@ -816,6 +870,19 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } catch { return []; }
   }
 
+  // Repo novo, sempre privado e na conta do gh do servidor. Só a esteira chama, depois do sim do dono com o nome à vista
+  // (ops/esteira/repo-novo.mjs). { ok, slug }, { existe } ou { erro }.
+  const contaDoGitHub = () => contaDoGh().catch(() => "");
+  // `conta`: a do nome que ele aprovou; se o gh trocou de conta desde então, nada nasce.
+  async function criarRepo({ nome, conta = null }) {
+    try {
+      const daqui = await contaDoGh();
+      if (conta && String(daqui ?? "").toLowerCase() !== conta.toLowerCase()) return { erro: `O GitHub deste servidor agora é da conta ${daqui || "desconhecida"}, não ${conta}. Nenhum repo foi criado.` };
+      return await criarRepoPrivado((args) => gh(args, { cwd: raiz, ambiente: GH }), { conta: daqui, nome });
+    }
+    catch (erro) { return { erro: String(erro?.message ?? erro) }; }
+  }
+
   // Depois de cada mensagem. Nunca lança: o erro volta no resultado para o Claude/painel dizerem.
   // `resumo`: a linha "Commit: ..." que o Claude deu (commit.mjs); vira mensagem do commit e título da PR rascunho.
   // `sinal` (o Parar do dono com o turno fechando): corta o portão do brain, que pode levar minutos. O commit fica na branch da
@@ -855,14 +922,14 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   }
 
   // A worktree vai sair com `--force`: o que está solto nela (Parar, `claude` que caiu) vira antes um commit só na branch da conversa,
-  // como no `guardar`. O que o QA ou o Review de um card deixou vai para um stash: a branch segue sendo o que passou na checagem.
+  // como no `guardar`. O que o QA ou a revisão de um card deixou vai para um stash: a branch segue sendo o que passou na checagem.
   // Lança se não deu para guardar, e aí a worktree fica.
   async function guardarAntesDeTirar(e) {
     conferirPonteiro(e);
     const junta = await juntando(e);
     if (!junta && !(await exigirWt(e, ["status", "--porcelain"])).length) return;
     if (junta && comMarcador(e, await emConflito(e)).length) throw new Error("há conflito por resolver");
-    if (e.card != null && (e.etapa === "qa" || e.etapa === "review")) {
+    if (e.card != null && ["qa", "review", "seguranca"].includes(e.etapa)) {
       await exigirWt(e, ["stash", "push", "-u", "-m", `card ${e.card} ${e.etapa} parado`], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
       return;
     }
@@ -906,5 +973,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, naBranch, entregarCard, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, arquivosEntre, diffDoCard, naBranch, entregarCard, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, contaDoGitHub, criarRepo, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
 }

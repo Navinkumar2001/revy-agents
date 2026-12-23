@@ -556,6 +556,8 @@ test('Prospecção no sino: texto e nicho são aviso com Abrir conversa; os envi
   assert.ok(titulos.includes('Vendas pede seu ok para um pagamento por PIX.'), titulos);
   assert.equal(await p.getByText('mudança de texto').count(), 0);
   assert.equal(await p.locator('#notif-voce img').count(), 0, 'o aviso entra como texto');
+  // O painel abre animado: o papel de link só existe quando ele está visível.
+  await p.getByRole('link', { name: 'Abrir conversa' }).nth(1).waitFor();
   assert.deepEqual(await p.getByRole('link', { name: 'Abrir conversa' }).evaluateAll(as => as.map(a => a.getAttribute('href'))), ['/conversa?agente=vendas', '/conversa?agente=vendas']);
   if (FOTOS) await p.screenshot({ path: FOTOS + '/sino-proposta.png' });
   // As mensagens: desmarca uma e manda a outra; a desmarcada é recusada.

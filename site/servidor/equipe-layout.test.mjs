@@ -1,4 +1,4 @@
-// Tela Equipe no servidor de verdade: a Revy na cena, um cartão por agente, "Esperando você" e colaborador só com a Revy.
+// Tela Equipe no servidor de verdade: a Revy em cima, uma linha por agente, "Esperando você" e colaborador só com a Revy.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -9,6 +9,7 @@ import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
 import { arquivoAgentes, arquivoComposioContas, relativo } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { registroEmMemoria, conferir, pedidoDeReview } from '../../ops/aprovacao/aprovacao.mjs';
+import { previa } from '../../ops/empresa/conversas.mjs';
 import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
@@ -115,12 +116,13 @@ test('aside: pedido pendente com Aceitar/Recusar/Abrir conversa, .eq-cracha na l
   const fin = p.locator('a.eq-link', { hasText: 'Finanças' });
   assert.equal(await fin.locator('.eq-cracha > [aria-hidden]').textContent(), '1');
   assert.equal(await fin.locator('.eq-cracha .so-leitor').textContent(), '1 pedido esperando você', 'o crachá tem nome acessível');
-  assert.notEqual(await fin.locator('.eq-cracha').evaluate(e => getComputedStyle(e).backgroundColor), 'rgba(0, 0, 0, 0)', 'cor de estado');
+  assert.notEqual(await fin.locator('.eq-cracha .eq-conta').evaluate(e => getComputedStyle(e).backgroundColor), 'rgba(0, 0, 0, 0)', 'cor de estado');
   assert.equal(await p.locator('a.eq-link', { hasText: 'Revy' }).locator('.eq-cracha').count(), 0);
   assert.equal(await p.locator('a.eq-link', { hasText: 'Revy' }).locator('.eq-previa').textContent(), 'Seu agente do dia a dia: lembretes, anotações e qualquer pedido.');
   // O CSP bloqueia style="...": o tamanho do avatar tem de vir por CSSOM.
-  assert.equal(await p.locator('#espera .ag-av').evaluate(e => e.getBoundingClientRect().width), 104);
-  assert.match(await fin.locator('.ag-av img').getAttribute('src'), /financas\.png$/, 'o personagem inteiro, não o rosto');
+  assert.equal(await p.locator('#espera .ag-av').evaluate(e => e.getBoundingClientRect().width), 44);
+  assert.match(await fin.locator('.ag-av img').getAttribute('src'), /financas-rosto\.png$/, 'o rosto no círculo');
+  assert.match(await p.locator('.eq-revy .ag-av img').getAttribute('src'), /revy\.png$/, 'a Revy inteira');
   const linha = p.locator('#espera .aviso');
   assert.equal(await linha.count(), 1);
   assert.equal(await linha.locator('p').textContent(), 'Pagar a conta <b>de luz</b>?'); // texto escapado
@@ -174,6 +176,16 @@ test('aside: pedido de review tem "Abrir no GitHub" em texto ao lado do "Ver rev
   assert.equal(await boa.locator('.acoes a.acao.fantasma').count(), 1, 'link em texto, não botão cheio');
   assert.equal(await ruim.getByRole('link', { name: 'Abrir no GitHub' }).count(), 0);
   assert.equal(await p.locator('a[href*="evil.example"]').count(), 0);
+});
+
+test('aside: em inglês o review também sai sem "Open chat", e o pedido comum com ele', { skip: !CHROME, timeout: 60000 }, async t => {
+  const base = { agente: 'financas', caminho: 'rotina', criado: Date.now() - 60000, expira: Date.now() + 36e5 };
+  const p = await subir(t, { rotas: async ctx => {
+    await ctx.addCookies([{ name: 'painel_idioma', value: 'en', url: 'http://127.0.0.1' }]);
+    await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [{ ...base, id: 'r1', tipo: 'review', titulo: 'x', detalhes: [['PR', '#1 de ana']] }, { ...base, id: 'c1', caminho: 'telegram', titulo: 'y' }] } }));
+  } });
+  assert.deepEqual(await p.locator('#espera .aviso').nth(0).locator('.acoes > :visible').allTextContents(), ['See review']);
+  assert.deepEqual(await p.locator('#espera .aviso').nth(1).locator('.acoes > :visible').allTextContents(), ['Accept', 'Decline', 'Open chat']);
 });
 
 test('aside: "Ver review" abre o pop-up com o corpo e os comentários como texto; Esc fecha e o foco volta; Descartar no rodapé decide pela linha', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -386,7 +398,7 @@ test('módulo desligado: /api/esteira/esperando dá 404 e a Equipe desenha sem e
   assert.deepEqual(erros, []);
 });
 
-// Com pedido, "Esperando você" fica ao lado da Revy (embaixo dela no celular), com a mesma altura; vazio, é uma frase na cena dela.
+// "Esperando você" fica ao lado da Revy, com o mesmo topo (embaixo dela no celular); vazio, é uma frase no mesmo painel.
 const CONVERSA = '00000000-0000-4000-8000-000000000007';
 const comItens = { rotas: async ctx => { await ctx.route('**/api/esteira/esperando', r => r.fulfill({ json: { itens: [{ numero: 7, titulo: 'Tela de contas', tipo: 'aprovar', conversa: CONVERSA }, { numero: 8, titulo: 'Qual repositório?', tipo: 'pergunta', conversa: CONVERSA.replace(/7$/, '8') }] } })); } };
 for (const [largura, altura] of [[1440, 900], [1920, 1080], [390, 844]]) {
@@ -400,8 +412,7 @@ for (const [largura, altura] of [[1440, 900], [1920, 1080], [390, 844]]) {
       assert.ok(c.dentro, 'dentro da tela da Equipe');
       assert.ok(c.rolagem <= 0, 'sem rolagem lateral');
       assert.ok(c.x + c.w <= largura + 0.5, 'painel dentro da tela');
-      if (estado === 'vazio') assert.ok(c.topo >= c.revyTopo && c.fundo <= c.revyFundo && c.x + c.w <= c.revyDireita, 'dentro da cena da Revy');
-      else if (largura >= 1440) assert.ok(c.x >= c.revyDireita && Math.abs(c.topo - c.revyTopo) <= 1 && Math.abs(c.fundo - c.revyFundo) <= 1, 'ao lado da Revy, mesmo topo e mesmo pé');
+      if (largura >= 1440) assert.ok(c.x >= c.revyDireita && Math.abs(c.topo - c.revyTopo) <= 1 && (estado === 'lista' || Math.abs(c.fundo - c.revyFundo) <= 1), 'ao lado da Revy, mesmo topo; vazio, a mesma altura');
       else assert.ok(c.topo >= c.revyFundo - 1, 'embaixo da Revy');
       if (estado === 'lista') {
         assert.equal(await p.locator('#espera-n').textContent(), '2');
@@ -438,11 +449,11 @@ test('ordem: Revy em destaque, soltos sem título, grupos em ordem alfabética, 
   // A Revy fica em cima, fora da lista; os soltos, na lista sem título; os grupos têm o deles.
   assert.equal(await p.locator('#revy .eq-revy').count(), 1);
   assert.equal(await p.locator('#equipe > .eq-lista .eq-nome b').count(), 2);
-  // A cor do personagem é o fundo do cartão: um tom por personagem, nunca transparente.
-  const tons = await p.locator('#equipe .eq-item').evaluateAll((l) => l.map((e) => getComputedStyle(e).backgroundColor));
-  assert.equal(tons.length, 7);
-  assert.ok(tons.every((c) => c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent'), tons.join(' '));
-  assert.equal(new Set(tons).size, 7, 'sete personagens, sete tons');
+  // A linha é neutra; a cor do personagem fica só no círculo do rosto, uma por personagem.
+  const fundo = (s) => p.locator(s).evaluateAll((l) => l.map((e) => getComputedStyle(e).backgroundColor));
+  assert.deepEqual(new Set(await fundo('#equipe .eq-item')), new Set(['rgba(0, 0, 0, 0)']));
+  const tons = await fundo('#equipe .eq-item .ag-av');
+  assert.equal(new Set(tons).size, 7, `sete personagens, sete tons: ${tons.join(' ')}`);
   assert.deepEqual(await p.locator('.eq-papel').allTextContents(), ['Ajudante', 'Agente', 'Escritor', 'Secretária']);
 });
 
@@ -458,14 +469,17 @@ test('link da linha e engrenagem são irmãos, e a engrenagem tem alvo de 44px q
   assert.equal(alvo, 'eq-config', 'por cima do link da capa');
 });
 
-test('prévia: a última mensagem, "Você:" nas minhas; sem conversa vale o "faz"; sem hora na tela', { skip: !CHROME, timeout: 60000 }, async t => {
-  const ultimas = { revy: { quando: meioDia(0), texto: 'Bom dia', minha: false }, ana: { quando: meioDia(-1), texto: 'Fechado', minha: true }, vic: { quando: meioDia(-3), texto: 'Sobrou dinheiro', minha: false }, bob: { quando: meioDia(-20), texto: 'Faz tempo', minha: false } };
+test('prévia: a última mensagem e a hora, "Você:" nas minhas; sem conversa vale o "faz" sem hora; resposta que não diz nada vira o "faz"', { skip: !CHROME, timeout: 60000 }, async t => {
+  const ultimas = { revy: { quando: meioDia(0), texto: 'Bom dia para você', minha: false }, ana: { quando: meioDia(-1), texto: 'Mês fechado', minha: true }, vic: { quando: meioDia(0), texto: '42.', minha: false }, bob: { quando: meioDia(-20), texto: previa('Achei três voos. O mais barato sai dia 12 à noite. Os outros dois têm uma parada longa em Madri, então eu não recomendaria nenhum deles para quem viaja com criança.'), minha: false } };
   const p = await subir(t, { agentes: REGISTRO.agentes, conversas: { ultimasPorAgente: async () => ultimas } });
   const linha = (nome) => p.locator('.eq-item', { hasText: nome });
-  assert.equal(await p.locator('.eq-item time').count(), 0);
-  assert.equal(await linha('Revy').locator('.eq-previa').textContent(), 'Bom dia');
-  assert.equal(await linha('Ana').locator('.eq-previa').textContent(), 'Você: Fechado');
-  assert.equal(await linha('Calvin').locator('.eq-previa').textContent(), 'Faz coisas de Calvin.');
+  const [texto, hora] = [(n) => linha(n).locator('.eq-previa').textContent(), (n) => linha(n).locator('time').allTextContents()];
+  assert.equal(await texto('Revy'), 'Bom dia para você');
+  assert.equal(await p.locator('.eq-revy time').count(), 0, 'a Revy não mostra hora');
+  assert.deepEqual([await texto('Ana'), await hora('Ana')], ['Você: Mês fechado', ['ontem']]);
+  assert.deepEqual([await texto('Vic'), await hora('Vic')], ['Faz coisas de Vic.', ['12:00']]);
+  assert.equal(await texto('Bob'), 'Achei três voos. O mais barato sai dia 12 à noite.', 'cortado na última frase inteira');
+  assert.deepEqual([await texto('Calvin'), await hora('Calvin')], ['Faz coisas de Calvin.', []]);
 });
 
 test('prévia com HTML vira texto: nada é desenhado nem executado', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -535,36 +549,53 @@ for (const largura of [1440, 390]) for (const [arquivo, opcoes] of [
   await p.screenshot({ path: join(process.env.FOTOS, `${arquivo}-${largura}.png`), fullPage: true });
 });
 
-// Cartões da mesma linha com a mesma altura, as linhas na mesma grade, e nada passando da tela.
-for (const largura of [1440, 1920, 1024, 390]) for (const cheia of [false, true]) test(`cartões a ${largura}, ${cheia ? 'muitos' : 'três'}: mesma altura na linha, mesmas colunas, sem rolagem lateral`, { skip: !CHROME, timeout: 60000 }, async t => {
+// As linhas: uma altura e uma largura só, rosto, texto e hora nas mesmas réguas, nada um sobre o outro nem fora da tela.
+for (const largura of [1440, 1920, 1024, 768, 390]) for (const cheia of [false, true]) test(`linhas a ${largura}, ${cheia ? 'muitas' : 'duas'}: mesma altura, mesmas réguas, sem rolagem lateral`, { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { ...daCena({ cheia, pedidos: 1 }), largura });
-  const c = await p.evaluate(() => ({ rolagem: document.documentElement.scrollWidth - innerWidth, coluna: document.querySelector('#equipe').getBoundingClientRect().toJSON(),
-    cartoes: [...document.querySelectorAll('#equipe .eq-item')].map((e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), vaza: e.querySelector('.eq-link').scrollHeight > r.height + 1 }; }) }));
+  const c = await p.evaluate(() => {
+    const caixa = (e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.left), d: Math.round(r.right), y: Math.round(r.top), p: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) }; };
+    return { rolagem: document.documentElement.scrollWidth - innerWidth, linhas: [...document.querySelectorAll('#equipe .eq-item')].map((e) => ({ ...caixa(e), pecas: Object.fromEntries(['.ag-av', '.eq-nome b', '.eq-previa', '.eq-estado', '.eq-hora', '.eq-config'].map((s) => [s, e.querySelector(s)]).filter(([, x]) => x).map(([s, x]) => [s, caixa(x)])) })) };
+  });
   assert.ok(c.rolagem <= 0, `sem rolagem lateral (${c.rolagem})`);
-  assert.equal(c.cartoes.length, cheia ? 22 : 2);
-  assert.equal(new Set(c.cartoes.map((x) => x.h)).size, 1, `uma altura só: ${c.cartoes.map((x) => x.h)}`);
-  const larguras = c.cartoes.map((x) => x.w); assert.ok(Math.max(...larguras) - Math.min(...larguras) <= 1, `uma largura só: ${larguras}`);
-  assert.ok(c.cartoes.every((x) => !x.vaza), 'o texto cabe no cartão');
-  const esperadas = largura === 390 ? 1 : !cheia ? 2 : { 1440: 3, 1920: 4, 1024: 2 }[largura];
-  assert.equal(new Set(c.cartoes.map((x) => x.x)).size, esperadas, 'colunas');
-  // Na mesma linha, os cartões começam juntos: nenhum se sobrepõe em altura sem ter o mesmo topo.
-  for (const a of c.cartoes) for (const b of c.cartoes) if (a.y !== b.y) assert.ok(Math.abs(a.y - b.y) >= a.h, `fora de linha: ${a.y} e ${b.y}`);
-  if (!cheia && largura !== 390) { const fim = Math.max(...c.cartoes.map((x) => x.x + x.w)); assert.ok(Math.abs(fim - c.coluna.right) <= 2, 'dois cartões enchem a linha'); }
+  assert.equal(c.linhas.length, cheia ? 22 : 2);
+  const uma = (f, que) => { const v = new Set(c.linhas.map(f).filter((x) => x !== undefined)); assert.equal(v.size, 1, `${que}: ${[...v]}`); };
+  uma((l) => l.h, 'altura'); uma((l) => l.w, 'largura'); uma((l) => l.x, 'começo');
+  uma((l) => l.pecas['.ag-av'].x, 'rosto'); uma((l) => l.pecas['.eq-nome b'].x, 'nome'); uma((l) => l.pecas['.eq-previa'].x, 'mensagem'); uma((l) => l.pecas['.eq-hora']?.d, 'fim da hora'); uma((l) => l.pecas['.eq-config'].x, 'engrenagem');
+  assert.ok(c.linhas[0].h >= 60 && c.linhas[0].h <= 82, `altura ${c.linhas[0].h}`);
+  for (const l of c.linhas) for (const [s, a] of Object.entries(l.pecas)) {
+    assert.ok(a.x >= l.x && a.d <= l.d && a.y >= l.y && a.p <= l.p, `${s} dentro da linha`);
+    for (const [s2, b] of Object.entries(l.pecas)) if (s < s2) assert.ok(Math.min(a.d, b.d) - Math.max(a.x, b.x) <= 1 || Math.min(a.p, b.p) - Math.max(a.y, b.y) <= 2, `${s} e ${s2} não se encostam`);
+  }
 });
 
-test('trabalhando: o cartão de quem tem turno em curso diz "Trabalhando" no lugar da última mensagem', { skip: !CHROME, timeout: 60000 }, async t => {
+// Com modelo conectado (sem o aviso do topo), como na instalação em uso.
+const comModelo = (ctx) => ctx.route((u) => u.pathname === '/api/agente', r => r.fulfill({ json: { agente: {} } }));
+test('o time cabe na janela: com oito agentes a 1440x900 a página não rola', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { agentes: REGISTRO.agentes, largura: 1440, altura: 900, rotas: comModelo });
+  assert.ok(await p.evaluate(() => document.documentElement.scrollHeight - innerHeight) <= 0);
+});
+
+test('trabalhando: a linha diz "Trabalhando" e a última mensagem fica; pedido esperando vence', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, daCena({ cheia: true, pedidos: 0 }));
   const dev = p.locator('.eq-item', { hasText: 'Desenvolvedor' });
   await dev.locator('.eq-trabalha').waitFor();
   assert.equal(await dev.locator('.eq-trabalha').textContent(), 'Trabalhando');
-  assert.equal(await dev.locator('.eq-previa').isVisible(), false);
+  assert.equal(await dev.locator('.eq-previa').isVisible(), true);
   assert.equal(await p.locator('.eq-trabalha:visible').count(), 1);
+  const q = await subir(t, { ...daCena({ cheia: true, pedidos: 1 }), rotas: async ctx => {
+    await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [{ ...PEDIDOS[0], agente: 'a2' }] } }));
+    await ctx.route('**/api/agente/andamento', r => r.fulfill({ json: { andamento: [{ conversa: 'x', agente: 'a2' }], falhas: [] } }));
+  } });
+  await q.locator('.eq-item.trabalhando').waitFor();
+  assert.equal(await q.locator('.eq-trabalha:visible').count(), 0);
+  assert.match(await q.locator('.eq-item.trabalhando .eq-estado').textContent(), /1 pedido esperando você/);
 });
 
 test('muito pedido rola dentro do painel, e o último botão se alcança pelo teclado', { skip: !CHROME, timeout: 60000 }, async t => {
   const pedidos = Array.from({ length: 8 }, (_, i) => ({ ...PEDIDOS[0], id: `p${i}`, agente: 'financas' }));
-  const p = await subir(t, { largura: 1440, rotas: async ctx => { await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: pedidos } })); } });
-  assert.ok((await p.locator('.lado-espera').boundingBox()).height <= 541);
+  const p = await subir(t, { largura: 1440, rotas: async ctx => { await comModelo(ctx); await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: pedidos } })); } });
+  const caixa = await p.locator('.lado-espera').boundingBox();
+  assert.ok(caixa.y + caixa.height <= 900, 'o painel não passa da janela');
   const ultimo = p.locator('#espera button').last(); await ultimo.focus();
   const [b, painel] = [await ultimo.boundingBox(), await p.locator('.lado-espera').boundingBox()];
   assert.ok(b.y >= painel.y && b.y + b.height <= painel.y + painel.height, 'o foco traz o botão para a vista');
@@ -580,13 +611,13 @@ test('A 1920 a Equipe usa a largura toda, igual a Conexões', { skip: !CHROME, t
   assert.deepEqual(equipe, await bordas('#tela'));
 });
 
-test('Esperando você quase some quando vazio e aparece quando há pedido', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Esperando você vazio é uma frase só, e o título aparece quando há pedido', { skip: !CHROME, timeout: 60000 }, async t => {
   for (const largura of [1280, 390]) {
     const vazio = await subir(t, { largura, altura: 844 });
     await vazio.locator('#espera .vazio').waitFor();
     const v = await vazio.evaluate(() => ({ titulo: document.querySelector('#t-espera').getBoundingClientRect().width, altura: document.querySelector('aside.lado-espera').getBoundingClientRect().height }));
     assert.ok(v.titulo <= 1, `a ${largura}, sem pedido o título sai da vista (fica para leitor de tela)`);
-    assert.ok(v.altura <= 56, `a ${largura}, sem pedido é uma linha só (${v.altura})`);
+    assert.equal(v.altura, largura === 390 ? 64 : 100, 'a altura da Revy; no celular, uma faixa');
     assert.equal(await vazio.locator('aside.lado-espera').getAttribute('aria-labelledby'), 't-espera');
   }
   const pedido = { id: 'ap1', agente: 'financas', caminho: 'telegram', titulo: 'Pagar?', criado: Date.now() - 60000, expira: Date.now() + 3600000 };
@@ -641,14 +672,16 @@ test('erro ao ler a equipe: a Revy fica, a lista diz o que houve e oferece tenta
   assert.equal(await p.locator('#equipe .eq-erro').count(), 0);
 });
 
-test('esqueleto no formato da tela: a cena da Revy e os cartões, sem vazar a 390', { skip: !CHROME, timeout: 60000 }, async t => {
+test('esqueleto no formato da tela: a linha da Revy e as dos agentes, sem vazar a 390 nem mudar de lugar', { skip: !CHROME, timeout: 60000 }, async t => {
   let soltar; const segura = new Promise((r) => { soltar = r; });
   const p = await subir(t, { largura: 390, altura: 844, esperar: null, rotas: async ctx => { await ctx.route((u) => u.pathname === '/api/agentes', async r => { await segura; await r.fallback(); }); } });
   await p.locator('#equipe[aria-busy=true] > .osso-tela').waitFor();
   assert.ok(await p.locator('#equipe .osso-tela .osso').count() >= 3);
-  assert.equal(await p.locator('#revy[aria-busy=true] > .osso-tela .osso').count(), 1);
+  const onde = () => p.evaluate(() => ['#revy > :not([hidden])', '.lado-espera', '#equipe'].map((s) => { const r = [...document.querySelectorAll(s)].find((e) => e.getClientRects().length).getBoundingClientRect(); return [Math.round(r.top), s === '#equipe' ? 0 : Math.round(r.height)]; }));
+  const antes = await onde();
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0);
   soltar();
   await p.locator('.eq-item', { hasText: 'Finanças' }).waitFor();
   assert.equal(await p.locator('.osso-tela:visible').count(), 0);
+  assert.deepEqual(await onde(), antes, 'nada pula quando os dados chegam');
 });

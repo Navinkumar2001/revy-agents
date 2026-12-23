@@ -553,6 +553,8 @@
               "http://127.0.0.1:9222",
               "--output-dir",
               "<raiz>/casa/.cache/brain/navegador-claude-code",
+              "--init-page",
+              "<motor>/ops/conexoes/navegador-trava.mjs",
               "--blocked-origins",
               "http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080"
             ]
@@ -866,6 +868,8 @@
               "<motor>/ops/conexoes/navegador-local.mjs",
               "--output-dir",
               "<raiz>/casa/.cache/brain/navegador-claude-code",
+              "--init-page",
+              "<motor>/ops/conexoes/navegador-trava.mjs",
               "--blocked-origins",
               "http://127.0.0.1:8790;http://localhost:8790;http://[::1]:8790;http://0.0.0.0:8790;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080"
             ],
@@ -3273,7 +3277,7 @@
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
-      "Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch,AskUserQuestion,Agent",
+      "Read,Glob,Grep,Skill,ToolSearch,Agent",
       "--plugin-dir",
       "<motor>/vendor/superpowers",
       "--model",
@@ -3323,6 +3327,7 @@
       "extraDirs": [
         "<raiz>/estado/esteira/7"
       ],
+      "ferramentas": "Read,Glob,Grep,Skill,ToolSearch,Agent",
       "leitura": false,
       "livre": true,
       "mcpConfig": null,
@@ -3340,12 +3345,22 @@
             "Read",
             "Glob",
             "Grep",
-            "Edit",
-            "Write",
-            "Bash",
             "Agent"
           ],
-          "deny": []
+          "deny": [
+            "Bash",
+            "PowerShell",
+            "Edit",
+            "Write",
+            "NotebookEdit",
+            "WebFetch",
+            "WebSearch",
+            "mcp__*",
+            "Read(//proc/**)",
+            "Read(//**/.config/gh/**)",
+            "Read(//**/whatsapp-pessoal/*/sessoes/**)",
+            "Read(//**/whatsapp-pessoal/*/servico.json)"
+          ]
         },
         "hooks": {
           "PreToolUse": [
@@ -3400,9 +3415,11 @@
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
-      "Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch,AskUserQuestion,Agent",
+      "Read,Glob,Grep,Skill,ToolSearch,Agent",
       "--plugin-dir",
       "<motor>/vendor/superpowers",
+      "--model",
+      "sonnet",
       "--append-system-prompt",
       "<sistema>",
       "--permission-prompts",
@@ -3448,10 +3465,11 @@
       "extraDirs": [
         "<raiz>/estado/esteira/7"
       ],
+      "ferramentas": "Read,Glob,Grep,Skill,ToolSearch,Agent",
       "leitura": false,
       "livre": true,
       "mcpConfig": null,
-      "modelo": null,
+      "modelo": "sonnet",
       "parciais": true,
       "pluginDirs": [
         "<motor>/vendor/superpowers"
@@ -3465,12 +3483,22 @@
             "Read",
             "Glob",
             "Grep",
-            "Edit",
-            "Write",
-            "Bash",
             "Agent"
           ],
-          "deny": []
+          "deny": [
+            "Bash",
+            "PowerShell",
+            "Edit",
+            "Write",
+            "NotebookEdit",
+            "WebFetch",
+            "WebSearch",
+            "mcp__*",
+            "Read(//proc/**)",
+            "Read(//**/.config/gh/**)",
+            "Read(//**/whatsapp-pessoal/*/sessoes/**)",
+            "Read(//**/whatsapp-pessoal/*/servico.json)"
+          ]
         },
         "hooks": {
           "PreToolUse": [
@@ -4032,9 +4060,14 @@
               "<raiz>/estado/esteira/7/navegador-perfil",
               "--output-dir",
               "<raiz>/estado/esteira/7/prints",
+              "--init-page",
+              "<motor>/ops/conexoes/navegador-trava.mjs",
               "--blocked-origins",
               "http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080"
-            ]
+            ],
+            "env": {
+              "BRAIN_NAVEGADOR_LIMPO": "1"
+            }
           }
         }
       },
@@ -4187,9 +4220,14 @@
               "<raiz>/estado/esteira/7/navegador-perfil",
               "--output-dir",
               "<raiz>/estado/esteira/7/prints",
+              "--init-page",
+              "<motor>/ops/conexoes/navegador-trava.mjs",
               "--blocked-origins",
               "http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080"
-            ]
+            ],
+            "env": {
+              "BRAIN_NAVEGADOR_LIMPO": "1"
+            }
           }
         }
       },
@@ -4351,6 +4389,8 @@
               "http://127.0.0.1:9222",
               "--output-dir",
               "<raiz>/casa/.cache/brain/navegador-claude-code",
+              "--init-page",
+              "<motor>/ops/conexoes/navegador-trava.mjs",
               "--blocked-origins",
               "http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080"
             ]
@@ -4887,10 +4927,8 @@
       "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
-      "--mcp-config",
-      "<mcp>/mcp.json",
       "--tools",
-      "Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch,AskUserQuestion,Agent",
+      "Read,Glob,Grep,Skill,ToolSearch,Agent",
       "--plugin-dir",
       "<motor>/vendor/superpowers",
       "--model",
@@ -4914,10 +4952,7 @@
       "--add-dir",
       "<homedir>"
     ],
-    "ordemDoMcp": [
-      "composio",
-      "memoria"
-    ],
+    "ordemDoMcp": null,
     "ambiente": {
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
       "CLAUDE_CODE_OAUTH_TOKEN": "<segredo:CLAUDE_CODE_OAUTH_TOKEN>",
@@ -4943,38 +4978,10 @@
       "extraDirs": [
         "<raiz>/estado/esteira/7"
       ],
+      "ferramentas": "Read,Glob,Grep,Skill,ToolSearch,Agent",
       "leitura": false,
       "livre": true,
-      "mcpConfig": {
-        "mcpServers": {
-          "composio": {
-            "command": "<node>",
-            "args": [
-              "<motor>/ops/conexoes/composio-mcp.mjs"
-            ],
-            "env": {
-              "BRAIN_RAIZ": "<raiz>",
-              "BRAIN_PESSOA": "ana",
-              "BRAIN_AGENTE": "zk-dev-conexoes-78",
-              "BRAIN_FALANTE": "ana",
-              "COMPOSIO_MCP_URL_TESTE": "<segredo:COMPOSIO_MCP_URL_TESTE>",
-              "COMPOSIO_MCP_TOKEN_TESTE": "<segredo:COMPOSIO_MCP_TOKEN_TESTE>"
-            }
-          },
-          "memoria": {
-            "command": "<node>",
-            "args": [
-              "<motor>/ops/empresa/brain-mcp.mjs"
-            ],
-            "env": {
-              "BRAIN_PESSOA": "ana",
-              "BRAIN_RAIZ": "<raiz>",
-              "BRAIN_MCP_SO": "aprender",
-              "BRAIN_MCP_AGENTE": "zk-dev-conexoes-78"
-            }
-          }
-        }
-      },
+      "mcpConfig": null,
       "modelo": "sonnet",
       "parciais": true,
       "pluginDirs": [
@@ -4989,27 +4996,25 @@
             "Read",
             "Glob",
             "Grep",
+            "Agent"
+          ],
+          "deny": [
+            "Bash",
+            "PowerShell",
             "Edit",
             "Write",
-            "Bash",
-            "mcp__memoria__aprender",
-            "Agent",
-            "mcp__composio__*"
-          ],
-          "deny": []
+            "NotebookEdit",
+            "WebFetch",
+            "WebSearch",
+            "mcp__*",
+            "Read(//proc/**)",
+            "Read(//**/.config/gh/**)",
+            "Read(//**/whatsapp-pessoal/*/sessoes/**)",
+            "Read(//**/whatsapp-pessoal/*/servico.json)"
+          ]
         },
         "hooks": {
           "PreToolUse": [
-            {
-              "matcher": "mcp__(?:composio)__.*",
-              "hooks": [
-                {
-                  "type": "command",
-                  "command": "\"<node>\" \"<motor>/ops/claude-code/aprovacao-hook.mjs\" \"--raiz\" \"<raiz>\" \"--estado\" \"<raiz>/passos\" \"--entrada\" \"ana--zk-dev-conexoes-78\" \"--sessao\" \"3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\" \"--conexoes\" \"composio\" || exit 2",
-                  "timeout": 900
-                }
-              ]
-            },
             {
               "matcher": "Agent|Task",
               "hooks": [

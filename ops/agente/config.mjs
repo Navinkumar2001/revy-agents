@@ -322,14 +322,15 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // Só entra com token: sem ele a extensão pede aprovação a cada conexão, e um ${VAR} vazio
   // deixaria a config inválida. O adaptador lê o token que o dono colou no painel e sobe o
   // pacote das dependências do repo (sem npx na subida). Token só no .env entra por referência.
-  // No app de desktop ('local'), o Chromium do app: o adaptador recebe as origens bloqueadas (painel, gateway) e as pastas
-  // do perfil e do Chromium, que ficam na pasta de dados do app.
+  // Em todo modo o adaptador recebe os endereços do painel e do gateway, que o agente não abre (navegador-trava.mjs).
+  // No app de desktop ('local'), o Chromium do app: o adaptador recebe também as pastas do perfil e do Chromium, que ficam na
+  // pasta de dados do app.
   const navegar = !!dono && Object.hasOwn(navegador, dono);
   const doApp = navegar && navegador[dono] === "local";
   const doServico = navegar && navegador[dono] === "servico"; // o Chromium do container, ao lado do painel e do gateway
   if (navegar) servers.playwright = {
     command: "node",
-    args: ["${BRAIN_MOTOR}/ops/conexoes/navegador-mcp.mjs", ...(doApp || doServico ? ["--blocked-origins", bloqueadas] : [])],
+    args: ["${BRAIN_MOTOR}/ops/conexoes/navegador-mcp.mjs", "--blocked-origins", bloqueadas],
     env: {
       BRAIN_PESSOA: dono, BRAIN_RAIZ: "${BRAIN_WORKSPACE}",
       ...(navegador[dono] === "env" ? { PLAYWRIGHT_MCP_EXTENSION_TOKEN: "${PLAYWRIGHT_MCP_EXTENSION_TOKEN}" } : {}),

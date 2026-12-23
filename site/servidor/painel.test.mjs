@@ -408,7 +408,7 @@ test('arquivos do agente: sessão, só o dono, inline só PDF e imagem, sem fuga
  const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
  assert.equal((await fetch(url+'/api/arquivos/r.pdf?info=1')).status,401);
  const info=await fetch(url+'/api/arquivos/r.pdf?info=1',{headers}); assert.deepEqual(await info.json(),{nome:'r.pdf',bytes:8,formato:'pdf'});
- const pdf=await fetch(url+'/api/arquivos/r.pdf?ver=1',{headers}); assert.equal(pdf.status,200); assert.match(pdf.headers.get('content-disposition'),/^inline/); assert.equal(pdf.headers.get('content-type'),'application/pdf'); assert.equal(pdf.headers.get('x-content-type-options'),'nosniff'); assert.match(pdf.headers.get('content-security-policy'),/default-src 'none'/);
+ const pdf=await fetch(url+'/api/arquivos/r.pdf?ver=1',{headers}); assert.equal(pdf.status,200); assert.match(pdf.headers.get('content-disposition'),/^inline/); assert.equal(pdf.headers.get('content-type'),'application/pdf'); assert.equal(pdf.headers.get('x-content-type-options'),'nosniff'); assert.equal(pdf.headers.get('server-timing'),'revy-painel','a marca que tira o navegador do agente do painel'); assert.match(pdf.headers.get('content-security-policy'),/default-src 'none'/);
  assert.match((await fetch(url+'/api/arquivos/r.pdf',{headers})).headers.get('content-disposition'),/^attachment/);
  assert.match((await fetch(url+'/api/arquivos/r.docx?ver=1',{headers})).headers.get('content-disposition'),/^attachment/);
  const html=await fetch(url+'/api/arquivos/r.html?ver=1',{headers}); assert.match(html.headers.get('content-disposition'),/^attachment/); assert.notEqual(html.headers.get('content-type'),'text/html');

@@ -65,9 +65,9 @@ async function abrir(t, caminho, { tema = 'light', largura = 1440, altura = 900,
   p.on('pageerror', (x) => erros.push(x.message));
   await p.route('**/api/esteira/**', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify(new URL(rota.request().url()).pathname === '/api/esteira/opcoes' ? OPCOES : { cards: [] }) }));
   const salvos = [];
-  await p.route('**/api/agentes/salvar', (r) => { salvos.push(r.request().postDataJSON()); r.fulfill({ json: { id: r.request().postDataJSON().id } }); });
+  await p.route('**/api/agentes/parte', (r) => { salvos.push(r.request().postDataJSON()); r.fulfill({ json: { id: r.request().postDataJSON().id } }); });
   await p.goto(url + caminho);
-  if (caminho.startsWith('/agente?')) { await p.waitForSelector('.agente-form [data-af=nome]'); return { p, erros, salvos }; }
+  if (caminho.startsWith('/agente?')) { await p.waitForSelector('[data-af=nome]'); return { p, erros, salvos }; }
   await p.locator('#workspace:not(.carregando)').waitFor();
   await p.locator('#escolher-modelo option').first().waitFor({ state: 'attached' });
   await p.waitForTimeout(300);
@@ -177,19 +177,17 @@ test('fotos: o seletor aberto em cada tipo, 1440 e 390, claro e escuro', { ...se
   }
 });
 
-test('"Aprende com você" no Desenvolvedor e na Prospecção de id inventado: a chave aparece desligada, liga e o Salvar manda aprende: true sem perder o bloco do tipo', sem, async (t) => {
+test('"Aprende com você" no Desenvolvedor e na Prospecção de id inventado: a chave aparece desligada, liga e grava só ela, sem tocar no bloco do tipo', sem, async (t) => {
   for (const [id, bloco] of [[DEV, 'esteira'], [VENDE, 'prospeccao']]) for (const tema of ['light', 'dark']) {
     const { p, erros, salvos } = await abrir(t, `/agente?id=${id}`, { tema });
     const chave = p.locator('[data-aprende]');
-    assert.equal(await p.locator('[data-af="aprende-bloco"]').isVisible(), true, id);
+    assert.equal(await chave.isVisible(), true, id);
     assert.equal(await chave.getAttribute('aria-checked'), 'false', `${id}: quem já existe começa desligado; o dono decide`);
     await chave.click();
     assert.equal(await chave.getAttribute('aria-checked'), 'true');
-    if (FOTOS) { mkdirSync(FOTOS, { recursive: true }); await p.locator('.af-aprende').scrollIntoViewIfNeeded(); await p.waitForTimeout(400); await p.screenshot({ path: join(FOTOS, `aprende-${bloco}-1440-${tema === 'light' ? 'claro' : 'escuro'}.png`) }); }
-    await p.locator('#salvar').click();
+    if (FOTOS) { mkdirSync(FOTOS, { recursive: true }); await p.waitForTimeout(400); await p.screenshot({ path: join(FOTOS, `aprende-${bloco}-1440-${tema === 'light' ? 'claro' : 'escuro'}.png`) }); }
     await p.locator('.toast').getByText(/Salvo/).waitFor();
-    assert.equal(salvos.at(-1).dados.aprende, true, id);
-    assert.ok(salvos.at(-1).dados[bloco], `${id}: o bloco ${bloco} vai junto, como antes`);
+    assert.deepEqual(salvos.map((x) => x.dados), [{ aprende: true }], id);
     assert.deepEqual(erros, [], id);
   }
 });

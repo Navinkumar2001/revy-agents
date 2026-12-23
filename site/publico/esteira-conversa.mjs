@@ -22,10 +22,11 @@ export function ondeDoCard({ repo, projeto } = {}) {
 // O que a conversa mostra quando o card anda sem nada na tela: entre o Aprovar e a etapa, entre duas etapas, ou por horas quando
 // o limite da conta acaba. `trabalhando` usa o cartão de trabalho; `volta` é uma fala com a hora (a do aparelho). Texto puro.
 const DEMOROU = 90_000; // a fila anda a cada minuto: passou disso, outro card está na frente
-export function esperaDoCard({ estado, retomarEm, motivo, atualizado } = {}, agora = new Date()) {
+export function esperaDoCard({ estado, retomarEm, motivo, atualizado, esperandoCard } = {}, agora = new Date()) {
   if (estado === 'fazendo') return { tipo: 'trabalhando', texto: tx('Começando…') };
   if (estado !== 'na-fila') return null;
   const volta = retomarEm ? new Date(retomarEm) : null;
+  if ((!volta || !(volta > agora)) && esperandoCard) return { tipo: 'trabalhando', texto: tx`Esperando o card ${esperandoCard} terminar: os dois mexem nos mesmos arquivos.` };
   if (!volta || !(volta > agora)) return { tipo: 'trabalhando', texto: agora - new Date(atualizado ?? agora) > DEMOROU ? tx('Esperando a vez…') : tx('Começando…') };
   const hora = volta.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
   const quando = volta.toDateString() === agora.toDateString() ? tx`às ${hora}` : tx`em ${volta.toLocaleDateString(locale, { day: '2-digit', month: '2-digit' })}, às ${hora}`;
@@ -40,7 +41,7 @@ export function bolinhaDoCard({ estado, esperandoVoce } = {}) {
 }
 // O que os testes e a conferência acharam, no card concluído, em palavras de gente (antes "QA: nada barrado"); etapa que
 // nunca fechou fica de fora.
-const BARREIRA = { qa: [tx('Testes'), tx('pediram ajuste'), tx('passaram de primeira')], review: [tx('Conferência'), tx('pediu ajuste'), tx('sem pedido de ajuste')] };
+const BARREIRA = { qa: [tx('Testes'), tx('pediram ajuste'), tx('passaram de primeira')], review: [tx('Conferência'), tx('pediu ajuste'), tx('sem pedido de ajuste')], seguranca: [tx('Segurança'), tx('pediu ajuste'), tx('sem pedido de ajuste')] };
 export function linhaDeBarreira(barrou) {
   const partes = Object.entries(BARREIRA).filter(([k]) => typeof barrou?.[k] === 'boolean').map(([k, [nome, sim, nao]]) => `${nome}: ${barrou[k] ? sim : nao}`);
   return partes.join(' · ');
@@ -115,15 +116,24 @@ export function designHtml(numero, versao) {
   return txHtml`<div class="es-mini"><div class="es-mini-tela"><iframe sandbox="allow-scripts" src="${url}" title="Miniatura da tela" referrerpolicy="no-referrer" tabindex="-1" aria-hidden="true" inert></iframe></div><a class="es-tela" href="${url}" target="_blank" rel="noopener noreferrer" aria-label="Abrir a tela (abre em outra aba)"><span>Abrir a tela</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M5.5 4H12v6.5"/></svg></a></div>`;
 }
 
-// `achados`: [{ id, bloqueante, local, texto }]; os bloqueantes primeiro. `existe`: o review.md já foi escrito.
-export function achadosHtml(achados, { existe = false, aberto, todos = false } = {}) {
+// O resumo do relatório do Review ou da Segurança (`etapa`), com `graves` bloqueantes e `leves` observações.
+export function fraseDosAchados(etapa, graves = 0, leves = 0) {
+  const seg = etapa === 'seguranca';
+  if (graves) { const nome = plural(graves, tx('problema'), tx('problemas')); return seg ? tx`Segurança: ${graves} ${nome} para corrigir` : tx`Conferência: ${graves} ${nome} para corrigir`; }
+  if (leves) { const nome = plural(leves, tx('observação'), tx('observações')); return seg ? tx`Segurança: nada grave, ${leves} ${nome}` : tx`Conferência: nada grave, ${leves} ${nome}`; }
+  return seg ? tx('Segurança: nada a corrigir') : tx('Conferência: nada a corrigir');
+}
+
+// `achados`: [{ id, bloqueante, local, texto }]; os bloqueantes primeiro. `existe`: o relatório já foi escrito. `etapa`: de quem ele é.
+export function achadosHtml(achados, { existe = false, aberto, todos = false, etapa = 'review' } = {}) {
+  const classe = etapa === 'seguranca' ? 'es-review es-seguranca' : 'es-review';
   const lista = (Array.isArray(achados) ? achados : []).filter(Boolean);
-  if (!lista.length) return existe ? txHtml(`<div class="es-recolhe es-review"><p class="es-simples"><span class="es-sinal ok" aria-hidden="true">✓</span><span class="es-frase">Conferência: nada a corrigir</span></p></div>`) : '';
+  if (!lista.length) return existe ? `<div class="es-recolhe ${classe}"><p class="es-simples"><span class="es-sinal ok" aria-hidden="true">✓</span><span class="es-frase">${escapar(fraseDosAchados(etapa))}</span></p></div>` : '';
   const graves = lista.filter((a) => a.bloqueante), leves = lista.filter((a) => !a.bloqueante);
   const ordenados = [...graves, ...leves], mostrados = graves.length && !todos ? graves : ordenados;
-  const frase = graves.length ? tx`Conferência: ${graves.length} ${plural(graves.length, tx('problema'), tx('problemas'))} para corrigir` : tx`Conferência: nada grave, ${leves.length} ${plural(leves.length, tx('observação'), tx('observações'))}`;
+  const frase = fraseDosAchados(etapa, graves.length, leves.length);
   const itens = mostrados.map((a) => `<li class="es-achado ${a.bloqueante ? 'bloqueante' : 'leve'}"><span class="es-etiqueta">${a.bloqueante ? tx('Bloqueante') : tx('Leve')}</span><div class="es-achado-txt"><strong>${escapar(a.id ?? '')} <code>${escapar(a.local ?? '')}</code></strong><span>${escapar(a.texto ?? '')}</span></div></li>`).join('');
-  return `<div class="es-recolhe es-review"><details${aberto ?? graves.length > 0 ? ' open' : ''}>${linha(!graves.length, frase)}<ul class="es-achados">${itens}</ul>${graves.length && !todos && leves.length ? verTodos(lista.length) : ''}</details></div>`;
+  return `<div class="es-recolhe ${classe}"><details${aberto ?? graves.length > 0 ? ' open' : ''}>${linha(!graves.length, frase)}<ul class="es-achados">${itens}</ul>${graves.length && !todos && leves.length ? verTodos(lista.length) : ''}</details></div>`;
 }
 
 // Um achado de que o Dev discorda: o motivo dele e as duas decisões do dono, com um "Por quê" opcional.

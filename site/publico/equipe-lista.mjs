@@ -46,10 +46,26 @@ export function textoCorrido(texto) {
     .replace(/\s+/g, " ")
     .trim();
 }
-// A linha de baixo: a última mensagem (com "Você:" quando foi a pessoa) ou, sem conversa, o que o agente faz.
-// `hora` vem vazia quando não há mensagem.
+// A última mensagem numa linha que diz algo. O servidor corta em 140 letras e põe "…" (MAX_PREVIA, ops/empresa/conversas.mjs):
+// o texto cortado para na última frase inteira ou, sem uma que diga algo, na última palavra inteira. Uma palavra só ("ok") ou
+// só número não diz nada: vazio. Texto comprido sem espaço (link, japonês) fica.
+const CORTADO = 130;
+const FIM_DE_FRASE = /(?<!\b(?:dra?|sra?|av|ex|etc|mrs?|ms|vs))[.!?…]+["”')\]]*(?=\s)/giu;
+const palavras = (t) => t.split(' ').filter((p) => /[\p{L}\p{N}]/u.test(p));
+const dizAlgo = (t) => /\p{L}/u.test(t) && (palavras(t).length > 1 || t.length > 24);
+export function semRuido(texto) {
+  const bruto = String(texto ?? '').trim(), t = textoCorrido(bruto);
+  if (!dizAlgo(t)) return '';
+  if (!bruto.endsWith('…') || bruto.length < CORTADO) return t;
+  const fim = [...t.matchAll(FIM_DE_FRASE)].at(-1), frases = fim ? t.slice(0, fim.index + fim[0].length) : '';
+  return dizAlgo(frases) ? frases : `${t.slice(0, -1).replace(/\s+\S*$/, '')}…`;
+}
+
+// A linha de baixo: a última mensagem (com "Você:" quando foi a pessoa) ou, sem conversa ou sem nada a dizer nela, o que o
+// agente faz. `hora` só vem vazia quando não há mensagem.
 export function resumo(a, agora = new Date()) {
-  const u = a.ultima;
-  if (u && typeof u.texto === 'string' && textoCorrido(u.texto)) return { texto: (u.minha ? tx('Você: ') : '') + textoCorrido(u.texto), hora: horaCurta(u.quando, agora), quando: u.quando };
-  return { texto: a.faz || '', hora: '', quando: '' };
+  const u = a.ultima, faz = a.faz || '';
+  if (!u || typeof u.texto !== 'string' || !u.texto.trim()) return { texto: faz, hora: '', quando: '' };
+  const texto = semRuido(u.texto);
+  return { texto: texto ? (u.minha ? tx('Você: ') : '') + texto : faz, hora: horaCurta(u.quando, agora), quando: u.quando };
 }

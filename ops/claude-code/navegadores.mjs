@@ -6,6 +6,7 @@ import { lerCliente } from "../comum/cliente.mjs";
 import { portaDoGateway } from "../comum/portas.mjs";
 import { perfilNavegador } from "../conexoes/navegador-mcp.mjs";
 import { noApp } from "../conexoes/navegador-local.mjs";
+import { VARIAVEL_LIMPO } from "../conexoes/navegador-trava.mjs";
 
 export const NAVEGADORES = Object.freeze([
   Object.freeze({ id: "nenhum", nome: "nenhum" }),
@@ -48,20 +49,26 @@ export const portaDoPc = (env = process.env) => lerPorta(env.NAVEGADOR_PC_PORTA,
 // Porta do CDP (loopback) do Chromium da VPS, mantido pelo serviço <prefixoUnits>navegador.
 export const portaCdpVps = (env = process.env) => lerPorta(env.NAVEGADOR_VPS_CDP_PORTA, PORTA_CDP_PADRAO);
 
-// O Chromium do MCP roda fora do sandbox do Claude Code: bloqueia painel, gateway e noVNC.
-// O Playwright casa origem exata (esquema + host + porta) e não olha redirecionamento: é filtro, não fronteira.
+// O Chromium do MCP roda fora do sandbox do Claude Code: bloqueia painel (nesta máquina e no domínio público), gateway e noVNC.
+// O Playwright casa origem exata (esquema + host + porta) e não olha redirecionamento: a trava completa é a
+// ops/conexoes/navegador-trava.mjs, que lê esta mesma lista e entra em todo navegador por argsDaTrava.
 export function origensBloqueadas(env = process.env) {
   const painel = Number(env.PAINEL_PORT) || PORTA_PAINEL_PADRAO;
   return [...new Set([painel, portaDoGateway(env), 6080])]
-    .flatMap(p => [`http://127.0.0.1:${p}`, `http://localhost:${p}`, `http://[::1]:${p}`, `http://0.0.0.0:${p}`]).join(";");
+    .flatMap(p => [`http://127.0.0.1:${p}`, `http://localhost:${p}`, `http://[::1]:${p}`, `http://0.0.0.0:${p}`])
+    .concat(dominioDoPainel(env)).join(";");
 }
+function dominioDoPainel(env) {
+  const d = String(env.PAINEL_DOMINIO ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  return d ? [`https://${d}`] : [];
+}
+export const argsDaTrava = (env = process.env, motor = raizDoMotor()) => ["--init-page", join(motor, "ops", "conexoes", "navegador-trava.mjs"), "--blocked-origins", origensBloqueadas(env)];
 
 // Config de MCP (vai em --mcp-config) para o navegador escolhido; `nenhum` não leva MCP.
 // `raiz` (workspace) só serve ao do app: o perfil padrão sai do cliente.json, e nunca fica dentro do repositório.
 export function configMcp(id, { motor = raizDoMotor(), env = process.env, home = homedir(), node = process.execPath, raiz = raizDoWorkspace() } = {}) {
   if (id === "nenhum") return null;
   if (id === "vps-playwright") {
-    const bloqueadas = origensBloqueadas(env);
     return { mcpServers: { navegador: {
       command: node,
       args: [join(motor, "node_modules", "@playwright", "mcp", "cli.js"),
@@ -69,7 +76,7 @@ export function configMcp(id, { motor = raizDoMotor(), env = process.env, home =
         "--cdp-endpoint", `http://127.0.0.1:${portaCdpVps(env)}`,
         // Capturas e rastros automáticos ficam fora da worktree (o Claude Code roda `git add -A` nela).
         "--output-dir", join(home, ".cache", "brain", "navegador-claude-code"),
-        "--blocked-origins", bloqueadas],
+        ...argsDaTrava(env, motor)],
     } } };
   }
   if (id === "pc-playwright") return { mcpServers: { navegador: { type: "http", url: `http://127.0.0.1:${portaDoPc(env)}/mcp` } } };
@@ -80,7 +87,7 @@ export function configMcp(id, { motor = raizDoMotor(), env = process.env, home =
       command: node,
       args: [join(motor, "ops", "conexoes", "navegador-local.mjs"),
         "--output-dir", join(home, ".cache", "brain", "navegador-claude-code"),
-        "--blocked-origins", origensBloqueadas(env)],
+        ...argsDaTrava(env, motor)],
       env: { BRAIN_NAVEGADOR_PERFIL: perfilNavegador(raiz, env, home), ...(navegadores && { PLAYWRIGHT_BROWSERS_PATH: navegadores }) },
     } } };
   }
@@ -99,7 +106,8 @@ export function configMcpDoQa({ saida, perfil, motor = raizDoMotor(), env = proc
       "--browser", "chromium", "--headless", "--no-sandbox",
       "--user-data-dir", perfil,
       "--output-dir", saida,
-      "--blocked-origins", origensBloqueadas(env)],
+      ...argsDaTrava(env, motor)],
+    env: { [VARIAVEL_LIMPO]: "1" },
   } } };
 }
 

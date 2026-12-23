@@ -1,165 +1,169 @@
-/* Tela Equipe: a Revy numa cena grande; "Esperando você" ao lado dela quando há pedido; embaixo, um cartão por agente, na
-   cor do personagem (.cor-<personagem>, cadernos.css), com o personagem inteiro. Mesmos raios, fontes e botões do Novo agente. */
-.equipe{container:equipe/inline-size;display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);grid-template-areas:"topo topo" "aviso aviso" "revy espera" "time time";column-gap:16px;font-size:16px}
-.equipe:has(.lado-espera.quieto){grid-template-areas:"topo topo" "aviso aviso" "revy revy" "time time"}
-.equipe{--mistura:62%;--revy:#4A4A4A;--suave:color-mix(in srgb,var(--ink) 80%,transparent)}
-[data-theme=light] .equipe{--mistura:20%;--revy:#757575}
+/* Tela Equipe: a Revy em cima; embaixo a lista, uma linha por agente, com as colunas presas às mesmas réguas; "Esperando você"
+   na coluna da direita (embaixo da Revy na tela estreita). As superfícies são neutras: a cor do personagem (.cor-<personagem>,
+   cadernos.css) só entra no círculo do rosto. A largura que decide é a do conteúdo (container), não a da janela. */
+.eq-casa{container:equipe/inline-size}
+.casa:has(.equipe){padding-bottom:28px}
+.equipe{--sup:var(--raised);--sob:#222;--fio:none;--suave:color-mix(in srgb,var(--ink) 80%,transparent);--mistura:62%;--revy:#4A4A4A;
+  display:grid;grid-template-columns:minmax(0,1fr) clamp(348px,24vw,440px);grid-template-rows:auto auto auto 1fr;grid-template-areas:"topo topo" "aviso aviso" "revy espera" "time espera";column-gap:24px;font-size:16px}
+[data-theme=light] .equipe{--sup:var(--surface);--sob:#F6F6F6;--fio:0 0 0 1px var(--line);--mistura:20%;--revy:#757575}
 .equipe .cor-revy{--c:var(--revy)}
-.equipe [class*="cor-"]{--tom:color-mix(in srgb,var(--c) var(--mistura),var(--surface));--tom-vivo:color-mix(in srgb,var(--c) calc(var(--mistura) + 9%),var(--surface))}
-.equipe :is(a,button):focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.equipe [class*="cor-"]{--disco:color-mix(in srgb,var(--c) var(--mistura),var(--surface))}
+.equipe :is(a,button):focus-visible{outline:2px solid var(--ink);outline-offset:3px;box-shadow:none}
 
 /* Título e o "Novo agente". O sino fica fixo no canto: a linha do título para antes dele. */
-.eq-topo{grid-area:topo;min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 24px;padding-right:44px}
-.casa .eq-topo h1{font:700 clamp(30px,3.2vw,40px)/1.2 Sora,sans-serif;letter-spacing:-.035em}
-.casa .eq-mais{flex:none;display:flex;align-items:center;gap:8px;height:48px;padding:0 20px 0 16px;border-radius:14px;background:var(--ink);color:var(--bg);font-weight:700}
+.eq-topo{grid-area:topo;min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 22px;padding-right:44px}
+.casa .eq-topo h1{font:700 clamp(30px,2.8vw,40px)/1.2 Sora,sans-serif;letter-spacing:-.035em}
+.casa .eq-mais{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;height:46px;padding:0 18px;border-radius:13px;background:var(--ink);color:var(--bg);font-weight:700}
+.casa .eq-mais:hover{background:color-mix(in srgb,var(--ink) 88%,var(--bg))}
 .eq-mais svg{width:19px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
-#sem-modelo{grid-area:aviso;display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px;padding:14px 16px;border-radius:16px;background:var(--raised);line-height:1.5}
+#sem-modelo{grid-area:aviso;display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px;padding:14px 16px;border-radius:20px;background:var(--sup);box-shadow:var(--fio);line-height:1.5}
 .casa #sem-modelo .aviso-acao{flex:none;display:grid;place-items:center;min-height:44px;padding:0 18px;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:700}
 
-/* O que todo cartão tem: o fundo na cor, o personagem inteiro, o nome e uma frase; a engrenagem no canto de cima. */
-.eq-item{position:relative;display:grid;min-width:0;border-radius:22px;background:var(--tom);transition:background .15s}
-.eq-item:hover{background:var(--tom-vivo)}
-.eq-link{display:flex;align-items:center;min-width:0;border-radius:inherit}
-.casa .eq-item .ag-av{flex:none;border:0;border-radius:0;background:none;overflow:visible}
-.eq-item .ag-av img{object-fit:contain}
-.eq-texto{flex:1;min-width:0;display:grid;gap:4px}
-.eq-nome{display:flex;align-items:center;gap:10px;min-width:0}
-.eq-nome b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 19px/1.3 Sora,sans-serif;letter-spacing:-.03em}
-.eq-papel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:650;line-height:1.4}
-.eq-previa{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;color:var(--suave);font-size:15px;line-height:1.4}
-.eq-papel+.eq-previa{-webkit-line-clamp:1}
-.eq-trabalha{display:none;align-items:center;gap:8px;font-size:15px;font-weight:650;line-height:1.4}
-.eq-trabalha::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor;animation:eq-pulsa 1.4s ease-in-out infinite}
-@keyframes eq-pulsa{50%{opacity:.25}}
-.trabalhando .eq-trabalha{display:flex}.trabalhando .eq-previa{display:none}
-.eq-cracha,.espera-n{flex:none;min-width:26px;height:26px;padding:0 8px;border-radius:13px;background:var(--amber);color:var(--bg);font:700 14px/26px Manrope,system-ui,sans-serif;font-variant-numeric:tabular-nums;text-align:center}
-.eq-config{position:absolute;top:6px;right:6px;display:grid;place-items:center;width:44px;height:44px;border-radius:14px;opacity:0;transition:opacity .15s,background .15s}
+/* Uma linha: rosto, nome e papel sobre a última mensagem, o estado, a hora e a engrenagem. O link cobre a linha inteira (::after);
+   a engrenagem fica por cima. O papel só aparece inteiro: sem lugar, quebra para fora da vista. */
+.eq-item{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 44px;column-gap:8px;align-items:center;height:var(--lh);padding-right:10px}
+.eq-link{display:grid;grid-template-columns:72px minmax(0,1fr) auto 78px;grid-template-rows:1fr 1fr;grid-template-areas:"av nome est hora" "av previa est hora";align-items:center;column-gap:14px;height:100%;min-width:0;padding-left:14px;border-radius:inherit}
+.eq-link::after{content:"";position:absolute;inset:0;border-radius:inherit}
+.eq-item:hover{background:var(--sob)}
+.equipe .eq-link:focus-visible{outline:0;box-shadow:none}
+.eq-link:focus-visible::after{outline:2px solid var(--ink);outline-offset:-3px}
+.casa .equipe .ag-av{border:0;border-radius:50%;background:var(--disco,var(--hover))}
+.eq-link .ag-av{grid-area:av;justify-self:center}
+.eq-nome{grid-area:nome;align-self:end;display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 9px;min-width:0;height:24px;overflow:hidden}
+.eq-nome b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 17px/24px Sora,sans-serif;letter-spacing:-.03em}
+.eq-papel{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:15px;font-weight:500;line-height:24px}
+.eq-previa{grid-area:previa;align-self:start;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--suave);font-size:15px;line-height:1.45}
+.eq-estado{grid-area:est;display:flex;align-items:center;gap:8px;font-size:15px;font-weight:650;white-space:nowrap}
+.eq-hora{grid-area:hora;justify-self:end;color:var(--muted);font-size:15px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.eq-cracha{position:relative;display:inline-flex}
+.eq-conta{flex:none;display:inline-block;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--amber);color:var(--bg);font:700 13px/22px Manrope,system-ui,sans-serif;font-variant-numeric:tabular-nums;text-align:center}
+.eq-trabalha{display:none;align-items:center;gap:8px}
+.trabalhando .eq-trabalha{display:flex}
+.eq-trabalha::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--green);animation:eq-pulsa 1.4s ease-in-out infinite}
+@keyframes eq-pulsa{50%{opacity:.3}}
+.eq-config{position:relative;z-index:1;display:grid;place-items:center;width:44px;height:44px;border-radius:14px;opacity:0;transition:opacity .15s,background .15s}
 .eq-item:hover .eq-config,.eq-config:focus-visible,.eq-revy .eq-config{opacity:1}
-.eq-config:hover{background:color-mix(in srgb,var(--ink) 10%,transparent)}
+.casa .eq-config{color:var(--muted)}
+.casa .eq-config:hover{background:color-mix(in srgb,var(--ink) 12%,transparent);color:var(--ink)}
 .equipe .eq-config:focus-visible{outline-offset:-2px}
 .eq-config svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 @media(hover:none){.eq-config{opacity:1}}
 
-/* A Revy: sem pedido, a cena ocupa a linha, com o personagem à esquerda do texto; com pedido, o personagem em cima. */
-.eq-principal{grid-area:revy;display:grid;min-width:0;margin-bottom:32px}
-.eq-revy{min-height:340px;border-radius:28px}
-.eq-revy .eq-link{gap:clamp(20px,4cqw,56px);padding:16px clamp(20px,5cqw,64px)}
-.casa .eq-revy .ag-av{width:300px;height:300px}
-.eq-revy .eq-texto{max-width:560px;gap:8px}
-.eq-revy .eq-nome b{font-size:44px;line-height:1.15;letter-spacing:-.045em}
-.eq-revy :is(.eq-previa,.eq-trabalha){font-size:18px;line-height:1.5}
-.eq-revy .eq-config{top:14px;right:14px}
-.equipe:has(.lado-espera:not(.quieto)) .eq-revy .eq-link{flex-direction:column;justify-content:center;gap:8px;padding:20px 32px 28px}
-.equipe:has(.lado-espera:not(.quieto)) .eq-revy .ag-av{width:230px;height:230px}
-.equipe:has(.lado-espera:not(.quieto)) .eq-revy .eq-texto{flex:none;width:100%;justify-items:center;text-align:center}
-.equipe:has(.lado-espera:not(.quieto)) .eq-revy .eq-nome b{font-size:32px}
+/* A Revy: a mesma linha, mais alta, com o personagem inteiro. */
+.eq-principal{grid-area:revy;display:grid;min-width:0}
+.eq-principal>*{--lh:100px;border-radius:20px;background:var(--sup);box-shadow:var(--fio)}
+.casa .equipe .eq-revy .ag-av{border-radius:0;background:none;overflow:visible}
+.eq-revy .ag-av img{object-fit:contain}
+.eq-revy .eq-link{grid-template-columns:72px minmax(0,1fr) auto;grid-template-areas:"av nome est" "av previa est"}
+.eq-revy .eq-nome{height:32px}
+.eq-revy .eq-nome b{font-size:24px;line-height:32px}
+.eq-revy .eq-previa{font-size:16px}
 
-/* Esperando você: um painel morno da altura da cena, um pedido por linha; muito pedido rola dentro. Sem pedido, uma frase
-   no pé da cena da Revy. */
-.lado-espera{--pede:color-mix(in srgb,var(--warn) 12%,var(--surface));grid-area:espera;display:flex;flex-direction:column;min-width:0;min-height:400px;max-height:540px;margin-bottom:32px;overflow:hidden;border-radius:28px;background:var(--pede)}
-.espera-cab{flex:none;display:flex;align-items:center;gap:10px;padding:24px 24px 8px}
-.casa .espera-cab h2{font:700 22px/1.2 Sora,sans-serif;letter-spacing:-.03em}
-.espera{flex:1;min-height:0;display:flex;flex-direction:column;overflow-y:auto;padding:0 24px}
-.quieto.lado-espera{position:relative;z-index:1;grid-area:revy;align-self:end;justify-self:end;min-height:0;margin:0 28px 56px 0;overflow:visible;background:none;pointer-events:none}
+/* A lista: uma superfície por grupo, linhas separadas por um fio. As linhas dividem a altura que sobra na janela
+   (--linhas, --partes e --titulos vêm do equipe.js), entre 60 e 82px, para o time caber sem rolar. */
+.eq-time{--lh:clamp(60px,round(down,calc((100dvh - 230px - var(--partes,1)*16px - var(--titulos,0)*32px)/var(--linhas,5)),1px),82px);grid-area:time;display:grid;align-content:start;gap:16px;min-width:0;margin-top:16px}
+@supports not (height:round(down,1px,1px)){.eq-time{--lh:72px}}
+.eq-time>*{min-width:0}
+.casa .eq-grupo h2{height:32px;padding-left:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 16px/24px Sora,sans-serif;letter-spacing:-.03em}
+.casa .eq-grupo h2::first-letter{text-transform:uppercase}
+:is(.eq-lista,.eq-time>.osso-tela){list-style:none;margin:0;padding:0;border-radius:20px;background:var(--sup);box-shadow:var(--fio)}
+.eq-lista>li:first-child{border-top-left-radius:20px;border-top-right-radius:20px}
+.eq-lista>li:last-child{border-bottom-left-radius:20px;border-bottom-right-radius:20px}
+.eq-lista>li+li{box-shadow:inset 0 1px 0 var(--line)}
+
+/* Esperando você: um painel só, um pedido embaixo do outro; muito pedido rola dentro. Sem pedido, uma frase da altura da Revy. */
+.lado-espera{grid-area:espera;align-self:start;display:flex;flex-direction:column;min-width:0;max-height:max(420px,calc(100dvh - 130px));overflow:hidden;border-radius:20px;background:var(--sup);box-shadow:var(--fio)}
+.espera-cab{flex:none;display:flex;align-items:center;gap:10px;padding:18px 18px 0}
+.casa .espera-cab h2{font:700 18px/24px Sora,sans-serif;letter-spacing:-.03em}
+.espera{flex:1;min-height:0;overflow-y:auto;padding:0 18px 6px}
+.quieto.lado-espera{justify-content:center;height:100px}
 .quieto .espera-cab{padding:0}
 .quieto .espera-cab h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.quieto .espera{padding:0}
-.espera .vazio{display:flex;align-items:center;gap:10px;padding:0;font-weight:650;line-height:1.4}
-.vazio-ico{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--ink);color:var(--bg)}
-.vazio-ico svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}
-.casa .espera .vazio .nada{font-size:16px;font-weight:650;color:var(--ink)}
-.espera .aviso{flex:1 0 auto;display:flex;align-items:flex-start;gap:16px;padding:18px 0 22px}
-.espera .aviso+.aviso{border-top:1px solid color-mix(in srgb,var(--ink) 14%,transparent)}
-.casa .espera .aviso .ag-av{border:0;border-radius:50%;background:var(--tom,var(--raised))}
-.aviso .q{flex:1;min-width:0;align-self:stretch;display:flex;flex-direction:column}
-.aviso .quem{display:flex;gap:10px;align-items:baseline}
-.aviso .quem strong{font:700 17px/1.4 Sora,sans-serif;letter-spacing:-.025em}
-.aviso small{color:var(--suave);font-size:15px}
-.casa .aviso p{margin:2px 0 0;font-size:17px;line-height:1.5;overflow-wrap:anywhere}
-.aviso .pedido-resumo{overflow-wrap:anywhere}
-.casa .aviso .pedido-explica{margin-top:8px;font-size:15px;white-space:pre-wrap}
-/* Um pedido só: maior, no meio do painel. */
-@media(min-width:1101px){
-  .espera .aviso:only-child{align-items:center;gap:24px;padding-bottom:40px}
-  .casa .espera .aviso:only-child .ag-av{width:104px;height:104px}
-  .aviso:only-child .q{align-self:center}
-  .casa .aviso:only-child p:not(.pedido-explica){font-size:20px}
-}
+.quieto .espera{flex:none;padding:0 20px}
+.espera :is(.vazio,.osso-tela){display:flex;align-items:center;gap:12px;padding:0;line-height:1.4}
+.casa .espera .vazio .nada{color:var(--ink);font-size:16px;font-weight:650}
+.vazio-ico,.espera .osso.redondo{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%}
+.vazio-ico{background:var(--hover);color:var(--ink)}
+.vazio-ico svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+/* O pedido: rosto, quem pediu, o que é e os detalhes na mesma margem; os botões na largura toda. */
+.espera .aviso{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 12px;padding:16px 0 18px}
+.espera .aviso+.aviso{border-top:1px solid var(--line)}
+.espera .aviso>.ag-av{grid-row:1/span 2}
+.aviso .q{display:contents}
+.aviso .q>*{grid-column:2;min-width:0}
+.aviso .quem{display:flex;gap:9px;align-items:baseline}
+.aviso .quem strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 16px/1.4 Sora,sans-serif;letter-spacing:-.03em}
+.aviso small{flex:none;color:var(--muted);font-size:15px}
+.casa .aviso .q>p{font-size:16px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.aviso .pedido-resumo{margin-top:4px;overflow-wrap:anywhere}
+.casa .aviso .q>.pedido-explica{margin-top:8px;font-size:15px;font-weight:400;line-height:1.5;white-space:pre-wrap}
 /* Linhas do cartão do sim (Para, Mensagem...), para decidir sabendo o quê. */
-.espera .pedido-linhas{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;margin:8px 0 0;font-size:15px;line-height:1.5}
+.espera .pedido-linhas{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px;margin:8px 0 0;font-size:15px;line-height:1.45}
 .espera .pedido-linhas dt{color:var(--suave)}
 .espera .pedido-linhas dd{margin:0;text-align:start;overflow-wrap:anywhere;white-space:pre-line}
-.aviso .acoes{gap:8px;margin-top:auto;padding-top:16px}
-.casa .equipe .acao{display:inline-grid;place-items:center;min-height:46px;padding:0 18px;border:0;border-radius:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);font-size:15px;font-weight:700}
-.casa .equipe .acao:hover{background:color-mix(in srgb,var(--ink) 15%,transparent)}
-.casa .equipe .acao.pri,.casa .equipe .acao.pri:hover{background:var(--ink);color:var(--bg)}
-.casa .equipe .acao.fantasma{padding:0 10px;background:none;color:inherit}
+.aviso .q>:is(.acoes,.erro){grid-column:1/-1}
+.aviso .acoes{gap:6px;margin-top:14px}
+.casa .equipe .acao{display:inline-grid;place-items:center;min-height:44px;padding:0 13px;border:0;border-radius:13px;background:color-mix(in srgb,var(--ink) 11%,transparent);font-size:16px;font-weight:700}
+.casa .equipe .acao:hover{background:color-mix(in srgb,var(--ink) 18%,transparent)}
+.casa .equipe .acao.pri{background:var(--ink);color:var(--bg)}
+.casa .equipe .acao.pri:hover{background:color-mix(in srgb,var(--ink) 88%,var(--bg))}
+.casa .equipe .acao.fantasma{padding:0 4px;background:none;color:var(--suave)}
 .casa .equipe .acao.fantasma:hover{text-decoration:underline;text-underline-offset:4px}
 .aviso .erro{display:block;margin-top:10px;font-weight:650;color:var(--red)}
-.card-esperando .ir{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:12px;font-weight:700}
+.card-esperando.sem-rosto .q>*{grid-column:1/-1}
+.card-esperando .ir{display:flex;align-items:center;gap:8px;margin-top:10px;font-weight:700}
 .card-esperando:hover .ir{text-decoration:underline;text-underline-offset:4px}
-.equipe .card-esperando:focus-visible{outline-offset:-2px}
+.equipe .card-esperando:focus-visible{outline-offset:-2px;border-radius:12px}
 .card-esperando .ir svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 
-/* Os outros agentes: colunas iguais na tela toda. Um grupo pede as colunas que usa (g1 a g4), então dois grupos pequenos
-   dividem a linha; os sem grupo se encostam embaixo para os cartões da linha começarem juntos. */
-.eq-time{--n:4;grid-area:time;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:32px 16px;min-width:0}
-.eq-time>*{grid-column:1/-1;min-width:0}
-.eq-lista{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:subgrid;grid-auto-rows:1fr;gap:16px;align-self:end}
-.eq-grupo{display:grid;grid-template-columns:subgrid;align-content:start}
-.eq-grupo>*{grid-column:1/-1}
-.casa .eq-grupo h2{margin:0 0 14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 20px/1.3 Sora,sans-serif;letter-spacing:-.03em}
-.casa .eq-grupo h2::first-letter{text-transform:uppercase}
-.eq-time .eq-item{min-height:136px}
-.eq-time .eq-link{gap:14px;padding:10px 20px 10px 10px}
-.casa .eq-time .ag-av{width:112px;height:112px}
-.eq-time .eq-nome{padding-right:22px}
-.eq-time>.g1{grid-column:span 1}.eq-time>.g2{grid-column:span 2}.eq-time>.g3{grid-column:span 3}
-@container equipe (max-width:1480px){.eq-time{--n:3}.eq-time>.g3{grid-column:1/-1}}
-@container equipe (max-width:960px){.eq-time{--n:2}.eq-time>.g2{grid-column:1/-1}}
-@container equipe (max-width:640px){.eq-time,.eq-time:is(.so-2,.so-3){--n:1}.eq-time>.g1{grid-column:1/-1}}
-@container equipe (min-width:641px){
-  .eq-time.so-1{--n:1}.eq-time.so-2{--n:2}.eq-time.so-2>.g2{grid-column:1/-1}
-  .eq-time:is(.so-1,.so-2) .eq-item{min-height:184px}
-  .eq-time:is(.so-1,.so-2) .eq-link{gap:20px;padding:12px 24px 12px 16px}
-  .casa .eq-time:is(.so-1,.so-2) .ag-av{width:160px;height:160px}
-  .eq-time:is(.so-1,.so-2) .eq-nome b{font-size:24px}
-  .eq-time:is(.so-1,.so-2) :is(.eq-papel,.eq-previa,.eq-trabalha){font-size:16px}
-}
-@container equipe (min-width:961px){.eq-time.so-3{--n:3}.eq-time.so-3>.g3{grid-column:1/-1}}
-
 /* Lista vazia (só o dono vê): o convite para criar o primeiro. Erro de leitura: a frase e o botão. */
-.casa .eq-criar{display:flex;align-items:center;justify-content:center;gap:16px;min-height:136px;padding:20px;border:2px dashed var(--line-forte);border-radius:22px;font:700 20px/1.3 Sora,sans-serif;letter-spacing:-.03em}
-.casa .eq-criar:hover{background:var(--raised)}
-.eq-criar-ico{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:var(--ink);color:var(--bg)}
-.eq-criar-ico svg{width:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
-.eq-erro{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:16px 24px;min-height:136px;padding:20px;border-radius:22px;background:var(--raised)}
-.eq-erro p{font-size:17px;font-weight:650}
+.casa .eq-criar{display:flex;align-items:center;gap:14px;height:88px;padding:0 20px;border-radius:20px;box-shadow:inset 0 0 0 1.5px var(--line-forte);font:700 17px/1.3 Sora,sans-serif;letter-spacing:-.03em}
+.casa .eq-criar:hover{background:var(--sup)}
+.eq-criar-ico{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--ink);color:var(--bg)}
+.eq-criar-ico svg{width:19px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+.eq-erro{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;min-height:88px;padding:16px 20px;border-radius:20px;background:var(--sup);box-shadow:var(--fio)}
+.eq-erro p{font-weight:650}
 
-/* Esqueleto no formato da tela: a cena e os cartões. */
-.osso-revy .osso{display:block;height:340px;border-radius:28px}
-.eq-time .osso-tela{display:grid;grid-template-columns:subgrid;gap:16px}
-.eq-time .osso{height:136px;border-radius:22px}
+/* Esqueleto: as mesmas superfícies e linhas, com o rosto e os dois textos em cinza. */
+.equipe .osso-linha{gap:14px;height:var(--lh);padding:0 20px 0 14px}
+.equipe .osso-linha .osso-av{width:46px;height:46px;margin:0 13px}
+.equipe .osso-linha>div{gap:10px}
+.equipe .osso-texto.curto{width:120px;max-width:60%}
+.equipe .osso-linha .osso-texto:not(.curto){width:min(420px,90%)}
+.eq-time .osso-linha+.osso-linha{box-shadow:inset 0 1px 0 var(--line)}
 
-@media(max-width:1100px){
-  .equipe,.equipe:has(.lado-espera.quieto){grid-template-columns:minmax(0,1fr);grid-template-areas:"topo" "aviso" "revy" "espera" "time"}
-  .lado-espera:not(.quieto){min-height:0;max-height:none}
-  .equipe:has(.lado-espera:not(.quieto)) .eq-principal{margin-bottom:16px}
+/* Coluna apertada com o painel ao lado: o estado fica só com o sinal (o texto segue para o leitor de tela). */
+@container equipe (max-width:1040px){
+  .eq-item:not(.eq-revy) .eq-link{grid-template-columns:72px minmax(0,1fr) auto 74px;column-gap:10px}
+  .eq-diz{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
-@media(max-width:700px){
-  .eq-topo{margin-bottom:18px;padding:0 4px}
-  .eq-principal{margin-bottom:28px}
-  .eq-revy,.osso-revy .osso{min-height:0;height:auto}
-  .osso-revy .osso{height:330px}
-  .eq-revy .eq-link,.equipe:has(.lado-espera:not(.quieto)) .eq-revy .eq-link{flex-direction:column;gap:6px;padding:16px 20px 22px}
-  .equipe:is(.equipe,:has(.lado-espera:not(.quieto))) .eq-revy .ag-av{width:200px;height:200px}
-  .eq-revy .eq-texto{flex:none;width:100%;justify-items:center;text-align:center;gap:4px}
-  .eq-revy .eq-nome b{font-size:30px}
-  .eq-revy :is(.eq-previa,.eq-trabalha){font-size:16px}
-  .equipe:has(.lado-espera.quieto) .eq-revy .eq-link{padding-bottom:62px}
-  .quieto.lado-espera{justify-self:center;margin:0 0 48px}
-  .espera-cab{padding:20px 18px 4px}.espera{padding:0 18px}
-  .espera .aviso{gap:12px}
-  .casa .equipe .acao.fantasma{padding:0 4px}
+/* Uma coluna: a Revy, o que espera, a lista. A página rola. */
+@container equipe (max-width:860px){
+  .equipe{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"topo" "aviso" "revy" "espera" "time"}
+  .eq-time{--lh:74px}
+  .lado-espera{align-self:auto;max-height:none;margin-top:16px}
+  .quieto.lado-espera{height:64px}
 }
-@media(prefers-reduced-motion:reduce){.eq-item,.eq-config{transition:none}.eq-trabalha::before{animation:none}}
+@container equipe (min-width:641px) and (max-width:860px){.eq-diz{position:static;width:auto;height:auto;clip-path:none}}
+@container equipe (max-width:640px){
+  .eq-topo{min-height:44px;margin-bottom:14px}
+  .casa .eq-topo h1{font-size:26px}
+  .casa .eq-mais{width:44px;height:44px;padding:0}
+  .eq-mais span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .eq-item{column-gap:0;padding-right:2px}
+  .eq-item .eq-link{grid-template-columns:48px minmax(0,1fr) auto;column-gap:10px;padding-left:12px}
+  .eq-item:not(.eq-revy) .eq-link{grid-template-columns:48px minmax(0,1fr) auto;grid-template-areas:"av nome hora" "av previa est"}
+  .eq-revy .eq-estado{align-self:center}
+  .eq-hora{align-self:end;padding-bottom:2px}
+  .eq-estado{align-self:start;justify-self:end;padding-top:1px}
+  .eq-trabalha::before{margin:6px 6px 0 0}
+  .eq-config{opacity:1}
+  .eq-principal>*{--lh:92px}
+  .casa .equipe .eq-revy .ag-av{width:52px;height:72px}
+  .casa .eq-grupo h2{padding-left:12px}
+  .equipe .osso-linha .osso-av{margin:0 -4px 0 1px}
+}
+/* No celular o menu e o sino ficam acima do título; um pouco mais larga, o botão do menu encosta no começo dele. */
+@media(max-width:700px){.eq-topo{padding-right:0}}
+@media(min-width:701px) and (max-width:760px){.eq-topo{padding-left:20px}}
+@media(prefers-reduced-motion:reduce){.eq-config{transition:none}.eq-trabalha::before{animation:none}}

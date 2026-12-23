@@ -4,7 +4,7 @@
 // manda a lista com o estado de cada uma. Spec sem "## Entregas" (card antigo ou o de "## Tickets") não tem lista: null, e a
 // tela não mostra o painel. A exceção é o card rápida, que não passa pelo Plano: o pedido inteiro é uma entrega só (ver
 // entregaDaRapida). Nada aqui inventa estado: feita só com o evento, fazendo só com o card no Dev.
-import { criteriosDoSpec, lerTickets, loteAtual, numeradosDaSecao } from "./etapas.mjs";
+import { CONFERENCIAS, criteriosDoSpec, lerTickets, loteAtual, numeradosDaSecao } from "./etapas.mjs";
 import { nivelDo } from "./nivel.mjs";
 
 const MARCA = /\(\s*(?:crit[ée]rios?|[áa]rea|lote|mec[âa]nic[oa])\b[^)]*\)/gi;
@@ -63,7 +63,7 @@ function entregaDaRapida({ spec, eventos, card }) {
   const foiRapida = nivelDo(card) === "rapida" || (eventos ?? []).some((e) => e?.tipo === "nivel" && e.dados?.de === "rapida");
   if (!foiRapida || !String(spec ?? "").trim() || lerTickets(spec).length) return null;
   const comEvento = (eventos ?? []).some((e) => e?.tipo === "entregas");
-  const antesDoFim = !["qa", "review"].includes(card?.etapa) && ANTES_DO_FIM.includes(card?.estado);
+  const antesDoFim = !CONFERENCIAS.includes(card?.etapa) && ANTES_DO_FIM.includes(card?.estado);
   if (!comEvento && !antesDoFim) return null;
   const cabeca = /^#[ \t]+(.+)$/m.exec(String(spec))?.[1] ?? "";
   const titulo = [cabeca, card?.titulo].map(tituloDaEntrega).find((t) => t && !/^spec do card\b/i.test(t)) || "O pedido";

@@ -1,6 +1,6 @@
 // Tela Novo agente: o personagem grande à esquerda e, à direita, dois passos na mesma grade (personagem e trabalho; contas e raciocínio).
 import { locale, tx } from './idioma.mjs';
-import { NOMES_DOS_PERSONAGENS, avisoDoModelo, dadosDoNovo, inicialDoModelo, moldesDoNovo, nomeDoTipo, pastilhaDaConta, textoDoMolde } from '/agente-form.mjs';
+import { NOMES_DOS_PERSONAGENS, avisoDoModelo, dadosDoNovo, inicialDoModelo, limiteInstrucoes, moldesDoNovo, nomeDoTipo, pastilhaDaConta, primeiraFrase, textoDoMolde } from '/agente-form.mjs';
 import { escapar } from '/personagens.mjs';
 import { nomeDaConta, nomeDoApp } from '/nomes-contas.mjs';
 import { NOMES_DO_ESFORCO, iconeDoModelo } from '/seletor-modelo.mjs';
@@ -140,6 +140,35 @@ $('voltar').addEventListener('click', () => irPara(0));
 $('aprende').addEventListener('click', () => { e.aprende = !e.aprende; pintar(); });
 for (const c of ['nome', 'texto']) $(c).addEventListener('input', () => { e[c] = $(c).value; pintar(); });
 
+// "Melhorar com IA": o texto volta reescrito no próprio campo, com Desfazer. Enquanto espera, o mesmo botão cancela.
+let melhorando = null;
+function esperarIa(pedido) {
+  melhorando = pedido;
+  $('texto').readOnly = Boolean(pedido); $('melhorar').classList.toggle('pensando', Boolean(pedido));
+  $('melhorar').querySelector('span').textContent = pedido ? tx('Cancelar') : tx('Melhorar com IA');
+  $('melhorando').textContent = pedido ? tx('Reescrevendo o seu texto.') : '';
+}
+function pararIa() { melhorando?.abort(); esperarIa(null); }
+$('melhorar').addEventListener('click', async () => {
+  if (melhorando) { pararIa(); return; }
+  if (!e.texto.trim()) { mostrarAviso(tx('Escreva aqui o que ele vai fazer, do seu jeito.'), { ms: 5000 }); $('texto').focus(); return; }
+  const meu = new AbortController(), antes = { texto: e.texto, ia: e.ia };
+  esperarIa(meu);
+  try {
+    const d = await enviar('/api/agentes/melhorar', opcoes.csrf, { nome: e.nome.trim(), faz: primeiraFrase(antes.texto), instrucoes: antes.texto }, meu.signal);
+    if (melhorando !== meu) return;
+    if (typeof d.instrucoes !== 'string' || !d.instrucoes.trim()) throw new Error(tx('A IA respondeu de um jeito inesperado. Tente de novo.'));
+    const texto = d.instrucoes.slice(0, limiteInstrucoes);
+    esperarIa(null);
+    e = { ...e, texto, ia: { texto, faz: typeof d.faz === 'string' ? d.faz.slice(0, 160).trim() : '' } };
+    pintar(); $('texto').scrollTop = 0;
+    mostrarAviso(tx('Texto trocado.'), { ms: 8000, acao: { texto: tx('Desfazer'), fazer: () => { e = { ...e, ...antes }; pintar(); $('texto').focus(); } } });
+  } catch (falha) {
+    if (melhorando !== meu) return;
+    esperarIa(null); mostrarAviso(falha.message, { ms: 8000 });
+  }
+});
+
 function pintarContas() {
   const q = $('buscar').value.trim().toLocaleLowerCase(locale), foco = document.activeElement?.dataset?.c, { faltam: f, faltaAlguma } = faltam(), aviso = avisoDoModelo(f, faltaAlguma);
   const achou = opcoes.contas.filter((c) => nomeDaConta(c).toLocaleLowerCase(locale).includes(q));
@@ -168,6 +197,7 @@ document.addEventListener('click', (ev) => {
 $('moldes-abrir').addEventListener('click', () => $('dlg-moldes').showModal());
 $('moldes').addEventListener('click', (ev) => {
   const m = moldes[ev.target.closest('button')?.dataset.m]; if (!m) return;
+  pararIa();
   const antes = e, escreveu = e.nome.trim() !== (e.molde?.nome ?? '') || e.texto.trim() !== (e.molde ? textoDoMolde(e.molde).trim() : '');
   e = { ...e, ...iaPadrao(m), molde: m, personagem: m.personagem, nome: m.nome, texto: textoDoMolde(m), aprende: m.aprende, contas: inicialDoModelo(m, opcoes).inicial.contas };
   $('dlg-moldes').close(); pintar(); $('nome').focus();
@@ -187,6 +217,7 @@ $('form').addEventListener('submit', async (ev) => {
   $('erro').hidden = true;
   if (e.passo === 0) { irPara(1); return; }
   if (!e.nome.trim()) { irPara(0); semNome(true); $('nome').focus(); return; }
+  pararIa();
   const corpo = { dados: dadosDoNovo(e), ...(e.molde && !e.molde.tipo && { modelo: e.molde.id }), ...(e.escolheu && { escolha: { modelo: e.versao ?? e.modelo, ...(e.esforco && { esforco: e.esforco }) } }) };
   $('tudo').disabled = true; $('pe').hidden = true;
   try {

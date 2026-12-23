@@ -67,6 +67,7 @@ async function abrir(t, { largura = 1440, altura = 900, tema = "light", dados = 
     const p = await ctx.newPage();
     p.on("pageerror", (x) => estado.erros.push(x.message));
     await p.goto(`${url}/agente?id=vendas`);
+    await p.locator("#abre-prospeccao").click();
     await p.locator("#prospeccao .pc-linha").first().waitFor();
     if (!estado.falhar.has("config")) await p.locator("#prospeccao:not([aria-busy])").waitFor();
     return p;
@@ -92,7 +93,7 @@ const linha = (p, titulo) => p.locator(".pc-linha", { has: p.locator("h2", { has
 const avancado = (p) => p.locator(".pc-avancado");
 const abrirAvancado = async (p) => { await p.getByRole("button", { name: /^Avançado/ }).click(); return avancado(p); };
 const toast = (p, texto) => p.locator(".toast", { hasText: texto }).waitFor();
-const salvarPagina = async (p) => { await p.locator("#salvar").click(); await toast(p, "Salvo"); };
+const salvarPagina = async (p) => { await p.locator("#salvar-pc").click(); await toast(p, "Salvo"); };
 const liberar = (estado) => { estado.trocar.controle = (c) => ({ ...c, liberado: true }); };
 const travar = (estado) => { estado.trocar.controle = (c) => ({ ...c, liberado: false }); };
 
@@ -143,7 +144,7 @@ test("Nichos: pausar e ativar na hora muda o selo; a falha diz e deixa tentar; r
 test("Envio sem liberação no código: a chave fica desligada e travada, com a frase", sem, async (t) => {
   const { p, estado } = await abrir(t);
   travar(estado);
-  await p.reload(); await p.locator("#prospeccao:not([aria-busy])").waitFor();
+  await p.reload(); await p.locator("#abre-prospeccao").click(); await p.locator("#prospeccao:not([aria-busy])").waitFor();
   const envio = linha(p, "Envio"), chave = envio.getByRole("switch", { name: "Abrir conversas novas" });
   await envio.getByText("O envio ainda não foi liberado nesta versão.").waitFor();
   assert.deepEqual([await chave.isDisabled(), await chave.getAttribute("aria-checked")], [true, "false"]);
@@ -154,7 +155,7 @@ test("Envio sem liberação no código: a chave fica desligada e travada, com a 
 test("Envio liberado: ligar abre conversas novas, desligar só pausa as novas", sem, async (t) => {
   const { p, estado } = await abrir(t);
   liberar(estado);
-  await p.reload(); await p.locator("#prospeccao:not([aria-busy])").waitFor();
+  await p.reload(); await p.locator("#abre-prospeccao").click(); await p.locator("#prospeccao:not([aria-busy])").waitFor();
   const envio = linha(p, "Envio"), chave = envio.getByRole("switch", { name: "Abrir conversas novas" });
   await envio.getByText("Quem já está conversando continua recebendo resposta.").waitFor();
   assert.equal(await chave.isEnabled(), true);
@@ -170,7 +171,7 @@ test("Envio liberado: ligar abre conversas novas, desligar só pausa as novas", 
   assert.deepEqual(estado.pedidos, [["controle", { envioLigado: true, pausado: false }], ["controle", { pausado: true }]]);
 });
 
-test("ritmo e aprovação vão no Salvar da página; a chave geral muda todos os tipos e mostra quando estão misturados", sem, async (t) => {
+test("ritmo e aprovação vão no Salvar da janela; a chave geral muda todos os tipos e mostra quando estão misturados", sem, async (t) => {
   const { p, bloco } = await abrir(t);
   const envio = linha(p, "Envio"), aprovar = envio.getByRole("switch", { name: "Aprovar cada mensagem antes de sair" });
   assert.equal(await envio.getByLabel("Dias").inputValue(), "1,2,3,4,5");
@@ -203,7 +204,7 @@ test("horário com o fim antes do início: a recusa do servidor aparece no campo
   const envio = linha(p, "Envio");
   await envio.getByLabel("Começa às (hora)").fill("18");
   await envio.getByLabel("Termina às (hora)").fill("9");
-  await p.locator("#salvar").click();
+  await p.locator("#salvar-pc").click();
   const campo = envio.locator(".pc-campo", { has: p.getByRole("group", { name: "Horário" }) });
   await campo.locator(".erro", { hasText: "O horário deve começar antes de terminar." }).waitFor();
   assert.equal(await p.locator("#erro").isVisible(), false);
@@ -211,7 +212,7 @@ test("horário com o fim antes do início: a recusa do servidor aparece no campo
   assert.deepEqual(bloco().ritmo.horario, { inicio: 9, fim: 18, dias: [1, 2, 3, 4, 5] });
 });
 
-test("Preços: editar abre os campos na linha, os degraus acompanham e o Salvar da página grava", sem, async (t) => {
+test("Preços: editar abre os campos na linha, os degraus acompanham e o Salvar da janela grava", sem, async (t) => {
   const { p, bloco } = await abrir(t);
   const precos = linha(p, "Preços"), editar = precos.getByRole("button", { name: "edite aqui" });
   assert.equal(await precos.getByLabel("Mensalidade (em reais)").isVisible(), false);
@@ -227,12 +228,12 @@ test("Preços: editar abre os campos na linha, os degraus acompanham e o Salvar 
   // A escada crescente é recusada no campo dela, com a linha aberta.
   await precos.getByLabel(/^Escada de preços/).fill("800, 900");
   await editar.click();
-  await p.locator("#salvar").click();
+  await p.locator("#salvar-pc").click();
   await precos.locator(".erro", { hasText: "decrescente" }).waitFor();
   assert.equal(await editar.getAttribute("aria-expanded"), "true");
 });
 
-test("Avançado: modelo, fila, lojas por cidade e lembrete no Salvar da página; cidades e listas com botão próprio", sem, async (t) => {
+test("Avançado: modelo, fila, lojas por cidade e lembrete no Salvar da janela; cidades e listas com botão próprio", sem, async (t) => {
   const { p, banco, bloco, estado } = await abrir(t);
   const av = await abrirAvancado(p);
   assert.equal(await p.getByRole("button", { name: /^Avançado/ }).getAttribute("aria-expanded"), "true");
@@ -289,7 +290,7 @@ test("Avançado: modelo, fila, lojas por cidade e lembrete no Salvar da página;
   // A recusa de um campo do Avançado com ele fechado: abre e aponta.
   await av.getByLabel("Lojas por cidade em cada busca").fill("99");
   await p.getByRole("button", { name: /^Avançado/ }).click();
-  await p.locator("#salvar").click();
+  await p.locator("#salvar-pc").click();
   await av.locator(".erro", { hasText: "inteiro de 1 a 20" }).waitFor();
   assert.equal(await p.getByRole("button", { name: /^Avançado/ }).getAttribute("aria-expanded"), "true");
 });
@@ -322,13 +323,15 @@ test("banco fora do ar: Nichos e Avançado dizem, o resto segue, e tentar de nov
   assert.ok(await av.getByLabel("Cidades", { exact: true }).isVisible());
 });
 
-test("o Salvar da página não leva nem perde a lista por salvar no Avançado, e diz onde falta", sem, async (t) => {
+test("o Salvar da janela não leva nem perde a lista por salvar no Avançado, e diz onde falta", sem, async (t) => {
   const { p, banco, estado } = await abrir(t);
   const av = await abrirAvancado(p), cidades = av.getByLabel("Cidades", { exact: true });
   await cidades.fill("Canoas, -29.9, -51.1");
+  await p.keyboard.press("Escape");
   await p.fill("[data-af=nome]", "Vendas 2");
   await p.locator("#salvar").click();
   await toast(p, "Salvo. Ainda falta salvar em Avançado.");
+  await p.locator("#abre-prospeccao").click();
   assert.equal(await cidades.inputValue(), "Canoas, -29.9, -51.1");
   assert.equal((await lerListas(banco, "vendas")).cidades.length, 3);
   assert.deepEqual(estado.pedidos, []);

@@ -94,6 +94,8 @@ export function pastaDoRepo(slug, { donos = [], soLeitura = [] } = {}) {
 // "github.com/dono/nome" no meio de qualquer URL).
 const ORIGIN_GITHUB = /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)[^/\s]+\/[^/\s]+$/i;
 
+const TEMPO_DO_CLONE = 20 * 60_000;
+const clonando = new Map();
 // Garante a pasta clonada. `executar(cmd, args)` e `existe(caminho)` são injetáveis.
 // `card`: o repo do card da esteira. Vale qualquer slug que passe em `repoValido`; a pasta que já existe tem que ter o
 // origin no mesmo repo, senão o card trabalharia no clone de outro.
@@ -104,11 +106,23 @@ export async function garantirClone({ nome, repo, reposDir, executar, existe = e
   const ehUB = repoTravado || Boolean(slugSoLeitura(repo, soLeitura)) || listaSoLeitura(soLeitura).some((s) => nomeDaPasta(s).toLowerCase() === nome.toLowerCase());
   const slug = card ? repoValido(repo) : repo;
   if (card && !slug) throw new Error("repo inválido");
+  const emCurso = clonando.get(pasta);
+  if (emCurso) await emCurso.catch(() => {}); // outro card clona a mesma pasta: ela existe, mas está pela metade
   if (!existe(pasta)) {
     if (!card && !permitidoNaConversa(repo, { donos, soLeitura })) throw new Error("repo não permitido: fora das contas aceitas (repos.donos em config/cliente.json)");
     // Sem o GITHUB_TOKEN do .env (ganharia do login do gh e não alcança uma org de terceiros): ambiente por allowlist.
-    const r = await executar("gh", ["repo", "clone", slug, pasta], { ambiente: ambienteGit({ GIT_TERMINAL_PROMPT: "0" }) });
-    if (r.status !== 0) throw new Error(`não consegui clonar ${slug}`);
+    // Clone inteiro, mesmo no repo grande: no parcial (--filter), ler um arquivo antigo buscaria no GitHub, e o `claude` e o git local do
+    // servidor rodam sem credencial. O LFS vem depois, na worktree (repo-qualquer.mjs).
+    const clone = executar("gh", ["repo", "clone", slug, pasta], { ambiente: ambienteGit({ GIT_TERMINAL_PROMPT: "0", GIT_LFS_SKIP_SMUDGE: "1" }), tempo: TEMPO_DO_CLONE });
+    clonando.set(pasta, clone);
+    try {
+      const r = await clone;
+      if (r.status !== 0) {
+        // O que ficou de um clone cortado não pode passar por clone bom na próxima vez.
+        rmSync(pasta, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        throw new Error(`não consegui clonar ${slug}${r.timeout ? ": passou de 20 minutos" : ""}`);
+      }
+    } finally { clonando.delete(pasta); }
   } else if (card) {
     const r = await executar("git", ["-C", pasta, ...TRAVAS_GIT, "config", "--get", "remote.origin.url"], { ambiente: ambienteGit() });
     const url = r.status === 0 ? String(r.stdout).trim() : "";

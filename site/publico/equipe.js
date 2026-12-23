@@ -1,4 +1,4 @@
-// Tela Equipe: a Revy na cena, os outros em cartões na cor de cada um (GET /api/agentes, só o dono) e o que espera o "sim" (GET /api/aprovacoes/pendentes).
+// Tela Equipe: a Revy em cima, os outros numa lista, uma linha cada um (GET /api/agentes, só o dono), e o que espera o "sim" (GET /api/aprovacoes/pendentes).
 import { tx, txHtml } from './idioma.mjs';
 import { avatarHtml, ajustarAvatares, FAZ_REVY, PERSONAGENS } from '/personagens.mjs';
 import { decidirPedido, urlDaConversa, tituloDoPedido, quemDecide, linhasDoPedido } from '/decidir-aprovacao.mjs';
@@ -20,13 +20,17 @@ const SETA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6
 const MAIS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
 const cor = (a) => `cor-${PERSONAGENS.includes(a.personagem) ? a.personagem : 'revy'}`;
 
-// Um cartão por agente (a Revy, maior, em cima), na cor do personagem: o link da conversa e o da engrenagem são irmãos,
-// nunca um dentro do outro. Trabalhando, "Trabalhando" toma o lugar da última mensagem (pintarTrabalho).
-function cartao(a, n, { destaque = false, configurar = true, agora }) {
+// Uma linha por agente (a Revy, maior, em cima): rosto, nome e papel, a última mensagem, o estado e a hora (a Revy, sem papel nem hora). O link
+// da conversa e o da engrenagem são irmãos, nunca um dentro do outro. Pedido esperando vence "Trabalhando" (pintarTrabalho só liga a classe).
+function linha(a, n, { destaque = false, configurar = true, agora }) {
+  const r = resumo(a, agora);
   const papel = !destaque && typeof a.papel === 'string' && a.papel ? `<span class="eq-papel">${esc(a.papel)}</span>` : '';
-  const cracha = n ? txHtml`<span class="eq-cracha"><span aria-hidden="true">${n}</span><span class="so-leitor">${n} ${n === 1 ? tx('pedido esperando') : tx('pedidos esperando')} você</span></span>` : '';
+  const estado = n
+    ? txHtml`<span class="eq-cracha"><span class="eq-conta" aria-hidden="true">${n}</span><span class="so-leitor">${n} ${n === 1 ? tx('pedido esperando') : tx('pedidos esperando')} você</span></span><span class="eq-diz" aria-hidden="true">${tx('Esperando você')}</span>`
+    : `<span class="eq-trabalha"><span class="eq-diz">${tx('Trabalhando')}</span></span>`;
+  const hora = r.hora && !destaque ? `<time class="eq-hora" datetime="${esc(r.quando)}">${esc(r.hora)}</time>` : '';
   const engrenagem = configurar ? txHtml`<a class="eq-config" href="/agente?id=${encodeURIComponent(a.id)}" aria-label="Configurar ${esc(a.nome)}" title="Configurar">${ENGRENAGEM}</a>` : '';
-  const dentro = `<a class="eq-link" href="/conversa?agente=${encodeURIComponent(a.id)}">${avatarHtml(a, destaque ? 320 : 112, 'deco')}<span class="eq-texto"><span class="eq-nome"><b>${esc(a.nome)}</b>${cracha}</span>${papel}<span class="eq-previa">${esc(resumo(a, agora).texto)}</span><span class="eq-trabalha">${tx('Trabalhando')}</span></span></a>${engrenagem}`;
+  const dentro = `<a class="eq-link" href="/conversa?agente=${encodeURIComponent(a.id)}">${avatarHtml(a, destaque ? 80 : 46, 'deco')}<span class="eq-nome"><b>${esc(a.nome)}</b>${papel}</span><span class="eq-previa">${esc(r.texto)}</span><span class="eq-estado">${estado}</span>${hora}</a>${engrenagem}`;
   return destaque ? `<div class="eq-item eq-revy ${cor(a)}" data-id="${esc(a.id)}">${dentro}</div>` : `<li class="eq-item ${cor(a)}" data-id="${esc(a.id)}">${dentro}</li>`;
 }
 
@@ -34,15 +38,17 @@ function cartao(a, n, { destaque = false, configurar = true, agora }) {
 const CONVITE = txHtml`<a class="eq-criar" href="/agentes/novo"><span class="eq-criar-ico">${MAIS}</span><b>Criar um agente</b></a>`;
 const ERRO = txHtml('<div class="eq-erro" role="alert"><p>Não deu para carregar a equipe.</p><button type="button" class="acao pri" id="eq-de-novo">Tentar de novo</button></div>');
 
-// Duas partes: a Revy em cima e os outros em cartões (soltos primeiro, depois os grupos). `g1` a `g4`: quantas colunas o
-// grupo pede, para dois grupos pequenos dividirem a linha.
-const largura = (l) => `g${Math.min(l.length, 4)}`;
+// Duas partes: a Revy em cima e os outros na lista (soltos primeiro, sem título, depois os grupos). `medidas` diz quantas
+// linhas, partes e títulos há: o CSS divide a altura da janela por elas (equipe.css, --lh).
 function listaHtml(agentes, contagem, agora, { configurar, falhou }) {
   const { revy, soltos, grupos } = organizar(agentes);
-  const l = (a, extra) => cartao(a, contagem[a.id] || 0, { configurar, agora, ...extra });
-  const cartoes = (soltos.length ? `<ul class="eq-lista ${largura(soltos)}">${soltos.map((a) => l(a)).join('')}</ul>` : '')
-    + grupos.map((g, i) => `<section class="eq-grupo ${largura(g.agentes)}" aria-labelledby="eq-g${i}"><h2 id="eq-g${i}">${esc(g.nome)}</h2><ul class="eq-lista">${g.agentes.map((a) => l(a)).join('')}</ul></section>`).join('');
-  return { revy: revy ? l(revy, { destaque: true }) : '', time: falhou ? ERRO : cartoes || (configurar ? CONVITE : '') };
+  const l = (a, extra) => linha(a, contagem[a.id] || 0, { configurar, agora, ...extra });
+  const lista = (soltos.length ? `<ul class="eq-lista">${soltos.map((a) => l(a)).join('')}</ul>` : '')
+    + grupos.map((g, i) => `<section class="eq-grupo" aria-labelledby="eq-g${i}"><h2 id="eq-g${i}">${esc(g.nome)}</h2><ul class="eq-lista">${g.agentes.map((a) => l(a)).join('')}</ul></section>`).join('');
+  return {
+    revy: revy ? l(revy, { destaque: true }) : '', time: falhou ? ERRO : lista || (configurar ? CONVITE : ''),
+    medidas: { linhas: Math.max(1, agentes.length - 1), partes: grupos.length + (soltos.length ? 1 : 0), titulos: grupos.length },
+  };
 }
 
 // As três leituras abrem do guardado (pegar-rapido.mjs) e, se a rede trouxer outra coisa, `aoAtualizar` recebe o novo.
@@ -133,15 +139,17 @@ function desenhar() {
   if (dev && cards.length) contagem[dev.id] = (contagem[dev.id] || 0) + cards.length;
   const html = listaHtml(lista, contagem, new Date(), { configurar: !soColaborador, falhou });
   paginaRevy.innerHTML = html.revy; time.innerHTML = html.time;
-  // Com até três agentes os cartões crescem e enchem a linha.
-  const outros = falhou ? 1 : Math.max(1, lista.length - 1);
-  for (const x of [1, 2, 3]) time.classList.toggle(`so-${x}`, outros === x);
+  for (const [k, v] of Object.entries(html.medidas)) time.style.setProperty(`--${k}`, v);
   pintarTrabalho();
   const cardsEsperando = cards.map((i) => {
     const a = document.createElement('a');
-    a.className = `aviso card-esperando${dev ? ` ${cor(dev)}` : ''}`; a.href = `/conversa?abrir=${encodeURIComponent(i.conversa ?? '')}`;
-    if (dev) a.insertAdjacentHTML('beforeend', avatarHtml(dev, 56, 'deco'));
+    a.className = `aviso card-esperando${dev ? ` ${cor(dev)}` : ' sem-rosto'}`; a.href = `/conversa?abrir=${encodeURIComponent(i.conversa ?? '')}`;
     const q = document.createElement('div'); q.className = 'q';
+    if (dev) {
+      a.insertAdjacentHTML('beforeend', avatarHtml(dev, 44, 'deco'));
+      const quem = document.createElement('div'), nome = document.createElement('strong');
+      quem.className = 'quem'; nome.textContent = dev.nome; quem.append(nome); q.append(quem);
+    }
     const frase = i.tipo === 'aprovar' && i.comTela === true ? tx('Aprovar spec e tela') : FRASE_CARD[i.tipo];
     const p = document.createElement('p'); p.textContent = `${frase}: ${i.titulo ?? ''}`;
     const ir = document.createElement('span'); ir.className = 'ir'; ir.innerHTML = tx`Abrir conversa${SETA}`;
@@ -153,20 +161,21 @@ function desenhar() {
     const aguarda = alheio && soColaborador; // o colaborador vê o próprio pedido; decidir daria 403
     const titulo = tituloDoPedido(p, a.nome);
     const { sim, nao } = rotulosDoPedido(p);
-    const acoes = aguarda ? txHtml`<small>Esperando ${esc(quemDecide(p))} decidir</small>` : `<button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">${esc(sim)}</button>${eventosDoPedido(p).map((e) => `<button type="button" class="acao" data-id="${esc(p.id)}" data-d="aceitar" data-e="${esc(e.evento)}">${esc(e.rotulo)}</button>`).join('')}<button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">${esc(nao)}</button>${alheio || p.caminho === 'delegado' ? '' : txHtml`<a class="acao fantasma" href="${esc(urlDaConversa(p))}">Abrir conversa</a>`}`;
+    const acoes = aguarda ? txHtml`<small>Esperando ${esc(quemDecide(p))} decidir</small>` : `<button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">${esc(sim)}</button>${eventosDoPedido(p).map((e) => `<button type="button" class="acao" data-id="${esc(p.id)}" data-d="aceitar" data-e="${esc(e.evento)}">${esc(e.rotulo)}</button>`).join('')}<button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">${esc(nao)}</button>`;
+    const conversa = aguarda || alheio || p.caminho === 'delegado' ? '' : txHtml`<a class="acao fantasma" href="${esc(urlDaConversa(p))}">Abrir conversa</a>`;
     // Review: o cartão diz só de qual PR é; o texto e as decisões ficam no pop-up (os botões seguem na linha, escondidos,
     // e o rodapé do pop-up clica neles). Sem "Abrir conversa": a rotina não tem conversa que explique o review.
     if (temReview(p) && !aguarda) {
       const linhas = new Map(linhasDoPedido(p));
       const n = Number(linhas.get('Comentários'));
       const resumo = [linhas.get('PR'), Number.isInteger(n) && n > 0 ? tx`${n} ${n === 1 ? tx('comentário') : tx('comentários')} no código` : null].filter(Boolean).join(', ');
-      const ocultos = acoes.replace(/<a class="acao fantasma"[^>]*>Abrir conversa<\/a>/, '').replace(/<button /g, '<button hidden ');
+      const ocultos = acoes.replace(/<button /g, '<button hidden ');
       // O link da PR só do repositório e do número guardados (link-pr.mjs), em texto ao lado do "Ver review".
       const pr = linkDaPR(p.review?.slug, p.review?.numero);
       const github = pr ? txHtml`<a class="acao fantasma" href="${esc(pr)}" target="_blank" rel="noopener noreferrer">Abrir no GitHub</a>` : '';
-      return txHtml`<section class="aviso ${cor(a)}" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 56, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p>${resumo ? `<small class="pedido-resumo">${esc(resumo)}</small>` : ''}${typeof p.review?.explicacao === 'string' && p.review.explicacao.trim() ? `<p class="pedido-explica">${esc(p.review.explicacao)}</p>` : ''}<div class="acoes"><button type="button" class="acao pri" data-ver="${esc(p.id)}">Ver review</button>${github}${ocultos}</div></div></section>`;
+      return txHtml`<section class="aviso ${cor(a)}" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 44)}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p>${resumo ? `<small class="pedido-resumo">${esc(resumo)}</small>` : ''}${typeof p.review?.explicacao === 'string' && p.review.explicacao.trim() ? `<p class="pedido-explica">${esc(p.review.explicacao)}</p>` : ''}<div class="acoes"><button type="button" class="acao pri" data-ver="${esc(p.id)}">Ver review</button>${github}${ocultos}</div></div></section>`;
     }
-    return txHtml`<section class="aviso ${cor(a)}" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 56, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p>${linhasDoPedido(p).length ? `<dl class="pedido-linhas">${linhasDoPedido(p).map(([r, v]) => `<dt>${esc(r)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}${temReview(p) && !aguarda ? txHtml`<button type="button" class="ver-review" data-ver="${esc(p.id)}">Ver review</button>` : ''}<div class="acoes">${acoes}</div></div></section>`;
+    return txHtml`<section class="aviso ${cor(a)}" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 44)}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p>${linhasDoPedido(p).length ? `<dl class="pedido-linhas">${linhasDoPedido(p).map(([r, v]) => `<dt>${esc(r)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}${temReview(p) && !aguarda ? txHtml`<button type="button" class="ver-review" data-ver="${esc(p.id)}">Ver review</button>` : ''}<div class="acoes">${acoes}${conversa}</div></div></section>`;
   }).join('') : (cardsEsperando.length ? '' : VAZIO);
   espera.append(...cardsEsperando);
   const total = abertas.length + cardsEsperando.length, n = document.getElementById('espera-n');
