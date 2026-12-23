@@ -19,7 +19,7 @@ import { PASTA_SKILLS_DO_MOTOR, montarPluginDoMotor, temNoMotor } from "./skills
 import { lerCliente } from "../comum/cliente.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { erro, ehObjeto as objeto, gravarAtomico } from "../comum/util.mjs";
-import { comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, mudarComAntes, reposUsados } from "./cards.mjs";
+import { comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, lugarNaFila, mudarComAntes, reposUsados } from "./cards.mjs";
 import { linkDoCard } from "./avisos.mjs";
 import { criarNoAr } from "./no-ar.mjs";
 import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
@@ -143,6 +143,7 @@ const SEM_VAGA = "Já há etapas demais rodando. Espere uma acabar.";
 const MUDOU = "O card mudou; recarregue.";
 const FECHANDO = "A etapa anterior deste card ainda está fechando. Tente de novo em instantes.";
 // A resposta que bate nestes 409 fica gravada e espera a vaga (guardarAteAVaga).
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ESPERA_A_VAGA = [OUTRO_CARD, SEM_VAGA, FECHANDO];
 const CONFLITO_NA_MAIN = "A main mudou no mesmo lugar que este card e deu conflito. Vou arrumar e testar de novo. Quando ficar pronto, toque em Mandar na main outra vez.";
 const SEM_MAIN = "Este repo não aceita envio direto na main.";
@@ -548,7 +549,7 @@ export function criarEsteira({
   // antes vem do próprio UPDATE). O card já mudou; o envio não é esperado nem repetido, e a falha vira o evento aviso-falhou.
   const mudar = async (bancoDe, numero, campos, opcoes) => {
     const { calado, ...resto } = opcoes ?? {}; // calado: o card volta a pr-pronta sem novidade (só respondeu ao dono)
-    const r = await mudarComAntes(bancoDe, numero, campos, resto);
+    const r = await mudarComAntes(bancoDe, numero, campos, { ...resto, fatos: !calado });
     if (!r) return null;
     // Entrou na fila: o despachante olha já.
     if (r.depois.estado === "na-fila" && r.antes !== "na-fila") despertar();
@@ -1922,7 +1923,8 @@ export function criarEsteira({
     if (outro) return (await lerCard(banco, outro))?.titulo ?? null;
     const viva = [...vivas.values()].find((v) => !v.comDono && v.numero !== numero);
     if (viva) return (await lerCard(banco, viva.numero))?.titulo ?? null;
-    return (await listarCards(banco, { estados: ["na-fila"] })).find((c) => c.numero < numero && !(c.retomarEm && new Date(c.retomarEm).getTime() > agora()))?.titulo ?? null;
+    const na = await listarCards(banco, { estados: ["na-fila"], fila: true }), eu = na.findIndex((c) => c.numero === numero);
+    return na.find((c, i) => (eu < 0 ? c.numero < numero : i < eu) && !(c.retomarEm && new Date(c.retomarEm).getTime() > agora()))?.titulo ?? null;
   }
 
   // Card pronto ou concluído com mensagem sem resposta: volta ao Dev com elas. null se nada mudou. `emCurso`: a mensagem que um
@@ -2145,7 +2147,7 @@ export function criarEsteira({
     return null;
   }
 
-  // A fila anda por ordem de chegada (o número do card). Em segundo plano, o primeiro parte como sempre; os outros só com folga no
+  // A fila anda por ordem de chegada (o número do card), ou na que o dono pôs (`ordem`, reordenar). Em segundo plano, o primeiro parte como sempre; os outros só com folga no
   // computador agora, um de cada vez. Dois que mexem no mesmo arquivo não andam juntos, e quem chegou depois não passa na frente de
   // quem espera: nem por falta de folga (`cheio`), nem por mexer no que ele vai mexer (`parados`).
   // `naHora`: a volta do despertar (a fila andou fora do relógio): o card que acabou de voltar com 409 espera o tique.
@@ -2153,7 +2155,7 @@ export function criarEsteira({
     const ms = t.getTime();
     const parados = [], arquivos = new Map();
     let cheio = false, medida;
-    for (const card of await listarCards(banco, { estados: ["na-fila"] })) {
+    for (const card of await listarCards(banco, { estados: ["na-fila"], fila: true })) {
       if (card.retomarEm && new Date(card.retomarEm).getTime() > ms) continue;
       if (naHora && voltaram.has(card.numero)) continue;
       if (vagas && vagas.livres() < 1) return;
@@ -2382,7 +2384,11 @@ export function criarEsteira({
   // card com o dono está parado numa pergunta: a mesma regra de quem responde na hora (conferirVaga).
   async function reabrirPresos() {
     const donoOcupado = () => [...vivas.values()].some((v) => v.comDono);
-    for (const numero of [...presos]) {
+    // Na ordem em que chegaram; com um lugar escolhido pelo dono, ele vale.
+    const lidos = new Map(await Promise.all([...presos].map(async (n) => [n, await lerCard(banco, n)])));
+    const naOrdem = [...presos];
+    if ([...lidos.values()].some((c) => c?.ordem != null)) naOrdem.sort((a, b) => lugarNaFila(lidos.get(a) ?? { numero: a }) - lugarNaFila(lidos.get(b) ?? { numero: b }));
+    for (const numero of naOrdem) {
       if (vivas.has(numero) || fechando(numero)) continue;
       const card = await lerCard(banco, numero);
       if (!card || card.estado !== "grill" || !card.despacho || !COM_O_DONO.includes(card.etapa)
@@ -2423,7 +2429,7 @@ export function criarEsteira({
   // Segundo plano volta à fila para o tique retomar; com o dono, espera a resposta ou reabre na hora, se houver vaga.
   async function recuperar() {
     const feito = { fila: [], esperando: [], reabertos: [], parados: [] };
-    for (const card of await listarCards(banco, { estados: ["fazendo", "grill"] })) {
+    for (const card of await listarCards(banco, { estados: ["fazendo", "grill"], fila: true })) {
       if (!card.despacho || vivas.has(card.numero) || fechando(card.numero)) continue;
       await recuperarCard(card, feito);
     }
@@ -2563,12 +2569,16 @@ export function criarEsteira({
 
   // O repo do card: o do corpo; senão, o único que o pedido nomeia; senão, nenhum, e o card nasce com a pergunta do repo
   // no diário, sem vaga e sem grill. `conta`, `modelo` e `esforco` ficam no card até o fim; o DeepSeek não usa conta.
-  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null, anexos = [] }) {
+  // `origem`: a conversa do chat que pediu a tarefa (tarefas.mjs). Vários pedidos numa mensagem viram vários cards: sem a vaga com o dono,
+  // o card nasce mesmo assim e o Grill dele começa quando ela liberar. `nivel`: o modo que o dono pediu; o Grill não o troca.
+  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null, anexos = [], origem = null, nivel = null }) {
     if (typeof pessoa !== "string" || !pessoa) throw erro(400, "Pessoa inválida.");
     const esteira = typeof agente === "string" ? esteiraDe(agente) : null;
     if (!esteira) throw erro(400, "Este agente não tem esteira.");
     if (typeof pedido !== "string" || !pedido.trim() || pedido.length > LIMITE_PEDIDO) throw erro(400, "Pedido inválido.");
     if (conta !== null && conta !== undefined && (typeof conta !== "string" || !conta.trim())) throw erro(400, "Conta inválida.");
+    if (origem !== null && (typeof origem !== "string" || !UUID.test(origem))) throw erro(400, "Conversa inválida.");
+    if (nivel !== null && !NIVEIS.includes(nivel)) throw erro(400, "Nível inválido.");
     const escolha = escolhaDoCard({ modelo, esforco }, env);
     const semConta = ehClaudeCodeOpencode(escolha.modelo);
     let slug = null, opcoes = [];
@@ -2588,9 +2598,12 @@ export function criarEsteira({
     if (slug) slug = await conferirRepo(slug);
     const { projeto, outros } = slug ? projetoDoRepo(raiz, slug) : { projeto: null, outros: [] };
     // Com repo, a vaga é conferida antes de criar e fica reservada até o grill ocupá-la: sem card nem conversa soltos no 409.
-    const chave = slug ? Symbol("reserva") : null;
+    let chave = slug ? Symbol("reserva") : null;
     if (chave) {
-      conferirVaga(chave, true, esteira.freios);
+      try { conferirVaga(chave, true, esteira.freios); }
+      catch (e) { if (!origem || e?.status !== 409 || !ESPERA_A_VAGA.includes(e.message)) throw e; chave = null; }
+    }
+    if (chave) {
       vivas.set(chave, { numero: chave, comDono: true, reserva: true });
     }
     let card;
@@ -2601,7 +2614,7 @@ export function criarEsteira({
       const conversa = randomUUID();
       await conversas.registrar(pessoa, { id: conversa, agente, titulo, mensagens: [{ role: "user", texto: pedido, ...nomesDe(anexos) }] }, { titulo });
       // Com repo, já nasce com despacho: sem ele, o Grill que não abre não teria quem o travasse nem quem o recuperasse.
-      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa, ...(slug && { despacho: randomUUID() }) });
+      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa, ...(slug && { despacho: randomUUID() }), ...(origem && { origem: origem.toLowerCase() }), ...(nivel && { nivel }) });
       guardarAnexos(raiz, card.numero, anexos);
       if (escolhida.aviso) await anotar(card.numero, "aviso", { texto: escolhida.aviso });
       if (slug) await avisosDoRepo(card, outros);
@@ -2610,7 +2623,10 @@ export function criarEsteira({
       if (chave) vivas.delete(chave);
       throw e;
     }
-    if (!chave) return card;
+    if (!chave) {
+      if (slug) { presos.add(card.numero); reabrirAgora(); }
+      return card;
+    }
     vivas.delete(chave);
     // O card já existe: daqui em diante o erro fica nele, não na resposta (quem recebesse o erro pediria outra vez).
     try { return (await iniciar(card, "grill", { dono: card.despacho })) ?? (await lerCard(banco, card.numero)); }
@@ -3136,6 +3152,30 @@ export function criarEsteira({
     return c;
   }
 
+  // O dono muda a vez de um card que ainda espera: `lugar` é "primeira", "ultima" ou { antesDe: numero }. Só troca a ordem em que a fila
+  // anda; quem já roda não para, e as conferências de sempre (memória, mesmo arquivo, limite) seguem valendo.
+  async function reordenar({ numero, lugar } = {}) {
+    numero = numeroDoCard(numero);
+    const esperam = (await listarCards(banco, { estados: ["na-fila", "grill"], fila: true })).filter((c) => c.estado === "na-fila" || presos.has(c.numero));
+    const card = esperam.find((c) => c.numero === numero);
+    if (!card) { if (await lerCard(banco, numero)) throw erro(409, "Este card não está na fila."); throw erro(404, "Card não encontrado."); }
+    const outros = esperam.filter((c) => c.numero !== numero).map(lugarNaFila);
+    let ordem;
+    if (lugar === "primeira") ordem = outros.length ? outros[0] - 1 : lugarNaFila(card);
+    else if (lugar === "ultima") ordem = outros.length ? outros.at(-1) + 1 : lugarNaFila(card);
+    else {
+      const alvo = objeto(lugar) ? esperam.find((c) => c.numero === lugar.antesDe && c.numero !== numero) : null;
+      if (!alvo) throw erro(400, "Lugar na fila inválido.");
+      const i = outros.indexOf(lugarNaFila(alvo));
+      ordem = i > 0 ? (outros[i - 1] + outros[i]) / 2 : outros[i] - 1;
+    }
+    const c = await mudar(banco, numero, { ordem }, { de: ["na-fila", "grill"] });
+    if (!c) throw erro(409, MUDOU);
+    await anotar(numero, "ordem", { ordem });
+    despertar();
+    return c;
+  }
+
   // "Mandar na main" é um push e o fechamento da PR: não tem meio seguro. O Parar espera ele acabar (no máximo 2 min) e diz o que houve.
   async function pararNaMain(card) {
     for (let i = 0; i < 1200 && fase(card.numero)?.nome === "main"; i++) await new Promise((ok) => setTimeout(ok, 100));
@@ -3336,7 +3376,7 @@ export function criarEsteira({
   const perguntaAberta = (numero) => [...(perguntas.get(Number(numero))?.keys() ?? [])];
 
   return {
-    criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, parar, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
+    criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, reordenar, parar, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
     mandarNaMain, conferido, trocarNivel, trocarEsforco, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora,
   };
 }

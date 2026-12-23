@@ -188,6 +188,8 @@ export function salvarAgente(raiz, id, dados) {
   if (dados?.esteira === undefined && gravado[id]?.esteira !== undefined) novo.esteira = esteiraLida(id, gravado[id].esteira);
   // O painel não edita os freios e manda a esteira sem eles: o que já está gravado fica, em vez de voltar ao padrão.
   if (dados?.esteira !== undefined && dados.esteira.freios === undefined && gravado[id]?.esteira?.freios !== undefined) novo.esteira = { ...novo.esteira, freios: esteiraLida(id, gravado[id].esteira).freios };
+  // Idem para o chat da esteira: a tela não o conhece e não o desliga.
+  if (dados?.esteira !== undefined && dados.esteira.chat === undefined && gravado[id]?.esteira?.chat === true) novo.esteira = { ...novo.esteira, chat: true };
   // Idem para `prospeccao`: salvar sem o bloco não o apaga.
   if (dados?.prospeccao === undefined && gravado[id]?.prospeccao !== undefined) novo.prospeccao = prospeccaoLida(id, gravado[id].prospeccao);
   else conferirContaDaProspeccao(raiz, novo.prospeccao, gravado[id]?.prospeccao !== undefined ? prospeccaoLida(id, gravado[id].prospeccao) : null);

@@ -20,6 +20,12 @@ test("esteira.repos antigo, de qualquer forma, é lido e ignorado sem erro", () 
   }
   assert.deepEqual(validarEsteira({ repos: "lixo", freios: { voltas: 7 } }).freios.voltas, 7);
 });
+test("chat: desligado por padrão e fora do bloco; ligado entra; o que não é booleano dá 400", () => {
+  for (const v of [{}, { chat: false }, undefined]) assert.equal("chat" in validarEsteira(v), false);
+  assert.deepEqual(validarEsteira({ chat: false }), ESTEIRA_PADRAO);
+  assert.equal(validarEsteira({ chat: true }).chat, true);
+  for (const chat of ["sim", 1, null]) assert.throws(() => validarEsteira({ chat }), status400());
+});
 test("freios fora de faixa dão 400; processos vai até 4", () => {
   assert.throws(() => validarEsteira({ freios: { voltas: 0 } }), status400());
   assert.throws(() => validarEsteira({ freios: { processos: 5 } }), status400());
