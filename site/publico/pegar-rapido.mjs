@@ -18,6 +18,13 @@
 // Sem marca, nada é lido nem guardado; marca nova apaga o guardado das outras. 401 apaga tudo (a sessão acabou) e leva
 // ao /entrar.
 
+// Na abertura, a tela, a barra e o sino leem as mesmas rotas quase juntos: a leitura que já está no ar (ou voltou há menos de
+// 2 s) vale para todos (leitura-junta.mjs), e a tela recebe a que o HTML já adiantou (site/servidor/pagina-adiantada.mjs).
+// Depois do primeiro toque ou tecla cada um pede a sua: a pessoa pode ter mudado algo, e a leitura seria de antes disso.
+import { lerJunto } from './leitura-junta.mjs';
+let naAbertura = typeof globalThis.addEventListener === 'function';
+if (naAbertura) for (const e of ['pointerdown', 'keydown', 'click', 'submit']) globalThis.addEventListener(e, () => { naAbertura = false; }, { capture: true, once: true, passive: true });
+
 // As leituras que podem abrir do guardado (caminho exato; a query entra na chave do cache).
 // Quem usa: Equipe (agente, agentes, aprovacoes/pendentes, esteira/esperando), Configurar (agentes, agentes/opcoes,
 // rotinas, pessoas, agentes/telegram), Memória (perfil/memoria), Conexões (agentes, estado), Mapa (estado), Perfil
@@ -89,7 +96,7 @@ export async function pegarRapido(url, aoAtualizar = () => {}) {
   const endereco = new URL(url, location.href);
   if (endereco.origin !== location.origin || !podeGuardar(endereco)) return fetch(url, { cache: 'no-store' });
   const chave = endereco.pathname + endereco.search;
-  const rede = fetch(url, { cache: 'no-store' }).then(async (r) => {
+  const rede = (naAbertura ? lerJunto(url) : fetch(url, { cache: 'no-store' })).then(async (r) => {
     const texto = await r.text();
     anotarCsrf(texto); // antes de a leitura terminar: quem espera em csrfDaRede já o encontra
     return { status: r.status, tipo: r.headers.get('content-type'), texto };

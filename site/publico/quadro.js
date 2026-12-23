@@ -86,6 +86,7 @@ let terminadosAberto = false; // fechado a cada visita
 
 function desenhar() {
   const alvo = $('colunas');
+  $('quadro-osso').hidden = true;
   $('quadro-vazio').hidden = !(cards && cards.length === 0);
   const lista = cards ?? [];
   const fim = lista.filter((c) => FIM.includes(c.estado));
@@ -93,7 +94,7 @@ function desenhar() {
   botao.hidden = fim.length === 0; $('terminados-n').textContent = fim.length ? String(fim.length) : '';
   const ver = terminadosAberto && fim.length > 0;
   botao.setAttribute('aria-expanded', String(ver));
-  const nova = JSON.stringify([lista, ver, maxVoltas, outros]);
+  const nova = JSON.stringify([lista, ver, maxVoltas]);
   // Dados iguais: não refaz a árvore (o foco e a rolagem ficam); só o "há 3 min" anda.
   if (nova === assinatura) { for (const q of document.querySelectorAll('.quando[data-t]')) q.textContent = desde(Number.isNaN(Number(q.dataset.t)) ? q.dataset.t : Number(q.dataset.t)); return; }
   assinatura = nova;
@@ -118,12 +119,12 @@ function desenhar() {
     }
     for (const sec of alvo.querySelectorAll('.coluna')) sec.scrollTop = rolagem.get(sec.dataset.coluna) ?? 0;
   }
-  desenharOutros();
   if (chaveFoco) document.querySelector(`#colunas a.card[data-numero="${CSS.escape(chaveFoco)}"]`)?.focus({ preventScroll: true });
 }
 
 function desenharOutros() {
   const p = $('vps-linha');
+  if (!cards) return; // a linha fica embaixo das raias: entra junto com elas ou depois
   if (!outros || (!outros.falhou && !outros.itens.length)) { p.hidden = true; p.textContent = ''; return; }
   p.hidden = false;
   p.textContent = outros.falhou ? tx('Não deu para ler o que está rodando.') : tx`Também rodando: ${outros.itens.map((i) => `${i.titulo}${i.desde ? ` (${i.desde})` : ''}`).join(', ')}`;
@@ -148,25 +149,24 @@ async function lerResposta(r) {
 
 let lendo = false;
 // `guardado`: a primeira leitura abre do que o navegador guardou (pegar-rapido.mjs) e o quadro da rede redesenha por trás;
-// as releituras de 10 s vão sempre à rede.
+// as releituras de 10 s vão sempre à rede. Os cards entram na tela assim que chegam: "Também rodando" lê os processos da
+// máquina, demora mais e entra depois, na linha dela, sem refazer as raias.
 async function ler(guardado = false) {
   if (lendo) return; lendo = true;
-  const novo = guardado && ((f) => (d) => { f(d); desenhar(); });
+  const comCards = (d) => { cards = Array.isArray(d.cards) ? d.cards : []; $('quadro-erro').hidden = true; desenhar(); desenharOutros(); $('quadro-status').textContent = ''; $('quadro').removeAttribute('aria-busy'); };
+  const comOutros = (d) => { outros = lerOutros(d); desenharOutros(); };
+  const lendoOutros = pegar('/api/esteira/vps', guardado && comOutros).catch(() => null).then(comOutros);
   try {
-    const [c, v] = await Promise.all([
-      pegar('/api/esteira/cards' + (agente ? `?agente=${encodeURIComponent(agente)}` : ''), novo && novo((d) => { cards = Array.isArray(d.cards) ? d.cards : []; })),
-      pegar('/api/esteira/vps', novo && novo((d) => { outros = lerOutros(d); })).catch(() => null),
-    ]);
-    cards = Array.isArray(c.cards) ? c.cards : [];
-    outros = lerOutros(v);
-    $('quadro-erro').hidden = true;
-    desenhar();
-    $('quadro-status').textContent = '';
+    comCards(await pegar('/api/esteira/cards' + (agente ? `?agente=${encodeURIComponent(agente)}` : ''), guardado && comCards));
   } catch (e) {
+    $('quadro-osso').hidden = true;
     $('quadro-erro-texto').textContent = e?.message || tx('O painel não respondeu.');
     $('quadro-erro').hidden = false;
     $('quadro-status').textContent = tx('Não deu para ler o quadro.');
-  } finally { lendo = false; $('quadro').removeAttribute('aria-busy'); }
+    $('quadro').removeAttribute('aria-busy');
+    lendo = false; return; // o Tentar de novo não espera a outra leitura
+  }
+  await lendoOutros; lendo = false; // a próxima releitura espera as duas
 }
 
 // Releitura a cada 10 s só com a aba à vista; escondida ou deixada, o relógio para.

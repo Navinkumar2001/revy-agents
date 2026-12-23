@@ -20,7 +20,10 @@ export function trocarTextosDoHtml(html, trocar) {
 
 export const idioma = globalThis.document?.documentElement?.lang?.startsWith('en') ? 'en' : 'pt';
 export const locale = LOCALES[idioma];
-const textos = idioma === 'en' ? (await import('/idiomas/en.mjs')).default : null;
+// Os três juntos: em fila, cada um custava uma ida e volta até o servidor, e a página inteira espera por eles.
+const [textos, frasesDoAgente, pedidos] = idioma === 'en'
+  ? await Promise.all([import('/idiomas/en.mjs').then((m) => m.default), import('/idiomas/en-agente.mjs').then((m) => m.default), import('/idiomas/en-pedidos.mjs')])
+  : [null, null, null];
 export const tx = (partes, ...valores) => traduzirCom(textos, partes, ...valores);
 
 // A frase que o servidor já gravou pronta (nome do passo, linha do card): a inteira, ou a que tem um valor no meio
@@ -35,9 +38,9 @@ export function criarTxDado(frases) {
     return frase;
   };
 }
-export const txDado = criarTxDado(idioma === 'en' ? (await import('/idiomas/en-agente.mjs')).default : null);
+export const txDado = criarTxDado(frasesDoAgente);
 // O valor de uma linha do pedido de aprovação: só a data escrita por nós muda; o resto é da pessoa.
-export const txData = idioma === 'en' ? (await import('/idiomas/en-pedidos.mjs')).dataDoPedido : (v) => v;
+export const txData = pedidos ? pedidos.dataDoPedido : (v) => v;
 
 // Para um trecho de HTML: traduz só as frases dentro dele, com os buracos no lugar ("Apagar {0}"), e depois põe os valores.
 // O que entra pelos valores não é traduzido: é dado, ou já veio traduzido.
