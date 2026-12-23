@@ -107,3 +107,30 @@ comBanco("reordenar: primeira, última e antes de outro; quem já roda ou termin
   await assert.rejects(m.esteira.reordenar({ numero: 9999, lugar: "ultima" }), (e) => e.status === 404);
   await m.esteira.parar(c.numero);
 });
+
+comBanco("card do chat: só a aprovação ou o modo rápido escolhido na tela abrem o Dev; o card da tela não muda", async (t, banco) => {
+  const m = montar(t, banco, { rodar: { dev: nunca, grill: nunca, produto: nunca } });
+  const doChat = async (campos = {}) => { const c = await m.card(); await banco.consultar("update esteira_cards set exige_plano = true, estado = $2, etapa = $3 where numero = $1", [c.numero, campos.estado ?? "spec-para-aprovar", campos.etapa ?? "aprovacao"]); return c; };
+  const a = await doChat();
+  await m.esteira.trocarNivel({ numero: a.numero, nivel: "cuidadosa" });
+  assert.equal((await m.ler(a)).exigePlano, true);
+  await m.esteira.trocarNivel({ numero: a.numero, nivel: "rapida" });
+  assert.equal((await m.ler(a)).exigePlano, false);
+  await m.esteira.trocarNivel({ numero: a.numero, nivel: "normal" });
+  assert.equal((await m.ler(a)).exigePlano, true, "voltou atrás: espera de novo");
+  await m.esteira.aprovar(a.numero);
+  assert.deepEqual([(await m.ler(a)).exigePlano, (await m.ler(a)).estado], [false, "na-fila"]);
+  await m.esteira.trocarNivel({ numero: a.numero, nivel: "cuidadosa" });
+  assert.equal((await m.ler(a)).exigePlano, false, "aprovado segue aprovado");
+  // Retomar uma tarefa que nunca teve o plano aprovado também não abre o Dev.
+  const b = await doChat({ estado: "travou", etapa: "dev" });
+  await m.esteira.retomar({ numero: b.numero });
+  await m.esteira.cancelar(a.numero);
+  await m.esteira.tique(new Date());
+  await ate(async () => (await m.ler(b)).estado === "spec-para-aprovar");
+  const daTela = await m.card();
+  await m.esteira.trocarNivel({ numero: daTela.numero, nivel: "rapida" });
+  assert.equal((await m.ler(daTela)).exigePlano, null);
+  assert.ok(!m.chamadas.some((x) => x.card.numero === b.numero && x.etapa === "dev"));
+  await m.esteira.parar(daTela.numero).catch(() => {});
+});

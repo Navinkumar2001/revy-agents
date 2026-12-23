@@ -1019,6 +1019,12 @@ export function criarEsteira({
       await travar(numero, barrado, dono, { etapa: "qa" });
       return null;
     }
+    // Card do chat sem plano aprovado, venha de onde vier (fila, mensagem, Retomar): espera o dono em vez de abrir o Dev.
+    if (etapa === "dev" && (await lerCard(banco, numero))?.exigePlano === true) {
+      if (atual) soltar(atual);
+      await mudar(banco, numero, { estado: "spec-para-aprovar", etapa: "aprovacao", motivo: null }, { despacho: dono });
+      return null;
+    }
     for (const outra of conferirVaga(numero, comDono, freiosDe(card.agente))) encerrar(outra, "preemptada");
     const entrada = { numero, etapa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null, ...ouvidos() };
     vivas.set(numero, entrada);
@@ -1203,7 +1209,9 @@ export function criarEsteira({
     // ou reabre o Grill, ou acha o card na fila; nunca um card decidido e parado. O nível que o dono escolheu vale sobre o do Grill.
     const m = etapa === "grill" ? lerMarcador(readFileSync(join(pasta, "decisoes.md"), "utf8")) : null;
     // O nome curto que o Grill deu vira o título do card (e da conversa, logo abaixo).
-    const decidido = (c) => ({ ...(m && { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: c.nivel ?? m.nivel }), ...(m?.titulo && { titulo: m.titulo }) });
+    // No card do chat, quem escolhe o modo rápido, que pula a aprovação do plano, é o dono na tela: o do Grill vira normal.
+    const doGrill = (c) => (c.exigePlano != null && m.nivel === "rapida" ? "normal" : m.nivel);
+    const decidido = (c) => ({ ...(m && { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: c.nivel ?? doGrill(c) }), ...(m?.titulo && { titulo: m.titulo }) });
     const depoisDe = (c) => seguinte({ ...c, ...decidido(c), etapa }, ligadasDe(c.agente));
     const gravado = await sobreONivel(dono, despacho, (c) => ({
       ...decidido(c), ...(depoisDe(c) === "dev" && { estado: "na-fila", etapa: "dev", motivo: null, retomar: false, despacho: randomUUID() }),
@@ -1212,7 +1220,7 @@ export function criarEsteira({
     const atual = gravado.depois, prox = depoisDe(atual);
     if (atual.titulo !== gravado.antes.titulo) await renomearConversa(atual, gravado.antes.titulo);
     // Por que o Grill escolheu este nível: a linha do modo no card (modoDoCard, progresso.mjs). O nível que o dono já tinha escolhido fica.
-    if (m?.porque && !gravado.antes.nivel) await anotar(numero, "nivel", { de: null, para: m.nivel, por: "grill", motivo: mascarar(m.porque, segredos()) });
+    if (m?.porque && !gravado.antes.nivel) await anotar(numero, "nivel", { de: null, para: doGrill(gravado.antes), por: "grill", motivo: mascarar(m.porque, segredos()) });
     if (prox === "dev") await naConversa(atual, "assistant", comecoDaRapida(atual.titulo));
     await publicarNoBrain(atual);
     await anotar(numero, "concluida", { etapa });
@@ -2573,7 +2581,7 @@ export function criarEsteira({
   // no diário, sem vaga e sem grill. `conta`, `modelo` e `esforco` ficam no card até o fim; o DeepSeek não usa conta.
   // `origem`: a conversa do chat que pediu a tarefa (tarefas.mjs). Vários pedidos numa mensagem viram vários cards: sem a vaga com o dono,
   // o card nasce mesmo assim e o Grill dele começa quando ela liberar. `nivel`: o modo que o dono pediu; o Grill não o troca.
-  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null, anexos = [], origem = null, nivel = null }) {
+  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null, anexos = [], origem = null, nivel = null, exigePlano = null }) {
     if (typeof pessoa !== "string" || !pessoa) throw erro(400, "Pessoa inválida.");
     const esteira = typeof agente === "string" ? esteiraDe(agente) : null;
     if (!esteira) throw erro(400, "Este agente não tem esteira.");
@@ -2616,7 +2624,7 @@ export function criarEsteira({
       const conversa = randomUUID();
       await conversas.registrar(pessoa, { id: conversa, agente, titulo, mensagens: [{ role: "user", texto: pedido, ...nomesDe(anexos) }] }, { titulo });
       // Com repo, já nasce com despacho: sem ele, o Grill que não abre não teria quem o travasse nem quem o recuperasse.
-      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa, ...(slug && { despacho: randomUUID() }), ...(origem && { origem: origem.toLowerCase() }), ...(nivel && { nivel }) });
+      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa, ...(slug && { despacho: randomUUID() }), ...(origem && { origem: origem.toLowerCase() }), ...(nivel && { nivel }), ...(exigePlano === true && { exigePlano }) });
       guardarAnexos(raiz, card.numero, anexos);
       if (escolhida.aviso) await anotar(card.numero, "aviso", { texto: escolhida.aviso });
       if (slug) await avisosDoRepo(card, outros);
@@ -3039,7 +3047,7 @@ export function criarEsteira({
   // pedir mudança juntos, e só um vale; o outro leva 409.
   async function aprovar(numero) {
     const card = await exigirEstado(numero, ["spec-para-aprovar"], "Este card não está esperando aprovação.");
-    const c = await mudar(banco, card.numero, { estado: "na-fila", etapa: "dev", motivo: null, despacho: randomUUID() }, { despacho: card.despacho });
+    const c = await mudar(banco, card.numero, { estado: "na-fila", etapa: "dev", motivo: null, despacho: randomUUID(), ...(card.exigePlano != null && { exigePlano: false }) }, { despacho: card.despacho });
     if (!c) throw erro(409, MUDOU);
     await anotar(card.numero, "aprovado", {});
     return c;
@@ -3088,8 +3096,10 @@ export function criarEsteira({
         if (card.nivelMinimo !== "cuidadosa") throw erro(409, NIVEL_SEM_LISTA);
         throw erro(409, NIVEL_SENSIVEL(assuntoDe((await eventos(banco, numero)).find((e) => e.tipo === "nivel" && e.dados?.por === "sensivel")?.dados.arquivos)));
       }
-      if (card.nivel === nivel) return card;
-      const c = await mudar(banco, numero, { nivel }, { de: ESTADOS_COM_TROCA, nivelDe: card });
+      // O dono escolheu o modo rápido na tela: o card do chat não espera mais a aprovação. Se volta atrás, espera.
+      const exigePlano = card.exigePlano == null || (nivel !== "rapida" && nivelDo(card) !== "rapida") ? card.exigePlano : nivel !== "rapida";
+      if (card.nivel === nivel && card.exigePlano === exigePlano) return card;
+      const c = await mudar(banco, numero, { nivel, ...(card.exigePlano !== exigePlano && { exigePlano }) }, { de: ESTADOS_COM_TROCA, nivelDe: card });
       if (!c) continue; // o estado ou o nível mudou depois da leitura: confere tudo de novo
       if (nivelDo(card) !== nivel) await anotar(numero, "nivel", { de: nivelDo(card), para: nivel, por: "dono" });
       return c;

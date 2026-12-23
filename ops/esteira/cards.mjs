@@ -6,7 +6,7 @@ const CAMPOS = {
   tipo: "tipo", tamanho: "tamanho", tela: "tela", nivel: "nivel", nivelMinimo: "nivel_minimo", estado: "estado", motivo: "motivo", etapa: "etapa",
   volta: "volta", semProgresso: "sem_progresso", subcard: "subcard", falhas: "falhas",
   sessao: "sessao", despacho: "despacho", pid: "pid", retomarEm: "retomar_em", retomar: "retomar",
-  branch: "branch", pr: "pr", fim: "fim", limpoEm: "limpo_em", ordem: "ordem",
+  branch: "branch", pr: "pr", fim: "fim", limpoEm: "limpo_em", ordem: "ordem", exigePlano: "exige_plano",
 };
 const JSON_COLS = new Set(["falhas"]);
 
@@ -14,18 +14,19 @@ const card = (r) => r && ({
   numero: Number(r.numero), agente: r.agente, pessoa: r.pessoa, repo: r.repo, projeto: r.projeto, conta: r.conta, modelo: r.modelo, esforco: r.esforco,
   titulo: r.titulo, pedido: r.pedido, tipo: r.tipo, tamanho: r.tamanho, tela: r.tela, nivel: r.nivel, nivelMinimo: r.nivel_minimo, estado: r.estado,
   motivo: r.motivo, etapa: r.etapa, volta: r.volta, semProgresso: r.sem_progresso, subcard: r.subcard,
-  falhas: r.falhas, conversa: r.conversa, origem: r.origem, ordem: r.ordem, sessao: r.sessao, despacho: r.despacho, pid: r.pid,
+  falhas: r.falhas, conversa: r.conversa, origem: r.origem, ordem: r.ordem, exigePlano: r.exige_plano, sessao: r.sessao, despacho: r.despacho, pid: r.pid,
   retomarEm: r.retomar_em, retomar: r.retomar, branch: r.branch, pr: r.pr,
   criado: r.criado, atualizado: r.atualizado, fim: r.fim, limpoEm: r.limpo_em,
 });
 
 const um = async (banco, sql, valores) => card((await banco.consultar(sql, valores)).rows[0] ?? null);
 
-// `origem`: a conversa do chat em que o card nasceu; sem ela, o card é a conversa dele, como sempre. `nivel`: o modo que o dono pediu.
-export const criarCard = (banco, { agente, pessoa, repo = null, projeto = null, conta = null, modelo = null, esforco = null, titulo, pedido, conversa, despacho = null, origem = null, nivel = null }) =>
-  um(banco, `insert into esteira_cards (agente, pessoa, repo, projeto, conta, modelo, esforco, titulo, pedido, conversa, despacho, origem, nivel)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning *`,
-    [agente, pessoa, repo, projeto, conta, modelo, esforco, titulo, pedido, conversa, despacho, origem, nivel]);
+// `origem`: a conversa do chat em que o card nasceu; sem ela, o card é a conversa dele, como sempre. `nivel`: o modo pedido.
+// `exigePlano`: true no card que o chat criou, até o dono aprovar o plano.
+export const criarCard = (banco, { agente, pessoa, repo = null, projeto = null, conta = null, modelo = null, esforco = null, titulo, pedido, conversa, despacho = null, origem = null, nivel = null, exigePlano = null }) =>
+  um(banco, `insert into esteira_cards (agente, pessoa, repo, projeto, conta, modelo, esforco, titulo, pedido, conversa, despacho, origem, nivel, exige_plano)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning *`,
+    [agente, pessoa, repo, projeto, conta, modelo, esforco, titulo, pedido, conversa, despacho, origem, nivel, exigePlano]);
 
 // Os cards que nasceram numa conversa do chat, na ordem em que foram criados.
 export const cardsDaOrigem = async (banco, origem, { pessoa } = {}) =>
