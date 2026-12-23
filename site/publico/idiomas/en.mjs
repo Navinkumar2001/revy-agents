@@ -2588,6 +2588,7 @@ export default {
   "Reescrevendo o seu texto.": "Rewriting your text.",
   "A IA respondeu de um jeito inesperado. Tente de novo.": "The AI gave an unexpected answer. Try again.",
   "Sugestão pronta.": "Suggestion ready.",
+  "Escreva aqui o que ele vai fazer, do seu jeito.": "Write what it will do here, in your own words.",
   "Texto trocado.": "Text replaced.",
   "Voltou o seu texto.": "Your text is back.",
   "Criando…": "Creating…",

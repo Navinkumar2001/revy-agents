@@ -34,7 +34,9 @@ export const textoDoMolde = (m) => m.instrucoes || m.faz;
 // O que o Novo agente manda em `dados`. Modelo com o texto intacto leva o `faz` e as instruções dele, sem adivinhar.
 export function dadosDoNovo(e) {
   const texto = e.texto.trim(), intacto = e.molde && texto === textoDoMolde(e.molde).trim();
-  return { nome: e.nome.trim(), personagem: e.personagem, faz: intacto ? e.molde.faz : primeiraFrase(texto), instrucoes: intacto ? e.molde.instrucoes : texto, contas: [...e.contas], aprende: e.aprende,
+  // O texto que a IA escreveu, sem mexida depois, leva a frase curta que ela deu junto.
+  const daIa = e.ia?.faz && texto === e.ia.texto.trim();
+  return { nome: e.nome.trim(), personagem: e.personagem, faz: intacto ? e.molde.faz : daIa ? e.ia.faz : primeiraFrase(texto), instrucoes: intacto ? e.molde.instrucoes : texto, contas: [...e.contas], aprende: e.aprende,
     ...(e.molde?.tipo && { [BLOCO_DO_TIPO[e.molde.tipo]]: {} }) };
 }
 
