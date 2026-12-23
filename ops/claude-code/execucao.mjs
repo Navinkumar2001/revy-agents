@@ -12,6 +12,7 @@ import { COMPACTACAO, ambienteDoFilho, ambienteLivre, ambienteRestrito } from ".
 import { JANELA_DE_COMPACTACAO, modeloDoClaudeCode } from "../agente/modelo.mjs";
 import { ambienteDoAjudante } from "../agente/ajudantes.mjs";
 import { TEMPO_MAX_DO_TURNO_MS } from "./tempo-do-turno.mjs";
+import { porQueNao } from "./so-na-pasta.mjs";
 
 // Chaves de API no ambiente fariam o Claude Code cobrar da API em vez de usar a assinatura.
 export const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN_API_KEY"];
@@ -44,6 +45,8 @@ export const TOOLS_ESTEIRA = `${TOOLS},AskUserQuestion,Agent`;
 // Review e Segurança do card: só leitura, com ajudantes (que herdam a lista). Sem Bash, Edit, Write nem MCP, o processo não tem com que
 // mudar o repo; quem grava o relatório é o servidor (site/servidor/claude-code.mjs, rodarEtapa).
 export const TOOLS_CONFERENCIA = `${TOOLS_LEITURA},Agent`;
+// Etapa do card do chat antes do plano aprovado: lê o repo e grava os arquivos do card, sem terminal (so-na-pasta.mjs).
+export const TOOLS_DO_PLANO = "Read,Write,Edit,Glob,Grep,Skill,ToolSearch,AskUserQuestion,Agent";
 // Rotina por evento (revisão de PR sem ninguém olhando): Bash (que passa pelo hook da rotina) e leitura, sem Edit nem Write.
 // Read/Glob/Grep não passam por hook: quem os prende ao cwd e aos --add-dir é o --restricted (sonda de 15 dez, 2.1.347).
 export const TOOLS_ROTINA = "Bash,Read,Glob,Grep,Skill,ToolSearch";
@@ -59,10 +62,12 @@ export const COMPACTAR_EM = JANELA_DE_COMPACTACAO;
 // volta no stdout (isReplay). Sonda de 20 dez 2026 (PC, 2.1.353): a do meio do turno volta só quando ele a lê, depois do
 // tool_result do passo em curso, e não na hora em que chegou ao stdin. A esteira também pede o eco: a etapa do card corta o
 // bloco e responde à mensagem do meio pela mesma leitura do chat (site/servidor/meio-do-turno.mjs).
-export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false, entradaAberta = false, ajudantes = false, ferramentas = null, parciais = false }) {
+export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false, entradaAberta = false, ajudantes = false, ferramentas = null, parciais = false, soNaPasta = null }) {
   return [
     "-p", ...(esteira || entradaAberta ? ["--input-format", "stream-json"] : []), "--output-format", "stream-json", "--verbose", ...(esteira || entradaAberta ? ["--replay-user-messages"] : []), ...(parciais ? ["--include-partial-messages"] : []),
     ...(esteira ? [] : ["--restricted"]), "--strict-mcp-config", ...(mcpConfig ? ["--mcp-config", typeof mcpConfig === "string" ? mcpConfig : JSON.stringify(mcpConfig)] : []),
+    // O repo não é do motor: um hook ou uma permissão escritos nas settings dele valeriam aqui. Só as da conta entram.
+    ...(soNaPasta ? ["--setting-sources", "user"] : []),
     "--tools", ferramentas ?? (esteira ? TOOLS_ESTEIRA : `${leitura ? TOOLS_LEITURA : TOOLS}${ajudantes ? ",Agent" : ""}`),
     ...pluginDirs.flatMap((d) => ["--plugin-dir", d]),
     ...(modelo ? ["--model", modelo] : []),
@@ -214,13 +219,14 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 // Na esteira, o `close` chama `parar` uma vez e só resolve ou rejeita depois dele: quem chamou recebe a etapa com o scope
 // já parado. `matar` (síncrono) segue para o corte e o cancelamento.
 // `restrito` + `tools`: argumentosRestritos e ambienteRestrito (cwd = pasta da rodada, com `tmp/`); vale o `tempoMax`.
+// `soNaPasta` (a esteira, card do chat antes do plano aprovado): a pasta do card, a única em que se grava; terminal e rede são negados.
 // `entradaAberta` (o chat do painel): o mesmo stdin aberto e o mesmo `aoControle({ enviar, interromper })` da esteira, com o
 // relógio, as permissões e o fechamento do chat. `enviar(texto, id)`: quando o claude lê aquela mensagem, `aoLida(id)`.
 // Pergunta de permissão (`can_use_tool`) não vem no dontAsk do chat; se vier, é negada: só a esteira responde a elas.
 // Turno respondido (esteira ou entrada aberta: chegou o último `result` e o stdin fechou) com o processo ainda vivo: o claude
 // espera uma tarefa em segundo plano que ninguém vai ler. Depois de `esperaDoFechamento` a árvore para e a resposta vai; o
 // `tempoMax` ou o silêncio que pegam esse processo também entregam. Corte no meio do turno segue falhando.
-export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, ferramentas = null, parciais = false, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, entradaAberta = false, aoLida = () => {}, aoPergunta = null, aoControle = () => {}, aoProcesso = () => {}, silencioMax = 30 * 60_000, tempoMax = TEMPO_MAX_DO_TURNO_MS, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN, restrito = false, tools = [] }) {
+export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, ferramentas = null, parciais = false, soNaPasta = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, entradaAberta = false, aoLida = () => {}, aoPergunta = null, aoControle = () => {}, aoProcesso = () => {}, silencioMax = 30 * 60_000, tempoMax = TEMPO_MAX_DO_TURNO_MS, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN, restrito = false, tools = [] }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
     if (restrito && (esteira || entradaAberta)) return falha(new Error("o modo restrito não roda como esteira"));
@@ -273,7 +279,7 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       bin, binArgs, teto, unidade, temSystemdRun, ambiente,
       args: restrito
         ? argumentosRestritos({ sessao, tools, mcpConfig: mcpArquivo, settings, sistema, esforco, modelo: modeloDoTurno })
-        : argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, entradaAberta, mcpConfig: mcpArquivo, pluginDirs, modelo: modeloDoTurno, sistema, ajudantes, ferramentas, parciais }),
+        : argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, entradaAberta, mcpConfig: mcpArquivo, pluginDirs, modelo: modeloDoTurno, sistema, ajudantes, ferramentas, parciais, soNaPasta }),
     });
     try { filho = spawn(comando.comando, comando.args, { cwd, env: comando.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: lideraGrupo() && comando.comando !== "systemd-run" }); } catch (e) { limparMcp(); return falha(e); }
     // Sem scope (desktop): o pid vai para quem precisa achar este claude se o painel cair (retomar-chat.mjs). No scope a subida
@@ -318,7 +324,10 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     const responder = (id, resposta) => escrever({ type: "control_response", response: { subtype: "success", request_id: id, response: resposta } });
     const aoPedido = async (o) => {
       const id = o.request_id, r = o.request ?? {}, input = r.input ?? {};
-      if (r.tool_name !== "AskUserQuestion") return responder(id, { behavior: "allow", updatedInput: input });
+      if (r.tool_name !== "AskUserQuestion") {
+        const motivo = soNaPasta ? porQueNao(soNaPasta, r.tool_name, input) : null;
+        return responder(id, motivo ? { behavior: "deny", message: motivo } : { behavior: "allow", updatedInput: input });
+      }
       perguntasAbertas++; armar();
       let resp = null;
       try { resp = aoPergunta ? await aoPergunta({ id, perguntas: input.questions }) : null; } catch { resp = null; }

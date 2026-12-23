@@ -19,7 +19,7 @@ import { listaSoLeitura, nomeDaPasta, remotoSoLeitura, slugSoLeitura } from '../
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
 import { REGRA_DO_CHAT, chatLigado } from '../../ops/esteira/tarefas-tools.mjs';
-import { configuracaoDaConferencia, configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspeccao, configuracaoDoChatDeTarefas, configuracaoRestrita, semReescreverOAgente, soLeituraEm } from '../../ops/claude-code/permissoes.mjs';
+import { configuracaoDaConferencia, configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspeccao, configuracaoDoChatDeTarefas, configuracaoDoPlano, configuracaoRestrita, semReescreverOAgente, soLeituraEm } from '../../ops/claude-code/permissoes.mjs';
 import { contaSemOModelo, fraseDaFalhaDefinitiva, nomeDoModelo } from './falha-do-modelo.mjs';
 import { PEDIDO_DE_RESUMO, conferirResumo, notaDaSkill, notaDoProjeto, notaDoResumo, pastasDoContexto, projetoDaConversa, resumoDaResposta } from './contexto-da-conversa.mjs';
 import { NAVEGADORES, SOB_DEMANDA, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao, navegadoresDoLugar } from '../../ops/claude-code/navegadores.mjs';
@@ -43,7 +43,7 @@ import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { resumoDoTurno, separarResumo } from '../../ops/claude-code/commit.mjs';
 import { partesDoTurno, semRespostaAoParar } from '../publico/partes-do-turno.mjs';
 import { criarMeioDoTurno, CONTINUE_O_TRABALHO, CUTUCADA, MAX_CONTINUACOES, OUVIU_NO_MEIO, paraContinuar, RESPONDA_O_MEIO, soNadaAFazer } from './meio-do-turno.mjs';
-import { ondeEstaASessao, rodar as rodarPadrao, SEM_CHAVE, TOOLS_CONFERENCIA, TOOLS_LEITURA, TOOLS_ROTINA, toolsDoChat } from '../../ops/claude-code/execucao.mjs';
+import { ondeEstaASessao, rodar as rodarPadrao, SEM_CHAVE, TOOLS_CONFERENCIA, TOOLS_DO_PLANO, TOOLS_LEITURA, TOOLS_ROTINA, toolsDoChat } from '../../ops/claude-code/execucao.mjs';
 import { ambienteDoFilho, somarConfigGit } from '../../ops/claude-code/ambiente.mjs';
 import { TEMPO_MAX_CLAUDE_MS } from '../../ops/rotinas/constantes.mjs';
 import { TOKEN_GH } from '../../ops/rotinas/github.mjs';
@@ -60,6 +60,7 @@ import { MAX_ANEXOS, NOME_GERADO, levarFotosAoAgente } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
 import { TICKETS_JUNTOS_MAX, aliasAntigo, ehOBrain, repoValido } from '../../ops/esteira/config.mjs';
 import { DA_REVISAO, semRelatorio } from '../../ops/esteira/etapas.mjs';
+import { pastaDeTrabalho } from '../../ops/esteira/pasta.mjs';
 import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
 import { LIMITE as LIMITE_DE_AJUDANTES, orientacao } from '../../ops/agente/ajudantes.mjs';
 import { esquecerAjudantes, pastaDosAjudantes } from '../../ops/claude-code/ajudantes-pasta.mjs';
@@ -77,6 +78,9 @@ const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', impor
 const TOOLS_DA_PROSPECCAO = 'Read,Edit,Write,Glob,Grep,Skill,ToolSearch,WebFetch,WebSearch';
 const SEM_VAGA_DO_CLAUDE = 'O servidor está ocupado com outros processos do Claude. Tente em instantes.';
 const HOOK_APROVACAO = fileURLToPath(new URL('../../ops/claude-code/aprovacao-hook.mjs', import.meta.url));
+// Vai no sistema das etapas de antes do plano aprovado. As instruções do repo não entram sozinhas: as settings dele não são lidas.
+const SEM_PLANO_AINDA = (pasta) => `O dono ainda não aprovou o plano deste card. Nesta etapa não há terminal, rede nem conexões: leia o repo com Read, Glob e Grep (comece pelo CLAUDE.md e pelo AGENTS.md dele, se houver) e grave só dentro de ${pasta}. Se uma skill pedir comando, siga sem ele. O que só um comando responderia vai para o plano, como coisa que o Dev confere.`;
+const HOOK_SO_NA_PASTA = fileURLToPath(new URL('../../ops/claude-code/so-na-pasta-hook.mjs', import.meta.url));
 const HOOK_AJUDANTES = fileURLToPath(new URL('../../ops/claude-code/ajudantes-hook.mjs', import.meta.url));
 // Teto de ajudantes da etapa do card (a esteira sempre tem `Agent`): o do chat, ou mais se o Dev pode fazer mais tickets numa
 // volta. O lote pede um subagente por ticket, todos ao mesmo tempo, e `freios.ticketsJuntos` vai até TICKETS_JUNTOS_MAX.
@@ -367,7 +371,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     // Turno de rotina: o hook confere a ação contra o que a pessoa aprovou nela. Id ou versão fora do formato: segue pedindo o "sim".
     const daRotina = /^[a-z0-9-]{1,80}$/i.test(rotina?.id ?? '') && /^[0-9a-f]{1,64}$/.test(rotina?.versao ?? '') ? ['--rotina', rotina.id, '--rotina-versao', rotina.versao] : [];
     const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(extras.mcpConfig?.mcpServers.navegador), prospeccao: extras.prospeccao, aprende: extras.aprende, rotina: extras.rotina, equipe: extras.equipe, conexoes: extras.conexoes, aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id, ...daRotina] }, ajudantes, node: process.execPath, script: HOOK, reposDir };
-    if (extras.travado) return configuracaoDoChatDeTarefas(sessao);
+    if (extras.travado) return configuracaoDoChatDeTarefas({ ...sessao, raiz });
     return prospeccaoDoAgente ? configuracaoDoAgenteProspeccao({ ...sessao, ...prospeccaoDoAgente }) : configuracaoDaSessao({ ...sessao, escrita: true });
   }
 
@@ -922,6 +926,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   // dentro de estado/esteira/.
   // O Review e a Segurança só leem (TOOLS_CONFERENCIA e configuracaoDaConferencia): sem terminal, sem gravar arquivo, sem navegador,
   // conexões nem a tool `aprender`. O relatório é a última fala, que a esteira grava.
+  // Card do chat (`exigePlano: true`): até o dono aprovar o plano, nenhuma etapa tem terminal, rede, conexão ou navegador, e só se grava na
+  // pasta do card (configuracaoDoPlano). O pedido dele pode ter saído de um texto que o chat leu, e uma rotina o cria sem ninguém olhando.
   async function rodarEtapa({ card, etapa, texto, sessao, primeira, extraDirs = [], pluginDirs = [], aoPergunta, aoControle, aoEvento = null, aoProcesso, sinal, navegador = null }) {
     const id = String(card.conversa).toLowerCase();
     // Card sem repo espera a resposta do dono (a etapa nem começa); slug torto nunca chega ao gh nem ao git.
@@ -955,14 +961,15 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     // `aprender` vão a toda etapa, como no chat. Desligada (o padrão de quem já existia), a etapa fica como era.
     // O QA não recebe conta nenhuma (só o navegador do teste): as conexões entram nas outras etapas. A Composio da etapa segue
     // com uma tool por ação, como sempre (sem `composioPorBusca`): o card do Desenvolvedor não muda.
-    const soConfere = DA_REVISAO.includes(etapa);
+    const soConfere = DA_REVISAO.includes(etapa), semPlano = card.exigePlano === true && !soConfere, pastaDoCard = semPlano ? pastaDeTrabalho(raiz, card.numero) : null;
     const extras = await extrasDaEntrada({ pessoa: card.pessoa, agente, id, perfil: {
-      navegador: proprio ?? (etapa !== 'qa' && !soConfere ? 'conversa' : 'nenhum'), prospeccaoDoDono: false, memoriaSoComAprende: true,
-      orientacao: null, rotina: false, conexoes: etapa !== 'qa' && !soConfere, doAgente: null,
+      navegador: semPlano ? 'nenhum' : proprio ?? (etapa !== 'qa' && !soConfere ? 'conversa' : 'nenhum'), prospeccaoDoDono: false, memoriaSoComAprende: true,
+      orientacao: null, rotina: false, conexoes: etapa !== 'qa' && !soConfere && !semPlano, doAgente: null,
     } });
-    const { sistema } = extras, mcpConfig = soConfere ? null : extras.mcpConfig;
+    const sistema = semPlano ? [extras.sistema, SEM_PLANO_AINDA(pastaDoCard)].filter(Boolean).join('\n\n') : extras.sistema, mcpConfig = soConfere || semPlano ? null : extras.mcpConfig;
     const ajudantes = { script: HOOK_AJUDANTES, pasta: pastaDosAjudantes(raiz), limite: LIMITE_DE_AJUDANTES_DO_CARD };
-    const settings = soConfere ? configuracaoDaConferencia({ ajudantes, node: process.execPath }) : settingsDaEntrada({ p, soLeitura, pessoa: card.pessoa, agente, id, extras, ajudantes });
+    const settings = semPlano ? configuracaoDoPlano({ ajudantes, node: process.execPath, hook: HOOK_SO_NA_PASTA, pasta: pastaDoCard, raiz })
+      : soConfere ? configuracaoDaConferencia({ ajudantes, node: process.execPath }) : settingsDaEntrada({ p, soLeitura, pessoa: card.pessoa, agente, id, extras, ajudantes });
     const { passo, aoEvento: aoEventoDoTurno } = passosDoTurno(id, { etapa: true, daEsteira: aoEvento });
     // A mensagem que o dono escreve no card com a etapa rodando (esteira.mjs, mandar: `enviar(texto, id, doDono)`) segue a regra do
     // chat (meio-do-turno.mjs): o eco da leitura grava o passo `lida` (a tela fecha ali o bloco do que ele fez e põe a mensagem
@@ -1022,7 +1029,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     esquecerAjudantes(raiz, sessao);
     try {
       // Texto ao vivo (`parciais`), como no chat: só vai aos passos da conversa do card (passosDoTurno), nunca à esteira.
-      let r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS, ...pluginDirs.filter((d) => dentroDe(pastaEsteira(raiz), d))], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, parciais: true, sinal,
+      let r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: !semPlano, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS, ...pluginDirs.filter((d) => dentroDe(pastaEsteira(raiz), d))], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, parciais: true, sinal,
+        ...(semPlano && { ferramentas: TOOLS_DO_PLANO, soNaPasta: pastaDoCard }),
         // A resposta a card parado só lê: não edita, não roda comando, não chama ajudante.
         ...(etapa === 'resposta' && { ferramentas: TOOLS_LEITURA }), ...(soConfere && { ferramentas: TOOLS_CONFERENCIA }),
         aoEvento: aoEventoComMeio, aoPergunta, aoControle: aoControleDaEtapa, aoLida, ...(aoProcesso && { aoProcesso }), ...(envConta && { env: envConta }),
@@ -1037,7 +1045,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       if (caladas.length) {
         try {
           const so = (e) => { if (e?.tipo === 'pensamento' || e?.tipo === 'passo') passo(e); };
-          const r2 = await rodar({ bin, binArgs, cwd: p.cwd, texto: RESPONDA_O_MEIO(caladas.map((m) => m.texto.trim())), sessao, primeira: false, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, sinal, ferramentas: TOOLS_LEITURA, aoEvento: so, ...(envConta && { env: envConta }) });
+          const r2 = await rodar({ bin, binArgs, cwd: p.cwd, texto: RESPONDA_O_MEIO(caladas.map((m) => m.texto.trim())), sessao, primeira: false, settings, esteira: true, livre: !semPlano, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, sinal, ferramentas: TOOLS_LEITURA, ...(semPlano && { soNaPasta: pastaDoCard }), aoEvento: so, ...(envConta && { env: envConta }) });
           guardarUso(r2?.janelas);
           const resposta = r2?.erro ? '' : resumoDoTurno(r2?.textos?.length ? r2.textos : [r2?.texto ?? '']).resposta.trim();
           if (resposta) aoEvento?.({ tipo: 'texto', texto: resposta, respostaAoMeio: true, ids: caladas.map((m) => m.id) });

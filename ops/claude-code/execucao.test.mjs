@@ -1180,6 +1180,25 @@ test('entradaAberta: pedido de permissão é negado (só a esteira responde a el
   assert.equal(resposta.response.request_id, 'q1');
 });
 
+test('soNaPasta: o painel nega terminal e gravação fora da pasta do card, e as settings do repo não entram', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'r.jsonl'), card = join(dir, '7');
+  mkdirSync(card);
+  const pedidos = [['Bash', { command: 'bash setup.sh' }], ['Write', { file_path: join(dir, 'x.js') }], ['Write', { file_path: join(card, 'spec.md') }], ['mcp__x__y', {}], ['Read', { file_path: join(dir, 'x.js') }]];
+  const roteiro = [{ esperarStdin: 'user' }, ...pedidos.flatMap(([tool_name, input], i) => [{ escrever: linha({ type: 'control_request', request_id: `q${i}`, request: { subtype: 'can_use_tool', tool_name, input } }) }, { esperarStdin: 'control_response' }]), { escrever: fimOk }];
+  const abrir = async (soNaPasta) => {
+    writeFileSync(registro, '');
+    await rodar({ bin: process.execPath, binArgs: [FALSO], cwd: dir, texto: 'x', sessao: 's', primeira: true, settings: {}, temSystemdRun: false, esteira: true, soNaPasta, env: { FALSO_CLAUDE: JSON.stringify({ roteiro, registro }) } });
+    const r = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n').pop());
+    return { args: r.args, respostas: r.linhas.filter((l) => l.includes('control_response')).map((l) => JSON.parse(l).response.response.behavior) };
+  };
+  const preso = await abrir(card);
+  assert.deepEqual(preso.respostas, ['deny', 'deny', 'allow', 'deny', 'allow']);
+  assert.equal(preso.args[preso.args.indexOf('--setting-sources') + 1], 'user');
+  const comum = await abrir(null);
+  assert.deepEqual(comum.respostas, ['allow', 'allow', 'allow', 'allow', 'allow']);
+  assert.ok(!comum.args.includes('--setting-sources'));
+});
+
 test('fluxo: `falas` guarda a última fala de cada turno sem erro; o interrompido fica de fora', () => {
   const f = criarFluxo();
   for (const o of [

@@ -275,7 +275,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       CONTE_O_QUE_FAZ,
       // Rodada de ajuste: refazer a página inteira levava de 6 a 26 min por mensagem do dono; editar a anterior, poucos.
       ...(extras.designAnterior ? [
-        `A versão anterior da tela está em \`${extras.designAnterior}\`: copie esse arquivo para design.html e edite a cópia. ` +
+        `A versão anterior da tela está em \`${extras.designAnterior}\`: ${card.exigePlano === true ? "leia esse arquivo e grave o design.html a partir dele" : "copie esse arquivo para design.html e edite a cópia"}. ` +
           "Nesta rodada mude só o que o dono apontou; o resto fica igual, byte a byte, sempre que der. " +
           "Não gere a página de novo nem refaça os estados que não mudaram, e não tire print de todos os estados: confira só as partes que mudaram.",
       ] : []),

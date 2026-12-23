@@ -88,11 +88,33 @@ export function configuracaoDaConferencia({ ajudantes = null, node }) {
   };
 }
 
+// Onde o motor e a conta guardam token, em qualquer pasta do servidor. As skills da conta (~/.claude/skills) seguem legíveis.
+const SEM_TOKEN_DO_MOTOR = ["Read(//**/.env)", "Read(//**/.env.*)", "Read(//**/.credentials.json)", "Read(//**/.claude.json)", "Read(~/.claude.json)", "Read(~/.claude/projects/**/*.jsonl)", "Read(//**/.ssh/**)", "Read(~/.ssh/**)",
+  "Read(//**/.git-credentials)", "Read(//**/.netrc)", "Read(//**/_netrc)", "Read(//**/GitHub CLI/**)", "Read(//**/.openclaw/**)", "Read(//**/brain-mcp-*/**)", "Read(//**/canal-interno.json)", "Read(//dev/fd/**)"];
+
 // O chat do Desenvolvedor que cuida das tarefas: só lê, e as mudanças vão para a equipe pelas tools tarefa_*. O `deny` ganha do `allow` e
-// vale também nos ajudantes. As conexões seguem com o hook de aprovação que já vinha na sessão.
-export function configuracaoDoChatDeTarefas(sessao) {
-  const base = configuracaoDaSessao({ ...sessao, escrita: false });
-  return { ...base, permissions: { allow: [...base.permissions.allow, "mcp__tarefas__*"], deny: [...new Set([...base.permissions.deny, "PowerShell", "NotebookEdit"])] } };
+// vale também nos ajudantes. As conexões seguem com o hook de aprovação que já vinha na sessão. O `Read` do allow abre o servidor inteiro:
+// `estado/` e `config/` da `raiz` são do sistema (PASTAS_INTERNAS, ops/comum/caminhos.mjs) e guardam os tokens do motor.
+export function configuracaoDoChatDeTarefas({ raiz, ...sessao }) {
+  const base = configuracaoDaSessao({ ...sessao, escrita: false }), daRaiz = ["estado/**", "config/**", ".env"].map((p) => `Read(${dentroDe(raiz)}/${p})`);
+  return { ...base, permissions: { allow: [...base.permissions.allow, "mcp__tarefas__*"], deny: [...new Set([...base.permissions.deny, "PowerShell", "NotebookEdit", ...SEM_TOKEN_DO_MOTOR, ...daRaiz])] } };
+}
+
+// Etapa de um card do chat antes de o dono aprovar o plano: o pedido pode ter saído de um texto que o chat leu, e ninguém o confirmou. Sem
+// terminal, rede nem MCP (uma conexão pode ter terminal remoto); gravar não está no allow: quem decide é so-na-pasta.mjs, no hook e no painel.
+// `disableSkillShellExecution`: o texto de uma skill pode trazer comando para rodar ao abrir. A pasta do card fica em estado/, então aqui os
+// arquivos com token são negados um a um.
+export function configuracaoDoPlano({ ajudantes = null, node, hook, pasta, raiz }) {
+  const aj = hooksDosAjudantes({ ajudantes, node }), daRaiz = ["estado/*.json", "estado/*.log", "estado/conexoes/**", "estado/delegacoes/**", "estado/backups/**", "estado/claude-code/**", "estado/turnos-do-chat/**", "config/**", ".env"];
+  const trava = { matcher: "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|WebFetch|WebSearch|mcp__.*", hooks: [{ type: "command", command: `${[node, hook, "--pasta", pasta].map(aspas).join(" ")} || exit 2` }] };
+  return {
+    permissions: {
+      allow: ["Read", "Glob", "Grep", ...(ajudantes ? ["Agent"] : [])],
+      deny: ["Bash", "PowerShell", "NotebookEdit", "WebFetch", "WebSearch", "mcp__*", ...SEM_SEGREDO.filter((r) => r.startsWith("Read(")), ...SEM_TOKEN_DO_MOTOR, ...daRaiz.map((p) => `Read(${dentroDe(raiz)}/${p})`)],
+    },
+    hooks: { ...aj, PreToolUse: [trava, ...(aj.PreToolUse ?? [])] },
+    disableSkillShellExecution: true,
+  };
 }
 
 // Sessão do `claude` de uma rotina por evento (revisão de PR sem ninguém olhando; Task 2.3). Só leitura e Bash, e o Bash passa
