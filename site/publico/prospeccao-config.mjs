@@ -1,5 +1,5 @@
 // Configurar da Prospecção: quatro linhas (WhatsApp, Envio, Nichos, Preços) e o Avançado fechado. O bloco do agente
-// (ritmo, preços, ensaio, modelo, fila, busca, lembrete) vai no Salvar da página, por `estado()`; a conexão, o envio, os
+// (ritmo, preços, ensaio, modelo, fila, busca, lembrete) vai no Salvar da janela, por `estado()`; a conexão, o envio, os
 // nichos, as listas e o print têm rota própria. Nome de nicho e lista são dado: entram por textContent ou value, nunca
 // como HTML. Os textos das mensagens e o nicho novo são pela conversa do agente.
 import { enviar, pegar } from './agente-api.mjs';
@@ -214,7 +214,7 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
     return dentro;
   }
 
-  // ---------- o bloco do agente: vai no Salvar da página ----------
+  // ---------- o bloco do agente: vai no Salvar da janela ----------
   const doBloco = {};
   function noBloco(c, valor, pai, abrir) {
     doBloco[c.chave] = { ...c, abrir }; c.por(valor);
@@ -437,7 +437,7 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
       dica: 'Separe por vírgula, por exemplo 997, 847, 767.' }), cob.escada, campos, abrir);
     noBloco(campo({ chave: 'mensalidade', rotulo: 'Mensalidade (em reais)', controle: inteiro(0, 100000), ler: numero }), cob.mensalidade, campos, abrir);
     noBloco(campo({ chave: 'entradaPct', rotulo: 'Entrada (% do valor)', controle: inteiro(1, 100), ler: numero }), cob.entradaPct, campos, abrir);
-    campos.append(el('p', 'pc-dica', 'Vale ao clicar no Salvar do fim da página.'));
+    campos.append(el('p', 'pc-dica', 'Vale ao clicar em Salvar.'));
     pintarPrecos = () => {
       const valores = tentarLer('escada', cob.escada).filter((v) => Number.isFinite(v) && v > 0), lista = valores.length ? valores : cob.escada;
       const mensalidade = tentarLer('mensalidade', cob.mensalidade), entradaPct = tentarLer('entradaPct', cob.entradaPct), maior = Math.max(...lista);
@@ -617,9 +617,9 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
     estado: () => ({ prospeccao: comBloco(blocoBase(), paraBloco(daTela())) }),
     mostrar: (sim) => { raiz.hidden = !sim; },
     travar: (sim) => { tudo.disabled = sim; },
-    // O que dizer depois do Salvar da página, se o Avançado ainda tem lista por salvar.
+    // O que dizer depois do Salvar da janela, se o Avançado ainda tem lista por salvar.
     falta: () => (formas.some((f) => f.sujo()) ? 'Salvo. Ainda falta salvar em Avançado.' : ''),
-    // A recusa do Salvar da página que fala de um campo daqui: vai para ele e devolve true.
+    // A recusa do Salvar da janela que fala de um campo daqui: vai para ele e devolve true.
     apontar(texto) {
       const { campo: chaveDoCampo, frase } = campoDoErro(texto), c = doBloco[chaveDoCampo];
       if (!c) return false;
