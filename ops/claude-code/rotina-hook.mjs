@@ -39,11 +39,12 @@ function principal() {
         import("../aprovacao/autonomia.mjs"), import("../aprovacao/autonomia-banco.mjs"), import("../operacao/uso.mjs"), import("../aprovacao/crons.mjs"),
       ]);
       if (e.hook_event_name === "PostToolUseFailure") { await usoFalhou(raiz, e.tool_use_id); return process.exit(0); }
+      const pastas = [cwd, ...(cabeca ? [cabeca] : [])];
       // O registro só abre se precisar pedir: leitura e negação não tocam no banco.
       const banco = bancoPreguicoso({ raiz });
       const aoPassar = ({ toolName, params, passou, conta }) => registrarUso(raiz, { pessoa: pessoaDaEntrada(entrada), tipo: "tool", alvo: toolName, modo: "escrita", resultado: "ok", args: params, passou, conta, destino: alvo ? `${alvo.slug}#${alvo.numero}` : null, chamada: e.tool_use_id });
-      const esperar = (o) => esperarAprovacao({ registro: registroNoBanco(banco), autonomia: autonomiaDe({ raiz, banco: naTabela(banco) }), aoPassar, entrada, sessao, pessoas: lerPessoas(raiz), lerAgentes: () => lerAgentes(raiz), lerCrons: () => lerCrons(raiz), raiz, ...o });
-      const r = await decidirComando({ comando, alvo, pastas: [cwd, ...(cabeca ? [cabeca] : [])], cwd, sessao, cron, esperar });
+      const esperar = (o) => esperarAprovacao({ registro: registroNoBanco(banco), autonomia: autonomiaDe({ raiz, banco: naTabela(banco), trabalho: { pastas, cwd } }), aoPassar, entrada, sessao, pessoas: lerPessoas(raiz), lerAgentes: () => lerAgentes(raiz), lerCrons: () => lerCrons(raiz), raiz, ...o });
+      const r = await decidirComando({ comando, alvo, pastas, cwd, sessao, cron, esperar });
       if (!r.passa) return negar(r.motivo);
       process.exit(0);
     } catch (erro) { negar(`rotina: erro ao decidir o comando (${erro?.message ?? erro}).`); }

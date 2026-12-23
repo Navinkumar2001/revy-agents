@@ -700,6 +700,15 @@ function classificarLocal(cmd, ctx) {
   return passa();
 }
 
+// Para quem decide com o agente ligado (ops/aprovacao/tres-casos-comando.mjs): os arquivos e pastas que um comando de leitura abre, ou
+// null quando ele não é só leitura das `pastas`. Só o texto: link simbólico é com quem chama.
+export function lidosPorEle(cmd, { pastas = [], cwd = null } = {}) {
+  const [nome = "", ...args] = cmd.palavras.map((w) => w.valor);
+  if (args.some((a) => a.length > 4096) || classificarLocal(cmd, { pastas: pastas.map(normal), cwd: cwd && normal(cwd) }).decisao !== "passa") return null;
+  const isentos = nome === "grep" || nome === "rg" ? padroesDoGrep(nome, args) : new Set();
+  return args.filter((a, k) => !isentos.has(k) && !a.startsWith("-") && !(/^[+-]?\d+[a-zA-Z]?$/.test(a) && /^-/.test(args[k - 1] ?? "")));
+}
+
 // ---- Um comando simples ---------------------------------------------------------------------------------------------
 
 const SAIDA = new Set([">", ">>", ">|", "&>", "&>>", "<>"]);

@@ -102,14 +102,14 @@ const partesDe = (nome) => { const [, servidor = "", bruta = nome] = /^(.+?)__(.
 
 /**
  * null quando a ação passa sem perguntar; senão o tema (DINHEIRO, APAGAR, ACESSO) ou DUVIDA. `dica`: { nome, descricao, destrutiva }
- * do app, quando existe; `nome` é o da ferramenta com as maiúsculas, que o gateway tira.
+ * do app, quando existe; `nome` é o da ferramenta com as maiúsculas, que o gateway tira. `trabalho`: a pasta da rotina de evento.
  */
-export function casoQuePergunta(toolName, params = {}, dica = null) {
+export function casoQuePergunta(toolName, params = {}, dica = null, trabalho = null) {
   const nome = String(toolName ?? ""), p = params && typeof params === "object" ? params : {};
   if (nome.length > 1000) return DUVIDA;
   const nav = /^playwright__browser_(.+)$/s.exec(nome);
   if (nav) return doNavegador(nav[1], p);
-  if (nome === "github__comando") return doComando(String(p.comando ?? ""));
+  if (nome === "github__comando") return doComando(String(p.comando ?? ""), trabalho);
   const { servidor, bruta } = partesDe(nome), daComposio = /^composio(_|$)/i.test(servidor);
   const slug = palavrasDoNome(dica?.nome ?? bruta.replace(/^acao_/i, "")), app = daComposio ? slug[0] ?? "" : servidor.toLowerCase();
   const semApp = daComposio ? slug.slice(1) : slug, j = semApp.join(" ");

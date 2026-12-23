@@ -22,9 +22,9 @@ export const nomeDaAcao = (toolName) => String(toolName ?? "").toLowerCase().rep
 
 /**
  * `banco`: autonomia-banco.mjs (`naTabela` ou `emMemoria`). `agentes()`: config/agentes.json, só para saber se o agente existe e
- * quando nasceu. `contaDe`: conta-da-acao.mjs. `dicaDe`: dicas.mjs.
+ * quando nasceu. `contaDe`: conta-da-acao.mjs. `dicaDe`: dicas.mjs. `trabalho`: { pastas, cwd, raiz }, na rotina de evento.
  */
-export function criarAutonomia({ agentes, banco, contaDe = async () => null, dicaDe = () => null }) {
+export function criarAutonomia({ agentes, banco, contaDe = async () => null, dicaDe = () => null, trabalho = null }) {
   return {
     /**
      * { passa, modo, sempre, conta }.
@@ -51,7 +51,7 @@ export function criarAutonomia({ agentes, banco, contaDe = async () => null, dic
       // "Sempre deixar" é por ação e por conta. Mensagem do WhatsApp pessoal só sai sem "sim" com o agente ligado.
       if (!todosLigados && (!conta || !/__/.test(String(toolName)) || ENVIO_WHATSAPP.test(String(toolName)))) return pede;
       // Só aqui se lê a chamada: com o agente desligado, e sem o que oferecer, o texto dela não muda nada.
-      if (casoQuePergunta(toolName, params, dicaDe(toolName))) return pede;
+      if (casoQuePergunta(toolName, params, dicaDe(toolName), trabalho)) return pede;
       if (todosLigados) return { ...pede, passa: true, modo: SOZINHO };
       const liberado = (q) => ligado(q) || estado.sempre.some((s) => chaveDoAgente(s) === chaveDoAgente(q) && s.conta === conta.id && s.acao === acao);
       if (quem.every(liberado)) return { ...pede, passa: true, modo: "sempre" };
@@ -73,4 +73,4 @@ export function criarAutonomia({ agentes, banco, contaDe = async () => null, dic
 }
 
 // A de verdade, igual nos dois motores.
-export const autonomiaDe = ({ raiz, banco }) => criarAutonomia({ agentes: () => lerAgentes(raiz), banco, contaDe: contaDaAcao(raiz), dicaDe: dicaDaTool(raiz) });
+export const autonomiaDe = ({ raiz, banco, trabalho = null }) => criarAutonomia({ agentes: () => lerAgentes(raiz), banco, contaDe: contaDaAcao(raiz), dicaDe: dicaDaTool(raiz), trabalho: trabalho && { ...trabalho, raiz } });

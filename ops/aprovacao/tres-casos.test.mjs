@@ -133,7 +133,7 @@ test("navegador: enviar passa; comprar, apagar, senha, confirmação vaga e cód
 
 test("comando da rotina de evento: comentar e juntar passam; apagar, forçar, acesso e o que não dá para ler pedem", () => {
   const cmd = (comando) => casoQuePergunta("github__comando", { comando, sessao: "s", cron: "c" });
-  for (const c of ["gh pr comment 5 --body 'delete the password, pay now'", "gh pr merge 5 --squash", "gh pr edit 5 --title 'x'", "gh issue create --title a --body b", "cat a.md | gh pr comment 5 -F -", "git push origin novo"]) assert.equal(cmd(c), null, c);
+  for (const c of ["gh pr comment 5 --body 'delete the password, pay now'", "gh pr merge 5 --squash", "gh pr edit 5 --title 'x'", "gh issue create --title a --body b", "git push origin novo"]) assert.equal(cmd(c), null, c);
   for (const c of ["gh repo delete x/y --yes", "gh pr merge 5 --delete-branch", "gh pr merge 5 -d", "git push --force origin main", "git push origin :velho", "gh api -X DELETE repos/x/y/git/refs/heads/z", "git branch -D x"]) assert.equal(cmd(c), APAGAR, c);
   for (const c of ["gh secret set A --body b", "gh repo edit x/y --visibility public", "gh api -X PUT repos/x/y/branches/main/protection", "gh pr comment 5 -R git@fora.com:x/y --body a"]) assert.equal(cmd(c), ACESSO, c);
   for (const c of ["gh pr comment 5 --body \"$(cat x)\"", "python x.py", "gh extension install x/y", "gh api repos/x/y --input a.json", "gh pr comment 'x"]) assert.equal(cmd(c), DUVIDA, c);

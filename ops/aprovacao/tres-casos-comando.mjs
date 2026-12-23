@@ -1,6 +1,10 @@
 // O comando da rotina de evento (`gh` e `git`) nos três temas. Ao contrário das outras ferramentas, aqui a lista é do que passa: o
 // `gh api` alcança tudo que o login do GitHub alcança, e nem o nome nem as palavras dizem o que ele faz. Fora da lista, pergunta.
-import { apiEscreve, destinoDoGhPermitido, ehGraphql, endpoint, lerApi, lerShell, posicionais } from "../claude-code/rotina-gh.mjs";
+//
+// O que ele lê e o que sai da máquina (gist, release, `--body-file`, pipe, `git commit -F`) só passa quando é arquivo da pasta do
+// trabalho (arquivo-do-trabalho.mjs). Sem saber qual é a pasta, pergunta.
+import { apiEscreve, destinoDoGhPermitido, ehGraphql, endpoint, lerApi, lerShell, lidosPorEle, posicionais } from "../claude-code/rotina-gh.mjs";
+import { leitorDoTrabalho, temSegredo } from "./arquivo-do-trabalho.mjs";
 import { ACESSO, APAGAR, DUVIDA, palavras, temaDe } from "./tres-casos-palavras.mjs";
 
 const MAIOR = 20_000; // comando maior que isto não é lido, e pergunta
@@ -37,6 +41,25 @@ const GH_LIVRE = {
   pr: /^(comment|create|edit|close|reopen|ready|review|merge|list|view|diff|checks|status|checkout|update-branch)$/, issue: /^(comment|create|edit|close|reopen|list|view|status|develop|pin|unpin)$/,
   run: /^(list|view|rerun|watch|download|cancel)$/, workflow: /^(list|view|run)$/, repo: /^(list|view|clone|create|edit|sync|fork)$/, release: /^(list|view|create|upload|download|edit)$/, label: /^(list|create|edit)$/, gist: /^(list|view|create)$/, search: /./, status: /^$/, browse: /./,
 };
+// As opções que levam um arquivo. No release e no gist, o que sobra depois da ação é anexo: `pula` são as palavras antes deles (a tag)
+// e `valor`, as opções que levam outra coisa.
+const DE_ARQUIVO = { "--body-file": "arquivo", "--notes-file": "arquivo", "-F": "arquivo", "--recover": "arquivo" };
+const DE_ARQUIVO_EM = { pr: { "-T": "arquivo", "--template": "arquivo" }, repo: { "-s": "pasta", "--source": "pasta" } };
+const ANEXA = { "release create": { pula: 1, valor: /^(-[tnR]|--(title|notes|target|notes-start-tag|discussion-category|repo))$/ }, "release upload": { pula: 1, valor: /^(-R|--repo)$/ }, "gist create": { pula: 0, valor: /^(-[df]|--(desc|filename))$/ } };
+function arquivosDoGh(sub, acao, args, depois) {
+  const opcoes = { ...DE_ARQUIVO, ...(Object.hasOwn(DE_ARQUIVO_EM, sub ?? "") && DE_ARQUIVO_EM[sub]) }, saida = [], tipo = (x) => (Object.hasOwn(opcoes, x) ? opcoes[x] : null);
+  args.forEach((x, i) => {
+    const eq = x.indexOf("=");
+    if (tipo(x)) saida.push({ i: i + 1, valor: args[i + 1] ?? "", tipo: tipo(x) });
+    else if (eq > 0 && tipo(x.slice(0, eq))) saida.push({ i: -1, valor: x.slice(eq + 1), tipo: tipo(x.slice(0, eq)) });
+  });
+  const anexa = Object.hasOwn(ANEXA, `${sub} ${acao}`) ? ANEXA[`${sub} ${acao}`] : null, soltas = [];
+  if (anexa) for (let i = depois + 1; i < args.length; i++) {
+    if (anexa.valor.test(args[i]) || tipo(args[i])) i++;
+    else if (args[i] === "-" || !args[i].startsWith("-")) soltas.push({ i, valor: sub === "release" ? args[i].split("#")[0] : args[i], tipo: "arquivo" }); // no release, `arquivo#rótulo`
+  }
+  return [...saida, ...soltas.slice(anexa?.pula ?? 0)];
+}
 const DE_TEXTO = /^(--(body|title|notes|message|description|comment|subject)|-[btmn])$/, TEXTO_JUNTO = /^--(body|title|notes|message|description|comment|subject)=/;
 const LETRA_COM_TEXTO = /[btFRBHlq]/; // no grupo de letras (`-sd`), o que vem depois destas é o valor delas
 function apagaABranch(w) {
@@ -46,10 +69,9 @@ function apagaABranch(w) {
   for (const l of m[1]) { if (l === "d") return true; if (LETRA_COM_TEXTO.test(l)) return false; }
   return false;
 }
-const ARQUIVO_DA_PASTA = /^(-|(?!\.)[\w][\w.-]*(\/[A-Za-z0-9_][\w.-]*)*)$/;
-function doGh(w) {
-  const args = w.slice(1), [sub, acao] = posicionais(args);
-  const semTexto = args.filter((x, i) => !DE_TEXTO.test(args[i - 1] ?? "") && !TEXTO_JUNTO.test(x)), opcoes = args.filter((x) => /^--?[A-Za-z]/.test(x) && !TEXTO_JUNTO.test(x));
+function doGh(w, ehDoTrabalho) {
+  const args = w.slice(1), [sub, acao, , iAcao] = posicionais(args), arquivos = arquivosDoGh(sub, acao, args, iAcao);
+  const semTexto = args.filter((x, i) => !arquivos.some((a) => a.i === i) && !DE_TEXTO.test(args[i - 1] ?? "") && !TEXTO_JUNTO.test(x)), opcoes = args.filter((x) => /^--?[A-Za-z]/.test(x) && !TEXTO_JUNTO.test(x));
   if (sub === "api") return args[0] === "api" ? daApi(args.slice(1)) : DUVIDA;
   if (opcoes.some(apagaABranch) || opcoes.some((x) => /^--(force|clobber)(=|$)/.test(x))) return APAGAR;
   const nomes = opcoes.filter((x) => !/^--remove-(label|assignee|reviewer|milestone|project)(=|$)/.test(x)).map((x) => x.split("=")[0]).flatMap(palavras), tema = temaDe(nomes);
@@ -59,46 +81,96 @@ function doGh(w) {
   if (!Object.hasOwn(GH_LIVRE, sub ?? "") || !GH_LIVRE[sub].test(acao ?? "")) return temaDe(palavras(`${sub} ${acao}`)) ?? DUVIDA;
   if (acao === "create" && sub === "repo" && !opcoes.some((x) => /^--(private|internal)$/.test(x))) return ACESSO; // sem isso, nasce público
   if (acao === "edit" && args.some((x, i) => (/^(--(body|title|notes)|-[btn])$/.test(x) && !(args[i + 1] ?? "").trim()) || /^--(body|title|notes)=\s*$/.test(x))) return APAGAR;
-  const arquivo = args.flatMap((x, i) => (/^(--(body|notes)-file|-F)$/.test(x) ? [args[i + 1] ?? ""] : /^--(body|notes)-file=/.test(x) ? [x.slice(x.indexOf("=") + 1)] : []));
-  return arquivo.every((x) => ARQUIVO_DA_PASTA.test(x)) ? null : DUVIDA; // arquivo de fora da pasta iria para o GitHub
+  if (args.includes("--")) return DUVIDA; // depois dele, nome que começa com `-` também é arquivo
+  return arquivos.every((a) => (a.valor === "-" && a.tipo === "arquivo") || ehDoTrabalho(a.valor) === a.tipo) ? null : DUVIDA; // arquivo de fora iria para o GitHub
 }
 
 // ---- git ----
 const NOME = /^(?!-)[\w][\w./-]*(:[\w][\w./-]*)?$/; // branch, remoto ou `origem:destino`; endereço e `+forçado` ficam de fora
-const so = (opcoes) => (r) => r.every((x) => opcoes.test(x) || NOME.test(x));
+const so = (opcoes) => (r) => r.every((x) => opcoes.test(x) || (NOME.test(x) && !/(^|\/)\.\.(\/|$)/.test(x))); // com `../`, o diff lê arquivo de fora
 const GIT_LIVRE = {
   status: () => true, log: so(/^--?(oneline|stat|n\d*|\d+|p|graph|all)$/), show: so(/^--?(stat|oneline|name-only)$/), diff: so(/^--?(stat|cached|staged|name-only)$/), add: () => true, commit: () => true,
   fetch: so(/^(-q|--(all|tags|quiet))$/), pull: so(/^(-q|--(rebase|ff-only|quiet))$/), push: so(/^(-[uqv]+|--(set-upstream|quiet|verbose|tags|follow-tags|porcelain|dry-run))$/),
   branch: so(/^(-[arv]+|--(all|remotes|list|show-current))$/), checkout: (r) => r[0] === "-b" && r.slice(1).every((x) => NOME.test(x)), switch: so(/^(-c|--create)$/), merge: so(/^--(ff-only|no-ff|no-edit|squash)$/),
 };
-function doGit(w) {
+// A mensagem que vem de arquivo (`-F`, `-t`) vai junto no push. O git aceita a opção longa abreviada e a curta no meio do grupo.
+function arquivosDoCommit(r) {
+  const saida = [];
+  for (let i = 0; i < r.length; i++) {
+    const x = r[i], eq = x.indexOf("=");
+    if (x === "--") break;
+    if (/^--(fil|te|pathspec-f)/.test(x)) saida.push(eq > 0 ? x.slice(eq + 1) : r[++i] ?? "");
+    else if (/^--(message|author|date|cleanup|trailer|fixup|squash|reuse-message|reedit-message)$/.test(x)) i++;
+    else if (/^-[A-Za-z]/.test(x)) for (let j = 1; j < x.length; j++) {
+      if (!/[mFtcC]/.test(x[j])) continue;
+      const valor = x.slice(j + 1) || (r[++i] ?? "");
+      if (/[Ft]/.test(x[j])) saida.push(valor);
+      break;
+    }
+  }
+  return saida;
+}
+function doGit(w, ehDoTrabalho, c) {
   const [sub = "", ...r] = w.slice(1);
+  if (/^(add|commit)$/.test(sub) && c.palavras.some((x) => x.til || (x.glob && !x.curinga))) return DUVIDA;
+  if (sub === "add" && r.some((x) => /^(-[A-Za-z]*f|--(f|pathspec-f))/.test(x) || temSegredo(x) || /(^|\/)\.[^/]*[*?[]/.test(x))) return DUVIDA; // o arquivo que o repositório deixa de fora iria no push
+  if (sub === "commit" && !arquivosDoCommit(r).every((x) => x === "-" || ehDoTrabalho(x) === "arquivo")) return DUVIDA;
   if (Object.hasOwn(GIT_LIVRE, sub) && GIT_LIVRE[sub](r)) return null;
   if (/^(push|reset|clean|restore|rebase|checkout|switch|stash|branch|tag|reflog|gc|filter-branch|update-ref|rm)$/.test(sub)) return APAGAR; // força, apaga ou descarta
   return /^(remote|config|credential)$/.test(sub) ? ACESSO : temaDe(palavras(sub)) ?? DUVIDA;
 }
 
 // `$X` e crase: o que vai rodar não está escrito aqui. Entre aspas e no texto que se publica, `$5` é só texto.
-const SUBSTITUI = /\$\(|`/;
+const SUBSTITUI = /\$[A-Za-z_{(]|`/, semEscape = (t) => t.replace(/\\./gs, "");
 function troca(p, i, todas) {
   if (!p.expande) return false;
-  if (SUBSTITUI.test(p.cru)) return true;
+  if (SUBSTITUI.test(semEscape(p.cru))) return true;
   const texto = DE_TEXTO.test(todas[i - 1]?.valor ?? "") || /^(--)?(body|title|notes|message)=/.test(p.valor);
   return !(texto && /^[\w=-]*"[^"]*"$/.test(p.cru));
 }
 
-/** null: passa. Senão o tema, ou DUVIDA. */
-export function doComando(comando) {
+// ---- leitura ----
+const LE = /^(ls|cat|head|tail|wc|grep|rg|echo|pwd)$/;
+const VIRA_OUTRA = (x) => x.til || x.curinga || (x.glob && /[{][^}]*(,|\.\.)/.test(x.cru)); // `~`, `*` e `{a,b}`: o bash troca antes de rodar
+// Segue link para fora, ou abre a pasta inteira sem dizer qual.
+const SEGUE_LINK = { grep: /^(-[A-Za-z]*R|--deref)/, rg: /^(-[A-Za-z]*L|--follow)/ }, PASTA_TODA = /^(-[A-Za-z]*r|--recursive|--directories|-[A-Za-z]*d)/;
+/** O que o comando de leitura pode fazer: { tema } quando pergunta; senão { publica }, se o que ele mostra pode sair da máquina. */
+function daLeitura(c, w, ehDoTrabalho, trabalho, entradaLimpa) {
+  if (c.palavras.some(VIRA_OUTRA)) return { tema: DUVIDA };
+  if (w[0] === "echo" || w[0] === "pwd") return { publica: w[0] === "echo" };
+  const lidos = lidosPorEle(c, trabalho ?? {});
+  if (!lidos || lidos.length > 200) return { tema: DUVIDA };
+  const abertos = lidos.filter((x) => x !== "-").map(ehDoTrabalho), todaAPasta = w.slice(1).some((x) => PASTA_TODA.test(x));
+  if (abertos.includes(null) || w.slice(1).some((x) => SEGUE_LINK[w[0]]?.test(x))) return { tema: DUVIDA };
+  if (!abertos.length && (w[0] === "ls" || w[0] === "rg" || todaAPasta) && ehDoTrabalho(".") !== "pasta") return { tema: DUVIDA };
+  const daEntrada = w[0] !== "rg" && !(w[0] === "grep" && todaAPasta) && (c.pipe || c.redirs.some((r) => r.op.startsWith("<")));
+  return { publica: w[0] !== "ls" && entradaLimpa && (abertos.length ? abertos.every((x) => x === "arquivo") : daEntrada) };
+}
+const MUDA_A_PASTA = (w) => (w[0] === "git" ? /^(pull|merge|checkout|switch)$/.test(w[1]) : w[0] === "gh" && /^(checkout|clone|sync|download)$/.test(posicionais(w.slice(1))[1] ?? ""));
+
+/** null: passa. Senão o tema, ou DUVIDA. `trabalho`: { pastas, cwd, raiz } da rotina; sem ele, arquivo nenhum passa. */
+export function doComando(comando, trabalho = null) {
   if (comando.length > MAIOR) return DUVIDA;
   let lista;
   try { lista = lerShell(comando); } catch { return DUVIDA; }
+  const noDisco = leitorDoTrabalho(trabalho ?? {});
+  let mudou = false, publica = true; // `publica`: o que vem pelo pipe pode sair da máquina
+  const ehDoTrabalho = (x) => (mudou ? null : noDisco(x)); // depois de trocar os arquivos, o que se olhou aqui já não vale
   for (const c of lista) {
-    if (c.palavras.some(troca) || c.heredocs.some((h) => !h.citado && SUBSTITUI.test(h.corpo ?? ""))) return DUVIDA;
+    if (c.palavras.some(troca) || c.heredocs.some((h) => !h.citado && SUBSTITUI.test(semEscape(h.corpo ?? "")))) return DUVIDA;
     if (c.redirs.some((r) => r.op.includes(">") && !/^(\/dev\/null|\d)$/.test(r.alvo.valor))) return DUVIDA; // grava em arquivo
-    const w = c.palavras.map((x) => String(x.valor ?? ""));
-    if (/^(ls|cat|head|tail|wc|grep|rg|echo|pwd)$/.test(w[0])) continue; // só lê
-    const tema = w[0] === "gh" ? doGh(w) : w[0] === "git" ? doGit(w) : DUVIDA; // programa solto: o nome não diz o que ele faz
+    if (c.redirs.some((r) => (r.op === "<<<" && r.alvo.expande) || (r.op === "<&" && !/^[\d-]$/.test(r.alvo.valor)) || (r.op === "<" && r.alvo.cru !== "/dev/null" && (r.alvo.expande || VIRA_OUTRA(r.alvo) || ehDoTrabalho(r.alvo.valor) !== "arquivo")))) return DUVIDA;
+    const w = c.palavras.map((x) => String(x.valor ?? "")), entradaLimpa = !c.pipe || publica;
+    if (LE.test(w[0])) {
+      const l = daLeitura(c, w, ehDoTrabalho, trabalho, entradaLimpa);
+      if (l.tema) return l.tema;
+      publica = l.publica;
+      continue;
+    }
+    const tema = w[0] === "gh" ? doGh(w, ehDoTrabalho) : w[0] === "git" ? doGit(w, ehDoTrabalho, c) : DUVIDA; // programa solto: o nome não diz o que ele faz
     if (tema) return tema;
+    if (!entradaLimpa || (w[0] === "gh" && c.palavras.some(VIRA_OUTRA))) return DUVIDA; // publicaria o que não é do trabalho
+    mudou ||= MUDA_A_PASTA(w); publica = true;
   }
   return null;
 }
