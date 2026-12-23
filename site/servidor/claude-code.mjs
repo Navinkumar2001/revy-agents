@@ -1032,6 +1032,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   // conversa, sessão nova por execução, nunca livre nem esteira: --restricted, --strict-mcp-config sem MCP, dontAsk e
   // --tools TOOLS_ROTINA (execucao.mjs). Read/Glob/Grep ficam presos ao cwd e aos extraDirs pelo --restricted; o Bash, ao hook
   // da rotina nas settings. `safe.bareRepository=explicit` pelo ambiente: um repositório plantado pela PR não roda a config dele.
+  // `core.symlinks=false` também: o link que a PR traz vira arquivo de texto no checkout, no merge e no clone (a worktree já nasce
+  // assim, repos.mjs), e ler por ele não chega a arquivo de fora. O ambiente ganha da config do repositório; `git -c` pede.
   async function rodarRotina(pedido = {}) {
     const fora = Object.keys(pedido).find((k) => !CAMPOS_DA_ROTINA.includes(k));
     if (fora) throw new Error(`rodarRotina: campo desconhecido ${fora}`);
@@ -1056,7 +1058,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     try {
       const r = await rodar({ bin, binArgs, cwd: base, texto, sessao: randomUUID(), primeira: true, settings, leitura: false, livre: false, esteira: false, ferramentas: TOOLS_ROTINA, sistema,
         mcpConfig: null, provedor: null, modelo: null, ajudantes: false, pluginDirs: [PASTA_SUPERPOWERS], extraDirs: cabecas, tempoMax: TEMPO_MAX_CLAUDE_MS, sinal,
-        env: somarConfigGit({ ...envConta, GH_TOKEN: ghToken }, [['safe.bareRepository', 'explicit']]) });
+        env: somarConfigGit({ ...envConta, GH_TOKEN: ghToken }, [['safe.bareRepository', 'explicit'], ['core.symlinks', 'false']]) });
       guardarUso(r?.janelas);
       if (!r || typeof r !== 'object') return r;
       return { ...r, texto: limpar(r.texto), erro: limpar(r.erro), ...(Array.isArray(r.textos) && { textos: r.textos.map(limpar) }) };

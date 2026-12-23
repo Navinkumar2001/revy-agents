@@ -57,9 +57,9 @@ test('hook: --cwd e --cabeca precisam ser absolutos, existentes e sem ..', (t) =
 });
 
 test('hook: pastas vêm só da linha de comando: leitura absoluta fora delas não passa sem pedir', (t) => {
-  const dir = pasta(t);
+  const dir = pasta(t), raiz = pasta(t); // a base da rotina nunca é a pasta do brain (conferirBaseDaRotina)
   // dentro das pastas passa; /proc nega por regra; o JSON do hook com cwd/pastas não muda nada
-  assert.equal(chamar(argv(dir), bash(`ls ${dir.replace(/\\/g, '/')}`)).status, 0);
+  assert.equal(chamar(argv(dir, { raiz }), bash(`ls ${dir.replace(/\\/g, '/')}`)).status, 0);
   const r = chamar(argv(dir), { ...bash('cat /proc/self/environ'), cwd: '/', pastas: ['/'] });
   assert.equal(r.status, 2);
 });

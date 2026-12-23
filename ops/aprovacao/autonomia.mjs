@@ -15,6 +15,7 @@ import { ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { chaveDoAgente, SOZINHO } from "./autonomia-banco.mjs";
 import { contaDaAcao } from "./conta-da-acao.mjs";
 import { dicaDaTool } from "./dicas.mjs";
+import { perguntaALer } from "./tres-casos-comando.mjs";
 import { casoQuePergunta, casoSemCartao } from "./tres-casos.mjs";
 
 // O nome da ação na lista do "Sempre deixar": sem a entrada no nome do servidor, e em minúsculas (o gateway muda a caixa).
@@ -68,6 +69,17 @@ export function criarAutonomia({ agentes, banco, contaDe = async () => null, dic
         const todos = agentes(), ids = [...new Set([agenteDaEntrada(entrada), ...(espera() ?? [])])].filter((id) => Object.hasOwn(todos, id));
         return (await banco.estado(ids.map((id) => ({ agente: id, nascido: String(todos[id].criadoEm ?? "") })))).ligados.size > 0;
       } catch { return false; }
+    },
+    /**
+     * O comando de leitura da rotina, que passa sem cartão, deve perguntar? Só com o agente ligado, e só quando ele leria fora da
+     * pasta do trabalho (perguntaALer). Banco fora: pergunta, porque não dá para saber se está ligado.
+     */
+    async leituraPergunta({ entrada, comando }) {
+      if (!trabalho || !perguntaALer(comando, trabalho)) return false;
+      try {
+        const todos = agentes(), id = agenteDaEntrada(entrada);
+        return Object.hasOwn(todos, id) && (await banco.estado([{ agente: id, nascido: String(todos[id].criadoEm ?? "") }])).ligados.size > 0;
+      } catch { return true; }
     },
   };
 }

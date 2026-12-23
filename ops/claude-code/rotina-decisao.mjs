@@ -39,10 +39,11 @@ export function cartaoDoComando(comando, { acao } = {}) {
   };
 }
 
-// A decisão sobre um comando. `esperar` pede e espera o "sim" (injetável nos testes). Devolve { passa, motivo? }.
-export async function decidirComando({ comando, alvo = null, pastas = [], cwd = null, sessao = null, cron, esperar }) {
+// A decisão sobre um comando. `esperar` pede e espera o "sim" (injetável nos testes). `conferir`: a leitura que passaria direto deve
+// pedir? Só com o agente ligado (autonomia.mjs, leituraPergunta). Devolve { passa, motivo? }.
+export async function decidirComando({ comando, alvo = null, pastas = [], cwd = null, sessao = null, cron, esperar, conferir = null }) {
   const c = classificar(comando, alvo, { pastas, cwd });
-  if (c.decisao === "passa") return { passa: true };
+  if (c.decisao === "passa" && !(await conferir?.(comando))) return { passa: true };
   if (c.decisao === "negar") return { passa: false, motivo: `Negado: ${c.motivo}` };
   // O cartão mostra o comando inteiro ou nada: o dono não aprova o que não viu.
   if (comando.length > MAX_COMANDO) return { passa: false, motivo: `Negado: comando longo demais para pedir o sim (mais de ${MAX_COMANDO} caracteres).` };

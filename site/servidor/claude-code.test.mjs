@@ -1667,7 +1667,9 @@ test('rodarRotina: GH_TOKEN só no env do filho, conta pela pasta, sem livre', a
   for (const k of ['mcpConfig', 'provedor', 'modelo']) assert.equal(o[k] ?? null, null, k);
   assert.equal(Boolean(o.esteira), false); assert.equal(Boolean(o.ajudantes), false);
   // safe.bareRepository=explicit pelo ambiente: repositório plantado pela PR não roda config
-  assert.equal(o.env.GIT_CONFIG_COUNT, '1'); assert.equal(o.env.GIT_CONFIG_KEY_0, 'safe.bareRepository'); assert.equal(o.env.GIT_CONFIG_VALUE_0, 'explicit');
+  assert.equal(o.env.GIT_CONFIG_COUNT, '2'); assert.equal(o.env.GIT_CONFIG_KEY_0, 'safe.bareRepository'); assert.equal(o.env.GIT_CONFIG_VALUE_0, 'explicit');
+  // core.symlinks=false: checkout, merge e clone gravam o link da PR como texto, e o `cat` dele não lê arquivo de fora
+  assert.equal(o.env.GIT_CONFIG_KEY_1, 'core.symlinks'); assert.equal(o.env.GIT_CONFIG_VALUE_1, 'false');
   // o token não aparece em nenhum outro campo do que vai ao rodar
   assert.equal(JSON.stringify({ ...o, env: { ...o.env, GH_TOKEN: null } }).includes(TOKEN_ROTINA), false);
   // não registra passo de conversa
@@ -1699,7 +1701,7 @@ test('rodarRotina com o claude-falso: --restricted, --strict-mcp-config sem --mc
   assert.equal(reg.ghToken, TOKEN_ROTINA, 'o filho recebe o GH_TOKEN');
   assert.ok(reg.ghConfig && !reg.ghConfig.includes('.config'), 'o gh do filho não acha o hosts.yml do servidor');
   assert.equal(reg.temChaveApi, false);
-  assert.deepEqual(reg.gitConfig, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.bareRepository', GIT_CONFIG_VALUE_0: 'explicit' });
+  assert.deepEqual(reg.gitConfig, { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'safe.bareRepository', GIT_CONFIG_VALUE_0: 'explicit', GIT_CONFIG_KEY_1: 'core.symlinks', GIT_CONFIG_VALUE_1: 'false' });
   assert.ok(reg.configDir.replace(/\\/g, '/').endsWith('.claude-contas/trabalho'));
   assert.equal(reg.cwd, r.cwd);
 });

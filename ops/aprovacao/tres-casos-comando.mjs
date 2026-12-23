@@ -3,8 +3,9 @@
 //
 // O que ele lê e o que sai da máquina (gist, release, `--body-file`, pipe, `git commit -F`) só passa quando é arquivo da pasta do
 // trabalho (arquivo-do-trabalho.mjs). Sem saber qual é a pasta, pergunta.
-import { apiEscreve, destinoDoGhPermitido, ehGraphql, endpoint, lerApi, lerShell, lidosPorEle, posicionais } from "../claude-code/rotina-gh.mjs";
-import { leitorDoTrabalho, temSegredo } from "./arquivo-do-trabalho.mjs";
+import { acharSegredos } from "../empresa/git-sync.mjs";
+import { apiEscreve, caminhosDaLeitura, destinoDoGhPermitido, ehGraphql, endpoint, lerApi, lerShell, lidosPorEle, posicionais } from "../claude-code/rotina-gh.mjs";
+import { arquivoComToken, leitorDoTrabalho, levaParaFora, temLinkParaFora, temSegredo, temToken } from "./arquivo-do-trabalho.mjs";
 import { ACESSO, APAGAR, DUVIDA, palavras, temaDe } from "./tres-casos-palavras.mjs";
 
 const MAIOR = 20_000; // comando maior que isto não é lido, e pergunta
@@ -39,7 +40,7 @@ function daApi(args) {
 // ---- gh ----
 const GH_LIVRE = {
   pr: /^(comment|create|edit|close|reopen|ready|review|merge|list|view|diff|checks|status|checkout|update-branch)$/, issue: /^(comment|create|edit|close|reopen|list|view|status|develop|pin|unpin)$/,
-  run: /^(list|view|rerun|watch|download|cancel)$/, workflow: /^(list|view|run)$/, repo: /^(list|view|clone|create|edit|sync|fork)$/, release: /^(list|view|create|upload|download|edit)$/, label: /^(list|create|edit)$/, gist: /^(list|view|create)$/, search: /./, status: /^$/, browse: /./,
+  run: /^(list|view|rerun|watch|download|cancel)$/, workflow: /^(list|view|run)$/, repo: /^(list|view|create|edit|sync|fork)$/, release: /^(list|view|create|upload|download|edit)$/, label: /^(list|create|edit)$/, gist: /^(list|view|create)$/, search: /./, status: /^$/, browse: /./,
 };
 // As opções que levam um arquivo. No release e no gist, o que sobra depois da ação é anexo: `pula` são as palavras antes deles (a tag)
 // e `valor`, as opções que levam outra coisa.
@@ -80,6 +81,7 @@ function doGh(w, ehDoTrabalho) {
   if (/^(extension|alias)$/.test(sub ?? "")) return DUVIDA;
   if (!destinoDoGhPermitido(semTexto)) return ACESSO; // o login do GitHub iria para outro servidor
   if (!Object.hasOwn(GH_LIVRE, sub ?? "") || !GH_LIVRE[sub].test(acao ?? "")) return temaDe(palavras(`${sub} ${acao}`)) ?? DUVIDA;
+  if (sub === "repo" && opcoes.some((x) => /^(--clone(=(?!false$)|$)|-[A-Za-z]*c)/.test(x))) return DUVIDA; // clonar traz arquivo de terceiro
   if (acao === "create" && sub === "repo" && !opcoes.some((x) => /^--(private|internal)$/.test(x))) return ACESSO; // sem isso, nasce público
   if (acao === "edit" && args.some((x, i) => (/^(--(body|title|notes)|-[btn])$/.test(x) && !(args[i + 1] ?? "").trim()) || /^--(body|title|notes)=\s*$/.test(x))) return APAGAR;
   if (args.includes("--")) return DUVIDA; // depois dele, nome que começa com `-` também é arquivo
@@ -134,9 +136,9 @@ function troca(p, i, todas) {
 const LE = /^(ls|cat|head|tail|wc|grep|rg|echo|pwd)$/;
 const VIRA_OUTRA = (x) => x.til || x.curinga || (x.glob && /[{][^}]*(,|\.\.)/.test(x.cru)); // `~`, `*` e `{a,b}`: o bash troca antes de rodar
 // Segue link para fora, ou abre a pasta inteira sem dizer qual.
-const SEGUE_LINK = { grep: /^(-[A-Za-z]*R|--deref)/, rg: /^(-[A-Za-z]*L|--follow)/ }, PASTA_TODA = /^(-[A-Za-z]*r|--recursive|--directories|-[A-Za-z]*d)/;
+const SEGUE_LINK = { grep: /^(-[A-Za-z]*R|--deref)/, rg: /^(-[A-Za-z]*L|--follow)/, ls: /^(-[A-Za-z]*L|--deref)/, find: /^-L$/ }, PASTA_TODA = /^(-[A-Za-z]*r|--recursive|--directories|-[A-Za-z]*d)/;
 /** O que o comando de leitura pode fazer: { tema } quando pergunta; senão { publica }, se o que ele mostra pode sair da máquina. */
-function daLeitura(c, w, ehDoTrabalho, trabalho, entradaLimpa) {
+function daLeitura(c, w, ehDoTrabalho, publicavel, trabalho, entradaLimpa) {
   if (c.palavras.some(VIRA_OUTRA)) return { tema: DUVIDA };
   if (w[0] === "echo" || w[0] === "pwd") return { publica: w[0] === "echo" };
   const lidos = lidosPorEle(c, trabalho ?? {});
@@ -145,30 +147,53 @@ function daLeitura(c, w, ehDoTrabalho, trabalho, entradaLimpa) {
   if (abertos.includes(null) || w.slice(1).some((x) => SEGUE_LINK[w[0]]?.test(x))) return { tema: DUVIDA };
   if (!abertos.length && (w[0] === "ls" || w[0] === "rg" || todaAPasta) && ehDoTrabalho(".") !== "pasta") return { tema: DUVIDA };
   const daEntrada = w[0] !== "rg" && !(w[0] === "grep" && todaAPasta) && (c.pipe || c.redirs.some((r) => r.op.startsWith("<")));
-  return { publica: w[0] !== "ls" && entradaLimpa && (abertos.length ? abertos.every((x) => x === "arquivo") : daEntrada) };
+  return { publica: w[0] !== "ls" && entradaLimpa && (abertos.length ? abertos.every((x) => x === "arquivo") && lidos.every((x) => x === "-" || publicavel(x)) : daEntrada) };
 }
 const MUDA_A_PASTA = (w) => (w[0] === "git" ? /^(pull|merge|checkout|switch)$/.test(w[1]) : w[0] === "gh" && /^(checkout|clone|sync|download)$/.test(posicionais(w.slice(1))[1] ?? ""));
+
+/**
+ * O comando que passa por ser só leitura deve perguntar? Quando ele abre, por link, um arquivo de fora do trabalho, ou um segredo de
+ * dentro, ou quando a consulta do `gh` leva um token. `trabalho` como em doComando.
+ */
+export function perguntaALer(comando, trabalho) {
+  let lista;
+  try { lista = lerShell(comando); } catch { return true; }
+  return lista.some((c) => c.palavras[0]?.valor === "gh") && comToken(comando, lista) ? true : lePorFora(lista, trabalho);
+}
+function lePorFora(lista, trabalho) {
+  if (!trabalho?.cwd) return false;
+  const leitor = leitorDoTrabalho(trabalho), fora = (x) => levaParaFora(x, trabalho, leitor);
+  return lista.some((c) => {
+    const w = c.palavras.map((x) => x.valor), caminhos = caminhosDaLeitura(c);
+    if (!caminhos || caminhos.some(fora) || c.redirs.some((r) => r.op === "<" && r.alvo.cru !== "/dev/null" && fora(r.alvo.valor))) return true;
+    if (!w.slice(1).some((x) => SEGUE_LINK[w[0]]?.test(x))) return false;
+    const pastas = w.slice(1).filter((x) => leitor(x) === "pasta");
+    return (pastas.length ? pastas : ["."]).some((p) => temLinkParaFora(p, trabalho));
+  });
+}
+const comToken = (comando, lista) => [comando, ...lista.flatMap((c) => [...c.palavras.map((x) => x.valor), ...c.redirs.map((r) => r.alvo.valor)])].some((x) => temToken(x) || acharSegredos(x).length > 0);
 
 /** null: passa. Senão o tema, ou DUVIDA. `trabalho`: { pastas, cwd, raiz } da rotina; sem ele, arquivo nenhum passa. */
 export function doComando(comando, trabalho = null) {
   if (comando.length > MAIOR) return DUVIDA;
   let lista;
   try { lista = lerShell(comando); } catch { return DUVIDA; }
+  if (comToken(comando, lista) || lePorFora(lista, trabalho)) return DUVIDA;
   const noDisco = leitorDoTrabalho(trabalho ?? {});
   let mudou = false, publica = true; // `publica`: o que vem pelo pipe pode sair da máquina
-  const ehDoTrabalho = (x) => (mudou ? null : noDisco(x)); // depois de trocar os arquivos, o que se olhou aqui já não vale
+  const ehDoTrabalho = (x) => (mudou ? null : noDisco(x)), publicavel = (x) => { const tipo = ehDoTrabalho(x); return tipo === "arquivo" && arquivoComToken(x, trabalho.cwd) ? null : tipo; }; // depois de trocar os arquivos, o que se olhou aqui já não vale
   for (const c of lista) {
     if (c.palavras.some(troca) || c.heredocs.some((h) => !h.citado && SUBSTITUI.test(semEscape(h.corpo ?? "")))) return DUVIDA;
     if (c.redirs.some((r) => r.op.includes(">") && !/^(\/dev\/null|\d)$/.test(r.alvo.valor))) return DUVIDA; // grava em arquivo
-    if (c.redirs.some((r) => (r.op === "<<<" && r.alvo.expande) || (r.op === "<&" && !/^[\d-]$/.test(r.alvo.valor)) || (r.op === "<" && r.alvo.cru !== "/dev/null" && (r.alvo.expande || VIRA_OUTRA(r.alvo) || ehDoTrabalho(r.alvo.valor) !== "arquivo")))) return DUVIDA;
+    if (c.redirs.some((r) => (r.op === "<<<" && r.alvo.expande) || (r.op === "<&" && !/^[\d-]$/.test(r.alvo.valor)) || (r.op === "<" && r.alvo.cru !== "/dev/null" && (r.alvo.expande || VIRA_OUTRA(r.alvo) || publicavel(r.alvo.valor) !== "arquivo")))) return DUVIDA;
     const w = c.palavras.map((x) => String(x.valor ?? "")), entradaLimpa = !c.pipe || publica;
     if (LE.test(w[0])) {
-      const l = daLeitura(c, w, ehDoTrabalho, trabalho, entradaLimpa);
+      const l = daLeitura(c, w, ehDoTrabalho, publicavel, trabalho, entradaLimpa);
       if (l.tema) return l.tema;
       publica = l.publica;
       continue;
     }
-    const tema = w[0] === "gh" ? doGh(w, ehDoTrabalho) : w[0] === "git" ? doGit(w, ehDoTrabalho, c) : DUVIDA; // programa solto: o nome não diz o que ele faz
+    const tema = w[0] === "gh" ? doGh(w, publicavel) : w[0] === "git" ? doGit(w, publicavel, c) : DUVIDA; // programa solto: o nome não diz o que ele faz
     if (tema) return tema;
     if (!entradaLimpa || (w[0] === "gh" && c.palavras.some(VIRA_OUTRA))) return DUVIDA; // publicaria o que não é do trabalho
     mudou ||= MUDA_A_PASTA(w); publica = true;

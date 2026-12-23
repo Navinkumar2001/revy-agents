@@ -671,6 +671,9 @@ function classificarGit(ws, cwd) {
 }
 
 
+// As palavras que não são caminho: o padrão do grep e o script do sed.
+const isentosDe = (nome, args, doSed = nome === "sed" ? sedSoLe(args) : null) => (nome === "grep" || nome === "rg" ? padroesDoGrep(nome, args) : doSed ?? new Set());
+
 function classificarLocal(cmd, ctx) {
   const ws = cmd.palavras.map((w) => w.valor);
   const nome = ws[0], args = ws.slice(1);
@@ -686,7 +689,7 @@ function classificarLocal(cmd, ctx) {
   if (nome === "rg" && args.some((a) => /^--(?:pre|hostname-bin)/.test(a))) return pedir("rg com --pre ou --hostname-bin roda programa: pede o sim do dono.", "rodar rg");
   const doSed = nome === "sed" ? sedSoLe(args) : null;
   if (nome === "sed" && !doSed) return pedir("sed só passa como sed -n com p: este pode gravar ou rodar.", "rodar sed");
-  const isentos = nome === "grep" || nome === "rg" ? padroesDoGrep(nome, args) : nome === "sed" ? doSed : new Set();
+  const isentos = isentosDe(nome, args, doSed);
   if (nome !== "echo" && nome !== "pwd") {
     for (const [k, a] of args.entries()) {
       if (isentos.has(k)) continue;
@@ -707,6 +710,23 @@ export function lidosPorEle(cmd, { pastas = [], cwd = null } = {}) {
   if (args.some((a) => a.length > 4096) || classificarLocal(cmd, { pastas: pastas.map(normal), cwd: cwd && normal(cwd) }).decisao !== "passa") return null;
   const isentos = nome === "grep" || nome === "rg" ? padroesDoGrep(nome, args) : new Set();
   return args.filter((a, k) => !isentos.has(k) && !a.startsWith("-") && !(/^[+-]?\d+[a-zA-Z]?$/.test(a) && /^-/.test(args[k - 1] ?? "")));
+}
+
+// Tudo que pode ser caminho num comando de leitura, no `git show rev:arquivo` também, para conferir no disco. [] para o que não lê
+// arquivo; null quando são tantos, ou tão longos, que não dá para conferir.
+const MAIS_CAMINHOS = 500;
+export function caminhosDaLeitura(cmd) {
+  const [nome = "", ...args] = cmd.palavras.map((w) => w.valor);
+  if (!LEITURA.has(nome) || nome === "echo" || nome === "pwd") return [];
+  if (nome === "git" && !GIT_LEITURA.has(args.find((a, k) => !a.startsWith("-") && args[k - 1] !== "-C"))) return [];
+  const isentos = isentosDe(nome, args), saida = [];
+  for (const [k, a] of args.entries()) {
+    if (isentos.has(k)) continue;
+    if (a.length > 4096 || saida.length > MAIS_CAMINHOS) return null;
+    saida.push(...candidatos(a));
+    if (nome === "git" && a.includes(":")) saida.push(a.slice(a.indexOf(":") + 1), a.slice(a.lastIndexOf(":") + 1));
+  }
+  return saida.length > MAIS_CAMINHOS ? null : saida;
 }
 
 // ---- Um comando simples ---------------------------------------------------------------------------------------------
