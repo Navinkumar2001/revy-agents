@@ -39,3 +39,15 @@ export function linhasDasContas(contas) {
     return { ...l, nome: tx`${l.nome} (conta ${n})` };
   });
 }
+
+// De que serviço é uma liberação do "Sempre deixar" ("composio__gmail_send_email@ca_1" -> "gmail").
+export function servicoDaAcao(acao) {
+  const [, servidor, tool] = /^(.+?)__(.+)$/.exec(String(acao).split('@')[0]) ?? [];
+  if (!servidor) return String(acao).split('_')[0];
+  return servidor === 'composio' ? tool.split('_')[0] : servidor.replace(/_.*$/, '');
+}
+// A frase vem com a conta no fim ("mandar um e-mail pelo Gmail (Caixa)"): só o começo é nosso; o nome da conta é da pessoa.
+export function partesDaFrase(frase) {
+  const i = String(frase).indexOf(' (');
+  return i > 0 && frase.endsWith(')') ? { acao: frase.slice(0, i), conta: frase.slice(i + 2, -1) } : { acao: String(frase), conta: '' };
+}

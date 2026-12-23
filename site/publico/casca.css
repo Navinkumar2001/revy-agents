@@ -11,6 +11,9 @@
   --cyan:var(--text-muted);--green:var(--ok);--amber:var(--warn);--red:var(--error);
   --mono:var(--font-mono);--mola:var(--ease)}
 [data-theme=light]{color-scheme:light;--hover:var(--revy-fumaca);--line-forte:var(--revy-prata)}
+/* A única cor de alerta do Configurar e da barra: só "Age sozinho". */
+:root{--perigo:#D92D20;--perigo-txt:#FF8D80;--perigo-fundo:#2A1210;--perigo-linha:#7A2A22}
+[data-theme=light]{--perigo:#C6241A;--perigo-txt:#B42318;--perigo-fundo:#FDECEA;--perigo-linha:#EFA9A2}
 *{scrollbar-width:thin;scrollbar-color:var(--line-forte) transparent}
 ::selection{color:var(--bg);background:var(--gelo)}
 :focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
@@ -76,6 +79,9 @@
 .sb-av img{display:block;width:100%;height:100%;object-fit:cover}
 .sb .cor-revy{--c:#2B2B2B}.sb .cor-trabalho{--c:#B44A12}.sb .cor-divulgacao{--c:#5A2CA0}.sb .cor-financas{--c:#1B6A3F}.sb .cor-agenda{--c:#A05208}
 .sb .cor-vendas{--c:#2F7034}.sb .cor-atendimento{--c:#1F4FA8}.sb .cor-carreira{--c:#2A3F86}.sb .cor-prospeccao{--c:#7C2C8C}.sb .cor-ideias{--c:#7D5A00}
+/* Age sozinho: um triângulo pequeno, a única cor de alerta da barra. */
+.sb-so{flex:none;width:1.2em;height:1.2em;margin-right:.6em;color:var(--perigo-txt)}
+.sb-so svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 /* Sinais de estado: trabalhando (verde com onda) e esperando o seu sim (âmbar com o número). */
 .sb-sinal{flex:none;display:grid;place-items:center;margin-right:.65em}
 .sb-sinal[data-sinal=trabalhando]{width:.55em;height:.55em;border-radius:50%;background:var(--ok);animation:sb-onda 1.6s ease-out infinite}
@@ -119,6 +125,7 @@
   .sb-fechada .sb .sb-recolher{margin-left:0}
   .sb-fechada .sb :is(.sb-nova,.sb-secoes a,.sb-ag-link,.sb-eu){width:var(--sb-cel);padding:0;gap:0;overflow:hidden;white-space:nowrap}
   .sb-fechada .sb-ag{width:var(--sb-cel)}
+  .sb-fechada .sb-so{position:absolute;left:.1em;bottom:.15em;width:1em;height:1em;margin:0;border-radius:4px;background:var(--surface)}
   .sb-fechada .sb-sinal[data-sinal]{position:absolute;margin:0}
   .sb-fechada .sb-sinal[data-sinal=trabalhando]{top:.4em;right:.35em;box-shadow:0 0 0 2px var(--surface);animation:none}
   .sb-fechada .sb-sinal[data-sinal=espera]{top:.1em;right:0;min-width:1.5em;height:1.5em;padding:0 .3em;font-size:.68em;box-shadow:0 0 0 2px var(--surface)}

@@ -131,6 +131,17 @@
           "deny": []
         },
         "hooks": {
+          "PostToolUseFailure": [
+            {
+              "matcher": "mcp__(?:composio)__.*",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "\"<node>\" \"<motor>/ops/claude-code/aprovacao-hook.mjs\" \"--raiz\" \"<raiz>\" \"--estado\" \"<raiz>/passos\" \"--entrada\" \"ana\" \"--sessao\" \"3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\" \"--conexoes\" \"composio\""
+                }
+              ]
+            }
+          ],
           "PreToolUse": [
             {
               "matcher": "mcp__(?:composio)__.*",
@@ -277,6 +288,17 @@
           "deny": []
         },
         "hooks": {
+          "PostToolUseFailure": [
+            {
+              "matcher": "mcp__(?:composio)__.*",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "\"<node>\" \"<motor>/ops/claude-code/aprovacao-hook.mjs\" \"--raiz\" \"<raiz>\" \"--estado\" \"<raiz>/passos\" \"--entrada\" \"ana\" \"--sessao\" \"3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\" \"--conexoes\" \"composio\""
+                }
+              ]
+            }
+          ],
           "PreToolUse": [
             {
               "matcher": "mcp__(?:composio)__.*",
@@ -431,6 +453,17 @@
           "deny": []
         },
         "hooks": {
+          "PostToolUseFailure": [
+            {
+              "matcher": "mcp__(?:composio)__.*",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "\"<node>\" \"<motor>/ops/claude-code/aprovacao-hook.mjs\" \"--raiz\" \"<raiz>\" \"--estado\" \"<raiz>/passos\" \"--entrada\" \"ana\" \"--sessao\" \"3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\" \"--conexoes\" \"composio\""
+                }
+              ]
+            }
+          ],
           "PreToolUse": [
             {
               "matcher": "mcp__(?:composio)__.*",
@@ -602,9 +635,20 @@
           ]
         },
         "hooks": {
+          "PostToolUseFailure": [
+            {
+              "matcher": "mcp__(?:composio|navegador)__.*",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "\"<node>\" \"<motor>/ops/claude-code/aprovacao-hook.mjs\" \"--raiz\" \"<raiz>\" \"--estado\" \"<raiz>/passos\" \"--entrada\" \"ana\" \"--sessao\" \"3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\" \"--conexoes\" \"composio\""
+                }
+              ]
+            }
+          ],
           "PreToolUse": [
             {
-              "matcher": "mcp__(?:composio)__.*",
+              "matcher": "mcp__(?:composio|navegador)__.*",
               "hooks": [
                 {
                   "type": "command",
@@ -753,6 +797,17 @@
           "deny": []
         },
         "hooks": {
+          "PostToolUseFailure": [
+            {
+              "matcher": "mcp__(?:composio)__.*",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "\"<node>\" \"<motor>/ops/claude-code/aprovacao-hook.mjs\" \"--raiz\" \"<raiz>\" \"--estado\" \"<raiz>/passos\" \"--entrada\" \"ana\" \"--sessao\" \"3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\" \"--conexoes\" \"composio\""
+                }
+              ]
+            }
+          ],
           "PreToolUse": [
             {
               "matcher": "mcp__(?:composio)__.*",
@@ -921,9 +976,20 @@
           ]
         },
         "hooks": {
+          "PostToolUseFailure": [
+            {
+              "matcher": "mcp__(?:composio|navegador)__.*",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "\"<node>\" \"<motor>/ops/claude-code/aprovacao-hook.mjs\" \"--raiz\" \"<raiz>\" \"--estado\" \"<raiz>/passos\" \"--entrada\" \"ana\" \"--sessao\" \"3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\" \"--conexoes\" \"composio\""
+                }
+              ]
+            }
+          ],
           "PreToolUse": [
             {
-              "matcher": "mcp__(?:composio)__.*",
+              "matcher": "mcp__(?:composio|navegador)__.*",
               "hooks": [
                 {
                   "type": "command",
@@ -1072,6 +1138,17 @@
           "deny": []
         },
         "hooks": {
+          "PostToolUseFailure": [
+            {
+              "matcher": "mcp__(?:composio)__.*",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "\"<node>\" \"<motor>/ops/claude-code/aprovacao-hook.mjs\" \"--raiz\" \"<raiz>\" \"--estado\" \"<raiz>/passos\" \"--entrada\" \"ana\" \"--sessao\" \"3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\" \"--conexoes\" \"composio\""
+                }
+              ]
+            }
+          ],
           "PreToolUse": [
             {
               "matcher": "mcp__(?:composio)__.*",
@@ -1206,6 +1283,17 @@
           ]
         },
         "hooks": {
+          "PostToolUseFailure": [
+            {
+              "matcher": "mcp__(?:composio)__.*",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "\"<node>\" \"<motor>/ops/claude-code/aprovacao-hook.mjs\" \"--raiz\" \"<raiz>\" \"--estado\" \"<raiz>/passos\" \"--entrada\" \"ana--zk-comum-41\" \"--sessao\" \"3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\" \"--conexoes\" \"composio\""
+                }
+              ]
+            }
+          ],
           "PreToolUse": [
             {
               "matcher": "mcp__(?:composio)__.*",
@@ -1354,6 +1442,17 @@
           ]
         },
         "hooks": {
+          "PostToolUseFailure": [
+            {
+              "matcher": "mcp__(?:composio)__.*",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "\"<node>\" \"<motor>/ops/claude-code/aprovacao-hook.mjs\" \"--raiz\" \"<raiz>\" \"--estado\" \"<raiz>/passos\" \"--entrada\" \"ana--zk-comum-41\" \"--sessao\" \"3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\" \"--conexoes\" \"composio\""
+                }
+              ]
+            }
+          ],
           "PreToolUse": [
             {
               "matcher": "mcp__(?:composio)__.*",
@@ -1503,6 +1602,17 @@
           ]
         },
         "hooks": {
+          "PostToolUseFailure": [
+            {
+              "matcher": "mcp__(?:composio)__.*",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "\"<node>\" \"<motor>/ops/claude-code/aprovacao-hook.mjs\" \"--raiz\" \"<raiz>\" \"--estado\" \"<raiz>/passos\" \"--entrada\" \"ana--zk-comum-41\" \"--sessao\" \"3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\" \"--conexoes\" \"composio\""
+                }
+              ]
+            }
+          ],
           "PreToolUse": [
             {
               "matcher": "mcp__(?:composio)__.*",
@@ -1687,6 +1797,15 @@
           ],
           "PostToolUseFailure": [
             {
+              "matcher": "mcp__(?:composio)__.*",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "\"<node>\" \"<motor>/ops/claude-code/aprovacao-hook.mjs\" \"--raiz\" \"<raiz>\" \"--estado\" \"<raiz>/passos\" \"--entrada\" \"ana--zk-comum-41\" \"--sessao\" \"3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\" \"--conexoes\" \"composio\""
+                }
+              ]
+            },
+            {
               "matcher": "Agent|Task",
               "hooks": [
                 {
@@ -1838,6 +1957,17 @@
           ]
         },
         "hooks": {
+          "PostToolUseFailure": [
+            {
+              "matcher": "mcp__(?:composio)__.*",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "\"<node>\" \"<motor>/ops/claude-code/aprovacao-hook.mjs\" \"--raiz\" \"<raiz>\" \"--estado\" \"<raiz>/passos\" \"--entrada\" \"ana--zk-comum-41\" \"--sessao\" \"3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\" \"--conexoes\" \"composio\""
+                }
+              ]
+            }
+          ],
           "PreToolUse": [
             {
               "matcher": "mcp__(?:composio)__.*",
@@ -1990,6 +2120,17 @@
           ]
         },
         "hooks": {
+          "PostToolUseFailure": [
+            {
+              "matcher": "mcp__(?:composio)__.*",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "\"<node>\" \"<motor>/ops/claude-code/aprovacao-hook.mjs\" \"--raiz\" \"<raiz>\" \"--estado\" \"<raiz>/passos\" \"--entrada\" \"ana--zk-comum-41\" \"--sessao\" \"3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\" \"--conexoes\" \"composio\""
+                }
+              ]
+            }
+          ],
           "PreToolUse": [
             {
               "matcher": "mcp__(?:composio)__.*",
@@ -4427,7 +4568,7 @@
         "hooks": {
           "PreToolUse": [
             {
-              "matcher": "mcp__(?:composio)__.*",
+              "matcher": "mcp__(?:composio|navegador)__.*",
               "hooks": [
                 {
                   "type": "command",
@@ -4458,6 +4599,15 @@
             }
           ],
           "PostToolUseFailure": [
+            {
+              "matcher": "mcp__(?:composio|navegador)__.*",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "\"<node>\" \"<motor>/ops/claude-code/aprovacao-hook.mjs\" \"--raiz\" \"<raiz>\" \"--estado\" \"<raiz>/passos\" \"--entrada\" \"ana--zk-dev-conexoes-78\" \"--sessao\" \"3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\" \"--conexoes\" \"composio\""
+                }
+              ]
+            },
             {
               "matcher": "Agent|Task",
               "hooks": [
@@ -4616,6 +4766,15 @@
           ],
           "PostToolUseFailure": [
             {
+              "matcher": "mcp__(?:composio)__.*",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "\"<node>\" \"<motor>/ops/claude-code/aprovacao-hook.mjs\" \"--raiz\" \"<raiz>\" \"--estado\" \"<raiz>/passos\" \"--entrada\" \"ana--zk-dev-conexoes-78\" \"--sessao\" \"3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\" \"--conexoes\" \"composio\""
+                }
+              ]
+            },
+            {
               "matcher": "Agent|Task",
               "hooks": [
                 {
@@ -4772,6 +4931,15 @@
             }
           ],
           "PostToolUseFailure": [
+            {
+              "matcher": "mcp__(?:composio)__.*",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "\"<node>\" \"<motor>/ops/claude-code/aprovacao-hook.mjs\" \"--raiz\" \"<raiz>\" \"--estado\" \"<raiz>/passos\" \"--entrada\" \"ana--zk-dev-conexoes-78\" \"--sessao\" \"3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d\" \"--conexoes\" \"composio\""
+                }
+              ]
+            },
             {
               "matcher": "Agent|Task",
               "hooks": [

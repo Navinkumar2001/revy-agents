@@ -208,6 +208,8 @@ Sem caixa em volta: a miniatura da própria tela (até 440u, 16:9, `.es-mini`), 
 Vale para todo agente, nos dois motores. O sino e "Esperando você" avisam; quem decide o pedido do painel é o cartão na conversa.
 - **Onde:** o cartão (Aceitar, Recusar, "expira em") entra no bloco de trabalho assim que o pedido chega e, no fim do turno, passa para logo abaixo da resposta. O mesmo pedido em duas falas (o agente tentou de novo) fica num cartão só, o da mais nova. Pendente que a conversa gravada não traz é lido do servidor ao abrir e desenhado depois da fala certa.
 - **Aceitar de fora:** o Aceitar do sino ou da Equipe abre a conversa e decide pelo cartão. Sem como decidir, a linha de erro do chat diz por quê: "Esse pedido expirou.", "Esse pedido já foi aceito.", "Esse pedido já foi recusado.", "Não achei o pedido nesta conversa." ou "Não achei a conversa desse pedido."
+- **"Sempre deixar":** terceiro botão, em texto, só quando o servidor marca o pedido (`sempre`): aceita e não pergunta mais por aquela ação naquele agente. Desfaz no Configurar, em "Sempre deixar, do chat".
+- **"Age sozinho" (`agente-sozinho.mjs`):** chave embaixo de "Aprende com você", só no Configurar. Ligar abre o "Tem certeza?" com o foco no Cancelar, que diz o risco em três frases e pede a senha do painel; agente com terminal ganha um parágrafo em negrito a mais. Senha errada e tentativas demais ficam escritas embaixo do campo, com a senha marcada para escrever por cima. Desligar é na hora, sem senha. Grava sem o Salvar da página, e a mudança aparece no sino com quem fez. O desenho está em "Configurar agente".
 - **"sim" digitado:** as palavras do Telegram ("sim", "s", "pode", "pode sim", "sim pode", "yes"). Com um pedido pendente na conversa, vale o Aceitar do cartão, e a bolha mostra o "Aprovado: …" que vai ao agente. Com mais de um, nada é aprovado, o "sim" fica no campo e a linha de erro pede o cartão. "ok", "beleza" e "aceitei" vão ao agente como mensagem.
 
 ### Gaveta de ajustes do chat
@@ -392,6 +394,11 @@ Duas esperas, as duas em `espera.mjs` e `casca.css`, monocromáticas:
   de cada conta, sem duas linhas iguais.
 - **Ajustes:** uma pilha de linhas que dividem a altura que sobra: "Aprende com você" com a chave, e as que abrem janela, com o resumo à
   direita: Modelo (ou Etapas no Desenvolvedor, Prospecção na de prospecção), Rotinas e Pessoas.
+- **Age sozinho:** a segunda linha dos Ajustes, na mesma caixa das outras. Desligado, a dica inteira fica embaixo, em vermelho. Ligado é
+  discreto: a linha encurta, e só o ícone, ela e a chave levam a cor (`--perigo*`), mais um triângulo no menu. Nada de caixa vermelha, contorno
+  no personagem ou etiqueta no título.
+- **Sempre deixar, do chat:** a linha seguinte, com as marcas dos serviços liberados. A janela lista cada ação com a conta embaixo e "Voltar a
+  perguntar".
 - **O que grava quando:** nome, papel, grupo, o que faz e instruções esperam o Salvar. Contas, chaves, personagem, modelo, etapas, rotinas e
   pessoas gravam no clique (`gravar-na-hora.mjs`): uma gravação por vez em cada chave, sempre com o último valor; se o servidor recusar, a
   tela volta e o aviso diz por quê. O texto por salvar nunca se perde nisso, e sair com ele pergunta. A Prospecção tem o Salvar dela na janela.

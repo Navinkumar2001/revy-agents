@@ -11,6 +11,7 @@ import { montarProspeccao } from '/prospeccao-config.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import { acaoComEtapas, esperarTela } from '/espera.mjs';
 import { montarCanais } from '/canais.mjs';
+import { montarSozinho } from '/agente-sozinho.mjs';
 import { criarJanela, ICONE, ligarOpcoes, marcarOpcao, opcaoHtml } from '/agente-janelas.mjs';
 import { casas, linhasDasContas, nomeDoServico, porServico } from '/agente-pecas.mjs';
 import { criarGravador } from '/gravar-na-hora.mjs';
@@ -70,7 +71,7 @@ raiz.innerHTML = txHtml`<header class="cf-topo"><a class="cf-volta voltar" href=
 ${campo('faz', tx('O que faz'), 160, tx('Uma frase. Aparece no cartão da equipe.'))}
 <div class="cf-cresce"><div class="cf-rot"><label for="cf-instrucoes">Instruções</label><span class="cf-conta-letras" data-af="contador" hidden></span><button type="button" id="melhorar">${BRILHO}<span>Melhorar com IA</span></button></div><textarea id="cf-instrucoes" data-af="instrucoes" maxlength="${limiteInstrucoes}" placeholder="Como ele deve trabalhar: o que pode fazer sozinho, o que sempre pergunta antes, o tom das respostas."></textarea></div></section>
 <div class="cf-col"><section aria-labelledby="t-contas"><h2 class="cf-rot" id="t-contas">Contas que pode usar</h2><div class="cf-apps" id="apps"></div></section>
-<section class="cf-aut" aria-labelledby="t-aut"><h2 class="cf-rot" id="t-aut">Ajustes</h2><div class="cf-pilha"><div class="cf-lin"><span id="r-apr">Aprende com você</span><a class="cf-elo" id="notas" href="/memoria?agente=${encodeURIComponent(id)}">Memória</a><button type="button" class="cf-chave" role="switch" data-aprende aria-labelledby="r-apr"></button></div>
+<section class="cf-aut" aria-labelledby="t-aut"><h2 class="cf-rot" id="t-aut">Ajustes</h2><div class="cf-pilha" id="ajustes"><div class="cf-lin"><span id="r-apr">Aprende com você</span><a class="cf-elo" id="notas" href="/memoria?agente=${encodeURIComponent(id)}">Memória</a><button type="button" class="cf-chave" role="switch" data-aprende aria-labelledby="r-apr"></button></div>
 ${primeira}${casa('abre-rotinas', tx('Rotinas'))}${casa('abre-pessoas', tx('Pessoas'))}</div></section></div></div></div>`;
 
 // ---- o que grava na hora ----
@@ -162,7 +163,7 @@ jContas.meio.addEventListener('click', (ev) => {
   else if (t) g.mudar(`conta:${t.dataset.tirar}`, false);
 });
 
-// ---- aprende com você ----
+// ---- aprende com você e age sozinho ----
 const chaveAprende = raiz.querySelector('[data-aprende]');
 function pintarAprende() { chaveAprende.setAttribute('aria-checked', String(g.valor('aprende') === true)); }
 chaveAprende.addEventListener('click', () => g.mudar('aprende', g.valor('aprende') !== true));
@@ -170,6 +171,8 @@ function pintarNotas(memoria) {
   const n = memoria?.agentes?.find((a) => a.id === id)?.itens?.length ?? 0;
   $('notas').textContent = n > 1 ? tx`${n} anotações` : n ? tx('1 anotação') : tx('Memória');
 }
+const sozinho = montarSozinho({ atual: () => agente, csrf, marca, aoMudar: () => { mexeu.add('agente'); document.dispatchEvent(new Event('revy-agentes')); } });
+$('ajustes').firstElementChild.after(sozinho.chave, sozinho.sempre);
 
 // ---- modelo das conversas (o mesmo que o seletor do chat lembra para este agente) ----
 const seletor = opcoes.seletores?.comum ?? { modelos: [], padrao: null };
@@ -392,7 +395,7 @@ function receberAgente(a, o) {
   for (const c of opcoes.contas) g.receber(`conta:${c.id}`, a.contas.some((x) => x.id === c.id));
   for (const c of a.contas) g.receber(`conta:${c.id}`, true);
   g.receber('personagem', a.personagem); g.receber('aprende', a.aprende === true); if (a.esteira && !g.ocupado('esteira')) { esteira.receber(a.esteira); g.receber('esteira', esteira.estado().esteira); }
-  receberTexto(a); pintarNome(); pintarCena(); pintarAprende(); pintarEsteira(); pintarContas();
+  receberTexto(a); pintarNome(); pintarCena(); pintarAprende(); pintarEsteira(); sozinho.receber(a); pintarContas();
   const grupos = $('cf-grupos'); if (grupos) grupos.innerHTML = (opcoes.grupos ?? []).map((x) => `<option value="${escapar(x)}">`).join('');
 }
 receberAgente(agente, opcoes);

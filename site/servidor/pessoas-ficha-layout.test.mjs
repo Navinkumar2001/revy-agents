@@ -23,7 +23,7 @@ const foto = async (p, nome) => { if (process.env.FOTOS) await p.screenshot({ pa
 const iso = (dia, hora) => `2026-12-${dia}T${hora}:00.000Z`;
 const USO = [
   ...[40, 30, 20, 10].map(m => ({ tipo: 'tool', alvo: 'composio__GMAIL_FETCH_EMAILS', modo: 'leitura', resultado: 'ok', quando: iso('10', `14:${m}`) })),
-  { tipo: 'tool', alvo: 'composio__GMAIL_SEND_EMAIL', modo: 'escrita', resultado: 'ok', quando: iso('10', '13:00') },
+  { tipo: 'tool', alvo: 'composio__GMAIL_SEND_EMAIL', modo: 'escrita', resultado: 'ok', passou: 'sozinho', conta: 'Pessoal', destino: 'maria@x.com', quando: iso('10', '13:00') },
   { tipo: 'tool', alvo: 'brain__ler', modo: 'leitura', resultado: 'ok', quando: iso('10', '12:00') },
   { tipo: 'tool', alvo: 'web_search', modo: 'leitura', resultado: 'erro', quando: iso('09', '18:00') },
   { tipo: 'tool', alvo: 'web_search', modo: 'leitura', resultado: 'ok', quando: iso('09', '17:00') },
@@ -116,6 +116,8 @@ test('colaborador: sem a lista de contas do escritório', { skip: !CHROME, timeo
 test('o registro de uso: por dia, recolhido, com as seguidas juntas e o detalhe na linha', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { pessoa: 'ana' });
   const linhas = p.locator('#uso .uso-linha');
+  assert.match(await linhas.nth(1).innerText(), /Fez algo em \S+ · agiu sozinho/);
+  assert.equal(await linhas.nth(1).locator('.uso-destino').textContent(), 'maria@x.com · Pessoal');
   await linhas.first().waitFor();
   assert.deepEqual(await p.locator('#uso .uso-dia h4').allTextContents(), ['Hoje', 'Ontem']);
   assert.equal(await linhas.count(), 5, 'só as 5 mais recentes');

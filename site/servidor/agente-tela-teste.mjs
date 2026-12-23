@@ -21,19 +21,22 @@ export const CONTAS = [
 ];
 const MAIS = [conta('googlesheets', 'Caixa 2026'), conta('slack', 'Northwind', 'northwind.slack.example'), conta('microsoft_teams', 'Northwind'), { id: 'navegador', toolkit: 'navegador', apelido: '', marca: null }];
 const todasMenos = (...fora) => CONTAS.filter((c) => !fora.includes(c.id));
-const comum = { papel: '', grupo: '', aprende: true, contas: [], quem: [{ pessoa: 'ana', nome: 'Ana', canais: ['telegram'] }], tipo: 'comum' };
+const comum = { papel: '', grupo: '', aprende: true, terminal: false, contas: [], sempre: [], quem: [{ pessoa: 'ana', nome: 'Ana', canais: ['telegram'] }], tipo: 'comum' };
 export const AGENTES = {
-  revy: { ...comum, id: 'revy', revy: true, nome: 'Revy', personagem: 'revy', faz: 'Seu agente do dia a dia: lembretes, anotações e qualquer pedido.', instrucoes: 'Responda curto e comece pela resposta.\n\nToda manhã, olhe minha agenda e os e-mails não lidos e diga as três coisas que importam.\n\nSe um cliente escrever, prepare a resposta no meu tom: simpático, direto, sem exclamação.', contas: todasMenos('instagram_estudio') },
+  revy: { ...comum, id: 'revy', revy: true, nome: 'Revy', personagem: 'revy', faz: 'Seu agente do dia a dia: lembretes, anotações e qualquer pedido.', instrucoes: 'Responda curto e comece pela resposta.\n\nToda manhã, olhe minha agenda e os e-mails não lidos e diga as três coisas que importam.\n\nSe um cliente escrever, prepare a resposta no meu tom: simpático, direto, sem exclamação.', contas: todasMenos('instagram_estudio'),
+    sempre: [{ acao: 'composio__googlecalendar_create_event@ca_2', frase: 'criar um evento na Google Agenda (Trabalho)' }, { acao: 'composio__notion_update_page@ca_9', frase: 'atualizar no Notion (Espaço do estúdio)' }] },
   financas: { ...comum, id: 'financas', nome: 'Finanças', personagem: 'financas', papel: 'Contador', grupo: 'Estúdio', faz: 'Acompanha notas e contas e fecha o mês comigo.', instrucoes: 'Confira as notas que chegam todo dia e lance na planilha "Caixa 2026".\n\nDois dias antes de uma conta vencer, me lembre com o valor e o link.\n\nNunca arredonde valores.',
-    contas: [CONTAS[2], CONTAS[7], { id: 'googlesheets_velha', toolkit: 'googlesheets', apelido: 'Caixa 2025' }] },
-  desenvolvedor: { ...comum, id: 'desenvolvedor', tipo: 'desenvolvedor', nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Leva um pedido de código até a PR.', instrucoes: 'Trabalhe por cards.\nSó pergunte com botões de resposta.', contas: [CONTAS[6]], esteira: { etapas: { ...ESTEIRA_PADRAO?.etapas } } },
+    contas: [CONTAS[2], CONTAS[7], { id: 'googlesheets_velha', toolkit: 'googlesheets', apelido: 'Caixa 2025' }], sempre: [{ acao: 'composio__googledrive_create_file@ca_8', frase: 'criar um arquivo no Google Drive (Pessoal)' }] },
+  desenvolvedor: { ...comum, id: 'desenvolvedor', terminal: true, tipo: 'desenvolvedor', nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Leva um pedido de código até a PR.', instrucoes: 'Trabalhe por cards.\nSó pergunte com botões de resposta.', contas: [CONTAS[6]], esteira: { etapas: { ...ESTEIRA_PADRAO?.etapas } } },
   vendas: { ...comum, id: 'vendas', tipo: 'prospeccao', nome: 'Prospecção', personagem: 'prospeccao', faz: 'Acha negócios no Google Maps, monta a fila e prepara a abordagem.', instrucoes: '', prospeccao: structuredClone(PROSPECCAO_PADRAO) },
   conteudo: { ...comum, id: 'conteudo', nome: 'Conteúdo', personagem: 'divulgacao', grupo: 'Estúdio', faz: 'Escreve os posts.', instrucoes: '' },
 };
 // Tudo comprido de uma vez: nome, papel, grupo, contas, serviços e modelo no limite que o servidor aceita.
 const LONGO = 'Atendimento ao Cliente do Estúdio Norte';
-export const COMPRIDO = { ...AGENTES.financas, id: 'comprido', nome: LONGO, papel: 'Coordenadora Geral A', grupo: 'Relacionamento com clientes A', faz: 'Responde quem escreve, organiza os pedidos por prioridade, avisa a equipe do que está atrasado e fecha cada conversa com um resumo.',
-  contas: [{ ...CONTAS[0], apelido: 'Caixa compartilhada do atendimento da matriz', endereco: 'atendimento.compartilhado.matriz@northwind-studio.example' }, ...CONTAS.slice(1), ...MAIS] };
+export const COMPRIDO = { ...AGENTES.financas, id: 'comprido', terminal: true, nome: LONGO, papel: 'Coordenadora Geral A', grupo: 'Relacionamento com clientes A', faz: 'Responde quem escreve, organiza os pedidos por prioridade, avisa a equipe do que está atrasado e fecha cada conversa com um resumo.',
+  contas: [{ ...CONTAS[0], apelido: 'Caixa compartilhada do atendimento da matriz', endereco: 'atendimento.compartilhado.matriz@northwind-studio.example' }, ...CONTAS.slice(1), ...MAIS],
+  sempre: ['gmail_send_email', 'googlecalendar_create_event', 'notion_update_page', 'slack_send_message', 'googledrive_create_file'].map((a) => ({ acao: `composio__${a}@ca_1`, frase: 'mandar um e-mail pelo Gmail com o resumo da semana (Caixa compartilhada do atendimento da matriz)' })) };
+export const SENHA = 'senha-de-teste-123';
 const NOMES = ['revy', 'financas', 'desenvolvedor', 'vendas', 'conteudo'];
 
 let navegador;
@@ -46,7 +49,7 @@ export async function montarTela(t, { api = () => undefined, idioma = 'pt', tema
   const gente = (bia) => writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true }, bia: { agentes: ['financas'], ...bia } }));
   await gente({ dono: true }); // só dono entra com senha: a Bia entra e depois deixa de ser
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: '', instrucoes: '', contas: [] } } }));
-  definirSenha(raiz, quem, 'senha-de-teste-123');
+  definirSenha(raiz, quem, SENHA);
   const s = criarServidor({ raiz, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
@@ -62,7 +65,7 @@ export async function montarTela(t, { api = () => undefined, idioma = 'pt', tema
   const seletores = seletoresDosTipos({ env: { OPENCODE_API_KEY: 'x', DEEPSEEK_API_KEY: 'x' }, claudeCode: true });
   // Quem não é dono fala com o servidor de verdade: é ele que recusa.
   const real = quem !== 'ana', posts = [], agentes = structuredClone({ ...AGENTES, comprido: COMPRIDO });
-  const daLista = () => NOMES.map((i) => { const { instrucoes: _, ...a } = agentes[i]; return a; });
+  const daLista = () => NOMES.map((i) => { const { instrucoes: _, sempre: __, terminal: ___, ...a } = agentes[i]; return a; });
   const resposta = (u, corpo) => {
     const p = u.pathname, id = u.searchParams.get('id') ?? corpo?.id;
     if (p === '/api/agentes') return { agentes: id ? (agentes[id] ? [agentes[id]] : []) : daLista(), csrf: 'x' };
@@ -85,7 +88,9 @@ export async function montarTela(t, { api = () => undefined, idioma = 'pt', tema
     if (real) return r.continue().catch(() => {});
     const outra = await api(u.pathname, corpo, { posts, agentes });
     if (outra) return r.fulfill({ status: outra.status ?? 200, json: outra.json }).catch(() => {});
-    if (corpo) return r.fulfill({ json: u.pathname === '/api/agentes/melhorar' ? { faz: COMPRIDO.faz, instrucoes: 'Responda com calma.\n'.repeat(30) } : { id: corpo.id ?? 'x' } }).catch(() => {});
+    if (u.pathname === '/api/agentes/autonomia' && corpo?.autonomia === 'sozinho' && corpo.senha !== SENHA) return r.fulfill({ status: 403, json: { erro: 'Senha errada.' } }).catch(() => {});
+    if (u.pathname === '/api/agentes/autonomia' && corpo?.autonomia) agentes[corpo.id].autonomia = corpo.autonomia;
+    if (corpo) return r.fulfill({ json: u.pathname === '/api/agentes/melhorar' ? { faz: COMPRIDO.faz, instrucoes: 'Responda com calma.\n'.repeat(30) } : u.pathname === '/api/agentes/autonomia' ? { id: corpo.id, autonomia: corpo.autonomia ?? 'pergunta' } : { id: corpo.id ?? 'x' } }).catch(() => {});
     const json = resposta(u, corpo);
     return json ? r.fulfill({ json }).catch(() => {}) : r.continue().catch(() => {});
   });

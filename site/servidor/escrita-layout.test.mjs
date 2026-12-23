@@ -76,7 +76,8 @@ const QUADROS = () => {
   requestAnimationFrame(() => setTimeout(marca, 0));
 };
 const zerar = (p) => p.evaluate(() => { window.__q = []; });
-const quadros = (p, comeco) => p.evaluate((c) => window.__q.filter((q) => c.startsWith(q.texto.slice(0, 8))), comeco);
+// O gravador anota um instante depois do quadro: a leitura espera dois, senão o último ainda não está na lista.
+const quadros = (p, comeco) => p.evaluate(async (c) => { for (let i = 0; i < 2; i++) await new Promise((ok) => requestAnimationFrame(() => setTimeout(ok, 0))); return window.__q.filter((q) => c.startsWith(q.texto.slice(0, 8))); }, comeco);
 const inteira = (p, visto = VISTO) => p.waitForFunction((v) => [...document.querySelectorAll('#conversa > .cv-msg.assistant:not(.digitando) > .cv-corpo')].at(-1)?.textContent === v, visto, { timeout: 20_000 });
 // Cresce letra a letra: cada quadro continua o anterior, nenhum salto, e chega ao total.
 function conferirEscrita(qs, visto = VISTO, { salto = 40 } = {}) {

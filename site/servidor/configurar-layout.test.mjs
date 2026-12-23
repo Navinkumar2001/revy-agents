@@ -2,7 +2,7 @@
 // servidor falha. A medida fina (texto cortado, botão em cima de botão) é da varredura (agente-varredura.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHROME, fecharNavegador, montarTela } from './agente-tela-teste.mjs';
+import { CHROME, fecharNavegador, montarTela, SENHA } from './agente-tela-teste.mjs';
 
 const com = { skip: !CHROME, timeout: 60_000 };
 test.after(fecharNavegador);
@@ -31,6 +31,13 @@ for (const idioma of ['pt', 'en']) test(`cabe inteira na janela, com as três co
   }
 });
 
+test('os campos têm respiro: 48 px de altura no computador, e o texto das Instruções não encosta na borda', com, async (t) => {
+  const { p, abrir } = await montarTela(t);
+  await p.setViewportSize({ width: 1635, height: 848 });
+  await abrir('revy');
+  assert.deepEqual(await p.evaluate(() => [Math.round(document.querySelector('.cf-tela .nome input').getBoundingClientRect().height), getComputedStyle(document.querySelector('#cf-instrucoes')).paddingTop]), [48, '14px']);
+});
+
 test('no celular: uma coluna, Salvar fixo no pé e nada atrás dele no fim da página', com, async (t) => {
   const { p, abrir } = await montarTela(t);
   await p.setViewportSize({ width: 390, height: 844 }); await abrir('financas');
@@ -39,7 +46,7 @@ test('no celular: uma coluna, Salvar fixo no pé e nada atrás dele no fim da p�
   await p.evaluate(() => scrollTo(0, document.body.scrollHeight));
   const ultimo = await p.locator('#abre-pessoas').boundingBox();
   assert.ok(ultimo.y + ultimo.height <= (await pe())[2], 'a última casa fica acima do Salvar');
-  const esquerda = await p.locator('.cf-cena,#form,#apps,#t-aut').evaluateAll((l) => [...new Set(l.map((e) => Math.round(e.getBoundingClientRect().left)))]);
+  const esquerda = await p.locator('.cf-cena,#form,#apps,#ajustes').evaluateAll((l) => [...new Set(l.map((e) => Math.round(e.getBoundingClientRect().left)))]);
   assert.equal(esquerda.length, 1, 'uma coluna só');
 });
 
@@ -176,11 +183,73 @@ test('fechar a aba com texto por salvar: o navegador pergunta; sem mudança, nã
   assert.equal(perguntas, 1);
 });
 
+const TERMINAL = 'Este agente tem terminal. Pelo terminal ele pode tudo na máquina onde a Revy roda, sem exceção e sem perguntar: gastar, apagar, trocar senhas e mudar esta própria escolha.';
+test('Age sozinho: a dica diz o perigo e a pergunta usa o nome do agente; o parágrafo do terminal só em quem tem', com, async (t) => {
+  const { p, abrir } = await montarTela(t);
+  for (const [id, nome, terminal] of [['revy', 'Revy', false], ['financas', 'Finanças', false], ['desenvolvedor', 'Desenvolvedor', true]]) {
+    await abrir(id);
+    assert.equal(await p.locator('#sozinho small').textContent(), 'Só pergunta antes de gastar dinheiro, apagar de vez ou mudar senha e acesso. É perigoso: ligue só em agente em que você confia.');
+    assert.equal(await p.locator('#sozinho').evaluate((e) => Boolean(e.previousElementSibling.querySelector('[data-aprende]'))), true, 'embaixo de Aprende com você');
+    await p.locator('[data-sozinho]').click();
+    assert.equal(await p.locator('#dlg-certeza h2').textContent(), 'Tem certeza?');
+    assert.deepEqual(await p.locator('#dlg-certeza-p p').allTextContents(), [`${nome} vai mandar mensagens, publicar e mexer nas suas contas sem perguntar. Um e-mail ou site mal-intencionado pode enganar ele. Só pergunta antes de gastar dinheiro, apagar de vez ou mudar senha e acesso.`, ...(terminal ? [TERMINAL] : [])]);
+    assert.equal(await p.getByLabel('Sua senha do painel').getAttribute('type'), 'password');
+    assert.equal(await p.evaluate(() => document.activeElement.hasAttribute('data-nao')), true, 'o foco cai no Cancelar');
+    await p.locator('#dlg-certeza [data-nao]').click();
+  }
+});
+
+test('Age sozinho ligado é discreto: a linha, o ícone e a chave mudam, a caixa e o título não; o menu ganha o triângulo', com, async (t) => {
+  const { p, abrir, posts } = await montarTela(t);
+  await abrir('revy');
+  const cara = () => p.evaluate(() => { const c = (s) => getComputedStyle(document.querySelector(s)); return { fundo: c('#sozinho').backgroundColor, sombra: c('#sozinho').boxShadow, borda: c('#sozinho').borderTopWidth, cena: c('#cena').boxShadow + c('#cena').outlineStyle, titulo: document.querySelector('h1').innerHTML }; });
+  const antes = await cara();
+  await p.locator('[data-sozinho]').click();
+  await p.locator('#cf-senha').fill(SENHA); await p.keyboard.press('Enter');
+  await p.locator('#sozinho.on').waitFor();
+  assert.deepEqual(posts.map((x) => x.corpo), [{ id: 'revy', autonomia: 'sozinho', senha: SENHA }]);
+  assert.equal(await p.locator('#sozinho small').textContent(), 'Ligado: envia e publica sem perguntar a você.');
+  assert.equal(await p.locator('#cf-senha').inputValue(), '', 'a senha não fica na tela');
+  assert.deepEqual(await cara(), antes);
+  await p.locator('#sb [aria-label*="Revy"][aria-label*="age sozinho"], #sb a:has(.sb-so)').first().waitFor();
+});
+
+test('Age sozinho recusado pelo servidor continua desligado, com a frase dentro da pergunta', com, async (t) => {
+  let resposta = { status: 403, json: { erro: 'Senha errada.' } };
+  const { p, abrir } = await montarTela(t, { api: (rota, corpo) => (corpo && rota === '/api/agentes/autonomia' ? resposta : undefined) });
+  await abrir('revy');
+  await p.locator('[data-sozinho]').click();
+  const pergunta = p.locator('#dlg-certeza');
+  for (resposta of [resposta, { status: 429, json: { erro: 'Muitas tentativas. Aguarde um minuto e tente de novo.' } }, { status: 503, json: { erro: 'Não deu para gravar.' } }]) {
+    await p.locator('#cf-senha').fill('errada'); await pergunta.locator('[data-sim]').click();
+    await pergunta.getByRole('alert').getByText(resposta.json.erro).waitFor();
+    assert.equal(await pergunta.isVisible(), true);
+    assert.equal(await p.evaluate(() => { const e = document.activeElement; return e.id === 'cf-senha' && e.selectionEnd - e.selectionStart; }), 6, 'a senha fica marcada para escrever por cima');
+  }
+  await p.keyboard.press('Escape');
+  assert.equal(await ligada(p, '[data-sozinho]'), 'false'); assert.equal(await p.locator('#sb .sb-so').count(), 0);
+  await p.locator('[data-sozinho]').click();
+  assert.equal(await p.locator('#cf-senha').inputValue(), ''); assert.equal(await pergunta.getByRole('alert').count(), 0, 'abre limpa de novo');
+});
+
+test('Sempre deixar: a lista abre com o serviço de cada ação, e "Voltar a perguntar" tira uma', com, async (t) => {
+  const { p, abrir, posts } = await montarTela(t);
+  await abrir('revy');
+  assert.equal(await p.locator('#sempre .brand-chip').count(), 2);
+  await p.locator('#sempre').click();
+  assert.deepEqual(await p.locator('#dlg-sempre .cf-txt').evaluateAll((l) => l.map((e) => e.innerText)), ['Criar um evento na Google Agenda\nTrabalho', 'Atualizar no Notion\nEspaço do estúdio']);
+  await p.getByRole('button', { name: /^Voltar a perguntar: criar um evento/ }).click();
+  await aviso(p, 'Salvo');
+  assert.deepEqual(posts.map((x) => x.corpo), [{ id: 'revy', tirar: 'composio__googlecalendar_create_event@ca_2' }]);
+  assert.equal(await p.locator('#dlg-sempre [data-tirar]').count(), 1); assert.equal(await p.locator('#sempre .brand-chip').count(), 1);
+});
+
 test('dado estranho no nome, na conta e na pessoa nunca vira HTML', com, async (t) => {
   const mau = '<img src=x onerror=alert(1)>';
   const { p, abrir, agentes } = await montarTela(t, { api: (rota) => (rota === '/api/pessoas' ? { json: { pessoas: [{ id: 'ana', nome: mau, papel: 'dono' }, { id: 'marco', nome: mau, papel: 'colaborador', agentes: ['financas'] }] } } : rota === '/api/rotinas' ? { json: { rotinas: [{ id: 'r', agente: 'financas', nome: mau, quando: mau, ligada: true }] } } : undefined) });
-  Object.assign(agentes.financas, { nome: mau, contas: [{ id: 'z', toolkit: 'gmail', apelido: mau }] });
+  Object.assign(agentes.financas, { nome: mau, contas: [{ id: 'z', toolkit: 'gmail', apelido: mau }], sempre: [{ acao: 'composio__gmail_send_email', frase: mau }] });
   await abrir('financas');
+  await p.locator('[data-sozinho]').click(); assert.ok((await p.locator('#dlg-certeza-p').textContent()).startsWith(`${mau} vai mandar`)); await p.keyboard.press('Escape');
   await p.locator('#app-gmail').click(); await p.keyboard.press('Escape');
   assert.equal(await p.locator('main img[src="x"], dialog img[src="x"]').count(), 0);
   assert.equal(await p.locator('h1').textContent(), `Configurar ${mau}`);
@@ -190,7 +259,7 @@ test('quem não é dono não configura, nem o agente que pode usar', com, async 
   const { p, url } = await montarTela(t, { quem: 'bia' });
   await p.goto(`${url}/agente?id=financas`);
   await p.waitForFunction(() => location.pathname !== '/agente' || document.querySelector('.nao-existe'));
-  assert.equal(await p.locator('#form, [data-aprende], #apps').count(), 0);
-  const csrf = 'x', codigos = await p.evaluate(async (c) => Promise.all(['parte', 'aprende', 'salvar'].map(async (r) => (await fetch(`/api/agentes/${r}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': c }, body: JSON.stringify({ id: 'financas', dados: { nome: 'X' }, aprende: true }) })).status)), csrf);
+  assert.equal(await p.locator('#form, [data-sozinho], #apps').count(), 0);
+  const csrf = 'x', codigos = await p.evaluate(async (c) => Promise.all(['parte', 'autonomia', 'salvar'].map(async (r) => (await fetch(`/api/agentes/${r}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': c }, body: JSON.stringify({ id: 'financas', dados: { nome: 'X' }, autonomia: 'sozinho', senha: 'senha-de-teste-123' }) })).status)), csrf);
   assert.deepEqual(codigos, [403, 403, 403]);
 });

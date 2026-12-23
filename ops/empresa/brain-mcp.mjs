@@ -28,7 +28,9 @@ import { anotarLog } from "../skills/skills.mjs";
 import { marcarLeitura } from "./limpeza.mjs";
 import { ferramentasDaProspeccao } from "../prospeccao/ferramentas.mjs";
 import { delegar } from "../agente/delegacao.mjs";
-import { agenteDaProposta } from "../rotinas/dono-da-rotina.mjs";
+import { agenteDaProposta, quemEscreve } from "../rotinas/dono-da-rotina.mjs";
+import { ehOrdem, outroAgeSozinho, rotinaDeOutroLigado } from "../aprovacao/autonomia-dos-outros.mjs";
+import { naTabela } from "../aprovacao/autonomia-banco.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { ajustarArgumentos } from "./argumentos.mjs";
 
@@ -56,6 +58,10 @@ async function escrever(criar, { gravado, enviado, soFila = false }) {
   const desfazer = { feito: " Desfazer é pelo git.", "sem-mudanca": "", pendente: " O commit sai na próxima rodada do timer.", "sem-git": " Esta pasta não é um repositório git: não há como desfazer." }[f.commit];
   return `${gravado(p)}${desfazer}${trilha ? "" : " A trilha no banco não foi registrada (banco fora do ar)."}`;
 }
+// Um agente não muda sozinho o que outro, que age sozinho, vai seguir: a escrita espera o dono (ops/aprovacao/autonomia-dos-outros.mjs).
+const daVez = (a) => ({ raiz: RAIZ, banco: naTabela(abrirBanco), quem: quemEscreve({ pessoa: PESSOA, env: process.env, entrada: a.entrada }) });
+const mandaEmOutro = async (a, caminho) => ehDono(RAIZ, PESSOA) && ehOrdem(caminho) && (await outroAgeSozinho(daVez(a))) === true;
+const AGE_SOZINHO = " Outro agente que age sozinho segue isto, então o dono confirma no painel.";
 // A descrição e o schema do `propor`. Sem a memória por projeto o texto é o de sempre; com ela entram `tipo`, `ate` e `fonte`.
 // Os campos que só a coleta de fatos usa não aparecem para o modelo nem são repassados.
 const FRASE_PROJETO = "Fato de projeto vai em `Projects/<slug>/MEMORY.md`; contato e contrato do cliente em `Spaces/<cliente>/MEMORY.md`; regra geral no `MEMORY.md` da raiz. ";
@@ -181,9 +187,11 @@ const TOOLS = [
       // frente: a coleta decide o nível de confiança pela primeira palavra, e quem escreve não escolhe um nível oficial.
       const tipado = memoriaProjetosLigada(RAIZ);
       const fonte = tipado && typeof a.fonte === "string" && a.fonte.trim() && !ehDono(RAIZ, PESSOA) ? `@${PESSOA} ${a.fonte}` : a.fonte;
+      const naFila = await mandaEmOutro(a, a.caminho);
       return escrever(() => propor(RAIZ, { pessoa: PESSOA, caminho: a.caminho, texto: a.texto, ...(tipado ? { tipo: a.tipo, ate: a.ate, fonte } : {}), prova: a.prova, caso: a.caso }), {
+        soFila: naFila,
         gravado: (p) => `Gravado em ${p.caminho}.${conflito(p)}`,
-        enviado: (p) => `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.${conflito(p)}`,
+        enviado: (p) => `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.${naFila ? AGE_SOZINHO : ""}${conflito(p)}`,
       });
     },
   },
@@ -209,9 +217,11 @@ const TOOLS = [
         const p = await proporSkill(RAIZ, { pessoa: PESSOA, nome: a.nome, quando: a.quando, conteudo: a.conteudo, casos: a.casos, semParecer: dono, conversa: a.conversa, sessao: a.sessao ?? null });
         return textoDaPropostaNaConversa(p, { dono });
       }
+      const naFila = await mandaEmOutro(a, `Skills/${a.nome}/SKILL.md`);
       return escrever(() => proporSkill(RAIZ, { pessoa: PESSOA, nome: a.nome, quando: a.quando, conteudo: a.conteudo, casos: a.casos, semParecer: ehDono(RAIZ, PESSOA) }), {
+        soFila: naFila,
         gravado: (p) => `Skill ${p.nome} gravada em Skills/${p.nome}/.`,
-        enviado: (p) => `Proposta ${p.id} enviada para aprovação (${p.recomendacao ?? "sem parecer"}). Nada foi gravado ainda.`,
+        enviado: (p) => `Proposta ${p.id} enviada para aprovação (${p.recomendacao ?? "sem parecer"}). Nada foi gravado ainda.${naFila ? AGE_SOZINHO : ""}`,
       });
     },
   },
@@ -267,9 +277,11 @@ const TOOLS = [
       required: ["caminho", "conteudo"],
     },
     rodar: async (a) => {
+      const naFila = await mandaEmOutro(a, a.caminho);
       return escrever(() => proporEdicao(RAIZ, { pessoa: PESSOA, caminho: a.caminho, conteudo: a.conteudo, prova: a.prova }), {
+        soFila: naFila,
         gravado: (p) => `Editado ${p.caminho}.`,
-        enviado: (p) => `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.`,
+        enviado: (p) => `Proposta ${p.id} enviada para aprovação. Nada foi gravado ainda.${naFila ? AGE_SOZINHO : ""}`,
       });
     },
   },
@@ -296,12 +308,13 @@ const TOOLS = [
     },
     rodar: async (a) => {
       const evento = [a.gatilho, a.executor, a.entrega].some((v) => v !== undefined && v !== null);
+      const deOutro = await rotinaDeOutroLigado({ ...daVez(a), rotina: a.id && ehDono(RAIZ, PESSOA) ? cronsDe(RAIZ, PESSOA).find((c) => c.id === a.id) : null });
       return escrever(() => proporCron(RAIZ, { pessoa: PESSOA, horario: a.horario, gatilho: a.gatilho, executor: a.executor, entrega: a.entrega, pedido: a.pedido, enviaPara: a.enviaPara, nome: a.nome, projeto: a.projeto, acoes: a.acoes, id: a.id, agente: agenteDaProposta({ pessoa: PESSOA, env: process.env, entrada: a.entrada }) }), {
         gravado: (p) => `Rotina ${p.id} agendada (${p.horario}).${p.acoes?.length ? ` As ações com efeito (${p.acoes.join(", ")}) não ficaram liberadas: na primeira vez que a rotina tentar uma, o dono recebe a pergunta e só roda com o sim dele.` : ""}`,
         enviado: (p) => (p.gatilho
           ? `Proposta ${p.id} enviada para aprovação no painel. Nada foi agendado ainda. Depois do sim, em até 1 min eu leio a fonte; se já houver itens esperando, pergunto no Telegram se rodo neles também.`
-          : `Proposta ${p.id} enviada para aprovação. Nada foi agendado ainda.`),
-        soFila: evento,
+          : `Proposta ${p.id} enviada para aprovação. ${deOutro ? "Nada mudou ainda: a rotina é de outro agente, que age sozinho, então o dono confirma no painel." : "Nada foi agendado ainda."}`),
+        soFila: evento || deOutro,
       });
     },
   },

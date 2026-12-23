@@ -4655,6 +4655,26 @@ test('pedido de sim recusado: o passo diz "recusado", sem "falhou"; um erro de v
   assert.deepEqual(r.erros, []);
 });
 
+// "Sempre deixar" (ops/aprovacao/autonomia.mjs): só no pedido que o servidor marcou; o clique aceita e manda `sempre`.
+const DO_EMAIL = (sempre) => [CONVERSA_DO_SIM('pendente')].map((c) => ({ ...c, mensagens: c.mensagens.map((m) => (m.aprovacoes ? { ...m, aprovacoes: [{ ...PEDIDO_DO_TURNO('pendente'), titulo: 'Você quer mandar um e-mail para ana@exemplo.com?', onde: 'Gmail', detalhes: [['Assunto', 'Orçamento']], ...(sempre && { sempre: true }) }] } : m)) }));
+test('cartão com "Sempre deixar": aceita com sempre: true; sem a marca do servidor o botão não existe', sem, async (t) => {
+  for (const largura of [1440, 390]) {
+    const decididas = [];
+    const r = await abrir(t, `/conversa?abrir=${ID(70)}`, { extras: DO_EMAIL(true), largura, altura: largura === 390 ? 844 : 900, preparar: (p) => p.route('**/api/aprovacoes/decidir', (rota) => { decididas.push(rota.request().postDataJSON()); rota.fulfill({ json: { aprovacao: { ...DO_EMAIL(true)[0].mensagens[1].aprovacoes[0], estado: 'aceito', decidido: AGORA } } }); }) });
+    const card = r.p.locator(`.cv-aprov[data-id="${PEDIDO_SIM}"]`), sempre = card.locator('.cv-aprov-sempre');
+    await sempre.waitFor();
+    assert.equal(await sempre.innerText(), 'Sempre deixar');
+    await foto(r.p, `cartao-sempre-${largura}.png`);
+    await sempre.click();
+    for (let i = 0; i < 50 && !decididas.length; i++) await r.p.waitForTimeout(50);
+    assert.deepEqual(decididas, [{ id: PEDIDO_SIM, decisao: 'aceitar', sempre: true }]);
+    assert.deepEqual(r.erros, []);
+  }
+  const sem2 = await abrir(t, `/conversa?abrir=${ID(70)}`, { extras: DO_EMAIL(false) });
+  await sem2.p.locator(`.cv-aprov[data-id="${PEDIDO_SIM}"] .cv-aprov-sim`).waitFor();
+  assert.equal(await sem2.p.locator('.cv-aprov-sempre').count(), 0);
+});
+
 // O texto das falas seleciona com o mouse, como em qualquer página: arrastar sobre a bolha do dono e sobre a da Revy deixa o
 // texto na seleção (antes do menu do botão direito do app, o problema relatado era a bolha "arrastando" em vez de selecionar).
 test('seleção: arrastar o mouse sobre a bolha do dono e sobre a fala da Revy seleciona o texto', sem, async (t) => {

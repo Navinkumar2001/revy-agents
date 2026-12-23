@@ -82,7 +82,7 @@ test('Pessoas: as chaves de agente são interruptores de 44x26, a 1920 e a 390, 
 test('Configurar: a linha da Ana aparece ligada, a do dono fica fixa e o link leva a /pessoas', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=financas', ana: { agentes: ['financas', 'vendas'] } });
   // A linha nasce vazia e enche quando as pessoas chegam.
-  await p.waitForFunction(() => document.querySelector('#abre-pessoas small').textContent === 'Você e Ana');
+  await p.waitForFunction(() => document.querySelector('#abre-pessoas small')?.textContent === 'Você e Ana');
   await p.locator('#abre-pessoas').click();
   const ana = p.locator('#quem-fala li', { hasText: 'Ana' }), dono = p.locator('#quem-fala li', { hasText: 'Gustavo' });
   const chave = ana.getByRole('switch', { name: 'Ana' });
@@ -92,7 +92,7 @@ test('Configurar: a linha da Ana aparece ligada, a do dono fica fixa e o link le
   assert.match(await dono.textContent(), /Dono, .*Telegram/); assert.match(await dono.textContent(), /WhatsApp/); assert.doesNotMatch(await ana.textContent(), /Telegram/);
   assert.equal(await p.locator('#quem-liberar').getAttribute('href'), '/pessoas');
   await chave.click();
-  await p.waitForFunction(() => document.querySelector('#abre-pessoas small').textContent === 'Você');
+  await p.waitForFunction(() => document.querySelector('#abre-pessoas small')?.textContent === 'Você');
   await p.locator('.toast', { hasText: 'Salvo' }).waitFor();
   assert.equal(await chave.getAttribute('aria-checked'), 'false');
   assert.equal(await p.evaluate(() => document.activeElement?.dataset.p), 'ana', 'o foco fica na chave');
