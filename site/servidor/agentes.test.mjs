@@ -3,6 +3,7 @@ import { ligarRotina } from '../../ops/aprovacao/rotinas.mjs';
 import { PROSPECCAO_PADRAO } from '../../ops/prospeccao/config.mjs';
 import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
 import { AVISO_SEM_CHAVE_DOS_DOIS } from '../../ops/agente/modelo.mjs';
+import { definirCor } from '../../ops/agente/agentes.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -14,6 +15,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { arquivoCrons } from '../../ops/comum/caminhos.mjs';
 import { arquivoAgentes, arquivoComposioContas, arquivoPessoas, arquivoIntegracoes } from '../../ops/comum/caminhos.mjs';
 import { nomeDaConta } from '../publico/nomes-contas.mjs';
+import { salvarContas } from '../../ops/conexoes/composio.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 
 async function fixture(t) {
@@ -466,6 +468,76 @@ test('salvar a Revy desmarcando uma conta grava semContas sem a conta que a fich
   // A ficha mostra gmail_a e notion_c; o dono deixa só notion_c marcado: gmail_a entra, notion_c sai, sem_dona (não mostrada) fica.
   await aplicarAgente({ raiz, acao: 'salvar', id: 'revy', dados: { nome: 'Revy', personagem: 'revy', faz: '', instrucoes: '', contas: ['notion_c'] }, regenerar: regenera(), reiniciar: async () => [], env: {}, pessoa: 'gustavo' });
   assert.deepEqual([...lerRevy(raiz).semContas].sort(), ['gmail_a', 'sem_dona']);
+});
+
+// `parte`: a tela Configurar grava uma coisa por vez, por cima do que está no arquivo agora.
+const registroDe = (raiz) => JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes;
+const comFicha = async (t, extra = {}) => {
+  const raiz = await oficina(t);
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { compras: { nome: 'Compras', personagem: 'agenda', faz: 'compra', instrucoes: 'com calma', papel: 'Auxiliar', grupo: 'Casa', contas: ['notion_c'], aprende: true, cor: '#112233', criadoEm: '2026-12-01T00:00:00.000Z', ...extra } } }));
+  const parte = (dados, mais = {}) => aplicarAgente({ raiz, acao: 'parte', id: 'compras', dados, regenerar: regenera(), env: {}, pessoa: 'gustavo', ...mais });
+  return { raiz, parte };
+};
+
+test('parte: cada gravação muda só o que mandou; em paralelo, nenhuma sobrescreve a outra', async (t) => {
+  const { raiz, parte } = await comFicha(t), antes = registroDe(raiz).compras;
+  await Promise.all([parte({ nome: 'Compras da casa', papel: '' }), parte({ personagem: 'vendas' }), parte({ conta: 'gmail_a', ligada: true }), parte({ aprende: false }), parte({ conta: 'notion_c', ligada: false })]);
+  const { papel: _p, aprende: _a, ...resto } = antes;
+  assert.deepEqual(registroDe(raiz).compras, { ...resto, nome: 'Compras da casa', personagem: 'vendas', contas: ['gmail_a'] });
+});
+
+test('parte: na Revy a conta desligada vai para semContas e volta; o resto da lista fica', async (t) => {
+  const raiz = await oficina(t);
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { revy: { nome: 'Revy', personagem: 'revy', faz: '', instrucoes: '', contas: 'todas', semContas: ['sem_dona'] } } }));
+  const parte = (dados) => aplicarAgente({ raiz, acao: 'parte', id: 'revy', dados, regenerar: regenera(), env: {}, pessoa: 'gustavo' });
+  await parte({ conta: 'gmail_a', ligada: false });
+  assert.deepEqual([...lerRevy(raiz).semContas].sort(), ['gmail_a', 'sem_dona']);
+  await parte({ conta: 'gmail_a', ligada: true });
+  assert.deepEqual(lerRevy(raiz).semContas, ['sem_dona']); assert.equal(lerRevy(raiz).contas, 'todas');
+});
+
+test('parte: recusa campo desconhecido, autonomia, bloco de outro tipo, conta de outra pessoa e conexões ilegíveis; nada muda', async (t) => {
+  const { raiz, parte } = await comFicha(t), antes = readFileSync(arquivoAgentes(raiz), 'utf8');
+  for (const dados of [null, {}, [], { autonomia: 'sozinho' }, { sempre: [] }, { contas: ['gmail_a'] }, { telegram: {} }, { esteira: {} }, { prospeccao: {} }, { conta: 'gmail_a' }, { conta: 'gmail_a', ligada: true, nome: 'x' }, { conta: 'nao_existe', ligada: true }, { nome: '' }])
+    await assert.rejects(parte(dados), (e) => e.status === 400, JSON.stringify(dados));
+  await writeFile(arquivoIntegracoes(raiz), '{ quebrado');
+  await assert.rejects(parte({ conta: 'gmail_a', ligada: true }), (e) => e.status === 409);
+  assert.equal(readFileSync(arquivoAgentes(raiz), 'utf8'), antes);
+  await parte({ faz: 'compra e confere' }); // o que não depende das conexões segue gravando
+  assert.equal(registroDe(raiz).compras.faz, 'compra e confere');
+});
+
+test('gateway recusou uma parte: volta só ela; a cor trocada nesse meio tempo fica', async (t) => {
+  const { raiz, parte } = await comFicha(t);
+  let vez = 0;
+  await assert.rejects(parte({ nome: 'Outro', conta: undefined }), (e) => e.status === 400);
+  await assert.rejects(parte({ nome: 'Outro' }, { regenerar: async () => { if (vez++) return; definirCor(raiz, 'compras', '#445566'); throw new Error('recusou'); } }), (e) => e.status === 500);
+  const a = registroDe(raiz).compras;
+  assert.equal(a.nome, 'Compras'); assert.equal(a.cor, '#445566');
+});
+
+test('POST /api/agentes/parte: o dono grava; colaborador e pedido sem csrf, não', async (t) => {
+  const raiz = await fixture(t); await mkdir(join(raiz, 'privado', 'gustavo'), { recursive: true });
+  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, regenerarConfig: regenera() });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => { s.closeAllConnections(); return new Promise((r) => s.close(r)); });
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrar = async (usuario, senha) => ({ cookie: (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) })).headers.get('set-cookie').split(';')[0] });
+  const colab = await entrar('ana', 'senha-da-ana-123'), dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrfDe = async (quem) => (await (await fetch(url + '/api/agentes', { headers: quem })).json()).csrf, csrf = await csrfDe(dono), csrfDela = await csrfDe(colab);
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { agentes: ['vendas'] } })); // rebaixada depois de entrar
+  const post = (quem, token) => fetch(url + '/api/agentes/parte', { method: 'POST', headers: { ...quem, 'content-type': 'application/json', ...(token && { 'x-painel-csrf': token }) }, body: JSON.stringify({ id: 'vendas', dados: { papel: 'Feira' } }) });
+  assert.equal((await post(colab, csrfDela)).status, 403); assert.equal((await post(dono)).status, 403);
+  assert.equal(registroDe(raiz).vendas.papel, undefined);
+  const r = await post(dono, csrf); assert.equal(r.status, 200, await r.clone().text());
+  assert.equal(registroDe(raiz).vendas.papel, 'Feira');
+});
+
+test('opcoesDoAgente: a conta leva o endereço que a Composio disse; sem ele, o campo não vem', async (t) => {
+  const raiz = await fixture(t);
+  salvarContas(raiz, [{ toolkit: 'gmail', id: 'gmail_a', conta: 'loja@exemplo.com' }, { toolkit: 'notion', id: 'notion_c', conta: '' }]);
+  const { contas } = opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' });
+  assert.equal(contas.find((c) => c.id === 'gmail_a').endereco, 'loja@exemplo.com');
+  assert.equal('endereco' in contas.find((c) => c.id === 'notion_c'), false);
 });
 
 // Card 2: as etapas que a tela mostra enquanto criar, salvar ou apagar roda. `aoEtapa` dá a ordem; `etapaDoPedido`, o texto.
