@@ -5,13 +5,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EventEmitter } from "node:events";
 import { comandos, iniciar } from "./navegador-pc.mjs";
+import { argsDaTrava } from "../claude-code/navegadores.mjs";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 
 test("navegador-pc: comandos usam a porta do env, o host loopback e o destino do SSH", () => {
   const motor = join("x", "motor");
   const padrao = comandos({ env: {}, node: "node", motor, cliente: { usuarioSsh: "dono@vps" } });
-  assert.deepEqual(padrao.mcp, ["node", [join(motor, "node_modules", "@playwright", "mcp", "cli.js"), "--extension", "--port", "8931", "--host", "127.0.0.1"]]);
+  assert.deepEqual(padrao.mcp, ["node", [join(motor, "node_modules", "@playwright", "mcp", "cli.js"), "--extension", "--port", "8931", "--host", "127.0.0.1", ...argsDaTrava({}, motor)]]);
   assert.deepEqual(padrao.tunel, ["ssh", ["-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", "-R", "8931:127.0.0.1:8931", "dono@vps"]]);
 
   const c = comandos({ env: { NAVEGADOR_PC_PORTA: "9000", NAVEGADOR_PC_SSH: "eu@vps" }, node: "node", motor });

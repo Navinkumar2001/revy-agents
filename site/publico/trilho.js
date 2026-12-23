@@ -211,6 +211,8 @@ async function lerAgentes() {
 lerAgentes();
 setInterval(lerAgentes, 20_000);
 document.addEventListener('visibilitychange', lerAgentes);
+// O Configurar mudou o nome ou o personagem de um agente: a barra acompanha na hora.
+document.addEventListener('revy-agentes', lerAgentes);
 registrarServiceWorker();
 // A pílula do pé da barra: atualização do app pronta, ou versão nova do painel (pilula-atualizacao.mjs).
 ligarPilula();

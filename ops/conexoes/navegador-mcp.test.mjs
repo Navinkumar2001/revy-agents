@@ -83,7 +83,7 @@ test("o Playwright roda na pasta de arquivos de quem pediu; o snapshot de cada p
   const rascunho = realpathSync(join(r, "tmp/brain-navegador/gustavo"));
   const [cwd, args] = saida.split("|");
   assert.equal(realpathSync(cwd), pasta);
-  assert.equal(args, `--extension --output-dir ${rascunho} --output-max-size ${TETO_RASCUNHO_NAVEGADOR} --file-paths absolute`);
+  assert.equal(args, `--extension --output-dir ${rascunho} --output-max-size ${TETO_RASCUNHO_NAVEGADOR} --file-paths absolute --init-page ${join(import.meta.dirname, "navegador-trava.mjs")}`);
   assert.throws(() => iniciarNavegador({ raiz: r, pessoa: "../x", env: {}, cli }), /perfil inválido/);
 });
 
@@ -130,6 +130,7 @@ test("modo perfil: sobe o Chromium do brain com --user-data-dir na tela :99, sem
   assert.ok(args.includes(`--user-data-dir ${perfil} `));
   assert.ok(!args.includes("--extension"));
   assert.ok(args.includes(`--output-dir ${rascunho} `));
+  assert.ok(args.includes(`--init-page ${join(import.meta.dirname, "navegador-trava.mjs")}`), "a trava do painel entra em todo modo");
   assert.equal(existsSync(perfil), false, "o teste não cria o perfil");
 });
 
@@ -168,7 +169,7 @@ test("modo local (BRAIN_NAVEGADOR=local): liga no porteiro por CDP, com as orige
   assert.equal(ambiente, "- -");
   const rascunho = realpathSync(join(r, "tmp/brain-navegador/lia"));
   assert.match(args, /^--cdp-endpoint http:\/\/127\.0\.0\.1:40123 --cdp-timeout \d+ /);
-  assert.ok(args.endsWith(`--output-dir ${rascunho} --output-max-size 20971520 --file-paths absolute --blocked-origins ${bloqueadas}`));
+  assert.ok(args.endsWith(`--output-dir ${rascunho} --output-max-size 20971520 --file-paths absolute --init-page ${join(import.meta.dirname, "navegador-trava.mjs")} --blocked-origins ${bloqueadas}`));
   assert.ok(!args.includes("--extension") && !args.includes("--user-data-dir"));
   assert.throws(() => iniciarNavegador({ raiz: r, pessoa: "lia", env, cli }), /porteiro/);
 });
