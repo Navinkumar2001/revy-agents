@@ -1,0 +1,190 @@
+// "Age sozinho" nos dois motores de verdade, com o banco: o gancho do gateway (plugin) e o hook do Claude Code, na mesma escolha e na
+// no mesmo registro de uso. Regra em ops/aprovacao/autonomia.mjs; agente inventado.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { raizDoMotor } from "../../comum/raizes.mjs";
+import { vinculosNoBanco } from "../../aprovacao/rotinas.mjs";
+import { naTabela } from "../../aprovacao/autonomia-banco.mjs";
+import { pastaDasDelegacoes, quemEspera, sessaoDaDelegacao } from "../delegacao.mjs";
+import { salvarDonas } from "../../conexoes/composio-donas.mjs";
+import { lerAvisos } from "../../operacao/avisos.mjs";
+import { URL_TESTE, bancoDeTeste, semBanco } from "../../testes/banco-teste.mjs";
+
+const PLUGIN = pathToFileURL(join(raizDoMotor(), "ops", "agente", "plugin", "index.js")).href;
+const HOOK = join(raizDoMotor(), "ops", "claude-code", "aprovacao-hook.mjs");
+const AG = "zq-agente-7", CONVERSA = "11111111-2222-4333-8444-555555555555";
+const EMAIL = "composio_ana__GMAIL_SEND_EMAIL";
+const painel = { agentId: `ana--${AG}`, sessionKey: `agent:ana--${AG}:explicit:${CONVERSA}`, sessionId: CONVERSA, runId: "r1", trigger: "user" };
+const zap = { agentId: `ana--${AG}`, sessionKey: `agent:ana--${AG}:telegram:direct:77`, sessionId: "s-tg", runId: "r2", trigger: "user", channel: "telegram", senderId: "77", chatId: "77" };
+
+function montar(t, agente = {}) {
+  const ws = mkdtempSync(join(tmpdir(), "plugin-autonomia-"));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  for (const p of ["config", "estado", "estado-perfil"]) mkdirSync(join(ws, p));
+  writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: {} }));
+  writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ ana: { dono: true } }));
+  writeFileSync(join(ws, "config", "agentes.json"), JSON.stringify({ agentes: { [AG]: { nome: "Zq", contas: ["ca_gmail", "ca_agenda"], ...agente }, "outro-9": { nome: "O", contas: [] } } }));
+  salvarDonas(ws, { migrado: true, pendentes: [], contas: { ca_gmail: { toolkit: "gmail", dona: "ana", apelido: "Pessoal" }, ca_agenda: { toolkit: "googlecalendar", dona: "ana", apelido: "Agenda" } } });
+  return ws;
+}
+const ambiente = (ws, banco) => ({ PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, SYSTEMROOT: process.env.SYSTEMROOT, BRAIN_MOTOR: raizDoMotor(), BRAIN_WORKSPACE: ws, OPENCLAW_STATE_DIR: join(ws, "estado-perfil"), BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema });
+
+// passos: [gancho, ctx, ev]. Devolve true quando a chamada foi barrada.
+function gateway(ws, banco, passos) {
+  const script = `
+    const handlers = {};
+    const api = { on(n, f) { (handlers[n] ??= []).push(f); }, logger: { error() {}, warn(m) { console.error(m); } } };
+    const { default: plugin } = await import(${JSON.stringify(PLUGIN)});
+    plugin.register(api);
+    await new Promise((r) => setTimeout(r, 3000));
+    const saidas = [];
+    for (const [nome, ctx, ev] of ${JSON.stringify(passos)}) {
+      let barrou = false;
+      for (const f of handlers[nome] ?? []) { const x = await f(ev, ctx); if (x?.block) barrou = true; }
+      saidas.push(barrou);
+    }
+    console.log(JSON.stringify(saidas));
+    process.exit(0);`;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env: ambiente(ws, banco), encoding: "utf8", timeout: 40000 });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout.trim().split("\n").pop());
+}
+const envio = (para) => ({ toolName: EMAIL, params: { recipient_email: para, subject: "x" }, toolCallId: "t1" });
+const pedidos = async (banco) => (await banco.consultar("select dados from aprovacoes order by dados->>'criado'")).rows.map((r) => r.dados);
+
+// O hook espera 10 min pela resposta: passar é sair com 0; pedido aberto no banco é a prova de que perguntou.
+const cliDoHook = (ws, mais = []) => [HOOK, "--raiz", ws, "--estado", join(ws, "estado-perfil"), "--entrada", `ana--${AG}`, "--sessao", CONVERSA, "--conexoes", "composio", ...mais];
+async function claude(ws, banco, para, { slug = "GMAIL_SEND_EMAIL", mais = [] } = {}) {
+  const antes = (await pedidos(banco)).length;
+  const p = spawn(process.execPath, cliDoHook(ws, mais), { env: ambiente(ws, banco) });
+  const saiu = new Promise((ok) => p.on("exit", ok));
+  p.stdin.end(JSON.stringify({ hook_event_name: "PreToolUse", tool_use_id: `cc-${para}`, tool_name: `mcp__composio__${slug}`, tool_input: { recipient_email: para } }));
+  for (;;) {
+    const fim = await Promise.race([saiu, new Promise((r) => setTimeout(r, 200, "ainda"))]);
+    if (fim !== "ainda") return fim === 0 ? "passou" : "negou";
+    if ((await pedidos(banco)).length > antes) { p.kill(); await saiu; return "pediu"; }
+  }
+}
+
+const ligar = (banco, agente = AG) => naTabela(async () => banco).ligar({ agente, nascido: "" }, "ana");
+const usos = async (banco) => (await banco.consultar("select alvo, resultado, passou, conta, destino, chamada from registro_uso order by id")).rows;
+const mais = (ev, subject) => ({ ...ev, params: { ...ev.params, subject } });
+
+const apagar = { toolName: "composio_ana__GMAIL_DELETE_MESSAGE", params: { message_id: "1" }, toolCallId: "t9" };
+const evento = (n) => ({ toolName: "composio_ana__GOOGLECALENDAR_CREATE_EVENT", params: { summary: n }, toolCallId: n });
+
+test("gateway e Claude Code: contato novo passa sem pedido, apagar pede, o registro diz conta e destino; desligar vale na próxima ação", { skip: semBanco, timeout: 180000 }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), ws = montar(t), tabela = naTabela(async () => banco);
+  await ligar(banco);
+  const ev = envio("novo@z.com");
+  assert.deepEqual(gateway(ws, banco, [["before_tool_call", painel, ev], ["after_tool_call", painel, ev], ["before_tool_call", painel, apagar]]), [false, false, true]);
+  assert.equal((await pedidos(banco)).length, 1);
+  assert.equal(await claude(ws, banco, "outro@z.com"), "passou");
+  const linha = (destino, chamada, resultado = "ok") => ({ alvo: EMAIL, resultado, passou: "sozinho", conta: "Pessoal", destino, chamada });
+  const doClaude = `composio_ana--${AG}__GMAIL_SEND_EMAIL`;
+  assert.deepEqual(await usos(banco), [linha("novo@z.com", null), { ...linha("outro@z.com", "cc-outro@z.com"), alvo: doClaude }]);
+  // A ferramenta falhou depois de passar: o Claude Code avisa no PostToolUseFailure.
+  const falhou = spawnSync(process.execPath, cliDoHook(ws), { env: ambiente(ws, banco), input: JSON.stringify({ hook_event_name: "PostToolUseFailure", tool_use_id: "cc-outro@z.com", tool_name: "mcp__composio__GMAIL_SEND_EMAIL", tool_input: {} }), encoding: "utf8", timeout: 40000 });
+  assert.equal(falhou.status, 0, falhou.stderr);
+  assert.deepEqual((await usos(banco)).map((u) => u.resultado), ["ok", "erro"]);
+  assert.equal(await claude(ws, banco, "x", { slug: "GMAIL_DELETE_MESSAGE" }), "pediu");
+  assert.equal(await claude(ws, banco, "rotina@z.com", { mais: ["--rotina", "c1", "--rotina-versao", "v1"] }), "passou", "no turno de rotina também");
+  await tabela.desligar({ agente: AG, nascido: "" }, "ana");
+  assert.deepEqual(gateway(ws, banco, [["before_tool_call", painel, mais(ev, "y")]]), [true]);
+  assert.equal(await claude(ws, banco, "outro@z.com"), "pediu");
+});
+
+test("duas chamadas da mesma ferramenta juntas: cada uma fica no registro com o seu resultado", { skip: semBanco, timeout: 120000 }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), ws = montar(t);
+  await ligar(banco);
+  const a = { ...envio("a@z.com"), toolCallId: "ta" }, b = { ...envio("b@z.com"), toolCallId: "tb" }, c = { ...envio("c@z.com"), toolCallId: "tc" };
+  c.params.permissions = ["anyone"]; // pede: mexe em acesso
+  assert.deepEqual(gateway(ws, banco, [
+    ["before_tool_call", painel, a], ["before_tool_call", painel, c], ["before_tool_call", painel, b],
+    ["after_tool_call", painel, a], ["after_tool_call", painel, { ...c, error: "barrada" }], ["after_tool_call", painel, { ...b, error: "sem rede" }],
+  ]), [false, true, false, false, false, false]);
+  assert.deepEqual((await usos(banco)).map((u) => [u.destino.split(",")[0], u.resultado, u.passou]), [["a@z.com", "ok", "sozinho"], ["c@z.com", "barrado", null], ["b@z.com", "erro", "sozinho"]]);
+});
+
+test("o agente que escreve em config/agentes.json não se liga; sem a migração, pede tudo", { skip: semBanco, timeout: 120000 }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), ws = montar(t, { autonomia: "sozinho", sempre: ["composio__gmail_send_email", "composio__googlecalendar_create_event"] });
+  assert.deepEqual(gateway(ws, banco, [["before_tool_call", painel, envio("maria@x.com")], ["before_tool_call", painel, evento("x")]]), [true, true]);
+  await ligar(banco);
+  assert.deepEqual(gateway(ws, banco, [["before_tool_call", painel, evento("y")]]), [false]);
+  await banco.consultar("drop table autonomia_agentes");
+  assert.deepEqual(gateway(ws, banco, [["before_tool_call", painel, evento("z")]]), [true]);
+});
+
+test("Telegram: \"sempre deixar\" libera a ação só deste agente, com aviso no sino; aprovado passa como aprovado; rotina não passa", { skip: semBanco, timeout: 120000 }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), ws = montar(t);
+  const ev = envio("maria@x.com");
+  assert.deepEqual(gateway(ws, banco, [
+    ["before_tool_call", zap, mais(ev, "um")], ["before_agent_reply", zap, { cleanedBody: "sim" }], ["before_tool_call", zap, mais(ev, "um")], ["after_tool_call", zap, mais(ev, "um")],
+    ["before_tool_call", zap, ev], ["after_tool_call", zap, { ...ev, error: "barrada" }], ["before_agent_reply", zap, { cleanedBody: "sempre deixar" }], ["before_tool_call", zap, ev], ["after_tool_call", zap, ev],
+    ["before_tool_call", zap, mais(ev, "outro")], ["after_tool_call", zap, mais(ev, "outro")],
+    ["before_tool_call", { ...zap, jobId: "j1", trigger: "cron", runId: "r9", sessionId: "s-cron" }, mais(ev, "rotina")],
+  ]), [true, false, false, false, true, false, false, false, false, false, false, true]);
+  assert.deepEqual((await banco.consultar("select agente, conta, acao, por from autonomia_sempre")).rows, [{ agente: AG, conta: "ca_gmail", acao: "composio__gmail_send_email", por: "ana" }]);
+  assert.deepEqual((await usos(banco)).filter((u) => u.resultado === "ok").map((u) => [u.passou, u.conta]), [["aprovado", "Pessoal"], ["sempre", "Pessoal"], ["sempre", "Pessoal"]]);
+  assert.match(lerAvisos(ws).avisos[0].titulo, /Zq não pergunta mais/);
+});
+
+test("Telegram e rotina: o agente ligado age; na rotina, apagar segue o caminho de quem pergunta; desligado, a rotina volta à lista aprovada", { skip: semBanco, timeout: 120000 }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), ws = montar(t), tabela = naTabela(async () => banco);
+  writeFileSync(join(ws, "config", "crons.json"), JSON.stringify([{ id: "c1", pessoa: "ana", agente: AG, horario: "0 8 * * *", titulo: "x", prompt: "x" }]));
+  await vinculosNoBanco(async () => banco).marcar("s-rot", { id: "c1", pessoa: "ana" });
+  await ligar(banco);
+  const rotina = { ...painel, sessionKey: `agent:ana--${AG}:explicit:s-rot`, sessionId: "s-rot", runId: "r8" };
+  const passos = [["before_tool_call", zap, envio("novo@z.com")], ["before_tool_call", rotina, { ...envio("novo@z.com"), toolCallId: "t2" }], ["before_tool_call", rotina, apagar]];
+  assert.deepEqual(gateway(ws, banco, passos), [false, false, true]);
+  assert.equal((await pedidos(banco)).length, 0, "fora da lista, a rotina pula e pergunta no fim, como antes");
+  await tabela.desligar({ agente: AG, nascido: "" }, "ana");
+  assert.deepEqual(gateway(ws, banco, passos), [true, true, true]);
+});
+
+test("rotina de evento no Claude Code: comentar passa sem pedido, apagar pede; desligado, comentar pede", { skip: semBanco, timeout: 120000 }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), ws = montar(t);
+  const hook = async (comando) => {
+    const antes = (await pedidos(banco)).length;
+    const p = spawn(process.execPath, [join(raizDoMotor(), "ops", "claude-code", "rotina-hook.mjs"), "--raiz", ws, "--entrada", `ana--${AG}`, "--sessao", CONVERSA, "--cron", "c1", "--cwd", ws], { env: ambiente(ws, banco) });
+    let erro = ""; p.stderr.on("data", (d) => { erro += d; });
+    const saiu = new Promise((ok) => p.on("exit", ok));
+    p.stdin.end(JSON.stringify({ hook_event_name: "PreToolUse", tool_use_id: "b1", tool_name: "Bash", tool_input: { command: comando } }));
+    for (;;) {
+      const fim = await Promise.race([saiu, new Promise((r) => setTimeout(r, 200, "ainda"))]);
+      if (fim !== "ainda") return fim === 0 ? "passou" : erro;
+      if ((await pedidos(banco)).length > antes) { p.kill(); await saiu; return "pediu"; }
+    }
+  };
+  await ligar(banco);
+  assert.equal(await hook("gh issue comment 5 -R zq/site --body oi"), "passou");
+  assert.deepEqual((await usos(banco)).map((u) => [u.alvo, u.passou, u.chamada]), [["github__comando", "sozinho", "b1"]]);
+  assert.equal(await hook("gh label delete velho -R zq/site --yes"), "pediu");
+  await naTabela(async () => banco).desligar({ agente: AG, nascido: "" }, "ana");
+  assert.equal(await hook("gh issue comment 6 -R zq/site --body oi"), "pediu");
+});
+
+test("chamado por outro agente, vale o mais restrito dos dois", { skip: semBanco, timeout: 120000 }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), ws = montar(t);
+  await ligar(banco);
+  // O que delegar() grava quando o outro-9 pergunta ao agente (ops/agente/delegacao.mjs).
+  const origem = "agent:ana--outro-9:explicit:22222222-2222-4333-8444-555555555555", sessao = sessaoDaDelegacao(origem, AG), pedido = "33333333-2222-4333-8444-555555555555";
+  const pasta = pastaDasDelegacoes(ws, "ana", AG); mkdirSync(join(pasta, "sessoes"), { recursive: true });
+  writeFileSync(join(pasta, "sessoes", `${sessao}.chave`), origem);
+  const doPedido = (esperando) => writeFileSync(join(pasta, `${pedido}.pedido.json`), JSON.stringify({ agente: AG, quem: "outro-9", sessao, corrente: { id: "a".repeat(32), esperando, ancestrais: [] } }));
+  doPedido(["outro-9"]);
+  assert.deepEqual(quemEspera(ws, `ana--${AG}`, sessao), ["outro-9"]);
+  assert.deepEqual(quemEspera(ws, `ana--${AG}`, CONVERSA), []);
+  const dentro = { ...painel, sessionKey: `agent:ana--${AG}:explicit:${sessao}`, sessionId: sessao };
+  assert.deepEqual(gateway(ws, banco, [["before_tool_call", painel, evento("a")], ["before_tool_call", dentro, evento("b")]]), [false, true]);
+  await ligar(banco, "outro-9");
+  assert.deepEqual(gateway(ws, banco, [["before_tool_call", dentro, evento("c")]]), [false]);
+  doPedido(["torto", "x"]);
+  assert.equal(quemEspera(ws, `ana--${AG}`, sessao), null);
+  assert.deepEqual(gateway(ws, banco, [["before_tool_call", dentro, evento("d")]]), [true]);
+});

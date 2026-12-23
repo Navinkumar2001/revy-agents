@@ -20,6 +20,7 @@ import { cartaoDoEnvio } from "../conexoes/whatsapp-pessoal/envio.mjs";
 import { MAX_TEXTO_COMENTARIO, REVIEW_EM_PAUTA_MS, VALIDADE_REVIEW_MS, eventoDoReview } from "../rotinas/constantes.mjs";
 import { lerEscolha, limpo, responderNoCanal, escolhas as escolhasDoSim } from "./escolha-do-sim.mjs";
 import { SIM } from "../canal/proposta-de-card.mjs";
+import { linhasDoDestino } from "./destinos-do-cartao.mjs";
 import { noFuso, fuso } from "../comum/fuso.mjs";
 import { locale, tx, txFrase } from "../comum/texto.mjs";
 
@@ -124,12 +125,14 @@ export function dataLegivel(v, agora = Date.now()) {
 }
 
 // Os detalhes do cartão: o que a pessoa precisa ver para decidir. Nunca campo com cara de segredo.
-const CAMPOS = [["to", "Para"], ["recipient", "Para"], ["recipient_email", "Para"], ["email_address", "Para"], ["attendees", "Convidados"], ["cc", "Cópia"], ["extra_recipients", "Cópia"], ["role", "Permissão"], ["subject", "Assunto"], ["title", "Título"], ["summary", "Título"], ["name", "Nome"], ["file_name", "Arquivo"], ["start_datetime", "Início"], ["start", "Início"], ["date", "Data"], ["amount", "Valor"], ["valor", "Valor"], ["horas", "Horas"], ["obra", "Obra"], ["body", "Conteúdo"], ["message", "Conteúdo"], ["text", "Conteúdo"], ["commentary", "Conteúdo"]];
-// Com `conta` (Composio por dono), o cartão diz de qual conta a ação sai, antes dos outros campos.
-function detalhesDoMcp(params, { conta = false } = {}) {
-  const saida = [];
-  for (const [campo, rotulo] of conta ? [["conta", "Conta"], ...CAMPOS] : CAMPOS) {
-    if (saida.length >= 5) break;
+const CAMPOS = [["subject", "Assunto"], ["title", "Título"], ["summary", "Título"], ["name", "Nome"], ["file_name", "Arquivo"], ["start_datetime", "Início"], ["start", "Início"], ["date", "Data"], ["amount", "Valor"], ["valor", "Valor"], ["horas", "Horas"], ["obra", "Obra"], ["body", "Conteúdo"], ["message", "Conteúdo"], ["text", "Conteúdo"], ["commentary", "Conteúdo"]];
+// Com `conta` (Composio por dono), o cartão diz de qual conta a ação sai, antes dos outros campos. Os destinos vêm todos e inteiros
+// (destinos-do-cartao.mjs); do resto, o que couber em 5 linhas, e ao menos 2.
+function detalhesDoMcp(toolName, params, { conta = false } = {}) {
+  const saida = [...(conta && params?.conta ? [["Conta", corta(params.conta, 160)]] : []), ...linhasDoDestino(toolName, params)];
+  const teto = Math.max(5, saida.length + 2);
+  for (const [campo, rotulo] of CAMPOS) {
+    if (saida.length >= teto) break;
     const v = params?.[campo];
     if (v === undefined || v === null || v === "" || SEGREDO.test(campo) || saida.some(([r]) => r === rotulo)) continue;
     saida.push([rotulo, dataLegivel(v) ?? corta(Array.isArray(v) ? v.join(", ") : typeof v === "object" ? JSON.stringify(v) : v, 160)]);
@@ -214,13 +217,13 @@ export function precisaDeSim(toolName, params = {}) {
   if (ACAO_MCP.test(nome)) {
     // Separa no primeiro "__acao_" (servidor pode ter "__" ou terminar em "_"). Sem exceção da Composio: o slug dela nunca leva acao_ logo após o servidor, então no pior caso sobra um "sim" a mais.
     const [, srv, acao] = /^(.*?)__(acao_.*)$/i.exec(nome), onde = ondeDoMcp(srv, acao);
-    return { titulo: perguntaDaAcao(acao.replace(/^acao_/i, ""), p, onde, false), onde, detalhes: detalhesDoMcp(p, { conta: false }) };
+    return { titulo: perguntaDaAcao(acao.replace(/^acao_/i, ""), p, onde, false), onde, detalhes: detalhesDoMcp(nome, p, { conta: false }) };
   }
   // Na Composio, tudo que não é leitura pede "sim" na conversa, mesmo sem verbo de ESCRITA no nome.
   const composio = /^composio(_|$)/i.test(servidor);
   if (composio ? ehLeituraComposio(tool) : !ESCRITA.test(tool)) return null;
   const onde = ondeDoMcp(servidor, tool);
-  return { titulo: perguntaDaAcao(tool, p, onde, composio), onde, detalhes: detalhesDoMcp(p, { conta: /^composio_[a-z0-9-]+$/i.test(servidor) }) };
+  return { titulo: perguntaDaAcao(tool, p, onde, composio), onde, detalhes: detalhesDoMcp(nome, p, { conta: /^composio_[a-z0-9-]+$/i.test(servidor) }) };
 }
 
 // Ação arriscada (enviar, pagar, comprar, excluir, aceitar termos…): em rotina, pede "sim" nas primeiras
@@ -407,7 +410,7 @@ export function publicaComReview(r) {
     },
   };
 }
-export const publica = (r) => ({ id: r.id, tipo: r.tipo ?? null, agente: agenteDaEntrada(r.agente ?? ""), sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r), aprovador: r.aprovador ?? null, pessoa: pessoaDaEntrada(r.agente ?? "") });
+export const publica = (r) => ({ id: r.id, tipo: r.tipo ?? null, agente: agenteDaEntrada(r.agente ?? ""), sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r), aprovador: r.aprovador ?? null, pessoa: pessoaDaEntrada(r.agente ?? ""), ...(r.sempre === true && { sempre: true }) });
 // O pedido como passo do turno (ops/agente/passos.mjs, lido pelo chat em site/publico/passos.mjs): o cartão só nasce de
 // evento com `tipo: "aprovacao"`. O `tipo` de publica() é o do pedido (review, liberar ou null) e vem por último.
 export const eventoDaAprovacao = (r) => ({ ...publica(r), tipo: "aprovacao" });
@@ -443,7 +446,27 @@ export function avisoDoNaoFiz(pedido, { chave, canal, destino } = {}) {
   return { chave: k, canal: c, destino: doChat ? { ...d, chat: doChat } : d };
 }
 
-export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerAgentes, raiz, chaveDaSessao, viaDaSessao, destinoDaChave, chamada }, agora = Date.now()) {
+// "Age sozinho" e "Sempre deixar" (ops/aprovacao/autonomia.mjs): { passa, modo, sempre, conta, recusa? }. Vale para qualquer ação que
+// pediria o "sim", na conversa e na rotina. Chamado por outro agente, vale o mais restrito da corrente: `quemEspera` diz quem são
+// (null: não deu para saber, pede). Falha ao avaliar: pede. "Sempre deixar" é só da conversa e só de ferramenta com nome próprio:
+// na rotina (`daRotina`) e no cartão já montado (script, comando) vale só o agente ligado.
+export async function semPerguntar(registro, { entrada, pessoas, raiz, quemEspera, autonomia, chamada, daRotina = false }, agora = Date.now()) {
+  const pede = { passa: false, modo: null, sempre: false, conta: null };
+  if (!autonomia || !(chamada?.sim ?? precisaDeSim(chamada?.toolName, chamada?.params))) return pede;
+  const { toolName, params } = chamada;
+  let livre;
+  try { livre = await autonomia.avaliar({ entrada, pessoas, toolName, params, espera: quemEspera ? quemEspera(raiz, entrada, chamada.sessao) : [] }); } catch { return pede; }
+  if ((daRotina || chamada.cron || chamada.sim) && livre.modo !== "sozinho") return { ...livre, passa: false, modo: null, sempre: false };
+  if (!livre.passa || !ENVIO_WHATSAPP.test(String(toolName))) return livre;
+  // O serviço do WhatsApp só manda com um "sim" gasto no banco para esta pessoa, conversa e texto (envio.mjs, autorizarEnvio): o do
+  // agente que age sozinho é gravado já usado, com as mesmas conferências e o mesmo teto por hora.
+  const { sim, recusa } = registro.cartaoDoEnvio ? await registro.cartaoDoEnvio({ entrada, toolName, params }, agora) : { recusa: "Não consegui conferir para quem a mensagem vai, então não mandei." };
+  if (recusa) return { ...livre, passa: false, recusa };
+  await registro.gravar({ id: randomBytes(8).toString("hex"), agente: entrada, chave: chamada.chave ?? null, sessao: chamada.sessao ?? null, canal: null, destino: null, hash: hashDaChamada(toolName, params), tool: String(toolName), ...sim, sozinho: true, criado: agora, expira: agora + VALIDADE_MS, estado: "usado", decidido: agora, usado: agora });
+  return livre;
+}
+
+export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerAgentes, raiz, chaveDaSessao, viaDaSessao, destinoDaChave, quemEspera, autonomia = null, daRotina = false, chamada }, agora = Date.now()) {
   // Sem entrada não há de quem é o pedido: lança antes de gravar, e o plugin bloqueia com "Não consegui registrar…".
   if (typeof entrada !== "string" || !entrada) throw new Error("avaliarChamada: chamada sem entrada do agente");
   const aprovador = aprovadorDe(pessoas, entrada);
@@ -463,8 +486,10 @@ export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerA
     }
   }
   const outroVia = typeof via === "string" && /^[a-z][a-z0-9-]*$/.test(via) && via !== agenteDaEntrada(entrada) ? via : null;
-  const r = await conferir(registro, { ...chamada, agente: entrada, aprovador, canal, destino, ...(conversa ? { conversa } : {}), ...(conversa && outroVia ? { via: outroVia } : {}) }, agora);
-  if (r.passa || r.recusa || !aprovador) return { ...r, aprovador };
+  const livre = await semPerguntar(registro, { entrada, pessoas, raiz, quemEspera, autonomia, chamada, daRotina }, agora);
+  if (livre.passa || livre.recusa) return { passa: livre.passa, modo: livre.modo, conta: livre.conta, ...(livre.recusa ? { recusa: livre.recusa } : {}), aprovador };
+  const r = await conferir(registro, { ...chamada, ofereceSempre: livre.sempre ? livre.conta : null, agente: entrada, aprovador, canal, destino, ...(conversa ? { conversa } : {}), ...(conversa && outroVia ? { via: outroVia } : {}) }, agora);
+  if (r.passa || r.recusa || !aprovador) return { ...r, conta: livre.conta, aprovador };
   // O registro de agentes só é lido aqui, quando o aviso ao dono precisa do nome; arquivo quebrado não barra a chamada.
   let todos = agentes;
   if (!todos) { try { todos = lerAgentes?.() ?? {}; } catch { todos = {}; } }
@@ -478,7 +503,7 @@ export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerA
 // `cron` marca o pedido de uma rotina (ops/aprovacao/rotinas.mjs): o "sim" vale de qualquer conversa do Telegram da pessoa.
 // `sim` (opcional) é o cartão já montado por quem sabe mais que o nome da tool: o script de nível 3
 // (ops/skills/scripts-execucao.mjs, simDoScript) pede "sim" por ação, não por nome.
-async function conferirUma(registro, { agente, chave, sessao, toolName, params, canal = null, destino = null, cron = null, sim: simDado = null, aprovador = null, conversa = null, via = null }, agora) {
+async function conferirUma(registro, { agente, chave, sessao, toolName, params, canal = null, destino = null, cron = null, sim: simDado = null, aprovador = null, conversa = null, via = null, ofereceSempre = null }, agora) {
   const sim = simDado ?? precisaDeSim(toolName, params);
   if (!sim) return { passa: true };
   const hash = hashDaChamada(toolName, params);
@@ -491,7 +516,7 @@ async function conferirUma(registro, { agente, chave, sessao, toolName, params, 
   }
   const pendente = daConversa.find((r) => r.estado === "pendente" && mesmoEnvio(r));
   if (pendente) return { passa: false, nova: false, aprovacao: pendente };
-  const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...(cron ? { cron } : {}), ...(conversa ? { conversa } : {}), ...(conversa && via ? { via } : {}), ...(aprovador ? { aprovador } : {}), ...sim, criado: agora, expira: agora + VALIDADE_MS, estado: "pendente", decidido: null });
+  const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...(cron ? { cron } : {}), ...(conversa ? { conversa } : {}), ...(conversa && via ? { via } : {}), ...(aprovador ? { aprovador } : {}), ...sim, ...(ofereceSempre && !aprovador ? { sempre: true, conta: ofereceSempre } : {}), criado: agora, expira: agora + VALIDADE_MS, estado: "pendente", decidido: null });
   return { passa: false, nova: true, aprovacao: r };
 }
 
@@ -626,9 +651,11 @@ export function fonteDeAprovacoes({ registro, entrada, chave, escolhas: esc, tex
   return {
     origem: "aprovacao",
     async candidatos() {
-      if (texto !== null && !respostaDeTexto(texto)) return [];
+      const sempre = ehSempreDeixar(texto);
+      if (texto !== null && !respostaDeTexto(texto) && !sempre) return [];
       const r = await alvoDoSim(registro, entrada, chave, agora, texto);
-      return r ? [{ id: r.id, origem: "aprovacao", rotulo: acaoDoTitulo(r.titulo), criado: r.criado }] : [];
+      // "sempre deixar" só responde ao pedido que ofereceu isso; nos outros, a mensagem vai ao agente.
+      return r && (!sempre || r.sempre === true) ? [{ id: r.id, origem: "aprovacao", rotulo: acaoDoTitulo(r.titulo), criado: r.criado }] : [];
     },
     async executar(c, decisao, { porEscolha = false } = {}) {
       // O comando do hook só se decide com "sim"/"não" exatos e ele sozinho (alvoDoSim): nunca pelo número de uma lista.
@@ -644,7 +671,7 @@ export function fonteDeAprovacoes({ registro, entrada, chave, escolhas: esc, tex
           ? `A pessoa escolheu pelo número e aprovou: ${rotulo}. Refaça exatamente a mesma chamada que foi barrada, com os mesmos parâmetros.`
           : `A pessoa escolheu pelo número e recusou: ${rotulo}. Pergunte o que mudar.`);
       }
-      await aoDecidir(d);
+      await aoDecidir({ ...d, sempre: !porEscolha && decisao === "aceitar" && ehSempreDeixar(texto) && d.aprovacao.sempre === true });
       return undefined;
     },
   };
@@ -778,7 +805,7 @@ export function responderComReview({ registro, entrada, agora = Date.now() }) {
 export function decidirPeloTexto(registro, { agente, chave, texto, escolhas: esc = escolhasDoSim(), aoDecidir = async () => {}, review = true }, agora = Date.now()) {
   const fontes = [fonteDeAprovacoes({ registro, entrada: agente, chave, escolhas: esc, texto, aoDecidir, agora })];
   if (review) fontes.push(fonteDeReview({ registro, entrada: agente, texto, agora }));
-  const decisao = respostaDeTexto(texto) ?? (review && eventoDaPalavra(normalizar(texto)) !== null ? "aceitar" : null);
+  const decisao = respostaDeTexto(texto) ?? (ehSempreDeixar(texto) ? "aceitar" : null) ?? (review && eventoDaPalavra(normalizar(texto)) !== null ? "aceitar" : null);
   return { decisao, fontes, responder: responderComReview({ registro, entrada: agente, agora }) };
 }
 
@@ -836,6 +863,9 @@ export function respostaDeTexto(texto) {
   return null;
 }
 
+// "sempre deixar", a terceira resposta do pedido que a oferece. A frase inteira: "sempre" sozinho responde a outras perguntas.
+export const ehSempreDeixar = (texto) => /^(pode )?sempre deixar$|^deixar sempre$|^always allow$/.test(normalizar(texto));
+
 // O que o modelo lê no lugar do resultado da tool.
 export function motivoDoBloqueio({ aprovacao, nova }) {
   const quando = new Date(aprovacao.expira).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: fuso() });
@@ -859,6 +889,7 @@ export function perguntaDoTelegram(a) {
   const ate = (ms) => new Date(ms).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", timeZone: fuso() });
   if (a.tool === "github__comando" && Number.isFinite(a.criado)) linhas.push(tx`Responda só sim ou não, até ${ate(a.criado + ESPERA_DO_HOOK_MS)}.`);
   else if (a.tipo === "review") linhas.push(tx("Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças. Vale por 7 dias."));
+  else if (a.sempre === true) linhas.push(tx('Responda sim, não ou "sempre deixar". Vale por 30 min.'));
   else linhas.push(tx(a.envio && a.cron ? "Decida no painel, em Esperando você. Vale por 30 min." : "Responda sim ou não. Vale por 30 min."));
   return linhas.join("\n");
 }

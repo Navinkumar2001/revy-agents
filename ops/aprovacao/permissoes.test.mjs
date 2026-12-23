@@ -89,7 +89,7 @@ test("porteiro barra sem liberação e registra o barrado com os argumentos, que
   const r = await p.antes({ agente: "bia", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "x@y" } });
   assert.equal(r.block, true);
   assert.match(r.blockReason, /não tem liberação/);
-  assert.deepEqual(gravados, [{ pessoa: "bia", tipo: "tool", alvo: "composio__GMAIL_SEND_EMAIL", modo: "escrita", resultado: "barrado", args: { to: "x@y" } }]);
+  assert.deepEqual(gravados, [{ pessoa: "bia", tipo: "tool", alvo: "composio__GMAIL_SEND_EMAIL", modo: "escrita", resultado: "barrado", args: { to: "x@y" }, destino: "x@y" }]);
   assert.equal(await p.antes({ agente: "ana", toolName: "composio__GMAIL_SEND_EMAIL", params: {} }), undefined);
   assert.equal(gravados.length, 1);
 });

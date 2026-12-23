@@ -446,6 +446,7 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-aprov-pe button{min-height:calc(40*var(--u));border-radius:calc(10*var(--u));padding:calc(8*var(--u)) calc(16*var(--u));font:650 calc(13*var(--u)) Manrope,system-ui,sans-serif;cursor:pointer}
 .cv-aprov-sim{border:0;background:var(--green);color:var(--bg)}
 .cv-aprov-nao{border:1px solid var(--line-forte);background:transparent;color:var(--ink)}
+.cv-aprov-sempre{border:0;background:transparent;color:var(--muted)}
 .cv-aprov-pe button:disabled{opacity:.5;cursor:progress}
 .cv-aprov-pe button:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 .cv-aprov-tempo{margin-left:auto;font:calc(12*var(--u)) var(--mono);color:var(--text-muted)}

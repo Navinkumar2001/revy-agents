@@ -3,14 +3,20 @@
 // OpenClaw e espera. Uso: node aprovacao-hook.mjs --raiz <dir> --estado <dir> --entrada <e> --sessao <uuid> --conexoes a,b
 // Turno de rotina leva também --rotina <id> --rotina-versao <versão>: o que a pessoa aprovou nela passa sem outro "sim".
 // Os argumentos vêm do comando do hook (permissoes.mjs), nunca do JSON de entrada.
+// No PostToolUseFailure, só acerta o registro de uso: a chamada que passou deu erro.
 // Fail-closed: negar é sair com 2 e o motivo no stderr; exceção, entrada ilegível, banco fora ou argumento faltando também negam.
 import { ESPERA_MS, esperarAprovacao, servidorDaTool } from "./aprovacao-espera.mjs";
 import { registroNoBanco } from "../aprovacao/aprovacao.mjs";
 import { lerCrons } from "../aprovacao/crons.mjs";
 import { bancoPreguicoso } from "../comum/banco.mjs";
 import { registrarPasso } from "../agente/passos.mjs";
+import { autonomiaDe } from "../aprovacao/autonomia.mjs";
+import { naTabela } from "../aprovacao/autonomia-banco.mjs";
+import { destinoDaAcao } from "../aprovacao/destinos-do-cartao.mjs";
+import { quemEspera } from "../agente/delegacao.mjs";
+import { registrarUso, usoFalhou } from "../operacao/uso.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
-import { lerAgentes } from "../agente/agentes.mjs";
+import { lerAgentes, pessoaDaEntrada } from "../agente/agentes.mjs";
 
 const negar = (motivo) => { process.stderr.write(`${motivo}\n`); process.exit(2); };
 process.on("uncaughtException", (e) => negar(`aprovação: erro inesperado (${e?.message ?? e}).`));
@@ -36,8 +42,13 @@ process.stdin.on("end", async () => {
     if (!servidorDaTool(tool, conexoes)) return process.exit(0); // MCP que não é conta (navegador, prospecção)
     const raiz = arg("raiz"), estado = arg("estado"), entrada = arg("entrada"), sessao = arg("sessao");
     if (!raiz || !estado || !entrada || !sessao) return negar("aprovação: faltam argumentos do hook.");
+    if (e.hook_event_name === "PostToolUseFailure") { await usoFalhou(raiz, e.tool_use_id); return process.exit(0); }
+    const banco = bancoPreguicoso({ raiz });
     const r = await esperarAprovacao({
-      registro: registroNoBanco(bancoPreguicoso({ raiz })), entrada, sessao, tool, params: e.tool_input ?? {},
+      registro: registroNoBanco(banco), autonomia: autonomiaDe({ raiz, banco: naTabela(banco) }), quemEspera,
+      // O gateway registra toda tool (ops/operacao/uso.mjs); aqui, a ação com efeito que passou, e como passou.
+      aoPassar: ({ toolName, params, passou, conta }) => registrarUso(raiz, { pessoa: pessoaDaEntrada(entrada), tipo: "tool", alvo: toolName, modo: "escrita", resultado: "ok", args: params, passou, conta, destino: destinoDaAcao(toolName, params), chamada: e.tool_use_id }),
+      entrada, sessao, tool, params: e.tool_input ?? {},
       pessoas: lerPessoas(raiz), lerAgentes: () => lerAgentes(raiz), raiz, conexoes,
       rotina: { id: arg("rotina"), versao: arg("rotina-versao") }, lerCrons: () => lerCrons(raiz),
       // `pedido` é publica(): o `tipo` dele (do pedido) vem antes, para o do evento valer (aprovacao.mjs eventoDaAprovacao).

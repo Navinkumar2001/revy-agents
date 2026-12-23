@@ -28,6 +28,7 @@ export default {
   "Mandando o e-mail": "Sending the email",
   "Lendo o e-mail": "Reading email",
   "Olhando a agenda": "Checking the calendar",
+  "Mexendo na agenda": "Updating the calendar",
   "Mexendo no GitHub": "Making changes on GitHub",
   "Olhando o GitHub": "Checking GitHub",
   "Olhando o Linear": "Checking Linear",

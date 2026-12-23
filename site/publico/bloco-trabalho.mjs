@@ -123,7 +123,7 @@ const POR_FRASE = {
   'Lendo arquivos': 'arq', 'Gerando o arquivo': 'arq', 'Editando arquivos': 'edit', 'Procurando nos arquivos': 'busca',
   'Rodando um comando': 'term', 'Lendo a saída de um comando': 'term', 'Acompanhando um comando': 'term', 'Parando um comando': 'term',
   'Usando o navegador': 'nav', 'Pesquisando na web': 'web', 'Pesquisando o nicho': 'web', 'Lendo uma página': 'pag',
-  'Olhando a agenda': 'agenda', 'Lendo o e-mail': 'email', 'Mandando o e-mail': 'email',
+  'Olhando a agenda': 'agenda', 'Mexendo na agenda': 'agenda', 'Lendo o e-mail': 'email', 'Mandando o e-mail': 'email',
   'Lendo as anotações': 'nota', 'Anotando': 'nota', 'Anotando uma preferência': 'nota', 'Olhando os lembretes': 'nota',
   'Montando o plano': 'plano', 'Organizando as tarefas': 'plano', 'Olhando a prospecção': 'plano',
   'Chamada ao modelo': 'pensar', 'Buscando lojas no Maps': 'pin', 'Escrevendo um rascunho': 'rasc',

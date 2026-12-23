@@ -74,6 +74,13 @@ const PARAMETRO_CONTA = 'conta';
 // Colaborador (BRAIN_SO_LEITURA=1) só recebe as tools de leitura da lista, mesmo que ela tenha escrita.
 export const ferramentasDoAdaptador = (tools, soLeitura) => soLeitura ? tools.filter(t => ehLeituraComposio(t)) : tools;
 
+// Apelidos únicos dentro do app: dois iguais ganham " (2)". A escolha do agente é por apelido; o `account` sai com o id.
+export const nomearContas = lista => {
+  if (!Array.isArray(lista)) return null;
+  const vistos = new Map();
+  return lista.map(c => { const k = String(c.apelido || c.id).toLowerCase(), n = (vistos.get(k) ?? 0) + 1; vistos.set(k, n); return { id: c.id, apelido: n > 1 ? `${c.apelido || c.id} (${n})` : (c.apelido || c.id) }; });
+};
+
 export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, contas = null, conta: contaFixa = null, toolkitDe = toolkitPeloNome, prazoMs = 10_000 }) {
   if (!Array.isArray(tools) || tools.some(t => !ehLeituraComposio(t) && !ehEscritaComposio(t))) throw new Error('Somente tools explícitas do app');
   const permitidas = new Set(tools);
@@ -119,12 +126,7 @@ export function criarLeituras({ tools, chamar, cache = null, agora = Date.now, c
     }
     return schemas;
   }
-  // Apelidos únicos dentro do app: dois iguais ganham " (2)". A escolha do agente é por apelido; o `account` sai com o id.
-  const nomear = lista => {
-    if (!Array.isArray(lista)) return null;
-    const vistos = new Map();
-    return lista.map(c => { const k = String(c.apelido || c.id).toLowerCase(), n = (vistos.get(k) ?? 0) + 1; vistos.set(k, n); return { id: c.id, apelido: n > 1 ? `${c.apelido || c.id} (${n})` : (c.apelido || c.id) }; });
-  };
+  const nomear = nomearContas;
   async function listar() {
     if (!tools.length) return [];
     const lista = await base();

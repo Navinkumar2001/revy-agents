@@ -10,6 +10,7 @@
 // as tools do OpenClaw. Exceção acrescenta uma tool de integração ao colaborador.
 // Escrita liberada continua pedindo o "sim" de ação com efeito (ops/aprovacao/aprovacao.mjs).
 import { precisaDeSim } from "./aprovacao.mjs";
+import { destinoDaAcao } from "./destinos-do-cartao.mjs";
 import { deveRegistrar } from "../operacao/uso.mjs";
 import { noFuso } from "../comum/fuso.mjs";
 
@@ -66,13 +67,16 @@ export function toolsLiberadas(perfil, agora = Date.now()) {
 // O lado do gancho (ops/agente/plugin): decide antes da tool e registra o uso (ops/operacao/uso.mjs).
 //   pessoas: () => registro    lido a cada chamada, para a exceção editada valer sem reiniciar o gateway
 //   uso: { registrar }         gravar falho não muda a decisão
-//   barrados: Set              marcas `runId:tool` do gancho de aprovação; o after_tool_call registra
+//   barrados: Set              marcas chaveDaChamada do gancho de aprovação; o after_tool_call registra
 //                              "barrado" em vez de "erro" quando a tool só não passou
+//   passadas: Map              as mesmas marcas -> { passou, conta }: como a ação com efeito passou (PASSOU, ops/operacao/uso.mjs)
 // Registro de pessoas ilegível: falha fechada para integração e navegador, o resto passa.
-export function criarPorteiro({ pessoas, uso, barrados = null, agora = () => Date.now() }) {
-  const anotar = async (agente, toolName, params, modo, resultado) => {
+// Uma marca por chamada: dois envios da mesma tool no mesmo turno não trocam de resultado. Sem o id da chamada, vale o turno e a tool.
+export const chaveDaChamada = ({ toolCallId, runId, toolName }) => (toolCallId ? `id:${toolCallId}` : runId ? `${runId}:${toolName ?? ""}` : null);
+export function criarPorteiro({ pessoas, uso, barrados = null, passadas = null, agora = () => Date.now() }) {
+  const anotar = async (agente, toolName, params, modo, resultado, passagem) => {
     if (!agente || !deveRegistrar(toolName)) return;
-    try { await uso?.registrar({ pessoa: agente, tipo: "tool", alvo: String(toolName), modo, resultado, args: params ?? {} }); } catch { /* sem registro: a decisão vale igual */ }
+    try { await uso?.registrar({ pessoa: agente, tipo: "tool", alvo: String(toolName), modo, resultado, args: params ?? {}, ...(modo === "escrita" && { destino: destinoDaAcao(toolName, params) }), ...passagem }); } catch { /* sem registro: a decisão vale igual */ }
   };
   return {
     async antes({ agente, toolName, params }) {
@@ -86,10 +90,11 @@ export function criarPorteiro({ pessoas, uso, barrados = null, agora = () => Dat
       await anotar(agente, toolName, params, d.modo, "barrado");
       return { block: true, blockReason: d.motivo };
     },
-    async depois({ agente, toolName, params, error, runId }) {
-      const chave = runId ? `${runId}:${toolName}` : null;
-      const barrado = chave ? barrados?.delete(chave) === true : false;
-      await anotar(agente, toolName, params, modoDaTool(toolName, params), barrado ? "barrado" : error ? "erro" : "ok");
+    async depois({ agente, toolName, params, error, runId, toolCallId }) {
+      const chave = chaveDaChamada({ toolCallId, runId, toolName });
+      const barrado = chave ? barrados?.delete(chave) === true : false, passagem = chave ? passadas?.get(chave) : undefined;
+      if (chave) passadas?.delete(chave);
+      await anotar(agente, toolName, params, modoDaTool(toolName, params), barrado ? "barrado" : error ? "erro" : "ok", passagem);
     },
   };
 }
