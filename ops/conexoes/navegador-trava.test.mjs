@@ -139,3 +139,18 @@ test("o navegador limpo do QA abre a cópia de teste do painel, e o painel de ve
   assert.doesNotMatch(await tentarClicar(tool), /Aprovar tudo/);
   assert.equal(real.visto.paginas, 0);
 });
+
+test("link que abre o painel em outra aba, por porta que ninguém previu: o painel não abre e o navegador segue vivo", { skip: semChrome, timeout: 180_000 }, async (t) => {
+  const { porta, visto } = await painelFalso(t);
+  const fora = await servir(t, (q, r) => { r.setHeader("Content-Type", "text/html"); r.end(`<h1>pagina de fora</h1><a href="http://localhost:${porta}/" target="_blank">Ver mais</a>`); });
+  const tool = await mcp(t, { origens: "http://127.0.0.1:8787" });
+  for (let i = 0; i < 3; i++) {
+    await tool("navigate", { url: `http://localhost:${fora}/` });
+    const ref = /link "Ver mais"[^\n]*\[ref=(\w+)\]/.exec(await tool("snapshot"))?.[1];
+    assert.ok(ref, `volta ${i}: a página de fora abre`);
+    await tool("click", { element: "Ver mais", target: ref }); await dormir(1500);
+    assert.doesNotMatch(await tool("navigate", { url: `http://localhost:${fora}/` }), /Failed to load init page/, `volta ${i}`);
+    assert.match(await tool("snapshot"), /pagina de fora/, `volta ${i}: o navegador segue vivo`);
+  }
+  assert.equal(visto.aprovou, 0);
+});

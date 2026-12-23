@@ -83,5 +83,16 @@ export default async function travar({ page }, { lista = null } = {}) {
   const url = page.url();
   if (!/^https?:/.test(url)) return;
   const dados = { portas: l.portas, hosts: l.hosts, marca: marcaQueVale() };
-  if (l.bloqueia(url) || await page.evaluate(naPagina, dados).catch(() => false)) { l.juntar(url); await page.goto("about:blank"); }
+  if (l.bloqueia(url) || await page.evaluate(naPagina, dados).catch(() => false)) { l.juntar(url); await sair(page); }
+}
+
+// Tira a aba do painel. Outra saída (`fugir`, ou o script da página) pode estar em curso: as duas navegações se cancelam, e o erro
+// de uma não pode deixar o navegador inteiro sem funcionar. O que vale é onde a aba parou; se ainda não saiu, ela é fechada.
+async function sair(page) {
+  for (let i = 0; i < 5; i++) {
+    await page.goto("about:blank").catch(() => {});
+    if (page.isClosed() || !/^https?:/.test(page.url())) return;
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+  await page.close();
 }
