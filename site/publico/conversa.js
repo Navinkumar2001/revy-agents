@@ -3487,6 +3487,8 @@ async function enviarNoMeio(id, { texto, anexos = [], agora = false }) {
     r = { entregue: false };
   }
   if (!r?.entregue) {
+    // O Parar veio com ela a caminho: roda em seguida, como a que já estava no turno (fecharNoMeio).
+    if (emCurso.get(id) === turno && turno?.cancelado) soltarFila(id);
     if (agora) filas.adiantar(id, { texto, skill: null, anexos: refs }); else filas.por(id, { texto, skill: null, anexos: refs });
     if (conversa === id) { pintarFila(); rolar(true); }
     if (!emCurso.has(id)) seguirFila(id);
@@ -3941,7 +3943,7 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   let lidas = lidasDoServidor(r);
   if (!lidas && r.parado === true) {
     // O Parar do OpenClaw corta aqui, sem a resposta do servidor: a mesma regra dele (semRespostaAoParar).
-    const voltam = semRespostaAoParar(itensDosPassos(e.passos, e.cortes), !/^_Parado a pedido/.test(r.mensagem ?? ''));
+    const voltam = semRespostaAoParar(itensDosPassos(e.passos, e.cortes), Boolean(String(e.parcial ?? '').trim()));
     if (voltam.size) lidas = new Set(itensNoMeio(id).filter(x => x.lida && !voltam.has(x.id)).map(x => x.id));
   }
   if (lidas) { lidasDoFim.set(id, lidas); if (r.parado === true && e.cortes?.length) e.cortes = e.cortes.filter(c => lidas.has(c.id)); }

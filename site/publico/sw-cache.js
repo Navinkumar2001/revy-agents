@@ -3,7 +3,7 @@
 //
 // Três caches, todos com a versão no nome (trocar `painel-v1` apaga os velhos no activate):
 // - painel-v1-paginas: o HTML das páginas do painel. Abre do guardado na hora e busca o novo por trás (stale-while-
-//   revalidate). Só guarda resposta 200; 302 (sessão acabou), 401 e 403 apagam as páginas e os dados guardados.
+//   revalidate); recarregar vai à rede. Só guarda resposta 200; 302 (sessão acabou), 401 e 403 apagam as páginas e os dados guardados.
 // - painel-v1-arquivos: JS, CSS, imagem e fonte com `?v=`. O endereço muda quando o conteúdo muda, então o guardado vale
 //   para sempre (cache-first). Só guarda o que o servidor mandou guardar (immutable), e até três versões por arquivo.
 // - painel-v1-dados-<sessão>: as leituras de /api que a página pede por pegar-rapido.mjs. Quem mexe nele é a página;
@@ -44,6 +44,8 @@
       if (boaPagina(r)) return cache.put(pedido.url, r.clone());
       if (r.type === 'opaqueredirect' || [401, 403].includes(r.status)) return esquecer(caches);
     }).catch(() => {}));
+    // Quem recarrega (F5, puxar a tela) quer a de agora: depois de um deploy, a guardada ainda é a velha.
+    if (guardada && ['reload', 'no-cache'].includes(pedido.cache)) return rede.catch(() => guardada);
     // Com guardado, abre ele: o novo vale na próxima visita. Sem rede, fica o guardado.
     if (!guardada || await scriptsGuardados(guardada.clone(), pedido.url, caches)) return guardada ?? rede;
     // Guardada de antes de deploys que já tiraram algum script dela do guardado: o servidor mandaria o de agora no endereço

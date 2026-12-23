@@ -212,8 +212,8 @@ test('gateway (agente inventado): Esc com a mensagem esperando para o turno e el
 });
 
 // 22 dez 2026, no celular dele: a mensagem do meio já lida ficou acima do "Parado a pedido" e não rodou. Vai para baixo e roda.
-for (const lida of [true, false]) test(`gateway (agente inventado): Parar com a mensagem do meio ${lida ? 'lida e sem resposta' : 'ainda não lida'}: ela desce para baixo do Parado e roda`, { ...sem, timeout: 90_000 }, async (t) => {
-  const lote = [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo', detalhe: 'a.md' }];
+for (const [lida, falou] of [[true, false], [true, true], [false, false]]) test(`gateway (agente inventado): Parar com a mensagem do meio ${lida ? 'lida e sem resposta' : 'ainda não lida'}${falou ? ', depois de ele já ter escrito' : ''}: ela desce para baixo do Parado e roda`, { ...sem, timeout: 90_000 }, async (t) => {
+  const lote = [{ tipo: 'inicio' }, ...(falou ? [{ tipo: 'texto', texto: 'Vou ler os oito.' }] : []), { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo', detalhe: 'a.md' }];
   const r = await abrir(t, '/conversa?agente=zq-ouvinte-7', { preparar: (p) => p.route('**/api/agente/passos**', (rota) => {
     const desde = new URL(rota.request().url()).searchParams.get('desde');
     const de = desde === 'turno' ? 0 : desde === '-1' ? lote.length : Number(desde);
@@ -231,7 +231,7 @@ for (const lida of [true, false]) test(`gateway (agente inventado): Parar com a 
   await r.p.locator('#conversa .cv-msg.assistant', { hasText: 'feito' }).waitFor();
   const falas = (await r.p.locator('#conversa > .cv-msg').allInnerTexts()).map((x) => ['comi isso', 'era o tradicional', 'Parado a pedido', 'feito'].find((y) => x.includes(y)) ?? x);
   assert.deepEqual(falas, ['comi isso', 'Parado a pedido', 'era o tradicional', 'feito']);
-  await foto(r.p, `parar-meio-${lida ? 'lida' : 'nao-lida'}.png`);
+  await foto(r.p, `parar-meio-${lida ? 'lida' : 'nao-lida'}${falou ? '-falou' : ''}.png`);
   assert.deepEqual(r.erros, []);
 });
 

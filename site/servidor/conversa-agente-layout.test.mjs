@@ -4180,6 +4180,30 @@ test('meio do turno: o que ele não leu, ou o que chegou com o turno fechando, r
   assert.deepEqual(r.erros, []);
 });
 
+// 22 dez 2026, na Prospecção em produção: parou com a mensagem do meio sem resposta, e ela ficou presa na fila com "Retomar".
+for (const caso of ['lida', 'esperando', 'a caminho']) test(`meio do turno: Parar com a mensagem ${caso} e sem resposta: ela desce para baixo do Parado e roda sozinha`, { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrirOuvinte(t);
+  let chegar; const caminho = new Promise((ok) => { chegar = ok; });
+  if (caso === 'a caminho') await r.p.route('**/api/claude-code/no-meio', async (x) => { await caminho; return x.fulfill({ json: { entregue: false } }); });
+  else r.responderMeio(() => ({ entregue: true, id: 'm1' }));
+  await r.p.locator('#pedido').fill('quanto é 6 vezes 7?'); await r.p.keyboard.press('Enter');
+  if (caso !== 'a caminho') await r.p.locator('.cv-msg.user.na-fila.no-meio').waitFor();
+  if (caso === 'lida') { r.passos.lida('m1'); await r.p.locator('.cv-msg.user:not(.na-fila)', { hasText: '6 vezes 7' }).waitFor(); }
+  await r.p.locator('#cancelar').click();
+  await esperarPost(r, '/api/claude-code/cancelar');
+  if (caso === 'a caminho') { chegar(); await r.p.waitForTimeout(300); }
+  r.travarClaude(null);
+  r.soltar({ mensagem: '_Parado a pedido._', parado: true, ...(caso !== 'a caminho' && { naoLidas: [{ id: 'm1', texto: 'quanto é 6 vezes 7?', quando: T }] }) });
+  for (let i = 0; i < 100 && r.claude.length < 2; i++) await r.p.waitForTimeout(50);
+  assert.equal(r.claude.length, 2, 'rodou sem outro toque'); assert.match(r.claude[1].texto, /6 vezes 7\?$/);
+  await r.p.waitForFunction(() => document.querySelectorAll('#conversa > .cv-msg.assistant:not(.digitando)').length >= 2);
+  const falas = await ordem(r.p), parado = falas.findIndex((x) => x.includes('Parado a pedido')), pergunta = falas.findIndex((x) => x.includes('6 vezes 7'));
+  assert.ok(parado > 0 && pergunta > parado, falas.join(' | '));
+  assert.equal(falas.filter((x) => x.includes('6 vezes 7')).length, 1);
+  assert.equal(await r.p.locator('#fila-envio .cv-fila-item').count(), 0);
+  assert.deepEqual(r.erros, []);
+});
+
 // ---- reinício do painel no meio de um turno do chat (retomar-chat.mjs), num agente de id inventado ----
 const RETOMA = { 'zq-retoma-9': { personagem: 'financas', instrucoes: '', contas: [], nome: 'Relatórios', faz: 'Lê e resume relatórios', criadoEm: '2026-12-05T00:00:00Z' } };
 const PEDIDO_RETOMADO = 'Lê o relatório de novembro e resume os gastos por área';

@@ -35,7 +35,7 @@ function cachesFalsos() {
     urls: (nome) => [...(todos.get(nome)?.keys() ?? [])],
   };
 }
-const pedido = (caminho, { mode = 'cors', method = 'GET' } = {}) => ({ url: ORIGEM + caminho, mode, method });
+const pedido = (caminho, { mode = 'cors', method = 'GET', cache = 'default' } = {}) => ({ url: ORIGEM + caminho, mode, method, cache });
 const resposta = (corpo, { status = 200, tipo = 'basic', cacheControl = 'no-store', redirected = false } = {}) => {
   const r = new Response(corpo, { status, headers: { 'cache-control': cacheControl } });
   Object.defineProperty(r, 'type', { value: tipo });
@@ -88,6 +88,16 @@ test('página: a primeira vem da rede e fica guardada; a segunda abre do guardad
   assert.equal(await (await responder(p, caches, fetch)).text(), '<p>versão 2</p>', 'o novo chegou por trás');
   // Sem rede, o guardado abre.
   assert.equal(await (await responder(p, caches, async () => { throw new TypeError('sem rede'); })).text(), '<p>versão 2</p>');
+});
+
+test('página: recarregar traz a de agora, não a guardada; sem rede, abre a guardada', async () => {
+  const caches = cachesFalsos();
+  let versao = 1;
+  const fetch = async () => resposta(`<p>versão ${versao}</p>`);
+  await responder(pedido('/conversa', { mode: 'navigate' }), caches, fetch);
+  versao = 2;
+  for (const cache of ['no-cache', 'reload']) assert.equal(await (await responder(pedido('/conversa', { mode: 'navigate', cache }), caches, fetch)).text(), '<p>versão 2</p>');
+  assert.equal(await (await responder(pedido('/conversa', { mode: 'navigate', cache: 'no-cache' }), caches, async () => { throw new TypeError('sem rede'); })).text(), '<p>versão 2</p>');
 });
 
 test('página: 302 (sessão acabou), 401 e 403 nunca ficam guardados e apagam páginas e dados; os arquivos ficam', async () => {

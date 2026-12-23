@@ -30,7 +30,7 @@ async function montar(t, { ouve = true } = {}) {
     turnos.push({ texto, meio: Boolean(meio) });
     if (!meio) return roteiro.curto?.(texto) ?? 'curto';
     const controle = {
-      enviar: async (tx, id) => { enviadas.push({ texto: tx, id }); return true; },
+      enviar: async (tx, id) => { enviadas.push({ texto: tx, id }); await roteiro.naIda?.(); return true; },
       retirar: async (id) => { retiradas.push(id); return true; },
     };
     try {
@@ -146,6 +146,25 @@ test('meio (gateway): a que o gateway não pôs no turno sai da fila dele e volt
   assert.deepEqual(r.naoLidas.map((x) => x.texto), ['e o resto?']);
   assert.equal(r.noMeio, undefined);
   assert.equal(r.partes, undefined);
+});
+
+// Provado em produção em 22 dez 2026: o Parar 50 ms depois do envio não a tirava do gateway, ela rodava sozinha e a cópia que o painel
+// mandava em seguida voltava "resposta vazia".
+test('meio (gateway): Parar com a mensagem ainda a caminho: espera a entrega, tira do gateway e devolve uma vez, como não lida', async (t) => {
+  const m = await montar(t);
+  let chegar, soltar;
+  const caminho = new Promise((r) => { chegar = r; }), parou = new Promise((_, falha) => { soltar = () => falha(new Error('cancelado')); });
+  m.usar({ naIda: () => caminho, rodar: async ({ passo }) => { ferramenta(passo, 'a'); return parou; } });
+  const turno = m.ag.enviar({ texto: 'faz', conversa: CONVERSA, ouvirNoMeio: true });
+  await ate(() => m.ag.andamento()[0]?.ouve === true && eventos(m.estado).length > 1);
+  const ida = m.ag.mensagemNoMeio({ conversa: CONVERSA, texto: 'quanto é 6 vezes 7?' });
+  await ate(() => m.enviadas.length === 1);
+  m.ag.cancelar({ conversa: CONVERSA }); soltar();
+  await esperar(30); chegar();
+  const [r, recado] = await Promise.all([turno, ida]);
+  assert.deepEqual(m.retiradas, [m.enviadas[0].id]);
+  assert.deepEqual(r.naoLidas.map((x) => x.id), [m.enviadas[0].id]);
+  assert.deepEqual(recado, { entregue: true, id: m.enviadas[0].id }, 'a tela já a recebe em naoLidas: não a manda outra vez');
 });
 
 // 22 dez 2026: o dono mandou uma mensagem no meio e parou 0,3 s depois de o gateway a ler. Ela ficou acima do "Parado a pedido", sem resposta.

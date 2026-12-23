@@ -560,8 +560,10 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     const emVoo = new Set();
     const entregar = (m) => {
       const ida = (async () => {
-        try { m.entregue = (await t.controle.enviar(m.pedido, m.id)) === true; } catch { m.entregue = false; }
-        t.mudouMeio();
+        let foi = false;
+        try { foi = (await t.controle.enviar(m.pedido, m.id)) === true; } catch { /* não foi */ }
+        m.entregue = foi; t.mudouMeio();
+        return foi;
       })().finally(() => emVoo.delete(ida));
       emVoo.add(ida);
       return ida;
@@ -616,6 +618,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       for (const m of t.meio) if (!m.lida) m.entregue = false;
       t.espera.length = 0;
     };
+    t.entregar = entregar;
     return {
       abrir(controle) {
         t.controle = controle;
@@ -908,8 +911,8 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     const m = { id: randomUUID(), texto: semFormatoDoPainel(texto), anexos: nomes, quando: Date.now(), entregue: false, lida: false, pedido };
     t.meio.push(m);
     if (!t.controle) { t.espera.push(m); t.mudouMeio(); return { entregue: true, id: m.id }; }
-    try { m.entregue = (await t.controle.enviar(pedido, m.id)) === true; } catch { m.entregue = false; }
-    if (!m.entregue) { t.meio.splice(t.meio.indexOf(m), 1); return { entregue: false }; }
+    // Por `entregar`: o Parar que chega com ela a caminho espera e a tira da fila do gateway. O que vale aqui é se ela foi.
+    if (!await t.entregar(m)) { t.meio.splice(t.meio.indexOf(m), 1); return { entregue: false }; }
     t.mudouMeio();
     return { entregue: true, id: m.id };
   }
