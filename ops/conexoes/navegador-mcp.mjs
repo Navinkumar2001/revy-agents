@@ -103,11 +103,13 @@ export function perfilNavegador(raiz, env = process.env, casa = homedir()) {
   return pasta;
 }
 
+const TRAVA = join(import.meta.dirname, 'navegador-trava.mjs');
+
 // Teto da pasta temporária: passando dele, o Playwright apaga os arquivos mais antigos.
 export const TETO_RASCUNHO_NAVEGADOR = 20 * 1024 * 1024;
 
 // `cdp` (modo local): o endereço do porteiro de navegador-local.mjs. `extras`: os argumentos que a config passou ao adaptador
-// (no modo local, as origens bloqueadas), no fim da linha do Playwright.
+// (as origens bloqueadas), no fim da linha do Playwright. A trava do painel entra em todo modo, com ou sem elas.
 export function iniciarNavegador({ raiz, pessoa, env = process.env, cli = join(raizDoMotor(), 'node_modules/@playwright/mcp/cli.js'), stdio = 'inherit', temporaria = tmpdir(), cdp = null, extras = [] }) {
   const local = modoLocal(env), servico = modoServico(env);
   if (local && !cdp) throw new Error('modo local sem o endereço do porteiro');
@@ -126,7 +128,7 @@ export function iniciarNavegador({ raiz, pessoa, env = process.env, cli = join(r
   for (const p of [join(pasta, 'prints'), rascunho]) mkdirSync(p, { recursive: true });
   const real = realpathSync(pasta);
   const conexao = local ? argsDoCdp(cdp) : servico ? argsDoCdp(CDP_DO_SERVICO) : proprio ? ['--browser', 'chromium', '--user-data-dir', perfilNavegador(raiz, env)] : ['--extension'];
-  const args = [cli, ...conexao, '--output-dir', realpathSync(rascunho), '--output-max-size', String(TETO_RASCUNHO_NAVEGADOR), '--file-paths', 'absolute', ...extras];
+  const args = [cli, ...conexao, '--output-dir', realpathSync(rascunho), '--output-max-size', String(TETO_RASCUNHO_NAVEGADOR), '--file-paths', 'absolute', '--init-page', TRAVA, ...extras];
   const { [VARIAVEL_NAVEGADOR]: _, ...semToken } = env;
   const ambiente = local || servico ? semToken : proprio ? { ...semToken, DISPLAY: TELA_NAVEGADOR } : { ...env, ...(token ? { [VARIAVEL_NAVEGADOR]: token } : {}) };
   return spawn(process.execPath, args, { cwd: real, stdio, env: ambiente });

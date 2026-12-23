@@ -42,6 +42,8 @@ enquanto um agente navega divide a página com ele.
 
 Quem entra no painel como dono usa esses logins. Prefira contas que você emprestaria a um assistente.
 
+Os agentes não abrem o painel no navegador, para nenhum aprovar a própria ação.
+
 ## O agente Desenvolvedor
 
 Em **Configurações › GitHub**, clique em **Entrar no GitHub** e cole o código na página que abre. Com o Claude também
