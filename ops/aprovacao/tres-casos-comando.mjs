@@ -153,29 +153,33 @@ const MUDA_A_PASTA = (w) => (w[0] === "git" ? /^(pull|merge|checkout|switch)$/.t
 
 /**
  * O comando que passa por ser só leitura deve perguntar? Quando ele abre, por link, um arquivo de fora do trabalho, ou um segredo de
- * dentro, ou quando a consulta do `gh` leva um token. `trabalho` como em doComando.
+ * dentro, ou quando a consulta do `gh` leva um token. `trabalho` como em doComando. `soLink`: só o link que sai da pasta conta, para
+ * quando não dá para saber se o agente está ligado.
  */
-export function perguntaALer(comando, trabalho) {
+export function perguntaALer(comando, trabalho, { soLink = false } = {}) {
+  if (trabalho?.deFora && !soLink) return true;
   let lista;
-  try { lista = lerShell(comando); } catch { return true; }
+  try { lista = lerShell(comando); } catch { return !soLink; }
+  if (soLink) return lePorFora(lista, trabalho, true);
   return lista.some((c) => c.palavras[0]?.valor === "gh") && comToken(comando, lista) ? true : lePorFora(lista, trabalho);
 }
-function lePorFora(lista, trabalho) {
+function lePorFora(lista, trabalho, soLink = false) {
   if (!trabalho?.cwd) return false;
-  const leitor = leitorDoTrabalho(trabalho), fora = (x) => levaParaFora(x, trabalho, leitor);
+  const leitor = leitorDoTrabalho(trabalho, { soLink }), fora = (x) => levaParaFora(x, trabalho, leitor);
   return lista.some((c) => {
     const w = c.palavras.map((x) => x.valor), caminhos = caminhosDaLeitura(c);
-    if (!caminhos || caminhos.some(fora) || c.redirs.some((r) => r.op === "<" && r.alvo.cru !== "/dev/null" && fora(r.alvo.valor))) return true;
+    if ((!caminhos && !soLink) || caminhos?.some(fora) || c.redirs.some((r) => r.op === "<" && r.alvo.cru !== "/dev/null" && fora(r.alvo.valor))) return true;
     if (!w.slice(1).some((x) => SEGUE_LINK[w[0]]?.test(x))) return false;
     const pastas = w.slice(1).filter((x) => leitor(x) === "pasta");
-    return (pastas.length ? pastas : ["."]).some((p) => temLinkParaFora(p, trabalho));
+    return (pastas.length ? pastas : ["."]).some((p) => temLinkParaFora(p, trabalho, leitor, !soLink));
   });
 }
 const comToken = (comando, lista) => [comando, ...lista.flatMap((c) => [...c.palavras.map((x) => x.valor), ...c.redirs.map((r) => r.alvo.valor)])].some((x) => temToken(x) || acharSegredos(x).length > 0);
 
-/** null: passa. Senão o tema, ou DUVIDA. `trabalho`: { pastas, cwd, raiz } da rotina; sem ele, arquivo nenhum passa. */
+/** null: passa. Senão o tema, ou DUVIDA. `trabalho`: { pastas, cwd, raiz, deFora } da rotina; sem ele, arquivo nenhum passa.
+ * `deFora`: o terminal está parado fora das `pastas`, e aí nada do que ele roda se confere. */
 export function doComando(comando, trabalho = null) {
-  if (comando.length > MAIOR) return DUVIDA;
+  if (comando.length > MAIOR || trabalho?.deFora) return DUVIDA;
   let lista;
   try { lista = lerShell(comando); } catch { return DUVIDA; }
   if (comToken(comando, lista) || lePorFora(lista, trabalho)) return DUVIDA;
@@ -196,7 +200,7 @@ export function doComando(comando, trabalho = null) {
     const tema = w[0] === "gh" ? doGh(w, publicavel) : w[0] === "git" ? doGit(w, publicavel, c) : DUVIDA; // programa solto: o nome não diz o que ele faz
     if (tema) return tema;
     if (!entradaLimpa || (w[0] === "gh" && c.palavras.some(VIRA_OUTRA))) return DUVIDA; // publicaria o que não é do trabalho
-    mudou ||= MUDA_A_PASTA(w); publica = true;
+    mudou ||= MUDA_A_PASTA(w); publica = w[0] !== "git"; // o histórico e o diff trazem o que ninguém conferiu
   }
   return null;
 }

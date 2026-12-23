@@ -10,21 +10,24 @@ export const temSegredo = (caminho) => String(caminho).split(/[\\/]/).some((x) =
 const real = (p) => { try { return realpathSync.native(p); } catch { return null; } };
 const dentro = (pasta, p) => p === pasta || p.startsWith(pasta.endsWith(sep) ? pasta : pasta + sep);
 
-/** Devolve a função que diz o que um caminho é: "arquivo", "pasta", ou null (de fora, segredo, não existe, não se sabe a pasta). */
-export function leitorDoTrabalho({ pastas = [], cwd = null, raiz = null } = {}) {
+/**
+ * Devolve a função que diz o que um caminho é: "arquivo", "pasta", ou null (de fora, segredo, não existe, não se sabe a pasta).
+ * `soLink`: null só para o que está fora das `pastas`; segredo de dentro e a pasta do brain não contam.
+ */
+export function leitorDoTrabalho({ pastas = [], cwd = null, raiz = null } = {}, { soLink = false } = {}) {
   const brain = raiz ? real(raiz) : null;
   // A pasta do brain (ou uma acima) nunca é o trabalho: ali moram as pessoas, as contas e o que é privado.
-  const areas = cwd ? pastas.map(real).filter((p) => p && !(raiz && (!brain || dentro(p, brain)))) : [];
+  const areas = cwd ? pastas.map(real).filter((p) => p && !(!soLink && raiz && (!brain || dentro(p, brain)))) : [];
   return (caminho) => {
     if (!areas.length || !caminho || caminho.startsWith("~")) return null;
     const p = real(resolve(cwd, caminho)), area = p && areas.find((a) => dentro(a, p));
-    if (!area || temSegredo(relative(area, p))) return null;
-    try { const s = statSync(p); return s.isFile() ? "arquivo" : s.isDirectory() ? "pasta" : null; } catch { return null; }
+    if (!area || (!soLink && temSegredo(relative(area, p)))) return null;
+    try { const s = statSync(p); return s.isFile() ? "arquivo" : s.isDirectory() ? "pasta" : soLink ? "outro" : null; } catch { return null; }
   };
 }
 
 /** O caminho leva para fora do trabalho, ou a um segredo dele? O que ainda não existe vale pela pasta em que estaria. */
-export function levaParaFora(caminho, trabalho, leitor = leitorDoTrabalho(trabalho)) {
+export function levaParaFora(caminho, trabalho, leitor) {
   if (!caminho) return false;
   let p = resolve(trabalho.cwd, caminho), n = 0;
   for (; n < 64; n++) {
@@ -37,9 +40,9 @@ export function levaParaFora(caminho, trabalho, leitor = leitorDoTrabalho(trabal
   return leitor(n ? p : caminho) === null;
 }
 
-/** Algum link dentro da pasta leva para fora? É o que `grep -R` e `rg --follow` seguem. Pasta grande demais para olhar conta como sim. */
-export function temLinkParaFora(pasta, trabalho) {
-  const leitor = leitorDoTrabalho(trabalho), vistas = new Set(), fila = [resolve(trabalho.cwd, pasta)];
+/** Algum link dentro da pasta leva para fora? É o que `grep -R` e `rg --follow` seguem. `grandeDemais`: a resposta quando a pasta é grande demais para olhar. */
+export function temLinkParaFora(pasta, trabalho, leitor, grandeDemais) {
+  const vistas = new Set(), fila = [resolve(trabalho.cwd, pasta)];
   let entradas = 0;
   while (fila.length) {
     const p = real(fila.pop());
@@ -47,7 +50,7 @@ export function temLinkParaFora(pasta, trabalho) {
     vistas.add(p);
     let lista;
     try { lista = readdirSync(p, { withFileTypes: true }); } catch { continue; }
-    if ((entradas += lista.length) > 50_000) return true;
+    if ((entradas += lista.length) > 50_000) return grandeDemais;
     for (const x of lista) {
       const filho = join(p, x.name);
       if (x.isSymbolicLink() && leitor(filho) === null) return true;

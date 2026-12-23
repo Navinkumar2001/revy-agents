@@ -72,14 +72,14 @@ export function criarAutonomia({ agentes, banco, contaDe = async () => null, dic
     },
     /**
      * O comando de leitura da rotina, que passa sem cartão, deve perguntar? Só com o agente ligado, e só quando ele leria fora da
-     * pasta do trabalho (perguntaALer). Banco fora: pergunta, porque não dá para saber se está ligado.
+     * pasta do trabalho (perguntaALer). Banco fora: não dá para saber se está ligado, e só o link que sai da pasta pergunta.
      */
     async leituraPergunta({ entrada, comando }) {
       if (!trabalho || !perguntaALer(comando, trabalho)) return false;
       try {
         const todos = agentes(), id = agenteDaEntrada(entrada);
         return Object.hasOwn(todos, id) && (await banco.estado([{ agente: id, nascido: String(todos[id].criadoEm ?? "") }])).ligados.size > 0;
-      } catch { return true; }
+      } catch { return perguntaALer(comando, trabalho, { soLink: true }); }
     },
   };
 }

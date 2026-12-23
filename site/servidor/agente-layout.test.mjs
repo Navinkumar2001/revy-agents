@@ -93,7 +93,7 @@ test('Configurar: Salvar manda só o texto que mudou; a conta que sumiu aparece 
   await p.locator('[data-af=faz]').fill('Cuida do dinheiro e das faturas.');
   assert.equal(await p.locator('#salvar').textContent(), 'Salvar');
   await p.locator('#salvar').click();
-  await p.waitForFunction(() => document.querySelector('h1').textContent === 'Configurar Caixa');
+  await p.waitForFunction(() => document.querySelector('h1')?.textContent === 'Configurar Caixa');
   assert.equal(await p.title(), 'Configurar Caixa · Revy');
   assert.equal(await p.getByRole('button', { name: 'Apagar Caixa' }).count(), 1);
   assert.deepEqual(partes(posts), [{ conta: 'navegador', ligada: false }, { nome: 'Caixa', faz: 'Cuida do dinheiro e das faturas.' }]);
@@ -209,7 +209,7 @@ test('Configurar: a Prospecção mostra as quatro linhas e o Avançado fechado, 
   await p.locator('#abre-prospeccao').click();
   await p.getByRole('switch', { name: 'Aprovar cada mensagem antes de sair' }).click();
   await p.locator('#salvar-pc').click();
-  await p.waitForFunction(() => document.querySelector('#salvar-pc').disabled);
+  await p.waitForFunction(() => document.querySelector('#salvar-pc')?.disabled);
   const dados = partes(posts)[1];
   assert.deepEqual(Object.keys(dados), ['prospeccao']);
   assert.deepEqual(Object.keys(dados.prospeccao).sort(), Object.keys(PROSPECCAO_PADRAO).sort(), 'só o bloco: nichos, listas e textos têm rota própria');
@@ -763,7 +763,7 @@ test('Novo: Melhorar com IA troca o texto no campo, tem Desfazer, e a frase curt
   await p.getByRole('button', { name: 'Desfazer' }).click();
   assert.equal(await texto.inputValue(), 'anota o que eu como. e avisa de noite');
   await botaoIa(p).click();
-  await p.waitForFunction((x) => document.getElementById('texto').value === x, SUGESTAO.instrucoes);
+  await p.waitForFunction((x) => document.getElementById('texto')?.value === x, SUGESTAO.instrucoes);
   await criarNo(p);
   await p.waitForURL(/\/conversa\?agente=/);
   const { dados } = posts.find((x) => x.corpo?.dados).corpo;
@@ -961,7 +961,7 @@ test('Melhorar a 390: espera e sugestão sem rolagem lateral, com alvos de 44px 
 test('Configurar: Age sozinho nasce desligado, só liga com a senha e desliga na hora; a tela de criar não oferece', { skip: !CHROME, timeout: 60000 }, async t => {
   const pedidos = [], rotas = async (ctx) => { await ctx.route('**/api/agentes/autonomia', (r) => { pedidos.push(r.request().postDataJSON()); r.continue(); }); };
   const { p, posts } = await subir(t, { caminho: '/agente?id=financas', largura: 1440, altura: 1000, rotas });
-  const chave = p.locator('[data-sozinho]'), dlg = p.locator('#dlg-certeza'), senha = p.locator('#cf-senha'), na = (v) => p.waitForFunction((x) => document.querySelector('[data-sozinho]').getAttribute('aria-checked') === x, v);
+  const chave = p.locator('[data-sozinho]'), dlg = p.locator('#dlg-certeza'), senha = p.locator('#cf-senha'), na = (v) => p.waitForFunction((x) => document.querySelector('[data-sozinho]')?.getAttribute('aria-checked') === x, v);
   await chave.waitFor(); await na('false');
   await chave.click(); await dlg.locator('[data-nao]').click();
   await chave.click(); await p.keyboard.press('Escape'); await na('false');
@@ -979,7 +979,7 @@ test('Configurar: Age sozinho nasce desligado, só liga com a senha e desliga na
   assert.deepEqual(pedidos, [{ id: 'financas', autonomia: 'sozinho', senha: 'errada' }, { id: 'financas', autonomia: 'sozinho', senha: 'senha-da-ana-123' }, { id: 'financas', autonomia: 'pergunta' }]);
   assert.deepEqual(partes(posts), []);
   await chave.click();
-  for (let i = 0; i < 5; i++) { await senha.fill('errada'); await dlg.locator('[data-sim]').click(); await p.waitForFunction((n) => !document.querySelector('#dlg-certeza [data-sim]').disabled && n, true); }
+  for (let i = 0; i < 5; i++) { await senha.fill('errada'); await dlg.locator('[data-sim]').click(); await p.waitForFunction((n) => !document.querySelector('#dlg-certeza [data-sim]')?.disabled && n, true); }
   await senha.fill('senha-da-ana-123'); await dlg.locator('[data-sim]').click();
   await dlg.getByText('Muitas tentativas. Aguarde um minuto e tente de novo.').waitFor(); await na('false');
   const novo = await subir(t, { caminho: '/agentes/novo' });

