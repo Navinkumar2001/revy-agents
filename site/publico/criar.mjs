@@ -16,10 +16,16 @@ export function tipoDeCriacao(busca) {
   return tipo === 'rotina' || tipo === 'skill' ? tipo : null;
 }
 
-// "08:30" + "uteis" vira "30 8 * * 1-5". Devolve null quando a hora ou os dias não existem.
+// Os dias marcados na página da rotina (0 = domingo) viram o campo "dia da semana" do cron; lista vazia ou torta, undefined.
+function semanaDe(dias) {
+  if (!dias.length || !dias.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)) return undefined;
+  const lista = [...new Set(dias)].sort().join();
+  return lista === '0,1,2,3,4,5,6' ? '*' : lista === '1,2,3,4,5' ? '1-5' : lista;
+}
+// "08:30" + "uteis" (ou [1,2,3,4,5]) vira "30 8 * * 1-5". Devolve null quando a hora ou os dias não existem.
 export function horarioCron(hora, dias) {
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hora ?? '');
-  const semana = DIAS.find(([valor]) => valor === dias)?.[2];
+  const semana = Array.isArray(dias) ? semanaDe(dias) : DIAS.find(([valor]) => valor === dias)?.[2];
   return m && semana ? `${Number(m[2])} ${Number(m[1])} * * ${semana}` : null;
 }
 
