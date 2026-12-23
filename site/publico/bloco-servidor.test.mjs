@@ -43,6 +43,20 @@ test('itens: só as linhas de etapa e os avisos internos entram no bloco; PR, Li
   assert.equal(itens.find((x) => x.tipo === 'qa').itens[0].titulo, 'C5 critério 5'); // a falha primeiro
 });
 
+test('itens: o relatório da Segurança entra na hora dele, com o selo, separado do Review', () => {
+  const c = {
+    achados: [], achadosSeguranca: [{ id: 'S1', bloqueante: true, local: 'a.js:1', texto: 'aberto' }],
+    relatorios: { review: T(5), seguranca: T(6), rodadaReview: 1, rodadaSeguranca: 2 }, arquivos: { review: 'x', seguranca: 'x' },
+    andamento: [{ id: 1, texto: 'Procurando falhas de segurança.', quando: T(4) }, { id: 2, texto: 'A conferência de segurança achou 1 problema. Voltei para arrumar.', quando: T(7) }],
+  };
+  assert.deepEqual(itensDoCard(c).map((x) => [x.id, x.tipo, x.texto, x.selo ?? '']), [
+    ['l:1', 'linha', 'Procurando falhas de segurança.', ''],
+    ['rv:1', 'review', 'Conferência: nada a corrigir', ''],
+    ['sg:2', 'seguranca', 'Segurança: 1 problema para corrigir', 'segurança: 1 problema'],
+    ['l:2', 'linha', 'A conferência de segurança achou 1 problema. Voltei para arrumar.', ''],
+  ]);
+});
+
 test('itens: aviso repetido entra uma vez; aviso sem a marca (servidor antigo) pede o dono e fica de fora', () => {
   const c = { avisos: [{ texto: MAIN, em: T(1), interno: true }, { texto: MAIN, em: T(9), interno: true }, { texto: 'velho', em: T(2) }] };
   assert.deepEqual(itensDoCard(c).map((x) => x.texto), [MAIN]);

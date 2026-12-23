@@ -13,9 +13,12 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   no repo (`detectarComandos`: package.json, Makefile). Repo sem teste roda sem checagem e o card ganha um aviso. Os testes ligados rodam
   `ESTEIRA_TESTES_JUNTOS` arquivos por vez (`testesJuntos`, padrão 2).
 - `etapas.mjs`: ordem das etapas (`seguinte`), skills de cada uma (`SKILLS_DA_ETAPA`, `skillsDaEtapa` pelo nível), o pedido
-  (`pedidoDaEtapa`), a rodada anterior do QA e do Review (`rodadaAnterior`) e quando uma etapa está pronta. Funções puras.
+  (`pedidoDaEtapa`), a rodada anterior de cada conferência (`rodadaAnterior`) e quando uma etapa está pronta. Funções puras.
   `lerQa` e `lerReview` aceitam deslize de formato: print com `*` casa com os de `prints/`, citado que não existe é ignorado;
-  linha do Review fora do formato vira achado (bloqueante se diz blocking), sem marcador continua o anterior.
+  linha do Review ou da Segurança fora do formato vira achado (bloqueante se diz blocking), sem marcador continua o anterior.
+- `conferencia.mjs`: `oQueFalta` diz, pelos eventos e pelo diff desde cada fecho, quais conferências (Review, Segurança, QA) ainda precisam
+  rodar antes da PR deste commit; `alcanca` diz se um diff atinge o que uma conferência olhou. Na dúvida, repete.
+- `recursos.mjs`: a memória livre agora (`medirRecursos`: MemAvailable e cgroup no Linux, vm_stat no macOS) e se cabem mais processos (`cabeMais`).
 - `nivel.mjs`: o nível do card (`rapida`, `normal`, `cuidadosa`; sem nível vale `normal`), `enxuto` (sem Produto nem Design),
   `sensiveis` (os caminhos que obrigam `cuidadosa`, mais os prefixos de `esteira.sensivel` em `config/cliente.json`) e `podeTrocarNivel`. Funções puras.
 - `cards.mjs`: cards e diário de eventos no Postgres (`esteira_cards`, `esteira_eventos`). Toda função recebe o `banco` primeiro.
@@ -39,11 +42,20 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   e 30 s volta pelo caminho do `recuperar` (`recuperarPerdidos`). Coisa nova que segure um card em memória entra no `semDono`, senão o
   tique abre um segundo processo nele.
 - Sem scope do systemd, o `claude` e a checagem sobrevivem ao painel que cai: o pid fica na coluna `pid` e a volta (`matarOrfaoDoCard`) só
-  mata o que prova ser do card pela linha de comando. No Windows, os processos que o cmd.exe da checagem abriu ficam de fora.
+  mata o que prova ser do card pela linha de comando. Na revisão são dois: os pids ficam nos eventos `processo`. No Windows, os processos que o cmd.exe da checagem abriu ficam de fora.
 - A checagem e o portão do brain (`portaoPadrao`) rodam num scope `brain-claude-checagem-*`, com o teto do `claude` (`comandoNoEscopo`,
   `ops/claude-code/escopos.mjs`). Falta de memória volta como `semMemoria`: o card trava com a frase, não volta ao Dev nem se compara com a main.
 - Login do Claude vencido (`semLogin` no resultado ou no erro do `rodarEtapa`): só o primeiro card trava; os outros da conta esperam em
   `na-fila` com o motivo (`esperaOLogin`), até uma etapa passar nela, o Retomar do dono ou o login voltar.
+- Ordem: Dev, checagem, revisão (Review e Segurança juntas), QA, PR. A revisão é uma rodada só (`iniciarRevisao`): um `despacho`, uma entrada em
+  `vivas` (o segundo lado em `entrada.par`), um Parar para os dois. Sem vaga, processo ou memória para dois (`cabemDois`), um roda depois do outro.
+- Cada lado grava o resultado assim que fecha (evento `review`/`seguranca`, ou `reprovou`), com o `commit` que olhou. Queda, limite, Parar ou
+  reinício no meio de um não perde o do outro: a volta roda só o que falta, na sessão gravada no evento `etapa` (ou `sessao`). A `volta` ao Dev
+  só sai com os dois fechados, com os achados de todos (`conferentes`), e conta uma vez nos freios. Fecho se lê por `ehFecho`, nunca pelo tipo do evento.
+- Review e Segurança só leem, e quem garante é o processo: `TOOLS_CONFERENCIA` (sem Bash, Edit nem Write), `configuracaoDaConferencia` (deny) e
+  nenhum MCP. O diff vai pronto num arquivo da pasta do card (`ciclo.diffDoCard`) e o relatório é a última fala, que o servidor grava.
+- A Segurança roda sempre na `cuidadosa` (mesmo desligada), na `normal` se ligada, nunca na `rapida` (`precisa`). Achado dela não vai para o corpo da PR.
+- A PR só abre com o commit que as conferências viram (`entregarCard` com `cabeca`); na `cuidadosa`, todas viram esse commit.
 - Com o card indo para a main (`mandando`), nenhum vigia mexe nele. PR fechada sem merge só cancela o card se o código não estiver na branch
   padrão (`ciclo.entrouNaPadrao`): o painel pode ter caído entre o push e a gravação.
 - Toda escrita no fim de uma rodada passa o `despacho` dela: se outra rodada já é dona do card, nada muda (ver o cabeçalho de `esteira.mjs`).
@@ -52,7 +64,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   `donosMain` e `orgsBarradas` (`config/cliente.json`) valem só para "Mandar na main".
 - O `claude` roda pelo `ops/claude-code/` (assinatura, nunca chave de API). A esteira nunca faz merge. A PR pronta ainda volta ao Dev pelo vigia (CI vermelho, comentário); os freios só zeram na primeira PR e no Retomar.
 - Comentário de terceiro na PR só entra num pedido de etapa depois do [Atender] do dono, que só vale com o card em `pr-pronta`. O vigia nunca comenta no GitHub.
-- Pergunta sem resposta expira em 30 min (`PRAZO_DA_PERGUNTA`). Em segundo plano (Dev, QA, Review), ela vai ao Telegram na hora e, no prazo, a esteira
+- Pergunta sem resposta expira em 30 min (`PRAZO_DA_PERGUNTA`). Em segundo plano (Dev, QA), ela vai ao Telegram na hora e, no prazo, a esteira
   segue com a opção recomendada, se cada pergunta tem exatamente uma (`recomendadas`); senão o card trava e o dono reabre a etapa com Retomar.
   A resposta do dono que chega depois da automática vira mensagem. O painel que reinicia no meio leva isso no pedido (`recadosDaPergunta`).
 - Toda mensagem do dono vira evento `mensagem` com `id`; a fala que a responde grava `respondida` com os `ids`. `pendentes` é a diferença:
@@ -62,7 +74,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   vale por `dono/nome`, link ou só o nome (achado em `reposUsados` e `ciclo.reposRecentes`).
 - Resposta do dono grava a pergunta e a resposta como falas da conversa (`responder`): a tela mostra a pergunta só enquanto ela está aberta.
 - O dono muda o escopo depois do plano: a fala posterior vence o critério antigo do spec. O Dev é mandado atualizar o `spec.md` e o
-  `decisoes.md` antes de implementar; o Dev, o QA e o Review recebem as falas do dono desde o último `concluida` do Grill, Produto ou
+  `decisoes.md` antes de implementar; o Dev e as conferências recebem as falas do dono desde o último `concluida` do Grill, Produto ou
   Design (`falasDoDono`). Se o QA ainda pede para desfazer (`pedeDesfazer`) e há fala dele, o card trava com a pergunta `desfazer-<uuid>`
   ("Manter o que fiz" / "Desfazer", `decidirDesfazer`) em vez de voltar ao Dev em silêncio; Retomar sem responder leva a volta do QA.
 - Anexo do dono é copiado para `anexos/` na pasta do card e listado no pedido de toda etapa (`anexosDoCard`).

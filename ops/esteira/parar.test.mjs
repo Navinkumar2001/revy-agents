@@ -40,7 +40,7 @@ async function ate(cond, ms = 5000) {
 function montar(t, banco, extra = {}) {
   const raiz = pasta(t, "parar-raiz-"), home = pasta(t, "parar-home-");
   mkdirSync(join(raiz, "config"), { recursive: true });
-  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { dev: { nome: "Dev", personagem: "trabalho", faz: "programa", instrucoes: "x", modelo: "claude", contas: [], esteira: { etapas: { qa: false, review: false } } } } }));
+  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { dev: { nome: "Dev", personagem: "trabalho", faz: "programa", instrucoes: "x", modelo: "claude", contas: [], esteira: { etapas: { qa: false, review: false, seguranca: false } } } } }));
   writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ esteira: { donosMain: ["gustavocardoso"], orgsBarradas: [], qaBarrado: [] } }));
   for (const s of SKILLS) { mkdirSync(join(home, ".claude", "skills", s), { recursive: true }); writeFileSync(join(home, ".claude", "skills", s, "SKILL.md"), `# ${s}\n`); }
   const chamadas = [], processos = [], avisados = [], regs = [];

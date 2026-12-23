@@ -15,7 +15,7 @@ import { lerContas } from "../../ops/claude-code/contas.mjs";
 import { ESTADOS_COM_ESFORCO, PARADO_PELO_DONO, discordanciasAbertas, perguntaDeDesfazer } from "../../ops/esteira/esteira.mjs";
 import { MAX_ANEXOS, NOME_GERADO } from "./anexos.mjs";
 import { localizarArquivo } from "./arquivos.mjs";
-import { MAX_DESIGN, lerQa, lerReview } from "../../ops/esteira/etapas.mjs";
+import { CONFERENCIAS, DA_REVISAO, MAX_DESIGN, ehFecho, lerQa, lerReview, precisa } from "../../ops/esteira/etapas.mjs";
 import { avisoInterno, linhaDaEtapa } from "../../ops/esteira/voz.mjs";
 import { entregasDoCard } from "../../ops/esteira/entregas.mjs";
 import { enxuto, nivelDo, podeTrocarNivel } from "../../ops/esteira/nivel.mjs";
@@ -28,7 +28,7 @@ export const ROTAS_POST_ESTEIRA = Object.freeze([
 const NADA_ESPERANDO = "Não há nada esperando.";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ORDEM = ["grill", "produto", "design", "aprovacao", "dev", "qa", "review", "pr"];
+const ORDEM = ["grill", "produto", "design", "aprovacao", "dev", "review", "seguranca", "qa", "pr"];
 const SEMPRE = new Set(["aprovacao", "pr"]);
 const MAX_AVISOS = 10;
 const MAX_ANDAMENTO = 60;
@@ -78,21 +78,31 @@ export function respondendoAoDono(card, todos = []) {
 }
 
 // `gastos`: os dados dos eventos gasto; cada etapa leva o `ms` somado dos processos dela, quando há. `respondendo`: respondendoAoDono.
-function etapasDoCard(card, esteira, gastos = [], respondendo = false) {
+// `todos`: os eventos do card. O Review e a Segurança rodam juntos: com o card em um deles, o estado de cada um sai do que ele já gravou.
+function etapasDoCard(card, esteira, gastos = [], respondendo = false, todos = []) {
   const ligadas = esteira?.etapas ?? {};
   const curto = enxuto(card), rapida = nivelDo(card) === "rapida";
   const atual = ORDEM.indexOf(card.etapa);
   // Conferir: já está na main e no ar, só falta o dono olhar. Uma pergunta respondida no meio deixa a etapa em dev, mas nada falta.
   const terminou = respondendo || card.estado === "feito" || card.estado === "pr-pronta" || card.estado === "conferir";
+  const naRevisao = DA_REVISAO.includes(card.etapa);
+  const fechou = (etapa) => todos.some((e) => ehFecho(e, etapa));
+  const passouAgora = (etapa) => todos.findLast((e) => ehFecho(e, etapa) || (e.tipo === "etapa" && (e.dados?.etapa === etapa || e.dados?.etapa === "dev")))?.tipo === etapa;
   return ORDEM.map((etapa, i) => {
     let estado;
-    if (!SEMPRE.has(etapa) && ligadas[etapa] !== true) estado = "pulada";
+    if (etapa === "seguranca" && i !== atual && !precisa(card, etapa, ligadas)) estado = "pulada";
+    // Card que terminou antes de a etapa existir: ela não rodou.
+    else if (etapa === "seguranca" && terminou && !fechou(etapa)) estado = "pulada";
+    else if (etapa !== "seguranca" && !SEMPRE.has(etapa) && ligadas[etapa] !== true) estado = "pulada";
     // A etapa em que o card está aparece mesmo que o nível trocado no meio dela a pule.
     else if (i !== atual && curto && (etapa === "produto" || etapa === "design")) estado = "pulada";
     else if (i !== atual && rapida && (etapa === "aprovacao" || etapa === "qa")) estado = "pulada";
     else if (etapa === "design" && card.tela === false) estado = "pulada";
     else if (terminou) estado = "feita";
+    else if (naRevisao && DA_REVISAO.includes(etapa)) estado = passouAgora(etapa) ? "feita" : "agora";
     else if (i === atual) estado = "agora";
+    // O card de antes desta ordem chega ao QA sem a revisão.
+    else if (card.etapa === "qa" && DA_REVISAO.includes(etapa)) estado = fechou(etapa) ? "feita" : "falta";
     else estado = atual >= 0 && i < atual ? "feita" : "falta";
     const ms = somaDoGasto(gastos.filter((g) => g?.etapa === etapa && Number.isFinite(g.ms)))?.ms;
     return { etapa, estado, ...(ms !== undefined && { ms }) };
@@ -242,7 +252,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     // Só lê: a pasta não é criada por uma consulta.
     const caminho = join(pastaEsteira(raiz), String(c.numero));
     const pasta = !c.limpoEm && existsSync(caminho) ? caminho : null;
-    const qa = pasta ? lerArquivo(pasta, "qa.md") : "", review = pasta ? lerArquivo(pasta, "review.md") : "";
+    const qa = pasta ? lerArquivo(pasta, "qa.md") : "", review = pasta ? lerArquivo(pasta, "review.md") : "", seguranca = pasta ? lerArquivo(pasta, "seguranca.md") : "";
     const prints = pasta ? listarPrints(pasta) : [];
     const todos = await eventos(banco, c.numero);
     const abertas = c.estado === "travou" ? discordanciasAbertas(todos) : [];
@@ -256,17 +266,17 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     const gastos = todos.filter((e) => e.tipo === "gasto").map((e) => e.dados);
     // Quando cada relatório saiu: a tela o põe ali na conversa, e o que veio depois fica embaixo dele. A rodada é quantas vezes
     // a etapa fechou: a tela guarda por rodada se o bloco estava aberto, e a rodada nova com falha abre sozinha.
-    const fechos = (etapa) => todos.filter((e) => e.tipo === etapa || (e.tipo === "volta" && e.dados?.origem === etapa));
+    const fechos = (etapa) => todos.filter((e) => ehFecho(e, etapa));
     const saiuEm = (etapa) => fechos(etapa).at(-1)?.quando ?? null;
     const spec = pasta ? lerArquivo(pasta, "spec.md") : "";
     const respondendo = respondendoAoDono(c, todos);
     return {
       // `respondendo`: o card pronto está só respondendo ao dono; a tela diz "Respondendo" no fim do trilho, não "Fazer".
       card: { ...(await resumo(c)), respondendo },
-      etapas: etapasDoCard(c, bloco, gastos, respondendo),
+      etapas: etapasDoCard(c, bloco, gastos, respondendo, todos),
       // design: só se há tela; o HTML vai pela rota de design, nunca no JSON. designVersao (só com tela): o mtime do
       // design.html em ms, que muda quando o Design reescreve; a tela do pacote troca o iframe por ele.
-      arquivos: { decisoes: pasta ? lerArquivo(pasta, "decisoes.md") : "", spec, qa, review, ...comTela(pasta && designDoCard(raiz, c.numero)) },
+      arquivos: { decisoes: pasta ? lerArquivo(pasta, "decisoes.md") : "", spec, qa, review, seguranca, ...comTela(pasta && designDoCard(raiz, c.numero)) },
       // Os mesmos arquivos já lidos pelo motor (lerQa/lerReview), para a tela não reler o texto.
       // Os prints de cada critério são os que existem (um nome com * vale pelos que casam com ele).
       criterios: qa ? lerQa(qa, { prints }).criterios : [],
@@ -274,10 +284,11 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       // Só respondendo ao dono, nenhuma entrega está "fazendo": a lista fica como estava com a PR pronta.
       entregas: entregasDoCard({ spec, eventos: todos, card: respondendo ? { ...c, estado: "pr-pronta" } : c, juntos: bloco?.freios?.ticketsJuntos ?? TICKETS_JUNTOS }),
       achados: review ? lerReview(review).achados : [],
+      achadosSeguranca: seguranca ? lerReview(seguranca, "seguranca").achados : [],
       prints,
-      // Se o QA e o Review já barraram o card alguma vez (evento barrou); null quando a etapa nunca fechou.
-      barrou: Object.fromEntries(["qa", "review"].map((et) => { const l = todos.filter((e) => e.tipo === "barrou" && e.dados?.etapa === et); return [et, l.length ? l.some((e) => e.dados.barrou === true) : null]; })),
-      relatorios: { qa: saiuEm("qa"), review: saiuEm("review"), rodadaQa: fechos("qa").length, rodadaReview: fechos("review").length },
+      // Se cada conferência já barrou o card alguma vez (evento barrou); null quando a etapa nunca fechou.
+      barrou: Object.fromEntries(CONFERENCIAS.map((et) => { const l = todos.filter((e) => e.tipo === "barrou" && e.dados?.etapa === et); return [et, l.length ? l.some((e) => e.dados.barrou === true) : null]; })),
+      relatorios: { qa: saiuEm("qa"), review: saiuEm("review"), seguranca: saiuEm("seguranca"), rodadaQa: fechos("qa").length, rodadaReview: fechos("review").length, rodadaSeguranca: fechos("seguranca").length },
       discordancias: abertas.map((a) => ({ achado: a.achado, motivo: a.motivo ?? "", local: a.local ?? "", texto: a.texto ?? "" })),
       // Os últimos avisos do card (empate de projeto, conta, skill faltando, sem testes...), do mais novo ao mais velho.
       // Mascarados: um aviso pode trazer a mensagem de erro de um push (publicar no brain), com token na URL.

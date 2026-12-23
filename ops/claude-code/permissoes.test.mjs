@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TIMEOUT_DO_HOOK_S } from './aprovacao-espera.mjs';
-import { configuracaoDoAgenteProspeccao, configuracaoDaSessao, configuracaoDaRotina, prefixoDoHookDaRotina, configuracaoRestrita, INTERNAS, NAVEGADOR_NEGADO, regraNega, regraPermite, soLeituraEm } from './permissoes.mjs';
+import { configuracaoDaConferencia, configuracaoDoAgenteProspeccao, configuracaoDaSessao, configuracaoDaRotina, prefixoDoHookDaRotina, configuracaoRestrita, INTERNAS, NAVEGADOR_NEGADO, regraNega, regraPermite, soLeituraEm } from './permissoes.mjs';
 
 // Fixture do cliente do dono: o caixa-de-ferramentas é o repo só leitura (config/cliente.json, repos.soLeitura).
 const hook = { node: '/usr/bin/node', script: '/srv/brain/ops/claude-code/trava-hook.mjs', soLeitura: ['AcmeLabs/caixa-de-ferramentas'] };
@@ -19,6 +19,16 @@ test('caixa-de-ferramentas: as regras de deny sozinhas (sem o hook) recusam escr
   ]) assert.equal(regraNega(permissions.deny, c), true, c);
   assert.ok(permissions.deny.some(r => /^(Edit|Write)\(/.test(r)), 'sem Edit/Write no caixa-de-ferramentas');
   assert.ok(!permissions.allow.some(r => /^(Edit|Write|NotebookEdit)\b/.test(r)));
+});
+
+test('conferência do card (Review e Segurança): lê e chama ajudante, não escreve, não roda comando nem lê segredo', () => {
+  const s = configuracaoDaConferencia({ ajudantes: { script: '/s/ajudantes.mjs', pasta: '/e/ajudantes', limite: 6 }, node: '/usr/bin/node' });
+  assert.deepEqual(s.permissions.allow, ['Read', 'Glob', 'Grep', 'Agent']);
+  for (const t of ['Bash', 'PowerShell', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch']) assert.ok(s.permissions.deny.includes(t), t);
+  assert.ok(s.permissions.deny.some((r) => /^Read\(.*gh/.test(r)));
+  assert.ok(Object.keys(s.hooks).length);
+  const sem = configuracaoDaConferencia({ node: '/usr/bin/node' });
+  assert.deepEqual([sem.permissions.allow, sem.hooks], [['Read', 'Glob', 'Grep'], undefined]);
 });
 
 test('o hook PreToolUse entra em Bash com o node e o script absolutos', () => {

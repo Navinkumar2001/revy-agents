@@ -376,13 +376,13 @@ test('card: devolve etapas, arquivos, pergunta aberta e podeMandarNaMain; sem pa
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const sem = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
-  assert.deepEqual(sem.arquivos, { decisoes: '', spec: '', qa: '', review: '', design: false });
+  assert.deepEqual(sem.arquivos, { decisoes: '', spec: '', qa: '', review: '', seguranca: '', design: false });
   assert.deepEqual([sem.prints, sem.discordancias, sem.podeRetomar], [[], [], false]);
   assert.equal(existsSync(pastaEsteira(raiz)), false);
   const pasta = join(pastaEsteira(raiz), '7'); await mkdir(pasta, { recursive: true });
   await writeFile(join(pasta, 'spec.md'), '# Spec'); await writeFile(join(pasta, 'decisoes.md'), 'dec');
   const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
-  assert.deepEqual(r.arquivos, { decisoes: 'dec', spec: '# Spec', qa: '', review: '', design: false });
+  assert.deepEqual(r.arquivos, { decisoes: 'dec', spec: '# Spec', qa: '', review: '', seguranca: '', design: false });
   assert.equal(r.card.numero, 7);
   assert.deepEqual([r.card.projeto, r.card.modelo, r.card.modeloNome, r.card.esforco], ['app', 'claude-code-deepseek', 'DeepSeek', 'max']);
   assert.deepEqual(r.avisos, [
@@ -410,10 +410,10 @@ test('card: a rápida mostra como pulado o que ela não faz; a etapa em que o ca
     const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
     return Object.fromEntries(r.etapas.map((e) => [e.etapa, e.estado]));
   };
-  assert.deepEqual(await etapas({ nivel: 'rapida', estado: 'fazendo', etapa: 'dev' }), { grill: 'feita', produto: 'pulada', design: 'pulada', aprovacao: 'pulada', dev: 'agora', qa: 'pulada', review: 'falta', pr: 'falta' });
+  assert.deepEqual(await etapas({ nivel: 'rapida', estado: 'fazendo', etapa: 'dev' }), { grill: 'feita', produto: 'pulada', design: 'pulada', aprovacao: 'pulada', dev: 'agora', review: 'falta', seguranca: 'pulada', qa: 'pulada', pr: 'falta' });
   assert.equal((await etapas({ nivel: 'rapida', estado: 'fazendo', etapa: 'qa' })).qa, 'agora');
   for (const nivel of [null, 'normal', 'cuidadosa']) {
-    assert.deepEqual(await etapas({ nivel, estado: 'fazendo', etapa: 'dev' }), { grill: 'feita', produto: 'feita', design: 'feita', aprovacao: 'feita', dev: 'agora', qa: 'falta', review: 'falta', pr: 'falta' }, String(nivel));
+    assert.deepEqual(await etapas({ nivel, estado: 'fazendo', etapa: 'dev' }), { grill: 'feita', produto: 'feita', design: 'feita', aprovacao: 'feita', dev: 'agora', review: 'falta', seguranca: 'falta', qa: 'falta', pr: 'falta' }, String(nivel));
   }
 });
 
@@ -460,7 +460,7 @@ test('card: gasto soma os processos de todas as etapas; cada etapa leva o ms dos
   const ler = async () => (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
   let r = await ler();
   assert.deepEqual(r.gasto, { ms: 210000, entrada: 7, cacheLido: 70, cacheEscrito: 700, saida: 7000 });
-  assert.deepEqual(Object.fromEntries(r.etapas.map((e) => [e.etapa, e.ms])), { grill: undefined, produto: undefined, design: undefined, aprovacao: undefined, dev: 90000, qa: 120000, review: undefined, pr: undefined });
+  assert.deepEqual(Object.fromEntries(r.etapas.map((e) => [e.etapa, e.ms])), { grill: undefined, produto: undefined, design: undefined, aprovacao: undefined, dev: 90000, review: undefined, seguranca: undefined, qa: 120000, pr: undefined });
   assert.equal('ms' in r.etapas.find((e) => e.etapa === 'review'), false);
   lista = [];
   r = await ler();
@@ -477,7 +477,38 @@ test('card: relatorios traz a hora e quantas vezes cada etapa fechou, contando a
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
-  assert.deepEqual(r.relatorios, { qa: '2026-12-10T11:00:00Z', review: '2026-12-10T11:30:00Z', rodadaQa: 3, rodadaReview: 1 });
+  assert.deepEqual(r.relatorios, { qa: '2026-12-10T11:00:00Z', review: '2026-12-10T11:30:00Z', seguranca: null, rodadaQa: 3, rodadaReview: 1, rodadaSeguranca: 0 });
+  // Os dois da revisão reprovam: cada um conta o fecho dele, e a volta conjunta não conta de novo.
+  eventosDoCard.push(ev(5, '2026-12-10T12:00:00Z', 'reprovou', { etapa: 'review' }), ev(6, '2026-12-10T12:01:00Z', 'reprovou', { etapa: 'seguranca' }), ev(7, '2026-12-10T12:02:00Z', 'volta', { origem: 'review', conferentes: ['review', 'seguranca'] }));
+  const dois = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
+  assert.deepEqual(dois.relatorios, { qa: '2026-12-10T11:00:00Z', review: '2026-12-10T12:00:00Z', seguranca: '2026-12-10T12:01:00Z', rodadaQa: 3, rodadaReview: 2, rodadaSeguranca: 1 });
+});
+
+test('card: Review e Segurança rodam juntos; cada um fica feito quando fecha, e a Segurança só aparece onde roda', async (t) => {
+  const raiz = await fixture(t);
+  const agente = async (etapas) => writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', personagem: 'trabalho', faz: 'programa', instrucoes: 'x', modelo: 'claude', contas: [], esteira: { etapas } } } }));
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', conta: 'pessoal', titulo: 'T', pedido: 'x', tela: true, volta: 0, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0, falhas: {} };
+  let agora = {}, lista = [];
+  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? lista : [{ ...linha, ...agora }] }) };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const etapas = async (campos, eventos = []) => {
+    agora = campos; lista = eventos.map(([tipo, dados = {}], i) => ({ id: i + 1, card: 7, quando: '2026-12-10T10:00:00Z', tipo, dados }));
+    const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
+    const e = Object.fromEntries(r.etapas.map((x) => [x.etapa, x.estado]));
+    return [e.dev, e.review, e.seguranca, e.qa];
+  };
+  await agente({});
+  const comecou = [['etapa', { etapa: 'dev' }], ['etapa', { etapa: 'review' }], ['etapa', { etapa: 'seguranca' }]];
+  assert.deepEqual(await etapas({ estado: 'fazendo', etapa: 'review' }, comecou), ['feita', 'agora', 'agora', 'falta']);
+  assert.deepEqual(await etapas({ estado: 'fazendo', etapa: 'review' }, [...comecou, ['seguranca']]), ['feita', 'agora', 'feita', 'falta']);
+  assert.deepEqual(await etapas({ estado: 'travou', etapa: 'seguranca' }, [...comecou, ['review']]), ['feita', 'feita', 'agora', 'falta']);
+  assert.deepEqual(await etapas({ estado: 'fazendo', etapa: 'review' }, [['review'], ['seguranca'], ...comecou]), ['feita', 'agora', 'agora', 'falta'], 'a rodada nova começa de novo');
+  assert.deepEqual(await etapas({ estado: 'fazendo', etapa: 'qa' }), ['feita', 'falta', 'falta', 'agora'], 'card da ordem antiga');
+  assert.equal((await etapas({ estado: 'pr-pronta', etapa: 'review' }))[2], 'pulada', 'terminou antes de a etapa existir');
+  await agente({ seguranca: false });
+  assert.equal((await etapas({ estado: 'fazendo', etapa: 'dev', nivel: 'normal' }))[2], 'pulada');
+  assert.equal((await etapas({ estado: 'fazendo', etapa: 'dev', nivel: 'cuidadosa' }))[2], 'falta', 'na cuidadosa roda mesmo desligada');
 });
 
 // A página /card/<n>/prints: dono logado, módulo ligado, CSP própria e sem cache.
@@ -763,18 +794,20 @@ test('card: qa, review, prints, discordâncias pendentes e podeRetomar', async (
   const pasta = join(pastaEsteira(raiz), '7'); await mkdir(join(pasta, 'prints'), { recursive: true });
   await writeFile(join(pasta, 'qa.md'), '## Summary\nok\n## Criteria\n- C1 [pass] Abre — evidence: viu (prints: c1*.png, sumiu.png)\n- C2 [fail] Salva — evidence: erro\n');
   await writeFile(join(pasta, 'review.md'), '## Findings\n- R1: [non-blocking] a.js — leve\n- R2: [blocking] b.js — grave\n');
+  await writeFile(join(pasta, 'seguranca.md'), '## Findings\n- S1 [blocking] c.js:2 — aberto\n');
   await writeFile(join(pasta, 'prints', 'c1.png'), PNG); await writeFile(join(pasta, 'prints', 'x.svg'), '<svg/>');
   let r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
   assert.match(r.arquivos.qa, /C1 \[pass\]/); assert.match(r.arquivos.review, /R2/);
   assert.deepEqual(r.criterios.map((c) => [c.numero, c.passou, c.prints]), [[1, true, ['c1.png']], [2, false, []]]);
   assert.deepEqual(r.achados.map((a) => [a.id, a.bloqueante]), [['R1', false], ['R2', true]]);
+  assert.match(r.arquivos.seguranca, /S1/); assert.deepEqual(r.achadosSeguranca.map((a) => [a.id, a.bloqueante]), [['S1', true]]);
   assert.deepEqual(r.prints, ['c1.png']);
   assert.deepEqual(r.discordancias.map((d) => [d.achado, d.motivo]), [['R2', 'm2']]);
   assert.equal(r.podeRetomar, false);
   eventosDoBanco = [...eventosDoBanco, { id: 3, card: 7, tipo: 'decisao', dados: { achado: 'R2' } }];
   r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
   assert.deepEqual([r.discordancias, r.podeRetomar], [[], true]);
-  assert.equal(r.etapas.some((e) => e.etapa === 'seguranca'), false);
+  assert.deepEqual(r.etapas.map((e) => e.etapa), ['grill', 'produto', 'design', 'aprovacao', 'dev', 'review', 'seguranca', 'qa', 'pr']);
 });
 
 test('print: link simbólico em prints/ dá 404 e não serve o alvo', async (t) => {

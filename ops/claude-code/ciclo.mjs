@@ -615,12 +615,18 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
 
   // Empurra a branch do card e abre a PR pronta (ou reaproveita a que já existe). Nunca merge, nunca enviarNaPadrao; no brain
   // vai pelo origin do brain, sem portão nem juntarNoBrain. Sem URL de PR volta { erro }: o card não vira pr-pronta.
-  async function entregarCard({ conversa, titulo, corpo }) {
+  // `cabeca`: o commit que as conferências viram. Com ele, só ele vai para a PR: o que estiver solto na worktree não é commitado, e um
+  // HEAD diferente volta como erro.
+  async function entregarCard({ conversa, titulo, corpo, cabeca = null }) {
     let e = ler(conversa);
     if (!e?.branch) return { erro: "Não achei a worktree deste card." };
     try {
       e = await comWorktree(e);
-      await commitar(e, titulo);
+      if (cabeca) {
+        conferirPonteiro(e);
+        const atual = await exigirWt(e, ["rev-parse", "HEAD"]);
+        if (atual !== cabeca) return { erro: `O código do card mudou depois da última conferência (${cabeca.slice(0, 7)} virou ${atual.slice(0, 7)}): não abri a PR. Clique em Retomar para conferir de novo.` };
+      } else await commitar(e, titulo);
       // Entrega fora do repo (pasta do card): sem commit além da base não há PR a abrir (o GitHub a recusa). Sem ler a
       // base (ref sumida), segue para a PR como antes: o erro do gh é melhor que um "sem mudança" que não se conferiu.
       const n = await gitWt(e, ["rev-list", "--count", `${e.base}..HEAD`]);
@@ -715,6 +721,33 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       const base = await exigirWt(e, ["merge-base", "HEAD", e.base ?? `origin/${e.padrao ?? "main"}`]);
       return (await exigirWt(e, ["diff", "--name-only", "--no-renames", "-z", base, "HEAD"])).split("\0").filter(Boolean);
     } catch { return null; }
+  }
+
+  // Os arquivos que mudaram do commit `desde` até o HEAD do card. null se não deu para saber (sem worktree, commit que não existe
+  // mais, git falhou): quem chama trata como "mudou tudo".
+  async function arquivosEntre({ conversa, desde }) {
+    const e = ler(conversa);
+    if (!e?.worktree || !/^[0-9a-f]{7,64}$/.test(desde ?? "")) return null;
+    try {
+      conferirPonteiro(e);
+      return (await exigirWt(e, ["diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", desde, "HEAD"])).split("\0").filter(Boolean);
+    } catch { return null; }
+  }
+
+  // O diff do card gravado em `arquivo`, para quem revisa sem terminal: o resumo por arquivo e o patch, do commit `desde` (ou do ponto
+  // em que o card saiu da branch padrão) até o HEAD. Sem diff externo nem textconv: os dois rodam programa que o repo escolhe.
+  async function diffDoCard({ conversa, desde = null, arquivo }) {
+    const e = ler(conversa);
+    if (!e?.worktree) return { erro: "não achei a worktree deste card" };
+    try {
+      if (desde !== null && !/^[0-9a-f]{7,64}$/.test(desde)) throw new Error("commit inválido");
+      conferirPonteiro(e);
+      const de = desde ?? await exigirWt(e, ["merge-base", "HEAD", e.base ?? `origin/${e.padrao ?? "main"}`]);
+      rmSync(arquivo, { force: true });
+      await exigirWt(e, ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--patch-with-stat", `--output=${arquivo}`, de, "HEAD"]);
+      if (!existsSync(arquivo)) throw new Error("o git não gravou o diff");
+      return { ok: true };
+    } catch (erro) { rmSync(arquivo, { force: true }); return { erro: String(erro?.message ?? erro) }; }
   }
 
   // O commit ainda faz parte do que está no worktree do card? false sem worktree ou se o git falhar.
@@ -855,14 +888,14 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   }
 
   // A worktree vai sair com `--force`: o que está solto nela (Parar, `claude` que caiu) vira antes um commit só na branch da conversa,
-  // como no `guardar`. O que o QA ou o Review de um card deixou vai para um stash: a branch segue sendo o que passou na checagem.
+  // como no `guardar`. O que o QA ou a revisão de um card deixou vai para um stash: a branch segue sendo o que passou na checagem.
   // Lança se não deu para guardar, e aí a worktree fica.
   async function guardarAntesDeTirar(e) {
     conferirPonteiro(e);
     const junta = await juntando(e);
     if (!junta && !(await exigirWt(e, ["status", "--porcelain"])).length) return;
     if (junta && comMarcador(e, await emConflito(e)).length) throw new Error("há conflito por resolver");
-    if (e.card != null && (e.etapa === "qa" || e.etapa === "review")) {
+    if (e.card != null && ["qa", "review", "seguranca"].includes(e.etapa)) {
       await exigirWt(e, ["stash", "push", "-u", "-m", `card ${e.card} ${e.etapa} parado`], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
       return;
     }
@@ -906,5 +939,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, naBranch, entregarCard, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, arquivosEntre, diffDoCard, naBranch, entregarCard, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
 }

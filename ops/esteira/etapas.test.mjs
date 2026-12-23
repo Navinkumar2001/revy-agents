@@ -4,9 +4,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABERTURA_DO_QA, cortarTitulo, reservaDoTitulo, semPrefixoDoRepo, tituloDaPr, tituloDoPedido, ETAPAS_NO_AR, EMBUTIDAS, areaDoLote, areaDoTicket, loteAtual, loteDoTicket, mecanicoDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte, falasDoDono, pedeDesfazer } from "./etapas.mjs";
+import { ABERTURA_DO_QA, precisa, relatorioDaFala, semRelatorio, cortarTitulo, reservaDoTitulo, semPrefixoDoRepo, tituloDaPr, tituloDoPedido, ETAPAS_NO_AR, EMBUTIDAS, areaDoLote, areaDoTicket, loteAtual, loteDoTicket, mecanicoDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte, falasDoDono, pedeDesfazer } from "./etapas.mjs";
 
-const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true };
+const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
 const marcador = (o) => `# Decisões\n\n<!-- esteira ${JSON.stringify({ tipo: "feature", tamanho: "medio", tela: true, checagem: "npm test", preparo: "", ...o })} -->\n`;
 
@@ -25,7 +25,7 @@ test("seguinte: com tela e design ligado, produto vai para design; desligado, pu
 });
 test("seguinte: produto desligado pula; dev vai para pr", () => {
   assert.equal(seguinte({ etapa: "grill", tamanho: "medio", tela: false }, { ...todas, produto: false }), "aprovacao");
-  assert.equal(seguinte({ etapa: "dev" }, { ...todas, qa: false, review: false }), "pr");
+  assert.equal(seguinte({ etapa: "dev" }, { ...todas, qa: false, review: false, seguranca: false }), "pr");
 });
 
 test("seguinte por nível: rápida pula produto, design, aprovação e QA; normal, cuidadosa e card sem nível seguem iguais", () => {
@@ -38,8 +38,10 @@ test("seguinte por nível: rápida pula produto, design, aprovação e QA; norma
   assert.deepEqual(caminho({ ...card, nivel: "rapida" }, todas), ["grill", "dev", "review"]);
   assert.deepEqual(caminho({ ...card, nivel: "rapida" }, { ...todas, review: false }), ["grill", "dev"]);
   for (const nivel of [undefined, null, "normal", "cuidadosa"]) {
-    assert.deepEqual(caminho({ ...card, nivel }, todas), ["grill", "produto", "design", "aprovacao", "dev", "qa", "review"], String(nivel));
-    assert.deepEqual(caminho({ ...card, nivel }, { ...todas, qa: false, review: false }), ["grill", "produto", "design", "aprovacao", "dev"], String(nivel));
+    assert.deepEqual(caminho({ ...card, nivel }, todas), ["grill", "produto", "design", "aprovacao", "dev", "review", "qa"], String(nivel));
+    // Desligada, a Segurança ainda roda na cuidadosa.
+    const so = caminho({ ...card, nivel }, { ...todas, qa: false, review: false, seguranca: false });
+    assert.deepEqual(so, ["grill", "produto", "design", "aprovacao", "dev", ...(nivel === "cuidadosa" ? ["seguranca"] : [])], String(nivel));
   }
   // Virou rápida com o Produto ou o Design aberto: a seguinte já é o Dev.
   for (const etapa of ["produto", "design", "aprovacao"]) assert.equal(seguinte({ ...card, etapa, nivel: "rapida" }, todas), "dev");
@@ -205,17 +207,32 @@ test("pronta produto: critério sem Como verificar; completo passa; sem arquivo 
   writeFileSync(join(p, "spec.md"), "## Critérios de aceite\n1. Faz A\n   Como verificar: abrir\n2. Faz B. Como verificar: rodar\n");
   assert.deepEqual(pronta("produto", p), { ok: true });
 });
-test("seguinte: dev vai para qa, depois review, depois pr; pula o desligado", () => {
-  assert.equal(seguinte({ etapa: "dev" }, todas), "qa");
-  assert.equal(seguinte({ etapa: "qa" }, todas), "review");
-  assert.equal(seguinte({ etapa: "review" }, todas), "pr");
-  assert.equal(seguinte({ etapa: "dev" }, { ...todas, qa: false }), "review");
-  assert.equal(seguinte({ etapa: "qa" }, { ...todas, review: false }), "pr");
-  assert.equal(seguinte({ etapa: "dev" }, { ...todas, qa: false, review: false }), "pr");
+test("seguinte: dev vai para a revisão (Review e Segurança), depois qa, depois pr; pula o desligado", () => {
+  const sem = (...e) => ({ ...todas, ...Object.fromEntries(e.map((x) => [x, false])) });
+  assert.equal(seguinte({ etapa: "dev" }, todas), "review");
+  assert.equal(seguinte({ etapa: "dev" }, sem("review")), "seguranca");
+  for (const etapa of ["review", "seguranca"]) assert.equal(seguinte({ etapa }, todas), "qa");
+  assert.equal(seguinte({ etapa: "qa" }, todas), "pr");
+  assert.equal(seguinte({ etapa: "review" }, sem("qa")), "pr");
+  assert.equal(seguinte({ etapa: "dev" }, sem("review", "seguranca")), "qa");
+  assert.equal(seguinte({ etapa: "dev" }, sem("review", "seguranca", "qa")), "pr");
 });
-test("ETAPAS_NO_AR tem design, qa e review", () => {
-  assert.ok(ETAPAS_NO_AR.includes("design"));
-  assert.ok(ETAPAS_NO_AR.includes("qa") && ETAPAS_NO_AR.includes("review"));
+test("precisa: a Segurança roda sempre na cuidadosa, se ligada na normal e nunca na rápida; agente sem a chave gravada a tem", () => {
+  const seg = (nivel, seguranca) => precisa({ nivel }, "seguranca", seguranca === undefined ? {} : { seguranca });
+  for (const ligada of [true, false, undefined]) { assert.equal(seg("cuidadosa", ligada), true); assert.equal(seg("rapida", ligada), false); }
+  assert.deepEqual([seg("normal", true), seg("normal", false), seg("normal"), seg(null)], [true, false, true, true]);
+  assert.equal(precisa({ nivel: "rapida" }, "qa", todas), false);
+  assert.equal(precisa({ nivel: "rapida" }, "review", todas), true);
+});
+test("ETAPAS_NO_AR tem design, qa, review e seguranca", () => {
+  for (const e of ["design", "qa", "review", "seguranca"]) assert.ok(ETAPAS_NO_AR.includes(e), e);
+});
+test("rodadaAnterior: a revisão reprova pelo evento dela; a volta dos dois lados não conta outra vez", () => {
+  const ev = (tipo, dados = {}) => ({ tipo, dados });
+  const S1 = { id: "S1", bloqueante: true, local: "a.mjs:1", texto: "x" };
+  const lidos = [ev("checagem", { ok: true, cabeca: "aaa" }), ev("reprovou", { etapa: "seguranca", achados: [S1], itens: [S1], commit: "bbb" }), ev("review", { achados: [], commit: "bbb" }), ev("volta", { origem: "review", conferentes: ["seguranca"], itens: [S1] })];
+  assert.deepEqual(rodadaAnterior(lidos, "seguranca"), { commit: "bbb", rodada: 1, achados: [S1], arquivado: undefined });
+  assert.deepEqual(rodadaAnterior(lidos, "review"), { commit: "bbb", rodada: 1, achados: [], arquivado: undefined }, "o Review passou: a volta da Segurança não é dele");
 });
 test("pronta grill: card sem Produto (pequeno, refactor, produto desligado) exige spec.md curto", () => {
   const motivo = "card sem Produto precisa de spec.md curto com critérios de aceite";
@@ -374,24 +391,70 @@ test("pedidoDaEtapa qa abre com ABERTURA_DO_QA e a nota cita run e o formato", (
   assert.ok(t.includes("skill run") && t.includes("browser_take_screenshot") && t.includes("npm ci") && t.includes("8787"));
   assert.ok(!pedidoDaEtapa({ card: { pedido: "x" }, etapa: "qa", pasta: "/p", mensagens: [] }).includes("browser_take_screenshot"));
 });
-test("pedidoDaEtapa review cuidadosa: /code-review, ponto fixo, segurança sempre e descartados", () => {
+test("pedidoDaEtapa review cuidadosa: /code-review, ponto fixo, sem a segurança que é da outra etapa, e descartados", () => {
   const card = { pedido: "x", nivel: "cuidadosa" };
   const t = pedidoDaEtapa({ card, etapa: "review", pasta: "/p", mensagens: [], padrao: "main", descartados: ["R2: a.mjs:1 — x"] });
   assert.ok(t.startsWith("/code-review") && t.split("\n")[0].includes("origin/main"));
-  assert.match(t, /Use também as skills ponytail-review e security-review/);
+  assert.match(t, /Use também a skill ponytail-review/);
+  assert.doesNotMatch(t, /security-review/);
   assert.ok(t.includes("não repita"));
+  const aParte = pedidoDaEtapa({ card, etapa: "review", pasta: "/p", mensagens: [], segurancaAParte: true });
+  assert.match(aParte, /A segurança é conferida à parte, por outro agente, neste mesmo código: não a analise aqui\./);
+  assert.match(aParte, /Bloqueante é só o que quebra um critério de aceite, a checagem ou dado;/);
+  assert.match(t, /Bloqueante é só o que quebra um critério de aceite, a checagem, segurança ou dado;/, "sem a etapa Segurança, o Review segue de olho");
   assert.ok(!pedidoDaEtapa({ card, etapa: "review", pasta: "/p", mensagens: [] }).includes("não repita"));
 });
 test("pedidoDaEtapa review rápida, normal e sem nível: uma leitura do diff, sem skill nem subagente", () => {
   for (const nivel of ["rapida", "normal", undefined]) {
-    const t = pedidoDaEtapa({ card: { pedido: "x", nivel }, etapa: "review", pasta: "/p", mensagens: [], padrao: "develop", descartados: ["R2: a.mjs:1 — x"] });
+    const t = pedidoDaEtapa({ card: { pedido: "x", nivel }, etapa: "review", pasta: "/p", mensagens: [], padrao: "develop", diff: { completo: "/p/diff-completo.patch" }, descartados: ["R2: a.mjs:1 — x"] });
     assert.doesNotMatch(t, /^\/|ponytail|Use também/m, String(nivel));
-    for (const x of ["`git diff origin/develop...HEAD`", "uma vez", "sem subagentes", "sem abrir code-review nem security-review", "## Findings", "não repita"]) assert.ok(t.includes(x), x);
+    for (const x of ["contra origin/develop", "/p/diff-completo.patch", "uma vez", "sem subagentes", "sem abrir code-review", "## Findings", "não repita"]) assert.ok(t.includes(x), x);
   }
+});
+test("pedidoDaEtapa segurança: só lê, o que procura, o formato com S<n>, e o resto fica com o Review", () => {
+  const p = (o = {}) => pedidoDaEtapa({ card: { pedido: "x", nivel: "cuidadosa" }, etapa: "seguranca", pasta: "/p", mensagens: [], diff: { completo: "/p/diff-completo.patch", novo: "/p/diff-novo.patch" }, ...o });
+  const t = p({ descartados: ["S2: a.mjs:1 — x"], codigoAParte: true });
+  for (const x of ["etapa Segurança", "não tem terminal", "/p/diff-completo.patch", "SQL", "segredo", "- S1 [blocking]", "caminho concreto", "não repita: S2: a.mjs:1 — x", "Qualidade do código e critérios de aceite são conferidos à parte"]) assert.ok(t.includes(x), x);
+  assert.doesNotMatch(t, /^\//, "sem skill de abertura");
+  assert.doesNotMatch(p(), /conferidos à parte|diff-novo/);
+  const volta = p({ anterior: { arquivo: "/p/seguranca-volta-0.md", commit: "abc", achados: [], rodada: 1 } });
+  for (const x of ["/p/seguranca-volta-0.md", "/p/diff-novo.patch", "Confira se cada achado aberto do relatório anterior foi resolvido", "com o mesmo número"]) assert.ok(volta.includes(x), x);
+});
+test("Review e Segurança só leem: o pedido manda o relatório na última mensagem e não fala em gravar arquivo", () => {
+  for (const etapa of ["review", "seguranca"]) for (const nivel of ["rapida", "normal", "cuidadosa"]) {
+    const t = pedidoDaEtapa({ card: { pedido: "x", nivel }, etapa, pasta: "/p", mensagens: [] });
+    assert.match(t, /Você só lê: não tem terminal/, `${etapa} ${nivel}`);
+    assert.match(t, /Sua última mensagem é o relatório inteiro/);
+    assert.doesNotMatch(t, new RegExp(`Grave|${etapa}\\.md`), `${etapa} ${nivel}`);
+  }
+});
+test("relatorioDaFala: pega o relatório da última fala que o tem, sem cerca nem conversa antes; semRelatorio é o resto", () => {
+  const r = "## Findings\n- S1 [blocking] a.mjs:1 — x\n";
+  assert.equal(relatorioDaFala(["Vou olhar.", `Pronto.\n\n${r}`]), r);
+  assert.equal(relatorioDaFala(["Pronto.\r\n```markdown\r\n## Findings\r\n- S1 [blocking] a.mjs:1 — x\r\n```\r\n"]), r);
+  assert.equal(relatorioDaFala(["## Findings\nNone.", "Acabei."]), "## Findings\nNone.\n", "uma frase depois não esconde o relatório");
+  for (const sem of [[], [null], ["achei a seção ## Findings no texto"], undefined]) assert.equal(relatorioDaFala(sem), null);
+  assert.equal(semRelatorio(`Pronto.\n\n${r}`), "Pronto.");
+  assert.equal(semRelatorio(r), "");
+  assert.equal(semRelatorio("só uma fala"), "só uma fala");
+});
+test("lerReview da Segurança: os números saem com S, únicos, qualquer que seja a letra escrita", () => {
+  const txt = "## Findings\n- S1 [blocking] a.mjs:1 — x\n- R1 [blocking] b.mjs:2 — y\n- [non-blocking] c.mjs:3 — z\n";
+  const ids = lerReview(txt, "seguranca").achados.map((a) => a.id);
+  assert.equal(new Set(ids).size, 3);
+  assert.ok(ids.every((id) => /^S\d+$/.test(id)), ids.join());
+  assert.deepEqual(lerReview("## Findings\n- S4 [blocking] a.mjs:1 — x\n").achados.map((a) => a.id), ["R4"]);
+  assert.deepEqual(lerDiscordancias("Discordo de S4: já é validado antes"), [{ achado: "S4", motivo: "já é validado antes" }]);
+});
+test("pedidoDaEtapa dev: a volta da revisão diz quem achou", () => {
+  const p = (conferentes) => pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p", mensagens: [], retorno: { origem: "review", conferentes, itens: ["S1 [blocking] a.mjs:3 — x"] } });
+  assert.match(p(["review", "seguranca"]), /O Review e a Segurança acharam estes bloqueantes/);
+  assert.match(p(["seguranca"]), /A Segurança achou estes bloqueantes/);
+  assert.match(p(undefined), /O Review achou estes bloqueantes/);
 });
 test("pedidoDaEtapa dev com retorno de review, qa e decisão", () => {
   const r = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p", mensagens: [], retorno: { origem: "review", itens: ["R1 [blocking] a.mjs:3 — x"] } });
-  assert.ok(r.includes("receiving-code-review") && r.includes("Discordo de R<n>") && r.includes("R1 [blocking] a.mjs:3 — x"));
+  assert.ok(r.includes("receiving-code-review") && r.includes("Discordo de <número do achado, como R1 ou S1>") && r.includes("R1 [blocking] a.mjs:3 — x"));
   const q = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p", mensagens: [], retorno: { origem: "qa", itens: [{ numero: 2, titulo: "Empty", evidencia: "crashed" }] } });
   assert.ok(q.includes("C2 [fail] Empty") && q.endsWith("crashed"));
   const d = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p", mensagens: [], retorno: { origem: "decisao", itens: ["R1: corrigir"] } });
@@ -809,7 +872,7 @@ test("o Dev atualiza o spec quando o dono muda o escopo: a instrução vai no De
   assert.match(normal, regra);
   assert.match(pedidoDaEtapa({ card: { pedido: "x", nivel: "rapida" }, etapa: "dev", pasta: "/p" }), regra);
   assert.match(pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p", retorno: { origem: "dono", itens: ["faz a limpeza"] } }), regra);
-  assert.match(normal, /se o QA ou o Review pedirem para desfazer o que ele pediu, não desfaça/);
+  assert.match(normal, /se o QA, o Review ou a Segurança pedirem para desfazer o que ele pediu, não desfaça/);
   assert.doesNotMatch(pedidoDaEtapa({ card: { pedido: "x" }, etapa: "qa", pasta: "/p" }), /antes de implementar/);
 });
 
@@ -834,8 +897,8 @@ test("QA e Review recebem as falas do dono depois do plano: o critério contradi
   assert.doesNotMatch(comMsg, /O dono falou isto depois/);
 });
 
-test("dev, qa e review avisam que nada roda depois da etapa e como conferir o que demora", () => {
-  for (const nivel of ["normal", "rapida", "cuidadosa"]) for (const etapa of ["dev", "qa", "review"]) {
+test("dev e qa avisam que nada roda depois da etapa e como conferir o que demora", () => {
+  for (const nivel of ["normal", "rapida", "cuidadosa"]) for (const etapa of ["dev", "qa"]) {
     const pedido = pedidoDaEtapa({ card: { pedido: "x", tela: true, nivel }, etapa, pasta: "/p", comandos: {}, mensagens: [] });
     assert.match(pedido, /Nada roda depois que você encerra/, `${etapa} ${nivel}`);
     assert.match(pedido, /relógio falso/, `${etapa} ${nivel}`);
