@@ -157,7 +157,7 @@ test('Configurar: id que não existe mostra a mensagem e o link para a Equipe', 
 
 test('Configurar o Desenvolvedor: as etapas ficam em "Como ele trabalha", sem Repos, e cada chave grava na hora, sem repos nem freios', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=desenvolvedor' });
-  assert.equal(await p.locator('#abre-esteira small').textContent(), '6 ligadas');
+  assert.equal(await p.locator('#abre-esteira small').textContent(), '7 ligadas');
   await p.locator('#abre-esteira').click();
   await p.getByRole('heading', { name: 'Como ele trabalha' }).waitFor();
   const nota = await p.locator('.es-nota').textContent();
