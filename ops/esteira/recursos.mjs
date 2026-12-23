@@ -9,8 +9,8 @@ import os from "node:os";
 
 export const GB = 1024 ** 3;
 // Revisores juntos (Review e Segurança): cada um só lê, sem terminal nem navegador. A reserva fica para o painel, o banco e o sistema.
-// Os dois juntos pedem 3 GB livres. O 0,75 vem de três sessões comuns do `claude` 2.1 num PC em 23 dez 2026, com pico de 301 a 707 MB;
-// um processo de revisão ainda não foi medido.
+// Os dois juntos pedem 3 GB livres. Medido num PC com Windows em 23 dez 2026 (claude 2.1): revisando um diff de 5 linhas, cada um chegou a
+// 0,3 GB; três sessões comuns e longas chegaram a 0,3, 0,6 e 0,7 GB. O 0,75 é para o diff grande. No Linux ainda não foi medido.
 export const POR_REVISOR = 0.75 * GB;
 export const RESERVA = 1.5 * GB;
 export const cabeMais = (r, n, { cada = POR_REVISOR, reserva = RESERVA } = {}) => Number.isFinite(r?.livre) && r.livre - reserva >= n * cada;

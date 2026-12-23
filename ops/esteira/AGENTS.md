@@ -70,7 +70,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - Cada lado grava o resultado assim que fecha (evento `review`/`seguranca`, ou `reprovou`), com o `commit` que olhou. Queda, limite, Parar ou
   reinício no meio de um não perde o do outro: a volta roda só o que falta, na sessão gravada no evento `etapa` (ou `sessao`). A `volta` ao Dev
   só sai com os dois fechados, com os achados de todos (`conferentes`), e conta uma vez nos freios. Fecho se lê por `ehFecho`, nunca pelo tipo do evento.
-- Review e Segurança só leem, e quem garante é o processo: `TOOLS_CONFERENCIA` (sem Bash, Edit nem Write), `configuracaoDaConferencia` (deny) e
+- Review e Segurança só leem, e quem garante é o processo: `TOOLS_CONFERENCIA` (sem Bash, Edit nem Write), `configuracaoDaConferencia` (deny, com `mcp__*`: plugin da conta registra tool apesar do `--strict-mcp-config`) e
   nenhum MCP. O diff vai pronto num arquivo da pasta do card (`ciclo.diffDoCard`) e o relatório é a última fala, que o servidor grava.
 - A Segurança roda sempre na `cuidadosa` (mesmo desligada), na `normal` se ligada, nunca na `rapida` (`precisa`). Achado dela não vai para o corpo da PR.
 - A PR só abre com o commit que as conferências viram (`entregarCard` com `cabeca`); na `cuidadosa`, todas viram esse commit.

@@ -24,7 +24,7 @@ test('caixa-de-ferramentas: as regras de deny sozinhas (sem o hook) recusam escr
 test('conferência do card (Review e Segurança): lê e chama ajudante, não escreve, não roda comando nem lê segredo', () => {
   const s = configuracaoDaConferencia({ ajudantes: { script: '/s/ajudantes.mjs', pasta: '/e/ajudantes', limite: 6 }, node: '/usr/bin/node' });
   assert.deepEqual(s.permissions.allow, ['Read', 'Glob', 'Grep', 'Agent']);
-  for (const t of ['Bash', 'PowerShell', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch']) assert.ok(s.permissions.deny.includes(t), t);
+  for (const t of ['Bash', 'PowerShell', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'mcp__*']) assert.ok(s.permissions.deny.includes(t), t);
   assert.ok(s.permissions.deny.some((r) => /^Read\(.*gh/.test(r)));
   assert.ok(Object.keys(s.hooks).length);
   const sem = configuracaoDaConferencia({ node: '/usr/bin/node' });

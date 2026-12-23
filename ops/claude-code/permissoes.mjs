@@ -79,10 +79,11 @@ export function configuracaoDaSessao({ repoTravado = false, soLeitura = [], escr
 
 // Etapa que só confere (Review e Segurança do card): segunda trava do TOOLS_CONFERENCIA (execucao.mjs), que já tira da sessão toda tool
 // que escreve ou roda comando. O `deny` ganha do `allow` e do sim automático da esteira, e vale também nos ajudantes.
+// `mcp__*`: o --strict-mcp-config não segura as tools que um plugin da conta registra (visto com o claude de verdade, 23 dez 2026).
 export function configuracaoDaConferencia({ ajudantes = null, node }) {
   const aj = hooksDosAjudantes({ ajudantes, node });
   return {
-    permissions: { allow: ["Read", "Glob", "Grep", ...(ajudantes ? ["Agent"] : [])], deny: ["Bash", "PowerShell", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", ...SEM_SEGREDO.filter((r) => r.startsWith("Read("))] },
+    permissions: { allow: ["Read", "Glob", "Grep", ...(ajudantes ? ["Agent"] : [])], deny: ["Bash", "PowerShell", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "mcp__*", ...SEM_SEGREDO.filter((r) => r.startsWith("Read("))] },
     ...(ajudantes && { hooks: aj }),
   };
 }
