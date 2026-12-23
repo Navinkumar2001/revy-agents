@@ -371,7 +371,23 @@ What it erases:
   another profile.
 - Stopped halfway: the message says what is gone and what to fix. Fix it and run the same command: it picks up from there.
 
-## 10. Heads-up
+## 10. Backup
+
+One a day, on its own, the first time the computer is on after 2:30 am: database, conversations, workspace and keys, in an encrypted
+file in `~/Revy-backups`. The last 7 are kept. Personal WhatsApp messages are left out. To keep them somewhere else (USB drive,
+cloud folder), set `BACKUP_DESTINO=<a folder that already exists>` in the workspace's `.env`.
+
+Tell the person two things: the backups are on the same disk, so they need to copy the `.gbb` files elsewhere now and then; and
+they only open with the `BACKUP_CHAVE` in `.env`, which they should keep somewhere else. Don't read or show that key.
+
+One right now (it replaces today's, if there is one): `node ops/operacao/servico.mjs rodar backup --raiz "<workspace>"`. The
+result is in `<workspace>/.git/brain-servico-backup.log`.
+
+To open a backup in an empty folder, the person puts the key in the `BACKUP_CHAVE` variable of their own terminal and runs
+`node ops/operacao/backup.mjs restaurar <file.gbb> <empty folder>`. Out come the workspace, the OpenClaw profile and
+`brain-banco.dump`. Don't copy them over a running installation: the top of `ops/operacao/backup.mjs` has the order.
+
+## 11. Heads-up
 
 Tell the person before you finish:
 
@@ -380,7 +396,7 @@ Tell the person before you finish:
   it on, set `"terminal": true` in that file (Claude Code in the chat also depends on it) and run
   `node ops/operacao/servico.mjs reiniciar gateway painel --raiz "<workspace>"`.
 
-## 11. No terminal: the Revy app
+## 12. No terminal: the Revy app
 
 Someone who only wants to open a server's dashboard (or, on Windows, run everything on the computer) doesn't need this file: the
 app is at https://github.com/gacherubini/revy-releases/releases/latest. It isn't signed by Apple or Microsoft, so opening it

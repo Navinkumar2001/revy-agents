@@ -349,7 +349,7 @@ node ops/operacao/instalar.mjs --desinstalar --apagar-dados
 ```
 
 Ele lista o que vai sumir e só apaga se ela digitar `apagar`. Sem terminal sai com `2`; com Ctrl-C, `130`; nos dois nada foi apagado. Some o workspace, o volume do banco (todas as conversas do
-painel), o `instalacao.json` e o perfil. A pasta do motor fica.
+painel), o `instalacao.json` e o perfil. A pasta do motor e os backups de `~/Revy-backups` ficam.
 
 O que ele apaga:
 - Só o que prova ser desta instalação. O que é de outra, recusa sem mexer em nada. O que não dá para provar, deixa no
@@ -357,7 +357,23 @@ O que ele apaga:
 - O workspace só se a pasta estava vazia antes da instalação. Nunca o motor, a pasta pessoal, `~/.openclaw` nem outro perfil.
 - Parou no meio: a mensagem diz o que já saiu e o que resolver. Resolva e rode o mesmo comando: ele continua de onde parou.
 
-## 10. Avisos
+## 10. Backup
+
+Um por dia, sozinho, na primeira vez depois das 2h30 em que o computador está ligado: banco, conversas, workspace e chaves, num
+arquivo cifrado em `~/Revy-backups`. Ficam os 7 últimos. As mensagens do WhatsApp pessoal não vão. Para guardar em outro
+lugar (pendrive, pasta de nuvem), ponha `BACKUP_DESTINO=<pasta que já existe>` no `.env` do workspace.
+
+Conte à pessoa duas coisas: os backups estão no mesmo disco, então ela precisa copiar os `.gbb` para fora de vez em quando; e eles
+só abrem com a `BACKUP_CHAVE` do `.env`, que ela guarda em outro lugar. Você não lê nem mostra essa chave.
+
+Um agora, sem esperar (troca o de hoje, se já existe): `node ops/operacao/servico.mjs rodar backup --raiz "<workspace>"`.
+O resultado fica em `<workspace>/.git/brain-servico-backup.log`.
+
+Para abrir um backup numa pasta vazia, a pessoa põe a chave na variável `BACKUP_CHAVE` do terminal dela e roda
+`node ops/operacao/backup.mjs restaurar <arquivo.gbb> <pasta vazia>`. Saem ali o workspace, o perfil do OpenClaw e
+`brain-banco.dump`. Não copie por cima de uma instalação de pé: o começo de `ops/operacao/backup.mjs` diz a ordem.
+
+## 11. Avisos
 
 Conte à pessoa antes de terminar:
 
@@ -366,7 +382,7 @@ Conte à pessoa antes de terminar:
   `"terminal": true` nesse arquivo (o Claude Code do chat também depende dele) e rode `node ops/operacao/servico.mjs reiniciar gateway painel --raiz "<workspace>"`.
 - **Gemini** (quando entrar): no plano grátis do AI Studio, o Google pode usar os dados para treinar os modelos dele.
 
-## 11. Sem terminal: o app Revy
+## 12. Sem terminal: o app Revy
 
 Quem só quer abrir o painel de um servidor (ou, no Windows, rodar tudo no computador) não precisa deste arquivo: o app fica
 em https://github.com/gacherubini/revy-releases/releases/latest. O app não é assinado pela Apple nem pela Microsoft, então

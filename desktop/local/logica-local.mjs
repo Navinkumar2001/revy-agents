@@ -50,8 +50,9 @@ export function comandoDoServico(nome, { node, motor, workspace }) {
 // O ambiente dos filhos. O app roda como Node (ELECTRON_RUN_AS_NODE) e a cópia dele chamada node.exe vem antes de
 // tudo no PATH, junto com o git e o bash do MinGit. Nada de BRAIN_RAIZ/BRAIN_PERFIL de fora: o workspace é o do app.
 // `gh`, `ghConfig`, `navegadores` (Desenvolvedor): o gh que o app baixa, o login dele e o Chromium do QA, na pasta de dados.
+// `pgDump`: o pg_dump do instalador, para o backup do dia (ops/operacao/backup.mjs).
 // `perfilNavegador`: o perfil do Chromium que os agentes abrem na tela da pessoa (ops/conexoes/navegador-local.mjs), também lá.
-export function ambienteDosServicos(base, { node, motor, workspace, mingit, runtime, claude, bin, gh, ghConfig, navegadores, perfilNavegador }) {
+export function ambienteDosServicos(base, { node, motor, workspace, mingit, runtime, claude, bin, gh, ghConfig, navegadores, perfilNavegador, pgDump }) {
   const env = Object.fromEntries(Object.entries(base).filter(([k]) => !["BRAIN_RAIZ", "BRAIN_PERFIL", "BRAIN_CONFIG", "BRAIN_CONFIG_GERAR", "ELECTRON_NO_ATTACH_CONSOLE"].includes(k)));
   const chaves = Object.keys(env).filter((k) => k.toUpperCase() === "PATH");
   const atual = chaves.map((k) => env[k]).find(Boolean) ?? "";
@@ -71,6 +72,7 @@ export function ambienteDosServicos(base, { node, motor, workspace, mingit, runt
     CLAUDE_BIN: claude,
     ...(ghConfig && { GH_CONFIG_DIR: ghConfig }),
     ...(navegadores && { PLAYWRIGHT_BROWSERS_PATH: navegadores }),
+    ...(pgDump && { BRAIN_PG_DUMP: pgDump }),
     ...(perfilNavegador && { BRAIN_NAVEGADOR_PERFIL: perfilNavegador }),
   };
 }

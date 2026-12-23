@@ -37,12 +37,16 @@
 //   node --env-file=.env ops/operacao/backup.mjs restaurar <arquivo.gbb> <pasta>
 //                                       decifra e extrai numa pasta vazia (recusa pasta com conteúdo)
 //
+// Na instalação local (`local` no cliente.json) ele roda sozinho uma vez por dia, pela rodada lenta do timer (backupLocal),
+// em ~/Revy-backups, e leva o workspace inteiro. A chave nasce no primeiro, no .env do workspace.
+//
 // Restaurar: na pasta ficam o estado do OpenClaw na raiz (credentials/, agents/...), .env e estado/ do
 // repositório, e .claude/, .config/gh/, .local/share/... com o caminho relativo à casa. Com o gateway parado,
 // copie cada parte para o lugar dela (a do OpenClaw vai para ~/.openclaw[-<perfil>]). Se copiar por cima de uma pasta que já
 // existe, apague antes os *.sqlite-wal e *.sqlite-shm dela: são do banco velho e estragam o restaurado.
 // O banco: com o Postgres de pé (node ops/comum/banco.mjs subir), docker exec -i <projetoBanco>-banco-1 pg_restore -U brain -d brain --clean --if-exists < brain-banco.dump
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, parse, relative, resolve } from "node:path";
@@ -58,7 +62,8 @@ import { perfilNavegador } from "../conexoes/navegador-mcp.mjs";
 import { cifrar, decifrar, validarChave } from "./cifra.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { containerDoBanco, lerCliente, pastaNavegadorClaudeCode } from "../comum/cliente.mjs";
-import { noDocker } from "./servico.mjs";
+import { doApp, noDocker } from "./servico.mjs";
+import { definirVariavel, lerVariaveis } from "../comum/env-arquivo.mjs";
 import { fuso } from "../comum/fuso.mjs";
 
 const MANTER_PADRAO = 14;
@@ -150,13 +155,58 @@ export function acessoDaUrl(url) {
 }
 
 // Dentro do container da Revy não há docker para chamar: o pg_dump da imagem fala com o banco pela rede.
-export function despejarPorUrl({ url, tmp = tmpdir(), rodar = (args, env) => spawnSync("pg_dump", args, { env: { ...process.env, ...env }, timeout: TEMPO_MS, maxBuffer: 4 * 1024 * 1024 * 1024 }) }) {
+export function despejarPorUrl({ url, tmp = tmpdir(), rodar = (args, env) => spawnSync(process.env.BRAIN_PG_DUMP?.trim() || "pg_dump", args, { windowsHide: true, env: { ...process.env, ...env }, timeout: TEMPO_MS, maxBuffer: 4 * 1024 * 1024 * 1024 }) }) {
   const { args, env } = acessoDaUrl(url);
   return guardarDump(rodar([...args, ...OPCOES_DO_DUMP], env), tmp);
 }
 
 export function despejarBanco({ container = containerDoBanco(lerCliente()), tmp = tmpdir(), rodar = (args) => spawnSync("docker", args, { timeout: TEMPO_MS, maxBuffer: 4 * 1024 * 1024 * 1024, windowsHide: true }) } = {}) {
   return guardarDump(rodar(["exec", container, "pg_dump", "-U", "brain", "-d", "brain", ...OPCOES_DO_DUMP]), tmp);
+}
+
+const LEIA_ME = `Backups da Revy: um por dia, com o banco, as conversas, os arquivos e as chaves dela.
+
+Eles ficam neste computador: se o disco quebrar, vão junto. Copie os arquivos .gbb de vez em quando para um pendrive ou
+para a sua nuvem. Eles são cifrados e só abrem com a chave BACKUP_CHAVE, que está no arquivo .env da pasta da Revy.
+Guarde essa chave em outro lugar (um gerenciador de senhas serve). Sem ela, o backup não abre.
+
+--
+
+Revy backups: one a day, with her database, conversations, files and keys.
+
+They live on this computer: if the disk fails, they go with it. Now and then, copy the .gbb files to a USB drive or to your
+cloud. They are encrypted and open only with the BACKUP_CHAVE key, which is in the .env file of Revy's folder. Keep that
+key somewhere else (a password manager works). Without it, the backup can't be opened.
+`;
+const MANTER_LOCAL = 7;
+const ESPERA_DA_FALHA_MS = 3 * 60 * 60 * 1000;
+
+// O ambiente do backup de uma instalação local, com a pasta padrão e a chave criadas se faltam. Fora dela, o ambiente como veio.
+export function ambienteDoLocal({ raiz, ambiente = process.env, casa = homedir() }) {
+  const cliente = lerCliente(raiz);
+  if (cliente.local !== true || noDocker(ambiente)) return ambiente;
+  const doEnv = lerVariaveis(raiz), padrao = join(casa, "Revy-backups");
+  const env = { ...ambiente, BACKUP_MANTER: String(MANTER_LOCAL), ...doEnv, BRAIN_PERFIL: ambiente.BRAIN_PERFIL ?? cliente.perfil ?? "", BACKUP_DESTINO: doEnv.BACKUP_DESTINO?.trim() || padrao };
+  // Só a pasta padrão nasce sozinha: a que a pessoa escolheu e sumiu é um disco desligado.
+  if (env.BACKUP_DESTINO === padrao) {
+    mkdirSync(padrao, { recursive: true, mode: 0o700 });
+    writeFileSync(join(padrao, "LEIA-ME.txt"), LEIA_ME);
+  }
+  if (!env.BACKUP_CHAVE?.trim()) definirVariavel(raiz, "BACKUP_CHAVE", (env.BACKUP_CHAVE = randomBytes(32).toString("base64")));
+  return env;
+}
+
+// O backup do dia numa instalação local; null quando não é a vez. Depois de uma falha, tenta de novo só em 3 h.
+export async function backupLocal({ raiz, ambiente = process.env, casa = homedir(), agora = Date.now(), rodada = rodadaDoBackup }) {
+  if (lerCliente(raiz).local !== true || noDocker(ambiente)) return null;
+  const env = ambienteDoLocal({ raiz, ambiente, casa }), { destino, perfil } = configDoBackup(env, casa);
+  if (existsSync(destino) && !faltaBackupDeHoje({ destino, perfil, agora })) return null;
+  const marca = join(raiz, "estado", "backup-falhou");
+  if (existsSync(marca) && agora - statSync(marca).mtimeMs < ESPERA_DA_FALHA_MS) return null;
+  const r = await rodada({ raiz, ambiente: env, casa, agora });
+  if (r.status === "ok") rmSync(marca, { force: true });
+  else { mkdirSync(dirname(marca), { recursive: true }); writeFileSync(marca, ""); }
+  return r;
 }
 
 // No container o backup não tem hora marcada: PC desligado às 2h30 faria pular o dia. De hora em hora o supervisor pergunta.
@@ -359,8 +409,8 @@ export async function rodadaDoBackup({ raiz, ambiente = process.env, casa, agora
   try {
     tmp ??= pastaTemporaria(casa ?? homedir());
     const url = ambiente.BRAIN_DB_URL?.trim();
-    const dump = url ? () => (noDocker(ambiente) ? despejarPorUrl({ url, tmp }) : despejarBanco({ container, tmp })) : null;
-    const r = await fazerBackup({ raiz, ...cfg, agora, executar, plataforma, tmp, casa, navegador: perfilDoNavegador(raiz, ambiente, casa), chave: ambiente.BACKUP_CHAVE?.trim() || "", despejar: despejar ?? dump, workspaceInteiro: noDocker(ambiente) });
+    const dump = url ? () => (noDocker(ambiente) || doApp(ambiente) ? despejarPorUrl({ url, tmp }) : despejarBanco({ container, tmp })) : null;
+    const r = await fazerBackup({ raiz, ...cfg, agora, executar, plataforma, tmp, casa, navegador: perfilDoNavegador(raiz, ambiente, casa), chave: ambiente.BACKUP_CHAVE?.trim() || "", despejar: despejar ?? dump, workspaceInteiro: noDocker(ambiente) || lerCliente(raiz).local === true });
     return { status: "ok", ...r, ...(await copiarParaNuvem({ raiz, ambiente, cfg, arquivo: r.arquivo, agora, enviar, buscar })) };
   } catch (err) {
     const causa = err.causaFixa ? err.message : "erro inesperado";
@@ -387,7 +437,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   }
   const i = process.argv.indexOf("--raiz");
   const raiz = resolve(i > 0 && process.argv[i + 1] ? process.argv[i + 1] : raizDoWorkspace());
-  const r = await rodadaDoBackup({ raiz });
+  const r = await rodadaDoBackup({ raiz, ambiente: ambienteDoLocal({ raiz }) });
   if (r.status === "sem-destino") {
     console.error("backup não configurado: preencha BACKUP_DESTINO no .env");
     process.exit(1);
