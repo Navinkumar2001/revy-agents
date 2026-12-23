@@ -31,6 +31,19 @@ comBanco("três pedidos do chat viram três cards na hora: o primeiro começa e 
   await ate(async () => (await m.ler(cs[2])).estado === "spec-para-aprovar");
 });
 
+comBanco("a vaga que libera enquanto a fila é lida é do segundo pedido, não do terceiro", async (t, banco) => {
+  // A leitura do terceiro card demora: a vaga do primeiro libera no meio dela.
+  let lento = null;
+  const devagar = new Proxy(banco, { get: (b, k) => (k !== "consultar" ? b[k] : async (sql, v) => { if (lento && /^\s*select/i.test(sql) && v?.[0] === lento) await new Promise((r) => setTimeout(r, 300)); return b.consultar(sql, v); }) });
+  const m = comGrillPreso(t, devagar), cs = []; for (const p of ["um", "dois", "três"]) cs.push(await m.criar(p, { origem: S(1) }));
+  await ate(() => m.comecaram.length === 1);
+  lento = cs[2].numero; m.soltar(cs[0].numero);
+  await ate(() => m.comecaram.length === 2);
+  assert.deepEqual(m.comecaram, [cs[0].numero, cs[1].numero]);
+  lento = null; m.soltar(cs[1].numero); await ate(() => m.comecaram.length === 3); m.soltar(cs[2].numero);
+  await ate(async () => (await m.ler(cs[2])).estado === "spec-para-aprovar");
+});
+
 comBanco("sem origem, o segundo pedido com o dono ocupado segue recusado com 409, sem card solto", async (t, banco) => {
   const m = comGrillPreso(t, banco);
   const a = await m.criar("arruma o login");

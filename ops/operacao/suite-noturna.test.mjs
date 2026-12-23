@@ -100,12 +100,13 @@ test("arquivosDaSuite: inteira tem todos os *.test.*js fora de node_modules e .g
   const pôr = (rel, texto = "") => { mkdirSync(join(raiz, rel, ".."), { recursive: true }); writeFileSync(join(raiz, rel), texto); };
   pôr("ops/a.test.mjs", "import test from 'node:test';");
   pôr("site/b-layout.test.mjs", "import { chromium } from 'playwright';");
+  pôr("site/d-layout-2.test.mjs", "await import('./teste/d-layout.mjs');");
   pôr("ops/pdf.test.mjs", "const CHROME = encontrarChrome();");
   pôr("ops/c.test.js");
   pôr("ops/c.mjs");
   pôr("node_modules/x/y.test.mjs");
   pôr(".git/z.test.mjs");
-  assert.deepEqual(arquivosDaSuite(raiz, "inteira"), ["ops/a.test.mjs", "ops/c.test.js", "ops/pdf.test.mjs", "site/b-layout.test.mjs"]);
+  assert.deepEqual(arquivosDaSuite(raiz, "inteira"), ["ops/a.test.mjs", "ops/c.test.js", "ops/pdf.test.mjs", "site/b-layout.test.mjs", "site/d-layout-2.test.mjs"]);
   assert.deepEqual(arquivosDaSuite(raiz, "sem-tela"), ["ops/a.test.mjs", "ops/c.test.js"]);
   assert.throws(() => arquivosDaSuite(raiz, "tela"), /modo inválido/);
 });

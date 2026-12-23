@@ -113,7 +113,7 @@ export const slugDoNome = slugDaPessoa;
 export function celularBr(texto) {
   const d = String(texto ?? '').replace(/\D/g, '');
   const com = d.length === 10 || d.length === 11 ? '55' + d : d;
-  if (!/^55\d{10,11}$/.test(com)) throw erro(400, 'Confira o celular: DDD e número, como (51) 900000099.');
+  if (!/^55\d{10,11}$/.test(com)) throw erro(400, 'Confira o celular: DDD e número, como (51) 90000-0099.');
   return '+' + com;
 }
 export function adicionarPessoa(raiz, { nome, celular }, agora = Date.now()) {

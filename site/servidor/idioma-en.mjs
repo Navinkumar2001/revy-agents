@@ -158,7 +158,7 @@ export default {
   "Marca de desenvolvedor inválida.": "Invalid developer setting.",
   "Confira a opção de agir sem aprovação: é ligada ou desligada.": "Check the option to act without approval: it's on or off.",
   "Lista de contas inválida.": "Invalid account list.",
-  "Confira o celular: DDD e número, como (51) 900000099.": "Check the phone number: area code and number, like (51) 900000099.",
+  "Confira o celular: DDD e número, como (51) 90000-0099.": "Check the phone number: area code and number, like (51) 90000-0099.",
   "Escreva o nome da pessoa.": "Enter the person's name.",
   "Já existe alguém cadastrado como {0}.": "Someone is already registered as {0}.",
   "Confira o ID: é o número da conta no Telegram, só dígitos (até 15, sem zero na frente), sem @ nem telefone.": "Check the ID: it's the Telegram account number, digits only (up to 15, no leading zero), not the @ or the phone.",

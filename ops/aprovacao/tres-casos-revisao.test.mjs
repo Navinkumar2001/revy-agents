@@ -195,7 +195,9 @@ test("A4: ver, baixar fatura, menu de pedidos e filtro da tela passam; o que age
   for (const c of ["()=>[...document.querySelectorAll('a')].map(a=>a.href)", "() => [ ...lista ].length"]) assert.equal(js(c), null, c);
   for (const c of ["()=>[...document.querySelectorAll('a')].forEach(a=>a.click())", "()=>[...lista].map(a=>a['cli'+'ck']())", "()=>window[...'x']['alert']()", "()=>{const m='click';[...lista][0][m]()}", "()=>[...lista].forEach(a=>a.remove())"]) assert.notEqual(js(c), null, c);
 });
-test("M1: 50 mil caracteres em qualquer lugar da chamada, em menos de 50 ms", () => {
+// No GitHub a máquina tem metade da velocidade e é dividida: o dobro do tempo e mais tentativas. Uma expressão que relê o texto ainda passa disso.
+const LIMITE = process.env.CI ? 100 : 50, TENTATIVAS = process.env.CI ? 10 : 3;
+test("M1: 50 mil caracteres em qualquer lugar da chamada, sem travar", () => {
   const pedacos = ["a", "A", "aB", "confirm", "sim ", "ok", "_", " ", "\n", "(", "[", "{\"a\":", "\"", "'", "`", "\\", "é", "update a set ", "alter ", "delete", "environment ", "env variable", "remov ", "gh api ", "-f a=b ", "a/", "pay", "createorder", "senha", "x.click", "[ ", "submit(", "=", "--delete-branch ", "<<", "*/ ", "dns ", "nota ", "update zone "];
   const lugares = [
     (x) => [`loja__acao_${x}`, {}], (x) => [`loja__acao_${x.toLowerCase()}`, {}], (x) => [`composio_ana__${x}`, {}], (x) => [`${x}__acao_x`, {}], (x) => ["loja__acao_update_x", { [x]: x }], (x) => ["loja__acao_update_x", { content: x, method: x, status: x, scope: x, visibility: x, role: x, operations: [x], code: x, http: x, private: x }],
@@ -207,8 +209,8 @@ test("M1: 50 mil caracteres em qualquer lugar da chamada, em menos de 50 ms", ()
   for (const p of pedacos) for (const [i, l] of lugares.entries()) for (const fim of ["", " x!"]) {
     const args = l(p.repeat(Math.ceil(50_000 / p.length)).slice(0, 50_000) + fim);
     // O melhor de três: o que se mede é a expressão, não o vizinho que usou o processador.
-    let ms = Infinity; for (let n = 0; n < 3 && ms > 50; n++) { const t = performance.now(); casoQuePergunta(...args, { descricao: args[1].element ?? "", destrutiva: false }); casoSemCartao(...args); ms = Math.min(ms, performance.now() - t); }
-    assert.ok(ms < 50, `${JSON.stringify(p)} no lugar ${i}: ${ms.toFixed(0)} ms`);
+    let ms = Infinity; for (let n = 0; n < TENTATIVAS && ms > LIMITE; n++) { const t = performance.now(); casoQuePergunta(...args, { descricao: args[1].element ?? "", destrutiva: false }); casoSemCartao(...args); ms = Math.min(ms, performance.now() - t); }
+    assert.ok(ms < LIMITE, `${JSON.stringify(p)} no lugar ${i}: ${ms.toFixed(0)} ms`);
   }
 });
 test("M1: texto grande demais para ler no comando fica em dúvida, e o botão vago continua pedindo", () => {

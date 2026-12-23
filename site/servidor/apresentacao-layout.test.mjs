@@ -140,7 +140,7 @@ test('proposta de rotina vira cartão na conversa: Criar aprova pela rota do sin
   await r.p.locator('.cv-perg-opcao').first().waitFor();
   await r.p.locator('.cv-perg-opcao').first().click();
   const card = r.p.locator('.cv-rotina');
-  await card.waitFor();
+  await r.p.locator('.cv-rotina[data-estado="pendente"]').waitFor(); // nasce vazio, até o servidor dizer o estado
   assert.ok(!(await r.p.locator('#conversa').innerText()).includes('```'));
   assert.match(await card.innerText(), /Notícias de IA/);
   assert.match(await card.innerText(), /Resumir as notícias de IA do dia/);
