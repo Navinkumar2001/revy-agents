@@ -346,7 +346,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   const pendentesDoMeio = (r) => (Array.isArray(r?.naoLidas) ? r.naoLidas : []).filter(m => typeof m?.texto === 'string' && m.texto.trim()).map(m => ({ role: 'user', texto: m.texto, naoLida: true, ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.anexos?.length && { anexos: m.anexos.map(nome => ({ nome })) }) }));
   const gravarRetomado = async (t, r) => {
     const anexos = Array.isArray(t.anexos) && t.anexos.length ? t.anexos.map(nome => ({ nome })) : null;
-    const pergunta = { role: 'user', texto: t.texto ?? '', ...(typeof t.skill === 'string' && { skill: t.skill }), ...(anexos && { anexos }) };
+    const pergunta = { role: 'user', texto: t.texto ?? '', ...(typeof t.skill === 'string' && { skill: t.skill }), ...(anexos && { anexos }), ...(t.sobre && { tarefa: t.sobre.numero }) };
     const texto = mascarar(String(r.mensagem ?? ''), segredosPadrao()) || '(sem texto)';
     const modelo = r.modelo ?? t.modelo ?? t.escolha?.modelo ?? null;
     const fala = { role: 'assistant', texto, ...(modelo && { modelo }), ...(Number.isFinite(r.custo) && { custo: r.custo }), ...(r.uso && { uso: r.uso }), ...(r.interrompido && { interrompido: true, continuar: r.continuar }), retomada: true };
@@ -373,7 +373,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       return claudeCode.enviar({ texto, conversa: t.conversa, esforco: t.esforco ?? undefined, pessoa: t.dono, conta: t.conta ?? undefined, anexos: t.anexos?.length ? t.anexos : undefined, modelo: t.modelo ?? undefined,
         ...(typeof t.skill === 'string' && { skill: t.skill, chamada: t.chamada === true }), ...(t.projeto && { projeto: t.projeto }), ...(t.resumo && { resumo: t.resumo }), ...(motor && { agente: motor.agente }),
         ouvirNoMeio: true, nota, meioAntes, aoMeio, aoProcesso,
-        ...comTarefas({ pessoa: t.dono, agente: motor?.agente, conversa: t.conversa, escolha: { modelo: t.modelo ?? null, conta: t.conta ?? null, esforco: t.esforco ?? null }, desde: t.comecou ?? t.desde, refeito: true }) });
+        ...comTarefas({ pessoa: t.dono, agente: motor?.agente, conversa: t.conversa, escolha: { modelo: t.modelo ?? null, conta: t.conta ?? null, esforco: t.esforco ?? null }, desde: t.comecou ?? t.desde, refeito: true, sobre: t.sobre ?? null }) });
     }
     if (motor?.soClaudeCode) throw erro(409, 'Este agente não roda nesse modelo. Escolha outro no seletor.');
     return noGateway(t.escolha, () => agente.enviar({ texto, conversa: t.conversa, ...(typeof t.skill === 'string' && { skill: t.skill, chamada: t.chamada === true }), ...(t.anexos?.length && { anexos: t.anexos }), ...(t.projeto && { projeto: t.projeto }), ...(t.navegador && { navegador: t.navegador }),
@@ -1117,7 +1117,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
               if (!gravada) return json(404,{erro:'Conversa não encontrada.'});
               // Conversa com tarefas: elas e os avisos já vêm prontos (o mesmo de /api/esteira/conversa, que a tela relê).
               const comChat = ehDono() && gravada.agente && esteiraLigada() && chatLigado(raiz, gravada.agente);
-              const doChat = comChat ? await rotasEsteira.ler('/api/esteira/conversa',new URLSearchParams({conversa:umaId}),{dono:dono()}) : null;
+              const doChat = comChat ? traduzirResposta(idioma(), '/api/esteira/conversa', await rotasEsteira.ler('/api/esteira/conversa',new URLSearchParams({conversa:umaId}),{dono:dono()})) : null;
               return json(200,{conversa:{id:gravada.id ?? umaId.toLowerCase(),...(ehDono() && gravada.agente && {agente:gravada.agente}),...doChat}});
             }
             if (!agente) return json(200,{conversas:await conversas.listar(dono())});
@@ -1753,21 +1753,23 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (typeof dados.conversa === 'string' && retomada.ocupada(quem,dados.conversa)) throw erro(503,RETOMANDO);
           // Continuar do aviso de interrompido: as do meio que o agente não leu vão numa nota antes do pedido; a bolha fica só com o pedido.
           const notaContinuar = dados.continuar === true && typeof dados.conversa === 'string' ? notaDoContinuar(turnosDoChat.lerContinuar(quem,dados.conversa.toLowerCase())) : null;
+          // A tarefa a que o dono ligou a mensagem na tela (chat do Desenvolvedor): vai numa nota do painel, e o texto fica como ele escreveu.
+          const sobre = (await tarefasDoChat?.ligada({pessoa:quem,agente:motor?.agente,numero:dados.tarefa})) ?? null;
           // O marcador de ocupado cobre a rota toda (envio, gravação e push): o deploy não reinicia o painel no meio.
           const soltarConversa = ocuparConversa(quem,dados.conversa,motor?.agente);
           const desfazerApresentacao = await comecarApresentacao(dados,motor,quem).catch(e => { soltarConversa(); throw e; });
           // O turno em curso fica em disco até a troca ir para o banco, com as mensagens do meio (retomar-chat.mjs).
-          const turno = desfazerApresentacao || typeof dados.conversa !== 'string' ? null : turnosDoChat.abrir({ motor:'claude-code', dono:quem, conversa:dados.conversa.toLowerCase(), agente:motor?.agente ?? null, texto:typeof dados.texto === 'string' ? dados.texto : '', ...(typeof dados.skill === 'string' && {skill:dados.skill,chamada:dados.chamada === true}), ...(Array.isArray(dados.anexos) && dados.anexos.length && {anexos:dados.anexos.filter(a => typeof a === 'string')}), ...(typeof dados.projeto === 'string' && {projeto:dados.projeto}), ...(typeof dados.resumo === 'string' && {resumo:dados.resumo}), modelo:modeloCC, esforco:typeof dados.esforco === 'string' ? dados.esforco : null, ...(conta && {conta}), ...(notaContinuar && {nota:notaContinuar}), podePropor:true, desde:agora(), comecou:agora() });
+          const turno = desfazerApresentacao || typeof dados.conversa !== 'string' ? null : turnosDoChat.abrir({ motor:'claude-code', dono:quem, conversa:dados.conversa.toLowerCase(), agente:motor?.agente ?? null, ...(sobre && {sobre}), texto:typeof dados.texto === 'string' ? dados.texto : '', ...(typeof dados.skill === 'string' && {skill:dados.skill,chamada:dados.chamada === true}), ...(Array.isArray(dados.anexos) && dados.anexos.length && {anexos:dados.anexos.filter(a => typeof a === 'string')}), ...(typeof dados.projeto === 'string' && {projeto:dados.projeto}), ...(typeof dados.resumo === 'string' && {resumo:dados.resumo}), modelo:modeloCC, esforco:typeof dados.esforco === 'string' ? dados.esforco : null, ...(conta && {conta}), ...(notaContinuar && {nota:notaContinuar}), podePropor:true, desde:agora(), comecou:agora() });
           const r = await durante(async () => {
             const anexos = Array.isArray(dados.anexos) && dados.anexos.length ? dados.anexos : undefined;
             // Skill, projeto e resumo: as mesmas notas do chat no gateway (contexto-da-conversa.mjs).
             const contexto = {...(dados.skill !== undefined && dados.skill !== null && {skill:dados.skill,chamada:dados.chamada === true}),...(dados.projeto !== undefined && dados.projeto !== null && {projeto:dados.projeto}),...(dados.resumo !== undefined && dados.resumo !== null && {resumo:dados.resumo})};
             const r = await claudeCode.enviar({texto:paraOAgente(dados.texto),conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos,modelo:modeloCC,...contexto,...(motor && {agente:motor.agente}),ouvirNoMeio:!desfazerApresentacao,...(notaContinuar && {nota:notaContinuar}),...(turno && {aoMeio:(meio) => turno.atualizar({meio}),aoProcesso:(processo) => turno.atualizar({processo})}),
               // A apresentação não é fala do dono: sem as ferramentas de tarefa.
-              ...(!desfazerApresentacao && comTarefas({pessoa:quem,agente:motor?.agente,conversa:dados.conversa,escolha:{modelo:modeloCC,conta:comConta ? conta : null,esforco:dados.esforco ?? null},desde:pedidoEm}))});
+              ...(!desfazerApresentacao && comTarefas({pessoa:quem,agente:motor?.agente,conversa:dados.conversa,escolha:{modelo:modeloCC,conta:comConta ? conta : null,esforco:dados.esforco ?? null},desde:pedidoEm,sobre}))});
             // Turno que terminou (respondido ou parado): o guardado de um Continuar antigo sai, usado ou não (o aviso dele já não é a última fala).
             if (typeof dados.conversa === 'string') turnosDoChat.apagarContinuar(dados.conversa.toLowerCase());
-            const pergunta = {role:'user',texto:dados.texto,...(typeof dados.skill === 'string' && {skill:dados.skill}),...(anexos && {anexos:anexos.map(nome => ({nome}))})};
+            const pergunta = {role:'user',texto:dados.texto,...(typeof dados.skill === 'string' && {skill:dados.skill}),...(anexos && {anexos:anexos.map(nome => ({nome}))}),...(sobre && {tarefa:sobre.numero})};
             // As mensagens que o Claude leu no meio do turno ficam onde ele as leu, entre os blocos da resposta (troca-do-turno.mjs).
             const fala = {role:'assistant',texto:r.mensagem,modelo:r.modelo,...(r.uso && {uso:r.uso})};
             // A apresentação não grava a pergunta: o pedido escondido nunca é mensagem do dono.

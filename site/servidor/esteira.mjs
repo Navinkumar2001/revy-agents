@@ -20,6 +20,7 @@ import { avisoInterno, linhaDaEtapa } from "../../ops/esteira/voz.mjs";
 import { cardDaEspera } from "../../ops/esteira/lugar.mjs";
 import { acaoDe, avisosDoCard, papeisDe } from "../../ops/esteira/conversa-do-chat.mjs";
 import { criarConfirmacoes } from "../../ops/esteira/confirmacoes.mjs";
+import { lerPlano, versaoDoPlano } from "../../ops/esteira/plano.mjs";
 import { algumChatLigado } from "../../ops/esteira/tarefas-tools.mjs";
 import { entregasDoCard } from "../../ops/esteira/entregas.mjs";
 import { enxuto, nivelDo, podeTrocarNivel } from "../../ops/esteira/nivel.mjs";
@@ -329,7 +330,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     if (!UUID.test(id)) throw erro(400, "Conversa inválida.");
     const lista = await cardsDaOrigem(banco, id.toLowerCase(), { pessoa: dono });
     const esperando = await confirmacoes.abertas({ pessoa: dono, conversa: id.toLowerCase() });
-    if (!lista.length) return { tarefas: [], avisos: [], confirmacoes: esperando };
+    // `deCard`: a conversa é a de um card, com a tela dela.
+    if (!lista.length) return { tarefas: [], avisos: [], confirmacoes: esperando, ...((await cardDaConversa(banco, id.toLowerCase())) && { deCard: true }) };
     const [lidos, perfis] = await Promise.all([eventosDosCards(banco, lista.map((c) => c.numero), [...DA_LISTA, "fato", "discordancia", "decisao"], { manter: ["perguntas", "respostas", "achados"] }), historico()]);
     const agentes = lerAgentes(raiz), segredos = segredosPadrao(), limpar = (t) => mascarar(String(t), segredos);
     const tarefas = [], avisos = [];
@@ -338,10 +340,16 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       const comentarios = c.estado === "pr-pronta" ? comentariosAbertos(doCard) : [];
       const r = resumo(c, doCard, { bloco: agentes[c.agente]?.esteira ?? null, perfis, comentarios });
       tarefas.push({ ...r, motivo: r.motivo ? limpar(r.motivo) : null, papeis: papeisDe(c, doCard),
-        acao: acaoDe(c, { pergunta, parado: r.parado, decidir: c.estado === "travou" && discordanciasAbertas(doCard).length > 0, comentarios: comentarios.length > 0 }) });
+        acao: acaoDe(c, { pergunta, parado: r.parado, decidir: c.estado === "travou" && discordanciasAbertas(doCard).length > 0, comentarios: comentarios.length > 0 }),
+        ...(c.estado === "spec-para-aprovar" && { plano: planoNoChat(c) }) });
       avisos.push(...avisosDoCard(c, doCard, { pergunta, limpar }));
     }
     return { tarefas, avisos: avisos.sort((a, b) => new Date(a.quando) - new Date(b.quando)), confirmacoes: esperando };
+  }
+  // O que o cartão do chat mostra do plano que espera o dono, e a marca dele: o Aprovar a manda de volta.
+  function planoNoChat(c) {
+    const plano = lerPlano(join(pastaEsteira(raiz), String(c.numero)));
+    return { versao: versaoDoPlano(plano), partes: lerTickets(plano.arquivos.spec ?? ""), anexos: plano.anexos.length, tela: plano.arquivos.design !== null };
   }
   // O que o chat propôs e espera o dono confirmar. Cumprir usa as mesmas rotas de baixo.
   const confirmacoes = criarConfirmacoes({ raiz, banco, duvidaDe: async (c) => perguntaDo(c, await eventos(banco, c.numero)), escrever: (...a) => rotas.escrever(...a) });

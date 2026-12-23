@@ -94,6 +94,7 @@ export default {
   "Card não encontrado.": "Card not found.",
   "Conversa não encontrada.": "Chat not found.",
   "Card inválido.": "Invalid card.",
+  "Tarefa inválida.": "Invalid task.",
   "Nome de imagem inválido.": "Invalid image name.",
   "Imagem não encontrada.": "Image not found.",
   "Etapa inválida.": "Invalid stage.",

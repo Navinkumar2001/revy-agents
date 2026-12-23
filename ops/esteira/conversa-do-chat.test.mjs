@@ -35,6 +35,8 @@ test("avisos: um por fato, na ordem; devolvida pela revisão não aparece", () =
   assert.deepEqual(l.map((a) => a.aberto), [false, false, false, true]);
   assert.deepEqual(l[1].respostas, { "Qual cor?": "Azul" });
   assert.equal(l[1].papel.nome, "PM");
+  // Quando o dono respondeu e quando aprovou: a tela põe a linha dessa hora na conversa.
+  assert.deepEqual(l.map((a) => [a.fechado ?? null, a.aprovado ?? null]), [[null, null], [ev(3).quando, null], [ev(5).quando, true], [null, null]]);
   assert.equal(l[3].pr, "u");
   assert.equal(new Set(l.map((a) => a.id)).size, 4);
 });

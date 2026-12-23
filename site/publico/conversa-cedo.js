@@ -35,6 +35,20 @@
         const h2 = inicio.querySelector('h2'); if (h2 && typeof c.inicioNome === 'string') h2.textContent = c.inicioNome;
         inicio.querySelector('.cv-sugestoes')?.replaceChildren(); // as sugestões são da Revy
       }
+      // Desenvolvedor com o chat ligado (chat-tarefas.mjs): o topo e os exemplos dele, no lugar do cabeçalho grande.
+      if (c.chat && typeof c.chat === 'object') {
+        const novo = (tag, props) => Object.assign(document.createElement(tag), props);
+        $('painel-chat').classList.add('com-tarefas');
+        const rosto = novo('span', { id: 'tarefas-rosto', className: 'ag-av deco' }); rosto.append(novo('img', { src: String(c.chat.rosto), alt: '', width: 36, height: 36 })); rosto.style.setProperty('--t', '36px');
+        $('chat-titulo').textContent = String(c.chat.nome); $('chat-titulo').before(rosto);
+        $('tamanho').before(novo('a', { id: 'tarefas-quadro', className: 'ch-quadro', href: '/quadro?agente=' + encodeURIComponent(id), textContent: String(c.chat.quadro) }));
+        const lugar = inicio?.querySelector('.cv-sugestoes');
+        for (const [traco, frase] of Array.isArray(c.chat.exemplos) ? c.chat.exemplos : []) {
+          const b = novo('button', { type: 'button' }), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); p.setAttribute('d', String(traco)); svg.append(p);
+          b.append(svg, novo('span', { textContent: String(frase) })); lugar?.append(b);
+        }
+      }
     }
     // A Revy: os pedidos de exemplo da última vez (os do servidor), no lugar dos fixos do HTML.
     else if (typeof c.sugestoes === 'string' && c.sugestoes) { const sug = document.querySelector('#chat-inicio .cv-sugestoes'); if (sug) sug.innerHTML = c.sugestoes; }

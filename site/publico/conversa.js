@@ -42,6 +42,7 @@ import { alvoDoSim, ehSim } from './sim-do-chat.mjs';
 import { paraDesenhar } from './texto-ao-vivo.mjs';
 import { itensDosPassos, partesDoTurno, semRespostaAoParar } from './partes-do-turno.mjs';
 import { CIDADE } from './fuso.mjs';
+import { chatLigadoNa, criarChatDeTarefas } from './chat-tarefas.mjs';
 import { calarQuando, jaVisto, tocar } from './sons.mjs';
 import { resumoCurto } from './sino-dispensa.mjs';
 
@@ -144,7 +145,11 @@ let aberturaFalhou = false;
 // Agente com esteira (o Desenvolvedor): o seletor é o da conversa, só com os modelos que rodam a esteira (o `claude` CLI).
 // No Novo pedido a escolha vai na criação do card; na conversa do card ele mostra o que o card gravou, travado; nas outras
 // conversas do agente fica escondido, no Claude Code. Os outros agentes escolhem o modelo na conversa, como a Revy.
-const comEsteira = () => Boolean(agenteFixo?.esteira);
+// Com o chat do Desenvolvedor ligado (esteira.chat), a conversa que não é de um card é o chat de todo agente, com as tarefas dentro
+// (chat-tarefas.mjs): modelo, anexo, fila, mensagem no meio e Parar são os de sempre. A de um card continua com a tela dela.
+const conversaDeCard = () => cartoes.has(conversa) || situacaoCard.get(conversa) === 'card';
+const chatDeTarefas = () => chatLigadoNa(agenteFixo) && !agenteApagado && !conversaDeCard();
+const comEsteira = () => Boolean(agenteFixo?.esteira) && !chatDeTarefas();
 const daConversa = () => agenteId ? { agente: agenteId } : {};
 // O endereço limpo mantém o agente: recarregar a página não pode largar a conversa dele.
 const enderecoLimpo = () => location.pathname + (agenteId ? `?agente=${encodeURIComponent(agenteId)}` : '');
@@ -186,9 +191,9 @@ function controles() {
   // Com resposta em andamento dá para seguir escrevendo: o Enter põe na fila.
   $('pedido').disabled = !podeEscrever;
   // Claude Code trabalhando: o que se escreve vai a ele, que lê na próxima pausa entre passos.
-  const noTurno = ouveNoMeio(conversa) && !skillEscolhida && !cardAtual;
+  const noTurno = ouveNoMeio(conversa) && !skillEscolhida && !tarefas.ligada() && !cardAtual;
   if (agenteApagado) $('pedido').placeholder = MOTIVO_APAGADO;
-  else if (!somenteLeitura) $('pedido').placeholder = ocupada() ? textoOcupado(noTurno) : paraOAgente();
+  else if (!somenteLeitura) $('pedido').placeholder = tarefas.dica(atuais.length === 0) || (ocupada() ? textoOcupado(noTurno) : paraOAgente());
   const subindo = pend.some(a => a.estado === 'enviando'), falhou = pend.some(a => a.estado === 'erro');
   // Com o turno em curso, o que está no campo (texto, anexo ou os dois) vai para a fila; o anexo que ainda sobe segura o envio.
   const temTexto = Boolean($('pedido').value.trim()), temAlgo = temTexto || pend.length > 0;
@@ -508,16 +513,17 @@ function guardarCedo() {
     const av = $('chat-inicio').querySelector('#inicio-av'), mais = maisHist; // o rosto só existe na conversa de um agente
     guardarConversaCedo(agenteId ?? 'revy', {
       dono: agente.dono || 'geral', hist: htmlParaGuardar(listaHist), mais: mais.hidden ? '' : mais.textContent,
-      cabeca: agenteId ? htmlParaGuardar($('cabeca-agente')) : '', inicioAv: agenteId && av ? htmlParaGuardar(av) : '',
+      cabeca: agenteId ? htmlParaGuardar($('cabeca-agente')) : '', chat: tarefas.guardar(), inicioAv: agenteId && av ? htmlParaGuardar(av) : '',
       inicioNome: agenteId ? $('chat-inicio').querySelector('h2').textContent : '', nome: $('nome-agente').textContent,
       sugestoes: agenteId || telaAtual ? '' : htmlParaGuardar(document.querySelector('.cv-sugestoes')), // os de uma tela de origem não valem para a próxima
-      titulo: document.title, esteira: Boolean(esteiraDoAgente()),
+      titulo: document.title, esteira: Boolean(esteiraDoAgente()), comChat: chatLigadoNa(agenteFixo),
     });
   }, 0);
 }
 const esteiraNaUltimaVisita = () => {
   const q = new URLSearchParams(location.search), id = q.get('agente');
-  return Boolean(id && !q.has('abrir') && lerConversaCedo(id)?.esteira === true);
+  const g = id && !q.has('abrir') ? lerConversaCedo(id) : null;
+  return g?.esteira === true ? (g.comChat ? ['cards'] : ['opcoes', 'cards']) : [];
 };
 function pintarModelo() {
   const sm = $('escolher-modelo'), sv = $('escolher-versao'), se = $('escolher-esforco'), est = comEsteira() ? seletorDaEsteira() : undefined;
@@ -840,7 +846,7 @@ const fimVivo = new ResizeObserver(fixarNoFim);
 // onde estava e o conteúdo abre para baixo. Sem isso, quem estava no fim era puxado de volta ao fim e o que abriu subia, e para
 // fechar era preciso rolar para cima. A âncora vale por um instante (o tempo de o conteúdo entrar e de as imagens medirem).
 let ancoraDoToque = null;
-const RECOLHIVEL = 'summary, .es-andamento-mais, [data-ver-todos], .cv-ver-mais';
+const RECOLHIVEL = 'summary:not(.ch-anda > summary), .es-andamento-mais, [data-ver-todos], .cv-ver-mais';
 function segurarAncora(el) {
   ancoraDoToque = { el, topo: el.getBoundingClientRect().top, ate: performance.now() + 800 };
   grudado = false; // quem abriu algo para ler não é puxado de volta ao fim pelo próximo passo; voltar ao fim gruda de novo
@@ -1126,6 +1132,7 @@ function pintarSeparadores() {
     if (Number.isFinite(ms) && ms > 0) antes = ms;
   }
   for (const n of c.querySelectorAll(':scope > .cv-quando')) if (!certos.has(n)) n.remove();
+  tarefas.encaixar(); // os cartões das tarefas criadas, cada um depois da resposta dele
 }
 function desenhar(role, texto, pendente = false, skill = null, anexos = [], custo = null) {
   const div = montarFala(role, texto, pendente, skill, anexos, custo);
@@ -2251,7 +2258,7 @@ function pintarTela() {
 }
 function pintarExemplos(exemplos) {
   // Conversa de agente: as sugestões são da Revy (pasta da Revy, criar skill ou rotina), então ficam de fora.
-  if (agenteId) { document.querySelector('.cv-sugestoes').replaceChildren(); return; }
+  if (agenteId) { if (!tarefas.ligado()) document.querySelector('.cv-sugestoes').replaceChildren(); return; }
   const lista = (Array.isArray(exemplos) ? exemplos : []).filter(e => e && typeof e.texto === 'string' && e.texto);
   if (!lista.length) return;
   document.querySelector('.cv-sugestoes').replaceChildren(...lista.map(e => {
@@ -2265,11 +2272,13 @@ const ID_DE_AGENTE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 // Devolve {id, registro|null (apagado), lista} ou null.
 // Os pedidos saem juntos: /api/agentes, a conversa de ?abrir= e a lista do agente do endereço não esperam um pelo outro
 // (antes eram três idas e voltas em fila). Só a lista de um agente que a conversa de ?abrir= revelou espera a conversa.
+// As tarefas da conversa de ?abrir= já vêm na mesma resposta: a abertura não as pede de novo (conferirConversa).
+let lidasNaAbertura = null;
 async function resolverAgente(pedido, abrirId) {
   const doEndereco = pedido && pedido !== 'revy' && ID_DE_AGENTE.test(pedido) ? pedido : null;
   const registroP = pedir('/api/agentes', undefined, undefined, { junto: true });
   // undefined: a conversa não é desta pessoa (vale o endereço); null: conversa da Revy.
-  const daConversaP = abrirId ? pedir(`/api/conversas?id=${encodeURIComponent(abrirId)}`).then(r => r.conversa.agente ?? null, () => undefined) : null;
+  const daConversaP = abrirId ? pedir(`/api/conversas?id=${encodeURIComponent(abrirId)}`).then(r => { if (Array.isArray(r.conversa.tarefas)) lidasNaAbertura = r.conversa; return r.conversa.agente ?? null; }, () => undefined) : null;
   const listaP = doEndereco ? lerHist(doEndereco, true) : null;
   let registro;
   try { registro = (await registroP).agentes; } catch { return null; }
@@ -2319,7 +2328,8 @@ async function abrir() {
     const histP = comAgente ? null : lerHist(), projetosP = pedir('/api/projetos').then(r => r.projetos, () => null);
     const andamentoP = pedir('/api/agente/andamento', undefined, undefined, { junto: true });
     // Agente que tinha esteira na última visita (conversa-guardada.mjs): as opções do Novo pedido e os cards já saem agora.
-    if (esteiraNaUltimaVisita()) for (const url of ['/api/esteira/opcoes', `/api/esteira/cards?agente=${encodeURIComponent(q0.get('agente'))}`]) lerJunto(url).catch(() => {});
+    const doGuardado = { opcoes: '/api/esteira/opcoes', cards: `/api/esteira/cards?agente=${encodeURIComponent(q0.get('agente'))}` };
+    for (const x of esteiraNaUltimaVisita()) lerJunto(doGuardado[x]).catch(() => {});
     // Sem isso, uma falha do /api/agente deixaria as outras promessas rejeitando sem ninguém ouvir.
     skillsP.catch(() => {}); histP?.catch(() => {}); resolvidoP.catch(() => {}); andamentoP.catch(() => {});
     const dados = await agenteP;
@@ -2400,7 +2410,7 @@ async function abrir() {
     } else inicio();
     rolar(true);
     trocouConversa();
-    paginaPronta = true; lerBolinhas(true); guardarCedo();
+    paginaPronta = true; lidasNaAbertura = null; lerBolinhas(true); guardarCedo();
     apresentar();
   } catch (e) { aberturaFalhou = true; avisar(e.message); }
   controles();
@@ -2568,7 +2578,7 @@ const AVISO_CARD_ERRO = tx('Não consegui conferir se esta conversa é de um car
 const ESTADOS_PARADOS = new Set(['feito', 'cancelado', 'spec-para-aprovar', 'pr-pronta', 'conferir', 'travou']);
 // Todo agente com o bloco `esteira` (objeto) está no modo esteira; o `repos` de antes de 11 dez não conta mais.
 const esteiraDoAgente = () => (agenteFixo?.esteira && typeof agenteFixo.esteira === 'object' && !Array.isArray(agenteFixo.esteira) ? agenteFixo.esteira : null);
-const modoNovoPedido = () => Boolean(esteiraDoAgente() && !cardAtual && atuais.length === 0 && !somenteLeitura && !agenteApagado);
+const modoNovoPedido = () => Boolean(esteiraDoAgente() && !chatDeTarefas() && !cardAtual && atuais.length === 0 && !somenteLeitura && !agenteApagado);
 // Modelo e esforço do card: escolhidos no Novo pedido; na conversa do card, os gravados na criação, travados. Os modelos do
 // Novo pedido vêm de GET /api/esteira/opcoes, uma vez por página; até lá, os do Claude Code que o seletor da conversa já tem.
 let opcoesDaEsteira = null, opcoesPedidas = false, escolhaDoPedido = { modelo: null, esforco: null }, chaveDaEsteira = '';
@@ -2608,7 +2618,7 @@ function seletorDaEsteira() {
 }
 // Roda a cada controles() (a cada tecla): só repinta quando o card, o modo ou a escolha mudam.
 function pintarModeloDaEsteira() {
-  if (!comEsteira()) return;
+  if (!comEsteira()) { chaveDaEsteira = ''; return; }
   if (!opcoesPedidas && modoNovoPedido()) pedirOpcoesDaEsteira();
   escolherNaEsteira();
   const doCard = cardAtual?.card;
@@ -2723,7 +2733,7 @@ function pintarEsteira() {
 }
 function desenharEsteira() {
   const c = cardAtual, faixa = $('faixa-esteira'), ponta = $('esteira-ponta');
-  acomodarCabeca(Boolean(c));
+  acomodarCabeca(Boolean(c)); tarefas.modo(chatDeTarefas());
   if (esteiraDoAgente()) pintarEstadoClaudeCode(); // a conta do seletor: a do card (travada) ou a da conversa
   const antes = estadoDosCampos();
   // A opção em foco pelo teclado continua em foco quando o card se atualiza sozinho.
@@ -3209,8 +3219,12 @@ async function lerBolinhas(junto = false) {
   let cards; try { ({ cards } = await pedir(`/api/esteira/cards?agente=${encodeURIComponent(agenteId)}`, undefined, undefined, { junto })); } catch { return; /* fica a última */ }
   let mudou = false;
   for (const c of Array.isArray(cards) ? cards : []) if (typeof c.conversa === 'string' && c.conversa.toLowerCase() !== (cardAtual ? conversa : null)) mudou = marcarBolinha(c.conversa.toLowerCase(), c) || mudou;
+  bolinhasLidas = true;
   if (mudou) renderHist();
+  contarNoQuadro();
 }
+let bolinhasLidas = false;
+const contarNoQuadro = () => tarefas.pintarQuantos([...bolinhas.values()].filter(b => b === 'voce').length);
 setInterval(lerBolinhas, 10_000);
 // O servidor grava as falas do card (esteira.mjs); aqui só relê a lista e acrescenta o que chegou.
 async function recarregarMensagens() {
@@ -3280,8 +3294,39 @@ function trocouConversa() {
   cardAtual = null; assinaturaCard = ''; atualizadoDoCard = null; respostasDoCard = null; arquivoAberto = null; pedindoMudanca = false; respondida = null;
   clearInterval(relogioCard); relogioCard = null;
   pintarEsteira();
-  if (esteiraDoAgente() && conversa && hist.itens.some(e => e.id === conversa)) atualizarCard(true);
+  tarefas.trocar();
+  if (esteiraDoAgente() && conversa && hist.itens.some(e => e.id === conversa)) conferirConversa();
 }
+// De card ou de chat? Com o chat desligado, ou num card que a página já conhece, é a leitura do card, como sempre. Senão a leitura das
+// tarefas responde: ela diz quando a conversa é de um card (`deCard`). É uma ida só, no lugar da do card.
+async function conferirConversa() {
+  // Os cards do agente saíram na primeira onda (abrir): eles já dizem se a conversa é de um, sem perguntar duas vezes.
+  if (chatDeTarefas() && !bolinhasLidas && !lidasNaAbertura && esteiraNaUltimaVisita().length) { const id = conversa; await lerBolinhas(true); if (conversa !== id) return; }
+  if (!chatDeTarefas() || bolinhas.has(conversa)) return atualizarCard(true);
+  const id = conversa, prontas = lidasNaAbertura?.id === id ? lidasNaAbertura : null;
+  if (situacaoCard.get(id) !== 'nao') situacaoCard.set(id, 'carregando');
+  let r;
+  try { r = prontas ?? await pedir(`/api/esteira/conversa?conversa=${encodeURIComponent(id)}`); } catch { if (situacaoCard.get(id) === 'carregando') situacaoCard.set(id, 'erro'); return; }
+  if (r.deCard) { situacaoCard.set(id, 'card'); if (conversa === id) { pintarEsteira(); await atualizarCard(true); } return; }
+  situacaoCard.set(id, 'nao');
+  if (conversa === id) { tarefas.receber(id, r); controles(); }
+}
+// Os encaixes do chat do Desenvolvedor. Só o dono recebe a ficha do agente com `esteira` (/api/agentes), e as rotas conferem de novo.
+const tarefas = criarChatDeTarefas({
+  $, pedir, lendoNoLugar, tocar, jaVisto, avisar: mostrarAviso,
+  agente: () => agenteFixo, conversa: () => conversa, turno: () => emCurso.get(conversa) ?? null, vivo: () => emCurso.get(conversa)?.pendente ?? null,
+  cortada: () => atuais.length >= MAX_MSGS, focar: focarSemTeclado, aoLigar: () => controles(),
+  // A lista e o número do Quadro mudam na hora, e o sino relê (é ele que soa): sem esperar a volta do relógio de 10 s.
+  aoLer(lista, abriu) {
+    let mudou = false;
+    for (const t of lista) {
+      if (!t.conversa) continue;
+      if (!abriu && !bolinhas.has(t.conversa) && bolinhaDoCard(t) === 'voce') avisarSino(); // já nasceu esperando
+      mudou = marcarBolinha(t.conversa, t) || mudou;
+    }
+    if (mudou) { renderHist(); contarNoQuadro(); }
+  },
+});
 // O "pensando" da conversa de card sem etapa na tela: entra com a fala do dono (mensagem ao card ou pedido novo) e fica até a
 // etapa abrir (adotarEtapa o usa como o cartão dela, o mesmo elemento), uma fala do agente chegar, o card mostrar outra coisa
 // no lugar (fase, pergunta, a hora em que volta) ou o prazo passar, para nunca ficar girando sem ninguém trabalhando.
@@ -3581,8 +3626,8 @@ function virarFala(id, x) {
   if (bloco) { if (proximaFala(bloco) !== el) mover(() => bloco.after(el)); }
   else if (vivo?.isConnected && vivo.parentNode === el.parentNode && el.compareDocumentPosition(vivo) & Node.DOCUMENT_POSITION_PRECEDING) mover(() => vivo.before(el));
 }
-// A fala seguinte, sem contar a hora entre falas.
-function proximaFala(el) { let n = el.nextElementSibling; while (n?.classList.contains('cv-quando')) n = n.nextElementSibling; return n; }
+// A fala seguinte, sem contar a hora entre falas nem o que o chat das tarefas põe entre elas.
+function proximaFala(el) { let n = el.nextElementSibling; while (n?.matches('.cv-quando, .ch-criadas, .ch-nota')) n = n.nextElementSibling; return n; }
 // O Esc valeu no Claude Code: ele corta o passo e lê já. A mensagem fica onde ele a leu, como no passo `lida` (que vem depois).
 function ouvindoNoMeio(id) {
   for (const x of esperandoNoMeio(id)) { x.parou = true; x.lida = true; emCurso.get(id)?.passos?.ler?.(x.id); virarFala(id, x); }
@@ -3671,7 +3716,7 @@ function cardIncerto() {
   if (cartoes.has(conversa)) return AVISO_CARD_CARREGANDO;
   const s = situacaoCard.get(conversa);
   if (s === 'carregando' || s === 'card') return AVISO_CARD_CARREGANDO;
-  if (s === 'erro') { atualizarCard(true); return AVISO_CARD_ERRO; }
+  if (s === 'erro') { conferirConversa(); return AVISO_CARD_ERRO; }
   return null;
 }
 // Conta e modelo vão na criação e ficam no card até o fim. O repo sai do texto do pedido ou da pergunta do repo.
@@ -3766,13 +3811,13 @@ async function terminarEtapa(id, t) {
 // A mensagem que não chegou a ir ao servidor (a tela falhou, ou a conferência da conta recusou): a fala e o "pensando" saem, e o
 // que foi escrito volta ao campo, com os anexos e a skill (ou o item volta à fila), com o motivo à vista. Fora da conversa
 // (a pessoa abriu outra no meio), o texto volta ao campo quando ela retomar esta.
-function desfazerEnvio({ id, pergunta, usuario, pendente, passos, daFila, texto, skill, guardados }, motivo) {
+function desfazerEnvio({ id, pergunta, usuario, pendente, passos, daFila, texto, skill, guardados, tarefa }, motivo) {
   emCurso.delete(id); passos?.parar?.(); pendente?.remove(); usuario?.remove(); separarDepois(); // a hora da fala que saiu sai junto
   const k = atuais.lastIndexOf(pergunta); if (k >= 0) atuais.splice(k, 1);
   try {
     if (daFila) devolverAFila(id, daFila);
-    else if (conversa === id) { voltarAoCampo(texto, guardados); if (skill) escolher(skill); }
-    else falhas.set(id, { texto, skill, guardados, motivo });
+    else if (conversa === id) { voltarAoCampo(texto, guardados); if (skill) escolher(skill); if (tarefa) tarefas.ligar(tarefa); }
+    else falhas.set(id, { texto, skill, guardados, motivo, tarefa });
     if (conversa === id) inicio();
     controles();
   } catch { /* o texto já voltou ao campo; o aviso abaixo é o que importa */ }
@@ -3804,12 +3849,12 @@ async function enviar(evento, daFila) {
   if (incerto) { if (daFila) devolverAFila(conversa, daFila); return erroDoChat(incerto); }
   const texto = daFila ? daFila.texto : $('pedido').value.trim();
   // "sim" digitado com um pedido esperando nesta conversa aprova pelo cartão (aprovarPeloSim); sem pedido, segue como mensagem.
-  if (!daFila && !somenteLeitura && !skillEscolhida && !pend.length && ehSim(texto) && await aprovarPeloSim()) return;
+  if (!daFila && !somenteLeitura && !skillEscolhida && !tarefas.ligada() && !pend.length && ehSim(texto) && await aprovarPeloSim()) return;
   // Turno do Claude Code em curso: a mensagem vai a ele e entra na próxima pausa entre passos. Com skill escolhida, a fila de
   // sempre (a skill abre um turno próprio).
   // O item que veio do Editar volta à fila no lugar dele (não vai ao turno em curso como mensagem do meio).
   const edicao = !daFila && edicaoDaFila?.conversa === conversa ? edicaoDaFila : null;
-  if (!daFila && ocupada()) { if ((texto || pend.length) && !$('enviar').disabled) { if (ouveNoMeio(conversa) && !skillEscolhida && !edicao) enviarCampoNoMeio(); else porNaFila(conversa, { texto, skill: skillEscolhida, anexos: refsDosPendentes() }, edicao); } return; }
+  if (!daFila && ocupada()) { if ((texto || pend.length) && !$('enviar').disabled) { if (ouveNoMeio(conversa) && !skillEscolhida && !tarefas.ligada() && !edicao) enviarCampoNoMeio(); else porNaFila(conversa, { texto, skill: skillEscolhida, anexos: refsDosPendentes(), tarefa: tarefas.ligada()?.numero }, edicao); } return; }
   if (ocupada() || !agente?.disponivel || (!texto && !(daFila ? daFila.anexos?.length : pend.length)) || (!daFila && $('enviar').disabled)) return;
   const criar = !daFila && criando ? criacao() : undefined;
   if (!daFila && criando && !criar) { $('criar-nome').focus(); return; }
@@ -3820,7 +3865,7 @@ async function enviar(evento, daFila) {
   const id = conversa, abortar = new AbortController();
   $('chat-erro').hidden = true; falhas.delete(id);
   if (!daFila) { soltarFila(id); edicaoDaFila = null; }
-  const skill = daFila ? (daFila.skill ?? null) : skillEscolhida;
+  const skill = daFila ? (daFila.skill ?? null) : skillEscolhida, tarefa = (daFila ? daFila.tarefa : tarefas.ligada()?.numero) ?? undefined;
   // A conta sai antes de o chip da skill sumir, e a conversa fica nela dali em diante (o Claude retoma a sessão dela). Com a
   // conta em conferência, ela sai depois da conferência.
   const contaDaSkill = () => (usaConta(modeloAtual) && contasLigadas() ? contaPara(skill).conta : undefined);
@@ -3831,21 +3876,21 @@ async function enviar(evento, daFila) {
   if (!daFila) { pend = []; pintarAnexos(); }
   // Conversa que continua outra: o primeiro envio leva o resumo, que o agente desta sessão nova não viu.
   const resumo = atuais.some(m => m.role === 'user') ? undefined : atuais.find(m => m.resumo)?.texto;
-  const pergunta = { role: 'user', texto, skill: skill ?? undefined, anexos: anexos.length ? anexos : undefined };
+  const pergunta = { role: 'user', texto, skill: skill ?? undefined, anexos: anexos.length ? anexos : undefined, tarefa };
   let usuario, pendente, passos, turno;
   try {
     atuais.push(pergunta); inicio();
-    if (!daFila) { $('pedido').value = ''; escolher(null); }
+    if (!daFila) { $('pedido').value = ''; escolher(null); tarefas.soltar(); }
     if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
     $('conversa').querySelectorAll('.cv-continuar').forEach(n => n.remove());
-    usuario = desenhar('user', texto, false, skill, anexos); pendente = digitando(); passos = acompanhar(pendente, id);
+    usuario = desenhar('user', texto, false, skill, anexos); tarefas.marcarFala(usuario, tarefa); pendente = digitando(); passos = acompanhar(pendente, id);
     turno = { abortar, pendente, passos, claudeCode: ehClaudeCode(modeloAtual), ouve: !ehClaudeCode(modeloAtual) };
     emCurso.set(id, turno); controles(); if (!conferirConta) persistir();
   } catch (e) {
     // A tela quebrou antes de a mensagem sair: nada foi ao servidor. Ela volta para o campo (ou para a fila), com o motivo
     // à vista, em vez de sumir (21 dez 2026: o envio apagava o campo e parava aqui).
     console.error(e);
-    desfazerEnvio({ id, pergunta, usuario, pendente, passos, daFila, texto, skill, guardados }, tx('A mensagem não foi enviada: a tela falhou ao mostrá-la. Ela ficou no campo; tente de novo ou recarregue a página.'));
+    desfazerEnvio({ id, pergunta, usuario, pendente, passos, daFila, texto, skill, guardados, tarefa }, tx('A mensagem não foi enviada: a tela falhou ao mostrá-la. Ela ficou no campo; tente de novo ou recarregue a página.'));
     return;
   }
   if (conferirConta) {
@@ -3853,7 +3898,7 @@ async function enviar(evento, daFila) {
     // Sem login, ou a pessoa trocou de conversa no meio da conferência (o modelo e o projeto já seriam os da outra): nada foi ao
     // servidor. A fala sai e o texto volta ao campo (ou o item à fila), com o motivo.
     if (conversa !== id || !podeEnviar(estadoDaConta())) {
-      desfazerEnvio({ id, pergunta, usuario, pendente, passos, daFila, texto, skill, guardados }, conversa === id ? bolinha(estadoDaConta()).dica : '');
+      desfazerEnvio({ id, pergunta, usuario, pendente, passos, daFila, texto, skill, guardados, tarefa }, conversa === id ? bolinha(estadoDaConta()).dica : '');
       return;
     }
     contaDoEnvio = contaDaSkill();
@@ -3863,7 +3908,7 @@ async function enviar(evento, daFila) {
   if (!daFila) somDeEnvio();
   try {
     const doContinuar = daFila?.continuar === true ? { continuar: true } : {};
-    const envio = () => pedir(rotaDaMensagem(modeloAtual), { ...doContinuar, ...(ehClaudeCode(modeloAtual) ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId, skill, projeto: projetoAtual && projetos[projetoAtual] ? projetoAtual : undefined, resumo }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }) }, abortar.signal);
+    const envio = () => pedir(rotaDaMensagem(modeloAtual), { ...doContinuar, ...(ehClaudeCode(modeloAtual) ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId, skill, projeto: projetoAtual && projetos[projetoAtual] ? projetoAtual : undefined, resumo, tarefa }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }) }, abortar.signal);
     let r;
     r = await envio();
     limparFechando();
@@ -3890,7 +3935,7 @@ async function enviar(evento, daFila) {
       return;
     }
     tentativasOcupada.delete(id);
-    if (!daFila && ehConversaOcupada(e) && await entrarNoTurnoEmCurso(id, { texto, skill, anexos, usuario })) { for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa); return; }
+    if (!daFila && ehConversaOcupada(e) && await entrarNoTurnoEmCurso(id, { texto, skill, anexos, usuario, tarefa })) { for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa); return; }
     // As do meio não valem num turno que falhou: voltam para a fila, que para.
     fecharNoMeio(id, { falhou: true });
     // A pergunta fica na conversa, sem resposta, com o motivo e "Tentar de novo" (pintarMandar): nada do que o dono escreveu
@@ -3907,7 +3952,7 @@ async function enviar(evento, daFila) {
 // O servidor recusou porque a conversa já responde a outro envio (de outra tela, ou desta antes de recarregar), e esta tela não
 // sabia. Não é falha: a tela passa a mostrar o turno em curso e a mensagem entra nele, como qualquer uma mandada no meio.
 // Volta false, sem mexer em nada, quando o servidor não tem esse turno em andamento.
-async function entrarNoTurnoEmCurso(id, { texto, skill, anexos, usuario }) {
+async function entrarNoTurnoEmCurso(id, { texto, skill, anexos, usuario, tarefa }) {
   let lido;
   try { lido = await pedir('/api/agente/andamento'); } catch { return false; }
   if (emCurso.has(id) || !lido.andamento?.some(t => t.conversa === id && t.card === undefined && (t.agente ?? null) === agenteId)) return false;
@@ -3919,8 +3964,8 @@ async function entrarNoTurnoEmCurso(id, { texto, skill, anexos, usuario }) {
   await adotarAndamento(lido);
   const entrada = hist.itens.find(x => x.id === id);
   if (conversa === id && entrada) mostrar(entrada);
-  if (ouveNoMeio(id) && !skill) await enviarNoMeio(id, { texto, anexos });
-  else { filas.por(id, { texto, skill, anexos: anexos.map(a => ({ salvo: a.nome, formato: a.formato, bytes: a.bytes })) }); pintarFila(); }
+  if (ouveNoMeio(id) && !skill && !tarefa) await enviarNoMeio(id, { texto, anexos });
+  else { filas.por(id, { texto, skill, tarefa, anexos: anexos.map(a => ({ salvo: a.nome, formato: a.formato, bytes: a.bytes })) }); pintarFila(); }
   if (conversa === id) rolar(true);
   return true;
 }
@@ -4070,7 +4115,7 @@ function porNaFila(id, item, edicao = null) {
   somDeEnvio();
   if (edicao) edicaoDaFila = null;
   // Os anexos foram com o item: o campo fica vazio (os arquivos continuam no servidor).
-  $('pedido').value = ''; escolher(null); fecharSlash(); if (item.anexos?.length) limparAnexos();
+  $('pedido').value = ''; escolher(null); tarefas.soltar(); fecharSlash(); if (item.anexos?.length) limparAnexos();
   pintarFila(); controles(); rolar(true); // a bolha nova aparece no fim da conversa
 }
 function devolverAFila(id, item, motivo) {
@@ -4094,14 +4139,14 @@ function agoraJa() {
   // Claude Code: o que está escrito corta o passo e abre o turno seguinte; sem nada escrito, as que esperam passam na frente.
   // Gateway (OpenClaw): ele não corta um passo, então o Esc para o turno (chat.abort) e o que espera roda já: as do meio que ele não
   // leu voltam para a frente da fila (fecharNoMeio) e o texto escrito vai junto, abaixo. Sem nenhuma das duas, é o Parar de sempre.
-  if (ouveNoMeio(conversa) && !skillEscolhida) {
+  if (ouveNoMeio(conversa) && !skillEscolhida && !tarefas.ligada()) {
     if (cortaNoMeio(conversa) && (texto || pend.length) && !$('enviar').disabled) return enviarCampoNoMeio(true);
     if (!texto && !pend.length && esperandoNoMeio(conversa).some(x => !x.parou)) return cortaNoMeio(conversa) ? naFrenteNoMeio(conversa) : pararTurno({ seguir: true });
   }
   if ((texto || pend.length) && !$('enviar').disabled) {
     const anexos = refsDosPendentes();
     edicaoDaFila = null; // o Rodar agora manda o campo para a frente: o lugar antigo do item editado não vale mais
-    somDeEnvio(); filas.adiantar(conversa, { texto, skill: skillEscolhida, anexos }); $('pedido').value = ''; escolher(null); fecharSlash(); if (anexos.length) limparAnexos(); pintarFila();
+    somDeEnvio(); filas.adiantar(conversa, { texto, skill: skillEscolhida, anexos, tarefa: tarefas.ligada()?.numero }); $('pedido').value = ''; escolher(null); tarefas.soltar(); fecharSlash(); if (anexos.length) limparAnexos(); pintarFila();
     return pararTurno({ seguir: true });
   }
   pararTurno();
@@ -4139,6 +4184,7 @@ function editarDaFila(idItem) {
   const campo = $('pedido');
   if (tirado.texto) campo.value = campo.value.trim() ? `${campo.value.trimEnd()}\n${tirado.texto}` : tirado.texto;
   if (tirado.skill && !skillEscolhida) escolher(tirado.skill);
+  if (tirado.tarefa && tarefas.ligado()) tarefas.ligar(tirado.tarefa);
   devolverAnexosAoCampo(tirado.anexos);
   filaAberta = null; pintarFila(); controles(); campo.focus();
 }
@@ -4185,9 +4231,9 @@ function mostrarFila(abrir) {
 // A ponta do card (pergunta, avisos, ações) e a fila ficam sempre depois da última mensagem. O que entra depois da ponta vai
 // para antes dela e a fila volta para o fim.
 new MutationObserver((mudancas) => {
-  const raiz = $('conversa'), ponta = $('esteira-ponta'), lista = $('fila-envio');
+  const raiz = $('conversa'), ponta = $('esteira-ponta'), lista = $('fila-envio'); // a ponta do chat das tarefas vem entre as duas
   for (const m of mudancas) for (const n of m.addedNodes) {
-    if (n === ponta || n === lista || n.parentNode !== raiz) continue;
+    if (n === ponta || n === lista || n === tarefas.ponta || n.parentNode !== raiz) continue;
     if (ponta.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) raiz.insertBefore(n, ponta);
   }
   if (lista.nextElementSibling) raiz.append(lista);
@@ -4370,7 +4416,7 @@ const rotinaValida = (r) => (r && typeof r === 'object' && typeof r.nome === 'st
 // Desenha uma conversa do histórico na tela, trocando a que estava.
 const mensagensDe = (entrada) => entrada.mensagens
   .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
-  .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }), ...(m.role === 'assistant' && m.andamento === true && { andamento: true }), ...(m.role === 'assistant' && m.interrompido === true && { interrompido: true, continuar: typeof m.continuar === 'string' && m.continuar.trim() ? m.continuar.slice(0, 8000) : 'Continue de onde parou.' }), ...(m.role === 'assistant' && typeof m.sessao === 'string' && { sessao: m.sessao, ...(Number.isSafeInteger(m.trecho) && m.trecho > 0 && { trecho: m.trecho }) }), ...(m.role === 'user' && rotinaValida(m.rotina) && { rotina: rotinaValida(m.rotina) }), ...(m.role === 'user' && typeof m.meio === 'string' && /^[\w-]{1,64}$/.test(m.meio) && { meio: m.meio }), ...(m.role === 'user' && m.naoLida === true && { naoLida: true, ...(typeof m.motivo === 'string' && m.motivo.trim() && { motivo: m.motivo.trim().slice(0, 300) }) }) }));
+  .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'user' && Number.isSafeInteger(m.tarefa) && { tarefa: m.tarefa }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }), ...(m.role === 'assistant' && m.andamento === true && { andamento: true }), ...(m.role === 'assistant' && m.interrompido === true && { interrompido: true, continuar: typeof m.continuar === 'string' && m.continuar.trim() ? m.continuar.slice(0, 8000) : 'Continue de onde parou.' }), ...(m.role === 'assistant' && typeof m.sessao === 'string' && { sessao: m.sessao, ...(Number.isSafeInteger(m.trecho) && m.trecho > 0 && { trecho: m.trecho }) }), ...(m.role === 'user' && rotinaValida(m.rotina) && { rotina: rotinaValida(m.rotina) }), ...(m.role === 'user' && typeof m.meio === 'string' && /^[\w-]{1,64}$/.test(m.meio) && { meio: m.meio }), ...(m.role === 'user' && m.naoLida === true && { naoLida: true, ...(typeof m.motivo === 'string' && m.motivo.trim() && { motivo: m.motivo.trim().slice(0, 300) }) }) }));
 function desenharSalva(m, antes = $('esteira-ponta')) {
   const d = montarSalva(m);
   $('conversa').insertBefore(d, antes);
@@ -4387,6 +4433,7 @@ function montarSalva(m) {
   d._salva = true; d._sig = JSON.stringify(m);
   if (m.resumo) marcarResumo(d);
   if (m.rotina) marcarRotina(d, m.rotina);
+  if (m.tarefa) tarefas.marcarFala(d, m.tarefa);
   if (m.naoLida) { d._m = m; d.classList.add('nao-lida'); }
   if (m.meio) d.dataset.meio = m.meio; // a mensagem que o card leu no meio da etapa: a parte de antes vai acima dela (completarTraces)
   if (m.role === 'assistant') { d._m = m; marcarSoBloco(d, m); if (m.andamento) d.classList.add('andamento'); if (m.interrompido) d.classList.add('interrompido'); anexarPassos(d, m); pintarDitos(d); }
@@ -4520,7 +4567,7 @@ function pintarMandar(falas) {
     pe.remove(); somDeEnvio();
     for (const d of doFim) d.remove();
     atuais = atuais.filter(m => !saem.includes(m)); tirarDaConversa(id, saem.map(m => m.texto));
-    for (const m of [...saem].reverse()) filas.adiantar(id, { texto: m.texto, skill: m.skill ?? null, anexos: (m.anexos ?? []).map(a => ({ salvo: a.nome, formato: a.formato, bytes: a.bytes })) });
+    for (const m of [...saem].reverse()) filas.adiantar(id, { texto: m.texto, skill: m.skill ?? null, tarefa: m.tarefa, anexos: (m.anexos ?? []).map(a => ({ salvo: a.nome, formato: a.formato, bytes: a.bytes })) });
     soltarFila(id); if (filas.parada(id)) filas.retomar(id);
     $('chat-erro').hidden = true; falhas.delete(id);
     persistir();
@@ -4586,7 +4633,7 @@ function retomar(id) {
   $('chat-erro').hidden = true; $('pedido').value = '';
   prontas.delete(id);
   const falha = falhas.get(id);
-  if (falha) { falhas.delete(id); if (falha.texto) { $('pedido').value = falha.texto; escolher(falha.skill); pend = falha.guardados; pintarAnexos(); } if (falha.motivo) erroDoChat(falha.motivo); }
+  if (falha) { falhas.delete(id); if (falha.texto) { $('pedido').value = falha.texto; escolher(falha.skill); if (falha.tarefa) tarefas.ligar(falha.tarefa); pend = falha.guardados; pintarAnexos(); } if (falha.motivo) erroDoChat(falha.motivo); }
   inicio();
   hist.ativa = id; gravarHist(); renderHist();
   fecharBarra(); pintarFila(); controles(); rolar(true); focarSemTeclado();
@@ -4697,6 +4744,7 @@ $('pedido').addEventListener('keydown', e => {
     if (e.key === 'Escape') { e.preventDefault(); return fecharSlash(); }
   }
   if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !$('pedido').value && temPerguntaAberta(conversa) && andarNasOpcoes(e.key === 'ArrowDown' ? 1 : -1)) { e.preventDefault(); return; }
+  if (e.key === 'Escape' && tarefas.ligada()) { e.preventDefault(); e.stopPropagation(); return tarefas.soltar(); }
   if (e.key === 'Backspace' && skillEscolhida && !$('pedido').value) { e.preventDefault(); return escolher(null); }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('chat-form').requestSubmit(); }
 });

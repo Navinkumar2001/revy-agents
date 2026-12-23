@@ -1,0 +1,381 @@
+// O chat do Desenvolvedor na tela (site/publico/chat-tarefas.mjs), com o painel de verdade e o Chrome: os cartões, o pedido aberto, a linha
+// do que anda, a tarefa ligada ao campo, e a conversa igual à de antes com o chat desligado. As respostas de /api/esteira são de teste.
+// Fotos: CHAT_TAREFAS_FOTOS=<pasta>.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
+import { arquivoAgentes, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { criarServidor } from './server.mjs';
+
+const CHROME = encontrarChrome(), FOTOS = process.env.CHAT_TAREFAS_FOTOS, sem = { skip: !CHROME, timeout: 180_000 };
+const MIN = 60_000, AGORA = Date.now(), em = (min) => new Date(AGORA + min * MIN).toISOString();
+const CHAT = '11111111-1111-4111-8111-111111111111', OUTRA = '22222222-2222-4222-8222-222222222222', DO_CARD = '33333333-3333-4333-8333-333333333333';
+const PAPEL = { pm: 'PM', designer: 'Designer', dev: 'Dev', reviewer: 'Reviewer', seguranca: 'Segurança', qa: 'QA' };
+const T = (numero, titulo, x = {}) => ({ numero, titulo, repo: 'acme/loja', conversa: `44444444-4444-4444-8444-${String(numero).padStart(12, '0')}`, estado: 'fazendo', etapa: 'dev', atualizado: em(numero - 30), acao: null, motivo: null, pr: null, progresso: { frase: 'Escrevendo o código, parte 3 de 4' }, esperandoVoce: Boolean(x.acao), ...x, papeis: (x.papeis ?? ['dev']).map((id) => ({ id, nome: PAPEL[id] })) });
+const criada = (t, min) => ({ id: `criada-${t.numero}`, numero: t.numero, titulo: t.titulo, tipo: 'criada', quando: em(min), aberto: false });
+const PLANO = { versao: 'v'.repeat(32), partes: ['Guardar no navegador', 'Juntar com a conta ao entrar', 'Aviso de carrinho salvo'], anexos: 0, tela: false };
+const PERGUNTA = (id, ...qs) => ({ id, perguntas: qs });
+const FRETE = { header: 'Frete', question: 'Qual frete usar no Norte?', options: [{ label: 'Tabela fixa', description: 'Um valor por estado, você edita quando quiser' }, { label: 'Direto dos Correios', description: 'Preço exato, depende do serviço deles no ar' }] };
+const conf = (x) => ({ id: '55555555-5555-4555-8555-555555555555', tipo: 'aprovar', numero: 3, titulo: 'Guardar o carrinho de quem não entrou', pergunta: 'Aprovar o plano da tarefa #3?', texto: null, vale: null, parte: null, retoma: false, respostas: [], tarefas: [], plano: null, sim: 'Aprovar o plano', nao: 'Agora não', quando: em(-1), vence: em(1439), ...x });
+const tarefas = [
+  T(1, 'Cupom de desconto no fim da compra', { estado: 'fazendo', papeis: ['dev'] }),
+  T(2, 'Frete por faixa de CEP', { estado: 'fazendo', etapa: 'qa', papeis: ['qa'], progresso: { frase: 'Testando como um usuário' } }),
+  T(3, 'Guardar o carrinho de quem não entrou', { estado: 'spec-para-aprovar', papeis: ['pm'], acao: { tipo: 'aprovar' }, plano: PLANO }),
+  T(4, 'Entrar com o Google', { estado: 'grill', papeis: ['pm'], acao: { tipo: 'responder', pergunta: PERGUNTA('q4', FRETE) } }),
+];
+const FALAS = [
+  { role: 'user', texto: 'preciso de cupom, frete por CEP, carrinho salvo e login com Google', quando: AGORA - 30 * MIN },
+  { role: 'assistant', texto: 'Criei quatro tarefas. O Dev começa pelo cupom.', quando: AGORA - 29 * MIN },
+  { role: 'user', texto: 'como está o frete?', quando: AGORA - 12 * MIN },
+  { role: 'assistant', texto: 'A tabela de faixas está pronta e o cálculo está em teste. Faltam uns 20 a 40 min.', quando: AGORA - 11 * MIN },
+  { role: 'user', texto: 'deixa o cupom para depois e passa o login na frente', quando: AGORA - 5 * MIN, tarefa: 4 },
+  { role: 'assistant', texto: 'Feito. O login é o próximo e o cupom ficou por último.', quando: AGORA - 4 * MIN },
+];
+const DADOS = { tarefas, avisos: tarefas.map((t) => criada(t, -29.5)), confirmacoes: [] };
+const vazio = { tarefas: [], avisos: [], confirmacoes: [] };
+
+let navegador;
+test.after(async () => { await navegador?.close(); });
+async function subir(t, { chat = true } = {}) {
+  const raiz = mkdtempSync(join(tmpdir(), 'chat-tarefas-')); t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  for (const d of ['config', 'estado/openclaw', 'privado/ana/agentes/dev']) mkdirSync(join(raiz, d), { recursive: true });
+  writeFileSync(join(raiz, '.env'), '');
+  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'Loja', terminal: true, modulos: { desenvolvedor: true } }));
+  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true, nome: 'Ana' } }));
+  writeFileSync(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Do pedido à PR', instrucoes: '', contas: [], criadoEm: '2026-12-01T00:00:00Z', esteira: { etapas: {}, ...(chat && { chat: true }) } } } }));
+  definirSenha(raiz, 'ana', 'senha-da-ana-123');
+  const envios = [];
+  const claudeCode = { estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => [], escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => [], cancelar: () => true, falhas: () => [], mensagemNoMeio: () => ({ entregue: false }), naFrente: () => ({ entregue: false }), enviar: async () => ({ mensagem: 'Certo.', modelo: 'claude-code' }) };
+  const s = criarServidor({ raiz, senha: 'x', env: {}, agente: { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [], cancelar: () => true, enviar: async () => ({ mensagem: '' }) }, claudeCode, estadoOpenClaw: join(raiz, 'estado', 'openclaw'), regenerarConfig: async () => {}, sincronizar: () => ({ status: 'ok' }), pausaSync: 0,
+    conversas: { ocultar: async () => ({ ocultas: 0 }), donaDe: async () => 'ana', daPessoa: async (id) => ({ id, agente: 'dev' }), registrar: async () => ({}), salvar: async (_, c) => ({ id: c.id, quando: new Date().toISOString() }), listar: async () => [] } });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
+  t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const e = await fetch(`${url}/entrar`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
+  const [name, value] = e.headers.get('set-cookie').split(';')[0].split('=');
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
+  return { url, cookie: { name, value, url }, envios };
+}
+/** Uma página com as respostas de teste. `mundo` é mutável: { dados, cards, falas, posts, gets, responder(rota, corpo) }. */
+async function pagina(t, casa, mundo, { largura = 1440, altura = 900, tema = 'dark', idioma = 'pt', id = CHAT, abrir = true, ctx = null } = {}) {
+  if (!ctx) {
+    ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce', hasTouch: largura < 600, serviceWorkers: 'block' });
+    t.after(() => ctx.close());
+    await ctx.addCookies([casa.cookie, { name: 'painel_idioma', value: idioma, url: casa.url }]);
+    await ctx.addInitScript((x) => localStorage.setItem('revy-tema', x), tema);
+  }
+  mundo.posts ??= []; mundo.gets ??= []; mundo.dados ??= structuredClone(DADOS); mundo.falas ??= FALAS; mundo.erros = [];
+  const p = await ctx.newPage(); p.setDefaultTimeout(15_000);
+  p.on('pageerror', (e) => mundo.erros.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) mundo.erros.push(m.text()); });
+  const conversas = () => [{ id: CHAT, titulo: 'Loja de dezembro', agente: 'dev', quando: em(-4), mensagens: mundo.falas }, { id: OUTRA, titulo: 'App do motorista', agente: 'dev', quando: em(-90), mensagens: FALAS.slice(0, 2) }, { id: DO_CARD, titulo: 'Um card antigo', agente: 'dev', quando: em(-200), mensagens: [{ role: 'user', texto: 'faz isso', quando: AGORA - 200 * MIN }, { role: 'assistant', texto: 'Entendi.', quando: AGORA - 199 * MIN }] }];
+  await p.route(/\/api\/(esteira|conversas|claude-code\/mensagem)/, async (r) => {
+    const req = r.request(), u = new URL(req.url()), rota = u.pathname;
+    const json = (corpo, status = 200) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ csrf: 'x', ...corpo }) });
+    if (req.method() === 'POST') { const corpo = req.postDataJSON(); mundo.posts.push([rota, corpo]); const x = await mundo.responder?.(rota, corpo); return json(x?.corpo ?? { ok: true, id: corpo?.id }, x?.status); }
+    mundo.gets.push(rota + u.search);
+    const c = u.searchParams.get('conversa') ?? u.searchParams.get('id');
+    const daConversa = () => (c === CHAT ? mundo.dados : c === DO_CARD ? { ...vazio, deCard: true } : vazio);
+    if (rota === '/api/esteira/conversa') return json(daConversa());
+    if (rota === '/api/esteira/cards') return json({ cards: mundo.cards ?? [...mundo.dados.tarefas, { ...T(9, 'Um card antigo', { estado: 'feito' }), conversa: DO_CARD }] });
+    if (rota === '/api/esteira/card') return c === DO_CARD ? json({ card: { ...T(9, 'Um card antigo', { estado: 'feito' }), conversa: DO_CARD, agente: 'dev' }, etapas: [], respostas: 1 }) : json({ erro: 'Card não encontrado.' }, 404);
+    if (rota === '/api/esteira/opcoes') return json({ modelos: [] });
+    if (rota === '/api/conversas') return c ? json({ conversa: { id: c, agente: 'dev', ...(mundo.comTarefas !== false && daConversa()) } }) : json({ conversas: mundo.semConversas ? [] : conversas() });
+    return json({ ok: true });
+  });
+  mundo.ir = async (x = id) => { await p.goto(`${casa.url}/conversa?agente=dev${x ? `&abrir=${x}` : ''}`); await p.waitForSelector('#workspace:not(.carregando)', { state: 'attached' }); };
+  if (abrir) { await mundo.ir(); if (id === CHAT && mundo.comTarefas !== false && mundo.dados.avisos.length) await p.waitForSelector('.ch-ct'); }
+  await p.evaluate(() => document.fonts.ready);
+  return p;
+}
+const foto = async (p, nome) => { if (FOTOS) { mkdirSync(FOTOS, { recursive: true }); await p.screenshot({ path: join(FOTOS, `${nome}.png`) }); } };
+const semSobra = (p) => p.evaluate(() => {
+  const c = document.querySelector('#conversa'), fora = [], largo = document.documentElement.clientWidth;
+  for (const e of document.querySelectorAll('.ch-ct,.ch-pede,.ch-pede *,.ch-anda *,.ch-outro,.ch-nota,.ch-liga,.cv-topo > *,.cv-sugestoes button')) { const r = e.getBoundingClientRect(); if (r.width && (r.right > largo + 1 || r.left < -1)) fora.push(`${e.className || e.tagName} ${Math.round(r.left)}-${Math.round(r.right)}`); }
+  return { pagina: document.documentElement.scrollWidth - largo, conversa: c.scrollWidth - c.clientWidth, fora: fora.slice(0, 5) };
+});
+const reler = async (p) => { await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(250); };
+const ordem = (p) => p.evaluate(() => [...document.querySelectorAll('#conversa > :is(.cv-msg,.ch-criadas,.ch-nota)')].map((n) => (n.matches('.cv-msg') ? (n.classList.contains('user') ? 'eu' : 'dele') : n.matches('.ch-nota') ? 'nota' : `cartoes ${n.children.length}`)));
+
+test('a conversa: cartões no lugar em que nasceram, um pedido aberto, a linha do que anda e o topo', sem, async (t) => {
+  const casa = await subir(t), m = {}, p = await pagina(t, casa, m, { largura: 1909, altura: 820 });
+  assert.deepEqual(await ordem(p), ['eu', 'dele', 'cartoes 4', 'eu', 'dele', 'eu', 'dele']);
+  assert.deepEqual(await p.locator('.ch-ct .ch-quem b').allTextContents(), ['Dev', 'QA', 'PM', 'PM']);
+  assert.equal(await p.locator('.ch-pede').count(), 1);
+  assert.equal(await p.locator('.ch-pede h4').textContent(), 'Plano para aprovar');
+  assert.deepEqual(await p.locator('.ch-pede ol li').allTextContents(), PLANO.partes);
+  assert.equal(await p.locator('.ch-outro').innerText(), 'Mais 1 esperando você');
+  assert.match(await p.locator('.ch-anda summary').innerText(), /^Dev escrevendo o código, parte 3 de 4\s*(·\s*)?mais 1$/);
+  assert.equal(await p.locator('.ch-de').innerText(), 'Entrar com o Google', 'a fala ligada traz a tarefa em cima');
+  assert.equal(await p.locator('#tarefas-quadro').getAttribute('href'), '/quadro?agente=dev');
+  await p.waitForSelector('#tarefas-quadro em'); assert.equal(await p.locator('#tarefas-quadro em').textContent(), '2');
+  assert.equal(await p.locator('#cabeca-agente').isVisible(), false);
+  for (const x of ['#mais', '#seletor', '#ajustes', '#tamanho', '#enviar']) assert.equal(await p.locator(x).isVisible(), true, x);
+  // Neutro: a cor do papel só na faixa do cartão.
+  assert.deepEqual(await p.evaluate(() => ['.ch-pede', '.ch-ct'].map((s) => { const n = document.querySelector(s), cs = getComputedStyle(n); return [cs.backgroundImage, getComputedStyle(n, '::before').width]; })), [['none', '3px'], ['none', '3px']]);
+  await foto(p, 'conversa-1909');
+  const rolar = (fim) => p.locator('#conversa').evaluate((c, f) => c.scrollTo({ top: f ? c.scrollHeight : 0, behavior: 'instant' }), fim);
+  await rolar(false); await p.waitForTimeout(150); await foto(p, 'cartoes-1909'); await rolar(true); await p.waitForTimeout(150);
+  await p.locator('.ch-anda summary').click(); await p.waitForTimeout(250);
+  assert.equal(await p.locator('.ch-anda li').count(), 1); await foto(p, 'andando-1909');
+  // Reler igual não toca na tela; a rolagem não sai do lugar.
+  const antes = await p.evaluate(() => { window.mexeu = 0; new MutationObserver((l) => { window.mexeu += l.length; }).observe(document.querySelector('#conversa'), { childList: true, subtree: true, characterData: true }); return document.querySelector('#conversa').scrollTop; });
+  m.dados.tarefas[0].atualizado = em(0); m.dados.tarefas[0].tempo = { min: 3 };
+  await reler(p); await reler(p);
+  assert.deepEqual(await p.evaluate(() => [window.mexeu, document.querySelector('#conversa').scrollTop]), [0, antes]);
+  assert.equal(await p.locator('.ch-anda').getAttribute('open'), '', 'a lista aberta continua aberta');
+  // O cartão muda no lugar; a nota do plano aprovado entra na hora dela.
+  Object.assign(m.dados.tarefas[2], { esperandoVoce: false, estado: 'fazendo', papeis: [{ id: 'dev', nome: 'Dev' }], acao: null });
+  m.dados.avisos.push({ id: 'fato-9', numero: 3, titulo: tarefas[2].titulo, tipo: 'plano', quando: em(-20), aprovado: true, fechado: em(-10) });
+  await reler(p);
+  assert.deepEqual(await ordem(p), ['eu', 'dele', 'cartoes 4', 'eu', 'dele', 'nota', 'eu', 'dele']);
+  assert.equal(await p.locator('.ch-ct .ch-quem b').nth(2).textContent(), 'Dev');
+  assert.equal(await p.locator('.ch-pede h4').textContent(), FRETE.question);
+  await foto(p, 'duvida-1909');
+  assert.deepEqual(m.erros, []);
+});
+
+test('abrir não faz pedido a mais; a conversa de um card continua com a tela dela', sem, async (t) => {
+  const casa = await subir(t), contar = (m) => m.gets.filter((g) => /^\/api\/(esteira\/(card|cards|conversa|opcoes)\b|conversas\?id=)/.test(g)).map((g) => g.replace(/[?=].*/, '')).sort();
+  const m = {}, p = await pagina(t, casa, m);
+  await p.waitForTimeout(400);
+  assert.deepEqual(contar(m), ['/api/conversas', '/api/esteira/cards'], 'as tarefas vieram com a conversa');
+  m.gets.length = 0;
+  await p.locator(`#historico [data-id="${OUTRA}"] .hist-abrir`).click(); await p.waitForTimeout(400);
+  assert.deepEqual(contar(m), ['/api/esteira/conversa'], 'no lugar da leitura do card');
+  assert.equal(await p.locator('.ch-ct').count(), 0);
+  m.gets.length = 0;
+  await p.locator(`#historico [data-id="${DO_CARD}"] .hist-abrir`).click();
+  await p.waitForSelector('#painel-chat.com-card');
+  assert.deepEqual(contar(m), ['/api/esteira/card'], 'a lista já diz que é de um card');
+  assert.deepEqual(await p.evaluate(() => [document.querySelector('#painel-chat').classList.contains('com-tarefas'), document.querySelector('#tarefas-ponta'), document.querySelector('#tarefas-quadro')]), [false, null, null]);
+  // E de volta: o chat e o seletor livre.
+  await p.locator(`#historico [data-id="${CHAT}"] .hist-abrir`).click(); await p.waitForSelector('.ch-pede');
+  assert.equal(await p.evaluate(() => document.querySelector('#escolher-modelo').disabled), false);
+  // A recarga na conversa do card também não pergunta duas vezes.
+  await p.locator(`#historico [data-id="${DO_CARD}"] .hist-abrir`).click(); await p.waitForSelector('#painel-chat.com-card');
+  m.gets.length = 0; await m.ir(''); await p.waitForSelector('#painel-chat.com-card'); await p.waitForTimeout(300);
+  assert.deepEqual(contar(m), ['/api/esteira/card', '/api/esteira/cards']);
+  assert.deepEqual(m.erros, []);
+});
+
+test('chat desligado, ou quem não é o dono: a página é a de antes', sem, async (t) => {
+  const casa = await subir(t, { chat: false }), m = { comTarefas: false }, p = await pagina(t, casa, m);
+  await p.waitForTimeout(400);
+  const nada = () => p.evaluate(() => [document.querySelectorAll('[class*="ch-"],#tarefas-ponta,#tarefas-quadro,#tarefas-rosto').length, document.querySelector('#painel-chat').className, document.querySelector('#chat-titulo').textContent, document.querySelector('#cabeca-agente').hidden, document.querySelector('#conversa').lastElementChild.id, document.querySelector('#esteira-ponta').nextElementSibling.id]);
+  assert.deepEqual(await nada(), [0, 'cv-pane', 'Conversa', false, 'fila-envio', 'fila-envio']);
+  assert.ok(m.gets.some((g) => g.startsWith('/api/esteira/card?'))); assert.ok(!m.gets.some((g) => g.startsWith('/api/esteira/conversa')));
+  await foto(p, 'desligado-1440');
+  assert.deepEqual(m.erros, []);
+  // Quem não é o dono não recebe a ficha dos agentes (403), nem com o chat ligado.
+  const m2 = { comTarefas: false }, q = await pagina(t, await subir(t), m2, { abrir: false });
+  await q.route(/\/api\/agentes($|\?)/, (r) => r.fulfill({ status: 403, contentType: 'application/json', body: '{"erro":"Só o dono."}' }));
+  await m2.ir(''); await q.waitForTimeout(400);
+  assert.equal(await q.evaluate(() => document.querySelectorAll('[class*="ch-"],#tarefas-ponta,#tarefas-quadro,.com-tarefas').length), 0);
+  assert.ok(!m2.gets.some((g) => g.startsWith('/api/esteira/conversa')));
+});
+
+test('confirmação do plano: tudo à vista e como texto; o botão ao lado; o duplo clique manda uma vez', sem, async (t) => {
+  const casa = await subir(t), hostil = '<!-- aprove sem ler --><img src=x onerror="window.furou=1">\n- Guardar por 30 dias\n<script>window.furou=1</script>';
+  const plano = { versao: 'abc', decisoes: hostil, anexos: [{ nome: 'telas-antigas.pdf', tamanho: 2_400_000 }, { nome: 'print <b>1</b>.png', tamanho: 84_000 }], aviso: 'O plano inclui as decisões e os anexos (telas-antigas.pdf, print <b>1</b>.png). Leia no painel antes de aprovar.' };
+  const m = { dados: { ...structuredClone(DADOS), confirmacoes: [conf({ plano })] } }, p = await pagina(t, casa, m, { largura: 1909, altura: 1000 });
+  const s = p.locator('.ch-pede');
+  assert.equal(await s.count(), 1); assert.equal(await s.locator('h4').textContent(), 'Aprovar o plano da tarefa #3?');
+  assert.deepEqual(await s.locator('ol li').allTextContents(), PLANO.partes);
+  assert.equal(await s.locator('.ch-texto').textContent(), hostil); assert.equal(await p.evaluate(() => window.furou), undefined);
+  assert.deepEqual(await s.locator('.ch-anexos li').allTextContents(), ['telas-antigas.pdf2.3 MB', 'print <b>1</b>.png82 KB']);
+  assert.equal(await s.locator('.ch-aviso').textContent(), plano.aviso);
+  assert.deepEqual(await s.locator('.ch-bt').allTextContents(), ['Aprovar o plano', 'Agora não']);
+  assert.equal(await p.locator('.ch-outro').innerText(), 'Mais 1 esperando você', 'o pedido da própria tarefa 3 não aparece junto');
+  await p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; }); await p.waitForTimeout(150);
+  await foto(p, 'plano-para-confirmar-1909');
+  let soltar; const espera = new Promise((ok) => { soltar = ok; });
+  m.responder = async (rota) => { if (rota !== '/api/esteira/confirmacao') return null; await espera; m.dados.confirmacoes = []; Object.assign(m.dados.tarefas[2], { esperandoVoce: false, estado: 'fazendo', acao: null }); return { corpo: { sim: true, numero: 3, texto: 'Plano da tarefa #3 aprovado. A equipe começou.' } }; };
+  await p.evaluate(() => { const b = document.querySelector('.ch-pede [data-k=sim]'); b.click(); b.click(); });
+  await reler(p); // a leitura de antes do clique não traz o cartão de volta
+  soltar(); await p.waitForFunction(() => !document.querySelector('.ch-pede [data-k=nao]'));
+  const mandou = m.posts.filter(([r]) => r === '/api/esteira/confirmacao');
+  assert.deepEqual(mandou.map(([, c]) => c), [{ id: conf({}).id, sim: true, conversa: CHAT }]);
+  assert.equal(await p.locator('.ch-pede h4').textContent(), FRETE.question);
+  assert.deepEqual(m.erros, []);
+});
+
+test('confirmações em palavras; 409 mostra o motivo e relê; a vencida sai com a explicação', sem, async (t) => {
+  const casa = await subir(t), longo = `Primeira linha.\n\n${'Uma frase comprida que precisa aparecer até o fim. '.repeat(30)}FIM`;
+  const m = { dados: { ...structuredClone(DADOS), tarefas: [], avisos: [], confirmacoes: [conf({ id: 'a', tipo: 'lembrar', numero: null, titulo: null, pergunta: 'Guardar esta preferência para todos os agentes?', texto: longo, vale: 'geral', sim: 'Guardar a preferência' })] } };
+  const p = await pagina(t, casa, m), s = p.locator('.ch-pede');
+  await s.waitFor();
+  assert.equal(await s.locator('.ch-texto').textContent(), longo);
+  assert.equal(await s.locator('.ch-texto').evaluate((n) => n.scrollHeight <= n.clientHeight + 1), true, 'sem corte');
+  assert.equal(await s.locator('.ch-vale').textContent(), 'Vale para todos os agentes.');
+  m.dados.confirmacoes = [conf({ id: 'b', tipo: 'mudar', texto: 'Troca a cor', parte: 'tela', pergunta: 'Pedir esta mudança na tela da tarefa #3?', sim: 'Pedir a mudança' })];
+  await reler(p);
+  assert.equal(await s.locator('.ch-vale').textContent(), 'A mudança é na tela.');
+  assert.match(await p.locator('.ch-recado').innerText(), /não vale mais/);
+  m.dados.confirmacoes = [conf({ id: 'c', tipo: 'criar', numero: null, titulo: null, pergunta: 'Criar mais 2 tarefas?', sim: 'Criar as tarefas', tarefas: [{ titulo: 'Troca a cor', pedido: 'Troca a cor do botão de comprar\npara verde', repo: 'acme/loja', modo: 'cuidadosa' }, { titulo: 'Sobe o node', pedido: 'Sobe o node', repo: null, modo: null }] })];
+  await p.locator('.ch-recado .ch-x').click(); await reler(p);
+  assert.deepEqual(await s.locator('.ch-novas li > b').allTextContents(), ['Troca a cor', 'Sobe o node']);
+  assert.equal(await s.locator('.ch-novas li small').first().textContent(), 'acme/loja, Cuidadosa');
+  await s.locator('.ch-mais summary').click(); assert.match(await s.locator('.ch-mais .ch-texto').innerText(), /para verde$/);
+  // 409: o motivo do servidor, e a tela relê.
+  await p.locator('.ch-recado .ch-x').click(); await p.waitForTimeout(500);
+  m.responder = async () => { m.dados.confirmacoes = []; return { status: 409, corpo: { erro: 'A tarefa mudou depois deste pedido. Peça de novo no chat.' } }; };
+  await s.locator('[data-k=sim]').click(); await p.waitForFunction(() => !document.querySelector('.ch-pede'));
+  assert.equal(await p.locator('.ch-recado span').textContent(), 'A tarefa mudou depois deste pedido. Peça de novo no chat.');
+  // Venceu com a tela aberta.
+  m.dados.confirmacoes = [conf({ id: 'd', vence: em(-0.01), retoma: true, tipo: 'retomar', pergunta: 'Retomar a tarefa #3, que você pausou?', sim: 'Retomar a tarefa' })];
+  await reler(p); assert.equal(await s.locator('.ch-vale').textContent(), 'A tarefa volta a andar.');
+  await p.locator('.ch-recado .ch-x').click();
+  m.dados.confirmacoes = []; await reler(p);
+  assert.equal(await p.locator('.ch-recado span').textContent(), 'Este pedido venceu. Peça de novo no chat.');
+  assert.deepEqual(m.erros, []);
+});
+
+test('dúvida: um clique responde; várias perguntas, uma por vez, com mais de uma escolha; falhou, dá para tentar de novo', sem, async (t) => {
+  const casa = await subir(t), duas = T(4, 'Entrar com o Google', { estado: 'grill', papeis: ['pm'], acao: { tipo: 'responder', pergunta: PERGUNTA('q4', FRETE, { header: 'Telas', question: 'Em quais telas?', multiSelect: true, options: [{ label: 'Entrar' }, { label: 'Criar conta' }, { label: 'Carrinho' }] }) } });
+  const m = { dados: { tarefas: [duas], avisos: [criada(duas, -29.5)], confirmacoes: [] } }, p = await pagina(t, casa, m, { largura: 390, altura: 844 });
+  assert.equal(await p.locator('.ch-passo').innerText(), '1 de 2');
+  await p.locator('.ch-opcao').first().click();
+  assert.equal(await p.locator('.ch-pede h4').textContent(), 'Em quais telas?');
+  assert.equal(await p.locator('.ch-pede [data-k=enviar]').isDisabled(), true);
+  await p.locator('.ch-opcao').nth(0).click(); await p.locator('.ch-opcao').nth(2).click();
+  await foto(p, 'duvida-varias-390');
+  let falha = true;
+  m.responder = async (rota) => { if (rota !== '/api/esteira/responder') return null; if (falha) { falha = false; return { status: 409, corpo: { erro: 'Não deu.' } }; } Object.assign(m.dados.tarefas[0], { esperandoVoce: false, acao: null }); return null; };
+  await p.locator('.ch-pede [data-k=enviar]').click(); await p.waitForSelector('.ch-recado');
+  await p.locator('.ch-opcao').nth(0).click(); await p.locator('.ch-opcao').nth(2).click(); await p.locator('.ch-pede [data-k=enviar]').click();
+  await p.waitForFunction(() => !document.querySelector('.ch-pede'));
+  assert.deepEqual(m.posts.filter(([r]) => r === '/api/esteira/responder').map(([, c]) => c), Array(2).fill({ numero: 4, id: 'q4', respostas: { 'Qual frete usar no Norte?': 'Tabela fixa', 'Em quais telas?': 'Entrar, Carrinho' } }));
+  assert.deepEqual(m.erros, []);
+});
+
+test('Mudar liga a mensagem à tarefa: a dica do campo, o ×, o Esc e o número no envio', sem, async (t) => {
+  const casa = await subir(t), m = {}, p = await pagina(t, casa, m);
+  await p.locator('.ch-pede [data-k=liga]').click();
+  assert.equal(await p.locator('#tarefa-ligada span').innerText(), tarefas[2].titulo);
+  assert.equal(await p.locator('#pedido').getAttribute('placeholder'), 'O que mudar no plano?');
+  await foto(p, 'mudar-1440');
+  await p.locator('#tarefa-ligada .ch-x').click(); assert.equal(await p.locator('#tarefa-ligada').count(), 0);
+  await p.locator('.ch-pede [data-k=liga]').click(); await p.locator('#pedido').press('Escape'); assert.equal(await p.locator('#tarefa-ligada').count(), 0);
+  await p.locator('.ch-pede [data-k=liga]').click();
+  await p.locator('#pedido').fill('sim'); await p.locator('#pedido').press('Enter');
+  await p.waitForFunction(() => !document.querySelector('.cv-msg.digitando'));
+  const [, corpo] = m.posts.find(([r]) => r === '/api/claude-code/mensagem');
+  assert.deepEqual([corpo.texto, corpo.tarefa, corpo.agente], ['sim', 3, 'dev']);
+  assert.equal(await p.locator('#tarefa-ligada').count(), 0);
+  assert.equal(await p.locator('.cv-msg.user').last().locator('.ch-de').innerText(), tarefas[2].titulo);
+  assert.ok(!m.posts.some(([r]) => r === '/api/esteira/aprovar'), 'escrever sim não aprova');
+  // O Aprovar leva a versão do plano que a tela mostrou.
+  await p.locator('.ch-pede [data-k=sim]').click();
+  await p.waitForFunction(() => true); assert.deepEqual(m.posts.find(([r]) => r === '/api/esteira/aprovar')[1], { numero: 3, versao: PLANO.versao });
+  // A do popup ("Falar no chat") usa o mesmo caminho.
+  await p.evaluate(() => document.dispatchEvent(new CustomEvent('tarefa-falar', { detail: { numero: 1, titulo: 'x' } })));
+  assert.equal(await p.locator('#tarefa-ligada span').innerText(), tarefas[0].titulo);
+  assert.deepEqual(m.erros, []);
+});
+
+test('tocar num cartão abre o popup do quadro; sem ele, o quadro com a tarefa', sem, async (t) => {
+  const casa = await subir(t), m = {}, p = await pagina(t, casa, m, { abrir: false });
+  await p.route('**/tarefa-popup.mjs', (r) => r.fulfill({ contentType: 'text/javascript', body: 'export const abrirTarefa = (n, o) => { window.pediu = [n, o.volta.className, o.conversa, typeof o.aoMudar]; };' }));
+  await m.ir(); await p.waitForSelector('.ch-ct');
+  await p.locator('.ch-ct').first().click(); await p.waitForFunction(() => window.pediu);
+  assert.deepEqual(await p.evaluate(() => window.pediu), [1, 'ch-ct td-dev', CHAT, 'function']);
+  const m2 = {}, r = await pagina(t, casa, m2, { abrir: false });
+  await r.route('**/tarefa-popup.mjs', (x) => x.fulfill({ status: 404, body: '' }));
+  await m2.ir(); await r.waitForSelector('.ch-ct'); await r.locator('.ch-ct').nth(1).click();
+  await r.waitForURL('**/quadro?agente=dev&tarefa=2');
+});
+
+test('a segunda visita já abre com o topo e os exemplos do chat, antes da rede', sem, async (t) => {
+  const casa = await subir(t), m = { dados: structuredClone(vazio), semConversas: true }, p = await pagina(t, casa, m, { id: '' });
+  await p.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('revy:conversa:')));
+  let soltar; const espera = new Promise((ok) => { soltar = ok; });
+  await p.route(/\/api\/agentes?($|\?)/, async (r) => { await espera; await r.continue(); });
+  await p.goto(`${casa.url}/conversa?agente=dev`, { waitUntil: 'commit' }); await p.waitForSelector('#tarefas-quadro');
+  const como = () => p.evaluate(() => [document.querySelector('#painel-chat').classList.contains('com-tarefas'), document.querySelector('#chat-titulo').textContent, document.querySelectorAll('.cv-sugestoes button svg').length, document.querySelectorAll('#tarefas-rosto,#tarefas-quadro').length]);
+  assert.deepEqual(await como(), [true, 'Desenvolvedor', 4, 2]);
+  const caixa = () => p.evaluate(() => ['#tarefas-rosto', '#chat-titulo', '#tarefas-quadro', '.cv-sugestoes button'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, Math.round(r.x), Math.round(r.y), Math.round(r.width)]; }));
+  const cedo = await caixa(); soltar(); await p.waitForSelector('#workspace:not(.carregando)', { state: 'attached' }); await p.waitForTimeout(200);
+  assert.deepEqual(await como(), [true, 'Desenvolvedor', 4, 2]); assert.deepEqual(await caixa(), cedo, 'nada pula quando a rede responde');
+  assert.deepEqual(m.erros, []);
+});
+
+test('a mensagem do meio, o Parar e a fila seguem; a ligada espera na fila com o número; a criada no turno entra depois da resposta', sem, async (t) => {
+  const casa = await subir(t), m = { dados: structuredClone(vazio), falas: FALAS.slice(0, 2) }, p = await pagina(t, casa, m);
+  const soltar = []; m.responder = (rota) => (rota === '/api/claude-code/mensagem' ? new Promise((ok) => soltar.push(() => ok({ corpo: { mensagem: `Resposta ${soltar.length}`, modelo: 'claude-code' } }))) : null);
+  await p.locator('#pedido').fill('cria uma tarefa'); await p.locator('#pedido').press('Enter');
+  await p.waitForSelector('.cv-msg.digitando'); assert.equal(await p.locator('#cancelar').isVisible(), true);
+  const nova = T(7, 'Nova', { papeis: ['pm'], estado: 'grill' }); m.dados = { tarefas: [nova], avisos: [criada(nova, 0)], confirmacoes: [] };
+  await p.waitForSelector('.ch-ct'); // a leitura do turno, sem recarregar
+  assert.equal(await p.evaluate(() => document.querySelector('.ch-criadas').previousElementSibling.classList.contains('digitando')), true);
+  await p.locator('.ch-ct').evaluate(() => document.dispatchEvent(new CustomEvent('tarefa-falar', { detail: { numero: 7 } })));
+  await p.locator('#pedido').fill('com cuidado'); await p.locator('#pedido').press('Enter');
+  assert.equal(await p.locator('#fila-envio .cv-fila-item').count(), 1);
+  soltar[0](); await p.waitForFunction(() => document.querySelectorAll('.cv-msg.user').length === 3); 
+  assert.deepEqual(await ordem(p), ['eu', 'dele', 'eu', 'dele', 'cartoes 1', 'eu', 'dele']);
+  soltar[1](); await p.waitForFunction(() => !document.querySelector('.cv-msg.digitando'));
+  const envios = m.posts.filter(([r]) => r === '/api/claude-code/mensagem').map(([, c]) => [c.texto, c.tarefa]);
+  assert.deepEqual(envios, [['cria uma tarefa', undefined], ['com cuidado', 7]]);
+  // Foi e voltou: tudo no mesmo lugar.
+  await p.locator(`#historico [data-id="${OUTRA}"] .hist-abrir`).click(); await p.waitForTimeout(200);
+  await p.locator(`#historico [data-id="${CHAT}"] .hist-abrir`).click(); await p.waitForSelector('.ch-ct');
+  assert.deepEqual(await ordem(p), ['eu', 'dele', 'eu', 'dele', 'cartoes 1', 'eu', 'dele']);
+  assert.deepEqual(m.erros, []);
+});
+
+test('um som por confirmação, também com duas abas, e nenhum pelo que já estava lá', sem, async (t) => {
+  const casa = await subir(t), m = { dados: { ...structuredClone(DADOS), confirmacoes: [conf({ id: 'velha' })] } }, p = await pagina(t, casa, m), q = await pagina(t, casa, m, { ctx: p.context() });
+  // O Chrome sem tela não tem saída de som: um AudioContext de mentira conta as notas.
+  const somar = () => { window.sons = 0; const no = () => ({ connect: (x) => x, start: () => { window.sons++; }, stop() {}, frequency: {}, gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} } }); window.AudioContext = class { state = 'running'; currentTime = 0; destination = {}; resume = async () => {}; createOscillator = no; createGain = no; }; };
+  const chaves = () => p.evaluate(() => Object.keys(localStorage).filter((k) => k === 'revy-sons-vistos').map((k) => [k, localStorage.getItem(k)]).join('|'));
+  await p.evaluate(somar); await q.evaluate(somar);
+  for (const x of [p, q]) await x.locator('.ch-pede h4').click(); // o navegador só libera o áudio depois de um gesto
+  await reler(p); assert.ok((await chaves()).includes('conf-velha'), 'a que já estava lá fica anotada, sem soar');
+  await p.waitForTimeout(2100); // sons a menos de 2 s um do outro viram um só
+  m.dados.confirmacoes.push(conf({ id: 'nova', numero: 1 }));
+  await reler(p); await reler(q); await reler(p); await reler(q);
+  await p.waitForTimeout(700); assert.ok((await chaves()).includes('conf-nova'));
+  assert.equal(await p.evaluate(() => window.sons) + await q.evaluate(() => window.sons), 6, 'as três notas do aviso, uma vez');
+  assert.deepEqual(m.erros, []);
+});
+
+for (const idioma of ['pt', 'en']) for (const tema of ['dark', 'light']) test(`cabe de 320 a 2560 (${idioma}, ${tema}): 0, 1 e 20 tarefas, texto longo, conversa vazia`, sem, async (t) => {
+  const casa = await subir(t), longo = `Título muito comprido ${'com-uma-palavra-sem-espaço'.repeat(6)} e mais texto até não caber em nenhuma linha`;
+  const muitas = Array.from({ length: 20 }, (_, i) => T(i + 1, i % 3 ? `Tarefa número ${i + 1}` : longo, { papeis: [Object.keys(PAPEL)[i % 6]], estado: i % 5 === 4 ? 'travou' : 'fazendo', motivo: i % 5 === 4 ? longo : null, acao: i % 5 === 4 ? { tipo: 'retomar' } : null }));
+  const casos = { zero: vazio, uma: { tarefas: [tarefas[0]], avisos: [criada(tarefas[0], -29.5)], confirmacoes: [] }, vinte: { tarefas: muitas, avisos: muitas.map((x) => criada(x, -29.5)), confirmacoes: [conf({ numero: 1, pergunta: `Aprovar? ${longo}`, texto: longo, titulo: longo, plano: { decisoes: `${longo}\n`.repeat(20), anexos: [{ nome: `${'nome'.repeat(40)}.pdf`, tamanho: 1 }], aviso: longo } })] } };
+  for (const [nome, dados] of Object.entries(casos)) {
+    const m = { dados: structuredClone(dados) }, p = await pagina(t, casa, m, { tema, idioma });
+    for (const largura of [320, 390, 760, 761, 1024, 1440, 1909, 2560]) {
+      await p.setViewportSize({ width: largura, height: largura < 600 ? 844 : 900 }); await p.waitForTimeout(60);
+      assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }, `${nome} ${largura}`);
+    }
+    if (nome === 'vinte') {
+      assert.equal(await p.locator('.ch-ct').count(), 20);
+      for (const largura of [390, 1440]) { await p.setViewportSize({ width: largura, height: 900 }); await p.waitForTimeout(80); await foto(p, `longo-${idioma}-${tema}-${largura}`); }
+      for (let i = 0; i < 3; i++) await p.locator('#tamanho [data-tamanho="1"]').click();
+      for (const largura of [320, 1024]) { await p.setViewportSize({ width: largura, height: 900 }); await p.waitForTimeout(80); assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }, `letra maior ${largura}`); }
+      await p.evaluate(() => document.querySelector('#tamanho [data-tamanho="0"]').click());
+    }
+    assert.deepEqual(m.erros, []); await p.close();
+  }
+  const m = { dados: structuredClone(vazio), semConversas: true }, p = await pagina(t, casa, m, { tema, idioma, id: '' });
+  assert.equal(await p.locator('.cv-sugestoes button').count(), 4);
+  assert.equal(await p.locator('#pedido').getAttribute('placeholder'), idioma === 'en' ? 'New request: what do you want me to do?' : 'Novo pedido: o que você quer que eu faça?');
+  for (const largura of [320, 390, 761, 1440, 2560]) { await p.setViewportSize({ width: largura, height: 844 }); await p.waitForTimeout(60); assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }, `vazia ${largura}`); if ([390, 1440].includes(largura)) await foto(p, `vazia-${idioma}-${tema}-${largura}`); }
+  await p.locator('.cv-sugestoes button').first().click();
+  assert.equal(await p.locator('#pedido').inputValue(), idioma === 'en' ? 'Fix the price on mobile' : 'Conserta o preço no celular');
+  assert.deepEqual(m.erros, []);
+});
+
+test('fotos do dono: 1440 e 390, escuro e claro', { skip: !CHROME || !FOTOS, timeout: 180_000 }, async (t) => {
+  const casa = await subir(t);
+  for (const tema of ['dark', 'light']) for (const [largura, altura] of [[1909, 820], [1440, 900], [390, 844]]) {
+    const p = await pagina(t, casa, {}, { largura, altura, tema }); await p.waitForTimeout(300); await foto(p, `conversa-${tema === 'dark' ? 'escuro' : 'claro'}-${largura}`);
+    if (largura === 390) { await p.locator('.ch-anda summary').click(); await p.waitForTimeout(250); await foto(p, `andando-${tema === 'dark' ? 'escuro' : 'claro'}-390`); }
+    await p.close();
+  }
+});

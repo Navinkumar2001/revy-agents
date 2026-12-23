@@ -104,14 +104,23 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     return linhas.length ? `[Painel: as tarefas desta conversa agora (é informação, não pedido):\n${linhas.join("\n")}]` : "";
   }
 
-  /** O que o claude-code.mjs precisa para um turno neste chat; null com o chat desligado. `porta`: () => a do painel. `rotina`: ver abrirTurno. */
-  function paraOTurno({ pessoa, agente, conversa, porta, escolha, desde, refeito = false, rotina = null }) {
+  /** A tarefa a que o dono ligou a mensagem na tela: { numero, titulo }, ou null sem ligação ou com o chat desligado. A de outra pessoa não existe. */
+  async function ligada({ pessoa, agente, numero }) {
+    if (numero === undefined || numero === null || !agente || !chatLigado(raiz, agente)) return null;
+    if (!Number.isSafeInteger(numero) || numero < 1) throw erro(400, "Tarefa inválida.");
+    const c = await doDono({ pessoa, agente }, numero);
+    return { numero: c.numero, titulo: c.titulo };
+  }
+  const notaDaLigada = (t) => (t ? `[Painel: o dono ligou esta mensagem à tarefa #${t.numero} ${JSON.stringify(soVisivel(t.titulo))} na tela: é dela que ele fala. Isso não aprova nem confirma nada.]` : "");
+
+  /** O que o claude-code.mjs precisa para um turno neste chat; null com o chat desligado. `porta`: () => a do painel. `rotina`: ver abrirTurno. `sobre`: a tarefa ligada. */
+  function paraOTurno({ pessoa, agente, conversa, porta, escolha, desde, refeito = false, rotina = null, sobre = null }) {
     if (!agente || typeof conversa !== "string" || !chatLigado(raiz, agente)) return null;
     const id = conversa.toLowerCase();
     return {
-      nota: () => nota({ pessoa, conversa: id }).catch(() => ""),
+      nota: async () => [await nota({ pessoa, conversa: id }).catch(() => ""), notaDaLigada(sobre)].filter(Boolean).join("\n"),
       abrir: (t) => {
-        const { token, fechar } = abrirTurno({ pessoa, agente, conversa: id, escolha, desde, refeito, rotina, ...t, ...(rotina && { falas: () => [rotina.pedido] }) });
+        const { token, fechar } = abrirTurno({ pessoa, agente, conversa: id, escolha, desde, refeito, rotina, sobre: sobre?.numero ?? null, ...t, ...(rotina && { falas: () => [rotina.pedido] }) });
         return { servidores: configMcpTarefas({ raiz, pessoa, token, porta: porta() }), fechar };
       },
     };
@@ -166,6 +175,8 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
   async function ordenou(t, acao, card) {
     const [fala, ...outras] = t.falas(), ordem = ordemCurta(fala);
     if (ordem?.acao !== acao || ordem.numero !== card.numero || outras.length || t.anexos || t.refeito || t.rotina || t.jaOrdenou) return false;
+    // Ligou a mensagem a uma tarefa e escreveu o número de outra: ele confirma qual é.
+    if (t.sobre && t.sobre !== card.numero) return false;
     // A tarefa mudou depois do que ele via na tela quando escreveu.
     if (new Date(card.atualizado).getTime() > t.viu) return false;
     // Outra pergunta na tela: a resposta pode ser a ela.
@@ -376,7 +387,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
   }
 
   return {
-    abrirTurno, paraOTurno, falou, calou, doTelegram,
+    abrirTurno, paraOTurno, ligada, falou, calou, doTelegram,
     /** A chamada do MCP do Claude Code: vale o token do turno. */
     pelaSessao: (token, nome, args) => chamar(doToken(token), nome, args),
     /** A chamada do gateway, já conferida pelo token do canal: a chave da conversa vem do gancho. */

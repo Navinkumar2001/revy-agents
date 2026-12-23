@@ -38,6 +38,9 @@ export function lerPlano(pasta) {
   };
 }
 
+/** A marca do plano inteiro (decisões, spec, tela e anexos): a tela a manda de volta no Aprovar, e o sim só vale para o que ela mostrou. */
+export const versaoDoPlano = (plano) => createHash("sha256").update(JSON.stringify(plano)).digest("hex").slice(0, 32);
+
 /** Tira do que a etapa escreveu o que a tela não mostra: o dono aprova o que lê, e o Dev lê o mesmo. */
 export function limparPlano(pasta) {
   const { decisoes, spec } = caminhosDoPlano(pasta);

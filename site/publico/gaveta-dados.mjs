@@ -9,8 +9,9 @@ export const CORES = Object.freeze([
   { nome: tx('Rosa'), cor: '#e25c9e' }, { nome: tx('Âmbar'), cor: '#e0a020' }, { nome: tx('Coral'), cor: '#ef6b4d' }, { nome: tx('Grafite'), cor: '#8a8f98' },
 ]);
 const HEX = /^#[0-9a-f]{6}$/i;
-// Sem escolha: azul no agente que trabalha por cards, grafite no resto (a Revy incluída).
-export const corDoAgente = (a) => (typeof a?.cor === 'string' && HEX.test(a.cor) ? a.cor.toLowerCase() : a?.esteira ? '#4f7df3' : '#8a8f98');
+// Sem escolha: azul no agente que trabalha por cards, grafite no resto (a Revy incluída) e no Desenvolvedor com o chat ligado, onde a cor
+// é só a de quem está com a tarefa (chat-tarefas.css).
+export const corDoAgente = (a) => (typeof a?.cor === 'string' && HEX.test(a.cor) ? a.cor.toLowerCase() : a?.esteira && a.esteira.chat !== true ? '#4f7df3' : '#8a8f98');
 export const nomeDaCor = (cor) => CORES.find((c) => c.cor === String(cor).toLowerCase())?.nome ?? tx('Outra');
 
 // O salvar de /api/agentes/salvar com as instruções novas. Esteira, prospecção, papel, grupo, aprende e cor não vão: o servidor

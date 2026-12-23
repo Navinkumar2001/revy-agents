@@ -241,6 +241,16 @@ O que o agente salvou no turno é a pílula recolhida "Memória: 3 salvas" embai
 
 Três raias iguais (Com você, Trabalhando, Na fila) respondem "quem age agora?": mesma largura, mesmo título (Manrope 15px, peso 650, contagem apagada) e superfície um degrau fora do painel, sem contorno, raio 14px. No desktop o painel ocupa a altura da janela (até 1600px de largura) e as raias descem até o fim; com muitos cards rola dentro da raia, com o título fixo, e a página não rola. Cabeçalho compacto: seta de voltar (botão-ícone de 40px, "Voltar à conversa") e "Quadro" no tamanho de título de página; o nome do agente só vai no título da aba. O botão "Terminados N" só existe com card terminado e abre uma quarta raia igual, fechada a cada visita. O card é uma superfície `--raised` (raio 14px, respiro 16px): linha de estado em palavras (cor só em Plano para aprovar, Travou, Pronto para revisar), título em até 3 linhas e rodapé apagado com repo, conta e "há 3 min". Quem trabalha leva um ponto vermelho com onda de luz de gravação (parada com movimento reduzido). Conversas e rotinas sem card ficam numa linha discreta "Também rodando" no rodapé do painel. Até 760px as raias empilham, as vazias somem e a página rola.
 
+### Chat do Desenvolvedor
+
+Com `esteira.chat: true`, e só para o dono, o chat comum mostra as tarefas que saíram dele (`chat-tarefas.mjs` e `.css`, classes `ch-*`). O chat é neutro: a cor do agente do time (`time-do-dev`) aparece só na faixa de 3px do cartão, com o rosto dele. Balão, botão e campo não levam cor.
+
+- **Cartão da tarefa:** entra depois da resposta em que nasceu e fica ali; muda de agente no lugar. Tocar abre o popup da tarefa.
+- **Um pedido por vez:** no fim da conversa, até 640px. "Mais N esperando você" passa ao próximo. Confirmação e pedido da mesma tarefa viram um cartão só. Texto de confirmação vai inteiro e cru, com o botão ao lado; plano comprido rola dentro da caixa dele.
+- **O que anda:** uma linha ("Dev escrevendo o código, parte 3 de 4 · mais 1") que abre a lista.
+- **Mudar:** a tarefa sobe para dentro do campo, com o ×; Esc também solta. A mensagem enviada fica com o título da tarefa em cima.
+- **Topo:** rosto e nome do agente, e "Quadro" com quantos esperam a pessoa.
+
 ### Testes e Conferência na conversa do card
 
 Cada relatório é uma linha recolhida (`.es-recolhe`, raio 14px, 44px de alvo): o sinal ✓ ou ✗ (a única cor), a frase em palavras de gente ("Testes: 16 de 16 passaram", "Conferência: 2 problemas para corrigir"; no card concluído, "Testes: passaram de primeira") e o chevron do plano. Fica na hora em que saiu, entre as mensagens; nunca na ponta. Com falha ou problema grave abre sozinho e mostra só isso, com "Ver todos (n)"; a escolha da pessoa vale por card, etapa e rodada e sobrevive à repintura de 3 s. Sem miniaturas: "Ver prints (12)" fica ao lado da linha, fora do `details`, e abre `/card/<n>/prints` em outra aba. Etapa rodando não desenha bloco: o cartão ao vivo já mostra. O botão de ir ao fim vira "Mensagem nova" quando o conteúdo chega com a pessoa digitando. Nos dois modos (só a seta, 40×40, e com o texto "Mensagem nova") ele tem cantos retos de 8px (`calc(8*var(--u))`), nunca pílula nem círculo.
