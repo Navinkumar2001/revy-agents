@@ -20,7 +20,7 @@ import { nomeDe } from './perfil.mjs';
 import { lerModelos, modeloPorId, cronDoModelo } from '../../ops/agente/modelos-de-agente.mjs';
 import { idiomaDaPessoa } from '../../ops/agente/idioma.mjs';
 import { lerContas } from '../../ops/claude-code/contas.mjs';
-import { seletorDoTipo } from '../../ops/agente/modelo.mjs';
+import { seletorDoTipo, seletoresDosTipos } from '../../ops/agente/modelo.mjs';
 import { CONTA_DA_PROSPECCAO, PROSPECCAO_PADRAO } from '../../ops/prospeccao/config.mjs';
 import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
 import { SKILLS_DA_ETAPA, ETAPAS_NO_AR } from '../../ops/esteira/etapas.mjs';
@@ -101,7 +101,8 @@ export async function baixarMarcasDosModelos({ raiz, env, buscar }) {
 }
 
 // Opções do formulário de agente: contas que o dono pode dar (mais github/navegador se configurados) e personagens.
-export function opcoesDoAgente({ raiz, env, pessoa }) {
+// `claudeCode`: o Claude Code existe neste painel (terminalLigado), como no seletor do chat.
+export function opcoesDoAgente({ raiz, env, pessoa, claudeCode = false }) {
   const marca = (toolkit) => temMarca(raiz, toolkit) ? `/marcas/composio/${toolkit}.svg` : null;
   // Conexões ilegíveis: só o que não depende delas (navegador, timesheet, github do brain) aparece; nada da Composio.
   let { donas, diretas, comEscrita } = { donas: {}, diretas: [], comEscrita: new Set() };
@@ -121,6 +122,8 @@ export function opcoesDoAgente({ raiz, env, pessoa }) {
     modelos,
     // A marca de cada tipo de conta que os modelos citam, para quem ainda não conectou; sem o SVG baixado, a tela usa a inicial.
     marcas: Object.fromEntries(tiposDosModelos(modelos).filter((t) => temMarca(raiz, t)).map((t) => [t, marca(t)])),
+    // As IAs do Novo agente, por tipo de agente: a mesma lista e o mesmo marcado do seletor do chat.
+    seletores: seletoresDosTipos({ env, claudeCode }),
     // Grupos que já existem, para o campo Grupo sugerir (o texto segue livre).
     grupos: gruposExistentes(lerAgentes(raiz)),
     // Desligado, o formulário esconde a ideia "Desenvolver código" (ela criaria um agente com esteira sem rotas).

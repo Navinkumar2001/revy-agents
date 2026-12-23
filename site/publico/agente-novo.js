@@ -1,124 +1,202 @@
-// Tela Novo agente: o formulário de agente-form.mjs à esquerda, a prévia do cartão e o Criar à direita.
-import { locale, tx, txHtml } from './idioma.mjs';
-import { montarFormulario, previaHtml, inicialDoModelo, nomeDoTipo, mexido, marcasDoModelo, avisoDoModelo, citaveis } from '/agente-form.mjs';
-import { avatarHtml, escapar, ajustarAvatares } from '/personagens.mjs';
+// Tela Novo agente: o personagem grande à esquerda e, à direita, dois passos na mesma grade (personagem e trabalho; contas e raciocínio).
+import { locale, tx } from './idioma.mjs';
+import { NOMES_DOS_PERSONAGENS, avisoDoModelo, dadosDoNovo, inicialDoModelo, moldesDoNovo, nomeDoTipo, pastilhaDaConta, textoDoMolde } from '/agente-form.mjs';
+import { escapar } from '/personagens.mjs';
+import { nomeDaConta, nomeDoApp } from '/nomes-contas.mjs';
+import { NOMES_DO_ESFORCO, iconeDoModelo } from '/seletor-modelo.mjs';
+import { familiaDoModelo, maiuscula } from '/chat-forma.mjs';
 import { pegar, enviar } from '/agente-api.mjs';
-import { acaoComEtapas, anelHtml, esperarTela } from '/espera.mjs';
+import { acaoComEtapas, esperarTela } from '/espera.mjs';
+import { mostrarAviso } from '/toast.mjs';
 
-const form = document.getElementById('form'), cartao = document.getElementById('cartao'), criar = document.getElementById('criar'), erro = document.getElementById('erro');
-const falta = document.getElementById('criar-dica'), regiao = document.getElementById('espera');
-
+const $ = (id) => document.getElementById(id);
 let opcoes;
 try { opcoes = await esperarTela(() => pegar('/api/agentes/opcoes')); } catch (e) {
-  form.innerHTML = `<p class="erro" role="alert">${e.status === 403 ? tx('Só o dono cria agentes.') : e.message}</p>`;
-  criar.hidden = true; falta.hidden = true; throw e;
+  $('carrega').innerHTML = `<p class="an-erro" role="alert">${e.status === 403 ? tx('Só o dono cria agentes.') : escapar(e.message)}</p>`;
+  throw e;
 }
 
-function pintar(estado) {
-  cartao.innerHTML = previaHtml(estado, opcoes);
-  ajustarAvatares(cartao);
-  const nome = estado.nome.trim();
-  criar.textContent = nome ? tx`Criar ${nome}` : tx('Criar agente');
-  criar.disabled = !nome; falta.hidden = !!nome;
-}
+// A Revy é sempre o agente principal e não entra; o que vem marcado (ideias) abre a fila.
+const elenco = opcoes.personagens.filter((p) => p !== 'revy').sort((a, b) => (b === 'ideias') - (a === 'ideias')), moldes = moldesDoNovo(opcoes), passos = [...document.querySelectorAll('.an-passo')];
+const X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+const rosto = (p) => `<img class="an-rosto cor-${escapar(p)}" src="/personagens/${escapar(p)}-rosto.png" alt="">`;
+const conta = (id) => opcoes.contas.find((c) => c.id === id);
 
-const nota = document.getElementById('modelo-nota'), barra = document.getElementById('mdl-barra');
-const dlg = document.getElementById('mdl'), lista = document.getElementById('mdl-lista'), busca = document.getElementById('mdl-busca'), q = document.getElementById('mdl-q');
-const vazio = document.getElementById('mdl-vazio'), aviso = document.getElementById('mdl-aviso');
-const modelos = opcoes.modelos ?? [], LIMITE_BUSCA = 12;
-// O formulário abre em branco; um modelo só preenche. `modeloAtual` é o que vai em `modelo` no Criar (é ele que propõe a rotina).
-let modeloAtual = null, pendente = null;
-const melhorar = (corpo, sinal) => enviar('/api/agentes/melhorar', opcoes.csrf, corpo, sinal);
-const f = montarFormulario({ raiz: form, opcoes, inicial: null, aoMudar: pintar, melhorar });
+// A IA é da conversa, não do agente: a lista e o que vem marcado saem do seletor do chat para o tipo dele.
+const seletor = (molde) => opcoes.seletores[molde?.tipo ?? 'comum'];
+const versaoDe = (m) => m?.versaoPadrao ?? m?.versoes?.[0]?.ref ?? null;
+function iaPadrao(molde) {
+  const { modelos, padrao } = seletor(molde), m = modelos.find((x) => x.ref === padrao?.modelo) ?? modelos.find((x) => x.disponivel);
+  return { modelo: m?.ref ?? null, versao: versaoDe(m), esforco: padrao?.esforco ?? m?.padrao ?? null, escolheu: false };
+}
+const vazio = () => ({ passo: 0, personagem: elenco.includes('ideias') ? 'ideias' : elenco[0], nome: '', texto: '', contas: [], aprende: true, molde: null, ...iaPadrao(null) });
 
-const abrirHtml = () => {
-  const rostos = [...new Map(modelos.map((m) => [m.personagem, m])).values()].slice(0, 4);
-  return `<button type="button" class="mdl-abrir" id="mdl-abrir"><span class="mdl-rostos" aria-hidden="true">${rostos.map((m) => avatarHtml({ nome: m.nome, personagem: m.personagem }, 28, 'deco')).join('')}</span>`
-    + txHtml(`<span>Usar um modelo</span><svg class="mdl-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>`);
-};
-const atualHtml = (m) => txHtml`<span class="mdl-atual">${avatarHtml({ nome: m.nome, personagem: m.personagem }, 28, 'deco')}<span>Modelo: <strong>${escapar(m.nome)}</strong></span></span>`
-  + txHtml('<button type="button" class="mdl-bt" id="mdl-trocar">Trocar</button><button type="button" class="mdl-bt" id="mdl-limpar" aria-label="Limpar o modelo">Limpar</button>');
-function pintarBarra() {
-  barra.hidden = !modelos.length;
-  document.querySelector('.duas').classList.toggle('com-modelos', modelos.length > 0);
-  barra.classList.toggle('com-modelo', !!modeloAtual);
-  barra.innerHTML = modeloAtual ? atualHtml(modeloAtual) : abrirHtml();
-  ajustarAvatares(barra);
+// Ir a Conexões no meio não perde o que foi escrito: o rascunho volta uma vez, nesta aba.
+const RASCUNHO = 'revy:agente-novo';
+function rascunho() {
+  try {
+    const r = JSON.parse(sessionStorage.getItem(RASCUNHO)); sessionStorage.removeItem(RASCUNHO);
+    if (!r || typeof r.nome !== 'string' || typeof r.texto !== 'string' || !elenco.includes(r.personagem)) return null;
+    const molde = moldes.find((m) => m.id === r.molde) ?? null, ia = iaPadrao(molde);
+    return { ...vazio(), ...ia, passo: 1, personagem: r.personagem, nome: r.nome, texto: r.texto, molde, aprende: r.aprende !== false, contas: (r.contas ?? []).filter(conta),
+      ...(r.escolheu && seletor(molde).modelos.some((m) => m.ref === r.modelo && m.disponivel) && { modelo: r.modelo, versao: r.versao, esforco: r.esforco, escolheu: true }) };
+  } catch { return null; }
 }
+let e = rascunho() ?? vazio(), naCena = null, esforcosDe = null;
 
-const contasDe = (m) => {
-  const fixas = citaveis(m.contas, opcoes), alguma = citaveis(m.algumaDas, opcoes);
-  if (!fixas.length && !alguma.length) return txHtml('<span class="mdl-contas sem">Não precisa de contas</span>');
-  const fala = [fixas.length && fixas.map(nomeDoTipo).join(tx(' e ')), alguma.length && tx`uma entre ${alguma.map(nomeDoTipo).join(', ')}`].filter(Boolean).join(tx(', mais '));
-  return txHtml`<span class="mdl-contas">${marcasDoModelo(m, opcoes)}</span><span class="so-leitor">Usa ${fala}.</span>`;
-};
-const cartaoDe = (m, i) => `<button type="button" class="mdl-cartao" data-m="${i}">${avatarHtml({ nome: m.nome, personagem: m.personagem }, 56, 'deco')}<span class="txt"><strong>${escapar(m.nome)}</strong><small>${escapar(m.faz)}</small>${contasDe(m)}</span></button>`;
-function pintarLista() {
-  const t = q.value.trim().toLocaleLowerCase(locale);
-  const visiveis = modelos.map((m, i) => [m, i]).filter(([m]) => !t || `${m.nome} ${m.faz}`.toLocaleLowerCase(locale).includes(t));
-  lista.innerHTML = visiveis.map(([m, i]) => cartaoDe(m, i)).join('');
-  vazio.hidden = visiveis.length > 0;
-  ajustarAvatares(lista);
-}
+const modeloAtual = () => seletor(e.molde).modelos.find((m) => m.ref === e.modelo);
+const faltam = () => (e.molde ? inicialDoModelo(e.molde, opcoes) : { faltam: [], faltaAlguma: [] });
+const radio = (valor, rotulo, dentro, extra = '') => `<button type="button" role="radio" data-v="${escapar(valor)}"${rotulo ? ` aria-label="${escapar(rotulo)}"` : ''}${extra}>${dentro}</button>`;
 
-function aplicar(m) {
-  const { inicial, faltam, faltaAlguma } = inicialDoModelo(m, opcoes), texto = avisoDoModelo(faltam, faltaAlguma);
-  modeloAtual = m;
-  f.definir(inicial);
-  // Sem a conta, o modelo ainda funciona: a pessoa liga depois. O aviso diz o que ele usa.
-  nota.hidden = !texto; nota.textContent = texto;
-  pintarBarra();
-  dlg.close();
-  form.querySelector('[data-af=nome]')?.focus();
-}
-function limpar() {
-  // Tira o vínculo com o modelo (o Criar para de mandar `modelo`) e volta ao branco; se a pessoa já mexeu no texto, ele fica.
-  if (!mexido(f.estado(), modeloAtual)) f.definir(null);
-  modeloAtual = null; nota.hidden = true;
-  pintarBarra(); document.getElementById('mdl-abrir')?.focus();
-}
-function abrirGaleria() {
-  pendente = null; aviso.hidden = true; lista.hidden = false; q.value = ''; pintarLista();
-  busca.hidden = modelos.length <= LIMITE_BUSCA;
-  dlg.showModal();
-  (busca.hidden ? lista.querySelector('button') : q)?.focus();
-}
-function escolher(m) {
-  if (!mexido(f.estado(), modeloAtual)) return aplicar(m);
-  // O que a pessoa escreveu não some em silêncio: a pergunta fica dentro da galeria.
-  pendente = m; lista.hidden = true; busca.hidden = true; vazio.hidden = true;
-  document.getElementById('mdl-aviso-p').textContent = tx`${m.nome} vai trocar o nome, o que ele faz, as instruções e as contas que você marcou.`;
-  aviso.hidden = false; document.getElementById('mdl-aviso-sim').focus();
-}
+$('elenco').innerHTML = elenco.map((p) => radio(p, NOMES_DOS_PERSONAGENS[p] ?? p, rosto(p))).join('');
+$('moldes-abrir').hidden = !moldes.length;
+$('moldes').innerHTML = moldes.map((m, i) => `<button type="button" class="an-molde" data-m="${i}">${rosto(m.personagem)}${escapar(m.nome)}</button>`).join('');
 
-if (modelos.length) {
-  pintarBarra();
-  barra.addEventListener('click', (e) => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.id === 'mdl-abrir' || b.id === 'mdl-trocar') abrirGaleria(); else if (b.id === 'mdl-limpar') limpar();
+function marcar(grupo, valor) {
+  const botoes = [...$(grupo).children], algum = botoes.some((b) => b.dataset.v === valor);
+  botoes.forEach((b, i) => { const sim = b.dataset.v === valor; b.setAttribute('aria-checked', String(sim)); b.tabIndex = sim || (!algum && i === 0) ? 0 : -1; });
+}
+function semNome(falta) {
+  $('falta-nome').hidden = !falta;
+  if (falta) $('nome').setAttribute('aria-invalid', 'true'); else $('nome').removeAttribute('aria-invalid');
+}
+function pintarCena() {
+  if (naCena !== e.personagem) {
+    $('cena').classList.remove(`cor-${naCena}`); $('cena').classList.add(`cor-${e.personagem}`);
+    $('boneco').src = `/personagens/${e.personagem}.png`;
+    if (naCena) { $('boneco').classList.remove('pula'); void $('boneco').offsetWidth; $('boneco').classList.add('pula'); }
+    naCena = e.personagem;
+  }
+  $('cena-nome').textContent = e.nome.trim();
+  const cabem = e.contas.length > 5 ? 4 : e.contas.length;
+  $('marcas').innerHTML = e.contas.slice(0, cabem).map((id) => pastilhaDaConta(conta(id))).join('') + (e.contas.length > cabem ? `<span class="an-resto">+${e.contas.length - cabem}</span>` : '');
+}
+function pintarIa() {
+  const { modelos } = seletor(e.molde), m = modeloAtual();
+  $('ias').innerHTML = modelos.map((x) => radio(x.ref, '', `${iconeDoModelo(x.ref, x.nome)}${escapar(x.nome)}`, x.disponivel ? '' : ' aria-disabled="true"')).join('');
+  marcar('ias', e.modelo);
+  $('versoes').hidden = !m?.versoes;
+  $('versoes').innerHTML = (m?.versoes ?? []).map((v) => radio(v.ref, '', escapar(v.nome))).join('');
+  marcar('versoes', e.versao);
+  // As barras só são refeitas quando a lista muda: trocar o esforço anima a cor.
+  const lista = m?.esforcos ?? [], caixa = $('esforcos');
+  if (esforcosDe !== lista.join()) {
+    esforcosDe = lista.join();
+    caixa.innerHTML = lista.map((x) => radio(x, '', `<i></i>${escapar(x === 'off' ? tx('Nenhum') : maiuscula(NOMES_DO_ESFORCO[x] ?? x))}`)).join('');
+    [...caixa.querySelectorAll('i')].forEach((i, n) => i.style.setProperty('height', `${lista.length > 1 ? 16 + (n * 60) / (lista.length - 1) : 76}%`));
+  }
+  caixa.dataset.ia = m ? familiaDoModelo(m.ref, m.nome) : '';
+  marcar('esforcos', e.esforco);
+  [...caixa.children].forEach((b, n) => b.classList.toggle('aceso', n <= lista.indexOf(e.esforco)));
+}
+function pintar() {
+  pintarCena(); pintarIa();
+  passos.forEach((p, i) => { p.hidden = i !== e.passo; });
+  for (const b of $('passos').querySelectorAll('button')) {
+    const i = Number(b.dataset.passo);
+    b.classList.toggle('feito', i <= e.passo);
+    if (i === e.passo) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+  }
+  marcar('elenco', e.personagem);
+  for (const c of ['nome', 'texto']) if ($(c).value !== e[c]) $(c).value = e[c];
+  $('escolhidas').innerHTML = e.contas.map((id) => { const c = conta(id), nome = nomeDaConta(c); return `<div class="an-conta" title="${escapar(nome)}">${pastilhaDaConta(c)}<span>${escapar(c.apelido || nome)}</span><button type="button" data-tirar="${escapar(id)}" aria-label="${escapar(tx`Tirar ${nome}`)}">${X}</button></div>`; }).join('')
+    + faltam().faltam.map((t) => `<a class="an-conta falta" href="/conexoes" data-conectar>${pastilhaDaConta({ toolkit: t, marca: opcoes.marcas?.[t] })}<span>${escapar(tx`Conectar ${nomeDoTipo(t)}`)}</span></a>`).join('');
+  $('contas-abrir').querySelector('span').textContent = $('escolhidas').children.length ? tx('Adicionar') : tx('Adicionar contas');
+  $('aprende').setAttribute('aria-checked', String(e.aprende));
+  $('voltar').hidden = e.passo === 0;
+  const nome = e.nome.trim();
+  if (nome) semNome(false);
+  $('criar').textContent = e.passo === 0 ? tx('Avançar') : nome ? tx`Criar ${nome}` : tx('Criar agente');
+}
+const irPara = (passo) => { e.passo = passo; pintar(); scrollTo({ top: 0 }); };
+
+// Grupo de opções: clique, setas do teclado e uma parada só no Tab.
+function grupo(id, aoEscolher) {
+  const caixa = $(id);
+  const escolher = (b) => {
+    if (b.getAttribute('aria-disabled') === 'true') { mostrarAviso(seletor(e.molde).modelos.find((m) => m.ref === b.dataset.v)?.aviso ?? '', { ms: 6000 }); return; }
+    aoEscolher(b.dataset.v); pintar();
+  };
+  caixa.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b) { escolher(b); caixa.querySelector('[aria-checked=true]')?.focus({ preventScroll: true }); } });
+  caixa.addEventListener('keydown', (ev) => {
+    const lado = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key]; if (!lado) return;
+    ev.preventDefault();
+    const l = [...caixa.children].filter((b) => b.getAttribute('aria-disabled') !== 'true'); if (!l.length) return;
+    const i = l.findIndex((b) => b.getAttribute('aria-checked') === 'true');
+    escolher(l[(i + lado + l.length) % l.length]); caixa.querySelector('[aria-checked=true]')?.focus();
   });
-  lista.addEventListener('click', (e) => { const b = e.target.closest('button[data-m]'); if (b) escolher(modelos[b.dataset.m]); });
-  q.addEventListener('input', pintarLista);
-  document.getElementById('mdl-fechar').addEventListener('click', () => dlg.close());
-  document.getElementById('mdl-aviso-nao').addEventListener('click', () => { pendente = null; aviso.hidden = true; lista.hidden = false; busca.hidden = modelos.length <= LIMITE_BUSCA; pintarLista(); lista.querySelector('button')?.focus(); });
-  document.getElementById('mdl-aviso-sim').addEventListener('click', () => pendente && aplicar(pendente));
+}
+grupo('elenco', (v) => { e.personagem = v; });
+grupo('ias', (v) => {
+  if (v === e.modelo) return;
+  const m = seletor(e.molde).modelos.find((x) => x.ref === v);
+  Object.assign(e, { modelo: v, versao: versaoDe(m), esforco: m.padrao, escolheu: true });
+});
+grupo('versoes', (v) => { e.versao = v; e.escolheu = true; });
+grupo('esforcos', (v) => { e.esforco = v; e.escolheu = true; });
+
+$('passos').addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b) irPara(Number(b.dataset.passo)); });
+$('voltar').addEventListener('click', () => irPara(0));
+$('aprende').addEventListener('click', () => { e.aprende = !e.aprende; pintar(); });
+for (const c of ['nome', 'texto']) $(c).addEventListener('input', () => { e[c] = $(c).value; pintar(); });
+
+function pintarContas() {
+  const q = $('buscar').value.trim().toLocaleLowerCase(locale), foco = document.activeElement?.dataset?.c, { faltam: f, faltaAlguma } = faltam(), aviso = avisoDoModelo(f, faltaAlguma);
+  const achou = opcoes.contas.filter((c) => nomeDaConta(c).toLocaleLowerCase(locale).includes(q));
+  $('buscar').hidden = !opcoes.contas.length;
+  $('aviso-contas').hidden = !aviso; $('aviso-contas').textContent = aviso;
+  $('contas').innerHTML = achou.map((c) => `<button type="button" class="an-opcao" role="switch" data-c="${escapar(c.id)}" aria-checked="${e.contas.includes(c.id)}">${pastilhaDaConta(c)}<b>${c.apelido ? `${escapar(nomeDoApp(c.toolkit))}<span>${escapar(c.apelido)}</span>` : escapar(nomeDaConta(c))}</b><span class="an-chave"></span></button>`).join('')
+    || `<p class="an-nada">${opcoes.contas.length ? tx('Nenhuma conta com esse nome.') : tx('Nenhuma conta conectada ainda.')}</p>`;
+  if (foco) [...$('contas').children].find((b) => b.dataset.c === foco)?.focus({ preventScroll: true });
+}
+$('contas-abrir').addEventListener('click', () => { $('buscar').value = ''; pintarContas(); $('dlg-contas').showModal(); });
+$('buscar').addEventListener('input', pintarContas);
+$('contas').addEventListener('click', (ev) => {
+  const id = ev.target.closest('button')?.dataset.c; if (!id) return;
+  e.contas = e.contas.includes(id) ? e.contas.filter((x) => x !== id) : [...e.contas, id];
+  pintar(); pintarContas();
+});
+$('escolhidas').addEventListener('click', (ev) => {
+  const id = ev.target.closest('button')?.dataset.tirar; if (!id) return;
+  e.contas = e.contas.filter((x) => x !== id); pintar(); $('contas-abrir').focus();
+});
+document.addEventListener('click', (ev) => {
+  if (!ev.target.closest('#conectar, [data-conectar]')) return;
+  try { sessionStorage.setItem(RASCUNHO, JSON.stringify({ ...e, molde: e.molde?.id })); } catch { /* sem armazenamento: só perde o rascunho */ }
+});
+
+$('moldes-abrir').addEventListener('click', () => $('dlg-moldes').showModal());
+$('moldes').addEventListener('click', (ev) => {
+  const m = moldes[ev.target.closest('button')?.dataset.m]; if (!m) return;
+  const antes = e, escreveu = e.nome.trim() !== (e.molde?.nome ?? '') || e.texto.trim() !== (e.molde ? textoDoMolde(e.molde).trim() : '');
+  e = { ...e, ...iaPadrao(m), molde: m, personagem: m.personagem, nome: m.nome, texto: textoDoMolde(m), aprende: m.aprende, contas: inicialDoModelo(m, opcoes).inicial.contas };
+  $('dlg-moldes').close(); pintar(); $('nome').focus();
+  // O que a pessoa escreveu não some em silêncio.
+  if (escreveu) mostrarAviso(tx('Modelo aplicado.'), { ms: 8000, acao: { texto: tx('Desfazer'), fazer: () => { e = { ...antes, passo: e.passo }; pintar(); $('nome').focus(); } } });
+});
+for (const d of document.querySelectorAll('.an-dlg')) {
   // Clique fora fecha, mas só se começou e terminou fora (arrastar texto de dentro para fora não conta).
   let desceuFora = false;
-  dlg.addEventListener('pointerdown', (e) => { desceuFora = e.target === dlg; });
-  dlg.addEventListener('click', (e) => { if (e.target === dlg && desceuFora) dlg.close(); });
+  d.addEventListener('pointerdown', (ev) => { desceuFora = ev.target === d; });
+  d.addEventListener('click', (ev) => { if ((ev.target === d && desceuFora) || ev.target.closest('[data-fechar]')) d.close(); });
 }
 
-criar.addEventListener('click', async () => {
-  const dados = f.estado();
-  f.travar(true); criar.disabled = true; erro.hidden = true;
-  // O anel grande fica em volta do retrato da prévia; a região de status, embaixo, leva só o texto da etapa.
-  const av = cartao.querySelector('.ag-av'), orbita = document.createElement('span');
-  orbita.className = 'orbita'; av.replaceWith(orbita); orbita.append(av); orbita.insertAdjacentHTML('afterbegin', anelHtml());
+$('form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  if ($('tudo').disabled) return;
+  $('erro').hidden = true;
+  if (e.passo === 0) { irPara(1); return; }
+  if (!e.nome.trim()) { irPara(0); semNome(true); $('nome').focus(); return; }
+  const corpo = { dados: dadosDoNovo(e), ...(e.molde && !e.molde.tipo && { modelo: e.molde.id }), ...(e.escolheu && { escolha: { modelo: e.versao ?? e.modelo, ...(e.esforco && { esforco: e.esforco }) } }) };
+  $('tudo').disabled = true; $('pe').hidden = true;
   try {
-    const { id } = await acaoComEtapas(regiao, (pedido) => enviar('/api/agentes/criar', opcoes.csrf, { dados, pedido, ...(modeloAtual && { modelo: modeloAtual.id }) }), { primeira: tx('Guardando o agente…'), anel: false });
+    const { id } = await acaoComEtapas($('espera'), (pedido) => enviar('/api/agentes/criar', opcoes.csrf, { ...corpo, pedido }), { primeira: tx('Guardando o agente…'), manter: true });
     location.assign(`/conversa?agente=${encodeURIComponent(id)}`);
-  } catch (e) {
-    pintar(dados); f.travar(false); criar.disabled = !dados.nome.trim();
-    erro.textContent = e.message; erro.hidden = false;
+  } catch (falha) {
+    $('tudo').disabled = false; $('pe').hidden = false;
+    $('erro').textContent = falha.message; $('erro').hidden = false; $('criar').focus({ preventScroll: true });
   }
 });
+
+$('lados').hidden = false;
+pintar();

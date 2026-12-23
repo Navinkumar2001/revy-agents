@@ -789,7 +789,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         // Quem está no painel (a pessoa da sessão; o login antigo cai no único dono) e se pode mexer nas contas da Composio: só dono.
         const eu = () => sessaoAtual.pessoa ?? estadoDoAgente().dono;
         // Opções do formulário de agente: contas e personagens. O modelo não é do agente, é da conversa.
-        const opcoesAgente = async () => opcoesDoAgente({raiz,env:env ?? process.env,pessoa:eu()});
+        const opcoesAgente = async () => opcoesDoAgente({raiz,env:env ?? process.env,pessoa:eu(),claudeCode:terminalLigado()});
         const podeComposio = () => !sessaoAtual.pessoa || ehDono();
         // Os dois "Melhorar com IA": modelo padrão da conversa, cancela se a tela desistir, registra o custo e não guarda cache.
         const melhoriaComModelo = async (pedir, { esforco } = {}) => {
@@ -1452,6 +1452,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           dono(); if (!ehDono()) throw erro(403,'Só o dono.');
           const { mexidos, ...r } = await aplicarAgente({ raiz, acao: caminho.slice(13), id: dados.id, dados: dados.dados, regenerar, reiniciar: () => reiniciar(['gateway'],{raiz}), agora: agora(), env: env ?? process.env, pessoa: eu(), trabalho: trabalhoDoAgente, pedido: dados.pedido, gravar: gravarNoGit });
           const proposta = caminho === '/api/agentes/criar' && dados.modelo ? await proporRotinaDoModelo({ raiz, pessoa: eu(), agente: r.id, modelo: dados.modelo, agora: agora() }) : null;
+          // A IA escolhida no Novo agente é a da conversa dele, para esta pessoa: a mesma preferência que o seletor do chat grava.
+          if (caminho === '/api/agentes/criar' && dados.escolha) { try { salvarPreferencias(raiz,eu(),{escolha:{...dados.escolha,agente:r.id}}); } catch (e) { console.warn(`agente ${r.id}: a escolha da IA não foi guardada: ${e.message}`); } }
           return json(200,proposta ? { ...r, proposta } : r);
         }
         if (caminho === '/api/conversas/salvar') { const quem = dono(); if (dados.agente && !ehDono()) throw erro(403,'Só o dono.'); return json(200,await conversas.salvar(quem,dados)); }

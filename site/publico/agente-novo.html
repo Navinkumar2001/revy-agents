@@ -13,37 +13,38 @@
 <link rel="apple-touch-icon" href="/icone-apple.png">
 <link rel="stylesheet" href="/casca.css">
 <link rel="stylesheet" href="/painel.css">
-<link rel="stylesheet" href="/equipe.css">
-<link rel="stylesheet" href="/agente-form.css">
-<link rel="stylesheet" href="/agente.css">
+<link rel="stylesheet" href="/agente-novo.css">
 </head>
-<body class="casa agente-pagina">
+<body class="casa an-pagina">
 <!--trilho-->
 <main>
-<div class="duas">
-<section aria-labelledby="t-novo"><h1 id="t-novo">Novo agente</h1>
-<div class="mdl-barra" id="mdl-barra" hidden></div>
-<p class="modelo-nota" id="modelo-nota" hidden></p>
-<div id="form" class="carrega" aria-busy="true"><div class="osso-tela osso-pilha" aria-hidden="true"><div class="osso-bloco"><span class="osso osso-titulo"></span><span class="osso osso-campo"></span></div><div class="osso-bloco"><span class="osso osso-titulo"></span><span class="osso osso-campo"></span><span class="osso osso-caixa"></span></div><div class="osso-bloco"><span class="osso osso-titulo"></span><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span></div><span class="osso osso-chave"></span></div><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span></div><span class="osso osso-chave"></span></div><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span></div><span class="osso osso-chave"></span></div></div></div></div></section>
-<aside class="previa" id="previa" aria-labelledby="t-previa"><h2 id="t-previa">Prévia</h2>
-<div id="cartao" class="carrega" aria-busy="true"><div class="osso-cartao osso-tela" aria-hidden="true"><span class="osso osso-av"></span><span class="osso osso-titulo"></span><span class="osso osso-texto"></span></div></div>
-<div class="aguarde" id="espera" role="status" aria-live="polite"></div>
-<div class="acoes"><button type="button" class="acao pri" id="criar" aria-describedby="criar-dica" disabled>Criar agente</button><a class="acao fantasma" href="/">Cancelar</a></div>
-<p class="falta" id="criar-dica">Escolha um nome para criar.</p>
-<p class="erro" id="erro" role="alert" hidden></p></aside>
+<h1 id="t-novo">Novo agente</h1>
+<div class="carrega" id="carrega" aria-busy="true"><div class="osso-tela an-lados" aria-hidden="true"><span class="osso an-osso-cena"></span><div class="an-osso-form"><span class="osso"></span><span class="osso"></span><span class="osso"></span><span class="osso alto"></span><span class="osso"></span></div></div></div>
+<div class="an-lados" id="lados" hidden>
+<div class="an-cena" id="cena"><div class="an-marcas" id="marcas" aria-hidden="true"></div><img id="boneco" alt=""><p class="an-nome" id="cena-nome"></p></div>
+<form class="an-form" id="form" autocomplete="off" novalidate aria-labelledby="t-novo">
+<fieldset id="tudo">
+<ol class="an-passos" id="passos"><li><button type="button" data-passo="0">Personagem e trabalho</button></li><li><button type="button" data-passo="1">Contas e raciocínio</button></li></ol>
+<div class="an-passo">
+<div><div class="an-linha"><span class="an-rotulo" id="r-personagem">Personagem</span><button type="button" class="an-moldes" id="moldes-abrir" hidden>Modelos prontos<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div><div class="an-elenco" id="elenco" role="radiogroup" aria-labelledby="r-personagem"></div></div>
+<div class="an-campo"><label class="an-rotulo" for="nome">Nome</label><input id="nome" maxlength="40" aria-describedby="falta-nome"><p class="an-falta" id="falta-nome" role="alert" hidden>Dê um nome para criar.</p></div>
+<div class="an-cresce"><label class="an-rotulo" for="texto">O que ele deve fazer?</label><textarea id="texto" maxlength="4000"></textarea></div>
+</div>
+<div class="an-passo" hidden>
+<div><span class="an-rotulo">Contas</span><div class="an-contas"><div class="an-escolhidas" id="escolhidas"></div><button type="button" class="an-mais" id="contas-abrir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span></span></button></div></div>
+<div><div class="an-linha"><span class="an-rotulo" id="r-modelo">IA</span><div class="an-versoes" id="versoes" role="radiogroup" aria-label="Versão do Claude"></div></div><div class="an-ias" id="ias" role="radiogroup" aria-labelledby="r-modelo"></div></div>
+<div class="an-cresce"><span class="an-rotulo" id="r-esforco">Esforço</span><div class="an-esforcos" id="esforcos" role="radiogroup" aria-labelledby="r-esforco"></div></div>
+<button type="button" class="an-aprende" id="aprende" role="switch">Aprende com você<span class="an-chave"></span></button>
+</div>
+<p class="an-erro" id="erro" role="alert" hidden></p>
+<div class="an-pe" id="pe"><button type="button" class="an-voltar" id="voltar">Voltar</button><button class="an-ir" id="criar">Avançar</button></div>
+</fieldset>
+<div class="aguarde an-espera" id="espera" role="status" aria-live="polite"></div>
+</form>
 </div>
 </main>
-<dialog class="mdl vidro" id="mdl" aria-labelledby="mdl-titulo">
-<div class="mdl-in">
-<div class="mdl-topo"><h2 id="mdl-titulo">Escolha um modelo</h2><button type="button" class="mdl-x" id="mdl-fechar" aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-<p class="mdl-sub" id="mdl-sub">Ele preenche o formulário. Você muda o que quiser antes de criar.</p>
-<label class="mdl-busca" id="mdl-busca" hidden><span class="so-leitor">Buscar modelo</span><input type="text" inputmode="search" enterkeyhint="search" id="mdl-q" placeholder="Buscar modelo" autocomplete="off"></label>
-<div class="mdl-lista" id="mdl-lista"></div>
-<p class="mdl-vazio" id="mdl-vazio" role="status" hidden>Nenhum modelo com esse nome.</p>
-<div class="mdl-aviso" id="mdl-aviso" role="alertdialog" aria-labelledby="mdl-aviso-t" aria-describedby="mdl-aviso-p" hidden><h3 id="mdl-aviso-t">Trocar o que você escreveu?</h3><p id="mdl-aviso-p"></p>
-<div class="mdl-bts"><button type="button" class="acao fantasma" id="mdl-aviso-nao">Voltar</button><button type="button" class="acao pri" id="mdl-aviso-sim">Usar o modelo</button></div></div>
-</div>
-</dialog>
+<dialog class="an-dlg" id="dlg-moldes" aria-labelledby="t-moldes"><div class="an-dlg-topo"><h2 id="t-moldes">Modelos prontos</h2><button type="button" class="an-x" data-fechar aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="an-dlg-lista" id="moldes"></div></dialog>
+<dialog class="an-dlg" id="dlg-contas" aria-labelledby="t-contas"><div class="an-dlg-topo"><h2 id="t-contas">Contas</h2><button type="button" class="an-x" data-fechar aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><input id="buscar" type="search" placeholder="Buscar" aria-label="Buscar conta"><p class="an-aviso" id="aviso-contas" hidden></p><div class="an-dlg-lista" id="contas"></div><a class="an-conectar" id="conectar" href="/conexoes">Conectar outra conta</a><button type="button" class="an-ir" data-fechar>Pronto</button></dialog>
 <script type="module" src="/agente-novo.js"></script>
 </body>
 </html>

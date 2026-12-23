@@ -57,71 +57,11 @@ async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvol
   return { p, posts, url };
 }
 
-test('Novo: ideia "Vendas" preenche, o cartão da prévia tem 160px e Criar manda personagem vendas e vai à conversa', { skip: !CHROME, timeout: 60000 }, async t => {
-  const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
-  await p.waitForSelector('.agente-form .ideias-rapidas');
-  assert.equal(await p.locator('h1').textContent(), 'Novo agente');
-  assert.equal(await p.locator('#t-previa').textContent(), 'Prévia');
-  assert.equal(await p.locator('a[aria-current=page]').getAttribute('data-s'), 'equipe');
-  assert.equal(await p.locator('#criar').textContent(), 'Criar agente');
-  assert.equal(await p.locator('#criar').isDisabled(), true);
-  assert.equal(await p.locator('.previa .ag-av').evaluate(e => e.getBoundingClientRect().width), 160);
-  await p.getByRole('button', { name: 'Acompanhar as vendas' }).click();
-  assert.equal(await p.locator('#criar').textContent(), 'Criar Vendas');
-  assert.equal(await p.locator('.previa .ag b').textContent(), 'Vendas');
-  assert.equal(await p.locator('.previa .ag-av').evaluate(e => e.getBoundingClientRect().width), 160);
-  await p.locator('#criar').click();
-  await p.waitForURL(/\/conversa\?agente=vendas$/);
-  assert.equal(posts.length, 1);
-  assert.equal(posts[0].rota, 'criar'); assert.ok(posts[0].csrf);
-  assert.equal(posts[0].corpo.dados.nome, 'Vendas'); assert.equal(posts[0].corpo.dados.personagem, 'vendas');
-});
-
-// O display:contents do Configurar largo vazava para o #form do Novo agente e os cartões encostavam (vão de 0 px).
-test('Novo: cartões com vão, prévia alinhada ao primeiro cartão e o Criar desabilitado diz o que falta, a 1440 e a 390', { skip: !CHROME, timeout: 60000 }, async t => {
-  for (const largura of [1440, 390]) {
-    const { p } = await subir(t, { caminho: '/agentes/novo', largura });
-    await p.waitForSelector('.agente-form .ideias-rapidas');
-    const blocos = await p.locator('.af-bloco').evaluateAll(l => l.map(e => { const r = e.getBoundingClientRect(); return { topo: r.top, fundo: r.bottom }; }));
-    assert.equal(blocos.length, 3);
-    for (let i = 1; i < blocos.length; i++) assert.ok(blocos[i].topo - blocos[i - 1].fundo >= 14, `a ${largura}, vão entre o cartão ${i} e o ${i + 1}: ${blocos[i].topo - blocos[i - 1].fundo}`);
-    if (largura === 1440) {
-      const cartao = await p.locator('#cartao').evaluate(e => e.getBoundingClientRect().top);
-      assert.ok(Math.abs(cartao - blocos[0].topo) <= 1, `prévia (${cartao}) alinhada ao primeiro cartão (${blocos[0].topo})`);
-    }
-    const dica = await p.locator('#criar').getAttribute('aria-describedby');
-    assert.ok(dica, 'o Criar aponta para a dica');
-    assert.equal(await p.locator('#' + dica).textContent(), 'Escolha um nome para criar.');
-    assert.equal(await p.locator('#' + dica).isVisible(), true);
-    await p.locator('[data-af=nome]').fill('Compras');
-    assert.equal(await p.locator('#criar').isDisabled(), false);
-    assert.equal(await p.locator('#' + dica).isVisible(), false);
-  }
-});
-
-test('módulo desenvolvedor desligado: sem a ideia "Desenvolver código" e o Configurar do Desenvolvedor sem as seções da esteira', { skip: !CHROME, timeout: 60000 }, async t => {
-  const ligado = await subir(t, { caminho: '/agentes/novo' });
-  await ligado.p.waitForSelector('.agente-form .ideias-rapidas');
-  assert.equal(await ligado.p.getByRole('button', { name: 'Desenvolver código' }).count(), 1);
-  const novo = await subir(t, { caminho: '/agentes/novo', desenvolvedor: false });
-  await novo.p.waitForSelector('.agente-form .ideias-rapidas');
-  assert.equal(await novo.p.getByRole('button', { name: 'Desenvolver código' }).count(), 0);
-  assert.equal(await novo.p.getByRole('button', { name: 'Acompanhar as vendas' }).count(), 1);
+test('módulo desenvolvedor desligado: o Configurar do Desenvolvedor sem as seções da esteira', { skip: !CHROME, timeout: 60000 }, async t => {
   const conf = await subir(t, { caminho: '/agente?id=desenvolvedor', desenvolvedor: false });
   await conf.p.waitForSelector('.agente-form [data-af=nome]');
   assert.equal(await conf.p.locator('[data-af=nome]').inputValue(), 'Desenvolvedor');
   assert.equal(await conf.p.locator('.esteira-config').count(), 0);
-});
-
-test('Novo: erro do servidor aparece e o botão volta', { skip: !CHROME, timeout: 60000 }, async t => {
-  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: async ctx => { await ctx.unroute('**/api/agentes/criar'); await ctx.route('**/api/agentes/criar', r => r.fulfill({ status: 409, json: { erro: 'Já existe um agente com esse nome.' } })); } });
-  await p.waitForSelector('.agente-form');
-  await p.locator('[data-af=nome]').fill('Finanças');
-  await p.locator('#criar').click();
-  await p.waitForSelector('.previa .erro');
-  assert.equal(await p.locator('.previa .erro').textContent(), 'Já existe um agente com esse nome.');
-  assert.equal(await p.locator('#criar').isDisabled(), false);
-  assert.match(p.url(), /\/agentes\/novo$/);
 });
 
 test('Configurar: grade fechada, conta que sumiu fica .desconectada e não vai no salvar, toast Salvo', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -657,7 +597,7 @@ test('Espera: cada tela mostra o esqueleto, ocupada, até os dados chegarem; dep
   const { p, url } = await subir(t, { caminho: '/perfil', largura: 390, altura: 844 });
   const TELAS = [
     ['/', '/api/agentes', '.eq-item'],
-    ['/agentes/novo', '/api/agentes/opcoes', '#mdl-abrir'],
+    ['/agentes/novo', '/api/agentes/opcoes', '#form'],
     ['/agente?id=financas', '/api/agentes', '#t-config'],
     ['/memoria', '/api/perfil/memoria', '#mem-titulo:visible, #erro:visible'],
     ['/conexoes', '/api/estado', '.catalogo .app:visible, #passo:visible', '#catalogo[aria-busy=true] > .osso-tela'],
@@ -702,33 +642,6 @@ for (const largura of [1280, 390]) test(`Espera: o esqueleto do Configurar a ${l
   await p.locator('#onde-falar .canal h4').first().waitFor();
   const topoCartao = await p.locator('#config > #onde-falar:visible, #config > .bloco').first().evaluate((e) => e.getBoundingClientRect().top);
   assert.ok(Math.abs(topoOsso - topoCartao) <= 16, `esqueleto em ${topoOsso}px, cartão em ${topoCartao}px`);
-});
-
-test('Espera: Criar mostra o anel e a etapa do servidor com o formulário travado; a recusa tira o anel, mostra o erro e destrava', { skip: !CHROME, timeout: 60000 }, async t => {
-  const etapa = { atual: null }, { segura, soltar } = segurar(); let corpo;
-  const { p } = await subir(t, { caminho: '/agentes/novo', largura: 390, altura: 844, rotas: async (ctx) => {
-    await andamento(ctx, etapa);
-    await ctx.route('**/api/agentes/criar', async (r) => { corpo = r.request().postDataJSON(); await segura; await r.fulfill({ status: 500, json: { erro: 'O gateway recusou o agente novo; nada foi salvo.' } }); });
-  } });
-  await p.getByRole('button', { name: 'Acompanhar as vendas' }).click();
-  await p.locator('#criar').click();
-  const regiao = p.locator('#espera');
-  assert.equal(await regiao.getAttribute('role'), 'status'); assert.equal(await regiao.getAttribute('aria-live'), 'polite');
-  await regiao.getByText('Guardando o agente…').waitFor();
-  assert.equal(await p.locator('.previa .orbita .anel').isVisible(), true);
-  assert.equal(await p.locator('#form [data-af=nome]').isDisabled(), true);
-  assert.equal(await p.locator('#criar').isDisabled(), true);
-  etapa.atual = { chave: 'validar', texto: 'Validando com o gateway…' };
-  await regiao.getByText('Validando com o gateway…').waitFor();
-  await regiao.getByText('O gateway confere a config inteira antes de ligar o agente.').waitFor();
-  assert.equal(await vaza(p), false, 'o anel vaza a 390');
-  assert.match(corpo.pedido, /^[A-Za-z0-9-]{8,64}$/);
-  soltar();
-  await p.locator('#erro').getByText('O gateway recusou o agente novo; nada foi salvo.').waitFor();
-  assert.equal(await p.locator('.anel').count(), 0);
-  assert.equal(await regiao.textContent(), '');
-  assert.equal(await p.locator('#form [data-af=nome]').isDisabled(), false);
-  assert.equal(await p.locator('#criar').isDisabled(), false);
 });
 
 test('Espera: Salvar no Configurar mostra o anel com a etapa e trava até a resposta', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -808,46 +721,6 @@ test('Configurar: a chave Aprende com você começa desligada, liga, salva e man
   assert.equal(await chaveDev.getAttribute('aria-checked'), 'false');
 });
 
-test('Novo agente: a chave já vem marcada, desmarcar vale, e a ideia do Desenvolvedor mantém a chave', { skip: !CHROME, timeout: 60000 }, async t => {
-  const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
-  const chave = p.locator('[data-aprende]');
-  await chave.waitFor();
-  assert.equal(await chave.getAttribute('aria-checked'), 'true');
-  await p.getByRole('button', { name: 'Acompanhar as vendas' }).click();
-  assert.equal(await chave.getAttribute('aria-checked'), 'true');
-  await chave.scrollIntoViewIfNeeded();
-  await fotoAprende(p, 'aprende-novo-agente.png');
-  await p.getByRole('button', { name: 'Desenvolver código' }).click();
-  assert.equal(await p.locator('[data-af="aprende-bloco"]').isVisible(), true);
-  assert.equal(await chave.getAttribute('aria-checked'), 'true');
-  await p.getByRole('button', { name: 'Acompanhar as vendas' }).click();
-  await chave.click();
-  assert.equal(await chave.getAttribute('aria-checked'), 'false');
-  await p.locator('#criar').click();
-  await p.waitForURL(/\/conversa\?agente=vendas$/);
-  assert.equal(posts[0].corpo.dados.aprende, false);
-});
-
-test('Novo: Papel e Grupo perto do nome, com dica, sugestão dos grupos que existem, e vão no Criar', { skip: !CHROME, timeout: 60000 }, async t => {
-  const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
-  await p.waitForSelector('.agente-form .ideias-rapidas');
-  const papel = p.getByLabel('Papel'), grupo = p.getByLabel('Grupo');
-  assert.equal(await papel.getAttribute('maxlength'), '20');
-  assert.equal(await grupo.getAttribute('maxlength'), '30');
-  assert.match(await p.locator('#af-papel-dica').textContent(), /Etiqueta curta/);
-  assert.match(await p.locator('#af-grupo-dica').textContent(), /mesmo grupo/);
-  assert.equal(await grupo.getAttribute('list'), 'af-grupos');
-  assert.deepEqual(await p.locator('#af-grupos option').evaluateAll(l => l.map(o => o.value)), ['Trabalho']);
-  // Perto do nome: na mesma coluna, logo depois do "O que ele faz", antes das instruções.
-  const y = async (l) => (await l.boundingBox()).y;
-  assert.ok(await y(papel) > await y(p.locator('[data-af=faz]')) && await y(papel) < await y(p.locator('[data-af=instrucoes]')));
-  await p.locator('[data-af=nome]').fill('Compras');
-  await papel.fill('Comprador'); await grupo.fill('Loja');
-  await p.locator('#criar').click();
-  await p.waitForURL(/\/conversa\?agente=/);
-  assert.equal(posts[0].corpo.dados.papel, 'Comprador'); assert.equal(posts[0].corpo.dados.grupo, 'Loja');
-});
-
 test('Configurar: Papel e Grupo vêm preenchidos e salvam; a Revy não tem o campo Grupo', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=financas' });
   await p.waitForSelector('.agente-form [data-af=nome]');
@@ -866,123 +739,195 @@ test('Configurar: Papel e Grupo vêm preenchidos e salvam; a Revy não tem o cam
   assert.equal(await revy.p.getByLabel('Grupo').count(), 0);
 });
 
-test('foto novo-agente-campos', { skip: !CHROME || !process.env.FOTOS, timeout: 60000 }, async t => {
-  const { p } = await subir(t, { caminho: '/agentes/novo', largura: 1440, altura: 1000, escuro: true });
-  await p.waitForSelector('.agente-form .ideias-rapidas');
-  await p.getByRole('button', { name: 'Organizar minha agenda' }).click();
-  await p.getByLabel('Papel').fill('Secretária'); await p.getByLabel('Grupo').fill('Trab');
-  await p.waitForTimeout(400);
-  await p.screenshot({ path: join(process.env.FOTOS, 'inicio-novo-agente.png') });
+// Novo agente (23 dez 2026): dois passos na mesma grade.
+const passo2 = (p) => p.getByRole('button', { name: 'Contas e raciocínio' }).click();
+const criarNo = async (p) => { if ((await p.locator('#criar').textContent()) === 'Avançar') await p.locator('#criar').click(); await p.locator('#criar').click(); };
+const ENV_IA = { OPENCODE_API_KEY: 'x' };
+
+test('Novo: escolher personagem, escrever e criar manda o texto inteiro, a primeira frase no cartão e vai à conversa', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agentes/novo', env: ENV_IA });
+  await p.locator('#form').waitFor();
+  assert.equal(await p.locator('h1').textContent(), 'Novo agente');
+  assert.equal(await p.locator('a[aria-current=page]').getAttribute('data-s'), 'equipe');
+  assert.equal(await p.locator('#elenco [role=radio]').count(), 9);
+  assert.equal(await p.locator('#elenco [data-v=revy]').count(), 0, 'a Revy é sempre o agente principal');
+  await p.locator('#elenco [data-v=vendas]').click();
+  assert.match(await p.locator('#boneco').getAttribute('src'), /vendas\.png$/);
+  await p.keyboard.press('ArrowRight');
+  assert.equal(await p.locator('#elenco [aria-checked=true]').getAttribute('data-v'), 'divulgacao');
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.v), 'divulgacao');
+  await p.getByLabel('Nome').fill('Compras');
+  await p.getByLabel('O que ele deve fazer?').fill('Cuida das compras da casa. Pergunta antes de gastar.\nNunca compra sozinho.');
+  await criarNo(p);
+  await p.waitForURL(/\/conversa\?agente=vendas$/); // o id vem da rota interceptada
+  assert.ok(posts[0].csrf);
+  const { pedido, ...corpo } = posts[0].corpo;
+  assert.match(pedido, /^[A-Za-z0-9-]{8,64}$/);
+  assert.deepEqual(corpo, { dados: { nome: 'Compras', personagem: 'divulgacao', faz: 'Cuida das compras da casa.', instrucoes: 'Cuida das compras da casa. Pergunta antes de gastar.\nNunca compra sozinho.', contas: [], aprende: true } }, 'sem mexer na IA, nada de escolha');
 });
 
-// Troca a lista de modelos que o servidor manda (`n` modelos simulados) ou tira todos (`n = 0`).
-const comModelos = (n) => (ctx) => ctx.route((u) => u.pathname === '/api/agentes/opcoes', async (r) => {
-  const j = await (await r.fetch()).json();
-  if (n !== undefined) j.modelos = Array.from({ length: n }, (_, i) => ({ id: `m${i}`, nome: `Modelo ${i + 1}`, faz: `Faz a tarefa número ${i + 1} sozinho.`, personagem: j.personagens[i % j.personagens.length], instrucoes: `Instruções ${i + 1}.`, contas: i % 3 === 0 ? [] : ['gmail', 'googlecalendar', 'instagram'].slice(0, (i % 3) + 1), aprende: true }));
-  r.fulfill({ json: j });
-});
-
-test('Novo: abre direto no formulário em branco com o atalho "Usar um modelo"; sem Começar do zero', { skip: !CHROME, timeout: 60000 }, async t => {
-  const { p } = await subir(t, { caminho: '/agentes/novo' });
-  await p.locator('#mdl-abrir').waitFor();
-  assert.equal(await p.locator('[data-af=nome]').inputValue(), '');
-  assert.equal(await p.locator('#previa').isVisible(), true);
-  assert.equal(await p.getByRole('button', { name: 'Começar do zero' }).count(), 0);
-  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), false);
-  assert.equal((await p.locator('#mdl-abrir').boundingBox()).height >= 44, true);
-});
-
-test('Novo: a galeria mostra rosto, nome, o que faz e as contas; escolher preenche, foca o nome e Criar manda o modelo', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Novo: dá para ir a Contas e raciocínio sem escrever nada; sem nome, o Criar volta ao campo e avisa', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
-  await p.locator('#mdl-abrir').click();
-  await p.locator('.mdl-cartao').first().waitFor();
-  assert.deepEqual(await p.locator('.mdl-cartao strong').allTextContents(), ['Anúncios', 'Apresentações', 'Instagram', 'Lembretes', 'Pesquisador', 'Propostas', 'Reuniões', 'Secretária', 'Tarefas e projetos']);
-  assert.equal(await p.locator('#mdl-busca').isVisible(), false);
-  assert.ok(await p.locator('.mdl-cartao').first().locator('.ag-av img').count());
-  assert.ok(await p.locator('.mdl-cartao', { hasText: 'Secretária' }).locator('.brand-chip').count() >= 1);
-  await p.getByRole('button', { name: /Secretária/ }).click();
-  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), false);
-  assert.equal(await p.evaluate(() => document.activeElement?.dataset.af), 'nome');
-  assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Secretária');
-  assert.match(await p.locator('[data-af=faz]').inputValue(), /resumo da manhã/);
-  assert.match(await p.locator('[data-af=instrucoes]').inputValue(), /Resumo da manhã/);
-  // A Ana tem o Gmail dela (gmail_a) e nenhuma agenda: o Gmail vem marcado e o aviso cita só a Google Agenda.
+  await passo2(p);
+  assert.equal(await p.locator('#contas-abrir').isVisible(), true);
+  await p.locator('#criar').click();
+  assert.equal(await p.locator('#falta-nome').isVisible(), true);
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'nome');
+  assert.equal(posts.length, 0);
+  await p.getByLabel('Nome').fill('X');
+  assert.equal(await p.locator('#falta-nome').isVisible(), false);
+  assert.equal(await p.getByLabel('Nome').getAttribute('aria-invalid'), null);
+});
+
+test('Novo: os dois passos têm títulos, campos e botão na mesma altura, com ou sem contas, em qualquer IA e largura', { skip: !CHROME, timeout: 120000 }, async t => {
+  for (const largura of [1920, 1440, 1000, 390]) {
+    const { p } = await subir(t, { caminho: '/agentes/novo', largura, env: ENV_IA });
+    await p.locator('#form').waitFor();
+    const medir = () => p.evaluate(() => {
+      const y = (e) => Math.round(e.getBoundingClientRect().top + scrollY), passo = document.querySelector('.an-passo:not([hidden])');
+      return { titulos: [...passo.querySelectorAll('.an-rotulo')].map(y), campos: [...passo.querySelectorAll('.an-elenco,.an-contas,#nome,#ias,#texto,#esforcos')].map(y), botao: y(document.querySelector('#criar')) };
+    });
+    const antes = await medir();
+    assert.equal(antes.titulos.length, 3); assert.equal(antes.campos.length, 3);
+    await passo2(p); assert.deepEqual(await medir(), antes, `${largura}: vazio`);
+    await p.locator('#contas-abrir').click(); await p.locator('[data-c=gmail_a]').click(); await p.locator('#dlg-contas .an-ir').click();
+    assert.deepEqual(await medir(), antes, `${largura}: com conta`);
+    for (const ia of await p.locator('#ias [role=radio]:not([aria-disabled=true])').all()) { await ia.click(); assert.deepEqual(await medir(), antes, `${largura}: ${await ia.textContent()}`); }
+    assert.equal(await vaza(p), false, `${largura}: rolagem lateral`);
+  }
+});
+
+test('Novo: contas entram e saem pela janela e pela etiqueta, com busca; a conta de outra pessoa não aparece', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agentes/novo', env: ENV_CONTAS });
+  await p.getByLabel('Nome').fill('Compras'); await passo2(p);
+  assert.equal((await p.locator('#contas-abrir').textContent()).trim(), 'Adicionar contas');
+  await p.locator('#contas-abrir').click();
+  assert.equal(await p.locator('[data-c=gmail_x]').count(), 0);
+  await p.locator('#buscar').fill('gma');
+  assert.equal(await p.locator('#contas [role=switch]').count(), 1);
+  await p.locator('[data-c=gmail_a]').click();
   assert.equal(await p.locator('[data-c=gmail_a]').getAttribute('aria-checked'), 'true');
-  assert.match(await p.locator('#modelo-nota').textContent(), /Google Agenda/);
-  assert.match(await p.locator('.mdl-atual').textContent(), /Modelo: Secretária/);
-  await p.locator('#criar').click();
-  await p.waitForURL(/\/conversa\?agente=/);
-  assert.equal(posts[0].corpo.modelo, 'secretaria'); assert.equal(posts[0].corpo.dados.nome, 'Secretária');
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.c), 'gmail_a');
+  await p.locator('#buscar').fill('zzz');
+  assert.match(await p.locator('#contas').textContent(), /Nenhuma conta com esse nome/);
+  await p.locator('#dlg-contas .an-ir').click();
+  assert.equal(await p.locator('.an-conta').count(), 1);
+  assert.equal((await p.locator('#contas-abrir').textContent()).trim(), 'Adicionar');
+  await p.locator('.an-conta button').click();
+  assert.equal(await p.locator('.an-conta').count(), 0);
+  await p.locator('#contas-abrir').click(); await p.locator('[data-c=gmail_a]').click(); await p.locator('#dlg-contas .an-ir').click();
+  await criarNo(p); await p.waitForURL(/\/conversa\?agente=/);
+  assert.deepEqual(posts[0].corpo.dados.contas, ['gmail_a']);
 });
 
-test('Novo: Limpar tira o modelo e o aviso, e Criar não manda modelo', { skip: !CHROME, timeout: 60000 }, async t => {
-  const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
-  await p.locator('#mdl-abrir').click(); await p.getByRole('button', { name: /Secretária/ }).click();
-  await p.getByRole('button', { name: 'Limpar o modelo' }).click();
-  assert.equal(await p.locator('#modelo-nota').isVisible(), false);
-  assert.equal(await p.evaluate(() => document.activeElement?.id), 'mdl-abrir');
-  assert.equal(await p.locator('[data-af=nome]').inputValue(), ''); // sem mexer, volta ao branco
-  await p.locator('[data-af=nome]').fill('Vendas');
-  await p.locator('#criar').click();
-  await p.waitForURL(/\/conversa\?agente=/);
-  assert.equal('modelo' in posts[0].corpo, false);
+test('Novo: ir a Conexões e voltar traz o que foi escrito, uma vez só', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, url } = await subir(t, { caminho: '/agentes/novo' });
+  await p.getByLabel('Nome').fill('Compras'); await p.getByLabel('O que ele deve fazer?').fill('Compra pão.');
+  await p.locator('#elenco [data-v=agenda]').click(); await passo2(p);
+  await p.locator('#contas-abrir').click(); await p.locator('#conectar').click();
+  await p.waitForURL(/\/conexoes/);
+  await p.goto(url + '/agentes/novo'); await p.locator('#form').waitFor();
+  assert.equal(await p.locator('#contas-abrir').isVisible(), true, 'volta no passo das contas');
+  await p.locator('#voltar').click();
+  assert.equal(await p.getByLabel('Nome').inputValue(), 'Compras');
+  assert.equal(await p.getByLabel('O que ele deve fazer?').inputValue(), 'Compra pão.');
+  assert.equal(await p.locator('#elenco [aria-checked=true]').getAttribute('data-v'), 'agenda');
+  await p.reload(); await p.locator('#form').waitFor();
+  assert.equal(await p.getByLabel('Nome').inputValue(), '');
 });
 
-test('Novo: com texto já escrito, escolher pergunta dentro da galeria; Voltar mantém, Usar o modelo troca; Trocar sem mexer não pergunta', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Novo: IA com os esforços de cada uma; a que não tem chave fica apagada e diz o que falta; a escolha vai no Criar', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agentes/novo', env: ENV_IA });
+  await p.getByLabel('Nome').fill('Compras'); await passo2(p);
+  assert.deepEqual(await p.locator('#ias [role=radio]').allTextContents(), ['DeepSeek', 'Ember', 'Claude']);
+  assert.equal(await p.locator('#ias [aria-checked=true]').textContent(), 'DeepSeek');
+  assert.deepEqual(await p.locator('#esforcos [role=radio]').allTextContents(), ['Nenhum', 'Baixo', 'Alto', 'Máximo']);
+  assert.equal(await p.locator('#esforcos [aria-checked=true]').textContent(), 'Máximo');
+  const claude = p.locator('#ias [role=radio]', { hasText: 'Claude' });
+  if (await claude.getAttribute('aria-disabled') === 'true') {
+    await claude.click(); await p.locator('.toast').getByText(/Falta entrar no Claude/).waitFor();
+    assert.equal(await p.locator('#ias [aria-checked=true]').textContent(), 'DeepSeek');
+  }
+  await p.locator('#esforcos [role=radio]', { hasText: 'Baixo' }).click();
+  await criarNo(p); await p.waitForURL(/\/conversa\?agente=/);
+  assert.deepEqual(posts[0].corpo.escolha, { modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'low' });
+});
+
+test('Novo: modelos prontos: Desenvolvedor e Prospecção só com o módulo; escolher preenche, e o Criar manda o tipo ou o modelo', { skip: !CHROME, timeout: 90000 }, async t => {
+  const todos = await subir(t, { caminho: '/agentes/novo', prospeccao: true });
+  await todos.p.locator('#moldes-abrir').click();
+  assert.deepEqual((await todos.p.locator('.an-molde').allTextContents()).slice(0, 3), ['Desenvolvedor', 'Prospecção', 'Nutricionista']);
+  await todos.p.locator('.an-molde', { hasText: 'Desenvolvedor' }).click();
+  assert.equal(await todos.p.locator('#dlg-moldes').evaluate((d) => d.open), false);
+  assert.equal(await todos.p.evaluate(() => document.activeElement.id), 'nome');
+  assert.equal(await todos.p.getByLabel('Nome').inputValue(), 'Desenvolvedor');
+  assert.match(await todos.p.locator('#boneco').getAttribute('src'), /trabalho\.png$/);
+  await passo2(todos.p);
+  assert.equal(await todos.p.locator('#ias [aria-checked=true]').textContent(), 'Claude');
+  assert.equal(await todos.p.locator('#versoes [role=radio]').count(), 4);
+  await criarNo(todos.p); await todos.p.waitForURL(/\/conversa\?agente=/);
+  assert.deepEqual(todos.posts[0].corpo.dados.esteira, {}); assert.equal('modelo' in todos.posts[0].corpo, false);
+  assert.match(todos.posts[0].corpo.dados.faz, /até a PR/);
+
+  const { p, posts } = await subir(t, { caminho: '/agentes/novo', desenvolvedor: false });
+  await p.locator('#moldes-abrir').click();
+  const nomes = await p.locator('.an-molde').allTextContents();
+  assert.equal(nomes[0], 'Nutricionista'); assert.equal(nomes.includes('Desenvolvedor'), false); assert.equal(nomes.includes('Prospecção'), false);
+  await p.locator('.an-molde', { hasText: 'Secretária' }).click();
+  await passo2(p);
+  // A Ana tem o Gmail e nenhuma agenda: o Gmail entra e a agenda aparece como o que falta conectar.
+  assert.equal(await p.locator('.an-conta:not(.falta)').count(), 1);
+  assert.equal(await p.locator('.an-conta.falta span:last-child').textContent(), 'Conectar Google Agenda');
+  await criarNo(p); await p.waitForURL(/\/conversa\?agente=/);
+  assert.equal(posts[0].corpo.modelo, 'secretaria'); assert.match(posts[0].corpo.dados.faz, /resumo da manhã/); assert.match(posts[0].corpo.dados.instrucoes, /Resumo da manhã/);
+});
+
+test('Novo: modelo por cima do que a pessoa escreveu tem Desfazer; trocar de modelo sem mexer não', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p } = await subir(t, { caminho: '/agentes/novo' });
-  await p.locator('[data-af=nome]').fill('Meu agente');
-  await p.locator('#mdl-abrir').click(); await p.getByRole('button', { name: /Lembretes/ }).click();
-  assert.equal(await p.locator('#mdl-aviso').isVisible(), true);
-  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), true);
-  assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Meu agente');
-  await p.getByRole('button', { name: 'Voltar' }).click();
-  assert.equal(await p.locator('#mdl-aviso').isVisible(), false);
-  assert.equal(await p.locator('.mdl-cartao').count(), 9); await fotoAprende(p, 'galeria-real.png');
-  await p.getByRole('button', { name: /Lembretes/ }).click();
-  await p.getByRole('button', { name: 'Usar o modelo' }).click();
-  assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Lembretes');
-  await p.getByRole('button', { name: 'Trocar' }).click(); await p.getByRole('button', { name: /Secretária/ }).click();
-  assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Secretária');
-  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), false);
+  await p.getByLabel('Nome').fill('Meu agente');
+  await p.locator('#moldes-abrir').click(); await p.locator('.an-molde', { hasText: 'Lembretes' }).click();
+  assert.equal(await p.getByLabel('Nome').inputValue(), 'Lembretes');
+  await p.getByRole('button', { name: 'Desfazer' }).click();
+  assert.equal(await p.getByLabel('Nome').inputValue(), 'Meu agente');
+  await p.getByLabel('Nome').fill('');
+  await p.locator('#moldes-abrir').click(); await p.locator('.an-molde', { hasText: 'Lembretes' }).click();
+  await p.locator('#moldes-abrir').click(); await p.locator('.an-molde', { hasText: 'Secretária' }).click();
+  assert.equal(await p.getByLabel('Nome').inputValue(), 'Secretária');
+  assert.equal(await p.getByRole('button', { name: 'Desfazer' }).count(), 0);
 });
 
-test('Novo: Esc e clique fora fecham a galeria e o foco volta ao atalho; com 15 modelos aparece a busca', { skip: !CHROME, timeout: 60000 }, async t => {
-  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: comModelos(15) });
-  await p.locator('#mdl-abrir').click();
-  await p.locator('#mdl-q').waitFor();
-  assert.equal(await p.locator('.mdl-cartao').count(), 15);
-  await p.locator('#mdl-q').fill('modelo 1');
-  assert.equal(await p.locator('.mdl-cartao').count(), 7); // 1, 10 a 15
-  await p.locator('#mdl-q').fill('zzz');
-  assert.equal(await p.locator('#mdl-vazio').isVisible(), true);
-  await p.keyboard.press('Escape');
-  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), false);
-  assert.equal(await p.evaluate(() => document.activeElement?.id), 'mdl-abrir');
-  await p.locator('#mdl-abrir').click();
-  await p.mouse.click(5, 5);
-  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), false);
-  assert.equal(await p.evaluate(() => document.activeElement?.id), 'mdl-abrir');
+test('Espera: Criar mostra o anel e a etapa do servidor com o formulário travado; a recusa tira o anel, mostra o erro e destrava', { skip: !CHROME, timeout: 60000 }, async t => {
+  const etapa = { atual: null }, { segura, soltar } = segurar();
+  const { p } = await subir(t, { caminho: '/agentes/novo', largura: 390, altura: 844, rotas: async (ctx) => {
+    await andamento(ctx, etapa);
+    await ctx.route('**/api/agentes/criar', async (r) => { await segura; await r.fulfill({ status: 500, json: { erro: 'O gateway recusou o agente novo; nada foi salvo.' } }); });
+  } });
+  await p.getByLabel('Nome').fill('Compras');
+  await criarNo(p);
+  const regiao = p.locator('#espera');
+  assert.equal(await regiao.getAttribute('role'), 'status');
+  await regiao.getByText('Guardando o agente…').waitFor();
+  assert.equal(await regiao.locator('.anel').isVisible(), true);
+  assert.equal(await p.locator('#aprende').isDisabled(), true);
+  etapa.atual = { chave: 'validar', texto: 'Validando com o gateway…' };
+  await regiao.getByText('Validando com o gateway…').waitFor();
+  assert.equal(await vaza(p), false, 'o anel vaza a 390');
+  soltar();
+  await p.locator('#erro').getByText('O gateway recusou o agente novo; nada foi salvo.').waitFor();
+  assert.equal(await regiao.textContent(), '');
+  assert.equal(await p.locator('#criar').isDisabled(), false);
+  assert.equal(await p.locator('#criar').textContent(), 'Criar Compras');
 });
 
-test('Novo: sem modelos no servidor o atalho não aparece e o formulário segue igual', { skip: !CHROME, timeout: 60000 }, async t => {
-  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: comModelos(0) });
-  await p.locator('[data-af=nome]').waitFor();
-  assert.equal(await p.locator('#mdl-barra').isVisible(), false);
-});
-
-test('Novo: modelo com algumaDas mostra até 4 marcas com "+N" e, sem nenhuma dessas contas, avisa pedindo uma delas', { skip: !CHROME, timeout: 60000 }, async t => {
-  const rotas = (ctx) => ctx.route((u) => u.pathname === '/api/agentes/opcoes', async (r) => {
-    const j = await (await r.fetch()).json();
-    j.modelos = [{ id: 'tarefas', nome: 'Tarefas', faz: 'Cuida da lista de tarefas.', personagem: 'trabalho', instrucoes: 'Anote.', contas: ['gmail'], algumaDas: ['excel', 'googlesheets', 'notion', 'trello'], aprende: true }];
-    r.fulfill({ json: j });
-  });
-  const { p } = await subir(t, { caminho: '/agentes/novo', rotas });
-  await p.locator('#mdl-abrir').click();
-  assert.equal(await p.locator('.mdl-cartao .brand-chip').count(), 3);
-  assert.equal((await p.locator('.mdl-mais').textContent()).trim(), '+2');
-  await p.getByRole('button', { name: /Tarefas/ }).click();
-  assert.equal(await p.locator('#modelo-nota').textContent(), 'Este modelo usa Excel, Google Sheets, Notion ou Trello. Conecte um deles em Conexões.');
-  assert.equal(await p.locator('[data-c=gmail_a]').getAttribute('aria-checked'), 'true');
+test('Novo: prints', { skip: !CHROME || !process.env.AGENTE_FOTOS, timeout: 180000 }, async t => {
+  for (const [largura, altura, escuro] of [[1440, 860, false], [1440, 860, true], [390, 844, false]]) {
+    const { p } = await subir(t, { caminho: '/agentes/novo', largura, altura, escuro, prospeccao: true, env: { ...ENV_IA, ...ENV_CONTAS } });
+    const nome = `novo-${largura}-${escuro ? 'escuro' : 'claro'}`, foto = async (n) => { await p.waitForTimeout(500); await fotoAprende(p, `${nome}-${n}.png`); };
+    await p.locator('#form').waitFor(); await foto(1);
+    await p.locator('#moldes-abrir').click(); await foto(2);
+    await p.locator('.an-molde', { hasText: 'Secretária' }).click(); await passo2(p); await foto(3);
+    await p.locator('#contas-abrir').click(); await foto(4);
+  }
 });
 
 // "Melhorar com IA" (agente-form.mjs): a rota do modelo é interceptada; `pedidos` guarda o que a tela mandou e `fila` as respostas na ordem.
@@ -1005,12 +950,13 @@ const valores = (p) => p.locator('[data-af=faz], [data-af=instrucoes]').evaluate
 async function preencher(p) {
   await p.locator('[data-af=nome]').fill('Nutricionista');
   await p.locator('[data-af=faz]').fill(TEXTO);
+  await p.locator('[data-af=instrucoes]').fill('');
 }
 const botaoIa = (p) => p.getByRole('button', { name: 'Melhorar com IA' });
 
-test('Melhorar: usar a sugestão troca os dois textos e a prévia, e Desfazer devolve exatamente o que havia', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Melhorar: usar a sugestão troca os dois textos, e Desfazer devolve exatamente o que havia', { skip: !CHROME, timeout: 60000 }, async t => {
   const ia = iaFalsa();
-  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: ia.rotas });
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: ia.rotas });
   await preencher(p);
   await p.locator('[data-af=instrucoes]').fill('  seja direto\n');
   await botaoIa(p).click();
@@ -1022,12 +968,10 @@ test('Melhorar: usar a sugestão troca os dois textos e a prévia, e Desfazer de
   assert.deepEqual(ia.pedidos[0].corpo, { nome: 'Nutricionista', faz: TEXTO, instrucoes: '  seja direto\n' });
   await sug.getByRole('button', { name: 'Usar este texto' }).click();
   assert.deepEqual(await valores(p), [SUGESTAO.faz, SUGESTAO.instrucoes]);
-  assert.equal(await p.locator('.previa .faz').textContent(), SUGESTAO.faz);
   assert.equal(await sug.isVisible(), false);
   await p.locator('.ai-trocado').getByText('Texto trocado.').waitFor();
   await p.getByRole('button', { name: 'Desfazer' }).click();
   assert.deepEqual(await valores(p), [TEXTO, '  seja direto\n']);
-  assert.equal(await p.locator('.previa .faz').textContent(), TEXTO);
   assert.equal(await p.locator('.ai-trocado').isVisible(), false);
   await botaoIa(p).click();
   await sug.getByRole('button', { name: 'Usar este texto' }).click();
@@ -1037,7 +981,7 @@ test('Melhorar: usar a sugestão troca os dois textos e a prévia, e Desfazer de
 
 test('Melhorar: descartar fecha, não mexe no texto e o foco volta ao botão; texto do modelo nunca vira HTML', { skip: !CHROME, timeout: 60000 }, async t => {
   const ia = iaFalsa({ json: { faz: '<img src=x onerror=alert(1)>', instrucoes: '<b>oi</b>' } });
-  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: ia.rotas });
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: ia.rotas });
   await preencher(p);
   await botaoIa(p).click();
   await p.locator('.ai-sug').waitFor();
@@ -1050,7 +994,7 @@ test('Melhorar: descartar fecha, não mexe no texto e o foco volta ao botão; te
 
 test('Melhorar: Gerar outra manda a sugestão anterior e o ajuste, pelo botão e pelo Enter', { skip: !CHROME, timeout: 60000 }, async t => {
   const ia = iaFalsa({ json: SUGESTAO }, { json: SEGUNDA }, { json: SUGESTAO });
-  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: ia.rotas });
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: ia.rotas });
   await preencher(p);
   await botaoIa(p).click();
   await p.locator('.ai-sug').waitFor();
@@ -1068,7 +1012,8 @@ test('Melhorar: Gerar outra manda a sugestão anterior e o ajuste, pelo botão e
 
 test('Melhorar: sem nada escrito, diz o que escrever e leva o foco a "O que ele faz", sem chamar a IA', { skip: !CHROME, timeout: 60000 }, async t => {
   const ia = iaFalsa();
-  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: ia.rotas });
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: ia.rotas });
+  for (const c of ['faz', 'instrucoes']) await p.locator(`[data-af=${c}]`).fill('');
   assert.equal(await botaoIa(p).isDisabled(), false);
   await botaoIa(p).click();
   await p.locator('.ai-dica').getByText('Escreva aqui o que ele vai fazer, do seu jeito.').waitFor();
@@ -1081,7 +1026,7 @@ test('Melhorar: sem nada escrito, diz o que escrever e leva o foco a "O que ele 
 test('Melhorar: espera com campos só leitura; erro mostra a mensagem do servidor, mantém o texto e a sugestão que já havia', { skip: !CHROME, timeout: 60000 }, async t => {
   const { segura, soltar } = segurar();
   const ia = iaFalsa({ segura, status: 502, json: { erro: 'O modelo não respondeu. Tente de novo.' } }, { json: SUGESTAO }, { status: 503, json: { erro: 'A IA está ocupada.' } });
-  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: ia.rotas });
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: ia.rotas });
   await preencher(p);
   await botaoIa(p).click();
   const botao = p.locator('[data-ai=melhorar]');
@@ -1089,7 +1034,7 @@ test('Melhorar: espera com campos só leitura; erro mostra a mensagem do servido
   assert.equal(await botao.getAttribute('aria-busy'), 'true');
   assert.equal((await botao.textContent()).trim(), 'Melhorando…');
   for (const c of ['faz', 'instrucoes']) assert.equal(await p.locator(`[data-af=${c}]`).getAttribute('readonly'), '', c);
-  assert.equal(await p.locator('#criar').isDisabled(), false, 'o Criar segue com o texto da pessoa');
+  assert.equal(await p.locator('#salvar').isDisabled(), false, 'o Salvar segue com o texto da pessoa');
   await botao.click(); // clique repetido não abre outro pedido
   soltar();
   await p.locator('.ai-erro[role=alert]').getByText('O modelo não respondeu. Tente de novo.').waitFor();
@@ -1107,12 +1052,12 @@ test('Melhorar: espera com campos só leitura; erro mostra a mensagem do servido
   assert.equal(await p.locator('.ai-sug').isVisible(), true);
 });
 
-test('Melhorar: cancelar, aplicar uma ideia no meio e Criar no meio descartam a resposta atrasada', { skip: !CHROME, timeout: 60000 }, async t => {
-  const a = segurar(), b = segurar(), c = segurar(), criar = segurar();
-  const ia = iaFalsa({ segura: a.segura }, { segura: b.segura }, { segura: c.segura });
-  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: async (ctx) => {
+test('Melhorar: cancelar e Salvar no meio descartam a resposta atrasada', { skip: !CHROME, timeout: 60000 }, async t => {
+  const a = segurar(), c = segurar(), salvar = segurar();
+  const ia = iaFalsa({ segura: a.segura }, { segura: c.segura });
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: async (ctx) => {
     await ia.rotas(ctx);
-    await ctx.route('**/api/agentes/criar', async (r) => { await criar.segura; await r.fulfill({ status: 500, json: { erro: 'Não deu.' } }); });
+    await ctx.route('**/api/agentes/salvar', async (r) => { await salvar.segura; await r.fulfill({ status: 500, json: { erro: 'Não deu.' } }); });
   } });
   await preencher(p);
   const semSugestao = async () => { await p.waitForTimeout(200); assert.equal(await p.locator('.ai-sug').isVisible(), false); assert.equal(await p.locator('.ai-espera').isVisible(), false); };
@@ -1123,14 +1068,10 @@ test('Melhorar: cancelar, aplicar uma ideia no meio e Criar no meio descartam a 
   a.soltar(); await semSugestao();
   assert.deepEqual(await valores(p), [TEXTO, '']);
   await botaoIa(p).click();
-  await p.getByRole('button', { name: 'Acompanhar as vendas' }).click();
-  b.soltar(); await semSugestao();
-  assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Vendas');
-  await botaoIa(p).click();
-  await p.locator('#criar').click();
+  await p.locator('#salvar').click();
   c.soltar(); await semSugestao();
-  criar.soltar();
-  await p.locator('#erro').getByText('Não deu.').waitFor();
+  salvar.soltar();
+  await p.getByText('Não deu.').first().waitFor();
   assert.equal(await p.locator('[data-ai=melhorar]').isDisabled(), false);
   assert.equal(await p.locator('[data-ai=melhorar]').getAttribute('aria-busy'), null);
 });
@@ -1152,7 +1093,7 @@ test('Melhorar no Configurar: usar o texto habilita o Salvar e o salvar manda o 
 test('Melhorar a 390: botão, espera, sugestão e texto trocado sem rolagem lateral, com alvos de 44px', { skip: !CHROME, timeout: 60000 }, async t => {
   const { segura, soltar } = segurar();
   const ia = iaFalsa({ segura, json: { faz: 'a'.repeat(160), instrucoes: `${'palavralonga'.repeat(30)}\n${'- item da lista\n'.repeat(60)}` } });
-  const { p } = await subir(t, { caminho: '/agentes/novo', largura: 390, altura: 844, rotas: ia.rotas });
+  const { p } = await subir(t, { caminho: '/agente?id=financas', largura: 390, altura: 844, rotas: ia.rotas });
   await preencher(p);
   const alto = async (l) => (await l.boundingBox()).height;
   assert.ok(await alto(botaoIa(p)) >= 44);
@@ -1174,7 +1115,7 @@ test('Melhorar: prints', { skip: !CHROME || !process.env.AGENTE_FOTOS, timeout: 
   for (const [tema, largura, altura, escuro] of [['claro', 1440, 900, false], ['escuro', 1440, 900, true], ['claro', 390, 844, false]]) {
     const { segura, soltar } = segurar();
     const ia = iaFalsa({ segura });
-    const { p } = await subir(t, { caminho: '/agentes/novo', largura, altura, escuro, rotas: ia.rotas });
+    const { p } = await subir(t, { caminho: '/agente?id=financas', largura, altura, escuro, rotas: ia.rotas });
     await preencher(p);
     const foto = async (estado, alvo) => { await p.waitForTimeout(800); await p.locator(alvo).evaluate((e) => e.scrollIntoView({ block: 'center' })); await fotoAprende(p, `${tema}-${largura}-${estado}.png`); };
     await p.locator('[data-af=faz]').blur();
