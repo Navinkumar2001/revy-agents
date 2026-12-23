@@ -15,6 +15,7 @@ import { lerBlocos } from './blocos.mjs';
 import { semFormatoDoPainel } from './formato-do-painel.mjs';
 import { inscreverPush } from './push.js';
 import { atalhoDeEnvio, criarFilas, ehConversaOcupada, ESPERA_OCUPADA_MS, jaLeu, ondeLeu, tentarDeNovo } from './fila-envio.mjs';
+import { medirDigitado } from './digitado.mjs';
 import { itemDaFila, dicaRodarAgora } from './fila-lista.mjs';
 import { acharModelo, bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, nomeDoLogin, podeEnviar, rotaDaMensagem, rotaDeCancelar, usaConta, usoDaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, usd, usoValido } from './contexto.mjs';
@@ -75,6 +76,8 @@ const cardParavel = () => Boolean(cardAtual?.podeParar && !emCurso.has(conversa)
 // termina (respondida ou parada). Erro para a fila daquela conversa até a pessoa retomar. Fica no localStorage
 // (sobrevive ao recarregar) e cada item tem dono: a aba que o pôs; ver fila-envio.mjs.
 const filas = criarFilas();
+// O que saiu do teclado da pessoa no campo (digitado.mjs): vai junto da mensagem, e só dele o servidor tira destino conhecido.
+const digitadoNoCampo = medirDigitado($('pedido'));
 // Batida da aba a cada 20 s; a retomada pega itens de uma aba que morreu (recarregar) quando passam os 180 s.
 setInterval(() => { filas.bater(); seguirFila(conversa); }, 20_000);
 // Aba escondida tem timer contido: bate ao voltar e ao sair (o 'saiu' deixa o id ser reassumido após recarregar).
@@ -1428,7 +1431,7 @@ function cartaoDeAprovacao(a) {
   aceitar.addEventListener('click', () => decidirAprovacao(a.id, 'aceitar'));
   recusar.addEventListener('click', () => decidirAprovacao(a.id, 'recusar'));
   pe.append(aceitar, recusar);
-  if (a.sempre) { const sempre = elemento('button', tx('Sempre deixar'), 'cv-aprov-sempre'); sempre.type = 'button'; sempre.title = tx('Aceita e não pergunta mais por esta ação neste agente.'); sempre.addEventListener('click', () => decidirAprovacao(a.id, 'aceitar', true)); pe.append(sempre); }
+  if (a.sempre) { const sempre = elemento('button', tx('Sempre deixar'), 'cv-aprov-sempre'); sempre.type = 'button'; sempre.title = tx('Aceita e não pergunta mais por esta ação, nesta conta, com este agente.'); sempre.addEventListener('click', () => decidirAprovacao(a.id, 'aceitar', true)); pe.append(sempre); }
   pe.append(elemento('span', undefined, 'cv-aprov-tempo'));
   card.append(topo, elemento('div', txDado(a.titulo), 'cv-aprov-acao'));
   if (linhas.children.length) card.append(linhas);
@@ -3465,22 +3468,22 @@ function marcarNoMeioDeNovo(id, x) {
 }
 // O que está no campo vai ao turno em curso. `agora`: corta o passo (Esc com texto escrito).
 function enviarCampoNoMeio(agora = false) {
-  const id = conversa, texto = $('pedido').value.trim();
+  const id = conversa, digitado = digitadoNoCampo(), texto = $('pedido').value.trim();
   const anexos = pend.filter(a => a.estado === 'ok' && a.salvo).map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes }));
   if (!texto && !anexos.length) return;
   $('pedido').value = ''; fecharSlash(); if (pend.length) limparAnexos();
   controles();
-  enviarNoMeio(id, { texto, anexos, agora });
+  enviarNoMeio(id, { texto, anexos, agora, digitado });
 }
 // O passo `lida` que chegou antes da resposta do no-meio (ids do servidor, únicos); e, por conversa, as que o último turno leu.
 const lidasAntes = new Set(), lidasDoFim = new Map();
-async function enviarNoMeio(id, { texto, anexos = [], agora = false }) {
+async function enviarNoMeio(id, { texto, anexos = [], agora = false, digitado }) {
   $('chat-erro').hidden = true;
   const turno = emCurso.get(id);
   const refs = anexos.map(a => ({ salvo: a.nome, formato: a.formato, bytes: a.bytes }));
   let r;
   if (!cortaNoMeio(id)) agora = false;
-  try { r = await pedir(rotaNoMeio(id), { conversa: id, texto, ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(agora && { agora: true }) }); }
+  try { r = await pedir(rotaNoMeio(id), { conversa: id, texto, ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(agora && { agora: true }), ...(digitado && { digitado }) }); }
   catch (e) {
     // Texto recusado volta ao campo; rede ou servidor fora: vai para a fila, que tenta de novo como o próximo turno.
     if (e.status === 400 && conversa === id) {
@@ -3492,17 +3495,17 @@ async function enviarNoMeio(id, { texto, anexos = [], agora = false }) {
   if (!r?.entregue) {
     // O Parar veio com ela a caminho: roda em seguida, como a que já estava no turno (fecharNoMeio).
     if (emCurso.get(id) === turno && turno?.cancelado) soltarFila(id);
-    if (agora) filas.adiantar(id, { texto, skill: null, anexos: refs }); else filas.por(id, { texto, skill: null, anexos: refs });
+    if (agora) filas.adiantar(id, { texto, skill: null, anexos: refs, digitado }); else filas.por(id, { texto, skill: null, anexos: refs, digitado });
     if (conversa === id) { pintarFila(); rolar(true); }
     if (!emCurso.has(id)) seguirFila(id);
     else if (agora && conversa === id && !emCurso.get(id).cancelado) pararTurno({ seguir: true });
     controles(); return;
   }
-  const x = { id: r.id, texto, anexos, quando: Date.now(), lida: false };
+  const x = { id: r.id, texto, anexos, digitado, quando: Date.now(), lida: false };
   // O turno acabou antes de esta resposta chegar: o fim dele já disse se ela foi lida. Lida, ela entra na conversa antes da
   // última resposta, como o servidor gravou; não lida, vai para a fila.
   if (emCurso.get(id) !== turno) {
-    if (!lidasDoFim.get(id)?.has(x.id)) { filas.por(id, { texto, skill: null, anexos: refs }); if (conversa === id) pintarFila(); if (!emCurso.has(id)) seguirFila(id); controles(); return; }
+    if (!lidasDoFim.get(id)?.has(x.id)) { filas.por(id, { texto, skill: null, anexos: refs, digitado }); if (conversa === id) pintarFila(); if (!emCurso.has(id)) seguirFila(id); controles(); return; }
     if (conversa === id) {
       const i = atuais.findLastIndex(m => m.role === 'assistant');
       atuais.splice(i < 0 ? atuais.length : i, 0, { role: 'user', texto, quando: x.quando, ...(anexos.length && { anexos }) });
@@ -3792,14 +3795,14 @@ async function enviar(evento, daFila) {
   if (daFila && cardAtual) return enviarAoCard(daFila.texto, false, daFila);
   const incerto = cardIncerto();
   if (incerto) { if (daFila) devolverAFila(conversa, daFila); return erroDoChat(incerto); }
-  const texto = daFila ? daFila.texto : $('pedido').value.trim();
+  const texto = daFila ? daFila.texto : $('pedido').value.trim(), digitado = daFila ? daFila.digitado : digitadoNoCampo();
   // "sim" digitado com um pedido esperando nesta conversa aprova pelo cartão (aprovarPeloSim); sem pedido, segue como mensagem.
   if (!daFila && !somenteLeitura && !skillEscolhida && !pend.length && ehSim(texto) && await aprovarPeloSim()) return;
   // Turno do Claude Code em curso: a mensagem vai a ele e entra na próxima pausa entre passos. Com skill escolhida, a fila de
   // sempre (a skill abre um turno próprio).
   // O item que veio do Editar volta à fila no lugar dele (não vai ao turno em curso como mensagem do meio).
   const edicao = !daFila && edicaoDaFila?.conversa === conversa ? edicaoDaFila : null;
-  if (!daFila && ocupada()) { if ((texto || pend.length) && !$('enviar').disabled) { if (ouveNoMeio(conversa) && !skillEscolhida && !edicao) enviarCampoNoMeio(); else porNaFila(conversa, { texto, skill: skillEscolhida, anexos: refsDosPendentes() }, edicao); } return; }
+  if (!daFila && ocupada()) { if ((texto || pend.length) && !$('enviar').disabled) { if (ouveNoMeio(conversa) && !skillEscolhida && !edicao) enviarCampoNoMeio(); else porNaFila(conversa, { texto, skill: skillEscolhida, anexos: refsDosPendentes(), digitado }, edicao); } return; }
   if (ocupada() || !agente?.disponivel || (!texto && !(daFila ? daFila.anexos?.length : pend.length)) || (!daFila && $('enviar').disabled)) return;
   const criar = !daFila && criando ? criacao() : undefined;
   if (!daFila && criando && !criar) { $('criar-nome').focus(); return; }
@@ -3852,7 +3855,7 @@ async function enviar(evento, daFila) {
   }
   try {
     const doContinuar = daFila?.continuar === true ? { continuar: true } : {};
-    const envio = () => pedir(rotaDaMensagem(modeloAtual), { ...doContinuar, ...(ehClaudeCode(modeloAtual) ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId, skill, projeto: projetoAtual && projetos[projetoAtual] ? projetoAtual : undefined, resumo }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }) }, abortar.signal);
+    const envio = () => pedir(rotaDaMensagem(modeloAtual), { ...doContinuar, ...(ehClaudeCode(modeloAtual) ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId, skill, projeto: projetoAtual && projetos[projetoAtual] ? projetoAtual : undefined, resumo, digitado }) : { texto, conversa: id, ...(digitado && { digitado }), ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }) }, abortar.signal);
     let r;
     r = await envio();
     limparFechando();
@@ -4089,7 +4092,7 @@ function agoraJa() {
   if ((texto || pend.length) && !$('enviar').disabled) {
     const anexos = refsDosPendentes();
     edicaoDaFila = null; // o Rodar agora manda o campo para a frente: o lugar antigo do item editado não vale mais
-    filas.adiantar(conversa, { texto, skill: skillEscolhida, anexos }); $('pedido').value = ''; escolher(null); fecharSlash(); if (anexos.length) limparAnexos(); pintarFila();
+    filas.adiantar(conversa, { texto, skill: skillEscolhida, anexos, digitado: digitadoNoCampo() }); $('pedido').value = ''; escolher(null); fecharSlash(); if (anexos.length) limparAnexos(); pintarFila();
     return pararTurno({ seguir: true });
   }
   pararTurno();

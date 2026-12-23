@@ -1,11 +1,10 @@
 // Adaptador HTTP da tela Equipe: o registro de agentes (config/agentes.json) com as contas resolvidas pelo registro de
 // donas da Composio. Só o dono chega aqui (o servidor confere antes).
 import { readFileSync, rmSync } from 'node:fs';
-import { autonomiaDoAgente, sempreDoAgente, lerAgentes, criarAgente, definirAprende, salvarAgente, apagarAgente, slugDoNome, idValido, tipoDoAgente, botDoAgente, variavelDoBot, REVY, PERSONAGENS } from '../../ops/agente/agentes.mjs';
+import { lerAgentes, criarAgente, definirAprende, salvarAgente, apagarAgente, slugDoNome, idValido, tipoDoAgente, botDoAgente, variavelDoBot, REVY, PERSONAGENS } from '../../ops/agente/agentes.mjs';
 import { definirVariavel, lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { arquivoAgentes, arquivoCrons, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
-import { fraseDaTool } from '../../ops/aprovacao/aprovacao.mjs';
 import { lerCrons } from '../../ops/aprovacao/crons.mjs';
 import { proporCron } from '../../ops/empresa/brain.mjs';
 import { FAZ_REVY } from '../publico/personagens.mjs';
@@ -60,7 +59,7 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   const quem = (id) => Object.keys(pessoas).sort().filter((p) => id === REVY || agentesDaPessoa(pessoas[p], registro).includes(id))
     .map((p) => ({ pessoa: p, nome: nomeDe(raiz, p), canais: canais(pessoas[p]) }));
   const agentes = Object.entries(registro).map(([id, a]) => ({
-    id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), revy: id === REVY, papel: textoCurto(a.papel), grupo: id === REVY ? '' : textoCurto(a.grupo), aprende: a.aprende === true, autonomia: autonomiaDoAgente(a), quem: quem(id), tipo: tipo(a), ...(a.faltaSeApresentar === true && { faltaSeApresentar: true }), ...(comEsteira && a.esteira !== undefined && { esteira: a.esteira }), ...(comProspeccao && a.prospeccao !== undefined && { prospeccao: a.prospeccao }),
+    id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), revy: id === REVY, papel: textoCurto(a.papel), grupo: id === REVY ? '' : textoCurto(a.grupo), aprende: a.aprende === true, quem: quem(id), tipo: tipo(a), ...(a.faltaSeApresentar === true && { faltaSeApresentar: true }), ...(comEsteira && a.esteira !== undefined && { esteira: a.esteira }), ...(comProspeccao && a.prospeccao !== undefined && { prospeccao: a.prospeccao }),
     // O bot do Telegram do agente: só o @ (o token fica no .env e nunca sai daqui).
     // A cor da conversa, quando o dono escolheu uma na gaveta de ajustes; sem ela a tela usa a do tipo.
     ...(typeof a.cor === 'string' && { cor: a.cor }),
@@ -71,7 +70,7 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   if (id !== null) {
     const um = agentes.find((a) => a.id === id);
     if (!um) throw erro(404, 'Esse agente não existe mais.');
-    return { agentes: [{ ...um, instrucoes: registro[id].instrucoes ?? '', sempre: sempreDoAgente(registro[id]).map((acao) => ({ acao, frase: fraseDaTool(acao) })) }] };
+    return { agentes: [{ ...um, instrucoes: registro[id].instrucoes ?? '' }] };
   }
   const criado = (a) => registro[a.id].criadoEm ?? '';
   return { agentes: [...agentes.filter((a) => a.revy), ...agentes.filter((a) => !a.revy).sort((a, b) => criado(a).localeCompare(criado(b)))] };

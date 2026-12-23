@@ -299,9 +299,12 @@ export default {
     // liberação de leitura e liberação vencida, antes do pedido de "sim". Cada tool chamada entra no
     // registro de uso (ops/operacao/uso.mjs). O gancho de aprovação marca aqui a tool que ele barrou.
     const barrados = new Set();
+    // Como a ação com efeito passou ("sozinho", "sempre", "aprovado"), para o registro de uso. Mesma chave de barrados.
+    const passadas = new Map();
+    const marcarPassada = (ctx, ev, como) => { if (!ctx?.runId || !como) return; if (passadas.size > 500) passadas.clear(); passadas.set(`${ctx.runId}:${ev?.toolName ?? ""}`, como); };
     const marcarBarrado = (ctx, ev) => { const chave = ctx?.runId ? `${ctx.runId}:${ev?.toolName ?? ""}` : null; if (chave) barrados.add(chave); };
     const porteiro = Promise.all([modulo("aprovacao/permissoes.mjs"), modulo("pessoas/pessoa.mjs"), modulo("operacao/uso.mjs"), modulo("comum/banco.mjs"), modulo("agente/agentes.mjs")])
-      .then(([perm, p, u, b, ag]) => ({ ...perm.criarPorteiro({ pessoas: () => p.lerPessoas(WORKSPACE), uso: u.usoNoBanco(b.bancoPreguicoso({ raiz: WORKSPACE, motor: MOTOR })), barrados }), pessoaDe: (ctx) => pessoaDoCtx(ag, ctx) }));
+      .then(([perm, p, u, b, ag]) => ({ ...perm.criarPorteiro({ pessoas: () => p.lerPessoas(WORKSPACE), uso: u.usoNoBanco(b.bancoPreguicoso({ raiz: WORKSPACE, motor: MOTOR })), barrados, passadas }), pessoaDe: (ctx) => pessoaDoCtx(ag, ctx) }));
     porteiro.catch((erro) => api.logger?.error?.(`brain-tetos: permissões desligadas, ops/aprovacao/permissoes.mjs não carregou (integração fica barrada): ${erro?.message}`));
     api.on("before_tool_call", async (ev = {}, ctx = {}) => {
       let p;
@@ -318,11 +321,11 @@ export default {
 
     // Para o agente delegado: de onde veio a conversa da Revy (ops/agente/delegacao.mjs). Sem o módulo, o pedido segue como painel.
     const delegacao = modulo("agente/delegacao.mjs").catch(() => null);
-    const aprovacao = Promise.all([modulo("aprovacao/aprovacao.mjs"), modulo("comum/banco.mjs"), modulo("aprovacao/rotinas.mjs"), modulo("aprovacao/crons.mjs"), modulo("pessoas/pessoa.mjs"), modulo("operacao/push.mjs"), modulo("empresa/sinais.mjs"), modulo("empresa/aprendizado.mjs"), modulo("empresa/brain.mjs"), modulo("skills/scripts-execucao.mjs"), modulo("agente/agentes.mjs"), modulo("agente/ajudantes.mjs"), modulo("aprovacao/autonomia.mjs")])
-      .then(([a, b, r, c, p, push, s, ap, br, se, ag, aj, au]) => {
+    const aprovacao = Promise.all([modulo("aprovacao/aprovacao.mjs"), modulo("comum/banco.mjs"), modulo("aprovacao/rotinas.mjs"), modulo("aprovacao/crons.mjs"), modulo("pessoas/pessoa.mjs"), modulo("operacao/push.mjs"), modulo("empresa/sinais.mjs"), modulo("empresa/aprendizado.mjs"), modulo("empresa/brain.mjs"), modulo("skills/scripts-execucao.mjs"), modulo("agente/agentes.mjs"), modulo("agente/ajudantes.mjs"), modulo("aprovacao/autonomia.mjs"), modulo("aprovacao/autonomia-banco.mjs"), modulo("aprovacao/destinos-lidos.mjs")])
+      .then(([a, b, r, c, p, push, s, ap, br, se, ag, aj, au, aub, lidos]) => {
         const abrir = b.bancoPreguicoso({ raiz: WORKSPACE, motor: MOTOR });
-        const destinos = au.destinosNoBanco(abrir);
-        return { ...a, destinos, anotarCitados: au.anotarCitados, nomeDaAcao: au.nomeDaAcao, liberarSempre: ag.liberarSempre, agenteDaEntrada: ag.agenteDaEntrada, autonomia: au.criarAutonomia({ lerAgentes: () => ag.lerAgentes(WORKSPACE), destinos }), ajudantes: aj, rotinas: r, lerCrons: c.lerCrons, lerPessoas: p.lerPessoas, lerAgentes: ag.lerAgentes, registro: a.registroNoBanco(abrir), vinculos: r.vinculosNoBanco(abrir), push: push.criarPush({ raiz: WORKSPACE, abrirBanco: abrir }), sinais: s.sinaisNoBanco(abrir), aprendizado: ap, brain: br, scripts: se, pessoaDe: (ctx) => pessoaDoCtx(ag, ctx), entradaDe: entradaDoCtx };
+        const bancoDaAutonomia = aub.naTabela(abrir);
+        return { ...a, liberarSempre: (por, pedido) => aub.liberarSempre({ raiz: WORKSPACE, banco: bancoDaAutonomia, por, pedido, acao: au.nomeDaAcao(pedido.tool), frase: a.fraseDaTool(pedido.tool) }), autonomia: au.criarAutonomia({ lerAgentes: () => ag.lerAgentes(WORKSPACE), banco: bancoDaAutonomia, leitor: lidos.leitorDaComposio({ raiz: WORKSPACE }) }), ajudantes: aj, rotinas: r, lerCrons: c.lerCrons, lerPessoas: p.lerPessoas, lerAgentes: ag.lerAgentes, registro: a.registroNoBanco(abrir), vinculos: r.vinculosNoBanco(abrir), push: push.criarPush({ raiz: WORKSPACE, abrirBanco: abrir }), sinais: s.sinaisNoBanco(abrir), aprendizado: ap, brain: br, scripts: se, pessoaDe: (ctx) => pessoaDoCtx(ag, ctx), entradaDe: entradaDoCtx };
       });
     // Pedido novo também vai por push para quem está sem o painel aberto (ops/operacao/push.mjs). Falhar aqui não muda a decisão.
     // Pedido de colaborador ou de um agente delegado: a conversa dele o dono não abre, então o aviso leva à Equipe (a página inicial), onde ele decide.
@@ -444,10 +447,10 @@ export default {
         // Quem não é dono pede ao dono: o pedido segue a entrada e a chamada, e só o painel dele decide (ops/aprovacao/retomar-pedido.mjs retoma a conversa).
         const dl = await delegacao;
         // `lerAgentes` é lida só quando o aviso ao dono precisa do nome do agente: arquivo quebrado não barra o pedido.
-        const r = await a.avaliarChamada(a.registro, { entrada: a.entradaDe(ctx), pessoas: a.lerPessoas(WORKSPACE), lerAgentes: () => a.lerAgentes(WORKSPACE), raiz: WORKSPACE, chaveDaSessao: dl?.chaveDaSessao, viaDaSessao: dl?.viaDaSessao, destinoDaChave: dl?.destinoDaChave, autonomia: a.autonomia, chamada: { chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, sim: simRodar } });
+        const r = await a.avaliarChamada(a.registro, { entrada: a.entradaDe(ctx), pessoas: a.lerPessoas(WORKSPACE), lerAgentes: () => a.lerAgentes(WORKSPACE), raiz: WORKSPACE, chaveDaSessao: dl?.chaveDaSessao, viaDaSessao: dl?.viaDaSessao, destinoDaChave: dl?.destinoDaChave, quemEspera: dl?.quemEspera ?? (() => null), autonomia: a.autonomia, chamada: { chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, sim: simRodar } });
         if (r.recusa) { marcarBarrado(ctx, ev); return { block: true, blockReason: r.recusa }; }
         const aprovador = r.aprovador;
-        if (r.passa) { if (simRodar && r.id) a.scripts.contarScript(WORKSPACE, ev.params.skill, ev.params.acao); return undefined; }
+        if (r.passa) { marcarPassada(ctx, ev, r.modo ?? (r.id ? "aprovado" : null)); if (simRodar && r.id) a.scripts.contarScript(WORKSPACE, ev.params.skill, ev.params.acao); return undefined; }
         // O cartão do painel vem junto dos passos do turno; a cada novo bloqueio ele aparece de novo.
         // `passo`: a chamada que o pedido segura, para o painel mostrar "esperando seu sim" nela e não "falhou".
         try { const p = await passos; gravar(p, ctx, { ...a.eventoDaAprovacao(r.aprovacao), passo: String(ev.toolCallId ?? "") }); esperasDe(p).barrou(ctx.runId, ev.toolName, r.aprovacao.id); } catch { /* sem passos: o pedido segue no registro */ }
@@ -655,16 +658,15 @@ export default {
         const canal = canalDe(ctx);
         if (!doMensageiro(canal) || semPessoa(ctx)) return undefined;
         const a = await aprovacao;
-        // O que a pessoa escreveu aqui: os endereços dela são destinos que o agente pode usar sem perguntar (ops/aprovacao/autonomia.mjs).
-        // Só na conversa direta: em grupo, quem escreve pode ser outra pessoa.
-        if (/:direct:/.test(chave(ctx) ?? "")) await a.anotarCitados(a.destinos, { pessoa: a.pessoaDe(ctx), chave: chave(ctx), texto: ev.cleanedBody }).catch(() => {});
+        // Endereço escrito aqui não vira destino conhecido (ops/aprovacao/autonomia.mjs): `cleanedBody` é o prompt inteiro, com anexo e
+        // mensagem encaminhada, e nenhum gancho do OpenClaw 2026.9.6 dá só o que a pessoa digitou.
         const telegramComSkill = canal === "telegram" && await guardarSkillLigado();
         const [esc, sim, sk] = await Promise.all([modulo("aprovacao/escolha-do-sim.mjs"), modulo("aprovacao/sim-no-canal.mjs"), telegramComSkill ? modulo("empresa/skill-na-conversa.mjs") : null]);
         // O "sim" pela fonte tem o mesmo efeito do "sim" de antes: registra a recusa e libera a ação da rotina.
         const aoDecidir = async (d) => {
           if (d.erro) return; // corrida: já decidido por outro caminho
           if (d.aprovacao?.estado === "recusado") a.sinais.registrar({ pessoa: a.pessoaDe(ctx), tipo: "recusa_sim", conversa: d.aprovacao.sessao ?? null, detalhe: { titulo: d.aprovacao.titulo, onde: d.aprovacao.onde, tool: d.aprovacao.tool, canal } }).catch(() => {});
-          if (d.sempre && a.lerPessoas(WORKSPACE)[a.pessoaDe(ctx)]?.dono === true) a.liberarSempre(WORKSPACE, a.agenteDaEntrada(d.aprovacao.agente), a.nomeDaAcao(d.aprovacao.tool));
+          if (d.sempre && a.lerPessoas(WORKSPACE)[a.pessoaDe(ctx)]?.dono === true) await a.liberarSempre(a.pessoaDe(ctx), d.aprovacao).catch((e) => api.logger?.warn?.(`brain-tetos: "sempre deixar" não foi guardado: ${e?.message}`));
           if (d.aprovacao?.estado === "aceito" && d.aprovacao.tipo === "liberar") a.rotinas.liberarAcao(WORKSPACE, d.aprovacao.cron, d.aprovacao.tool);
         };
         const review = canal === "telegram" && await rotinasEventoLigado();

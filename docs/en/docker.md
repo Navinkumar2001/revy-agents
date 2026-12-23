@@ -56,6 +56,9 @@ On Docker the agents' shell starts **on**. Whoever has it runs commands inside t
 "yes"**. The "yes" covers the tools of your connected apps (sending an email, creating an event); a command that does the same
 thing another way doesn't go through it.
 
+An agent with a shell reaches everything the server reaches. So "Acts on its own" and the "yes" are no barrier against it:
+they prevent mistakes, they don't hold back something that runs commands. If that worries you, turn the shell off (below).
+
 | Who | Shell |
 | --- | --- |
 | Your Revy | yes, in every chat, Telegram included |

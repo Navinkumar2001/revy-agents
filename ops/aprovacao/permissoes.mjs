@@ -68,11 +68,12 @@ export function toolsLiberadas(perfil, agora = Date.now()) {
 //   uso: { registrar }         gravar falho não muda a decisão
 //   barrados: Set              marcas `runId:tool` do gancho de aprovação; o after_tool_call registra
 //                              "barrado" em vez de "erro" quando a tool só não passou
+//   passadas: Map              as mesmas marcas -> como a ação com efeito passou (PASSOU, ops/operacao/uso.mjs)
 // Registro de pessoas ilegível: falha fechada para integração e navegador, o resto passa.
-export function criarPorteiro({ pessoas, uso, barrados = null, agora = () => Date.now() }) {
-  const anotar = async (agente, toolName, params, modo, resultado) => {
+export function criarPorteiro({ pessoas, uso, barrados = null, passadas = null, agora = () => Date.now() }) {
+  const anotar = async (agente, toolName, params, modo, resultado, passou) => {
     if (!agente || !deveRegistrar(toolName)) return;
-    try { await uso?.registrar({ pessoa: agente, tipo: "tool", alvo: String(toolName), modo, resultado, args: params ?? {} }); } catch { /* sem registro: a decisão vale igual */ }
+    try { await uso?.registrar({ pessoa: agente, tipo: "tool", alvo: String(toolName), modo, resultado, args: params ?? {}, ...(passou && { passou }) }); } catch { /* sem registro: a decisão vale igual */ }
   };
   return {
     async antes({ agente, toolName, params }) {
@@ -88,8 +89,9 @@ export function criarPorteiro({ pessoas, uso, barrados = null, agora = () => Dat
     },
     async depois({ agente, toolName, params, error, runId }) {
       const chave = runId ? `${runId}:${toolName}` : null;
-      const barrado = chave ? barrados?.delete(chave) === true : false;
-      await anotar(agente, toolName, params, modoDaTool(toolName, params), barrado ? "barrado" : error ? "erro" : "ok");
+      const barrado = chave ? barrados?.delete(chave) === true : false, passou = chave ? passadas?.get(chave) : undefined;
+      if (chave) passadas?.delete(chave);
+      await anotar(agente, toolName, params, modoDaTool(toolName, params), barrado ? "barrado" : error ? "erro" : "ok", passou);
     },
   };
 }

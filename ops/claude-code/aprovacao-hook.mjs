@@ -9,7 +9,10 @@ import { registroNoBanco } from "../aprovacao/aprovacao.mjs";
 import { lerCrons } from "../aprovacao/crons.mjs";
 import { bancoPreguicoso } from "../comum/banco.mjs";
 import { registrarPasso } from "../agente/passos.mjs";
-import { criarAutonomia, destinosNoBanco } from "../aprovacao/autonomia.mjs";
+import { criarAutonomia } from "../aprovacao/autonomia.mjs";
+import { naTabela } from "../aprovacao/autonomia-banco.mjs";
+import { leitorDaComposio } from "../aprovacao/destinos-lidos.mjs";
+import { quemEspera } from "../agente/delegacao.mjs";
 import { registrarUso } from "../operacao/uso.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { lerAgentes, pessoaDaEntrada } from "../agente/agentes.mjs";
@@ -40,9 +43,9 @@ process.stdin.on("end", async () => {
     if (!raiz || !estado || !entrada || !sessao) return negar("aprovação: faltam argumentos do hook.");
     const banco = bancoPreguicoso({ raiz });
     const r = await esperarAprovacao({
-      registro: registroNoBanco(banco), autonomia: criarAutonomia({ lerAgentes: () => lerAgentes(raiz), destinos: destinosNoBanco(banco) }),
-      // O gateway registra toda tool (ops/operacao/uso.mjs); aqui só passa pelo registro o que saiu sem o "sim".
-      aoPassarSozinho: ({ toolName, params }) => registrarUso(raiz, { pessoa: pessoaDaEntrada(entrada), tipo: "tool", alvo: toolName, modo: "escrita", resultado: "ok", args: params }),
+      registro: registroNoBanco(banco), autonomia: criarAutonomia({ lerAgentes: () => lerAgentes(raiz), banco: naTabela(banco), leitor: leitorDaComposio({ raiz }) }), quemEspera,
+      // O gateway registra toda tool (ops/operacao/uso.mjs); aqui, a ação com efeito que passou, e como passou.
+      aoPassar: ({ toolName, params, passou }) => registrarUso(raiz, { pessoa: pessoaDaEntrada(entrada), tipo: "tool", alvo: toolName, modo: "escrita", resultado: "ok", args: params, passou }),
       entrada, sessao, tool, params: e.tool_input ?? {},
       pessoas: lerPessoas(raiz), lerAgentes: () => lerAgentes(raiz), raiz, conexoes,
       rotina: { id: arg("rotina"), versao: arg("rotina-versao") }, lerCrons: () => lerCrons(raiz),

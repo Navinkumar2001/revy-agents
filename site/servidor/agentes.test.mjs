@@ -4,7 +4,8 @@ import { PROSPECCAO_PADRAO } from '../../ops/prospeccao/config.mjs';
 import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
 import { AVISO_SEM_CHAVE_DOS_DOIS } from '../../ops/agente/modelo.mjs';
 import { registroEmMemoria } from '../../ops/aprovacao/aprovacao.mjs';
-import { liberarSempre } from '../../ops/agente/agentes.mjs';
+import { emMemoria } from '../../ops/aprovacao/autonomia-banco.mjs';
+import { lerAvisos } from '../../ops/operacao/avisos.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -42,7 +43,7 @@ test('a Revy vem primeiro, os outros por criadoEm; conta sumida do registro some
   assert.equal(e.agentes[1].revy, false);
   assert.deepEqual(e.agentes[2].contas, [{ id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }]);
   assert.deepEqual(e.agentes[0].contas.map((c) => c.id), ['gmail_a', 'notion_c', 'navegador', 'timesheet']);
-  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['aprende', 'autonomia', 'contas', 'faz', 'grupo', 'id', 'nome', 'papel', 'personagem', 'quem', 'revy', 'telegram', 'tipo']);
+  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['aprende', 'contas', 'faz', 'grupo', 'id', 'nome', 'papel', 'personagem', 'quem', 'revy', 'telegram', 'tipo']);
   assert.equal(e.agentes[2].telegram, null);
 });
 
@@ -184,6 +185,14 @@ test('gateway recusou: o arquivo volta', async (t) => {
     (e) => e.status === 500 && e.message === 'O gateway recusou o agente novo; nada foi salvo.');
   assert.equal(readFileSync(arquivoAgentes(raiz), 'utf8'), antes);
   assert.equal(existsSync(join(raiz, 'privado/gustavo/agentes/financas')), false);
+});
+
+test('o dono desliga o Age sozinho no meio de um salvar que o gateway recusa: a volta do arquivo não religa', async (t) => {
+  const raiz = await oficina(t), autonomia = emMemoria(), { id, agente } = await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() }), q = { agente: id, nascido: agente.criadoEm };
+  await autonomia.ligar(q, 'gustavo');
+  await assert.rejects(aplicarAgente({ raiz, acao: 'salvar', id, dados: { ...novo, faz: 'Outra.', autonomia: 'sozinho' }, regenerar: async () => { await autonomia.desligar(q, 'gustavo'); throw new Error('não'); } }));
+  assert.equal((await autonomia.estado([q])).ligados.size, 0);
+  assert.doesNotMatch(readFileSync(arquivoAgentes(raiz), 'utf8'), /autonomia|sozinho/);
 });
 
 test('apagar passa as rotinas para a Revy desligadas, com o nome de quem eram, e religar funciona', async (t) => {
@@ -562,57 +571,69 @@ test('nenhum id técnico na ficha: nomes de tela via nomeDaConta', async (t) => 
   assert.deepEqual(nomes, ['Gmail · Caixa', 'Notion · Meu', 'Timesheet · login de quem fala']);
 });
 
-test('POST /api/agentes/autonomia: ligar sem `confirmo` é 400, com ele grava só aquele agente; desligar e tirar do sempre na hora; colaborador 403', async (t) => {
-  const raiz = await fixture(t), sinc = [];
+test('POST /api/agentes/autonomia: ligar sem `confirmo` é 400, com ele grava só aquele agente, fora do git; desligar e tirar do sempre na hora; colaborador 403; apagar leva junto; sem banco 503', async (t) => {
+  const raiz = await fixture(t), sinc = [], autonomia = emMemoria();
   let regenerou = 0;
-  const s = criarServidor({ raiz, senha: 'x', sincronizar: (o) => { sinc.push(o.apenas); return { status: 'ok' }; }, pausaSync: 0, regenerarConfig: async () => { regenerou++; } });
+  const s = criarServidor({ raiz, autonomia, senha: 'x', sincronizar: (o) => { sinc.push(o.apenas); return { status: 'ok' }; }, pausaSync: 0, regenerarConfig: async () => { regenerou++; } });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrar = async (usuario, senha) => ({ cookie: (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) })).headers.get('set-cookie').split(';')[0] });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1'), colab = await entrar('ana', 'senha-da-ana-123');
   const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
   const pedir = (quem, corpo) => fetch(url + '/api/agentes/autonomia', { method: 'POST', headers: { ...quem, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) });
-  const gravado = () => JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes;
+  const arquivo = readFileSync(arquivoAgentes(raiz), 'utf8'), VENDAS = { agente: 'vendas', nascido: String(JSON.parse(arquivo).agentes.vendas.criadoEm ?? '') };
   const daLista = async () => (await (await fetch(url + '/api/agentes?id=vendas', { headers: dono })).json()).agentes[0];
   assert.equal((await daLista()).autonomia, 'pergunta');
   for (const corpo of [{ id: 'vendas', autonomia: 'sozinho' }, { id: 'vendas', autonomia: 'sozinho', confirmo: 'sim' }, { id: 'vendas', autonomia: 'outro', confirmo: true }]) assert.equal((await pedir(dono, corpo)).status, 400);
   assert.equal((await pedir(dono, { id: 'sumiu', autonomia: 'sozinho', confirmo: true })).status, 404);
-  assert.equal(gravado().vendas.autonomia, undefined);
+  assert.equal((await daLista()).autonomia, 'pergunta');
   const r = await pedir(dono, { id: 'vendas', autonomia: 'sozinho', confirmo: true });
-  assert.deepEqual(await r.json(), { id: 'vendas', autonomia: 'sozinho', commit: 'ok' });
-  assert.deepEqual(Object.entries(gravado()).filter(([, a]) => a.autonomia).map(([id]) => id), ['vendas']);
-  assert.equal(regenerou, 0, 'os motores leem o arquivo: nada reinicia');
-  liberarSempre(raiz, 'vendas', 'composio__gmail_send_email');
-  const a = await daLista(); assert.equal(a.autonomia, 'sozinho'); assert.deepEqual(a.sempre.map((x) => x.acao), ['composio__gmail_send_email']); assert.ok(a.sempre[0].frase);
-  assert.equal((await pedir(dono, { id: 'vendas', tirar: 'composio__gmail_send_email' })).status, 200);
-  assert.equal(gravado().vendas.sempre, undefined); assert.equal(gravado().vendas.autonomia, 'sozinho');
+  assert.deepEqual(await r.json(), { id: 'vendas', autonomia: 'sozinho', commit: false });
+  const lista = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).agentes;
+  assert.deepEqual(lista.filter((a) => a.autonomia === 'sozinho').map((a) => a.id), ['vendas']); assert.equal('sempre' in lista[0], false);
+  assert.equal(regenerou, 0, 'os motores perguntam ao banco: nada reinicia');
+  await autonomia.liberar(VENDAS, { conta: 'ca_1', apelido: 'Caixa', acao: 'composio__gmail_send_email' }, 'gustavo');
+  const a = await daLista(); assert.equal(a.autonomia, 'sozinho'); assert.deepEqual(a.sempre, [{ acao: 'composio__gmail_send_email@ca_1', frase: 'mandar um e-mail pelo Gmail (Caixa)' }]);
+  assert.equal((await pedir(dono, { id: 'vendas', tirar: 'composio__gmail_send_email' })).status, 400, 'a conta faz parte do nome');
+  assert.equal((await pedir(dono, { id: 'vendas', tirar: a.sempre[0].acao })).status, 200);
+  assert.deepEqual((await daLista()).sempre, []); assert.equal((await daLista()).autonomia, 'sozinho');
   assert.equal((await pedir(dono, { id: 'vendas', autonomia: 'pergunta' })).status, 200);
-  assert.equal(gravado().vendas.autonomia, undefined);
+  assert.equal((await daLista()).autonomia, 'pergunta');
+  assert.equal(readFileSync(arquivoAgentes(raiz), 'utf8'), arquivo, 'config/agentes.json não muda'); assert.deepEqual(sinc.filter((x) => x?.includes?.('config/agentes.json')), []);
+  assert.equal(lerAvisos(raiz).avisos.length, 3, 'ligar, voltar a perguntar e desligar vão ao sino');
+  // Apagar leva a autonomia junto.
+  await autonomia.ligar(VENDAS, 'gustavo'); await autonomia.guardar(`entrada:gustavo--vendas@${VENDAS.nascido}`, 'ca_1', ['a@x.com']);
+  const outro = await fetch(url + '/api/agentes/apagar', { method: 'POST', headers: { ...dono, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ id: 'vendas' }) });
+  assert.equal(outro.status, 200, await outro.clone().text());
+  assert.equal((await autonomia.estado([VENDAS])).ligados.size, 0); assert.equal(autonomia.destinos.size, 0);
+  // Banco fora: nada liga, e a tela mostra que ele pergunta.
+  autonomia.ligar = async () => { throw new Error('fora'); }; autonomia.estado = async () => { throw new Error('fora'); };
+  assert.equal((await pedir(dono, { id: 'agenda', autonomia: 'sozinho', confirmo: true })).status, 503);
+  assert.equal((await (await fetch(url + '/api/agentes?id=agenda', { headers: dono })).json()).agentes[0].autonomia, 'pergunta');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
-  assert.equal((await pedir(colab, { id: 'vendas', autonomia: 'sozinho', confirmo: true })).status, 403);
-  assert.equal(gravado().vendas.autonomia, undefined);
+  assert.equal((await pedir(colab, { id: 'agenda', autonomia: 'sozinho', confirmo: true })).status, 403);
 });
 
 test('POST /api/aprovacoes/decidir com `sempre`: grava a ação do agente só no pedido que o servidor marcou; Recusar com sempre é 400', async (t) => {
   const raiz = await fixture(t), sinc = [];
-  const T = Date.now(), aprovacoes = registroEmMemoria();
-  const s = criarServidor({ raiz, agora: () => T, aprovacoes, senha: 'x', sincronizar: (o) => { sinc.push(o.apenas); return { status: 'ok' }; }, pausaSync: 0, regenerarConfig: async () => {  } });
+  const T = Date.now(), aprovacoes = registroEmMemoria(), autonomia = emMemoria();
+  const s = criarServidor({ raiz, agora: () => T, aprovacoes, autonomia, senha: 'x', sincronizar: (o) => { sinc.push(o.apenas); return { status: 'ok' }; }, pausaSync: 0, regenerarConfig: async () => {  } });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrar = async (usuario, senha) => ({ cookie: (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) })).headers.get('set-cookie').split(';')[0] });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1'), colab = await entrar('ana', 'senha-da-ana-123');
   const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
-  const pedido = (n, sempre) => aprovacoes.gravar({ id: String(n).repeat(16), agente: 'gustavo--vendas', chave: 'agent:gustavo--vendas:explicit:x', sessao: null, canal: null, destino: null, hash: String(n), tool: 'composio_gustavo--vendas__GMAIL_SEND_EMAIL', titulo: 'Você quer mandar um e-mail?', onde: 'Gmail', detalhes: [], ...(sempre && { sempre: true }), criado: T, expira: T + 60_000, estado: 'pendente', decidido: null });
+  const pedido = (n, sempre) => aprovacoes.gravar({ id: String(n).repeat(16), agente: 'gustavo--vendas', chave: 'agent:gustavo--vendas:explicit:x', sessao: null, canal: null, destino: null, hash: String(n), tool: 'composio_gustavo--vendas__GMAIL_SEND_EMAIL', titulo: 'Você quer mandar um e-mail?', onde: 'Gmail', detalhes: [], ...(sempre && { sempre: true, alcance: { conta: 'ca_1', apelido: 'Caixa', destinos: [] } }), criado: T, expira: T + 60_000, estado: 'pendente', decidido: null });
   await pedido(1, true); await pedido(2, false); await pedido(3, true);
   const decidir = (n, corpo) => fetch(url + '/api/aprovacoes/decidir', { method: 'POST', headers: { ...dono, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ id: String(n).repeat(16), sempre: true, ...corpo }) });
-  const lista = () => JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes.vendas.sempre;
+  const lista = async () => (await (await fetch(url + '/api/agentes?id=vendas', { headers: dono })).json()).agentes[0].sempre.map((x) => x.acao);
   assert.equal((await decidir(2, { decisao: 'aceitar' })).status, 400);
   assert.equal((await decidir(3, { decisao: 'recusar' })).status, 400);
-  assert.equal(lista(), undefined);
+  assert.deepEqual(await lista(), []);
   assert.equal((await aprovacoes.listar()).filter((a) => a.estado !== 'pendente').length, 0, 'recusado o `sempre`, nada é decidido');
   const r = await decidir(1, { decisao: 'aceitar' });
   assert.equal(r.status, 200); assert.equal((await r.json()).aprovacao.estado, 'aceito');
-  assert.deepEqual(lista(), ['composio__gmail_send_email']);
+  assert.deepEqual(await lista(), ['composio__gmail_send_email@ca_1']);
 
 });
 

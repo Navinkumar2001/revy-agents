@@ -12,7 +12,7 @@ export function montarSozinho({ agente, csrf }) {
 <div data-sempre-bloco hidden><h3 id="sozinho-sempre">Já faz sem perguntar</h3><ul class="linhas" aria-labelledby="sozinho-sempre"></ul></div>
 <p class="erro" role="alert" hidden></p>
 <dialog class="apagar vidro" aria-labelledby="sozinho-titulo" aria-describedby="sozinho-texto"><h2 id="sozinho-titulo">${escapar(tx`Deixar ${agente.nome} agir sozinho?`)}</h2>
-<div id="sozinho-texto"><p><strong>É perigoso.</strong> ${escapar(tx`${agente.nome} passa a mandar e-mails e mensagens, criar eventos e editar o que está nas contas dele sem perguntar. Um erro dele sai antes de você ver.`)}</p><p><strong>Não é recomendado para todos os agentes.</strong></p><p>Apagar, dinheiro, acesso, o seu WhatsApp e destino novo continuam pedindo o seu sim.</p></div>
+<div id="sozinho-texto"><p><strong>É perigoso.</strong> ${escapar(tx`${agente.nome} passa a mandar e-mails e mensagens, criar eventos e editar o que está nas contas dele sem perguntar. Um erro dele sai antes de você ver.`)}</p><p><strong>Não é recomendado para todos os agentes.</strong></p><p>Apagar, dinheiro, acesso, publicar em rede social, o seu WhatsApp e destino novo continuam pedindo o seu sim.</p></div>
 <p class="apagar-erro" role="alert" hidden></p>
 <div class="apagar-bts"><button type="button" class="acao fantasma" data-nao>Cancelar</button><button type="button" class="acao perigo cheio" data-sim>Deixar agir sozinho</button></div></dialog>`;
   const chave = el.querySelector('[data-sozinho]'), dlg = el.querySelector('dialog'), sim = dlg.querySelector('[data-sim]'), nao = dlg.querySelector('[data-nao]');

@@ -50,6 +50,9 @@ test("no banco: grava hash e não os argumentos, recusa campo inválido e lista 
     ["ana", "script", "orcamento/somar", "leitura", "ok"],
     ["ana", "tool", "composio__GMAIL_SEND_EMAIL", "escrita", "barrado"],
   ]);
+  // Como a ação com efeito passou: o dono lê isto na ficha da pessoa. Valor fora da lista não vai ao banco.
+  for (const passou of ["sozinho", "sempre", "aprovado", "talvez"]) await uso.registrar({ pessoa: "zeca", alvo: "x__y", modo: "escrita", resultado: "ok", passou });
+  assert.deepEqual((await uso.listar({ pessoa: "zeca" })).map((u) => u.passou).sort(), ["aprovado", "sempre", "sozinho", undefined]);
   assert.equal(todos[2].hash, hashDosArgs({ to: "segredo@x.com" }));
   assert.equal(todos[0].quando, "2026-10-19T12:00:00.000Z");
   assert.deepEqual((await uso.listar({ pessoa: "ana", limite: 1 })).map((u) => u.alvo), ["orcamento/somar"]);

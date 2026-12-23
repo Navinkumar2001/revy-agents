@@ -2651,12 +2651,16 @@ export default {
   "É perigoso.": "This is risky.",
   "{0} passa a mandar e-mails e mensagens, criar eventos e editar o que está nas contas dele sem perguntar. Um erro dele sai antes de você ver.": "{0} will send emails and messages, create events and edit what is in its accounts without asking. A mistake goes out before you see it.",
   "Não é recomendado para todos os agentes.": "Not recommended for every agent.",
-  "Apagar, dinheiro, acesso, o seu WhatsApp e destino novo continuam pedindo o seu sim.": "Deleting, money, access, your WhatsApp and new recipients still ask you first.",
+  "Apagar, dinheiro, acesso, publicar em rede social, o seu WhatsApp e destino novo continuam pedindo o seu sim.": "Deleting, money, access, social posts, your WhatsApp and new recipients still ask you first.",
   "Deixar agir sozinho": "Let it act on its own",
   "Já faz sem perguntar": "Already does without asking",
   "Voltar a perguntar": "Ask again",
   "Voltar a perguntar: {0}": "Ask again: {0}",
   "Sempre deixar": "Always allow",
+  // Registro de uso na ficha da pessoa
+  "agiu sozinho": "acted on its own",
+  "sempre deixar": "always allowed",
+  "aprovado": "approved",
   "Aceitei esta vez, mas não consegui guardar o \"Sempre deixar\".": "Accepted this time, but \"Always allow\" could not be saved.",
-  "Aceita e não pergunta mais por esta ação neste agente.": "Accepts and stops asking about this action for this agent.",
+  "Aceita e não pergunta mais por esta ação, nesta conta, com este agente.": "Accepts and stops asking about this action, in this account, for this agent.",
 };

@@ -19,7 +19,7 @@ export const rotaDeCancelar = claudeCode => claudeCode ? '/api/claude-code/cance
 // da conversa e o resumo da conversa que ela continua. Criação, tela e navegador seguem só no gateway.
 // A conta só vai quando as contas estão ligadas (o seletor existe); sem ela o servidor usa a pessoal.
 // O modelo só vai quando não é o Claude Code de sempre (o servidor assume 'claude-code').
-export const corpoDoClaudeCode = ({ texto, conversa, esforco, conta, anexos, modelo, agente, skill, projeto, resumo }) => ({ texto, conversa, ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }), ...(anexos?.length && { anexos }), ...(skill && { skill, chamada: true }), ...(projeto && { projeto }), ...(resumo && { resumo }), ...(modelo && modelo !== CLAUDE_CODE && { modelo }) });
+export const corpoDoClaudeCode = ({ texto, conversa, esforco, conta, anexos, modelo, agente, skill, projeto, resumo, digitado }) => ({ texto, conversa, ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }), ...(anexos?.length && { anexos }), ...(skill && { skill, chamada: true }), ...(projeto && { projeto }), ...(resumo && { resumo }), ...(modelo && modelo !== CLAUDE_CODE && { modelo }), ...(digitado && { digitado }) });
 
 const ROTULOS = {
   logado: ['logado', tx('Claude conectado.')],
