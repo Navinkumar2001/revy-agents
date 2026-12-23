@@ -133,6 +133,7 @@ async function desconectarRevy({ raiz, regenerar, reiniciar, env, aoMudar = () =
 export function conectarTelegram({ raiz, id, token, regenerar, reiniciar, buscar, env = process.env, aoMudar }) {
   if (id === REVY) return naFila(raiz, () => conectarRevy({ raiz, token, regenerar, reiniciar, buscar, env, aoMudar }));
   return naFila(raiz, async () => {
+    semOcultar(raiz);
     if (!moduloLigado('telegramAgentes', raiz)) throw erro(409, MODULO_DESLIGADO);
     const { registro } = agenteDoBot(raiz, id);
     const limpo = typeof token === 'string' ? token.trim() : token;
@@ -209,12 +210,13 @@ export function botDaTela(raiz, id) {
 
 // O que o bloco Telegram do Configurar mostra: o bot, se ele responde ao getMe com o token do .env e, sem bot, a
 // sugestão de nome e @ para o BotFather. `conectado` é null quando não deu para conferir (rede, 429, 5xx): não vira
-// "recusado" e não fica guardado, para o próximo pedido perguntar de novo. Com o módulo desligado dá 409 e a tela some,
+// "recusado" e não fica guardado, para o próximo pedido perguntar de novo. Com o módulo desligado, ou o Telegram em `ocultar`, dá 409 e a tela some,
 // a não ser que um bot tenha ficado: aí o estado volta, para o dono poder desconectar.
 export async function estadoTelegram({ raiz, id, buscar, agora = Date.now() }) {
   if (id === REVY) return estadoDaRevy({ raiz, buscar, agora });
   const { agente } = agenteDoBot(raiz, id);
   const salvo = botDoAgente(agente);
+  if (!salvo) semOcultar(raiz);
   if (!salvo && !moduloLigado('telegramAgentes', raiz)) throw erro(409, MODULO_DESLIGADO);
   const bot = salvo ? { usuario: salvo.usuario, link: `https://t.me/${salvo.usuario}` } : null;
   let conectado = false;

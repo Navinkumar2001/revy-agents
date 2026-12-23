@@ -687,6 +687,7 @@ export default {
   "O WhatsApp continua ligado. {0}": "WhatsApp is still on. {0}",
   "Tente de novo em um minuto.": "Try again in a minute.",
   "Ligue um canal ou os dois. Você escolhe por onde conversar.": "Turn on one channel or both. You choose where to chat.",
+  "Ligue o WhatsApp para conversar com {0} pelo celular.": "Turn on WhatsApp to talk to {0} from your phone.",
   "Ligue o Telegram para conversar com {0} pelo celular.": "Turn on Telegram to talk to {0} from your phone.",
   // canal-painel.mjs
   "Copiar {3}": "Copy {3}",
@@ -2181,6 +2182,7 @@ export default {
   "Lembrete: {0}": "Reminder: {0}",
   "A colheita da semana está pronta.": "This week's report is ready.",
   "Ver colheita": "See report",
+  "Ainda vale?": "Still true?",
   "Coleta": "Collection",
   "pedido de {0}": "requested by {0}",
   "A coleta achou isto para a memória.": "Collection found this for memory.",

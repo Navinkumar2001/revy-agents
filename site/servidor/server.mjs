@@ -665,6 +665,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         // O service worker sai com o `?v=` do sw-cache.js que ele carrega: muda um, muda o outro, e o navegador atualiza.
         return terminar(200, caminho === '/sw.js' ? VERSAO.marcar(conteudo.toString('utf8'), caminho) : conteudo);
       }
+      // Sem sessão também: o navegador a busca sozinho, e o 302 para o login virava aviso no console. Não tem dado nenhum.
+      if (caminho === '/especulacao.json' && leitura) {
+        resposta.setHeader('Content-Type', 'application/speculationrules+json');
+        return terminar(200, ESPECULACAO);
+      }
       if (caminho === '/saude' && leitura) {
         resposta.setHeader('Content-Type', 'application/json; charset=utf-8');
         resposta.setHeader('Cache-Control', 'no-store');
@@ -1833,7 +1838,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (sessaoAtual.pessoa && lerPessoas(raiz)[sessaoAtual.pessoa]?.dono !== true) return json(403,{erro:'Só o dono.'});
         resposta.setHeader('Content-Type', 'application/json; charset=utf-8');
         renovarCanal(); renovarZap();
-        const estado = await snapshot({ raiz, agora: agora(), buscar, ambiente: env ?? process.env, telegram: canal.estado, canalWhatsapp: zap.estado, estadoOpenClaw, contasComposio: contasComposio.vistas(sessaoAtual.pessoa ?? agente.estado(undefined).dono), pessoa: sessaoAtual.pessoa ?? agente.estado(undefined).dono });
+        const estado = await snapshot({ raiz, agora: agora(), buscar, ambiente: env ?? process.env, telegram: canal.estado, canalWhatsapp: zap.estado, estadoOpenClaw, contasComposio: contasComposio.vistas(sessaoAtual.pessoa ?? agente.estado(undefined).dono), pessoa: sessaoAtual.pessoa ?? agente.estado(undefined).dono, claudeLogado: await claudeLogado() });
         if (typeof estado.saude?.resumo === 'string') estado.saude = { ...estado.saude, resumo: traduzirFrase(idioma(), estado.saude.resumo), itens: (estado.saude.itens ?? []).map((i) => ({ ...i, nome: traduzirFrase(idioma(), i.nome), texto: traduzirFrase(idioma(), i.texto) })) };
         // Nome só das fontes nossas: o das outras é o que a pessoa ligou.
         const daCasa = new Set(['brain', 'modelo', 'navegador']);
@@ -1865,10 +1870,6 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         resposta.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
         resposta.setHeader('Cache-Control', IMAGEM_GUARDADA);
         return terminar(200, img);
-      }
-      if (caminho === '/especulacao.json') {
-        resposta.setHeader('Content-Type', 'application/speculationrules+json');
-        return terminar(200, ESPECULACAO);
       }
       // A página antiga do canal virou o bloco da Revy em Configurar: quem tinha o endereço guardado cai lá.
       if (caminho === '/canal-whatsapp') {

@@ -3,6 +3,7 @@
 // instalação (config/cliente.json > idioma) e, sem nada, português.
 import textosDoPainel from '../publico/idiomas/en.mjs';
 import textosDoServidor from './idioma-en.mjs';
+import { horarioEmIngles } from './idioma-horario.mjs';
 import { IDIOMAS, LOCALES, trocarTextosDoHtml } from '../publico/idioma.mjs';
 
 export const COOKIE_IDIOMA = 'painel_idioma';
@@ -54,11 +55,14 @@ export function traduzirHtml(idioma, html) {
 // deles para achar o passo.
 const SEM_DENTRO = /^\/api\/(esteira|conversas?|agente|claude-code\/(?:mensagem|no-meio|resumir))(\/|$)/;
 const ROTULOS = new Set(['aviso', 'dica', 'faz', 'indisponivel']);
+// O horário de uma rotina, escrito por descreverHorario.
+const HORARIOS = new Set(['quando', 'quandoTexto']);
 export function traduzirResposta(idioma, caminho, valor) {
   const frases = SO_DO_SERVIDOR[idioma];
   if (!frases || !valor || typeof valor !== 'object') return valor;
   const soRotulos = SEM_DENTRO.test(caminho);
   const dentro = (v, campo) => {
+    if (typeof v === 'string' && idioma === 'en' && HORARIOS.has(campo) && horarioEmIngles(v) !== v) return horarioEmIngles(v);
     if (typeof v === 'string') return (!soRotulos || ROTULOS.has(campo)) && Object.hasOwn(frases, v) ? frases[v] : v;
     if (Array.isArray(v)) return v.map((x) => dentro(x, campo));
     if (v && Object.getPrototypeOf(v) === Object.prototype) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'motivo' && v.estado === 'travou' && typeof x === 'string' ? traduzirMotivo(idioma, x) : dentro(x, k)]));

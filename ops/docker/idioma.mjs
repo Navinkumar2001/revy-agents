@@ -17,7 +17,7 @@ const EN = {
   "na internet: {0}   (se não abrir em 2 minutos: {1})": "on the internet: {0}   (if it doesn't open in 2 minutes: {1})",
   "na internet: {0}   (sem TUNNEL_TOKEN nem compose.dominio.yml, quem o atende é um proxy seu)": "on the internet: {0}   (without TUNNEL_TOKEN or compose.dominio.yml, a proxy of yours must serve it)",
   "usuário: {0}": "username: {0}",
-  "senha: {0}   (aparece só desta vez; para trocar: docker compose exec revy revy senha)": "password: {0}   (shown only this once; to change it: docker compose exec revy revy senha)",
+  "senha: {0}   (é a primeira senha e fica guardada neste registro; troque: docker compose exec revy revy senha)": "password: {0}   (this is the first password and it stays in this log; change it: docker compose exec revy revy senha)",
   "senha: a que você já tem (para trocar: docker compose exec revy revy senha)": "password: the one you already have (to change it: docker compose exec revy revy senha)",
   "agentes: prontos": "agents: ready",
   "os agentes não ficaram prontos; veja: {0}": "the agents didn't get ready; see: {0}",

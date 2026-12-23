@@ -30,10 +30,11 @@ const TIPOS = { '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/java
 
 // `multipessoa` é um booleano ou uma função lida a cada pedido (o servidor real lê o predicado a cada pedido).
 // `sino`: Map chave -> versão (o registro do servidor); sem ele, /api/sino/* é 404 como servidor sem a rota.
-async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = false, aprovacoes = [], decididos = [], prospeccao = null, sino = null, postsDoSino = [], configuracoes = null, avisos = null, agentes = null, cards = null } = {}) {
+async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = false, aprovacoes = [], decididos = [], prospeccao = null, sino = null, postsDoSino = [], configuracoes = null, avisos = null, agentes = null, cards = null, colheita = null, pedidos = [] } = {}) {
   const multi = () => typeof multipessoa === 'function' ? multipessoa() : multipessoa;
   const servidor = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://local'), caminho = url.pathname;
+    pedidos.push(caminho);
     if (caminho === '/') {
       res.setHeader('content-type', 'text/html; charset=utf-8');
       const painel = url.searchParams.has('painel') ? '<link rel="stylesheet" href="/painel.css">' : '';
@@ -58,6 +59,7 @@ async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = fa
       return json(res, { ok: true });
     }
     if (caminho === '/api/aprovacoes/pendentes') return json(res, { aprovacoes });
+    if (colheita && caminho === '/api/fila/colheita') return json(res, colheita);
     if (caminho === '/api/fila/colheita') return json(res, { texto: Array.from({ length: 35 }, (_, i) => `${i + 1}. Item longo da colheita semanal`).join('\n') });
     // Prospecção só quando o teste a liga; sem ela, 404 como o módulo desligado.
     if (prospeccao && caminho === '/api/prospeccao/pendencias') return json(res, { pendencias: prospeccao });
@@ -698,4 +700,25 @@ test('configuração completa ou quem não é o dono: o sino não mostra o item'
     await p.click('#notif-botao'); await p.locator('.notif-vazio').waitFor();
     assert.equal(await p.locator('.notif-item[data-chave="configuracao"]').count(), 0);
   }
+});
+
+test('colheita vazia não avisa: nada de relatório pronto, e o Limpar segue apagado', { skip: !CHROME, timeout: 60000 }, async t => {
+  const pedidos = [], p = await pagina(t, { avisos: { avisos: [], novos: 0 }, sino: new Map(), pedidos, colheita: { texto: 'Colheita: nada novo esta semana.', itens: 0 } });
+  const lida = p.waitForResponse(r => r.url().endsWith('/api/fila/colheita'));
+  await p.click('#notif-botao'); await lida; await p.waitForTimeout(300);
+  assert.equal(await p.locator('.notif-colheita').count(), 0);
+  assert.doesNotMatch(await p.locator('.notif').innerText(), /olheita|Para saber/);
+  assert.equal(await p.locator('.notif-limpar').isDisabled(), true);
+});
+
+test('sem agente de Prospecção o sino não pede as rotas dela; com um, de qualquer id, pede', { skip: !CHROME, timeout: 60000 }, async t => {
+  const agente = { id: 'zq-inventado', nome: 'Inventado', personagem: 'agenda', tipo: 'comum' };
+  const sem = [], com = [];
+  const a = await pagina(t, { agentes: [agente], pedidos: sem });
+  await a.waitForTimeout(600);
+  assert.ok(sem.includes('/api/fila'), 'o sino leu');
+  assert.deepEqual(sem.filter(c => c.startsWith('/api/prospeccao/')), []);
+  const b = await pagina(t, { agentes: [{ ...agente, tipo: 'prospeccao' }], prospeccao: [], pedidos: com });
+  await b.waitForTimeout(600);
+  assert.ok(com.includes('/api/prospeccao/pendencias') && com.includes('/api/prospeccao/avisos'));
 });

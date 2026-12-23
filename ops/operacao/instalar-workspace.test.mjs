@@ -28,7 +28,7 @@ const CLIENTE_DA_SPEC = {
   terminal: false,
   ocultar: ["tela", "whatsapp", "telegram"],
   esteira: { donosMain: [], orgsBarradas: [], qaBarrado: [] },
-  modulos: { pessoas: true, memoriaProjetos: true, entrevista: true, promocaoMemoria: true, contasClaude: true, desenvolvedor: true },
+  modulos: { pessoas: true, memoriaProjetos: true, entrevista: true, promocaoMemoria: true, contasClaude: true, desenvolvedor: true, rotinas: true, telegramAgentes: true },
 };
 const IDENTIDADE = { nome: "José da Silva", email: "jose@exemplo.com" };
 
@@ -355,7 +355,7 @@ test("instalacao.json grava o workspace, o dono e os nomes escritos no cliente.j
 });
 
 test("o conselho de nomes próprios traz o cliente.json inteiro do modelo, com local: true, para a instalação seguir local", () => {
-  assert.equal(COMO_TER_NOMES_PROPRIOS, 'grave no config/cliente.json dele {"nome":"Ana","idioma":"en","fuso":null,"local":true,"perfil":"ana","prefixoUnits":"ana-","rotuloMac":"dev.ana.","projetoBanco":"ana-banco","pastaDados":".local/share/ana","canalMotor":"estavel","terminal":false,"ocultar":["tela","whatsapp","telegram"],"esteira":{"donosMain":[],"orgsBarradas":[],"qaBarrado":[]},"modulos":{"pessoas":true,"memoriaProjetos":true,"entrevista":true,"promocaoMemoria":true,"contasClaude":true,"desenvolvedor":true}}, trocando "ana" por um nome só seu');
+  assert.equal(COMO_TER_NOMES_PROPRIOS, 'grave no config/cliente.json dele {"nome":"Ana","idioma":"en","fuso":null,"local":true,"perfil":"ana","prefixoUnits":"ana-","rotuloMac":"dev.ana.","projetoBanco":"ana-banco","pastaDados":".local/share/ana","canalMotor":"estavel","terminal":false,"ocultar":["tela","whatsapp","telegram"],"esteira":{"donosMain":[],"orgsBarradas":[],"qaBarrado":[]},"modulos":{"pessoas":true,"memoriaProjetos":true,"entrevista":true,"promocaoMemoria":true,"contasClaude":true,"desenvolvedor":true,"rotinas":true,"telegramAgentes":true}}, trocando "ana" por um nome só seu');
 });
 
 test("mesmo workspace com outra caixa: no Windows é o mesmo, no Linux é outro", (t) => {

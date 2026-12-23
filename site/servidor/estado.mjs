@@ -9,7 +9,7 @@ import { CONTA as CONTA_ZAP, lerSituacoes } from '../../ops/conexoes/whatsapp-pe
 import { whatsappEscondido } from './whatsapp-pessoal.mjs';
 import { canalDoAlerta } from '../../ops/operacao/alerta.mjs';
 import { validarIntegracoes } from '../../ops/conexoes/integracoes.mjs';
-import { lerModelo, provedoresConectados } from '../../ops/agente/modelo.mjs';
+import { CLAUDE_CODE, credencialDoPrimario, lerModelo, provedoresConectados } from '../../ops/agente/modelo.mjs';
 import { lerMcpsDoWorkspace } from '../../ops/agente/mcps-workspace.mjs';
 import { lerErros } from '../../ops/comum/erros.mjs';
 import { lerTetos, tetoDe, usoDoDia, validarTetos } from '../../ops/operacao/consumo.mjs';
@@ -261,8 +261,10 @@ function agruparErros(raiz, agora, avisos) {
     }));
 }
 
-function modeloConfigurado(raiz, avisos) {
+// O modelo que responde de verdade: o primário só com a chave do provedor dele; sem ela, o Claude logado; senão, nenhum.
+function modeloConfigurado(raiz, avisos, { ambiente, claudeLogado }) {
   try {
+    if (credencialDoPrimario(raiz, ambiente).estado !== 'ok') return claudeLogado ? CLAUDE_CODE.ref : null;
     const modelo = lerModelo(raiz).primary;
     if (typeof modelo === 'string' && /^[a-z0-9._/-]{1,120}$/i.test(modelo)) return modelo;
   } catch {
@@ -570,7 +572,7 @@ function agentesDoMapa({ raiz, pessoa, pessoas, conexoes }) {
   } catch { return {}; }
 }
 
-export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = process.env, telegram, canalWhatsapp, estadoOpenClaw, contasComposio, pessoa }) {
+export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = process.env, telegram, canalWhatsapp, estadoOpenClaw, contasComposio, pessoa, claudeLogado = false }) {
   const avisos = [];
   // A consulta ao agente pode levar até 5 s: corre junto com a leitura dos arquivos.
   const saude = projetarSaude({ raiz, agora, buscar, ambiente, telegram, canalWhatsapp });
@@ -586,7 +588,7 @@ export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = pr
   const manifesto = await ler.json(relativo.integracoes, objeto, {});
   const conexoes = projetarConexoes({
     raiz,
-    contas: contasComposio, pessoas, registro, manifesto, atividade, agora, avisos, ambiente, estadoOpenClaw, modelo: modeloConfigurado(raiz, avisos),
+    contas: contasComposio, pessoas, registro, manifesto, atividade, agora, avisos, ambiente, estadoOpenClaw, modelo: modeloConfigurado(raiz, avisos, { ambiente, claudeLogado }),
   });
   const consumo = await projetarConsumo({ raiz, registro, agora, avisos, estadoOpenClaw });
   for (const pessoa of pessoas) {
