@@ -8,7 +8,7 @@
 [data-theme=light] .equipe{--sup:var(--surface);--sob:#F6F6F6;--fio:0 0 0 1px var(--line);--mistura:20%;--revy:#757575}
 .equipe .cor-revy{--c:var(--revy)}
 .equipe [class*="cor-"]{--disco:color-mix(in srgb,var(--c) var(--mistura),var(--surface))}
-.equipe :is(a,button):focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.equipe :is(a,button):focus-visible{outline:2px solid var(--ink);outline-offset:3px;box-shadow:none}
 
 /* Título e o "Novo agente". O sino fica fixo no canto: a linha do título para antes dele. */
 .eq-topo{grid-area:topo;min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 22px;padding-right:44px}
@@ -21,11 +21,11 @@
 
 /* Uma linha: rosto, nome e papel sobre a última mensagem, o estado, a hora e a engrenagem. O link cobre a linha inteira (::after);
    a engrenagem fica por cima. O papel só aparece inteiro: sem lugar, quebra para fora da vista. */
-.eq-item{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;height:var(--lh);padding-right:10px}
-.eq-link{display:grid;grid-template-columns:72px minmax(0,1fr) auto 78px;grid-template-rows:1fr 1fr;grid-template-areas:"av nome est hora" "av previa est hora";align-items:center;column-gap:14px;height:100%;min-width:0;padding-left:14px}
+.eq-item{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 44px;column-gap:8px;align-items:center;height:var(--lh);padding-right:10px}
+.eq-link{display:grid;grid-template-columns:72px minmax(0,1fr) auto 78px;grid-template-rows:1fr 1fr;grid-template-areas:"av nome est hora" "av previa est hora";align-items:center;column-gap:14px;height:100%;min-width:0;padding-left:14px;border-radius:inherit}
 .eq-link::after{content:"";position:absolute;inset:0;border-radius:inherit}
 .eq-item:hover{background:var(--sob)}
-.equipe .eq-link:focus-visible{outline:0}
+.equipe .eq-link:focus-visible{outline:0;box-shadow:none}
 .eq-link:focus-visible::after{outline:2px solid var(--ink);outline-offset:-3px}
 .casa .equipe .ag-av{border:0;border-radius:50%;background:var(--disco,var(--hover))}
 .eq-link .ag-av{grid-area:av;justify-self:center}
@@ -150,7 +150,7 @@
   .casa .eq-topo h1{font-size:26px}
   .casa .eq-mais{width:44px;height:44px;padding:0}
   .eq-mais span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-  .eq-item{grid-template-columns:minmax(0,1fr) 44px;padding-right:2px}
+  .eq-item{column-gap:0;padding-right:2px}
   .eq-item .eq-link{grid-template-columns:48px minmax(0,1fr) auto;column-gap:10px;padding-left:12px}
   .eq-item:not(.eq-revy) .eq-link{grid-template-columns:48px minmax(0,1fr) auto;grid-template-areas:"av nome hora" "av previa est"}
   .eq-revy .eq-estado{align-self:center}
