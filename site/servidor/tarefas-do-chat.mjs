@@ -5,9 +5,9 @@
 // - só há escrita com um turno do dono em curso, e o turno é o que o painel abriu (`abrirTurno`, ou `falou` no Telegram); a rotina só
 //   consulta e cria, e sessão de outro agente só lê;
 // - aprovar plano, cancelar, responder dúvida, pedir mudança, guardar preferência e retomar o que o dono parou não acontecem aqui: viram uma
-//   confirmação gravada, que só o dono cumpre, na tela ou no botão do Telegram (ops/esteira/confirmacoes.mjs);
+//   confirmação gravada, que só o dono cumpre, na tela ou no botão do Telegram (ops/esteira/confirmacoes.mjs); a do plano só abre o popup;
 // - o atalho: a mensagem inteira do dono é uma ordem curta com o número da tarefa ("aprova a #12"). Sem o número, sempre a confirmação:
-//   "aprova" pode ser a resposta a outro assunto;
+//   "aprova" pode ser a resposta a outro assunto. O plano, só na versão que o popup mostrou por último a ele;
 // - criar, listar, ver, pausar e mudar a ordem seguem direto, com teto por turno. O card leva a mensagem do dono como ele a escreveu e só
 //   chega ao Dev com o plano aprovado por ele; até lá as etapas não têm terminal. A rotina tem ainda um teto por dia;
 // - a tarefa é da mesma pessoa e do mesmo agente da conversa; a dos outros responde como se não existisse.
@@ -15,12 +15,15 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { agenteDaEntrada, idDaEntrada, lerAgentes, pessoaDaEntrada } from "../../ops/agente/agentes.mjs";
+import { idiomaDaPessoa } from "../../ops/agente/idioma.mjs";
 import { INVISIVEL, soVisivel, temInvisivel } from "../../ops/comum/invisivel.mjs";
+import { fraseEm } from "../../ops/comum/texto.mjs";
 import { erro } from "../../ops/comum/util.mjs";
 import { acharSegredos } from "../../ops/empresa/git-sync.mjs";
 import { MAX_LETRAS, quemAprende } from "../../ops/empresa/preferencias.mjs";
 import { lerCard, listarCards } from "../../ops/esteira/cards.mjs";
 import { codigoDe, duvidaLimpa, lerCodigo } from "../../ops/esteira/confirmacoes.mjs";
+import { linkDaTarefa } from "../../ops/esteira/caminho.mjs";
 import { DESFAZER, PARADO_PELO_DONO, ehUmSim } from "../../ops/esteira/esteira.mjs";
 import { normalizar, ordemCurta } from "../../ops/esteira/fala-do-dono.mjs";
 import { pastaDeTrabalho } from "../../ops/esteira/pasta.mjs";
@@ -62,9 +65,9 @@ const texto = (v, falta, max) => {
 /**
  * `aoTocar(turno, numero)`: o dono mexeu na tarefa por aqui (o painel marca de onde vão as respostas dela).
  * `historico(pessoa, conversa)`: as mensagens gravadas da conversa, [{ papel, texto }].
- * `mandarNoTelegram(pessoa, agente, partes, codigo, botoes)`: manda a confirmação ao dono pelo bot do agente; false sem bot.
+ * `mandarNoTelegram(pessoa, agente, partes, codigo, botoes)`: manda a confirmação ao dono pelo bot do agente; false sem bot. `codigo` null: não há o que confirmar por escrito.
  */
-export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () => [], aoTocar = () => {}, mandarNoTelegram = async () => false, agora = () => Date.now() }) {
+export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () => [], aoTocar = () => {}, mandarNoTelegram = async () => false, agora = () => Date.now(), env = process.env }) {
   const { confirmacoes } = rotas;
   const turnos = new Map(); // token -> turno do Claude Code
   const falas = new Map(); // entrada do gateway -> a última fala do dono no Telegram
@@ -76,7 +79,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
   /**
    * Um turno no Claude Code. `falas()`: o que o dono escreveu, na ordem, com as mensagens do meio. `anexos`: quantos vieram junto.
    * `repo`: () => o repo da conversa. `escolha`: { modelo, conta, esforco }. `refeito`: o painel reiniciou e roda o mesmo pedido.
-   * `rotina`: { id, pedido }, quando é ela que roda, e não o dono. Devolve { token, fechar }: fora do turno o token não vale nada.
+   * `rotina`: { id, nome, pedido }, quando é ela que roda, e não o dono. Devolve { token, fechar }: fora do turno o token não vale nada.
    */
   function abrirTurno(t) {
     const token = randomBytes(32).toString("base64url"), abriu = t.desde ?? agora();
@@ -196,10 +199,14 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     contarAcao(t, `confirmar:${acao}:${card?.numero ?? JSON.stringify(dados)}`);
     const { id, nova, tela } = await confirmacoes.propor({ ...dele(t), acao, card: card?.numero ?? null, dados });
     if (t.telegram && nova) {
-      const codigo = codigoDe(id), partes = [`${tela.pergunta}${tela.titulo ? `\n${tela.titulo}` : ""}`, tela.texto, tela.plano?.aviso, ...tela.respostas.map((r) => `${r.pergunta}\n→ ${r.resposta}`)].filter(Boolean);
-      const foi = await mandarNoTelegram(t.pessoa, t.agente, partes, codigo, [{ texto: tela.sim, dado: `rvc:${codigo}:sim` }, { texto: tela.nao, dado: `rvc:${codigo}:nao` }]).catch(() => false);
+      const codigo = codigoDe(id), partes = [`${tela.pergunta}${tela.titulo ? `\n${tela.titulo}` : ""}`, tela.texto, ...tela.respostas.map((r) => `${r.pergunta}\n→ ${r.resposta}`)].filter(Boolean);
+      // O plano não cabe aqui: o botão leva ao popup, onde ele o lê inteiro e aprova.
+      const abre = acao === "aprovar", url = abre ? await linkDaTarefa({ raiz, banco }, card, env) : null, naoVale = { texto: tela.nao, dado: `rvc:${codigo}:nao` };
+      if (abre) partes.push(fraseEm(idiomaDaPessoa(raiz, t.pessoa), url ? "Abra o plano para ler e aprovar." : "Abra o painel para ler o plano e aprovar."));
+      const foi = await mandarNoTelegram(t.pessoa, t.agente, partes, abre ? null : codigo, abre ? [...(url ? [{ texto: tela.sim, url }] : []), naoVale] : [{ texto: tela.sim, dado: `rvc:${codigo}:sim` }, naoVale]).catch(() => false);
       if (!foi) { await confirmacoes.descartar(id); throw erro(503, "Não consegui mandar a confirmação ao dono. Diga a ele para fazer isso no painel."); }
     }
+    if (acao === "aprovar") return { texto: `Ainda não fiz: o dono aprova no próprio plano, depois de ler. ${t.telegram ? "Já mandei a ele como chegar lá" : "O botão que o abre já está na tela dele"}. Diga em uma linha que falta ele abrir o plano da tarefa #${card.numero} e aprovar lá, sem dizer que está feito.` };
     return { texto: `Ainda não fiz: isso é o dono quem confirma. ${t.telegram ? "Já mandei a ele a pergunta, com os botões" : "A pergunta já está na tela dele, com o botão"}: ${JSON.stringify(tela.pergunta)} Diga em uma linha que falta ele confirmar, sem repetir a pergunta e sem dizer que está feito.` };
   }
 
@@ -247,7 +254,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
         t.criadas.push({ pedido });
         return { texto: `Já criei ${CRIA_DIRETO} tarefas nesta mensagem. Esta espera o dono confirmar na tela, junto das outras: ${JSON.stringify(tela.pergunta)} Não diga que foi criada.` };
       }
-      const nascer = () => confirmacoes.nascer({ ...dele(t), turno: t.id, rotina: t.rotina ? String(t.rotina.id) : null }, tarefa);
+      const nascer = () => confirmacoes.nascer({ ...dele(t), turno: t.id, rotina: t.rotina ? { id: String(t.rotina.id), nome: t.rotina.nome ?? null } : null }, tarefa);
       const card = await (t.rotina ? umaPorVez(async () => { await caberNaRotina(t); return nascer(); }) : nascer());
       t.criadas.push({ numero: card.numero, pedido });
       aoTocar(t, card.numero);
@@ -279,9 +286,11 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     async tarefa_aprovar_plano(t, { numero }) {
       const c = await doDono(t, numero);
       if (c.estado !== "spec-para-aprovar") throw erro(409, `A tarefa #${c.numero} não está esperando aprovação.`);
-      if (!(await ordenou(t, "aprovar", c))) return pedirConfirmacao(t, { acao: "aprovar", card: c });
+      // O sim escrito vale para o que ele leu: a última versão que o popup mostrou, se ainda é a de agora.
+      const versao = (await ordenou(t, "aprovar", c)) ? await rotas.planoVisto({ pessoa: t.pessoa, numero: c.numero }) : null;
+      if (!versao) return pedirConfirmacao(t, { acao: "aprovar", card: c });
       aoTocar(t, c.numero);
-      await escrever(t, "aprovar", { numero: c.numero });
+      await escrever(t, "aprovar", { numero: c.numero, versao });
       return { texto: `Plano da tarefa #${c.numero} aprovado. A equipe começou.` };
     },
     async tarefa_pedir_mudanca(t, { numero, texto: mudanca, parte }) {

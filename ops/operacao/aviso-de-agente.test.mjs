@@ -180,6 +180,13 @@ test("sem perda: na janela, o resumo mostra o aviso que pede o dono, não o últ
   ], "entre os que pedem o dono, o mais recente; a resposta depois dele não o engole");
 });
 
+test("tarefa do chat: quem está com o chat de origem aberto não recebe o push, nem no resumo da janela; o sino não muda", async () => {
+  const CHAT = "99999999-9999-4999-8999-999999999999", m = montar({ vendo: (p, c) => c === CHAT }), aviso = (mais) => m.a.avisar({ pessoa: "ana", agente: "zq-cards-8", evento: "travou", titulo: "Travou", conversa: CONVERSA, ...mais });
+  assert.equal((await aviso({ origem: CHAT })).push, "outros"); assert.deepEqual(m.pushes[0].excetoVendo, [CONVERSA, CHAT]);
+  await m.andar(1000); await aviso({ origem: CHAT }); await m.andar(JANELA_MS); assert.deepEqual(m.pushes[1].excetoVendo, [CONVERSA, CHAT]);
+  const n = montar({ vendo: (p, c) => c === CHAT }); assert.equal((await n.a.avisar({ pessoa: "ana", agente: "zq-cards-8", evento: "travou", titulo: "Travou", conversa: CONVERSA })).push, "saiu", "sem origem, como sempre"); assert.equal(n.pushes[0].excetoVendo, CONVERSA);
+});
+
 test("voz: a falha depois da chamada pede o dono e passa no padrão; a resposta pronta só no Tudo", async () => {
   assert.deepEqual(avisoDaVoz({ pessoa: "ana", conversa: CONVERSA, erro: "caiu" }), { pessoa: "ana", agente: null, evento: "interrompida", titulo: VOZ_NAO_TERMINOU, conversa: CONVERSA });
   const m = montar({ nivel: () => NIVEL_PADRAO });

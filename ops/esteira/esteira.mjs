@@ -19,7 +19,7 @@ import { PASTA_SKILLS_DO_MOTOR, montarPluginDoMotor, temNoMotor } from "./skills
 import { lerCliente } from "../comum/cliente.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { erro, ehObjeto as objeto, gravarAtomico } from "../comum/util.mjs";
-import { comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, lugarNaFila, mudarComAntes, reposUsados } from "./cards.mjs";
+import { comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, lugarNaFila, mudarComAntes, nasceuNoChat, reposUsados } from "./cards.mjs";
 import { linkDoCard } from "./avisos.mjs";
 import { criarNoAr } from "./no-ar.mjs";
 import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
@@ -32,12 +32,13 @@ import { opcaoDoPedido, pedeRepoNovo, tratarRepoNovo } from "./repo-novo.mjs";
 import { ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, esforcosDoCard, nomeDoEsforco, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, CONFERENCIAS, DA_REVISAO, EM_SEGUNDO_PLANO, EMBUTIDAS, NOME_DA_CONFERENCIA, SKILLS_DA_ETAPA, ehFecho, ligada, precisa, relatorioDaFala, semRelatorio, areaDoLote, blocoDeMensagens, desdeDaChecagem, lerCriterios, linhaDoEstado, loteAtual, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, mecanicoDoTicket, notaDeQuemNaoMuda, pedidoDaEtapa,
-  falasDoDono, pedeDesfazer, pronta, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, reservaDoTitulo, tituloDaPr, tituloDoPedido, ultimoRetorno, voltaDoReview,
+  falasDoDono, pedeDesfazer, pendentes, pronta, respondidasEm, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, reservaDoTitulo, tituloDaPr, tituloDoPedido, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
 import { ESTADOS_COM_TROCA, NIVEIS, abaixo, assuntoDe, nivelDo, podeTrocarNivel, sensiveis } from "./nivel.mjs";
 import { anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, instrucoesDoProjeto, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, publicar } from "./pasta.mjs";
 import { limparPlano } from "./plano.mjs";
+import { ABRA_O_PLANO, versaoVista } from "./plano-do-dono.mjs";
 import { numeroDaPR } from "./vigia.mjs";
 import { avaliarCI, separarComentarios } from "./vigia-regras.mjs";
 import { cabeMais, medirRecursos } from "./recursos.mjs";
@@ -329,12 +330,7 @@ export function discordanciasAbertas(lidos) {
   const decididos = new Set(lidos.slice(i + 1).filter((e) => e.tipo === "decisao").map((e) => e.dados?.achado));
   return (lidos[i].dados?.achados ?? []).filter((a) => !decididos.has(a.achado));
 }
-// As mensagens do dono sem resposta, na ordem em que chegaram. A de versão antiga, sem `id`, não entra: nunca reabre card.
-const respondidasEm = (lidos) => new Set(lidos.filter((e) => e.tipo === "respondida").flatMap((e) => e.dados?.ids ?? []));
-export function pendentes(lidos) {
-  const respondidas = respondidasEm(lidos);
-  return lidos.filter((e) => e.tipo === "mensagem" && e.dados?.id && typeof e.dados.texto === "string" && !respondidas.has(e.dados.id)).map((e) => ({ id: e.dados.id, texto: e.dados.texto }));
-}
+export { pendentes };
 // Os comentários de terceiros na PR que esperam o Atender ou o Ignorar.
 export function comentariosAbertos(lidos) {
   const decididos = new Set(lidos.filter((e) => COMENTARIOS_DECIDIDOS.includes(e.tipo)).map((e) => e.dados?.id));
@@ -2988,6 +2984,8 @@ export function criarEsteira({
     if (card.estado === "spec-para-aprovar") {
       // Um sim vale pelo Aprovar. Antes ele ia ao Design como pedido de mudança: a mesma tela era refeita e mostrada de novo.
       if (!anexos.length && ehUmSim(texto)) {
+        // Card do chat: o sim escrito aqui só vale para o plano que o popup mostrou por último a ele.
+        if (nasceuNoChat(card) && !versaoVista({ raiz, card, lidos: await eventos(banco, numero) })) throw erro(409, ABRA_O_PLANO(numero));
         await aprovar(numero);
         await naConversa(card, "user", texto);
         return { entregue: false, reaberta: true, aprovado: true };

@@ -209,20 +209,21 @@ comBanco("o dono aprova tudo o que o Dev é mandado a ler: as decisões e os ane
   mkdirSync(join(pasta, "anexos"));
   por("spec.md", SPEC); por("decisoes.md", DEC); por("design.html", "<p>a</p>"); por("anexos/foto.png", "aaaa");
   const pedir = async () => { await p.dizer("e aí?", CHAT, async (_, usar) => (await usar("aprovar_plano", { numero: c.numero })).texto); const l = await abertas(p); assert.equal(l.length, 1); return l[0]; };
-  const antes = await pedir();
-  assert.deepEqual([antes.plano.decisoes, antes.plano.anexos], [DEC, [{ nome: "foto.png", tamanho: 4 }]]);
-  let velho = antes;
+  const plano = async () => (await p.get(`/api/esteira/card?numero=${c.numero}`)).plano, aprovar = async (versao) => (await p.post("/api/esteira/aprovar", { numero: c.numero, versao })).status;
+  const antes = await plano(); let velho = await pedir(), visto = antes;
+  assert.deepEqual([antes.decisoes, antes.anexos], [DEC, [{ nome: "foto.png", tamanho: 4 }]]);
   for (const [nome, texto] of [["decisoes.md", `${DEC}mais uma`], ["anexos/foto.png", "bbbb"], ["anexos/outro.md", "x"], ["design.html", "<p>b</p>"], ["spec.md", `${SPEC}\n`]]) {
     por(nome, texto);
     assert.deepEqual(await abertas(p), [], `${nome}: o cartão some`);
     assert.equal((await p.post("/api/esteira/confirmacao", { id: velho.id, sim: true, conversa: CHAT })).status, 409, nome);
-    velho = await pedir();
-    assert.notEqual(velho.plano.versao, antes.plano.versao, nome);
+    assert.equal(await aprovar(visto.versao), 409, nome);
+    velho = await pedir(); const agora = await plano();
+    assert.notEqual(agora.versao, visto.versao, nome); visto = agora;
   }
-  assert.deepEqual(velho.plano.anexos.map((a) => a.nome), ["foto.png", "outro.md"]);
-  assert.equal((await p.post("/api/esteira/confirmacao", { id: velho.id, sim: true, conversa: CHAT })).status, 200);
+  assert.deepEqual(visto.anexos.map((a) => a.nome), ["foto.png", "outro.md"]);
+  assert.equal(await aprovar(visto.versao), 200); assert.deepEqual(await abertas(p), [], "aprovado no popup, o cartão sai");
   await ate(() => p.chamadas.some((x) => x.etapa === "dev"));
-  // O que o pedido do Dev manda ler da pasta do card é o que o cartão cobriu.
+  // O que o pedido do Dev manda ler da pasta do card é o que o popup mostrou.
   const lidos = [...p.chamadas.find((x) => x.etapa === "dev").texto.replaceAll("\\", "/").matchAll(new RegExp(`/esteira/${c.numero}/((?:anexos/)?[\\w-]+\\.\\w+)`, "g"))].map((x) => x[1]);
   assert.deepEqual([...new Set(lidos)].sort(), ["anexos/foto.png", "anexos/outro.md", "decisoes.md", "design.html", "spec.md"]);
 });
@@ -245,6 +246,8 @@ comBanco("sem o número da tarefa a ordem curta pede confirmação, mesmo logo d
   assert.equal(await tentar("aprova", CHAT, c), "spec-para-aprovar");
   const d = await comPlano(banco);
   await p.dizer("e o joão?", CHAT, async () => "Aprova?");
+  writeFileSync(join(pastaDeTrabalho(p.raiz, d.numero), "spec.md"), SPEC);
+  await p.post("/api/esteira/plano-visto", { numero: d.numero, versao: (await p.get(`/api/esteira/card?numero=${d.numero}`)).plano.versao });
   assert.notEqual(await tentar(`aprova a #${d.numero}`, CHAT, d), "spec-para-aprovar");
 });
 

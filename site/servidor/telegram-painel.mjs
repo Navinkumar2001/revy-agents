@@ -25,8 +25,9 @@ import { randomUUID } from "node:crypto";
 import { lerAgentes } from "../../ops/agente/agentes.mjs";
 import { entradaDoPainel } from "../../ops/canal/telegram-painel.mjs";
 import { conversaDoDia, guardarConversaDoDia, lerFoco, ligarCard, marcarFoco } from "../../ops/canal/telegram-cards.mjs";
-import { cardDaConversa, lerCard, listarCards } from "../../ops/esteira/cards.mjs";
+import { cardDaConversa, lerCard, listarCards, nasceuNoChat } from "../../ops/esteira/cards.mjs";
 import { linkDoCard, textoDaPergunta } from "../../ops/esteira/avisos.mjs";
+import { linkDaTarefa } from "../../ops/esteira/caminho.mjs";
 import { chatLigado } from "../../ops/esteira/tarefas-tools.mjs";
 import { NOTA_DO_CARTAO } from "../../ops/prospeccao/fala.mjs";
 import { escolhaDoChat } from "../../ops/rotinas/no-chat.mjs";
@@ -189,7 +190,13 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
           return { tratada: true, resposta: tx`Parei o card #${n}. Escreva "retomar" para seguir, ou "#${n}" e o que mudar.` };
         }
         if (aprovar) {
-          await escrever("/api/esteira/aprovar", { numero: n }, pessoa);
+          // A do chat, só na versão que o popup mostrou por último a ele: aqui o plano não cabe.
+          const versao = nasceuNoChat(card) ? await rotasEsteira.planoVisto({ pessoa, numero: n }) : undefined;
+          if (versao === null) {
+            const link = await linkDaTarefa({ raiz, banco }, card, env);
+            return { tratada: true, resposta: link ? tx`Abra o plano da tarefa #${n} para ler e aprovar: ${link}` : tx`Abra o plano da tarefa #${n} para ler e aprovar no painel.` };
+          }
+          await escrever("/api/esteira/aprovar", { numero: n, ...(versao && { versao }) }, pessoa);
           return { tratada: true, resposta: tx`Aprovado. O card #${n} segue para o Dev.` };
         }
         if (retomar) {

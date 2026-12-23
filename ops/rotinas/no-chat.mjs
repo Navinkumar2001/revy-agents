@@ -127,7 +127,7 @@ const doPainel = (raiz) => lerCrons(raiz).filter((c) => rotinaLigada(c) && !c.ga
  * `claudeCode.enviar` é o mesmo do chat; `enviar(destino, texto)` entrega como a rotina de sempre (entregaDoAmbiente).
  * `durante(fn)` segura o deploy enquanto roda.
  */
-// `tarefas({ pessoa, agente, conversa, rotina, pedido, escolha })`: as ferramentas de tarefa que a rotina de um chat das tarefas tem (consultar e criar), ou {}.
+// `tarefas({ pessoa, agente, conversa, rotina, nomeDaRotina, pedido, escolha })`: as ferramentas de tarefa que a rotina de um chat das tarefas tem (consultar e criar), ou {}.
 export function criarRotinasNoChat({ raiz, fila, conversas, claudeCode, enviar, agora = Date.now, durante = (fn) => fn(), env = process.env, avisar = avisoDoAmbiente(raiz, { env }), tarefas = () => ({}) }) {
   let ocupado = false;
   const log = (linha) => {
@@ -155,7 +155,7 @@ export function criarRotinasNoChat({ raiz, fila, conversas, claudeCode, enviar, 
     let r;
     try {
       r = await durante(() => claudeCode.enviar({ texto: PREAMBULO + notaDaRotina(raiz, c) + c.pedido, conversa, esforco, pessoa: c.pessoa, conta: conta ?? undefined, modelo, agente: c.agente, rotina: { id: c.id, versao: c.versao, ...(c.soLe === true && { soLe: true }) },
-        ...tarefas({ pessoa: c.pessoa, agente: c.agente, conversa, rotina: c.id, pedido: c.pedido, escolha: { modelo, conta: conta ?? null, esforco: esforco ?? null } }) }));
+        ...tarefas({ pessoa: c.pessoa, agente: c.agente, conversa, rotina: c.id, nomeDaRotina: c.nome ?? null, pedido: c.pedido, escolha: { modelo, conta: conta ?? null, esforco: esforco ?? null } }) }));
     } catch (e) {
       // Agente ocupado agora: tenta de novo daqui a pouco, sem gastar tentativa. O 503 `fixo` (sem Claude, sem login, sem
       // chave: doProduto, site/servidor/claude-code.mjs) não passa sozinho e falha já.

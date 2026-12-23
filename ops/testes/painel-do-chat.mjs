@@ -30,7 +30,7 @@ function cicloFalso(cwd) {
 }
 
 /** `bot`: o agente tem bot no Telegram, e o que ele manda vai para estado/telegram.jsonl. `rodar(o, usar)`: o turno. `usar(nome, args)` chama a ferramenta pelo MCP que o turno recebeu. `cwd`: a pasta que ele lê. */
-export async function painelDoChat(t, banco, { chat = true, cwd, claude = {}, bot = false, ...extra } = {}) {
+export async function painelDoChat(t, banco, { chat = true, cwd, claude = {}, bot = false, dominio = "", ...extra } = {}) {
   const m = montar(t, banco, { chat, rodar: { grill: nunca, produto: nunca, dev: nunca }, ciclo: { alcancaRepo: async (slug) => ({ ok: true, slug, permissao: "WRITE", arquivado: false }) }, ...extra });
   mkdirSync(join(m.raiz, "Projects", "x"), { recursive: true });
   mkdirSync(join(m.raiz, "estado"), { recursive: true });
@@ -46,7 +46,7 @@ export async function painelDoChat(t, banco, { chat = true, cwd, claude = {}, bo
     clonar: async () => {}, historico: (p, c, o) => conversas.historico(p, c, o),
     rodar: async (o) => { turnos.push(o); roteiro.erro = null; const texto = await Promise.resolve(roteiro.rodar(o, async (nome, args = {}) => { const r = await pedirAoMcp(o.mcpConfig.mcpServers.tarefas, "tools/call", { name: `tarefa_${nome}`, arguments: args }); return { erro: r.isError, texto: r.content[0].text }; })).catch((e) => { roteiro.erro = e; throw e; }); return { texto, textos: [texto], erro: null, sessao: o.sessao, custo: 0, uso: null }; },
     ...claude });
-  const s = criarServidor({ raiz: m.raiz, senha: "x", env: bot ? { BRAIN_TELEGRAM_SAIDA: join(m.raiz, "estado", "telegram.jsonl") } : {}, banco, esteira: m.esteira, claudeCode, conversas, sincronizar: () => ({ status: "ok" }), pausaSync: 0 });
+  const s = criarServidor({ raiz: m.raiz, senha: "x", env: { ...(bot && { BRAIN_TELEGRAM_SAIDA: join(m.raiz, "estado", "telegram.jsonl") }), ...(dominio && { PAINEL_DOMINIO: dominio }) }, banco, esteira: m.esteira, claudeCode, conversas, sincronizar: () => ({ status: "ok" }), pausaSync: 0 });
   await new Promise((r) => s.listen(0, "127.0.0.1", r));
   t.after(() => new Promise((r) => { s.closeAllConnections?.(); s.close(r); }));
   const url = `http://127.0.0.1:${s.address().port}`;

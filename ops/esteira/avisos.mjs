@@ -3,6 +3,7 @@
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { ROTULO_DO_EVENTO } from "../operacao/aviso-de-agente.mjs";
 import { tx } from "../comum/texto.mjs";
+import { nasceuNoChat } from "./cards.mjs";
 
 const LIMITE_MOTIVO = 200;
 export const uma = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
@@ -94,7 +95,7 @@ function alemDoTelegram(metodos, { avisarAgente, cardDe, segredos, caminho }) {
     try {
       if (!card?.conversa) return;
       const link = await caminho(card);
-      await avisarAgente({ pessoa: card.pessoa ?? null, agente: card.agente ?? null, evento, titulo: limpo(titulo ?? TITULO_DO_EVENTO[evento]({ titulo: uma(card.titulo) })), tituloDoPush: limpo(tituloDoPushDoCard(card, evento)), conversa: card.conversa, noSino, ...(link && { link }) });
+      await avisarAgente({ pessoa: card.pessoa ?? null, agente: card.agente ?? null, evento, titulo: limpo(titulo ?? TITULO_DO_EVENTO[evento]({ titulo: uma(card.titulo) })), tituloDoPush: limpo(tituloDoPushDoCard(card, evento)), conversa: card.conversa, noSino, ...(link && { link, ...(card.origem && { origem: card.origem }) }) });
     } catch { /* cortesia: o Telegram já saiu */ }
   };
   return {
@@ -162,7 +163,9 @@ function soTelegram({ enviarAoDono, enviarPeloAgente, cardDe, ligado, env, segre
     plano: (card) => nunca(async () => {
       if (!ligadoAoTelegram(card)) return { enviado: false };
       const link = await linkDe(card);
-      const texto = `${tx`Card #${card.numero}: o plano de "${uma(card.titulo)}" está pronto para você aprovar.`}${link ? ` ${link}` : ""}\n\n${tx`Responda "aprovar" para seguir, ou "#${card.numero}" e o que mudar.`}`;
+      const como = !nasceuNoChat(card) ? tx`Responda "aprovar" para seguir, ou "#${card.numero}" e o que mudar.`
+        : link ? tx`Abra o plano para ler e aprovar, ou responda "#${card.numero}" e o que mudar.` : tx`Abra o painel para ler o plano e aprovar, ou responda "#${card.numero}" e o que mudar.`;
+      const texto = `${tx`Card #${card.numero}: o plano de "${uma(card.titulo)}" está pronto para você aprovar.`}${link ? ` ${link}` : ""}\n\n${como}`;
       return { enviado: await peloAgente(card, mascarar(texto, segredos()), true) };
     }),
     // A fala do agente que responde ao dono, quando ele escreveu ao card pelo Telegram. Só pelo bot do agente.

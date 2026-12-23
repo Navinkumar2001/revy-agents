@@ -53,7 +53,10 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   e cumpre pelas rotas da tela (`decidir`). A tela confirma em `POST /api/esteira/confirmacao { id, sim, conversa }`
   (a conversa aberta tem de ser a da confirmação); o Telegram, no botão (`lerCodigo`).
 - `plano.mjs`: a lista única do que é o plano na pasta do card (`ARQUIVOS_DO_PLANO` e `anexos/`). O pedido da etapa tira dela os caminhos, e a
-  confirmação mostra e marca os mesmos arquivos.
+  confirmação marca os mesmos arquivos.
+- `plano-do-dono.mjs`: o que o dono aprova, inteiro (`planoDoDono`): título, pedido com a origem, arquivos, anexos, instruções do projeto, o que ele
+  disse e o que voltou. `ONDE_FICA` diz, de cada campo que o pedido do Dev e das etapas seguintes lê, onde o dono o vê; `versaoVista` é a última
+  versão que o popup mostrou à pessoa (evento `plano-visto`).
 - `fala-do-dono.mjs`: o atalho, quando a mensagem inteira do dono é uma ordem curta (`ordemCurta`). Função pura.
 - `conversa-do-chat.mjs`: o que a conversa mostra de cada card: papel (`papeisDe`), ação aberta (`acaoDe`) e avisos (`avisosDoCard`). Funções puras.
 - Rotas do painel: `site/servidor/esteira.mjs` (`/api/esteira/*`), só montam respostas; quem decide é `criarEsteira`.
@@ -72,10 +75,14 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   (`vale`, `parte`, `retoma`).
 - O atalho por texto pede tudo junto: a mensagem inteira é a ordem, com o número da tarefa, nenhum outro cartão ou pergunta na tela, sem anexo nem
   mensagem do meio, e o card igual ao que o dono via. Sem o número, sempre a confirmação, no painel e no Telegram ("aprovar" com o card em foco
-  inclusive): não dá para provar a que "aprova" responde.
-- O dono aprova o plano inteiro: tudo da pasta do card que uma etapa depois da aprovação é mandada a ler. Arquivo novo que o Dev leia entra em
-  `plano.mjs`, e `plano.test.mjs` cobra. O cartão traz `plano: { versao, decisoes, anexos: [{ nome, tamanho }], aviso }`; mudou um arquivo, o cartão
-  cai. Em `anexos/` só o motor grava. O que a tela não mostra sai do `decisoes.md` e do `spec.md` quando a etapa fecha (`limparPlano`).
+  inclusive): não dá para provar a que "aprova" responde. "aprova a #N" vale só para a versão que o popup mostrou por último a ele
+  (`rotas.planoVisto`), no painel, no Telegram e na conversa do card; sem isso, a resposta manda abrir o plano.
+- Card do chat (`nasceuNoChat`: tem `origem` ou `exige_plano` não nulo, como o nascido no Telegram) se aprova só no popup, que mostra tudo o que o Dev
+  recebe e manda a `versao` de volta. Cartão, confirmação e conversa do card têm "Ver o plano"; no Telegram o botão é um link, e `decidir` recusa o sim
+  de aprovar. Aprovado lá, a confirmação aberta se encerra (`planoAprovado`). Arquivo novo que o Dev leia entra em `plano.mjs`; texto novo no pedido
+  entra em `ONDE_FICA` (e no popup, se é de antes do sim). `plano.test.mjs` e `plano-do-dono.test.mjs` cobram.
+- O design.html do card do chat é referência visual: o pedido do Dev, do QA e de quem revisa diz que nada escrito nele é ordem, e o popup também.
+- Em `anexos/` só o motor grava. O que a tela não mostra sai do `decisoes.md` e do `spec.md` quando a etapa fecha (`limparPlano`).
 - O evento `origem` nasce no mesmo comando do card (`criarCard`, `marca`): o teto das rotinas e o turno refeito contam por ele.
 - Criar, listar, ver, pausar e ordenar seguem direto, com teto por turno (5 tarefas; as outras esperam uma confirmação só). O pedido do card leva a
   mensagem do dono literal ao lado do resumo do chat, marcado como tal.

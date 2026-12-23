@@ -458,11 +458,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   const esteiraLigada = () => rotasEsteira !== null && moduloLigado('desenvolvedor', raiz);
   // O chat do Desenvolvedor que cria e acompanha as tarefas (esteira.chat na config do agente, desligado por padrão).
   const tarefasDoChat = rotasEsteira ? criarTarefasDoChat({
-    raiz, banco: bancoEsteira, rotas: rotasEsteira, agora, historico: async (pessoa, conversa) => (await conversas.historico?.(pessoa, conversa)) ?? [],
+    raiz, banco: bancoEsteira, rotas: rotasEsteira, agora, env: env ?? process.env, historico: async (pessoa, conversa) => (await conversas.historico?.(pessoa, conversa)) ?? [],
     // As respostas da tarefa vão para onde o dono falou dela: o Telegram, ou só o painel.
     aoTocar: (turno, numero) => { try { if (turno.telegram) { marcarFoco(raiz, turno.agente, numero, agora()); ligarCard(raiz, numero, agora()); } else desligarCard(raiz, numero); } catch { /* sem a marca, nada muda */ } },
     // A confirmação vai crua: o texto é do modelo, e nada nele vira link nem negrito.
-    mandarNoTelegram: async (pessoa, agente, partes, codigo, botoes) => peloBotDoAgente(pessoa, agente, [...partes, tx`Sem os botões, escreva: confirmar ${codigo}`].join('\n\n'), { cru: true, botoes }),
+    mandarNoTelegram: async (pessoa, agente, partes, codigo, botoes) => peloBotDoAgente(pessoa, agente, [...partes, codigo && tx`Sem os botões, escreva: confirmar ${codigo}`].filter(Boolean).join('\n\n'), { cru: true, botoes }),
   }) : null;
   // `agente`: o da conversa, já conferido. Sem ele, com o chat desligado ou fora da esteira: nada, e o turno é o de sempre.
   const comTarefas = (t) => { const tarefas = tarefasDoChat?.paraOTurno({ ...t, porta: () => servidor.address()?.port }); return tarefas ? { tarefas } : {}; };
@@ -1465,7 +1465,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         }
         if (caminho.startsWith('/api/esteira/')) {
           if (!ehDono()) throw erro(403,'Só o dono.'); dono();
-          const r = await rotasEsteira.escrever(caminho,dados,{dono:dono(),daTela:true});
+          const r = await rotasEsteira.escrever(caminho,dados,{dono:dono()});
           // O dono escreveu ao card pelo painel: as respostas dele ficam no painel, não vão mais ao Telegram.
           if (r === undefined) return json(404,{erro:'Página não encontrada.'});
           const tocado = caminho === '/api/esteira/confirmacao' ? (r.sim ? r.numero : null) : dados?.numero;
@@ -2018,7 +2018,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   servidor.esteira = esteira;
   servidor.telegramNoPainel = telegramNoPainel;
   // A rotina do chat das tarefas consulta e cria; o resto espera o dono na conversa. Só a do dono, como o chat.
-  servidor.tarefasDaRotina = ({ pedido, rotina, ...t }) => (lerPessoas(raiz)[t.pessoa]?.dono === true ? comTarefas({ ...t, desde: agora(), rotina: { id: rotina, pedido } }) : {});
+  servidor.tarefasDaRotina = ({ pedido, rotina, nomeDaRotina, ...t }) => (lerPessoas(raiz)[t.pessoa]?.dono === true ? comTarefas({ ...t, desde: agora(), rotina: { id: rotina, nome: nomeDaRotina, pedido } }) : {});
   // O gancho do gateway acha a porta e o token da ponte do Telegram aqui (estado/canal-interno.json, 0600).
   servidor.on('listening', () => { try { const { port, address } = servidor.address(); abrirCanalInterno(raiz, port, tokenDoCanal, address); } catch (e) { console.error(`Painel: a ponte do Telegram não abriu: ${e?.message ?? e}`); } });
   servidor.buscasDaProspeccao = buscasDaProspeccao;

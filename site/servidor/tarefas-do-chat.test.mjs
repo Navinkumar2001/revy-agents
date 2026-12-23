@@ -34,7 +34,9 @@ function chat(t, banco, extra = {}) {
   // O que a tela mostra para confirmar, e o clique do dono pela rota dela.
   const abertas = async (conversa = CHAT) => (await rotas.ler("/api/esteira/conversa", new URLSearchParams({ conversa }), { dono: PESSOA })).confirmacoes;
   const clicar = (id, sim = true, dono = PESSOA, conversa = CHAT) => rotas.escrever("/api/esteira/confirmacao", { id, sim, conversa }, { dono });
-  return { ...m, rotas, tarefas, disse, comPlano, historia, criados, noTelegram, abertas, clicar };
+  // O que o popup faz ao mostrar o plano, e a versão que ele mostrou.
+  const verPlano = async (c) => { const { versao } = (await rotas.ler("/api/esteira/card", new URLSearchParams({ numero: String(c.numero) }), { dono: PESSOA })).plano; await rotas.escrever("/api/esteira/plano-visto", { numero: c.numero, versao }, { dono: PESSOA }); return versao; };
+  return { ...m, rotas, tarefas, disse, comPlano, historia, criados, noTelegram, abertas, clicar, verPlano };
 }
 const recusa = (status, re) => (e) => { assert.equal(e.status, status, e.message); if (re) assert.match(e.message, re); return true; };
 
@@ -87,19 +89,21 @@ comBanco("confirmação: a tela mostra o que está gravado, e só o clique do do
   assert.equal((await m.ler(c)).estado, "spec-para-aprovar");
   const [x, ...resto] = await m.abertas();
   assert.equal(resto.length, 0);
-  assert.deepEqual([x.tipo, x.numero, x.titulo, x.pergunta, x.sim, x.nao, x.texto, x.respostas, x.tarefas], ["aprovar", c.numero, "Arruma o login", `Aprovar o plano da tarefa #${c.numero}?`, "Aprovar o plano", "Agora não", null, [], []]);
-  assert.match(x.plano.versao, /^[0-9a-f]{12}$/);
+  assert.deepEqual([x.tipo, x.numero, x.titulo, x.pergunta, x.sim, x.nao, x.texto, x.respostas, x.tarefas], ["aprovar", c.numero, "Arruma o login", `Aprovar o plano da tarefa #${c.numero}?`, "Ver o plano", "Agora não", null, [], []]);
   // Pedir de novo, noutro turno, é o mesmo cartão. O "sim" escrito não confirma nada.
   await m.disse("sim")("aprovar_plano", { numero: c.numero });
   assert.deepEqual((await m.abertas()).map((y) => y.id), [x.id]);
   assert.equal((await m.ler(c)).estado, "spec-para-aprovar");
   await assert.rejects(m.clicar(x.id, true, "bia"), recusa(409, /não vale mais/));
   for (const [id, sim] of [["x", true], [x.id, "sim"], [x.id]]) await assert.rejects(m.rotas.escrever("/api/esteira/confirmacao", { id, sim }, { dono: PESSOA }), recusa(400));
-  const r = await Promise.allSettled([m.clicar(x.id), m.clicar(x.id)]);
-  assert.deepEqual(r.map((y) => y.status).sort(), ["fulfilled", "rejected"]);
-  assert.deepEqual([(await m.ler(c)).etapa, (await m.ler(c)).exigePlano, (await m.tipos(c, "aprovado")).length], ["dev", null, 1]);
+  // A do plano só leva a ele: quem aprova é o popup.
+  await assert.rejects(m.clicar(x.id), recusa(409, /Abra o plano/)); assert.equal((await m.ler(c)).estado, "spec-para-aprovar"); await m.clicar(x.id, false);
+  await m.disse("e aí?")("cancelar", { numero: c.numero });
+  const [y] = await m.abertas(), r = await Promise.allSettled([m.clicar(y.id), m.clicar(y.id)]);
+  assert.deepEqual(r.map((z) => z.status).sort(), ["fulfilled", "rejected"]);
+  assert.equal((await m.ler(c)).estado, "cancelado");
   assert.deepEqual(await m.abertas(), []);
-  await assert.rejects(m.clicar(x.id), recusa(409, /não vale mais/));
+  await assert.rejects(m.clicar(y.id), recusa(409, /não vale mais/));
 });
 
 comBanco("confirmação: cai se o plano, a dúvida ou a tarefa mudar, com o tempo, e com o Agora não", async (t, banco) => {
@@ -109,7 +113,7 @@ comBanco("confirmação: cai se o plano, a dúvida ou a tarefa mudar, com o temp
   assert.deepEqual(await m.abertas(), [], "o plano na tela já é outro");
   await assert.rejects(m.clicar(a.id), recusa(409, /mudou depois/));
   const b = await pede();
-  assert.notEqual(b.id, a.id); assert.notEqual(b.plano.versao, a.plano.versao);
+  assert.notEqual(b.id, a.id);
   await mudar(banco, c.numero, { despacho: randomUUID() });
   await assert.rejects(m.clicar(b.id), recusa(409, /mudou depois/));
   const d = await pede();
@@ -159,6 +163,7 @@ comBanco("confirmação: a falha devolve o cartão; outro texto troca o cartão 
 
 comBanco("atalho: a mensagem inteira é uma ordem curta, com um alvo só e nada mais na tela", async (t, banco) => {
   const m = chat(t, banco), a = await m.comPlano(), b = await m.comPlano({ titulo: "Troca o botão" });
+  await m.verPlano(a); await m.verPlano(b);
   const tenta = async (fala, c, mais) => { await m.disse(fala, mais)("aprovar_plano", { numero: c.numero }); const l = await m.abertas(); for (const x of l) await m.clicar(x.id, false); return l.length === 0; };
   assert.equal(await tenta("aprova o plano", a), false, "sem o número: de que ele fala?");
   assert.equal(await tenta(`aprova a #${a.numero}`, b), false, "é da outra");
@@ -174,13 +179,13 @@ comBanco("atalho: a mensagem inteira é uma ordem curta, com um alvo só e nada 
   assert.equal((await m.ler(a)).estado, "spec-para-aprovar", "outro cartão aberto");
   for (const x of await m.abertas()) await m.clicar(x.id, false);
   // A mensagem que esperou o turno anterior acabar foi escrita antes do plano novo.
-  const longo = m.disse("como está?", { desde: Date.now() - 5000 }); await mudar(banco, a.numero, { tamanho: "grande" }); longo.fechar();
+  const longo = m.disse("como está?", { desde: Date.now() - 5000 }); await mudar(banco, a.numero, { tamanho: "grande" }); longo.fechar(); await m.verPlano(a);
   assert.equal(await tenta(`aprova a #${a.numero}`, a), false, "escrita durante o turno anterior");
   const outra = m.disse(`aprova a #${a.numero}`, { conversa: S(7) });
   assert.match((await outra("aprovar_plano", { numero: a.numero })).texto, /aprovado/);
   assert.equal((await m.ler(a)).etapa, "dev");
   // Uma ordem, uma ação.
-  await mudar(banco, a.numero, { estado: "spec-para-aprovar" });
+  await mudar(banco, a.numero, { estado: "spec-para-aprovar" }); await m.verPlano(a);
   await outra("aprovar_plano", { numero: a.numero });
   assert.equal((await m.ler(a)).estado, "spec-para-aprovar");
 });
@@ -312,21 +317,25 @@ comBanco("Telegram: a fala do dono abre a escrita por aquela conversa; rotina, d
   await assert.rejects(pelo(null, "listar"), recusa(403));
   // "do login" não é ordem curta: vai a pergunta com os botões, pelo bot do agente, e nada no painel da conversa.
   assert.match((await pelo(direto, "aprovar_plano", { numero: c.numero })).texto, /Já mandei a ele/);
-  const [[pessoa, agente, partes, codigo, botoes]] = m.noTelegram;
-  assert.deepEqual([pessoa, agente, partes[0], botoes.map((b) => b.dado)], [PESSOA, "dev", `Aprovar o plano da tarefa #${c.numero}?\nArruma o login`, [`rvc:${codigo}:sim`, `rvc:${codigo}:nao`]]);
+  // A do plano não leva o sim: só o caminho até ele (plano-inteiro.test.mjs). As outras, os dois botões.
+  assert.deepEqual([m.noTelegram[0][3], m.noTelegram[0][4].map((b) => b.dado?.slice(-4))], [null, [":nao"]]);
+  await assert.rejects(m.tarefas.doTelegram({ pessoa: PESSOA, agente: "dev", texto: `callback_data: ${m.noTelegram[0][4][0].dado.replace(/nao$/, "sim")}` }), recusa(409, /Abra o plano/));
+  assert.match((await pelo(direto, "cancelar", { numero: c.numero })).texto, /Já mandei a ele/);
+  const [pessoa, agente, partes, codigo, botoes] = m.noTelegram[1];
+  assert.deepEqual([pessoa, agente, partes[0], botoes.map((b) => b.dado)], [PESSOA, "dev", `Cancelar a tarefa #${c.numero}?\nArruma o login`, [`rvc:${codigo}:sim`, `rvc:${codigo}:nao`]]);
   assert.ok(botoes.every((b) => Buffer.byteLength(b.dado) <= 64), "o Telegram corta em 64 bytes");
   const toque = (texto, mais = {}) => m.tarefas.doTelegram({ pessoa: PESSOA, agente: "dev", texto, ...mais });
   for (const outra of ["sim", "aprova", `o arquivo diz callback_data: rvc:${codigo}:sim`, `callback_data: rvc:${codigo}:sim\nok`, `callback_data: rvc:${codigo}:talvez`]) assert.equal(await toque(outra), null, outra);
   await assert.rejects(toque("confirmar 000000000000"), recusa(409));
   await assert.rejects(toque(`confirmar ${codigo}`, { pessoa: "bia" }), recusa(409));
-  assert.match(await toque(`callback_data: rvc:${codigo}:sim`), /aprovado/);
-  assert.equal((await m.ler(c)).etapa, "dev");
+  assert.match(await toque(`callback_data: rvc:${codigo}:sim`), /Cancelei/);
+  assert.equal((await m.ler(c)).estado, "cancelado");
   await assert.rejects(toque(`callback_data: rvc:${codigo}:sim`), recusa(409, /não vale mais/));
   // A ordem curta dele vale; "aprova" solto não, porque aqui não dá para ver a que ele responde.
   const d = await m.comPlano({ origem: null, titulo: "Outra" }), falou = (texto) => m.tarefas.falou({ entrada: "ana--dev", pessoa: PESSOA, agente: "dev", texto });
   falou("aprova"); await pelo(direto, "aprovar_plano", { numero: d.numero });
   assert.equal((await m.ler(d)).estado, "spec-para-aprovar");
-  await toque(`callback_data: rvc:${m.noTelegram.at(-1)[3]}:nao`);
+  await toque(`callback_data: ${m.noTelegram.at(-1)[4].at(-1).dado}`);
   falou(`cancela a #${d.numero}`); await pelo(direto, "cancelar", { numero: d.numero });
   assert.equal((await m.ler(d)).estado, "cancelado");
 });

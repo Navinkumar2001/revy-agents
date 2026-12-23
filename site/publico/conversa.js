@@ -2427,7 +2427,7 @@ async function abrir() {
     rolar(true);
     trocouConversa();
     paginaPronta = true; lidasNaAbertura = null; lerBolinhas(true); guardarCedo();
-    if (popupPedido) { tarefas.abrirPopup(popupPedido); popupPedido = 0; }
+    if (popupPedido) { tarefas.abrirPopup(abrirId, popupPedido); popupPedido = 0; }
     apresentar();
   } catch (e) { aberturaFalhou = true; avisar(e.message); }
   controles();
@@ -2872,7 +2872,7 @@ function desenharEsteira() {
     const { fala, corpo } = falaDoAgente(comTela ? tx('A tela está pronta. Dá uma olhada e me diz se posso fazer.') : tx('O plano está pronto. Posso fazer?'));
     const caixa = elemento('div', undefined, 'es-decidir'); corpo.append(caixa);
     if (comTela) caixa.append(html(designHtml(card.numero, arquivos.designVersao))); // escapado em esteira-conversa.mjs
-    const plano = elemento('details', undefined, 'es-plano'), resumo = elemento('summary', tx('Ver o plano'));
+    const plano = elemento('details', undefined, 'es-plano'), resumo = elemento('summary', card.noChat ? tx('O que vai ser feito') : tx('Ver o plano'));
     plano.open = planoEscolhido?.numero === card.numero ? planoEscolhido.aberto : !comTela;
     resumo.addEventListener('click', () => { planoEscolhido = { numero: card.numero, aberto: !plano.open }; });
     const spec = elemento('div', undefined, 'es-spec'); renderTexto(spec, arquivos?.spec || tx('O plano ainda não está na pasta do card.'));
@@ -2882,7 +2882,10 @@ function desenharEsteira() {
     const pedido = (texto, etapa) => { const b = botaoDeAcao(texto, 'es-secundario', () => mudar(etapa)); b.dataset.mudar = etapa; return b; };
     if (comTela) { const linha = elemento('div', undefined, 'es-acoes'); linha.append(pedido(tx('Mudar o plano'), 'produto')); plano.append(linha); }
     const acoes = elemento('div', undefined, 'es-acoes');
-    acoes.append(botaoDeAcao(tx('Aprovar'), 'primary-button', () => agirNoCard('/api/esteira/aprovar', c.plano ? { versao: c.plano.versao } : {})), comTela ? pedido(tx('Mudar a tela'), 'design') : pedido(tx('Pedir mudança'), 'produto'));
+    // A que nasceu no chat se aprova no popup, onde está tudo o que o Dev recebe; daqui, só o caminho até ele.
+    const aprovar = card.noChat ? botaoDeAcao(tx('Ver o plano'), 'primary-button', () => verNoPopup(card, aprovar))
+      : botaoDeAcao(tx('Aprovar'), 'primary-button', () => agirNoCard('/api/esteira/aprovar', c.plano ? { versao: c.plano.versao } : {}));
+    acoes.append(aprovar, comTela ? pedido(tx('Mudar a tela'), 'design') : pedido(tx('Pedir mudança'), 'produto'));
     // Com tela, o plano é o detalhe: vai na fileira, depois dos botões. Sem tela, ele é o que se lê: vem antes da decisão.
     if (comTela) acoes.append(plano); else caixa.append(plano);
     caixa.append(acoes);
@@ -3164,6 +3167,10 @@ function campoDeMudanca(caixa, comTela, antes) {
 // Ação sobre o card: o servidor decide; o resultado volta pela leitura seguinte (que também repinta os botões).
 // Estas fazem o agente voltar a trabalhar: o cartão aparece no clique, sem esperar o servidor. Deu erro, a tela volta como estava.
 const RECOMECA = new Set(['/api/esteira/aprovar', '/api/esteira/mudar', '/api/esteira/retomar']);
+async function verNoPopup(card, volta) {
+  try { await (await import('/tarefa-popup.mjs')).abrirTarefa(card.numero, { volta, aba: 'plano', aoMudar: () => atualizarCard(true) }); }
+  catch { location.href = `/quadro?agente=${encodeURIComponent(card.agente)}&tarefa=${card.numero}`; }
+}
 async function agirNoCard(rota, extra = {}) {
   const c = cardAtual; if (!c) return;
   const ponta = $('esteira-ponta'), filhos = [...ponta.children];

@@ -30,6 +30,9 @@ export const criarCard = (banco, { agente, pessoa, repo = null, projeto = null, 
              marcado as (insert into esteira_eventos (card, tipo, dados) select numero, 'origem', $15 from novo) select * from novo` : ""}`,
     [agente, pessoa, repo, projeto, conta, modelo, esforco, titulo, pedido, conversa, despacho, origem, nivel, exigePlano, ...(marca ? [JSON.stringify(marca)] : [])]);
 
+/** Nasceu de um pedido ao chat das tarefas, na tela, no Telegram (sem `origem`) ou por uma rotina. O da tela tem os dois nulos. */
+export const nasceuNoChat = (c) => c?.exigePlano != null || Boolean(c?.origem);
+
 // Os cards que nasceram numa conversa do chat, na ordem em que foram criados.
 export const cardsDaOrigem = async (banco, origem, { pessoa } = {}) =>
   (await banco.consultar("select * from esteira_cards where origem = $1 and ($2::text is null or pessoa = $2) order by numero", [origem, pessoa ?? null])).rows.map(card);

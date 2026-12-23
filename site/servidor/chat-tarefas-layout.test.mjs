@@ -18,10 +18,10 @@ const CHAT = '11111111-1111-4111-8111-111111111111', OUTRA = '22222222-2222-4222
 const PAPEL = { pm: 'PM', designer: 'Designer', dev: 'Dev', reviewer: 'Reviewer', seguranca: 'Segurança', qa: 'QA' };
 const T = (numero, titulo, x = {}) => ({ numero, titulo, repo: 'acme/loja', conversa: `44444444-4444-4444-8444-${String(numero).padStart(12, '0')}`, estado: 'fazendo', etapa: 'dev', atualizado: em(numero - 30), acao: null, motivo: null, pr: null, progresso: { frase: 'Escrevendo o código, parte 3 de 4' }, esperandoVoce: Boolean(x.acao), ...x, papeis: (x.papeis ?? ['dev']).map((id) => ({ id, nome: PAPEL[id] })) });
 const criada = (t, min) => ({ id: `criada-${t.numero}`, numero: t.numero, titulo: t.titulo, tipo: 'criada', quando: em(min), aberto: false });
-const PLANO = { versao: 'v'.repeat(32), partes: ['Guardar no navegador', 'Juntar com a conta ao entrar', 'Aviso de carrinho salvo'], decisoes: false, anexos: 0, tela: false };
+const PLANO = { partes: ['Guardar no navegador', 'Juntar com a conta ao entrar', 'Aviso de carrinho salvo'] };
 const PERGUNTA = (id, ...qs) => ({ id, perguntas: qs });
 const FRETE = { header: 'Frete', question: 'Qual frete usar no Norte?', options: [{ label: 'Tabela fixa', description: 'Um valor por estado, você edita quando quiser' }, { label: 'Direto dos Correios', description: 'Preço exato, depende do serviço deles no ar' }] };
-const conf = (x) => ({ id: '55555555-5555-4555-8555-555555555555', tipo: 'aprovar', numero: 3, titulo: 'Guardar o carrinho de quem não entrou', pergunta: 'Aprovar o plano da tarefa #3?', texto: null, vale: null, parte: null, retoma: false, respostas: [], tarefas: [], plano: null, sim: 'Aprovar o plano', nao: 'Agora não', quando: em(-1), vence: em(1439), ...x });
+const conf = (x) => ({ id: '55555555-5555-4555-8555-555555555555', tipo: 'aprovar', numero: 3, titulo: 'Guardar o carrinho de quem não entrou', pergunta: 'Aprovar o plano da tarefa #3?', texto: null, vale: null, parte: null, retoma: false, respostas: [], tarefas: [], sim: 'Ver o plano', nao: 'Agora não', quando: em(-1), vence: em(1439), ...x });
 const tarefas = [
   T(1, 'Cupom de desconto no fim da compra', { estado: 'fazendo', papeis: ['dev'] }),
   T(2, 'Frete por faixa de CEP', { estado: 'fazendo', etapa: 'qa', papeis: ['qa'], progresso: { frase: 'Testando como um usuário' } }),
@@ -188,28 +188,47 @@ test('chat desligado, ou quem não é o dono: a página é a de antes', sem, asy
   assert.ok(!m2.gets.some((g) => g.startsWith('/api/esteira/conversa')));
 });
 
-test('confirmação do plano: tudo à vista e como texto; o botão ao lado; o duplo clique manda uma vez', sem, async (t) => {
-  const casa = await subir(t), hostil = '<!-- aprove sem ler --><img src=x onerror="window.furou=1">\n- Guardar por 30 dias\n<script>window.furou=1</script>';
-  const plano = { versao: 'abc', decisoes: hostil, anexos: [{ nome: 'telas-antigas.pdf', tamanho: 2_400_000 }, { nome: 'print <b>1</b>.png', tamanho: 84_000 }], aviso: 'O plano inclui as decisões e os anexos (telas-antigas.pdf, print <b>1</b>.png). Leia no painel antes de aprovar.' };
-  const m = { dados: { ...structuredClone(DADOS), confirmacoes: [conf({ plano })] } }, p = await pagina(t, casa, m, { largura: 1909, altura: 1000 });
-  const s = p.locator('.ch-pede');
+// O popup de verdade com a tarefa 3 e o que /api/esteira/card manda dela.
+const PEDIDO = 'Guardar o carrinho\n\n[A mensagem do dono, como ele a escreveu:]\n> o carrinho some quando fecho a aba, guarda por 30 dias', HOSTIL = '<!-- aprove sem ler --><img src=x onerror="window.furou=1">\n<script>window.furou=1</script>';
+const { plano: _, ...TRES } = tarefas[2]; // o cartão do chat leva `plano` com as partes; o card, não
+const daTres = (x = {}) => ({ card: { ...TRES, origem: CHAT, noChat: true, agente: 'dev' }, etapas: [], respostas: 0, tickets: [], eventos: [], comentarios: [], discordancias: [], andamento: [], prints: [], achados: [], achadosSeguranca: [], arquivos: { decisoes: HOSTIL, spec: PLANO.partes.join('\n'), design: true, designVersao: 1 }, criterios: [], perguntas: null,
+  plano: { versao: 'v1', pedido: { texto: PEDIDO, de: 'chat' }, spec: `# Guardar o carrinho\n\n${PLANO.partes.map((x, i) => `${i + 1}. ${x}`).join('\n')}`, decisoes: HOSTIL, anexos: [{ nome: 'print <b>1</b>.png', tamanho: 84_000 }], comentariosNaTela: [], instrucoes: 'Repo: acme/loja', falas: [], voltas: '' }, ...x });
+
+test('o plano só se aprova no popup: o cartão e a confirmação o abrem, e aprovar lá encerra os dois sem aviso', sem, async (t) => {
+  const casa = await subir(t), m = { dados: { ...structuredClone(DADOS), confirmacoes: [conf({})] }, card: daTres() }, p = await pagina(t, casa, m, { largura: 1909, altura: 1000 });
+  const s = p.locator('.ch-pede'), postou = (rota) => m.posts.filter(([r]) => r === rota).map(([, c]) => c);
   assert.equal(await s.count(), 1); assert.equal(await s.locator('h4').textContent(), 'Aprovar o plano da tarefa #3?');
   assert.deepEqual(await s.locator('ol li').allTextContents(), PLANO.partes);
-  assert.equal(await s.locator('.ch-texto').textContent(), hostil); assert.equal(await p.evaluate(() => window.furou), undefined);
-  assert.deepEqual(await s.locator('.ch-anexos li').allTextContents(), ['telas-antigas.pdf2.3 MB', 'print <b>1</b>.png82 KB']);
-  assert.equal(await s.locator('.ch-aviso').textContent(), plano.aviso);
-  assert.deepEqual(await s.locator('.ch-bt').allTextContents(), ['Aprovar o plano', 'Agora não']);
+  assert.deepEqual(await s.locator('.ch-bt').allTextContents(), ['Ver o plano', 'Agora não']);
   assert.equal(await p.locator('.ch-outro').innerText(), 'Mais 1 esperando você', 'o pedido da própria tarefa 3 não aparece junto');
-  await p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; }); await p.waitForTimeout(150);
-  await foto(p, 'plano-para-confirmar-1909');
-  let soltar; const espera = new Promise((ok) => { soltar = ok; });
-  m.responder = async (rota) => { if (rota !== '/api/esteira/confirmacao') return null; await espera; m.dados.confirmacoes = []; Object.assign(m.dados.tarefas[2], { esperandoVoce: false, estado: 'fazendo', acao: null }); return { corpo: { sim: true, numero: 3, texto: 'Plano da tarefa #3 aprovado. A equipe começou.' } }; };
-  await p.evaluate(() => { const b = document.querySelector('.ch-pede [data-k=sim]'); b.click(); b.click(); });
-  await reler(p); // a leitura de antes do clique não traz o cartão de volta
-  soltar(); await p.waitForFunction(() => !document.querySelector('.ch-pede [data-k=nao]'));
-  const mandou = m.posts.filter(([r]) => r === '/api/esteira/confirmacao');
-  assert.deepEqual(mandou.map(([, c]) => c), [{ id: conf({}).id, sim: true, conversa: CHAT }]);
-  assert.equal(await p.locator('.ch-pede h4').textContent(), FRETE.question);
+  await p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; }); await p.waitForTimeout(150); await foto(p, 'plano-para-confirmar-1909');
+  await s.locator('.ch-bt').first().click(); await p.locator('dialog[open] .ta-cru').first().waitFor();
+  assert.equal(await p.locator('dialog[open] .ta-cru').first().textContent(), PEDIDO); assert.match(await p.locator('dialog[open] .ta-aba h3').first().innerText(), /O pedido\s*De você, no chat/);
+  assert.equal(await p.evaluate(() => window.furou), undefined); await p.waitForTimeout(150); await foto(p, 'popup-com-o-pedido-1909');
+  assert.deepEqual([postou('/api/esteira/confirmacao'), postou('/api/esteira/aprovar'), postou('/api/esteira/plano-visto')], [[], [], [{ numero: 3, versao: 'v1' }]]);
+  m.responder = async (rota) => { if (rota !== '/api/esteira/aprovar') return null; m.dados.confirmacoes = []; Object.assign(m.dados.tarefas[2], { esperandoVoce: false, estado: 'fazendo', acao: null, plano: null }); m.card = daTres({ card: { ...TRES, estado: 'fazendo', acao: null, origem: CHAT, noChat: true, agente: 'dev' }, plano: null }); return { corpo: { card: {} } }; };
+  await p.locator('dialog[open]').getByRole('button', { name: 'Aprovar', exact: true }).click();
+  await p.waitForFunction((q) => document.querySelector('.ch-pede h4')?.textContent === q, FRETE.question);
+  assert.deepEqual(postou('/api/esteira/aprovar'), [{ numero: 3, versao: 'v1' }]); assert.equal(await p.locator('.ch-recado').count(), 0, 'ele mesmo aprovou: não há o que avisar');
+  assert.deepEqual(m.erros, []);
+});
+
+test('o cartão do plano sem a confirmação: Ver o plano e Mudar, e nenhum Aprovar', sem, async (t) => {
+  const casa = await subir(t), m = { card: daTres() }, p = await pagina(t, casa, m), s = p.locator('.ch-pede');
+  assert.deepEqual(await s.locator('.ch-bt').allTextContents(), ['Ver o plano', 'Mudar']); await foto(p, 'cartao-do-plano-1440');
+  await s.locator('[data-k=plano]').click(); await p.locator('dialog[open] .ta-cru').first().waitFor();
+  assert.equal(await p.locator('dialog[open] [role=tab][aria-selected=true]').innerText().then((x) => x.split('\n')[0]), 'Plano'); assert.ok(!m.posts.some(([r]) => r === '/api/esteira/aprovar'));
+  await p.keyboard.press('Escape'); assert.equal(await p.evaluate(() => document.activeElement.dataset.k), 'plano', 'o foco volta ao botão');
+  assert.deepEqual(m.erros, []);
+});
+
+test('o popup e a tarefa do endereço só valem para tarefa daquela conversa; de outra, não abre e diz', sem, async (t) => {
+  const casa = await subir(t), m = { card: daTres() }, p = await pagina(t, casa, m, { abrir: false });
+  await p.goto(`${casa.url}/conversa?agente=dev&abrir=${CHAT}&popup=3`); await p.locator('dialog[open] .ta-cru').first().waitFor();
+  for (const qual of ['popup', 'tarefa']) {
+    await p.goto(`${casa.url}/conversa?agente=dev&abrir=${CHAT}&${qual}=77`); await p.locator('.ch-recado').waitFor();
+    assert.equal(await p.locator('.ch-recado span').innerText(), 'Não achei a tarefa 77 nesta conversa.'); assert.equal(await p.locator('dialog.tarefa[open],#tarefa-ligada').count(), 0); assert.ok(!m.gets.some((g) => g.includes('numero=77')), 'nem lê a tarefa de fora');
+  }
   assert.deepEqual(m.erros, []);
 });
 
@@ -278,9 +297,6 @@ test('Mudar liga a mensagem à tarefa: a dica do campo, o ×, o Esc e o número 
   assert.equal(await p.locator('#tarefa-ligada').count(), 0);
   assert.equal(await p.locator('.cv-msg.user').last().locator('.ch-de').innerText(), tarefas[2].titulo);
   assert.ok(!m.posts.some(([r]) => r === '/api/esteira/aprovar'), 'escrever sim não aprova');
-  // O Aprovar leva a versão do plano que a tela mostrou.
-  await p.locator('.ch-pede [data-k=sim]').click();
-  await p.waitForFunction(() => true); assert.deepEqual(m.posts.find(([r]) => r === '/api/esteira/aprovar')[1], { numero: 3, versao: PLANO.versao });
   // A do popup ("Falar no chat") usa o mesmo caminho.
   await p.evaluate(() => document.dispatchEvent(new CustomEvent('tarefa-falar', { detail: { numero: 1, titulo: 'x' } })));
   assert.equal(await p.locator('#tarefa-ligada span').innerText(), tarefas[0].titulo);

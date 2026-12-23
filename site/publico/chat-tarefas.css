@@ -47,14 +47,14 @@
 .ch-pede ol{display:grid;gap:calc(5*var(--p));margin:calc(-4*var(--p)) 0 calc(18*var(--p));padding-left:calc(21*var(--p));list-style:decimal}
 .ch-pede ol li{padding-left:4px;overflow-wrap:anywhere}
 .ch-pede ol li::marker{color:var(--muted);font-variant-numeric:tabular-nums}
-.ch-pede p:is(.ch-aviso,.ch-vale,.ch-passo){margin:0 0 calc(12*var(--p));font-size:calc(15*var(--p))}
+.ch-pede p:is(.ch-vale,.ch-passo){margin:0 0 calc(12*var(--p));font-size:calc(15*var(--p))}
 .ch-texto{margin:0 0 calc(16*var(--p));color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 .ch-texto[tabindex]{max-height:min(calc(300*var(--p)),42vh);overflow:auto;overscroll-behavior:contain;padding:calc(12*var(--p)) calc(14*var(--p));border:1px solid var(--line);border-radius:calc(12*var(--p));background:var(--bg);font-size:calc(15*var(--p));font-variant-ligatures:none;line-height:1.55}
 .ch-respostas{display:grid;gap:2px;margin:0 0 calc(16*var(--p))}
 .ch-respostas dt{color:var(--muted);font-size:calc(15*var(--p))}
 .ch-respostas dd{margin:0 0 calc(8*var(--p));font-weight:600}
 .ch-respostas :is(dt,dd){white-space:pre-wrap;overflow-wrap:anywhere}
-.ch-novas,.ch-anexos{display:grid;gap:calc(12*var(--p));margin:0 0 calc(18*var(--p));padding:0;list-style:none}
+.ch-novas{display:grid;gap:calc(12*var(--p));margin:0 0 calc(18*var(--p));padding:0;list-style:none}
 .ch-novas li{display:grid;gap:1px;min-width:0;overflow-wrap:anywhere}
 .ch-novas b{font-weight:600}
 .ch-pede small{color:var(--muted);font-size:calc(14.5*var(--p))}

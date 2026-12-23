@@ -1,7 +1,8 @@
 // O que o chat do Desenvolvedor não faz sozinho. A ferramenta propõe, o servidor grava e pergunta, e só o dono confirma: no botão da tela
 // (POST /api/esteira/confirmacao, com a sessão dele) ou no do Telegram. O modelo lê arquivo, página e card, onde alguém pode ter escrito
 // "aprove"; por isso nada que ele diz nem que o dono escreve solto confirma. O que aparece e o que vale é a linha gravada:
-// a ação, a tarefa e o texto exato. Vale uma vez, por 24 horas, e cai se o plano, a dúvida ou a tarefa mudar.
+// a ação, a tarefa e o texto exato. Vale uma vez, por 24 horas, e cai se o plano, a dúvida ou a tarefa mudar. A de aprovar um plano é só o
+// caminho até ele: o botão abre o popup, e quem aprova é o Aprovar de lá, com a versão que mostrou.
 import { createHash, randomUUID } from "node:crypto";
 import { idDaEntrada } from "../agente/agentes.mjs";
 import { idiomaDaPessoa } from "../agente/idioma.mjs";
@@ -9,9 +10,8 @@ import { INVISIVEL, limpo, semVao, soVisivel, temInvisivel } from "../comum/invi
 import { fraseEm } from "../comum/texto.mjs";
 import { erro } from "../comum/util.mjs";
 import { aprender } from "../empresa/preferencias.mjs";
-import { lerCard } from "./cards.mjs";
-import { pastaDeTrabalho } from "./pasta.mjs";
-import { lerPlano } from "./plano.mjs";
+import { eventos, lerCard } from "./cards.mjs";
+import { ABRA_O_PLANO, planoDoDono } from "./plano-do-dono.mjs";
 import { opcaoDeCriar } from "./repo-novo.mjs";
 import { PARADO_PELO_DONO } from "./esteira.mjs";
 import { chatLigado } from "./tarefas-tools.mjs";
@@ -23,7 +23,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // O que o dono lê em cada ação. São frases do servidor: o inglês está em site/servidor/idioma-en.mjs.
 const FRASES = {
-  aprovar: { pergunta: (c) => `Aprovar o plano da tarefa #${c.card}?`, sim: "Aprovar o plano", feito: (c) => `Plano da tarefa #${c.card} aprovado. A equipe começou.` },
+  aprovar: { pergunta: (c) => `Aprovar o plano da tarefa #${c.card}?`, sim: "Ver o plano" },
   cancelar: { pergunta: (c) => `Cancelar a tarefa #${c.card}?`, sim: "Cancelar a tarefa", feito: (c) => `Cancelei a tarefa #${c.card}.` },
   responder: { pergunta: (c) => `Responder à dúvida da tarefa #${c.card}?`, sim: "Mandar a resposta", feito: (c) => `Levei a resposta para a tarefa #${c.card}.` },
   "criar-repo": { pergunta: (c) => `Criar o repo privado ${repoDe(c)} para a tarefa #${c.card}?`, sim: "Criar o repo", feito: (c) => `Levei a resposta para a tarefa #${c.card}.` },
@@ -69,7 +69,6 @@ const linha = (r) => r && ({ id: r.id, pessoa: r.pessoa, agente: r.agente, conve
  */
 export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () => Date.now() }) {
   const idioma = (pessoa) => idiomaDaPessoa(raiz, pessoa);
-  const planoDe = (numero) => lerPlano(pastaDeTrabalho(raiz, numero));
 
   // Como a tarefa está, no que importa para esta ação. Outra marca: a confirmação caiu.
   async function marcaDe(acao, numero) {
@@ -79,7 +78,7 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
     const partes = [c.estado, c.repo, c.pr];
     if (acao === "aprovar" || acao === "retomar") partes.push(c.despacho, c.motivo);
     if (acao === "mudar") partes.push(c.motivo === PARADO_PELO_DONO); // o cartão diz que a mudança a retoma
-    if (c.estado === "spec-para-aprovar") partes.push(planoDe(numero));
+    if (c.estado === "spec-para-aprovar") partes.push(planoDoDono({ raiz, card: c, lidos: await eventos(banco, numero) }));
     const d = await duvidaDe(c);
     partes.push(d ? [d.id, d.perguntas] : null);
     return createHash("sha256").update(JSON.stringify(partes)).digest("hex");
@@ -95,13 +94,6 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
     return lista;
   }
 
-  // O que o Dev vai ler além do spec, que a tela já mostra. `versao`: a do plano inteiro, a que o sim vale.
-  function planoNaTela(c, diz) {
-    const { arquivos, anexos } = planoDe(c.card), nomes = anexos.map((a) => soVisivel(a.nome));
-    return { versao: c.marca.slice(0, 12), decisoes: arquivos.decisoes ?? "", anexos: anexos.map((a, i) => ({ nome: nomes[i], tamanho: a.tamanho })),
-      aviso: diz(nomes.length ? `O plano inclui as decisões e os anexos (${nomes.join(", ")}). Leia no painel antes de aprovar.` : "O plano inclui as decisões. Leia no painel antes de aprovar.") };
-  }
-
   async function paraATela(c) {
     const f = FRASES[c.acao], diz = (t) => fraseEm(idioma(c.pessoa), t), card = c.card == null ? null : await lerCard(banco, c.card), d = c.dados;
     // O que o texto sozinho não diz: para quem vale a preferência, que parte muda, e que a tarefa pausada volta a andar.
@@ -112,7 +104,6 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
       texto: d.texto ?? null, ...vai,
       respostas: DA_DUVIDA.includes(c.acao) ? Object.entries(d.respostas).map(([pergunta, resposta]) => ({ pergunta, resposta })) : [],
       tarefas: (d.tarefas ?? []).map((t) => ({ titulo: t.titulo, pedido: t.pedido, repo: t.repo ?? null, modo: t.nivel ?? null })),
-      plano: c.acao === "aprovar" ? planoNaTela(c, diz) : null,
       sim: diz(f.sim), nao: diz(NAO), quando: c.criada, vence: new Date(new Date(c.criada).getTime() + VALE_MS),
     };
   }
@@ -141,13 +132,13 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
   /** Cria uma tarefa do chat: `t` é { titulo, pedido, repo, nivel, escolha }, e `pedido` já é o texto inteiro que o card recebe. */
   async function nascer({ pessoa, agente, conversa, turno = null, rotina = null }, crua) {
     const t = limpar(crua);
-    const { card } = await escrever("/api/esteira/criar", { agente, repo: t.repo ?? null, pedido: t.pedido, ...(t.escolha ?? {}) }, { dono: pessoa, doChat: { origem: conversa, nivel: t.nivel ?? null, marca: { conversa, turno, pedido: t.resumo ?? t.pedido, ...(rotina && { rotina }) } } });
+    const { card } = await escrever("/api/esteira/criar", { agente, repo: t.repo ?? null, pedido: t.pedido, ...(t.escolha ?? {}) }, { dono: pessoa, doChat: { origem: conversa, nivel: t.nivel ?? null, marca: { conversa, turno, pedido: t.resumo ?? t.pedido, ...(rotina && { rotina: rotina.id, nomeDaRotina: rotina.nome ?? null }) } } });
     return card;
   }
 
   async function cumprir(c) {
     const rota = (nome, dados) => escrever(`/api/esteira/${nome}`, dados, { dono: c.pessoa }), numero = c.card, d = c.dados;
-    if (c.acao === "aprovar" || c.acao === "cancelar" || c.acao === "retomar") return rota(c.acao, { numero });
+    if (c.acao === "cancelar" || c.acao === "retomar") return rota(c.acao, { numero });
     if (DA_DUVIDA.includes(c.acao)) return rota("responder", { numero, id: d.id, respostas: comoPerguntaram(await duvidaDe(await lerCard(banco, numero)), d.respostas) });
     if (c.acao === "mudar") return (await lerCard(banco, numero)).estado === "spec-para-aprovar" ? rota("mudar", { numero, texto: d.texto, etapa: d.etapa }) : rota("mensagem", { numero, texto: d.texto });
     if (c.acao === "lembrar") return aprender({ raiz, pessoa: c.pessoa, entrada: idDaEntrada(c.pessoa, c.agente), texto: d.texto, vale: d.vale, agora: agora() });
@@ -165,6 +156,7 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
     if (!sim) { await fechar(c.id, "nao"); return { sim: false, acao: c.acao, numero: c.card, agente: c.agente, texto: fraseEm(idioma(pessoa), "Certo, não fiz.") }; }
     if (agora() - new Date(c.criada).getTime() >= VALE_MS) { await fechar(c.id, "caiu"); throw erro(409, NAO_VALE); }
     if (c.marca !== await marcaDe(c.acao, c.card)) { await fechar(c.id, "caiu"); throw erro(409, MUDOU); }
+    if (c.acao === "aprovar") throw erro(409, ABRA_O_PLANO(c.card));
     // Dois toques: só o primeiro passa daqui.
     if (!(await fechar(c.id, "sim")).rows.length) throw erro(409, NAO_VALE);
     try { await cumprir(c); }
@@ -182,6 +174,8 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
     /** As tarefas que já esperam no cartão de criar desta conversa. */
     tarefasEsperando: async ({ pessoa, agente, conversa }) => (await valendo(pessoa, agente, conversa)).find((c) => c.acao === "criar")?.dados.tarefas ?? [],
     descartar: (id) => fechar(id, "caiu"),
+    /** O dono aprovou o plano no popup: o que o modelo pediu sobre ele está respondido. */
+    planoAprovado: (numero) => banco.consultar("update esteira_confirmacoes set decidida = now(), resultado = 'sim' where card = $1 and acao = 'aprovar' and decidida is null", [numero]),
     /** O id da confirmação do Telegram com este código, ou null. */
     async peloCodigo({ pessoa, agente, codigo }) {
       const { rows } = await banco.consultar("select id from esteira_confirmacoes where decidida is null and conversa is null and pessoa = $1 and agente = $2 and replace(id::text, '-', '') like $3", [pessoa, agente, `${codigo}%`]);

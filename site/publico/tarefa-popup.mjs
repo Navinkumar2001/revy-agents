@@ -44,7 +44,9 @@ function montar() {
   let noFundo = false;
   dialogo.addEventListener('pointerdown', (e) => { noFundo = e.target === dialogo && fora(e); });
   dialogo.addEventListener('click', (e) => { if (noFundo && e.target === dialogo && fora(e)) fecharTarefa(); });
-  dialogo.addEventListener('close', aoFecharDialogo);
+  dialogo.addEventListener('cancel', (e) => { if (e.target !== dialogo) return; e.preventDefault(); fecharTarefa(); });
+  // Só para o que o navegador fechou por conta própria: o evento chega depois, quando outra tarefa já pode estar abrindo.
+  dialogo.addEventListener('close', () => { if (t?.naTela && !dialogo.open) aoFecharDialogo(); });
   partes.abas.addEventListener('keydown', (e) => {
     const lista = [...partes.abas.children], i = lista.indexOf(document.activeElement), vai = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: lista.length - 1 }[e.key];
     if (i < 0 || vai === undefined) return;
@@ -64,10 +66,12 @@ export async function abrirTarefa(numero, opcoes = {}) {
   if (t !== esta) return;
   pintar();
   if (!dialogo.open) { document.documentElement.classList.add('tarefa-aberta'); dialogo.showModal(); }
+  esta.naTela = true;
   (comTeclado ? partes.topo.querySelector('[data-k=fecha]') : dialogo)?.focus({ preventScroll: true });
   await reler();
 }
-export function fecharTarefa() { if (dialogo?.open) dialogo.close(); }
+// O endereço, o foco e o resto voltam na mesma hora: recarregar ou abrir outra logo depois não encontra a que fechou.
+export function fecharTarefa() { if (dialogo?.open) dialogo.close(); if (t) aoFecharDialogo(); }
 function aoFecharDialogo() {
   const { opcoes, relogio } = t ?? { opcoes: {} };
   clearTimeout(relogio); clearTimeout(t?.desarma); fecharMenu(); t = null;
@@ -79,6 +83,12 @@ function aoFecharDialogo() {
 }
 
 // ---- Ler e agir ----
+// O servidor guarda qual versão do plano esta pessoa teve na tela: é a que o "aprova a #N" dela vale. Se falhar, ele pede para abrir o plano.
+function mostrou(c) {
+  const versao = c.plano?.versao; if (!versao || t.vista === versao || document.hidden) return;
+  const esta = t; esta.vista = versao;
+  mandar('plano-visto', { numero: c.numero, versao }).catch(() => { if (esta.vista === versao) esta.vista = null; });
+}
 async function reler() {
   const esta = t, vez = ++esta.vez;
   clearTimeout(esta.relogio);
@@ -220,6 +230,7 @@ function pintarAbas(c) {
   trocar(partes.abas, abas.map(([id, nome, n]) => el('button', { role: 'tab', id: `tarefa-aba-${id}`, 'data-k': `aba-${id}`, 'aria-selected': String(id === aba), 'aria-controls': 'tarefa-aba', tabindex: id === aba ? '0' : '-1', on: { click: () => { t.aba = id; pintarAbas(t.c); } } }, nome, n !== '' && el('span', {}, String(n)))));
   partes.aba.dataset.aba = aba; partes.aba.setAttribute('aria-labelledby', `tarefa-aba-${aba}`);
   trocar(partes.aba, { duvida: abaDuvida, plano: abaPlano, tela: abaTela, revisao: abaRevisao, arquivos: abaArquivos }[aba](c));
+  if (aba === 'plano') mostrou(c);
   if (mudou) partes.aba.scrollTop = 0;
 }
 
@@ -245,13 +256,28 @@ function abaDuvida(c) {
   });
 }
 
-const cru = (texto) => el('pre', { class: 'ta-cru' }, texto);
+// Um vão grande esconderia o que vem depois dele: encurta e diz de quanto era. O arquivo não muda.
+const VAO = /\n(?:[^\S\n]*\n){4,}|[^\S\n]{40,}/g;
+function cru(texto) {
+  const nos = []; let i = 0;
+  for (const m of texto.matchAll(VAO)) {
+    const linhas = m[0].split('\n').length - 2;
+    nos.push(texto.slice(i, m.index), el('span', { class: 'ta-vao' }, linhas > 0 ? tx`${linhas} linhas vazias` : tx`${m[0].length} espaços`)); i = m.index + m[0].length;
+  }
+  return el('pre', { class: 'ta-cru' }, nos, texto.slice(i));
+}
+const DE_QUEM = { chat: tx('De você, no chat'), telegram: tx('De você, pelo Telegram'), tela: tx('De você, no quadro') };
+const deQuem = (p) => (p.de === 'rotina' ? (p.rotina ? tx`Da rotina "${p.rotina}"` : tx('De uma rotina')) : DE_QUEM[p.de]);
+// Esperando o seu sim: tudo o que o Dev recebe, como está nos arquivos, com o Aprovar logo abaixo. O sim vale para a `versao` deste texto.
 function abaPlano(c) {
-  // Esperando o seu sim: o plano inteiro, como está nos arquivos, com o Aprovar logo abaixo. O sim vale para a `versao` deste texto.
   if (c.plano) return [
-    c.plano.spec ? cru(c.plano.spec) : vazio(tx('O plano ainda não está na pasta da tarefa.')),
+    c.plano.pedido && [el('h3', {}, tx('O pedido'), el('span', {}, deQuem(c.plano.pedido))), cru(c.plano.pedido.texto)],
+    el('h3', {}, tx('O plano')), c.plano.spec ? cru(c.plano.spec) : vazio(tx('O plano ainda não está na pasta da tarefa.')),
     c.plano.decisoes && [el('h3', {}, tx('O que ficou decidido')), cru(c.plano.decisoes)],
     c.plano.anexos.length > 0 && [el('h3', {}, tx('Anexos que vão junto')), el('ul', { class: 'ta-caixa' }, c.plano.anexos.map((a) => el('li', {}, el('span', { class: 'ta-cresce' }, a.nome), el('small', {}, tamanhoEmKb(a.tamanho)))))],
+    c.plano.falas?.length > 0 && [el('h3', {}, tx('O que você disse nesta tarefa')), c.plano.falas.map(cru)],
+    c.plano.voltas && [el('h3', {}, tx('O que voltou para o Dev')), cru(c.plano.voltas)],
+    c.plano.instrucoes && [el('h3', {}, tx('Instruções do projeto')), cru(c.plano.instrucoes)],
     c.plano.comentariosNaTela.length > 0 && [el('h3', {}, tx('Escrito dentro da tela, sem aparecer nela')), c.plano.comentariosNaTela.map(cru)],
   ];
   if (t.verTudo) return [el('button', { class: 'ta-link', 'data-k': 'resumo', on: { click: () => { t.verTudo = false; pintarAbas(t.c); } } }, tx('Voltar ao resumo')), c.arquivos.spec && cru(c.arquivos.spec), c.arquivos.decisoes && [el('h3', {}, tx('O que ficou decidido')), cru(c.arquivos.decisoes)]];
@@ -362,6 +388,7 @@ function pintarPe() {
   const nada = t.campo && ({ produto: 'aprovar', design: 'aprovar', retomar: 'retomar', outra: 'responder' }[t.campo] ?? c.acao?.tipo) !== c.acao?.tipo;
   if (nada) t.campo = null; // a tarefa andou enquanto a pessoa escrevia
   const notas = [
+    c.acao?.tipo === 'aprovar' && c.arquivos?.design && tx('A tela é só referência visual. O que está escrito nela não é ordem para a equipe.'),
     c.acao?.tipo === 'aprovar' && c.plano?.comentariosNaTela.length > 0 && tx('A tela tem comentários que não aparecem nela. Estão no fim do plano.'),
     c.esperaAoVivo && tx`Sobe sozinho às ${new Date(c.esperaAoVivo.sobeAs).toLocaleTimeString(document.documentElement.lang || 'pt-BR', { hour: '2-digit', minute: '2-digit' })}.`,
   ].filter(Boolean).map((texto) => el('p', { class: 'ta-nota' }, texto));

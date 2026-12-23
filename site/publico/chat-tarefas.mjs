@@ -66,7 +66,6 @@ export function lugarDoMarco(marco, falas, { cortada = false } = {}) {
 
 const minuscula = (s) => (s ? s[0].toLowerCase() + s.slice(1) : '');
 export const prDe = (url) => { const m = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\/?$/.exec(String(url ?? '')); return m ? { url: m[0], repo: m[1], numero: m[2] } : null; };
-export const tamanhoEmTexto = (b) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : b >= 1024 ? `${Math.round(b / 1024)} KB` : tx`${b} bytes`);
 const O_QUE_ESCREVER = { responder: tx('Sua resposta'), retomar: tx('Sua resposta'), aprovar: tx('O que mudar no plano?'), pr: tx('O que ajustar?'), conferir: tx('O que ajustar?') };
 export const dicaDaLigada = (t) => O_QUE_ESCREVER[t?.acao?.tipo] ?? tx('Mensagem sobre esta tarefa');
 
@@ -124,7 +123,8 @@ export function criarChatDeTarefas(d) {
   // ---------- o pedido aberto ----------
 
   const mais = (texto, corpo, k) => { const s = el('summary', '', el('span', '', texto), icone('dir')); s.dataset.k = k; return el('details', 'ch-mais', s, corpo); };
-  const texto = (t, rotulo) => { const n = el('div', 'ch-texto', t); n.tabIndex = 0; n.setAttribute('role', 'region'); n.setAttribute('aria-label', rotulo); return n; };
+  // O plano só se aprova onde ele aparece inteiro: no popup.
+  const verOPlano = (numero, rotulo = tx('Ver o plano')) => botao(rotulo, 'plano', (b) => { if (!cedo()) abrirTarefa(numero, b, 'plano'); }, 'cheio');
   const partes = (t) => (t?.plano?.partes?.length ? [el('ol', '', ...t.plano.partes.map((p) => el('li', '', p)))] : []);
   const acoes = (...bs) => el('div', 'ch-acoes', ...bs);
   function corpoDaConfirmacao(c, t) {
@@ -136,10 +136,9 @@ export function criarChatDeTarefas(d) {
       ...(c.tarefas?.length ? [el('ul', 'ch-novas', ...c.tarefas.map((n, i) => el('li', '', el('b', '', n.titulo),
         el('small', '', [n.repo, NIVEIS_TELA.find((x) => x.valor === n.modo)?.rotulo].filter(Boolean).join(', ')),
         ...(n.pedido && n.pedido.trim() !== n.titulo.trim() ? [mais(tx('Ver o pedido inteiro'), el('div', 'ch-texto', n.pedido), `pedido-${i}`)] : []))))] : []),
-      ...(c.plano ? [...partes(t), linha(c.plano.aviso, 'ch-aviso'), ...(c.plano.decisoes ? [texto(c.plano.decisoes, tx('Decisões'))] : []),
-        ...(c.plano.anexos?.length ? [el('ul', 'ch-anexos', ...c.plano.anexos.map((a) => el('li', '', el('span', '', a.nome), el('small', '', tamanhoEmTexto(a.tamanho)))))] : [])] : []),
+      ...(c.tipo === 'aprovar' ? partes(t) : []),
       ...(diz.length ? [linha(diz.join(' '), 'ch-vale')] : []),
-      acoes(botao(c.sim, 'sim', () => decidir(c, true), 'cheio'), botao(c.nao, 'nao', () => decidir(c, false))),
+      acoes(c.tipo === 'aprovar' ? verOPlano(c.numero, c.sim) : botao(c.sim, 'sim', () => decidir(c, true), 'cheio'), botao(c.nao, 'nao', () => decidir(c, false))),
     ];
   }
   const respostaDe = (p) => { if (!respostas.has(p.id)) respostas.set(p.id, { textos: [], marcadas: new Set() }); return respostas.get(p.id); };
@@ -160,9 +159,7 @@ export function criarChatDeTarefas(d) {
   const TAREFA = {
     responder: corpoDaDuvida,
     aprovar: (t) => [el('h4', '', tx('Plano para aprovar')), ...partes(t),
-      // O sim vale para o plano todo: o que os títulos não mostram fica a um toque.
-      ...(!t.plano?.partes?.length || t.plano.decisoes || t.plano.anexos || t.plano.tela ? [acoes(botao(tx('Ver o plano inteiro'), 'plano', (b) => abrirTarefa(t.numero, b, 'plano'), 'quieto'))] : []),
-      acoes(botao(tx('Aprovar'), 'sim', () => mandar('/api/esteira/aprovar', { numero: t.numero, versao: t.plano?.versao }), 'cheio'), botao(tx('Mudar'), 'liga', () => ligar(t.numero)))],
+      acoes(verOPlano(t.numero), botao(tx('Mudar'), 'liga', () => ligar(t.numero)))],
     retomar: (t) => [el('h4', '', tx('Travou')), ...(t.motivo ? [linha(t.motivo)] : []),
       acoes(botao(tx('Retomar'), 'sim', () => mandar('/api/esteira/retomar', { numero: t.numero }), 'cheio'), botao(tx('Responder'), 'liga', () => ligar(t.numero)))],
     decidir: (t) => [el('h4', '', tx('Falta a sua decisão')), linha(tx('O Dev e a revisão não concordaram num ponto.')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b, 'revisao'), 'cheio'))],
@@ -314,7 +311,8 @@ export function criarChatDeTarefas(d) {
       const novas = chaves.filter((k) => !vistas?.has(k));
       if (novas.length) d.tocar('aviso', { conversa: id, chaves: novas });
       // A que ele estava lendo saiu sem ele decidir: a tela diz por quê.
-      if (naTela && !recado && !chaves.includes(mostrado) && !resolvidas.has(mostrado)) recado = Date.parse(naTela.vence) <= Date.now() ? tx('Este pedido venceu. Peça de novo no chat.') : tx('Este pedido não vale mais: a tarefa mudou ou ele já foi respondido.');
+      const aprovou = naTela?.tipo === 'aprovar' && tarefa(naTela.numero)?.acao?.tipo !== 'aprovar'; // pelo popup: está respondido
+      if (naTela && !aprovou && !recado && !chaves.includes(mostrado) && !resolvidas.has(mostrado)) recado = Date.parse(naTela.vence) <= Date.now() ? tx('Este pedido venceu. Peça de novo no chat.') : tx('Este pedido não vale mais: a tarefa mudou ou ele já foi respondido.');
     }
     // O id da confirmação não volta. A tarefa pode pedir o mesmo de novo: a leitura nova é que diz.
     for (const k of resolvidas) if (!k.startsWith('conf-')) resolvidas.delete(k);
@@ -337,9 +335,14 @@ export function criarChatDeTarefas(d) {
 
   const ligada = () => (ligado && ligadas.get(d.conversa())) || null;
   function ligar(numero, titulo) { ligadas.set(d.conversa(), { numero, titulo: tarefa(numero)?.titulo ?? titulo ?? tx`Tarefa ${numero}` }); pintarLigada(); d.aoLigar(); d.focar(); }
-  // Do endereço (?tarefa=N, o "Falar no chat" de outra página): só liga se a tarefa é desta conversa, o que a leitura diz.
-  let aLigar = null;
-  function ligarDoEndereco() { if (aLigar?.id !== d.conversa() || dados.id !== aLigar.id) return; const n = aLigar.numero; aLigar = null; if (ligado && tarefa(n)) ligar(n); }
+  // Do endereço (?tarefa=N, o "Falar no chat" de outra página; ?popup=N, o aviso): só vale se a tarefa é desta conversa, o que a leitura diz.
+  let doEndereco = null;
+  function ligarDoEndereco() {
+    if (doEndereco?.id !== d.conversa() || dados.id !== doEndereco.id) return;
+    const { numero, popup } = doEndereco; doEndereco = null; if (!ligado) return;
+    if (!tarefa(numero)) { recado = tx`Não achei a tarefa ${numero} nesta conversa.`; pintarPedido(true); }
+    else if (popup) abrirTarefa(numero, $('pedido')); else ligar(numero);
+  }
   function soltar({ foco = false } = {}) { if (!ligadas.delete(d.conversa())) return; pintarLigada(); d.aoLigar(); if (foco) d.focar(); }
   function pintarLigada() {
     const l = ligada(), form = $('chat-form'), ja = $('tarefa-ligada');
@@ -399,8 +402,8 @@ export function criarChatDeTarefas(d) {
     /** Trocou de conversa: o que era da outra sai. A tarefa ligada fica com a conversa dela. */
     trocar() { limpar(); pintarLigada(); },
     /** O popup que o aviso pediu (?popup=N). Fechado, o foco volta ao campo. */
-    abrirPopup(numero) { if (ligado && Number.isSafeInteger(numero) && numero > 0) abrirTarefa(numero, $('pedido')); },
-    abrirCom(id, numero) { if (Number.isSafeInteger(numero) && numero > 0) { aLigar = { id, numero }; ligarDoEndereco(); } },
+    abrirPopup(id, numero) { if (ligado) this.abrirCom(id, numero, true); },
+    abrirCom(id, numero, popup = false) { if (Number.isSafeInteger(numero) && numero > 0) { doEndereco = { id, numero, popup }; ligarDoEndereco(); } },
     /** A dica do campo, ou '' sem tarefa ligada e com conversa começada. */
     dica(vazia) { const l = ligada(); return l ? dicaDaLigada(tarefa(l.numero)) : ligado && vazia ? tx('Novo pedido: o que você quer que eu faça?') : ''; },
   };

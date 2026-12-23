@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PAPEIS } from '../../ops/esteira/conversa-do-chat.mjs';
-import { dicaDaLigada, emAndamento, lugarDoMarco, marcosDaConversa, pedidosAbertos, prDe, quemEsta, tamanhoEmTexto } from './chat-tarefas.mjs';
+import { dicaDaLigada, emAndamento, lugarDoMarco, marcosDaConversa, pedidosAbertos, prDe, quemEsta } from './chat-tarefas.mjs';
 import { criarFilas } from './fila-envio.mjs';
 import { corpoDoClaudeCode } from './claude-code.mjs';
 
@@ -50,10 +50,9 @@ test('lugar: a criada depois da resposta que a criou; a nota depois da última f
   assert.deepEqual([lugar('criada', 5, []), lugar('nota', 5, []), lugar('criada', NaN)], [-1, -1, -1]);
 });
 
-test('o link da PR só vale para o GitHub; o tamanho do anexo em palavras; a dica do campo é a do que ela espera', () => {
+test('o link da PR só vale para o GitHub; a dica do campo é a do que ela espera', () => {
   assert.deepEqual(prDe('https://github.com/acme/x/pull/12'), { url: 'https://github.com/acme/x/pull/12', repo: 'acme/x', numero: '12' });
   for (const u of ['javascript:alert(1)', 'https://github.com.evil.io/a/b/pull/1', 'http://github.com/a/b/pull/1', null]) assert.equal(prDe(u), null);
-  assert.deepEqual([12, 2048, 3 * 1024 * 1024].map(tamanhoEmTexto), ['12 bytes', '2 KB', '3.0 MB']);
   assert.equal(dicaDaLigada(t(1, { acao: { tipo: 'aprovar' } })), 'O que mudar no plano?');
   assert.equal(dicaDaLigada(null), 'Mensagem sobre esta tarefa');
 });

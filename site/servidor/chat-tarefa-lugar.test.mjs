@@ -45,13 +45,14 @@ comBanco("a conversa da tarefa sai da lista enquanto o chat existe; aberta, vem 
 comBanco("o aviso da tarefa abre o chat com o popup, ou o quadro se o chat sumiu; o card da tela abre a conversa dele", async (t, banco) => {
   const { p, conversas, doChat, daTela, links } = await cenario(t, banco), onde = { raiz: p.raiz, banco };
   const noChat = `/conversa?agente=dev&abrir=${CHAT}&popup=${doChat.numero}`, noQuadro = `/quadro?agente=dev&tarefa=${doChat.numero}`;
-  const disse = [], empurrou = [];
-  const avisos = criarAvisos({ enviarAoDono: async (x) => { disse.push(x); }, env: { PAINEL_DOMINIO: "p.com" }, segredos: () => [], avisarAgente: async (a) => { empurrou.push(a.link); },
+  const disse = [], empurrou = [], origens = [];
+  const avisos = criarAvisos({ enviarAoDono: async (x) => { disse.push(x); }, env: { PAINEL_DOMINIO: "p.com" }, segredos: () => [], avisarAgente: async (a) => { empurrou.push(a.link); origens.push(a.origem); },
     cardDe: async (id) => [doChat, daTela].find((c) => c.conversa === id) ?? null, caminhoDe: (c) => caminhoDaTarefa(onde, c) });
   const tudo = async (c) => { disse.length = empurrou.length = 0; await avisos.depois("fazendo", c); await avisos.dizer("No ar", c.conversa, { evento: "no-ar" }); return [disse.map((x) => x.split("https://p.com")[1]), [...empurrou]]; };
   assert.deepEqual([...await links()], [[doChat.numero, noChat], [daTela.numero, undefined]]);
   assert.deepEqual(await tudo(doChat), [[noChat, noChat], [noChat, noChat]]);
   assert.deepEqual(await tudo(daTela), [Array(2).fill(`/conversa?abrir=${daTela.conversa}`), [undefined, undefined]]);
+  assert.deepEqual(origens, [CHAT, CHAT, undefined, undefined], "quem está com o chat aberto não recebe o push");
   await conversas.ocultar("ana", [CHAT]);
   assert.equal((await links()).get(doChat.numero), noQuadro);
   assert.deepEqual(await tudo(doChat), [[noQuadro, noQuadro], [noQuadro, noQuadro]]);

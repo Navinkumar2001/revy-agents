@@ -88,10 +88,10 @@ export async function enviarTelegram(cfg, { para, chat, texto, cru = false, boto
     }
     return { resposta, corpo: await resposta.json().catch(() => ({})) };
   };
-  // `botoes`: [{ texto, dado }], numa linha, embaixo do último pedaço. O toque volta pelo gateway como mensagem de quem tocou.
+  // `botoes`: [{ texto, dado }] ou [{ texto, url }], numa linha, embaixo do último pedaço. O toque em `dado` volta pelo gateway como mensagem de quem tocou; `url` abre no navegador dele.
   const pedacos = partirTexto(texto, comMarkdown ? LIMITE_MD : LIMITE_TELEGRAM);
   for (const [i, parte] of pedacos.entries()) {
-    if (botoes?.length && i === pedacos.length - 1) base.reply_markup = { inline_keyboard: [botoes.map((b) => ({ text: b.texto, callback_data: b.dado }))] };
+    if (botoes?.length && i === pedacos.length - 1) base.reply_markup = { inline_keyboard: [botoes.map((b) => ({ text: b.texto, ...(b.url ? { url: b.url } : { callback_data: b.dado }) }))] };
     let { resposta, corpo } = comMarkdown
       ? await mandar({ ...base, text: markdownParaHtml(parte), parse_mode: "HTML", link_preview_options: { is_disabled: true } })
       : await mandar({ ...base, text: parte });

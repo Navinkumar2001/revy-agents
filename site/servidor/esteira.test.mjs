@@ -1,7 +1,7 @@
 // Rotas /api/esteira/* do painel: módulo, dono, CSRF e o repasse dos erros do criarEsteira (falso).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
@@ -1329,7 +1329,9 @@ test('card por número traz papéis, ação e o plano que o Aprovar vale, com o 
 });
 
 test('arquivos: o que a branch mudou, com as linhas; número forjado dá 400', async (t) => {
-  const raiz = await comDesign(t), esteira = { arquivosMudados: async (n) => (n === 7 ? [{ nome: 'a.js', mais: 3, menos: 1 }] : null), recuperar: async () => {}, tique: async () => {} };
+  const raiz = await comDesign(t), agentes = JSON.parse(await readFile(arquivoAgentes(raiz), 'utf8')), id = linhaDoCard().agente;
+  agentes.agentes[id] = { ...agentes.agentes[id], nome: 'X', esteira: { ...agentes.agentes[id]?.esteira, chat: true } }; await writeFile(arquivoAgentes(raiz), JSON.stringify(agentes));
+  const esteira = { arquivosMudados: async (n) => (n === 7 ? [{ nome: 'a.js', mais: 3, menos: 1 }] : null), recuperar: async () => {}, tique: async () => {} };
   const { url, entrar } = await subir(t, { raiz, banco: bancoComCard(linhaDoCard()), esteira });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1'), ler = (n) => fetch(`${url}/api/esteira/arquivos?numero=${n}`, { headers: dono });
   assert.deepEqual((await (await ler(7)).json()).arquivos, [{ nome: 'a.js', mais: 3, menos: 1 }]);
