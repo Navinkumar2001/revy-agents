@@ -1,0 +1,84 @@
+/* O popup de uma tarefa (tarefa-popup.mjs) e o menu "…" dela (tarefa-acoes.mjs), no quadro por agente e no chat. DESIGN.md, "Popup da tarefa". */
+@import url(/time-do-dev.css);
+.tf-rosto{flex:none;display:block;width:var(--t,28px);height:var(--t,28px)}.tf-rosto img{display:block;width:100%;height:100%;object-fit:contain}
+.tf-menu{position:fixed;z-index:50;inset:auto;box-sizing:border-box;min-width:210px;max-width:min(320px,100vw - 16px);max-height:calc(100dvh - 16px);margin:0;padding:6px;overflow:hidden auto;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:0 16px 40px rgb(0 0 0/.35);color:var(--ink);font:450 15px/1.45 var(--font-body)}
+.tf-menu :is(button,a){box-sizing:border-box;display:flex;align-items:center;gap:11px;width:100%;min-height:42px;padding:6px 10px;border:0;border-radius:9px;background:none;color:inherit;font:inherit;text-align:start;text-decoration:none;cursor:pointer}
+.tf-menu :is(button,a):is(:hover,:focus-visible){background:var(--hover);outline:0}
+.tf-menu span{flex:1;min-width:0}.tf-menu b{font-weight:550}.tf-menu small{display:block;color:var(--muted);font-size:13px}
+.tf-menu svg{flex:none;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tf-menu .certo{color:var(--error)}.tf-menu-titulo{margin:0;padding:6px 10px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+
+.tarefa{position:fixed;inset:0;box-sizing:border-box;flex-direction:column;width:min(920px,100% - 48px);max-width:none;height:min(690px,85%,100% - 32px);max-height:none;margin:auto;padding:0;border:1px solid var(--line);border-radius:22px;background:var(--surface);color:var(--ink);box-shadow:0 30px 90px rgb(0 0 0/.5);overflow:hidden;outline:0;font:450 15px/1.45 var(--font-body)}
+.tarefa[open]{display:flex;animation:ta-surge .18s ease-out}@keyframes ta-surge{from{opacity:0;transform:scale(.985)}}
+[data-theme=light] :is(.tarefa,.tf-menu){--surface:#fff}[data-theme=light] .tarefa{box-shadow:0 30px 90px rgb(0 0 0/.22)}
+.tarefa::backdrop{background:rgb(0 0 0/.6)}
+.tarefa-aberta{overflow:hidden}
+.tarefa *{box-sizing:border-box;scrollbar-width:thin}.tarefa [hidden]{display:none!important}
+.tarefa :where(h2,h3,p,ul,ol,pre,fieldset){margin:0;padding:0;border:0;min-width:0}.tarefa :where(ul,ol){list-style:none}.tarefa :is(i,em){font-style:normal}
+.tarefa button{min-height:0;padding:0;border:0;border-radius:0;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}.tarefa button:disabled{cursor:default;opacity:.45}
+.tarefa a{color:inherit;text-decoration:none}
+.tarefa svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.tarefa .tf-gh{width:14px;height:14px;fill:currentColor;stroke:none}
+.tarefa :focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+
+.ta-topo{flex:none;display:flex;flex-direction:column;gap:10px;max-height:46%;padding:16px 24px 18px;overflow:hidden auto}
+.ta-l1{display:flex;align-items:center;gap:6px;min-height:36px}
+.ta-quem{flex:1;display:flex;align-items:center;gap:7px;min-width:0;color:var(--muted);font-size:14px;white-space:nowrap}.ta-quem b{flex:none;color:var(--ink);font-weight:600}.ta-quem span:last-child{overflow:hidden;text-overflow:ellipsis}
+.tarefa .ta-ico{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:8px;color:var(--muted)}.tarefa .ta-ico:is(:hover,[aria-expanded=true]){background:var(--hover);color:var(--ink)}.ta-ico:last-child{margin-right:-8px}
+.tarefa h2{font:650 22px/1.25 var(--font-display);letter-spacing:-.025em;overflow-wrap:anywhere}
+.ta-repo{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:14px}.ta-repo span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ta-pede{max-height:7.5em;overflow:hidden auto;font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere}.ta-aviso{color:var(--muted);font-size:14px;overflow-wrap:anywhere}
+
+.ta-meio{flex:1;min-height:0;overflow:hidden auto;padding:0 24px 24px}
+.ta-trilha{display:flex;gap:4px;padding:4px 0 20px}.ta-trilha li{flex:1;min-width:0;display:grid;justify-items:center;gap:2px;color:var(--muted);font-size:13px;text-align:center}
+.ta-trilha b{font-weight:600;white-space:nowrap}.ta-trilha small{font-size:12px;white-space:nowrap}.ta-trilha .feita b{color:var(--ink)}.ta-trilha .agora b{color:var(--ink);font-weight:700}
+.ta-bola{display:grid;place-items:center;width:36px;height:36px;margin-bottom:4px;border-radius:50%}.ta-bola>svg{padding:9px;width:36px;height:36px;border-radius:50%;background:var(--raised);color:var(--ink)}
+.falta .ta-bola>svg{background:none;box-shadow:inset 0 0 0 1px var(--line);color:var(--line-forte)}.falta .ta-bola .ag-av{filter:grayscale(1);opacity:.38}
+.agora .ta-bola{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--td,var(--ink))}
+.ta-num{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.tarefa .ta-nm{display:grid;align-content:start;gap:2px;min-width:0;padding:11px 12px;border-radius:12px;background:var(--raised);font-size:15px;overflow:hidden}.ta-nm small{min-width:0;min-height:1.45em;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ta-nm b{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;font-weight:650}.ta-nm b span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ta-nm b svg{width:15px;color:var(--muted)}.tarefa :is(button,a).ta-nm:hover{background:var(--hover)}.ta-nm.off b{color:var(--muted)}
+.tarefa :is(button,a).ta-nm:focus-visible{outline-offset:-2px}
+
+.ta-abas{display:flex;gap:22px;margin:20px 0 16px;border-bottom:1px solid var(--line);overflow:auto hidden;scrollbar-width:none!important}
+.tarefa .ta-abas button{flex:none;display:flex;align-items:center;gap:7px;min-height:44px;border-bottom:2px solid transparent;color:var(--muted);font-weight:600;white-space:nowrap}.ta-abas button:hover{color:var(--ink)}.tarefa .ta-abas [aria-selected=true]{color:var(--ink);border-color:var(--ink)}.ta-abas span{color:var(--muted);font-weight:500}
+.tarefa .ta-abas button:focus-visible{outline-offset:-3px;border-radius:6px}
+.ta-aba{outline-offset:-2px!important}.ta-aba h3{display:flex;gap:8px;margin:18px 0 8px;font:650 14px/1.45 var(--font-body);letter-spacing:0}.ta-aba>h3:first-child,.ta-duas h3{margin-top:0}.ta-aba h3 span{color:var(--muted);font-weight:450}
+.ta-duas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px}.ta-duas.so{grid-template-columns:minmax(0,1fr)}
+.ta-decidido li{position:relative;padding:3px 0 3px 16px;overflow-wrap:anywhere}.ta-decidido li::before{content:"";position:absolute;left:2px;top:12px;width:5px;height:5px;border-radius:50%;background:var(--line-forte)}
+.ta-caixa{border-radius:12px;background:var(--raised);padding:4px 14px}.ta-caixa li{display:flex;align-items:center;gap:12px;min-width:0;min-height:44px;padding:8px 0}.ta-caixa li+li,.ta-rel ul{border-top:1px solid var(--line)}
+.ta-caixa small{flex:none;color:var(--muted);font-size:13px}.ta-cresce{flex:1;min-width:0;overflow-wrap:anywhere}
+.ta-nn{flex:none;width:18px;color:var(--muted);text-align:center;font-variant-numeric:tabular-nums}.ta-nn svg{display:block;width:16px}.ta-partes .fazendo{font-weight:600}.ta-partes .fazendo small{color:var(--ink)}
+.tarefa .ta-sha{flex:none;color:var(--muted);font:13px var(--font-mono)}a.ta-sha:hover{color:var(--ink);text-decoration:underline}
+.ta-cru{padding:14px 16px;border-radius:12px;background:var(--raised);font:450 14.5px/1.6 var(--font-body);white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}.ta-cru+.ta-cru{margin-top:8px}
+.tarefa .ta-link{display:inline-block;margin-top:14px;color:var(--muted);text-decoration:underline;text-decoration-color:var(--line-forte);text-underline-offset:4px}.tarefa .ta-link:hover{color:var(--ink)}.tarefa .ta-link:first-child{margin:0 0 12px}.tarefa li>.ta-link,.tarefa .ta-acoes>.ta-link{margin:0}
+.ta-sem{color:var(--muted)}
+.ta-tela{position:relative;width:min(100%,560px);overflow:hidden;border:1px solid var(--line);border-radius:12px}.ta-tela>div{container-type:inline-size;position:relative;aspect-ratio:16/9;overflow:hidden;background:var(--raised)}.ta-tela iframe{position:absolute;top:0;left:0;width:1280px;height:720px;border:0;transform-origin:0 0;transform:scale(tan(atan2(100cqw,1280px)));pointer-events:none}
+.ta-tela a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;border-top:1px solid var(--line);font-weight:600}.ta-tela a::after{content:"";position:absolute;inset:0}.ta-tela a:hover{background:var(--hover)}.ta-tela a svg{width:16px}
+.ta-caixa+.ta-caixa{margin-top:8px}.ta-rel>p,.ta-decide>p:not(.ta-solto){display:flex;align-items:center;gap:9px;min-height:44px}.ta-rel>p>b,.ta-decide>p>b{flex:none;font-weight:600}.ta-rel>p>span:not(.ag-av){flex:1;min-width:0}.ta-rel>p>svg{width:16px;color:var(--ok)}.ta-rel.volta>p>svg{color:var(--error)}
+.ta-viva{flex:none;width:8px;height:8px;border-radius:50%;background:var(--ink);animation:ta-pulsa 1.8s infinite}@keyframes ta-pulsa{50%{opacity:.35}}
+.ta-rel li{align-items:baseline}.ta-rel li>b{flex:0 0 58px;color:var(--muted);font-size:13px;font-weight:550}.ta-rel li>span{flex:1;min-width:0;overflow-wrap:anywhere}.ta-rel li small{display:block}
+.tarefa code{display:block;color:var(--muted);font:13px/1.5 var(--font-mono);overflow-wrap:anywhere}
+.ta-decide{display:grid;gap:8px;padding:8px 14px 14px}.ta-decide>p{overflow-wrap:anywhere}.ta-decide span b{display:block;font-weight:600}.ta-solto{white-space:pre-wrap}
+.ta-linhas li{align-items:baseline;min-height:36px;padding:6px 0;font-size:14px}.ta-linhas small{font-variant-numeric:tabular-nums}
+.ta-arquivos .ta-cresce{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ta-arquivos i{color:var(--muted)}.ta-arquivos b{flex:none;min-width:42px;color:var(--ok);font-weight:550;text-align:right;font-variant-numeric:tabular-nums}.ta-arquivos .menos{color:var(--error)}
+.ta-pergunta+.ta-pergunta{margin-top:22px}.ta-pergunta legend{margin-bottom:10px;padding:0;font-size:16px;font-weight:650;overflow-wrap:anywhere}
+.ta-opcao{display:flex;align-items:flex-start;gap:12px;margin-bottom:8px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;cursor:pointer}.ta-opcao:hover{background:var(--raised)}.ta-opcao:has(:checked){border-color:var(--ink);background:var(--raised)}.ta-opcao:has(:focus-visible){outline:2px solid var(--gelo);outline-offset:2px}
+.ta-opcao input{flex:none;width:18px;height:18px;margin:2px 0 0;accent-color:var(--ink);outline:0!important}.ta-opcao span{min-width:0;overflow-wrap:anywhere}.ta-opcao b{font-weight:600}.ta-opcao b i{margin-left:8px;color:var(--muted);font-size:13px;font-weight:450}.ta-opcao small{display:block;color:var(--muted);font-size:14px}
+.ta-campo{display:block;width:100%;min-height:44px;padding:10px 14px;border:1px solid var(--line-forte);border-radius:12px;background:var(--bg);color:inherit;font:inherit;resize:none}.ta-campo::placeholder{color:var(--muted)}.tarefa .ta-campo:focus{outline:0;border-color:var(--ink)}
+
+.ta-pe{flex:none;display:grid;gap:10px;padding:14px 24px;border-top:1px solid var(--line)}.ta-acoes{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.tarefa .ta-bt{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:8px 20px;border-radius:21px;box-shadow:inset 0 0 0 1px var(--line-forte);font-size:15px;font-weight:600;line-height:1.3;text-align:center;overflow-wrap:anywhere}.ta-bt svg{width:16px;height:16px}
+.tarefa .ta-bt:not(:disabled):hover{background:var(--raised);box-shadow:inset 0 0 0 1px var(--ink)}.tarefa .ta-bt.cheio{background:var(--ink);box-shadow:none;color:var(--bg)}.tarefa .ta-bt.cheio:not(:disabled):hover{background:color-mix(in srgb,var(--ink) 86%,var(--bg))}
+.ta-bt.certo{color:var(--error)}.ta-nota{color:var(--muted);font-size:14px}.ta-erro{color:var(--error);font-size:14px;overflow-wrap:anywhere}
+.ta-osso{display:grid;gap:12px;padding:6px 0}.ta-osso i{height:12px;border-radius:6px;background:var(--raised)}.ta-osso i:nth-child(2){width:70%}.ta-osso i:nth-child(3){width:45%}
+
+/* Com altura para isso, o cabeçalho, a trilha e os números ficam parados e só a aba rola. */
+@media(min-width:761px) and (min-height:660px){.ta-meio{display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}.ta-meio>*{flex:none}.ta-meio>.ta-aba{flex:1;min-height:0;overflow:hidden auto;padding-bottom:18px}}
+/* No celular, uma folha que sobe de baixo. */
+@media(max-width:760px){
+  .tarefa{inset:auto 0 0;width:100%;height:calc(100% - 20px);margin:0;border-width:1px 0 0;border-radius:22px 22px 0 0}
+  .ta-topo{padding:10px 16px 14px}.tarefa .ta-ico{width:44px;height:44px}.ta-meio{padding:0 16px 20px}.ta-pe{padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+  .ta-num{grid-template-columns:repeat(2,minmax(0,1fr))}.ta-trilha{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 0}
+  .ta-duas{grid-template-columns:minmax(0,1fr)}.ta-duas>div+div>h3{margin-top:18px}.tarefa .ta-bt{flex:1 1 auto;min-height:44px}.tf-menu :is(button,a){min-height:44px}.ta-campo{font-size:16px}
+}
+@media(prefers-reduced-motion:reduce){.tarefa[open],.ta-viva{animation:none}}

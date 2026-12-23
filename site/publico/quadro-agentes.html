@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Quadro · Revy</title>
+<script src="/tema.js" data-barra-fina="1500"></script>
+<script type="module" src="/atualizar.mjs"></script>
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/icone-apple.png">
+<link rel="stylesheet" href="/casca.css">
+<link rel="stylesheet" href="/time-do-dev.css">
+<link rel="stylesheet" href="/tarefa-popup.css">
+<link rel="stylesheet" href="/quadro-agentes.css">
+<script type="module" src="/quadro-agentes.mjs"></script>
+</head>
+<body class="editor-page qa-page">
+<a class="skip" href="#qa-colunas">Ir para o quadro</a>
+<!--trilho-->
+
+<main class="qa" id="qa" aria-busy="true">
+<header class="qa-topo">
+<a id="qa-voltar" class="qa-voltar" href="/conversa" aria-label="Voltar à conversa" title="Voltar à conversa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></a>
+<div class="qa-nome"><h1>Quadro</h1><span id="qa-agente"></span></div>
+<p id="qa-resumo" class="qa-resumo"></p>
+</header>
+
+<div id="qa-erro" class="qa-erro" role="alert" hidden><p id="qa-erro-texto"></p><button type="button" id="qa-tentar">Tentar de novo</button></div>
+<p id="qa-vazio" class="qa-vazio" hidden>Nenhuma tarefa ainda. Peça na conversa e ela aparece aqui.</p>
+<div id="qa-colunas" class="qa-cols" tabindex="-1"></div>
+<p id="qa-rodando" class="qa-rodando" hidden></p>
+<p class="qa-status" role="status" id="qa-status">Carregando o quadro…</p>
+</main>
+</body>
+</html>

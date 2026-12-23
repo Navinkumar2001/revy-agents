@@ -164,7 +164,8 @@ export function criarChatDeTarefas(d) {
   const TAREFA = {
     responder: corpoDaDuvida,
     aprovar: (t) => [el('h4', '', tx('Plano para aprovar')), ...partes(t),
-      ...(!t.plano?.partes?.length || t.plano.anexos || t.plano.tela ? [acoes(botao(tx('Ver o plano inteiro'), 'plano', (b) => abrirTarefa(t.numero, b, 'plano'), 'quieto'))] : []),
+      // O sim vale para o plano todo: o que os títulos não mostram fica a um toque.
+      ...(!t.plano?.partes?.length || t.plano.decisoes || t.plano.anexos || t.plano.tela ? [acoes(botao(tx('Ver o plano inteiro'), 'plano', (b) => abrirTarefa(t.numero, b, 'plano'), 'quieto'))] : []),
       acoes(botao(tx('Aprovar'), 'sim', () => mandar('/api/esteira/aprovar', { numero: t.numero, versao: t.plano?.versao }), 'cheio'), botao(tx('Mudar'), 'liga', () => ligar(t.numero)))],
     retomar: (t) => [el('h4', '', tx('Travou')), ...(t.motivo ? [linha(t.motivo)] : []),
       acoes(botao(tx('Retomar'), 'sim', () => mandar('/api/esteira/retomar', { numero: t.numero }), 'cheio'), botao(tx('Responder'), 'liga', () => ligar(t.numero)))],
@@ -322,7 +323,7 @@ export function criarChatDeTarefas(d) {
     // O id da confirmação não volta. A tarefa pode pedir o mesmo de novo: a leitura nova é que diz.
     for (const k of resolvidas) if (!k.startsWith('conf-')) resolvidas.delete(k);
     d.lendoNoLugar(() => { pintarMarcos(); pintarPedido(); pintarAnda(); pintarLigada(); marcarFalas(); });
-    d.aoLer(dados.tarefas, primeira);
+    d.aoLer(dados.tarefas, primeira); ligarDoEndereco();
   }
   async function ler() {
     const id = d.conversa(); if (!ligado || !id) return;
@@ -340,6 +341,9 @@ export function criarChatDeTarefas(d) {
 
   const ligada = () => (ligado && ligadas.get(d.conversa())) || null;
   function ligar(numero, titulo) { ligadas.set(d.conversa(), { numero, titulo: tarefa(numero)?.titulo ?? titulo ?? tx`Tarefa ${numero}` }); pintarLigada(); d.aoLigar(); d.focar(); }
+  // Do endereço (?tarefa=N, o "Falar no chat" de outra página): só liga se a tarefa é desta conversa, o que a leitura diz.
+  let aLigar = null;
+  function ligarDoEndereco() { if (aLigar?.id !== d.conversa() || dados.id !== aLigar.id) return; const n = aLigar.numero; aLigar = null; if (ligado && tarefa(n)) ligar(n); }
   function soltar({ foco = false } = {}) { if (!ligadas.delete(d.conversa())) return; pintarLigada(); d.aoLigar(); if (foco) d.focar(); }
   function pintarLigada() {
     const l = ligada(), form = $('chat-form'), ja = $('tarefa-ligada');
@@ -398,6 +402,7 @@ export function criarChatDeTarefas(d) {
     guardar: () => (ligado ? { rosto: $('tarefas-rosto').querySelector('img').getAttribute('src'), nome: d.agente().nome, quadro: tx('Quadro'), exemplos: EXEMPLOS.map(([ic, frase]) => [TRACOS[ic], frase]) } : null),
     /** Trocou de conversa: o que era da outra sai. A tarefa ligada fica com a conversa dela. */
     trocar() { limpar(); pintarLigada(); },
+    abrirCom(id, numero) { if (Number.isSafeInteger(numero) && numero > 0) { aLigar = { id, numero }; ligarDoEndereco(); } },
     /** A dica do campo, ou '' sem tarefa ligada e com conversa começada. */
     dica(vazia) { const l = ligada(); return l ? dicaDaLigada(tarefa(l.numero)) : ligado && vazia ? tx('Novo pedido: o que você quer que eu faça?') : ''; },
   };

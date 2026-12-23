@@ -50,11 +50,14 @@ comBanco("a conversa traz o plano que espera o dono (as partes e a versão) e di
   writeFileSync(join(pastaDeTrabalho(p.raiz, c.numero), "spec.md"), "# Spec\n\n## Entregas\n\n1. Guardar no navegador\n2. Juntar com a conta\n");
   const ler = (id) => p.get(`/api/esteira/conversa?conversa=${id}`);
   const { tarefas: [um], deCard } = await ler(CHAT);
-  assert.deepEqual([um.plano.partes, um.plano.anexos, deCard], [["Guardar no navegador", "Juntar com a conta"], 0, undefined]);
+  assert.deepEqual([um.plano.partes, um.plano.anexos, um.plano.decisoes, deCard], [["Guardar no navegador", "Juntar com a conta"], 0, false, undefined]);
   assert.match(um.plano.versao, /^[0-9a-f]{32}$/);
   writeFileSync(join(pastaDeTrabalho(p.raiz, c.numero), "decisoes.md"), "Outra coisa.\n");
-  assert.notEqual((await ler(CHAT)).tarefas[0].plano.versao, um.plano.versao);
-  await mudar(banco, c.numero, { estado: "na-fila", etapa: "dev" });
+  const { plano } = (await ler(CHAT)).tarefas[0];
+  assert.notEqual(plano.versao, um.plano.versao); assert.equal(plano.decisoes, true);
+  // O Aprovar do chat manda a versão que mostrou: a velha não vale, nem ficar sem ela; a de agora aprova.
+  const aprovar = async (mais) => (await p.post("/api/esteira/aprovar", { numero: c.numero, ...mais })).status;
+  assert.deepEqual([await aprovar({ versao: um.plano.versao }), await aprovar({}), await aprovar({ versao: plano.versao })], [409, 409, 200]);
   assert.equal((await ler(CHAT)).tarefas[0].plano, undefined);
   await comPlano(banco, "Outra", { conversa: dela });
   assert.equal((await ler(dela)).deCard, true);

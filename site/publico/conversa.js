@@ -2391,7 +2391,7 @@ async function abrir() {
       // O sino e a Equipe também mandam ?aprov=<id>&decisao=aceitar|recusar: depois de abrir a conversa, decide pelo cartão
       // (uma vez só; decidirDeFora desenha o cartão que faltar ou diz por que não deu).
       const q = new URLSearchParams(location.search), aprov = q.get('aprov'), decisao = q.get('decisao');
-      history.replaceState(null, '', enderecoLimpo());
+      history.replaceState(null, '', enderecoLimpo()); tarefas.abrirCom(abrirId, Number(q.get('tarefa')));
       if (abrirId !== conversa && hist.itens.some(e => e.id === abrirId)) retomar(abrirId); inicio();
       if (aprov && (decisao === 'aceitar' || decisao === 'recusar')) decidirDeFora(abrirId, aprov, decisao);
     }
@@ -2865,7 +2865,7 @@ function desenharEsteira() {
     const pedido = (texto, etapa) => { const b = botaoDeAcao(texto, 'es-secundario', () => mudar(etapa)); b.dataset.mudar = etapa; return b; };
     if (comTela) { const linha = elemento('div', undefined, 'es-acoes'); linha.append(pedido(tx('Mudar o plano'), 'produto')); plano.append(linha); }
     const acoes = elemento('div', undefined, 'es-acoes');
-    acoes.append(botaoDeAcao(tx('Aprovar'), 'primary-button', () => agirNoCard('/api/esteira/aprovar')), comTela ? pedido(tx('Mudar a tela'), 'design') : pedido(tx('Pedir mudança'), 'produto'));
+    acoes.append(botaoDeAcao(tx('Aprovar'), 'primary-button', () => agirNoCard('/api/esteira/aprovar', c.plano ? { versao: c.plano.versao } : {})), comTela ? pedido(tx('Mudar a tela'), 'design') : pedido(tx('Pedir mudança'), 'produto'));
     // Com tela, o plano é o detalhe: vai na fileira, depois dos botões. Sem tela, ele é o que se lê: vem antes da decisão.
     if (comTela) acoes.append(plano); else caixa.append(plano);
     caixa.append(acoes);

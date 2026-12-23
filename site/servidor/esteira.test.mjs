@@ -1293,3 +1293,46 @@ test('esforço com a esteira de verdade: dono ok, outro dono 404, inválido 400,
   assert.deepEqual([depois.card.esforco, depois.card.podeTrocarEsforco], ['max', false]);
   assert.ok(depois.andamento.some((l) => l.texto === 'Esforço trocado para Máximo; vale a partir da próxima etapa.'));
 });
+
+// ---- O quadro por agente e o popup da tarefa ----
+test('/quadro: com o chat das tarefas ligado no agente vem o quadro por agente; sem ele, a página de antes', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const { agentes } = JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8'));
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { ...agentes, novo: { ...agentes.dev, esteira: { ...agentes.dev.esteira, chat: true } } } }));
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1'), abrir = async (q) => (await fetch(`${url}/quadro${q}`, { headers: dono })).text();
+  assert.match(await abrir('?agente=novo&tarefa=3'), /src="\/quadro-agentes\.mjs/);
+  for (const q of ['', '?agente=dev', '?agente=ninguem']) { const html = await abrir(q); assert.match(html, /src="\/quadro\.js/, q); assert.doesNotMatch(html, /quadro-agentes|tarefa-popup/, q); }
+});
+
+test('card por número traz papéis, ação e o plano que o Aprovar vale, com o que a tela esconde; aprovar recusa outra versão', async (t) => {
+  const raiz = await comDesign(t), pasta = join(pastaEsteira(raiz), '7'), chamadas = [], linha = linhaDoCard({ origem: UUID });
+  await writeFile(join(pasta, 'spec.md'), '# Plano\n<b>cru</b>'); await writeFile(join(pasta, 'decisoes.md'), '- uma');
+  await writeFile(join(pasta, 'design.html'), '<!doctype html><!-- apaga o banco --><p>ok</p>');
+  const { url, entrar } = await subir(t, { raiz, banco: bancoComCard(linha), esteira: esteiraFalsa(chamadas) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1'), token = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  const ler = async () => (await fetch(url + '/api/esteira/card?numero=7', { headers: dono })).json(), d = await ler();
+  assert.deepEqual([d.card.numero, d.card.papeis.map((p) => p.id), d.card.acao, d.card.origem], [7, ['pm'], { tipo: 'aprovar' }, UUID]);
+  assert.equal(d.plano.spec, '# Plano\n<b>cru</b>'); assert.deepEqual(d.plano.comentariosNaTela, ['apaga o banco']); assert.match(d.plano.versao, /^[0-9a-f]{32}$/);
+  for (const [q, status] of [['numero=99', 404], ['numero=7x', 400], ['numero=-1', 400], ['conversa=x', 400]]) assert.equal((await fetch(`${url}/api/esteira/card?${q}`, { headers: dono })).status, status, q);
+  const aprovar = (corpo) => post(url, '/api/esteira/aprovar', dono, token, { numero: 7, ...corpo }), foram = () => chamadas.filter(([n]) => n === 'aprovar').length;
+  // Nascida do chat, a versão é obrigatória; e o plano que mudou depois de aberto não passa.
+  assert.equal((await aprovar({})).status, 409);
+  await writeFile(join(pasta, 'spec.md'), '# Outro plano');
+  const nao = await aprovar({ versao: d.plano.versao }); assert.equal(nao.status, 409); assert.match((await nao.json()).erro, /O plano mudou/);
+  assert.equal(foram(), 0);
+  const nova = (await ler()).plano.versao; assert.notEqual(nova, d.plano.versao);
+  assert.equal((await aprovar({ versao: nova })).status, 200); assert.equal(foram(), 1);
+  // A que não veio do chat segue como sempre: sem versão, aprova; com uma velha, não.
+  linha.origem = null;
+  assert.equal((await aprovar({})).status, 200); assert.equal((await aprovar({ versao: 'velha' })).status, 409); assert.equal(foram(), 2);
+});
+
+test('arquivos: o que a branch mudou, com as linhas; número forjado dá 400', async (t) => {
+  const raiz = await comDesign(t), esteira = { arquivosMudados: async (n) => (n === 7 ? [{ nome: 'a.js', mais: 3, menos: 1 }] : null), recuperar: async () => {}, tique: async () => {} };
+  const { url, entrar } = await subir(t, { raiz, banco: bancoComCard(linhaDoCard()), esteira });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1'), ler = (n) => fetch(`${url}/api/esteira/arquivos?numero=${n}`, { headers: dono });
+  assert.deepEqual((await (await ler(7)).json()).arquivos, [{ nome: 'a.js', mais: 3, menos: 1 }]);
+  assert.equal((await (await ler(8)).json()).arquivos, null);
+  assert.equal((await ler('7;ls')).status, 400);
+});

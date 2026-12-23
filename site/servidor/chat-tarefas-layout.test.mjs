@@ -18,7 +18,7 @@ const CHAT = '11111111-1111-4111-8111-111111111111', OUTRA = '22222222-2222-4222
 const PAPEL = { pm: 'PM', designer: 'Designer', dev: 'Dev', reviewer: 'Reviewer', seguranca: 'Segurança', qa: 'QA' };
 const T = (numero, titulo, x = {}) => ({ numero, titulo, repo: 'acme/loja', conversa: `44444444-4444-4444-8444-${String(numero).padStart(12, '0')}`, estado: 'fazendo', etapa: 'dev', atualizado: em(numero - 30), acao: null, motivo: null, pr: null, progresso: { frase: 'Escrevendo o código, parte 3 de 4' }, esperandoVoce: Boolean(x.acao), ...x, papeis: (x.papeis ?? ['dev']).map((id) => ({ id, nome: PAPEL[id] })) });
 const criada = (t, min) => ({ id: `criada-${t.numero}`, numero: t.numero, titulo: t.titulo, tipo: 'criada', quando: em(min), aberto: false });
-const PLANO = { versao: 'v'.repeat(32), partes: ['Guardar no navegador', 'Juntar com a conta ao entrar', 'Aviso de carrinho salvo'], anexos: 0, tela: false };
+const PLANO = { versao: 'v'.repeat(32), partes: ['Guardar no navegador', 'Juntar com a conta ao entrar', 'Aviso de carrinho salvo'], decisoes: false, anexos: 0, tela: false };
 const PERGUNTA = (id, ...qs) => ({ id, perguntas: qs });
 const FRETE = { header: 'Frete', question: 'Qual frete usar no Norte?', options: [{ label: 'Tabela fixa', description: 'Um valor por estado, você edita quando quiser' }, { label: 'Direto dos Correios', description: 'Preço exato, depende do serviço deles no ar' }] };
 const conf = (x) => ({ id: '55555555-5555-4555-8555-555555555555', tipo: 'aprovar', numero: 3, titulo: 'Guardar o carrinho de quem não entrou', pergunta: 'Aprovar o plano da tarefa #3?', texto: null, vale: null, parte: null, retoma: false, respostas: [], tarefas: [], plano: null, sim: 'Aprovar o plano', nao: 'Agora não', quando: em(-1), vence: em(1439), ...x });
@@ -82,6 +82,7 @@ async function pagina(t, casa, mundo, { largura = 1440, altura = 900, tema = 'da
     const daConversa = () => (c === CHAT ? mundo.dados : c === DO_CARD ? { ...vazio, deCard: true } : vazio);
     if (rota === '/api/esteira/conversa') return json(daConversa());
     if (rota === '/api/esteira/cards') return json({ cards: mundo.cards ?? [...mundo.dados.tarefas, { ...T(9, 'Um card antigo', { estado: 'feito' }), conversa: DO_CARD }] });
+    if (rota === '/api/esteira/card' && u.searchParams.get('numero')) return json(mundo.card);
     if (rota === '/api/esteira/card') return c === DO_CARD ? json({ card: { ...T(9, 'Um card antigo', { estado: 'feito' }), conversa: DO_CARD, agente: 'dev' }, etapas: [], respostas: 1 }) : json({ erro: 'Card não encontrado.' }, 404);
     if (rota === '/api/esteira/opcoes') return json({ modelos: [] });
     if (rota === '/api/conversas') return c ? json({ conversa: { id: c, agente: 'dev', ...(mundo.comTarefas !== false && daConversa()) } }) : json({ conversas: mundo.semConversas ? [] : conversas() });
@@ -280,14 +281,36 @@ test('Mudar liga a mensagem à tarefa: a dica do campo, o ×, o Esc e o número 
 
 test('tocar num cartão abre o popup do quadro; sem ele, o quadro com a tarefa', sem, async (t) => {
   const casa = await subir(t), m = {}, p = await pagina(t, casa, m, { abrir: false });
-  await p.route('**/tarefa-popup.mjs', (r) => r.fulfill({ contentType: 'text/javascript', body: 'export const abrirTarefa = (n, o) => { window.pediu = [n, o.volta.className, o.conversa, typeof o.aoMudar]; };' }));
+  await p.route(/\/tarefa-popup\.mjs/, (r) => r.fulfill({ contentType: 'text/javascript', body: 'export const abrirTarefa = (n, o) => { window.pediu = [n, o.volta.className, o.conversa, typeof o.aoMudar]; };' }));
   await m.ir(); await p.waitForSelector('.ch-ct');
   await p.locator('.ch-ct').first().click(); await p.waitForFunction(() => window.pediu);
   assert.deepEqual(await p.evaluate(() => window.pediu), [1, 'ch-ct td-dev', CHAT, 'function']);
   const m2 = {}, r = await pagina(t, casa, m2, { abrir: false });
-  await r.route('**/tarefa-popup.mjs', (x) => x.fulfill({ status: 404, body: '' }));
+  await r.route(/\/tarefa-popup\.mjs/, (x) => x.fulfill({ status: 404, body: '' }));
   await m2.ir(); await r.waitForSelector('.ch-ct'); await r.locator('.ch-ct').nth(1).click();
   await r.waitForURL('**/quadro?agente=dev&tarefa=2');
+});
+
+test('"Falar no chat" de outra página abre a conversa com a tarefa ligada; número de fora não liga', sem, async (t) => {
+  const casa = await subir(t), m = {}, p = await pagina(t, casa, m, { abrir: false });
+  const { chatDaTarefa } = await import('../publico/tarefa-acoes.mjs'), endereco = (n) => chatDaTarefa({ agente: 'dev', origem: CHAT, numero: n });
+  await p.goto(casa.url + endereco(1)); await p.waitForSelector('#tarefa-ligada');
+  assert.equal(await p.locator('#tarefa-ligada span').innerText(), tarefas[0].titulo);
+  assert.ok(!p.url().includes('tarefa='), 'recarregar não liga de novo');
+  await p.goto(casa.url + endereco(77)); await p.waitForSelector('.ch-ct'); await p.waitForTimeout(200);
+  assert.equal(await p.locator('#tarefa-ligada').count(), 0);
+  assert.deepEqual(m.erros, []);
+});
+
+test('com o popup de verdade: tocar no cartão abre, "Falar no chat" fecha e liga', sem, async (t) => {
+  const casa = await subir(t), m = {}, p = await pagina(t, casa, m);
+  const doCard = { ...tarefas[0], origem: CHAT, agente: 'dev', podeParar: true };
+  m.card = { card: doCard, etapas: [], respostas: 0, tickets: [], eventos: [], comentarios: [], arquivos: {}, criterios: [], perguntas: null };
+  await p.locator('.ch-ct').first().click(); await p.waitForSelector('dialog[open]');
+  await p.locator('dialog[open] [data-k=falar]').click(); await p.waitForFunction(() => !document.querySelector('dialog[open]'));
+  assert.equal(await p.locator('#tarefa-ligada span').innerText(), tarefas[0].titulo);
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'pedido');
+  assert.deepEqual(m.erros, []);
 });
 
 test('a segunda visita já abre com o topo e os exemplos do chat, antes da rede', sem, async (t) => {

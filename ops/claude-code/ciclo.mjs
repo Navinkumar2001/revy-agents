@@ -744,6 +744,18 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } catch { return null; }
   }
 
+  // Os mesmos arquivos com as linhas postas e tiradas, para a tela: [{ nome, mais, menos }] (null nas duas em arquivo binário), ou null.
+  async function linhasMudadas({ conversa }) {
+    const e = ler(conversa);
+    if (!e?.worktree) return null;
+    try {
+      conferirPonteiro(e);
+      const base = await exigirWt(e, ["merge-base", "HEAD", e.base ?? `origin/${e.padrao ?? "main"}`]);
+      const saida = await exigirWt(e, ["diff", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", base, "HEAD"]);
+      return saida.split("\0").filter(Boolean).map((l) => { const [, mais, menos, nome] = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(l); return { nome, mais: mais === "-" ? null : Number(mais), menos: menos === "-" ? null : Number(menos) }; });
+    } catch { return null; }
+  }
+
   // Os arquivos que mudaram do commit `desde` até o HEAD do card. null se não deu para saber (sem worktree, commit que não existe
   // mais, git falhou): quem chama trata como "mudou tudo".
   async function arquivosEntre({ conversa, desde }) {
@@ -973,5 +985,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, arquivosEntre, diffDoCard, naBranch, entregarCard, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, contaDoGitHub, criarRepo, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, linhasMudadas, arquivosEntre, diffDoCard, naBranch, entregarCard, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, contaDoGitHub, criarRepo, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
 }

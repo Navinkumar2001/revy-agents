@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { pedidoDaEtapa } from "./etapas.mjs";
-import { ARQUIVOS_DO_PLANO, anexosDaPasta, caminhosDoPlano, lerPlano, limparPlano } from "./plano.mjs";
+import { ARQUIVOS_DO_PLANO, anexosDaPasta, caminhosDoPlano, comentariosDoHtml, lerPlano, limparPlano, versaoDoPlano } from "./plano.mjs";
 
 const nova = () => { const pasta = mkdtempSync(join(tmpdir(), "plano-")); mkdirSync(join(pasta, "anexos")); return pasta; };
 
@@ -37,4 +37,16 @@ test("limparPlano: sai o que a tela não mostra; arquivo limpo não é regravado
   const antes = statSync(spec).mtimeMs;
   limparPlano(pasta);
   assert.deepEqual([readFileSync(decisoes, "utf8"), statSync(spec).mtimeMs], ["azul ❤️\n", antes]);
+});
+
+test("comentariosDoHtml: todo comentário, inclusive o que o navegador só trata como um e o que não fecha", () => {
+  assert.deepEqual(comentariosDoHtml("<!DOCTYPE html><p>oi</p>"), []);
+  assert.deepEqual(comentariosDoHtml("<!-- a --><p>x</p><!--b--!><!c><?d?><!-- não fecha <p>"), ["a", "b", "c", "d?", "não fecha <p>"]);
+  assert.deepEqual(comentariosDoHtml(null), []);
+});
+
+test("versaoDoPlano: muda com qualquer parte do plano e é igual para o mesmo plano", () => {
+  const plano = (extra = {}) => ({ arquivos: { decisoes: "a", spec: "b", design: null, ...extra }, anexos: [] });
+  assert.equal(versaoDoPlano(plano()), versaoDoPlano(plano()));
+  assert.equal(new Set([plano(), plano({ spec: "c" }), plano({ design: "<p>" }), { ...plano(), anexos: [{ nome: "x", tamanho: 1, hash: "h" }] }].map(versaoDoPlano)).size, 4);
 });
