@@ -27,6 +27,7 @@ import { entradaDoPainel } from "../../ops/canal/telegram-painel.mjs";
 import { conversaDoDia, guardarConversaDoDia, lerFoco, ligarCard, marcarFoco } from "../../ops/canal/telegram-cards.mjs";
 import { cardDaConversa, lerCard, listarCards } from "../../ops/esteira/cards.mjs";
 import { linkDoCard, textoDaPergunta } from "../../ops/esteira/avisos.mjs";
+import { chatLigado } from "../../ops/esteira/tarefas-tools.mjs";
 import { NOTA_DO_CARTAO } from "../../ops/prospeccao/fala.mjs";
 import { escolhaDoChat } from "../../ops/rotinas/no-chat.mjs";
 import { confirmaAbrir, ehConfirmacao, pedidoValido } from "../../ops/canal/proposta-de-card.mjs";
@@ -178,6 +179,8 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
       // Card em foco parado (na fila, plano esperando, travado) e a mensagem não é comando nem resposta: é conversa.
       if (!escolhido && !comando && !temPergunta && !RODANDO.includes(card.estado)) return { tratada: false };
       if (temPergunta) { const lista = await varios(); if (lista) return lista; }
+      // Com o chat das tarefas, "aprovar" sem o número pode ser a resposta a outro assunto: o modelo pede a confirmação, com os botões.
+      if ((aprovar || retomar) && !escolhido && chatLigado(raiz, agente)) return { tratada: false };
       // A marca vem antes da ação: a fala que responde ao dono pode chegar antes de a rota voltar.
       tocou(agente, n);
       try {
