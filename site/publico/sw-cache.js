@@ -54,16 +54,18 @@
     return rede.catch(() => guardada);
   }
 
-  // Todo <script src> com `?v=` da página está no guardado de arquivos? (CSS e imagem velhos não juntam dois módulos.)
+  // Todo <script src> e todo módulo adiantado (<link rel="modulepreload">, que o servidor escreve com o grafo inteiro) com
+  // `?v=` da página está no guardado de arquivos? (CSS e imagem velhos não juntam dois módulos.) A lista do guardado vem
+  // de uma vez: perguntar um por um seriam dezenas de idas ao disco antes de a página abrir.
   async function scriptsGuardados(pagina, base, caches) {
     let html;
     try { html = await pagina.text(); } catch { return false; }
-    const arquivos = await caches.open(ARQUIVOS);
-    for (const [, endereco] of html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)) {
+    const guardados = new Set((await (await caches.open(ARQUIVOS)).keys()).map((k) => k.url));
+    for (const [, endereco] of html.matchAll(/<(?:script\b[^>]*\bsrc|link rel="modulepreload" href)="([^"]+)"/g)) {
       let url;
       try { url = new URL(endereco, base); } catch { continue; }
       if (!VERSIONADO.test(url.searchParams.get('v') ?? '')) continue;
-      if (!(await arquivos.match(url.href))) return false;
+      if (!guardados.has(url.href)) return false;
     }
     return true;
   }

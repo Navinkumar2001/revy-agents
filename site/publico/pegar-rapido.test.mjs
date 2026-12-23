@@ -138,3 +138,21 @@ test('semCsrf: tira o csrf do topo e recusa o que não é JSON', async () => {
   assert.equal(semCsrf('<html>'), null);
   assert.equal(semCsrf('[1,2]'), '[1,2]');
 });
+
+test('na abertura, duas telas que leem a mesma rota dividem um pedido; depois do primeiro toque cada uma pede a sua', async () => {
+  const { r } = ambiente({ respostas: { '/api/perfil': { corpo: { nome: 'Ana', csrf: 'C' } } } });
+  const ouvintes = {};
+  globalThis.addEventListener = (e, f) => { ouvintes[e] = f; };
+  try {
+    const { pegarRapido, csrfDaRede } = await novoModulo();
+    const [a, b] = await Promise.all([pegarRapido('/api/perfil'), pegarRapido('/api/perfil')]);
+    assert.deepEqual([await a.json(), await b.json()], [{ nome: 'Ana', csrf: 'C' }, { nome: 'Ana', csrf: 'C' }]);
+    assert.equal(r.pedidos.length, 1);
+    assert.equal(await csrfDaRede(), 'C');
+    await esperar();
+    for (const [, , c] of [...globalThis.caches.todos].flatMap(([n, m]) => [...m].map(([k, v]) => [n, k, v]))) assert.ok(!(await c.clone().text()).includes('csrf'));
+    ouvintes.pointerdown();
+    await pegarRapido('/api/perfil'); await esperar();
+    assert.equal(r.pedidos.length, 2, 'depois do toque, a leitura é nova');
+  } finally { delete globalThis.addEventListener; }
+});

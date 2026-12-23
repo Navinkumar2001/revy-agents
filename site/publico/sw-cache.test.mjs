@@ -182,3 +182,17 @@ test('página guardada cujo script com ?v= já saiu do guardado: abre a da rede;
   await (await caches.open(pc.PAGINAS_CACHE)).put(ORIGEM + '/conversa?agente=revy', resposta(html('111111111111')));
   assert.match(await (await responder(p, caches, async () => { throw new TypeError('sem rede'); })).text(), /conversa\.js\?v=111111111111/, 'sem rede, a guardada');
 });
+
+// Os módulos importados vêm no HTML como <link rel="modulepreload">: um deles fora do guardado também mistura versões.
+test('página guardada com um módulo adiantado que já saiu do guardado: abre a da rede', async () => {
+  const caches = cachesFalsos();
+  const html = (v) => `<link rel="preload" as="fetch" href="/api/agentes" crossorigin="anonymous"><link rel="modulepreload" href="/idioma.mjs?v=${v}"><script type="module" src="/quadro.js?v=aaaaaaaaaaaa"></script>`;
+  const guardar = async () => (await caches.open(pc.PAGINAS_CACHE)).put(ORIGEM + '/quadro', resposta(html('111111111111')));
+  const arquivos = await caches.open(pc.ARQUIVOS), p = pedido('/quadro', { mode: 'navigate' }), rede = async () => resposta(html('222222222222'));
+  await arquivos.put(ORIGEM + '/quadro.js?v=aaaaaaaaaaaa', new Response('q'));
+  await arquivos.put(ORIGEM + '/idioma.mjs?v=111111111111', new Response('i'));
+  await guardar();
+  assert.match(await (await responder(p, caches, rede)).text(), /idioma\.mjs\?v=111111111111/);
+  await guardar(); await arquivos.delete(ORIGEM + '/idioma.mjs?v=111111111111');
+  assert.match(await (await responder(p, caches, rede)).text(), /idioma\.mjs\?v=222222222222/);
+});

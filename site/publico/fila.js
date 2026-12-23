@@ -1,5 +1,5 @@
 import { tx } from './idioma.mjs';
-import { diferenca } from '../diff.mjs';
+import { diferenca } from '/diff.mjs';
 import { ROTULOS, tipoDe, destino, filtrarPorSkill, podeAprovar, quando, textoAprovada, linhasDoCaso, fatoSubstituido, blocosDoDiff, contagemDoDiff, resumoDaProposta, dataBr } from '../fila-modelo.mjs';
 import { semJson } from './resposta.mjs';
 import { partesDoParecer } from './parecer.mjs';

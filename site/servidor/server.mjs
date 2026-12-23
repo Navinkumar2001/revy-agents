@@ -131,6 +131,8 @@ import { fontesDaPessoa, iniciarPanorama } from './voz-panorama.mjs';
 import { raizDoMotor, raizDoWorkspace } from "../../ops/comum/raizes.mjs";
 import { gravarAtomico } from '../../ops/comum/util.mjs';
 import { criarVersaoEstatica, GUARDAR } from './versao-estatica.mjs';
+import { adiantar } from './pagina-adiantada.mjs';
+import { comprimivel, criarCompressao, formaAceita } from './compressao.mjs';
 
 const PASTA = dirname(fileURLToPath(import.meta.url));
 const PUBLICA = resolve(PASTA, '../publico');
@@ -152,6 +154,7 @@ export const PAGINAS = {
 const COMUNS = { '/diff.mjs': 'diff.mjs', '/fila-modelo.mjs': 'fila-modelo.mjs' };
 // `?v=` nos endereços do painel, para o navegador guardar JS, CSS e fonte entre páginas (site/servidor/versao-estatica.mjs).
 const VERSAO = criarVersaoEstatica({ pastas: [PUBLICA], arquivos: Object.fromEntries(Object.entries(COMUNS).map(([e, n]) => [e, resolve(COMUM, n)])) });
+const comprimir = criarCompressao();
 // Todo o resto de site/publico/ sai por extensão, com sessão. Html só pela tabela PAGINAS.
 const TIPOS = {
   '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -192,7 +195,7 @@ const ESPECULACAO = JSON.stringify({
 // acendendo o item da página pedida. O item Tela já sai pronto daqui: visível para o dono, fora do HTML
 // para os outros. Decidir no navegador fazia o trilho pular a cada página e sumir com o item quando a checagem demorava.
 const TRILHO_ATIVO = { '/': 'equipe', '/mapa': 'mapa', '/conexoes': 'conexoes', '/configuracoes': 'configuracoes', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/memoria': 'memoria', '/vps': 'tela', '/whatsapp': 'whatsapp', '/rotinas': 'rotinas', '/quadro': 'equipe', '/prospeccao': 'equipe', '/agentes/novo': 'equipe', '/agente': 'equipe' };
-async function pagina(arquivo, caminho, dono = false, fila = false, rotinas = false, ocultar = [], idioma = 'pt', raiz = null) {
+async function pagina(arquivo, caminho, dono = false, fila = false, rotinas = false, ocultar = [], idioma = 'pt', raiz = null, { consulta = '', navegador = '' } = {}) {
   // O fuso vai no <html>, como o idioma; `data-fuso-vazio` pede à página o do aparelho (instalação nova, só com o dono).
   const html = (await readFile(resolve(PUBLICA, arquivo), 'utf8')).replace('<html lang="pt-BR"', `$& data-fuso="${fusoDe(raiz)}"${dono && semFusoEscolhido(raiz) ? ' data-fuso-vazio' : ''}`);
   if (!html.includes('<!--trilho-->')) return traduzirHtml(idioma, html);
@@ -207,7 +210,9 @@ async function pagina(arquivo, caminho, dono = false, fila = false, rotinas = fa
   // A versão do painel com que esta página saiu: a pílula "Nova versão do painel" compara com /api/versao-painel.
   trilho = trilho.replace('data-versao=""', `data-versao="${VERSAO.geral()}"`);
   const ativo = TRILHO_ATIVO[caminho];
-  return traduzirHtml(idioma, html.replace('<!--trilho-->', () => trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`)));
+  const pronta = traduzirHtml(idioma, html.replace('<!--trilho-->', () => trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`)));
+  // Módulos e leituras da página pedidos já no <head>, em vez de em cascata.
+  return adiantar(pronta, { caminho, consulta, idioma, versao: VERSAO, navegador });
 }
 // O manifest e os ícones são buscados sem cookie pelo navegador, e a página de entrar usa a fonte e a malha; o service worker precisa da raiz
 // para valer no painel todo. Nada aqui tem dado.
@@ -620,6 +625,17 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       return terminar(400, 'Caminho inválido.');
     }
 
+    // Um arquivo do painel. Pedido com a versão de agora: fica guardado no navegador e sai comprimido (compressao.mjs).
+    const terminarArquivo = async (conteudo, tipo) => {
+      if (caminho === '/sw.js' || !VERSAO.daVersaoAtual(caminho, consulta)) return terminar(200, conteudo);
+      resposta.setHeader('Cache-Control', GUARDAR);
+      if (!comprimivel(tipo)) return terminar(200, conteudo);
+      resposta.setHeader('Vary', 'Accept-Encoding');
+      const forma = formaAceita(pedido.headers['accept-encoding']);
+      const menor = await comprimir({ endereco: decodeURIComponent(caminho), versao: new URLSearchParams(consulta).get('v'), forma, corpo: conteudo });
+      if (menor) resposta.setHeader('Content-Encoding', forma);
+      return terminar(200, menor ?? conteudo);
+    };
     const json = (status, valor) => { resposta.setHeader('Content-Type', 'application/json; charset=utf-8'); return terminar(status, JSON.stringify(traduzirResposta(idioma(), caminho, valor))); };
     const ir = (status, destino) => { resposta.setHeader('Location', destino); return terminar(status, ''); };
     const leitura = ['GET','HEAD'].includes(pedido.method);
@@ -663,10 +679,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       }
       if (PUBLICOS[caminho] && leitura) {
         resposta.setHeader('Content-Type', PUBLICOS[caminho][1]);
-        if (caminho !== '/sw.js' && VERSAO.daVersaoAtual(caminho, consulta)) resposta.setHeader('Cache-Control', GUARDAR);
         const conteudo = await readFile(resolve(PUBLICA, PUBLICOS[caminho][0]));
         // O service worker sai com o `?v=` do sw-cache.js que ele carrega: muda um, muda o outro, e o navegador atualiza.
-        return terminar(200, caminho === '/sw.js' ? VERSAO.marcar(conteudo.toString('utf8'), caminho) : conteudo);
+        return await terminarArquivo(caminho === '/sw.js' ? VERSAO.marcar(conteudo.toString('utf8'), caminho) : conteudo, PUBLICOS[caminho][1]);
       }
       // Sem sessão também: o navegador a busca sozinho, e o 302 para o login virava aviso no console. Não tem dado nenhum.
       if (caminho === '/especulacao.json' && leitura) {
@@ -1918,7 +1933,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/vps') resposta.setHeader('Content-Security-Policy', CSP_VPS);
         // Voz ligada e dono: a conversa pode abrir o WebSocket do Google. Desligado, a CSP é a de sempre.
         if (caminho === '/conversa' && vozLigada() && donoDaSessao(sessaoAtual)) resposta.setHeader('Content-Security-Policy', CSP_VOZ);
-        return terminar(200, VERSAO.marcar(await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && rotinasLigado(raiz), ocultar, idioma(), raiz), caminho));
+        return terminar(200, VERSAO.marcar(await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && rotinasLigado(raiz), ocultar, idioma(), raiz, { consulta, navegador: pedido.headers['user-agent'] }), caminho));
       }
       // Arquivos voz*: com o módulo desligado são o mesmo 404 de arquivo que não existe.
       if (/^\/voz[-.]/.test(caminhoDecodificado(caminho)) && !vozLigada()) return terminar(404, 'Página não encontrada.');
@@ -1927,14 +1942,13 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       let conteudo;
       try { conteudo = await readFile(estatico.arquivo); } catch (falha) { if (falha.code === 'ENOENT' || falha.code === 'EISDIR') return terminar(404, 'Página não encontrada.'); throw falha; }
       resposta.setHeader('Content-Type', estatico.tipo);
-      if (VERSAO.daVersaoAtual(caminho, consulta)) resposta.setHeader('Cache-Control', GUARDAR);
-      else if (estatico.tipo.startsWith('image/')) {
+      if (estatico.tipo.startsWith('image/') && !VERSAO.daVersaoAtual(caminho, consulta)) {
         const etiqueta = `"${sha(conteudo).slice(0, 32)}"`;
         resposta.setHeader('Cache-Control', IMAGEM_GUARDADA);
         resposta.setHeader('ETag', etiqueta);
         if ((pedido.headers['if-none-match'] ?? '').split(',').some((e) => e.trim().replace(/^W\//, '') === etiqueta)) { resposta.removeHeader('Content-Type'); return terminar(304); }
       }
-      terminar(200, /^text\/(javascript|css)/.test(estatico.tipo) ? VERSAO.marcar(conteudo.toString('utf8'), caminho) : conteudo);
+      await terminarArquivo(/^text\/(javascript|css)/.test(estatico.tipo) ? VERSAO.marcar(conteudo.toString('utf8'), caminho) : conteudo, estatico.tipo);
     } catch (falha) {
       // Resposta que já começou não muda de status: fecha. E `status` de comando que falhou é código de saída (1, 128), não HTTP:
       // o Node recusa ou deixa o pedido pendurado, e a mensagem dele não é para a tela.

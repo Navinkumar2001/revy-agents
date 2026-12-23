@@ -18,6 +18,12 @@ const ENDERECO = new RegExp(`(["'(])((?:\\./|/)(?!/)(?!sw\\.js)[A-Za-z0-9_\\-./]
 // Só estes saem do servidor com os endereços marcados; os outros (imagem, fonte) não citam ninguém.
 const MARCADOS = /\.(m?js|css)$/;
 export const GUARDAR = 'private, max-age=31536000, immutable';
+// O que o navegador busca sozinho ao ler o arquivo: o `import`/`export ... from` do módulo e o `@import` do CSS. O
+// `import()` fica de fora (só roda se o código chegar nele); entre o nome e o `from` só cabe lista de nomes. Só `./` e `/`,
+// como em ENDERECO: `../x.mjs` sai sem `?v=`, e pedi-lo antes com a versão seria outro módulo.
+const IMPORT = /^[ \t]*(?:import|export)\b\s*(?:[\w$*\s{},]*?\bfrom\s*)?(['"])((?:\.\/|\/)[^'"\n]+)\1/gm;
+const IMPORT_CSS = /@import\s+(?:url\(\s*)?(['"]?)([^'")\s;]+)\1/g;
+const IMPORT_TARDIO = /\bimport\(\s*(['"])([^'"\n]+)\1\s*\)/g;
 
 function arquivosDe(pasta) {
   const saida = [];
@@ -61,8 +67,9 @@ function componentes(nos, vizinhos) {
 // de ops/comum que o navegador também usa) ou uma lista de caminhos, servidos em /<nome>.
 export function criarVersaoEstatica({ pastas = [], arquivos = {}, agora = () => Date.now(), validadeMs = 1000 } = {}) {
   const soltos = Array.isArray(arquivos) ? Object.fromEntries(arquivos.map((a) => [`/${basename(a)}`, a])) : arquivos;
-  const lidos = new Map(); // endereço -> { arquivo, tamanho, data, conteudo, refs }
+  const lidos = new Map(); // endereço -> { arquivo, tamanho, data, conteudo, refs, estaticos, tardios }
   let versoes = new Map(), ate = 0;
+  let fechos = new Map(); // entradas + idioma -> a lista pronta; vale enquanto nenhum arquivo muda
 
   const listar = () => {
     const todos = new Map();
@@ -82,10 +89,10 @@ export function criarVersaoEstatica({ pastas = [], arquivos = {}, agora = () => 
       let bruto;
       try { bruto = readFileSync(arquivo); } catch { if (lidos.delete(e)) mudou = true; continue; }
       const pasta = e.slice(0, e.lastIndexOf('/') + 1);
-      const refs = MARCADOS.test(e)
-        ? [...new Set([...bruto.toString('utf8').matchAll(ENDERECO)].map((m) => resolver(m[2], pasta)).filter(Boolean))].sort()
-        : [];
-      lidos.set(e, { arquivo, tamanho: s.size, data: s.mtimeMs, conteudo: hash(bruto), refs });
+      const texto = MARCADOS.test(e) ? bruto.toString('utf8') : '';
+      const achar = (re) => [...new Set([...texto.matchAll(re)].map((m) => resolver(m[2], pasta)).filter(Boolean))];
+      const css = e.endsWith('.css');
+      lidos.set(e, { arquivo, tamanho: s.size, data: s.mtimeMs, conteudo: hash(bruto), refs: achar(ENDERECO).sort(), estaticos: achar(css ? IMPORT_CSS : IMPORT), tardios: css ? [] : achar(IMPORT_TARDIO) });
       mudou = true;
     }
     if (!mudou) return;
@@ -100,7 +107,7 @@ export function criarVersaoEstatica({ pastas = [], arquivos = {}, agora = () => 
       const v = h.digest('hex').slice(0, 12);
       for (const e of comp) novas.set(e, v);
     }
-    versoes = novas;
+    versoes = novas; fechos = new Map();
   };
   const atualizar = () => { if (agora() >= ate) { calcular(); ate = agora() + validadeMs; } return versoes; };
 
@@ -115,6 +122,29 @@ export function criarVersaoEstatica({ pastas = [], arquivos = {}, agora = () => 
         const n = v.get(resolver(endereco, pasta));
         return n ? `${aspa}${endereco}?v=${n}` : tudo;
       });
+    },
+    // Tudo o que o navegador buscaria em cascata a partir destes arquivos (os `import` dos `import`, o `@import` do CSS), sem
+    // eles mesmos: a página pede isso de uma vez (pagina-adiantada.mjs). Os textos do idioma são import() no idioma.mjs:
+    // entram só os do idioma da pessoa, na frente, porque todo módulo com texto espera por eles.
+    fecho: (entradas, idioma = null) => {
+      atualizar();
+      const chave = `${idioma}|${entradas.join('|')}`;
+      if (fechos.has(chave)) return fechos.get(chave);
+      const vistos = new Set(entradas), saida = [], doIdioma = [];
+      const visitar = (lista, onde) => {
+        const novos = lista.filter((e) => !vistos.has(e) && lidos.has(e));
+        for (const e of novos) { vistos.add(e); onde.push(e); }
+        for (const e of novos) seguir(e, onde);
+      };
+      const seguir = (e, onde) => {
+        const a = lidos.get(e); if (!a) return;
+        visitar(a.estaticos, onde);
+        if (idioma) visitar(a.tardios.filter((t) => t.startsWith(`/idiomas/${idioma}.`) || t.startsWith(`/idiomas/${idioma}-`)), doIdioma);
+      };
+      for (const e of entradas) seguir(e, saida);
+      const lista = [...doIdioma, ...saida];
+      fechos.set(chave, lista);
+      return lista;
     },
     // Uma versão para o painel inteiro: muda quando muda qualquer arquivo servido. A página aberta a guarda (trilho.html)
     // e pergunta a de agora em /api/versao-painel: diferente, o servidor subiu outra versão e a página ficou velha.

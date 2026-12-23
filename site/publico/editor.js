@@ -1,5 +1,5 @@
 import { locale, tx } from './idioma.mjs';
-import { diferenca } from '../diff.mjs';
+import { diferenca } from '/diff.mjs';
 import { semJson } from './resposta.mjs';
 import { mostrarAviso } from './toast.mjs';
 
