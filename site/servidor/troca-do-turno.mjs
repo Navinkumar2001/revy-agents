@@ -24,3 +24,14 @@ function semExtra(pergunta, r, fala) {
   });
   return [pergunta, ...meio.filter((m) => !usadas.has(m.id)).map(comoFala), ...corpo];
 }
+
+/**
+ * A hora de cada fala da troca, no chat das tarefas: é por ela que a página reaberta põe o cartão da tarefa e as notas no lugar
+ * (chat-tarefas.mjs, lugarDoMarco). A pergunta leva a hora em que chegou (`desde`); a fala sem hora, a da que vem depois dela; a última, `ate`.
+ */
+export function comHora(falas, desde, ate) {
+  let depois = ate;
+  const saida = falas.toReversed().map((m) => ({ ...m, quando: depois = Number.isFinite(m.quando) ? m.quando : depois })).toReversed();
+  if (saida[0]?.role === 'user' && !Number.isFinite(falas[0].quando) && Number.isFinite(desde)) saida[0].quando = Math.min(desde, saida[0].quando);
+  return saida;
+}
