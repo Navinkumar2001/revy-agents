@@ -979,7 +979,7 @@ test('Configurar: Age sozinho nasce desligado, só liga com a senha e desliga na
   assert.deepEqual(pedidos, [{ id: 'financas', autonomia: 'sozinho', senha: 'errada' }, { id: 'financas', autonomia: 'sozinho', senha: 'senha-da-ana-123' }, { id: 'financas', autonomia: 'pergunta' }]);
   assert.deepEqual(partes(posts), []);
   await chave.click();
-  for (let i = 0; i < 5; i++) { await senha.fill('errada'); await dlg.locator('[data-sim]').click(); await p.waitForFunction((n) => !document.querySelector('#dlg-certeza [data-sim]')?.disabled && n, true); }
+  for (let i = 0; i < 5; i++) { await senha.fill('errada'); await dlg.locator('[data-sim]').click(); await p.waitForFunction((n) => document.querySelector('#dlg-certeza [data-sim]')?.disabled === false && n, true); }
   await senha.fill('senha-da-ana-123'); await dlg.locator('[data-sim]').click();
   await dlg.getByText('Muitas tentativas. Aguarde um minuto e tente de novo.').waitFor(); await na('false');
   const novo = await subir(t, { caminho: '/agentes/novo' });
