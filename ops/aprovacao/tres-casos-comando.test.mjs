@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { casoQuePergunta } from "./tres-casos.mjs";
+import { APAGAR, casoQuePergunta } from "./tres-casos.mjs";
 
 function montar(t) {
   const base = mkdtempSync(join(tmpdir(), "trabalho-")); t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -50,4 +50,11 @@ test("A1: comando longo se lê em menos de 100 ms", (t) => {
     let ms = Infinity; for (let n = 0; n < 3 && ms > 100; n++) { const i = performance.now(); cmd((antes + p.repeat(20_000)).slice(0, 19_999)); ms = Math.min(ms, performance.now() - i); }
     assert.ok(ms < 100, `${antes}${p}: ${ms.toFixed(0)} ms`);
   }
+});
+
+test("A4: rascunho de PR e issue nova pela API passam; apagar a branch continua pedindo", (t) => {
+  const { cmd } = montar(t);
+  for (const c of ["gh pr create -d -t x -b y", "gh pr -R x/y create -t x -b y -d", "gh api repos/x/y/issues -f title=a -f body=b -f 'labels[]=bug'", "gh api -X POST repos/x/y/issues -f title=a"]) assert.equal(cmd(c), null, c);
+  for (const c of ["gh pr close 5 -d", "gh pr merge 5 -d", "gh pr create -t x -b y --delete-branch", "gh pr create -d -t x -b y; gh pr close 5 -d"]) assert.equal(cmd(c), APAGAR, c);
+  for (const c of ["gh api repos/x/y/issues -f title=a -f token=b", "gh api -X PUT repos/x/y/issues -f title=a", "gh api repos/x/y/issues --input a.json", "gh api repos/x/y/issues/../keys -f title=a", "gh api repos/x/y/issues/5/lock -X PUT"]) assert.notEqual(cmd(c), null, c);
 });

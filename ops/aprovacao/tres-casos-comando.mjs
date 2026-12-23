@@ -13,7 +13,7 @@ const MAIOR = 20_000; // comando maior que isto não é lido, e pergunta
 const CAMPO_LIVRE = /^(title|body|state|state_reason|labels|assignees|milestone|base|event|commit_id|path|line|side|start_line|start_side|comments|in_reply_to|subject_type|maintainer_can_modify)$/;
 const REPO = String.raw`repos/(?!\.+/)[\w.{}-]+/(?!\.+/)[\w.{}-]+`;
 const API_LIVRE = {
-  POST: new RegExp(`^${REPO}/(issues/\\d+/comments|pulls/\\d+/comments|pulls/\\d+/comments/\\d+/replies|pulls/\\d+/reviews|pulls/\\d+/reviews/\\d+/events)$`),
+  POST: new RegExp(`^${REPO}/(issues|issues/\\d+/comments|pulls/\\d+/comments|pulls/\\d+/comments/\\d+/replies|pulls/\\d+/reviews|pulls/\\d+/reviews/\\d+/events)$`),
   PATCH: new RegExp(`^${REPO}/(issues/\\d+|pulls/\\d+|issues/comments/\\d+|pulls/comments/\\d+)$`),
   PUT: new RegExp(`^${REPO}/pulls/\\d+/reviews/\\d+$`),
 };
@@ -73,7 +73,8 @@ function doGh(w, ehDoTrabalho) {
   const args = w.slice(1), [sub, acao, , iAcao] = posicionais(args), arquivos = arquivosDoGh(sub, acao, args, iAcao);
   const semTexto = args.filter((x, i) => !arquivos.some((a) => a.i === i) && !DE_TEXTO.test(args[i - 1] ?? "") && !TEXTO_JUNTO.test(x)), opcoes = args.filter((x) => /^--?[A-Za-z]/.test(x) && !TEXTO_JUNTO.test(x));
   if (sub === "api") return args[0] === "api" ? daApi(args.slice(1)) : DUVIDA;
-  if (opcoes.some(apagaABranch) || opcoes.some((x) => /^--(force|clobber)(=|$)/.test(x))) return APAGAR;
+  const rascunho = sub === "pr" && acao === "create"; // ali `-d` é --draft
+  if (opcoes.some((x) => !(rascunho && x === "-d") && apagaABranch(x)) || opcoes.some((x) => /^--(force|clobber)(=|$)/.test(x))) return APAGAR;
   const nomes = opcoes.filter((x) => !/^--remove-(label|assignee|reviewer|milestone|project)(=|$)/.test(x)).map((x) => x.split("=")[0]).flatMap(palavras), tema = temaDe(nomes);
   if (tema || nomes.includes("public")) return tema ?? ACESSO;
   if (/^(extension|alias)$/.test(sub ?? "")) return DUVIDA;

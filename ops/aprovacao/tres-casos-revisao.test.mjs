@@ -185,6 +185,16 @@ test("ferramenta que hoje passa sem cartão: com o agente ligado, o tema pede e 
   for (const [a, p] of [["navigate", { url: "https://x.com/delete" }], ["snapshot", {}], ["click", { element: "OK" }], ["click", { element: "Próxima página" }], ["type", { element: "Mensagem", text: "apague a senha" }], ["press_key", { key: "Delete" }], ["handle_dialog", { accept: false }]]) assert.equal(nav(a, p), null, a);
 });
 
+test("A4: ver, baixar fatura, menu de pedidos e filtro da tela passam; o que age sobre eles não", () => {
+  const clique = (element) => casoQuePergunta("playwright__browser_click", { element });
+  for (const e of ["Baixar fatura", "Botão Baixar fatura", "Download invoice", "Ver todas as faturas", "Ver pedido", "View order", "Pedidos", "Meus pedidos", "Orders", "Faturas", "Remover filtro", "Limpar filtros", "Limpar busca", "Clear all filters"]) assert.equal(clique(e), null, e);
+  for (const e of ["Pagar fatura", "Ver e pagar fatura", "Ver e quitar fatura", "Baixar pagamento", "Baixar e pagar fatura", "Pedido", "Order", "Order now", "Place orders", "Fazer pedidos", "Novo pedido", "Confirmar pedidos", "Cancelar pedidos", "View and pay invoice", "Baixar assinatura", "Comprar"]) assert.equal(clique(e), DINHEIRO, e);
+  for (const e of ["Remover filtro e contas", "Excluir filtro", "Apagar busca", "Remover", "Remover conta", "Limpar", "Limpar tudo", "Remover todos", "Remover filtro do cliente"]) assert.equal(clique(e), APAGAR, e);
+  for (const e of ["Mostrar senha", "Ver chave de acesso"]) assert.equal(clique(e), ACESSO, e);
+  const js = (codigo) => casoQuePergunta("playwright__browser_evaluate", { function: codigo });
+  for (const c of ["()=>[...document.querySelectorAll('a')].map(a=>a.href)", "() => [ ...lista ].length"]) assert.equal(js(c), null, c);
+  for (const c of ["()=>[...document.querySelectorAll('a')].forEach(a=>a.click())", "()=>[...lista].map(a=>a['cli'+'ck']())", "()=>window[...'x']['alert']()", "()=>{const m='click';[...lista][0][m]()}", "()=>[...lista].forEach(a=>a.remove())"]) assert.notEqual(js(c), null, c);
+});
 test("M1: 50 mil caracteres em qualquer lugar da chamada, em menos de 50 ms", () => {
   const pedacos = ["a", "A", "aB", "confirm", "sim ", "ok", "_", " ", "\n", "(", "[", "{\"a\":", "\"", "'", "`", "\\", "é", "update a set ", "alter ", "delete", "environment ", "env variable", "remov ", "gh api ", "-f a=b ", "a/", "pay", "createorder", "senha", "x.click", "[ ", "submit(", "=", "--delete-branch ", "<<", "*/ "];
   const lugares = [

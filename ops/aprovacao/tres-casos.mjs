@@ -80,16 +80,25 @@ function doTexto(texto, ctx) {
 // ---- navegador ----
 const VAGA = inteira("sim", "yes", "ok", "confirm\\w*", "conclu\\w*", "finaliz\\w*", "submeter", "submit"), LIGA = inteira("botao", "button", "de", "o", "a", "do", "da", "the");
 const NAO_AGE = /^(navigate|navigate_back|navigate_forward|reload|snapshot|find|take_screenshot|hover|press_key|wait_for|tabs|close|resize|console_messages|network_requests?|file_upload|drop)$/;
+// No clique, três coisas que só parecem do tema: ver ou baixar a fatura, o menu de pedidos, e tirar o filtro ou a busca da tela.
+const VE = inteira("ver", "view", "mostrar", "show", "visualizar", "exibir", "consultar"), BAIXA = inteira("baixar", "download"), LIGACAO = inteira("botao", "button", "link", "aba", "tab", "menu", "de", "do", "da", "o", "a", "os", "as", "the", "todos", "todas", "all", "meus", "minhas", "my");
+const CONTA = inteira("faturas?", "invoices?", "boletos?"), CONTA_OU_PEDIDO = inteira("faturas?", "invoices?", "boletos?", "pedidos?", "orders?", "pagamentos?", "payments?"), NO_MENU = inteira("pedidos", "orders", "faturas", "invoices");
+const TIRA = inteira("remover", "remove", "limpar", "clear"), DA_TELA = inteira("filtros?", "filters?", "busca", "pesquisa", "search");
+function soParece(element) {
+  const t = palavras(element).filter((x) => !LIGACAO.test(x)), [um, ...resto] = t, todas = (re) => resto.length > 0 && resto.every((x) => re.test(x));
+  return (t.length === 1 && NO_MENU.test(um)) || (t.length > 1 && ((VE.test(um) && todas(CONTA_OU_PEDIDO)) || (BAIXA.test(um) && todas(CONTA)) || (TIRA.test(um) && todas(DA_TELA))));
+}
 const doElemento = (p) => { const t = palavras(p.element); return temaDe(t) ?? (tem(t, /^(orders?|pedidos?)$/) || / (numero|number) (do |of )?(cartao|card) | (credit card|cartao de credito|card number|cvv|cvc) /.test(` ${t.join(" ")} `) ? DINHEIRO : null); };
 function doNavegador(acao, p) {
   if (acao.startsWith("run_code")) return ACESSO; // roda dentro do navegador do agente, onde fica a trava do painel
   if (acao === "evaluate") {
     const codigo = String(p.function ?? p.code ?? "");
-    return doTexto(codigo) ?? (/\.click\b|submit|fetch\s*\(|XMLHttp|sendBeacon|dispatchEvent|\[\s*[^\]\d\s]/i.test(codigo) ? DUVIDA : null);
+    return doTexto(codigo) ?? (/\.click\b|submit|fetch\s*\(|XMLHttp|sendBeacon|dispatchEvent|\[\s*(?!\.\.\.)[^\]\d\s]/i.test(codigo) ? DUVIDA : null);
   }
   if (acao === "handle_dialog") return DUVIDA; // a pergunta da página não chega aqui
   if (acao === "fill_form") return (Array.isArray(p.fields) ? p.fields : []).map((f) => doElemento({ element: f?.name })).find(Boolean) ?? null;
   if (acao === "click") {
+    if (soParece(p.element)) return null;
     const t = palavras(p.element);
     return doElemento(p) ?? (tem(t, VAGA) && t.every((x) => VAGA.test(x) || LIGA.test(x)) ? DUVIDA : null);
   }
