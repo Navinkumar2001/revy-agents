@@ -9,9 +9,6 @@
 .an-pagina :is(main,dialog) :focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .an-lados{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:clamp(22px,3.4vw,52px)}
 
-.an-pagina{--mistura:62%}[data-theme=light] .an-pagina{--mistura:20%}
-.an-pagina .cor-trabalho{--c:#B44A12}.an-pagina .cor-divulgacao{--c:#5A2CA0}.an-pagina .cor-financas{--c:#1B6A3F}.an-pagina .cor-agenda{--c:#A05208}.an-pagina .cor-revy{--c:#2B2B2B}
-.an-pagina .cor-vendas{--c:#2F7034}.an-pagina .cor-atendimento{--c:#1F4FA8}.an-pagina .cor-carreira{--c:#2A3F86}.an-pagina .cor-prospeccao{--c:#7C2C8C}.an-pagina .cor-ideias{--c:#7D5A00}
 .an-rosto{flex:none;border-radius:50%;object-fit:cover;background:color-mix(in srgb,var(--c) var(--mistura),var(--surface))}
 
 .an-cena{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;height:640px;padding:24px;overflow:hidden;border-radius:28px;background:color-mix(in srgb,var(--c) var(--mistura),var(--surface));transition:background .3s}

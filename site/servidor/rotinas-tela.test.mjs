@@ -40,7 +40,8 @@ test('estadoRotinas: dia, pessoas e a rotina de dia útil com a execução de ho
     ligada: true, deUmaVez: false, canal: ['Telegram · tópico Rotinas'], proxima: '2026-12-08T12:00:00.000Z',
     vezesHoje: 1, hoje: [{ quando: '2026-12-07T12:00:00.000Z', estado: 'entregue' }],
     ultimas: [{ quando: '2026-12-07T12:00:20.000Z', resultado: 'entregue', texto: 'Mensagem entregue' }],
-    editavel: { hora: '09:00', dias: 'uteis' },
+    historico: [{ quando: '2026-12-07T12:00:20.000Z', resultado: 'entregue' }],
+    editavel: { hora: '09:00', dias: [1, 2, 3, 4, 5] },
   });
 });
 
@@ -54,7 +55,7 @@ test('estadoRotinas: sem nome vale o id; destino vazio é quem pediu; resultados
     { quando: '2026-12-06T21:00:30.000Z', resultado: 'nada', texto: 'Rodou, mas não tinha nada a avisar' },
     { quando: '2026-12-05T21:00:30.000Z', resultado: 'falha', texto: 'Falhou: entrega falhou' },
   ]);
-  assert.deepEqual(r2.editavel, { hora: '18:00', dias: 'todos' });
+  assert.deepEqual(r2.editavel, { hora: '18:00', dias: [0, 1, 2, 3, 4, 5, 6] });
 });
 
 test('estadoRotinas: mais de 12 vezes no dia vem sem a lista de hoje; execução com um destino que falhou é falha', (t) => {
@@ -154,11 +155,12 @@ test('estadoRotinas: pedido, texto livre do log e destino escrito à mão nunca 
   for (const proibido of ['resumir o dia', 'olhar a caixa', 'Lembrete: pagar', 'grupo Financeiro', 'segredo-do-log', 'motivo-livre']) assert.ok(!texto.includes(proibido), proibido);
 });
 
-test('editavelDe: só hora e dias que o formulário de criação monta', () => {
-  assert.deepEqual(editavelDe('0 9 * * 1-5'), { hora: '09:00', dias: 'uteis' });
-  assert.deepEqual(editavelDe('5 7 * * *'), { hora: '07:05', dias: 'todos' });
-  assert.deepEqual(editavelDe('30 14 * * 0'), { hora: '14:30', dias: '0' });
-  for (const h of ['*/30 * * * *', '0 9 * * 7', '0 9,12 * * *', '0 9 1 * *', '0 9 * * 1-3', '0 24 * * *', 'lixo', null]) assert.equal(editavelDe(h), null, String(h));
+test('editavelDe: uma hora por dia, em qualquer combinação de dias da semana', () => {
+  assert.deepEqual(editavelDe('0 9 * * 1-5'), { hora: '09:00', dias: [1, 2, 3, 4, 5] });
+  assert.deepEqual(editavelDe('5 7 * * *'), { hora: '07:05', dias: [0, 1, 2, 3, 4, 5, 6] });
+  assert.deepEqual(editavelDe('30 14 * * 0'), { hora: '14:30', dias: [0] });
+  assert.deepEqual(editavelDe('0 9 * * 1-3,5'), { hora: '09:00', dias: [1, 2, 3, 5] });
+  for (const h of ['*/30 * * * *', '0 9 * * 7', '0 9,12 * * *', '0 9 1 * *', '0 9 * * 5-2', '0 24 * * *', 'lixo', null]) assert.equal(editavelDe(h), null, String(h));
 });
 
 test('canalDaRotina: rótulos fixos', () => {
@@ -186,7 +188,29 @@ test('acaoRotina horario: troca para o que o formulário montou', (t) => {
   const r = acaoRotina(ws(t), 'horario', { id: 'r1', hora: '07:30', dias: 'todos' }, { agora: AGORA });
   assert.equal(r.rotina.horario, '30 7 * * *');
   assert.equal(r.rotina.quando, 'Todo dia, às 07:30');
-  assert.deepEqual(r.rotina.editavel, { hora: '07:30', dias: 'todos' });
+  assert.deepEqual(r.rotina.editavel, { hora: '07:30', dias: [0, 1, 2, 3, 4, 5, 6] });
+});
+
+test('acaoRotina horario: dias soltos, em qualquer ordem; sem dia ou com dia que não existe dá 400', (t) => {
+  const raiz = ws(t), mudar = (dias) => acaoRotina(raiz, 'horario', { id: 'r1', hora: '07:30', dias }, { agora: AGORA }).rotina;
+  assert.equal(mudar([5, 1, 3, 1]).horario, '30 7 * * 1,3,5');
+  assert.deepEqual(mudar([5, 1, 3]).editavel, { hora: '07:30', dias: [1, 3, 5] });
+  assert.equal(mudar([1, 2, 3, 4, 5]).horario, '30 7 * * 1-5');
+  assert.equal(mudar([6, 0, 1, 2, 3, 4, 5]).horario, '30 7 * * *');
+  for (const dias of [[], [7], ['1'], [1.5], [null]]) assert.throws(() => mudar(dias), (e) => e.status === 400, JSON.stringify(dias));
+});
+
+test('estadoRotinas: agentes com rosto, a conversa de cada execução e o histórico só dos últimos 62 dias', (t) => {
+  const log = [
+    { quando: '2026-09-01T12:00:00.000Z', id: 'r1', pessoa: 'ana', entregue: true },
+    { quando: '2026-12-04T12:00:00.000Z', id: 'r1', pessoa: 'ana', conversa: 'c0nversa-1234', entregue: true },
+    { quando: '2026-12-03T12:00:00.000Z', id: 'r1', pessoa: 'ana', conversa: '"><b>', erro: 'x' },
+  ];
+  const e = estadoRotinas(ws(t, { log }), { agora: AGORA }), [r1, , r3] = e.rotinas;
+  assert.deepEqual(e.agentes, [{ id: 'revy', nome: 'Revy', personagem: 'revy' }]);
+  assert.deepEqual(r1.historico, [{ quando: '2026-12-03T12:00:00.000Z', resultado: 'falha' }, { quando: '2026-12-04T12:00:00.000Z', resultado: 'entregue' }]);
+  assert.deepEqual(r1.ultimas.map((u) => u.conversa), ['c0nversa-1234', undefined, undefined]);
+  assert.deepEqual(r3.historico, []);
 });
 
 test('acaoRotina: erros com status, na ordem id, valor, lembrete, e o arquivo intacto', (t) => {
@@ -385,7 +409,7 @@ test('estadoEventos: separa as de evento com gatilho e executor em palavras; olh
   assert.equal('eventos' in e, false);
   const eventos = await estadoEventos(raiz, { fila, agora: AGORA });
   assert.deepEqual(eventos, [{
-    id: 'ev', pessoa: 'ana', nome: 'Review das PRs', quando: QUANDO_EVENTO, quem: QUEM_EVENTO, ligada: true,
+    id: 'ev', pessoa: 'ana', agente: null, nome: 'Review das PRs', quando: QUANDO_EVENTO, quem: QUEM_EVENTO, ligada: true,
     olhou: new Date(AGORA - 2 * 60000).toISOString(),
     ultimas: [
       { quando: '2026-12-07T13:20:00.000Z', resultado: 'entregue', texto: "#519 recruiters can edit a candidate's source: review enviado", url: 'https://github.com/AcmeLabs/caixa-de-ferramentas/pull/519' },
@@ -397,10 +421,10 @@ test('estadoEventos: separa as de evento com gatilho e executor em palavras; olh
   assert.equal(eventos[0].ultimas.some((u) => u.quando === '2026-12-07T12:50:00.000Z'), false);
 });
 
-test('estadoEventos: até 5 últimas da rotina de evento; nome vazio cai no id; desligada sai desligada', async (t) => {
+test('estadoEventos: até 7 últimas da rotina de evento; nome vazio cai no id; desligada sai desligada', async (t) => {
   const fila = filaEmMemoria();
   const cron = { ...EVENTO, nome: undefined, ligada: false };
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 9; i++) {
     const id = `a/b#${i}`;
     await fila.registrar('ev', [{ id, titulo: `PR ${i}`, url: null, resumo: {} }], { estado: 'fila', agora: AGORA - 100000 + i });
     await fila.tomar('ev', id, AGORA - 100000 + i);
@@ -409,9 +433,9 @@ test('estadoEventos: até 5 últimas da rotina de evento; nome vazio cai no id; 
   const [ev] = await estadoEventos(ws(t, { modulos: MOD_EVENTO, crons: [...CRONS, cron], log: [] }), { fila, agora: AGORA });
   assert.equal(ev.nome, 'ev');
   assert.equal(ev.ligada, false);
-  assert.equal(ev.ultimas.length, 5);
-  assert.equal(ev.ultimas[0].quando, '2026-12-07T10:06:00.000Z');
-  assert.equal(ev.ultimas[4].quando, '2026-12-07T10:02:00.000Z');
+  assert.equal(ev.ultimas.length, 7);
+  assert.equal(ev.ultimas[0].quando, '2026-12-07T10:08:00.000Z');
+  assert.equal(ev.ultimas[6].quando, '2026-12-07T10:02:00.000Z');
 });
 
 test('estadoEventos: com o módulo rotinasEvento desligado, é vazio e a tela fica como hoje', async (t) => {

@@ -7,7 +7,7 @@ import { ligarRotina, mudarHorarioDaRotina } from '../../ops/aprovacao/rotinas.m
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { arquivoCronsLog, relativo } from '../../ops/comum/caminhos.mjs';
 import { erro, ehObjeto as objeto } from '../../ops/comum/util.mjs';
-import { lerAgentes } from '../../ops/agente/agentes.mjs';
+import { lerAgentes, REVY } from '../../ops/agente/agentes.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { descreverExecutor, descreverGatilho, ehDeEvento } from '../../ops/rotinas/evento.mjs';
 import { horarioCron } from '../publico/criar.mjs';
@@ -17,7 +17,10 @@ import { fuso } from '../../ops/comum/fuso.mjs';
 const LINHAS_DO_LOG = 2000;
 const MAX_NOME = 60;
 const MAX_HOJE = 12;
-export const MAX_ULTIMAS = 5;
+export const MAX_ULTIMAS = 7;
+// O calendário mostra o resultado dos dias que passaram até aqui; antes disso, o dia aparece sem marca.
+const HISTORICO_MS = 62 * 24 * 60 * 60000;
+const CONVERSA = /^[a-zA-Z0-9-]{8,64}$/;
 const JANELA_MS = 60 * 60000;
 const SLUG = /^[a-z][a-z0-9-]{0,79}$/;
 
@@ -45,11 +48,17 @@ export function canalDaRotina(cron, pessoas = {}) {
   });
 }
 
-// Só o que o formulário de criação monta: `M H * * <1-5 | * | 0..6>`.
+// Uma hora por dia, em dias da semana quaisquer: `M H * * <* | dias, em lista ou faixa>`. O resto só muda pela conversa.
 export function editavelDe(horario) {
-  const m = /^(\d{1,2}) (\d{1,2}) \* \* (1-5|\*|[0-6])$/.exec(String(horario ?? ''));
+  const m = /^(\d{1,2}) (\d{1,2}) \* \* (\*|[0-6](?:-[0-6])?(?:,[0-6](?:-[0-6])?)*)$/.exec(String(horario ?? ''));
   if (!m || Number(m[1]) > 59 || Number(m[2]) > 23) return null;
-  return { hora: `${m[2].padStart(2, '0')}:${m[1].padStart(2, '0')}`, dias: m[3] === '1-5' ? 'uteis' : m[3] === '*' ? 'todos' : m[3] };
+  const dias = new Set();
+  for (const parte of (m[3] === '*' ? '0-6' : m[3]).split(',')) {
+    const [a, z = a] = parte.split('-').map(Number);
+    for (let d = a; d <= z; d += 1) dias.add(d);
+  }
+  if (!dias.size) return null;
+  return { hora: `${m[2].padStart(2, '0')}:${m[1].padStart(2, '0')}`, dias: [...dias].sort() };
 }
 
 // As linhas de uma execução (mesmo id e quando; um destino por linha) viram um resultado e um texto fixo.
@@ -121,7 +130,12 @@ const nomeDaRotina = (cron) => {
 };
 // O agente apagado de quem a rotina veio (site/servidor/agentes.mjs), já que ela chega desligada à Revy.
 const origemDe = (cron) => (typeof cron.veioDe === 'string' && cron.veioDe.trim() && !CONTROLE.test(cron.veioDe) ? { veioDe: cron.veioDe.trim().slice(0, MAX_NOME) } : {});
-const ultimasDoLog = (grupos) => grupos.slice(-MAX_ULTIMAS).reverse().map((g) => ({ quando: g.quando, ...resultadoDaExecucao(g.linhas) }));
+const conversaDe = (g) => { const c = g.linhas.find((l) => typeof l.conversa === 'string' && CONVERSA.test(l.conversa))?.conversa; return c ? { conversa: c } : {}; };
+const ultimasDoLog = (grupos) => grupos.slice(-MAX_ULTIMAS).reverse().map((g) => ({ quando: g.quando, ...resultadoDaExecucao(g.linhas), ...conversaDe(g) }));
+const historicoDoLog = (grupos, agora) => grupos.filter((g) => g.instante >= agora - HISTORICO_MS).map((g) => ({ quando: g.quando, resultado: resultadoDaExecucao(g.linhas).resultado }));
+const agenteDe = (cron) => (typeof cron.agente === 'string' ? cron.agente : null);
+// O nome e o personagem de cada agente: a tela põe o rosto de quem faz ao lado de cada rotina e a lista em "Nova rotina".
+const rostosDe = (agentes) => Object.entries(agentes).map(([id, a]) => ({ id, nome: a.nome ?? id, personagem: a.personagem ?? REVY }));
 const agentesDoWorkspace = (raiz) => {
   try { return lerAgentes(raiz); } catch { return {}; }
 };
@@ -131,6 +145,7 @@ function eventoDaTela(cron, agentes) {
   return {
     id: cron.id,
     pessoa: cron.pessoa,
+    agente: agenteDe(cron),
     nome: nomeDaRotina(cron),
     quando: descreverGatilho(cron.gatilho),
     quem: descreverExecutor(cron, agentes),
@@ -199,7 +214,7 @@ export function estadoRotinas(raiz, { agora = Date.now() } = {}) {
     return {
       id: cron.id,
       pessoa: cron.pessoa,
-      agente: typeof cron.agente === 'string' ? cron.agente : null,
+      agente: agenteDe(cron),
       nome: nomeDaRotina(cron),
       horario,
       quando: descreverHorario(cron.horario),
@@ -213,13 +228,15 @@ export function estadoRotinas(raiz, { agora = Date.now() } = {}) {
       vezesHoje: execucoes.length,
       hoje: execucoes.length > MAX_HOJE ? null : linhaDoDia(execucoes, grupos, ligada, agora),
       ultimas: ultimasDoLog(grupos),
+      // A que roda o dia todo tem lugar próprio na tela, fora do calendário.
+      historico: execucoes.length > MAX_HOJE ? [] : historicoDoLog(grupos, agora),
       editavel: deUmaVez ? null : editavelDe(horario),
     };
   });
 
   const comRotina = new Set([...rotinas.map((r) => r.pessoa), ...deEvento.map((c) => c.pessoa)]);
   const pessoas = Object.keys(registro).filter((id) => SLUG.test(id) && objeto(registro[id]) && comRotina.has(id)).map((id) => ({ id, nome: nomeDe(id) }));
-  return { agora: new Date(agora).toISOString(), dia, fuso: fuso(), pessoas, rotinas };
+  return { agora: new Date(agora).toISOString(), dia, fuso: fuso(), pessoas, agentes: rostosDe(agentesDoWorkspace(raiz)), rotinas };
 }
 
 // Ligar ou mudar o horário de uma rotina. A ordem das checagens: rotina, valor, lembrete de uma vez.
