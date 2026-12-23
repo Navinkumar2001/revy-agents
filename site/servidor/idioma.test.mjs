@@ -48,6 +48,18 @@ test('todo texto marcado no código do painel tem inglês', () => {
   assert.deepEqual(falta, []);
 });
 
+test('card: a frase do agora e o motivo do modo saem em inglês; o motivo que o Grill escreveu passa como está', () => {
+  const fonte = readFileSync(join(import.meta.dirname, '..', '..', 'ops', 'esteira', 'progresso.mjs'), 'utf8');
+  const frases = [...[...fonte.matchAll(/\btx\("([^"]+)"\)/g)].map((m) => m[1]), ...[...fonte.matchAll(/\btx`([^`]+)`/g)].map((m) => { let i = 0; return m[1].replace(/\$\{[^}]+\}/g, () => `{${i++}}`); })];
+  assert.ok(frases.length > 30);
+  assert.deepEqual(frases.filter((f) => !Object.hasOwn(en, f)), []);
+  const ver = (progresso, modo) => { const [c] = traduzirResposta('en', '/api/esteira/cards', { cards: [{ titulo: 'Na fila', progresso, modo }] }).cards; return [c.titulo, c.progresso.frase, c.modo.motivo]; };
+  assert.deepEqual(ver({ frase: 'Escrevendo o código, parte 2 de 4' }, { nivel: 'cuidadosa', por: 'sensivel', motivo: 'Mexe em login e senha, permissões e banco' }), ['Na fila', 'Writing the code, part 2 of 4', 'Touches login and passwords, permissions and the database']);
+  assert.deepEqual(ver({ frase: 'Na fila' }, { nivel: 'rapida', por: 'dono', motivo: 'Você escolheu' }), ['Na fila', 'Queued', 'You chose it']);
+  assert.equal(ver({ frase: 'Pronto' }, { nivel: 'normal', por: 'grill', motivo: 'Na fila' })[2], 'Na fila');
+  assert.equal(traduzirResposta('en', '/api/esteira/cards', { cards: [{ progresso: null, modo: null }] }).cards[0].progresso, null);
+});
+
 test('traduzirCom: valores entram uma vez só, e texto da pessoa parecido com marca não vira valor', () => {
   assert.equal(traduzirCom({ 'Apagar {0}?': 'Delete {0}?' }, ['Apagar ', '?'], '{0} $& x'), 'Delete {0} $& x?');
   assert.equal(traduzirCom(null, ['Apagar ', '?'], 'x'), 'Apagar x?');

@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, statSync, utimesSync } from 'node:fs';
-import { ligarDespachante, ligarEsteira, tiqueSeLigado, ROTAS_POST_ESTEIRA, respondendoAoDono } from './esteira.mjs';
+import { randomUUID } from 'node:crypto';
+import { criarCard, desfazerResposta, evento, lerCard, mudar } from '../../ops/esteira/cards.mjs';
+import { criarRotasEsteira, ligarDespachante, ligarEsteira, tiqueSeLigado, ROTAS_POST_ESTEIRA, respondendoAoDono } from './esteira.mjs';
 import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
 import { criarConversas } from '../../ops/empresa/conversas.mjs';
@@ -46,6 +48,8 @@ async function subir(t, { raiz, banco, esteira, ...mais }) {
 }
 
 const post = (url, caminho, cab, csrf, corpo) => fetch(url + caminho, { method: 'POST', headers: { ...cab, 'content-type': 'application/json', ...(csrf && { 'x-painel-csrf': csrf }) }, body: JSON.stringify(corpo) });
+// A lista de cards também olha esteira_eventos (a marca de cada um): estas são as consultas só de eventos.
+const SO_EVENTOS = (sql) => /from esteira_eventos/.test(sql) && !/from esteira_cards/.test(sql);
 const bancoVazio = { consultar: async () => ({ rows: [] }) };
 
 test('módulo desligado: as rotas dão 404 e o servidor não tem esteira', async (t) => {
@@ -188,10 +192,8 @@ test('cards e esperando: esperandoVoce vale em aprovar, travou e pergunta aberta
   const linha = (numero, estado, extra = {}) => ({ numero, agente: 'dev', pessoa: 'gustavo', repo: 'a/b', projeto: 'p', conta: 'pessoal', titulo: `T${numero}`, pedido: 'x', estado, etapa: 'grill', volta: 0, conversa: `00000000-0000-4000-8000-00000000000${numero}`, atualizado: '2026-12-10T00:00:00Z', ...extra });
   const linhas = [linha(1, 'spec-para-aprovar'), linha(2, 'travou', { motivo: 'm' }), linha(3, 'grill'), linha(4, 'grill'), linha(5, 'fazendo'), linha(6, 'travou', { motivo: 'Você parou o card.' })];
   const banco = { consultar: async (sql, v) => {
-    if (/from esteira_eventos/.test(sql)) {
-      const n = v[0];
-      return { rows: n === 3 ? [{ id: 1, card: 3, quando: 'q', tipo: 'pergunta', dados: { id: 'p1', perguntas: [] } }]
-        : n === 4 ? [{ id: 1, card: 4, quando: 'q', tipo: 'pergunta', dados: { id: 'p1' } }, { id: 2, card: 4, quando: 'q', tipo: 'resposta', dados: { id: 'p1' } }] : [] };
+    if (SO_EVENTOS(sql)) {
+      return { rows: [{ id: 1, card: 3, quando: 'q', tipo: 'pergunta', dados: { id: 'p1' } }, { id: 2, card: 4, quando: 'q', tipo: 'pergunta', dados: { id: 'p1' } }, { id: 3, card: 4, quando: 'q', tipo: 'resposta', dados: { id: 'p1' } }] };
     }
     const estados = v.find(Array.isArray);
     return { rows: linhas.filter((l) => !estados || estados.includes(l.estado)).map((l) => ({ ...l, sem_progresso: 0 })) };
@@ -950,7 +952,7 @@ test('cards, card e esperando: comentário pendente de terceiro conta como esper
   const linha = (numero, estado) => ({ numero, agente: 'dev', pessoa: 'gustavo', repo: 'a/b', projeto: 'p', conta: 'pessoal', titulo: `T${numero}`, pedido: 'x', estado, etapa: 'pr', volta: 0, conversa: `00000000-0000-4000-8000-00000000000${numero}`, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 });
   const linhas = [linha(1, 'pr-pronta'), linha(2, 'pr-pronta')];
   const banco = { consultar: async (sql, v) => {
-    if (/from esteira_eventos/.test(sql)) return { rows: [] };
+    if (SO_EVENTOS(sql)) return { rows: [{ id: 1, card: 1, quando: 'q', tipo: 'comentario-terceiro', dados: { id: 'rc-1' } }, { id: 2, card: 2, quando: 'q', tipo: 'comentario-terceiro', dados: { id: 'rc-2' } }, { id: 3, card: 2, quando: 'q', tipo: 'comentario-ignorado', dados: { id: 'rc-2' } }] };
     if (/from esteira_cards where conversa/.test(sql)) return { rows: linhas.filter((l) => l.conversa === v[0]) };
     const estados = v.find(Array.isArray);
     return { rows: linhas.filter((l) => !estados || estados.includes(l.estado)) };
@@ -972,7 +974,7 @@ test('esperando: card em conferir entra na lista e esperandoVoce vale', async (t
   const raiz = await fixture(t);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'a/b', projeto: 'p', conta: 'pessoal', titulo: 'T7', pedido: 'x', estado: 'conferir', etapa: 'review', volta: 0, conversa: '00000000-0000-4000-8000-000000000007', atualizado: '2026-12-10T00:00:00Z', motivo: 'Falta conferir no ar: C2.' };
   const banco = { consultar: async (sql, v) => {
-    if (/from esteira_eventos/.test(sql)) return { rows: [] };
+    if (SO_EVENTOS(sql)) return { rows: [] };
     const estados = v.find(Array.isArray);
     return { rows: [linha].filter((l) => !estados || estados.includes(l.estado)).map((l) => ({ ...l, sem_progresso: 0 })) };
   } };
@@ -998,6 +1000,75 @@ test('toda rota POST que o switch atende está na lista; Conferido chega na este
   const r = await post(url, '/api/esteira/conferido', dono, csrf, { numero: 6 });
   assert.equal(r.status, 200);
   assert.deepEqual(chamadas.filter(([nome]) => nome === 'conferido'), [['conferido', 6]]);
+});
+
+// O quadro novo: o que cada card diz do progresso, do modo e do tempo, a contagem da lista e quantas consultas ela faz.
+const DEV_LIGADO = { grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: false };
+async function comCards(t, linhas) {
+  const raiz = await fixture(t), banco = await bancoDeTeste(t, { migrado: true }), consultas = [];
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', tipo: 'desenvolvedor', dono: 'gustavo', esteira: { etapas: DEV_LIGADO, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 } } } } }));
+  const numeros = [];
+  for (const { eventos = [], spec, ...campos } of linhas) {
+    const c = await criarCard(banco, { agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', titulo: 'T', pedido: 'x', conversa: randomUUID() });
+    await mudar(banco, c.numero, campos);
+    for (const [tipo, dados, min = 0] of eventos) await banco.consultar("insert into esteira_eventos (card, tipo, dados, quando) values ($1, $2, $3, $4)", [c.numero, tipo, JSON.stringify(dados ?? {}), new Date(Date.parse('2026-12-20T10:00:00Z') + min * 60_000)]);
+    if (spec) { const p = join(pastaEsteira(raiz), String(c.numero)); await mkdir(p, { recursive: true }); await writeFile(join(p, 'spec.md'), spec); }
+    numeros.push(c.numero);
+  }
+  const contado = { ...banco, consultar: (...a) => { consultas.push(a[0]); return banco.consultar(...a); } };
+  const rotas = criarRotasEsteira({ raiz, banco: contado, esteira: { fase: () => null, podeParar: () => false, comentariosPendentes: async () => [] }, claudeCode: {} });
+  const ler = async () => { consultas.length = 0; return { ...(await rotas.ler('/api/esteira/cards', new URLSearchParams('agente=dev'), { dono: 'gustavo' })), consultas: consultas.length }; };
+  const abrir = async (numero) => rotas.ler('/api/esteira/card', new URLSearchParams({ conversa: (await lerCard(banco, numero)).conversa }), { dono: 'gustavo' });
+  return { banco, ler, abrir, numeros };
+}
+const PLANO = '# Spec\n\n## Entregas\n\n1. A\n2. B\n3. C\n4. D\n';
+
+test('cards: progresso, modo, tempo e a contagem; o card aberto diz o mesmo e traz o gasto por etapa', { skip: semBanco }, async (t) => {
+  const { ler, abrir, numeros } = await comCards(t, [
+    { estado: 'fazendo', etapa: 'dev', nivel: 'normal', tamanho: 'medio', tela: false, spec: PLANO, eventos: [['nivel', { de: null, para: 'normal', por: 'grill', motivo: 'Tela nova' }], ['concluida', { etapa: 'grill' }], ['concluida', { etapa: 'produto' }], ['etapa', { etapa: 'dev' }],
+      ['gasto', { etapa: 'dev', ms: 60000, entrada: 1, cacheLido: 2, cacheEscrito: 3, saida: 4 }], ['entregas', { de: 0, ate: 1, total: 4 }], ['etapa', { etapa: 'dev' }]] },
+    { estado: 'pr-pronta', etapa: 'review', nivel: 'rapida', pr: 'https://github.com/a/b/pull/1', eventos: [['pr', { pr: 'x' }]] },
+    { estado: 'pr-pronta', etapa: 'review', pr: 'https://github.com/a/b/pull/2', eventos: [['pr', {}], ['comentario-terceiro', { id: 'c1' }]] },
+    { estado: 'na-fila', etapa: 'dev', nivel: 'cuidadosa', eventos: [['volta', { origem: 'review', itens: ['x'] }]] },
+    { estado: 'cancelado', etapa: 'grill' },
+    { estado: 'feito', etapa: 'review' },
+  ]);
+  const r = await ler();
+  assert.deepEqual(r.resumo, { prontas: 1, esperando: 1, trabalhando: 1, fila: 1 });
+  const [a, b, , d, e, f] = r.cards;
+  assert.ok(a.progresso.pct > 0 && a.progresso.pct < 100);
+  assert.deepEqual({ ...a.progresso, pct: 0 }, { pct: 0, corrigindo: false, frase: 'Escrevendo o código, parte 2 de 4' });
+  assert.deepEqual(a.modo, { nivel: 'normal', motivo: 'Tela nova', por: 'grill' });
+  assert.deepEqual(a.tempo, { tipo: 'tamanho', tamanho: 'media' });
+  assert.deepEqual([b.progresso, b.modo, b.tempo], [{ pct: 100, corrigindo: false, frase: 'Pronto para você ver' }, { nivel: 'rapida', motivo: null, por: null }, null]);
+  assert.deepEqual([d.progresso.corrigindo, d.progresso.frase], [true, 'Na fila']);
+  assert.equal(e.progresso, null, 'cancelado não tem barra');
+  assert.equal(f.progresso.pct, 100);
+  const um = await abrir(numeros[0]);
+  assert.deepEqual([um.card.progresso, um.card.modo, um.card.tempo], [a.progresso, a.modo, a.tempo]);
+  assert.deepEqual(um.gastoPorEtapa, [{ etapa: 'dev', ms: 60000, tokens: 10 }]);
+});
+
+test('cards: duas consultas na lista inteira, uma quando nada mudou; evento novo e resposta desfeita aparecem', { skip: semBanco }, async (t) => {
+  const { banco, ler, numeros } = await comCards(t, Array.from({ length: 12 }, () => ({ estado: 'fazendo', etapa: 'dev', nivel: 'normal', eventos: [['etapa', { etapa: 'dev' }], ['pergunta', { id: 'p', perguntas: [] }]] })));
+  await ler(); // a primeira ainda lê o histórico
+  assert.equal((await ler()).consultas, 1);
+  await evento(banco, numeros[3], 'resposta', { id: 'p', respostas: {} });
+  let r = await ler();
+  assert.equal(r.consultas, 2);
+  assert.deepEqual(r.cards.filter((c) => !c.esperandoVoce).map((c) => c.numero), [numeros[3]]);
+  await desfazerResposta(banco, numeros[3], 'p');
+  r = await ler();
+  assert.ok(r.cards.every((c) => c.esperandoVoce));
+  assert.deepEqual(r.resumo, { prontas: 0, esperando: 12, trabalhando: 0, fila: 0 });
+});
+
+test('cards: com cards terminados que cheguem, o tempo vem em faixa', { skip: semBanco }, async (t) => {
+  const pronto = (i) => ({ estado: 'feito', etapa: 'review', nivel: 'normal', eventos: [['etapa', { etapa: 'dev' }], ['gasto', { etapa: 'dev', ms: (20 + i) * 60_000 }, 60], ['etapa', { etapa: 'qa' }, 60], ['gasto', { etapa: 'qa', ms: 480_000 }, 70], ['pr', {}, 71]] });
+  const { ler } = await comCards(t, [...Array.from({ length: 8 }, (_, i) => pronto(i)), { estado: 'na-fila', etapa: 'dev', nivel: 'normal' }]);
+  const { tempo } = (await ler()).cards.at(-1);
+  assert.equal(tempo.tipo, 'faixa'); assert.equal(tempo.cards, 8);
+  assert.ok(tempo.min >= 25 && tempo.max <= 60 && tempo.min < tempo.max, JSON.stringify(tempo));
 });
 
 // Agentes iguais: o Parar do card vai a /api/esteira/parar (só o dono, com CSRF), não ao cancelar. O card parado diz `parado`.

@@ -18,6 +18,10 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   linha do Review fora do formato vira achado (bloqueante se diz blocking), sem marcador continua o anterior.
 - `nivel.mjs`: o nível do card (`rapida`, `normal`, `cuidadosa`; sem nível vale `normal`), `enxuto` (sem Produto nem Design),
   `sensiveis` (os caminhos que obrigam `cuidadosa`, mais os prefixos de `esteira.sensivel` em `config/cliente.json`) e `podeTrocarNivel`. Funções puras.
+- `progresso.mjs`: o que o quadro e o chat mostram: `progressoDoCard` (`pct`, `corrigindo`, `frase`), `modoDoCard` (nível e motivo) e
+  `contagemDosCards`. `caminhoDoCard` tira as etapas do card do `seguinte`, em grupos (duas juntas são um grupo). Funções puras.
+- `tempo.mjs`: a faixa do que falta (`tempoDoCard`), o que um card terminado ensina (`perfilDoCard`) e os pesos da barra (`pesosDe`).
+  `medir-tempo.mjs` compara previsto e real no banco (só lê): `BRAIN_WORKSPACE=<workspace> node ops/esteira/medir-tempo.mjs`.
 - `cards.mjs`: cards e diário de eventos no Postgres (`esteira_cards`, `esteira_eventos`). Toda função recebe o `banco` primeiro.
 - `freios.mjs`: `avaliarVolta` decide se o card segue, passa ou trava (mesma falha, sem progresso, número de voltas).
 - `checagem.mjs`: roda o comando de checagem do repo depois de cada volta do Dev, com teto de tempo.
@@ -73,6 +77,15 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   abaixo do qual ninguém baixa; sem a lista (git falhou), `rapida` vira `normal`. Escrita de nível passa por `sobreONivel`.
 - Cada processo `claude` com tokens informados grava o evento `gasto` (`etapa`, `ms`, `entrada`, `cacheLido`, `cacheEscrito`,
   `saida`, de `modelUsage`), inclusive o que falha. A resposta do card soma em `gasto` e dá o `ms` de cada etapa.
+- A barra conta trabalho feito, nunca o relógio, e não diminui: é o maior valor que os eventos já deram, cada um com o nível e o total
+  de partes da hora (evento `entregas` com `total`), e os pesos saem só dos cards terminados antes de o card nascer. 100 é só da PR pronta
+  em diante. Exceção conhecida: ligar uma etapa no Configurar no meio do card aumenta o caminho e pode baixar a barra.
+- O tempo soma `gasto` e a checagem do Dev, menos as perguntas abertas; fila e aprovação não contam. Faixa só com 8 cards terminados do mesmo
+  nível (percentis 10 e 90); com menos, `curta`, `media` ou `longa`. Evento novo que marque trabalho ou espera entra nos `pedacos` ou `esperas`.
+- `/api/esteira/cards` faz no máximo duas consultas: os cards com a `marca` do diário e os eventos (`eventosDosCards`) só dos que mudaram.
+  Tipo de evento que a lista passe a usar entra em `DA_LISTA` (`site/servidor/esteira.mjs`); campo pesado, em `PESADOS` (`cards.mjs`).
+- O motivo do nível é o evento `nivel`: do Grill (`porque` no bloco esteira, `por: "grill"`), do dono, de arquivo sensível ou sem a lista.
+- Frase nova do progresso leva `tx` e a tradução em `site/publico/idiomas/en.mjs`; quem traduz é a resposta da API (`traduzirResposta`).
 
 ## Testar
 
