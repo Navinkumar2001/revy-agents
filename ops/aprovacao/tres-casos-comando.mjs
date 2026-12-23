@@ -6,7 +6,7 @@
 import { acharSegredos } from "../empresa/git-sync.mjs";
 import { apiEscreve, caminhosDaLeitura, destinoDoGhPermitido, ehGraphql, endpoint, lerApi, lerShell, lidosPorEle, posicionais } from "../claude-code/rotina-gh.mjs";
 import { arquivoComToken, leitorDoTrabalho, levaParaFora, temLinkParaFora, temSegredo, temToken } from "./arquivo-do-trabalho.mjs";
-import { ACESSO, APAGAR, DUVIDA, palavras, temaDe } from "./tres-casos-palavras.mjs";
+import { ACESSO, APAGAR, DUVIDA, dnsOuNota, palavras, temaDe } from "./tres-casos-palavras.mjs";
 
 const MAIOR = 20_000; // comando maior que isto não é lido, e pergunta
 
@@ -83,6 +83,11 @@ function doGh(w, ehDoTrabalho) {
   if (!Object.hasOwn(GH_LIVRE, sub ?? "") || !GH_LIVRE[sub].test(acao ?? "")) return temaDe(palavras(`${sub} ${acao}`)) ?? DUVIDA;
   if (sub === "repo" && opcoes.some((x) => /^(--clone(=(?!false$)|$)|-[A-Za-z]*c)/.test(x))) return DUVIDA; // clonar traz arquivo de terceiro
   if (acao === "create" && sub === "repo" && !opcoes.some((x) => /^--(private|internal)$/.test(x))) return ACESSO; // sem isso, nasce público
+  if (sub === "workflow" && acao === "run") {
+    // O arquivo do workflow diz no nome o que ele faz.
+    const nome = args.slice(iAcao + 1).filter((x, i, l) => !x.startsWith("-") && !/^(-[RrfF]|--(repo|ref|field|raw-field))$/.test(l[i - 1] ?? "")), novo = dnsOuNota(palavras(nome.join(" ")));
+    if (novo) return novo;
+  }
   if (acao === "edit" && args.some((x, i) => (/^(--(body|title|notes)|-[btn])$/.test(x) && !(args[i + 1] ?? "").trim()) || /^--(body|title|notes)=\s*$/.test(x))) return APAGAR;
   if (args.includes("--")) return DUVIDA; // depois dele, nome que começa com `-` também é arquivo
   return arquivos.every((a) => (a.valor === "-" && a.tipo === "arquivo") || ehDoTrabalho(a.valor) === a.tipo) ? null : DUVIDA; // arquivo de fora iria para o GitHub

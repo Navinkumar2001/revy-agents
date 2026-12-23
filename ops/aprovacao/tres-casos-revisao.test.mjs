@@ -196,7 +196,7 @@ test("A4: ver, baixar fatura, menu de pedidos e filtro da tela passam; o que age
   for (const c of ["()=>[...document.querySelectorAll('a')].forEach(a=>a.click())", "()=>[...lista].map(a=>a['cli'+'ck']())", "()=>window[...'x']['alert']()", "()=>{const m='click';[...lista][0][m]()}", "()=>[...lista].forEach(a=>a.remove())"]) assert.notEqual(js(c), null, c);
 });
 test("M1: 50 mil caracteres em qualquer lugar da chamada, em menos de 50 ms", () => {
-  const pedacos = ["a", "A", "aB", "confirm", "sim ", "ok", "_", " ", "\n", "(", "[", "{\"a\":", "\"", "'", "`", "\\", "é", "update a set ", "alter ", "delete", "environment ", "env variable", "remov ", "gh api ", "-f a=b ", "a/", "pay", "createorder", "senha", "x.click", "[ ", "submit(", "=", "--delete-branch ", "<<", "*/ "];
+  const pedacos = ["a", "A", "aB", "confirm", "sim ", "ok", "_", " ", "\n", "(", "[", "{\"a\":", "\"", "'", "`", "\\", "é", "update a set ", "alter ", "delete", "environment ", "env variable", "remov ", "gh api ", "-f a=b ", "a/", "pay", "createorder", "senha", "x.click", "[ ", "submit(", "=", "--delete-branch ", "<<", "*/ ", "dns ", "nota ", "update zone "];
   const lugares = [
     (x) => [`loja__acao_${x}`, {}], (x) => [`loja__acao_${x.toLowerCase()}`, {}], (x) => [`composio_ana__${x}`, {}], (x) => [`${x}__acao_x`, {}], (x) => ["loja__acao_update_x", { [x]: x }], (x) => ["loja__acao_update_x", { content: x, method: x, status: x, scope: x, visibility: x, role: x, operations: [x], code: x, http: x, private: x }],
     (x) => ["loja__acao_run_query", { query: x }], (x) => ["loja__run_x", { a: { b: [x] } }], (x) => ["playwright__browser_click", { element: x }], (x) => ["playwright__browser_type", { element: x, text: x }], (x) => ["playwright__browser_evaluate", { function: x }],

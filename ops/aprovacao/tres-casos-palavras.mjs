@@ -27,6 +27,35 @@ export const appDeDinheiro = (t) => t.some((x, i) => DE_DINHEIRO.test(x) || DE_D
 export const REDE_SOCIAL = inteira("linkedin", "twitter", "x", "facebook", "instagram", "youtube", "tiktok", "threads", "pinterest", "reddit", "bluesky");
 const DE_ARQUIVO = /^(onedrive|one|dropbox|box|sharepoint|googledrive|drive)$/; // onde criar link é abrir o arquivo
 
+// ---- DNS e nota fiscal ----
+// Decisão do dono (23 dez 2026): DNS é acesso, porque trocar o MX desvia o e-mail; nota fiscal é dinheiro, porque gera imposto. Só ler
+// passa. "Nota" sozinha é anotação: vira nota fiscal com "fiscal", com `emitir` ou `cancelar`, ou num app que só emite nota.
+const LE_OU_BAIXA = inteira("get", "list\\w*", "fetch", "find", "search", "read", "retrieve", "select", "query", "describe", "lookup", "count", "view", "check", "show", "status", "ver", "ler", "buscar", "busca", "consult\\w*", "pesquisar", "obter", "mostrar", "visualizar", "exibir", "conferir",
+  "propagat\\w*", "propagacao", "resolve", "dig", "whois", "validate", "validar", "verify", "verificar", "export\\w*", "download\\w*", "baix\\w*", "imprimir", "print", "head");
+const MUDA = inteira("updat\\w*", "edit\\w*", "patch", "modify", "set", "replac\\w*", "put", "writ\\w*", "upsert", "chang\\w*", "atualiz\\w*", "alter\\w*", "mudar", "muda", "salvar", "save", "substitu\\w*", "creat\\w*", "add\\w*", "insert\\w*", "new", "make", "submit", "cri(a|ar|e)", "adicion\\w*", "nov[ao]", "fazer",
+  "delet\\w*", "remov\\w*", "point\\w*", "apont\\w*", "config\\w*", "setup", "sync\\w*", "import\\w*", "regist(er|rar)", "enabl\\w*", "disabl\\w*", "ativ(ar|e)", "activat\\w*", "toggle", "attach", "detach", "associat\\w*", "link", "unlink", "connect\\w*", "disconnect\\w*", "conect(ar|e)",
+  "vincul(ar|e)", "desvincular", "switch", "migrat\\w*", "migrar", "transfer\\w*", "assign", "unassign", "atribuir", "mov(e|er)", "troc(a|ar|ue)", "redefin\\w*", "reset", "rotate", "post", "apply", "aplicar", "deploy", "rename", "run");
+const EMITE = inteira("emit\\w*", "emiss\\w*", "issue", "cancel\\w*", "corrig\\w*", "correct\\w*", "correc\\w*", "void", "inutiliz\\w*", "transmit\\w*", "enviar", "send", "ger(ar|e)", "generat\\w*", "lanc(ar|e)", "schedul\\w*", "agendar", "autoriz\\w*", "fatur(ar|e)");
+const DE_DNS = /cloudflare|namecheap|godaddy|route_?53|hostinger|porkbun|gandi|dns|registro_?br|enom|ovh|ionos|digitalocean|vercel|netlify|dynadot|hetzner|linode|\bns1\b/, DE_NOTA = /nfe|nfse|notas?_?fisca|enotas|plugnotas|\b(bling|omie|contaazul|webmania|tecnospeed)\b/;
+const FALA_DISSO = / (dns|name|mx|zon|dom[ai]|rrset|dkim|dmarc|cname|record|registro|resource|host|alias|n fe |nf|mdfe|ctes? |fisca|fatur|not[ae]|(credit|debit) |docume|cupo)/;
+// Zona de outra coisa: fuso, entrega, imposto.
+const OUTRA_ZONA = / (time|shipping|delivery|tax|drop|parking|geo|heat|climate|danger|hot) (zones?|zonas?) | zonas? de (entrega|frete|risco) /;
+/** ACESSO quando mexe em DNS, DINHEIRO quando mexe em nota fiscal, senão null. `campo`: é o nome de um campo, que não diz ação. */
+export function dnsOuNota(t, { app = "", campo = false } = {}) {
+  const j = ` ${t.join(" ")} `;
+  if (!FALA_DISSO.test(j)) return null; // o texto pode ser longo, e quase nunca fala disto
+  const muda = tem(t, MUDA), emite = tem(t, EMITE);
+  if (!muda && !emite && tem(t, LE_OU_BAIXA)) return null;
+  if (tem(t, /^(dns\w*|nameservers?|cname|rrsets?|dkim|dmarc)$/) || / name servers? | resource record(s|sets?)? | (mx|txt|aaaa|ns|srv|caa|ptr|spf|cname) (records?|registros?) | registros? (de )?(mx|txt|cname|aaaa|ns|srv|caa|ptr|spf) /.test(j)) return ACESSO;
+  if (muda && (/ (mx|spf) /.test(j) || (tem(t, /^(zones?|zonas?)$/) && !OUTRA_ZONA.test(j)) || (tem(t, /^(domains?|dominios?)$/) && !tem(t, CRIA) && !/ regist(er|rar) /.test(j)))) return ACESSO; // criar ou registrar domínio é compra, logo abaixo
+  if (muda && DE_DNS.test(app) && tem(t, /^(records?|registros?|hosts?|alias|aliases)$/)) return ACESSO;
+  const fiscal = tem(t, /^(nfs?es?|nfces?|nf|mdfes?|notafiscal)$/) || / n fe | nf[sc] e | (notas?|notes?|invoices?|documentos?|documents?|cupom|cupons) fisca(l|is) | fiscal (notes?|invoices?|documents?|receipts?) /.test(j);
+  if (fiscal && (!campo || muda || emite)) return DINHEIRO;
+  if (tem(t, /^fatur(ar|e)$/) || ((muda || emite) && / (credit|debit) notes? | notas? de (credito|debito) /.test(j))) return DINHEIRO;
+  if (tem(t, /^(emit\w*|emiss\w*|cancel\w*)$/) && tem(t, /^(notas?|ctes?)$/)) return DINHEIRO;
+  return (muda || emite) && DE_NOTA.test(app) && tem(t, /^(notas?|documentos?|documents?)$/) ? DINHEIRO : null;
+}
+
 export const palavras = (s) => String(s ?? "").normalize("NFD").replace(/\p{M}/gu, "").replace(/([a-z0-9])(?=[A-Z])/g, "$1 ").replace(/([A-Z])(?=[A-Z][a-z])/g, "$1 ").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 
 // ---- nome colado ----
@@ -35,17 +64,17 @@ export const palavras = (s) => String(s ?? "").normalize("NFD").replace(/\p{M}/g
 // Verbo não leva plural: `createskill` viraria `creates kill`.
 const VERBOS = `create add new insert make place submit send update edit set change delete remove destroy purge wipe clear empty drop reset erase cancel close open get list fetch read search find batch bulk permanently process confirm
   initiate execute place launch capture increase decrease raise top up kill drop quitar aumentar diminuir lancar reiniciar issue assign
-  buy book pay transfer renew upgrade request order grant revoke invite share unshare rotate enable disable block ban kick promote demote schedule link unlink forward reply post publish upload download move copy rename archive restore register redirect run execute start stop save
-  criar adicionar fazer enviar mandar pagar comprar assinar cancelar transferir renovar contratar pedir apagar excluir remover limpar esvaziar trocar alterar mudar editar atualizar redefinir convidar compartilhar liberar tornar encerrar fechar abrir salvar gerar emitir buscar listar ler ver consultar obter`;
+  buy book pay transfer renew upgrade request order grant revoke invite share unshare rotate enable disable block ban kick promote demote schedule link unlink forward reply post publish upload download move copy rename archive restore register redirect run execute start stop save point
+  criar adicionar fazer enviar mandar pagar comprar assinar cancelar transferir renovar contratar pedir apagar excluir remover limpar esvaziar trocar alterar mudar editar atualizar redefinir convidar compartilhar liberar tornar encerrar fechar abrir salvar gerar emitir buscar listar ler ver consultar obter apontar corrigir baixar imprimir exportar export check lookup faturar connect disconnect attach configure setup vincular conectar configurar`;
 const NOMES = `payment payout money credit fund invoice refund bill subscription checkout purchase flight hotel booking ride domain server instance plan charge pix boleto dinheiro credito plano dominio fatura assinatura cobranca passagem pedido corrida pagamento servidor compra trade order market wallet budget campaign now pro servico service
   password passcode senha secret key api token permission permissao permissoes access acesso role collaborator member user owner admin public private visibility webhook account email credential usuario membro convite dono publico privado conta chave
   keyboard skill keyword label reaction tag task note report reminder survey campaign lead deal ticket card channel calendar image photo video tarefa nota relatorio tela lista
   process disk device drive collection history factory session job queue project user thread address page board
-  all everything tudo data database table tabela cache trash lixeira file folder document doc page row item contact cliente contato arquivo pasta message mensagem event evento comment description status group team grupo time method source intent my the to a ssh deploy deployment backup version release`;
+  all everything tudo data database table tabela cache trash lixeira file folder document doc page row item contact cliente contato arquivo pasta message mensagem event evento comment description status group team grupo time method source intent my the to a ssh dns nameserver record registro zone zona mx cname txt recordset nfe nfse nfce nf fiscal fiscais cupom documento resource shipping deploy deployment backup version release`;
 const CONHECIDAS = new Set([...VERBOS.trim().split(/\s+/), ...NOMES.trim().split(/\s+/).flatMap((w) => (w.length > 2 ? [w, `${w}s`] : [w]))]);
-const INTEIRAS = new Set("keyboard keyboards payload payloads username usernames userid notebook facebook postcard address addressbook bookmark dataset filename pagedata news ads".split(" "));
+const INTEIRAS = new Set("keyboard keyboards payload payloads username usernames userid timezone timezones notebook facebook postcard address addressbook bookmark dataset filename pagedata news ads".split(" "));
 const DENTRO = [[/payment|pagament/, "payment"], [/purchas/, "purchase"], [/invoic/, "invoice"], [/refund|reembols/, "refund"], [/billing|cobranca/, "billing"], [/(?<!un)subscri/, "subscription"], [/checkout/, "checkout"], [/dinheiro|money/, "money"], [/(?<!un)delet|(?<!des)apagar|excluir/, "delete"], [/remov/, "remove"], [/destroy/, "destroy"],
-  [/passwor|passwd|(?<!de)senhas?$/, "password"], [/permiss/, "permission"], [/credential|credencia/, "credential"], [/collaborator|colaborador/, "collaborator"], [/secret(?!ar)|segredo/, "secret"], [/webhook/, "webhook"], [/apikey/, "apikey"]];
+  [/passwor|passwd|(?<!de)senhas?$/, "password"], [/permiss/, "permission"], [/credential|credencia/, "credential"], [/collaborator|colaborador/, "collaborator"], [/secret(?!ar)|segredo/, "secret"], [/webhook/, "webhook"], [/apikey/, "apikey"], [/dnsrecord|nameserver/, "dns"], [/notas?fisca|nf[sc]?e$/, "notafiscal"], [/emitir/, "emitir"]];
 const MAIOR = 48; // nome maior que isto não é de ferramenta: só a busca por dentro
 // `conhece`: as listas aceitas num pedaço, na ordem. As do léxico vêm antes das dos temas, que têm `\w*` e levariam o resto do nome.
 const NO_LEXICO = (x) => CONHECIDAS.has(x), NOS_TEMAS = (x) => x.length > 1 && Object.values(P).some((re) => re.test(x));
@@ -70,7 +99,7 @@ export const palavrasDoNome = (s) => palavras(s).flatMap(descolar);
 const ALUGA = /^(domains?|dominios?|servers?|servidor|servidores|droplets?|instances?|vps|clusters?|volumes?|codespaces?)$/;
 const LEVA = /^(rides?|corridas?|deliver(y|ies)|entregas?)$/;
 /** O tema de uma lista de palavras, já sem os sentidos inocentes delas. */
-export function temaDe(t, { app = "" } = {}) {
+export function temaDe(t, { app = "", campo = false } = {}) {
   const j = ` ${t.join(" ")} `, social = REDE_SOCIAL.test(app);
   // Tirar etiqueta, reação ou responsável se refaz em um clique.
   const leve = (/ (remov\w*|unassign\w*) /.test(j) && / (labels?|reactions?|stars?|tags?|assignees?|reviewers?|parents?|etiquetas?|marcador(es)?|reacao|responsave(l|is)) /.test(j)) || (/ delete /.test(j) && / (reactions?|stars?) /.test(j));
@@ -78,7 +107,10 @@ export function temaDe(t, { app = "" } = {}) {
   if (tem(semLeve, P[APAGAR]) && !/ empty (folder|file|document|sheet|page|state) /.test(j)) return APAGAR;
   if (/ restor\w* /.test(j) && / (backups?|databases?|snapshots?) /.test(j)) return APAGAR; // volta por cima do que existe
   if (/ format\w* (the )?(disk|drive|volume) /.test(j)) return APAGAR;
-  if (tem(t, P[DINHEIRO]) || / top up /.test(j)) return DINHEIRO;
+  const novo = dnsOuNota(t, { app, campo });
+  if (novo) return novo;
+  if (tem(t, P[DINHEIRO]) && !(/ fiscal /.test(j) && t.filter((x) => P[DINHEIRO].test(x)).every((x) => /^invoices?$/.test(x)))) return DINHEIRO; // a invoice fiscal que chega aqui é só leitura
+  if (/ top up /.test(j)) return DINHEIRO;
   if (tem(t, /^(orders?|pedidos?|flights?|hotels?)$/) && (tem(t, CRIA) || / (buy|book|reserv\w*|cancel\w*|accept|aceitar) /.test(j))) return DINHEIRO;
   if (tem(t, ALUGA) && (tem(t, CRIA) || / (regist(er|rar)|resize|scale|launch) /.test(j))) return DINHEIRO;
   if (tem(t, LEVA) && (tem(t, CRIA) || / (request|book|order|schedule|pedir|chamar|solicitar|agendar) /.test(j))) return DINHEIRO;
@@ -106,6 +138,6 @@ export function temaDe(t, { app = "" } = {}) {
 
 // ---- leitura ----
 const LE = /^(get|list|fetch|find|search|read|retrieve|query|describe|lookup|count|view|check|show|status|ver|ler|listar|buscar|consultar|pesquisar|obter|mostrar|exibir|conferir|contar)$/;
-const FAZ = /^(delete|remove|destroy|purge|erase|wipe|clear|empty|pay|buy|send|create|update|edit|set|add|share|grant|revoke|run|execute|change|reset|cancel|pagar|comprar|enviar|apagar|excluir|remover|limpar|trocar|mudar|alterar|criar|transferir|cancelar|rodar|compartilhar)$/;
+const FAZ = /^(emitir|emit|corrigir|apontar|point|import|delete|remove|destroy|purge|erase|wipe|clear|empty|pay|buy|send|create|update|edit|set|add|share|grant|revoke|run|execute|change|reset|cancel|pagar|comprar|enviar|apagar|excluir|remover|limpar|trocar|mudar|alterar|criar|transferir|cancelar|rodar|compartilhar)$/;
 /** O nome diz que só lê: um verbo de leitura no começo e nenhum de ação. */
 export const soLe = (t) => t.slice(0, 2).some((x) => LE.test(x)) && !tem(t, FAZ);

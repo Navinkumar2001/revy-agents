@@ -1,12 +1,12 @@
 // O que o agente que age sozinho ainda pergunta (decisão do dono, 23 dez 2026): gastar dinheiro, apagar de vez e mudar senha ou
-// acesso. Vale para qualquer ferramenta: Composio, login direto, MCP do workspace, navegador, script e comando de rotina.
+// acesso. Nota fiscal conta como dinheiro, e DNS, como acesso. Vale para qualquer ferramenta: Composio, login direto, MCP do workspace, navegador, script e comando de rotina.
 //
 // Não há lista de ferramentas. A resposta sai do nome, dos parâmetros em qualquer nível e da dica do próprio app (dicas.mjs).
 // Palavra de um dos três temas pede, mesmo sem certeza; nome sem nenhuma passa. A exceção é o comando de rotina, que só passa por
 // lista (tres-casos-comando.mjs). Contra texto malicioso isto não protege: quem liga aceita o risco, e a tela diz. O que protege é
 // o "Pergunta antes", que é o padrão.
 import { doComando } from "./tres-casos-comando.mjs";
-import { ACESSO, APAGAR, DINHEIRO, DUVIDA, EDITA, REDE_SOCIAL, appDeDinheiro, inteira, palavras, palavrasDoNome, soLe, tem, temaDe } from "./tres-casos-palavras.mjs";
+import { ACESSO, APAGAR, CRIA, DINHEIRO, DUVIDA, EDITA, REDE_SOCIAL, appDeDinheiro, dnsOuNota, inteira, palavras, palavrasDoNome, soLe, tem, temaDe } from "./tres-casos-palavras.mjs";
 
 export { ACESSO, APAGAR, DINHEIRO, DUVIDA, palavras };
 
@@ -22,6 +22,18 @@ const CHAVE_DE_DINHEIRO = /^(payment_(method|intent|source|token)\w*|card_number
 const PAPEL = /^(reader|writer|commenter|owner|(file)?organizer|admin(istrator)?|editor|viewer|member|guest|maintain(er)?|push|pull|triage)$/i;
 const QUALQUER_UM = /^(anyone|anyone_?with_?(the_?)?link|public_?link)$/i;
 const CODIGO = /^(code_to_\w+|(source|python|js|javascript|shell|sql)_code|script|python|javascript|js|bash|shell|command|cmd|snippet|program)$/;
+// O registro de DNS diz o tipo no parâmetro. `A` e `TXT` querem dizer outra coisa fora dele: só com `ttl`, `proxied` ou um nome de domínio.
+const TIPO_DE_DNS = /^(MX|CNAME|NS|SRV|CAA|AAAA|SOA|PTR)$/i, CHAVE_DE_DNS = /^(name_?servers?|dns(_\w+)?|(mx|txt|cname|ns)_records?|cname|custom_domains?|domain_alias(es)?)$/;
+function registroDeDns(o) {
+  const de = (re) => Object.entries(o).find(([k, v]) => re.test(k) && typeof v === "string")?.[1].trim() ?? "", ha = (re) => Object.keys(o).some((k) => re.test(k));
+  const doRegistro = de(/^(record|rr|registro|tipo)_?(type|tipo|registro)$/i), tipo = de(/^(type|tipo)$/i), curto = /^(A|TXT)$/i;
+  if (TIPO_DE_DNS.test(doRegistro) || curto.test(doRegistro)) return ACESSO;
+  if (TIPO_DE_DNS.test(tipo) && ha(/^(name|host|content|value|data|ttl|priority|target)$/i)) return ACESSO;
+  if (curto.test(tipo) && (ha(/^(ttl|proxied)$/i) || (/^@$|^[\w*-]+(\.[\w-]+)+\.?$/.test(de(/^(name|host)$/i)) && ha(/^(content|value|data)$/i)))) return ACESSO;
+  // O pedido HTTP escrito em partes: o método e o caminho.
+  const metodo = de(/^(http_?)?method$/i), caminho = de(/^(path|url|uri|endpoint|route)$/i).slice(0, 2000);
+  return metodo && caminho && !/^(get|head)$/i.test(metodo) ? dnsOuNota([...palavras(metodo), ...palavras(caminho)]) : null;
+}
 const FUNDO = 12;
 
 function doCampo(k, v, ctx) {
@@ -41,6 +53,8 @@ function doCampo(k, v, ctx) {
   if (/^(replace|replace_text|replacement|replace_with|new_text)$/.test(k) && texto !== null && semNada(v)) return APAGAR;
   if (/^(search_by_regex|use_regex|is_regex|regex|match_regex)$/.test(k) && !vazio(v) && ctx.troca) return APAGAR; // regex troca o que ninguém leu
   if (CHAVE_DE_DINHEIRO.test(k) && !vazio(v)) return DINHEIRO;
+  if (CHAVE_DE_DNS.test(k) && !vazio(v)) return ACESSO;
+  if (texto && ctx.cria && /^(tipo|type|modelo|model|kind|(document|tipo)_\w+)$/.test(k) && dnsOuNota(palavrasDoNome(texto)) === DINHEIRO) return DINHEIRO;
   if (texto && (CODIGO.test(k) || (k === "code" && /[\s(=;]/.test(texto)))) return doTexto(texto, ctx) ?? DUVIDA;
   if (ctx.social) return null; // em rede social, visibilidade é a do post
   if (k === "members" && ctx.tarefa) return null;
@@ -63,6 +77,8 @@ function dosParametros(o, ctx, fundo = 0) {
     const tema = (Array.isArray(o) ? null : doCampo(palavrasDoNome(chave).join("_"), v, ctx)) ?? (v && typeof v === "object" ? dosParametros(v, ctx, fundo + 1) : null);
     if (tema) return tema;
   }
+  const registro = Array.isArray(o) ? null : registroDeDns(o);
+  if (registro) return registro;
   // Trocar células sem dizer com o quê (updateCells e repeatCell, do Google Sheets) limpa o intervalo.
   if (o.updateCells && vazio(o.updateCells.rows)) return APAGAR;
   if (o.repeatCell && vazio(o.repeatCell.cell) && /\*|userEnteredValue/.test(String(o.repeatCell.fields ?? ""))) return APAGAR;
@@ -78,17 +94,18 @@ function doTexto(texto, ctx) {
 }
 
 // ---- navegador ----
-const VAGA = inteira("sim", "yes", "ok", "confirm\\w*", "conclu\\w*", "finaliz\\w*", "submeter", "submit"), LIGA = inteira("botao", "button", "de", "o", "a", "do", "da", "the");
+const VAGA = inteira("emitir", "sim", "yes", "ok", "confirm\\w*", "conclu\\w*", "finaliz\\w*", "submeter", "submit"), LIGA = inteira("botao", "button", "de", "o", "a", "do", "da", "the");
 const NAO_AGE = /^(navigate|navigate_back|navigate_forward|reload|snapshot|find|take_screenshot|hover|press_key|wait_for|tabs|close|resize|console_messages|network_requests?|file_upload|drop)$/;
 // No clique, três coisas que só parecem do tema: ver ou baixar a fatura, o menu de pedidos, e tirar o filtro ou a busca da tela.
 const VE = inteira("ver", "view", "mostrar", "show", "visualizar", "exibir", "consultar"), BAIXA = inteira("baixar", "download"), LIGACAO = inteira("botao", "button", "link", "aba", "tab", "menu", "de", "do", "da", "o", "a", "os", "as", "the", "todos", "todas", "all", "meus", "minhas", "my");
 const CONTA = inteira("faturas?", "invoices?", "boletos?"), CONTA_OU_PEDIDO = inteira("faturas?", "invoices?", "boletos?", "pedidos?", "orders?", "pagamentos?", "payments?"), NO_MENU = inteira("pedidos", "orders", "faturas", "invoices");
+const MENU_DE_DOIS = /^(dns|(registros|configuracoes|zona) dns|dns (records?|settings|zones?)|notas? fisca(l|is)|nfs? ?e|nfse)$/; // `de` já saiu
 const TIRA = inteira("remover", "remove", "limpar", "clear"), DA_TELA = inteira("filtros?", "filters?", "busca", "pesquisa", "search");
 function soParece(element) {
   const t = palavras(element).filter((x) => !LIGACAO.test(x)), [um, ...resto] = t, todas = (re) => resto.length > 0 && resto.every((x) => re.test(x));
-  return (t.length === 1 && NO_MENU.test(um)) || (t.length > 1 && ((VE.test(um) && todas(CONTA_OU_PEDIDO)) || (BAIXA.test(um) && todas(CONTA)) || (TIRA.test(um) && todas(DA_TELA))));
+  return (t.length === 1 && NO_MENU.test(um)) || MENU_DE_DOIS.test(t.join(" ")) || (t.length > 1 && ((VE.test(um) && todas(CONTA_OU_PEDIDO)) || (BAIXA.test(um) && todas(CONTA)) || (TIRA.test(um) && todas(DA_TELA))));
 }
-const doElemento = (p) => { const t = palavras(p.element); return temaDe(t) ?? (tem(t, /^(orders?|pedidos?)$/) || / (numero|number) (do |of )?(cartao|card) | (credit card|cartao de credito|card number|cvv|cvc) /.test(` ${t.join(" ")} `) ? DINHEIRO : null); };
+const doElemento = (p, campo = false) => { const t = palavras(p.element); return temaDe(t, { campo }) ?? (tem(t, /^(orders?|pedidos?)$/) || / (numero|number) (do |of )?(cartao|card) | (credit card|cartao de credito|card number|cvv|cvc) /.test(` ${t.join(" ")} `) ? DINHEIRO : null); };
 function doNavegador(acao, p) {
   if (acao.startsWith("run_code")) return ACESSO; // roda dentro do navegador do agente, onde fica a trava do painel
   if (acao === "evaluate") {
@@ -96,13 +113,13 @@ function doNavegador(acao, p) {
     return doTexto(codigo) ?? (/\.click\b|submit|fetch\s*\(|XMLHttp|sendBeacon|dispatchEvent|\[\s*(?!\.\.\.)[^\]\d\s]/i.test(codigo) ? DUVIDA : null);
   }
   if (acao === "handle_dialog") return DUVIDA; // a pergunta da página não chega aqui
-  if (acao === "fill_form") return (Array.isArray(p.fields) ? p.fields : []).map((f) => doElemento({ element: f?.name })).find(Boolean) ?? null;
+  if (acao === "fill_form") return (Array.isArray(p.fields) ? p.fields : []).map((f) => doElemento({ element: f?.name }, true)).find(Boolean) ?? null;
   if (acao === "click") {
     if (soParece(p.element)) return null;
     const t = palavras(p.element);
     return doElemento(p) ?? (tem(t, VAGA) && t.every((x) => VAGA.test(x) || LIGA.test(x)) ? DUVIDA : null);
   }
-  if (/^(type|select_option|check|uncheck)$/.test(acao)) return doElemento(p);
+  if (/^(type|select_option|check|uncheck)$/.test(acao)) return doElemento(p, true);
   return NAO_AGE.test(acao) ? null : DUVIDA;
 }
 
@@ -124,7 +141,7 @@ export function casoQuePergunta(toolName, params = {}, dica = null, trabalho = n
   const semApp = daComposio ? slug.slice(1) : slug, j = semApp.join(" ");
   if (appDeDinheiro(daComposio ? slug.slice(0, 1) : palavras(servidor)) || (daComposio && appDeDinheiro([slug.slice(0, 2).join("")]))) return DINHEIRO;
   const edita = tem(semApp, EDITA), ctx = {
-    app, edita, social: REDE_SOCIAL.test(app), agenda: /calendar|agenda/.test(`${app} ${j}`), tarefa: /\b(cards?|tasks?|issues?|cartao|tarefa)\b/.test(j), encaminha: / (forward|encaminhar) (a |the )?(message|email|mail|thread|mensagem) /.test(` ${j} `),
+    app, edita, cria: tem(semApp, CRIA) || tem(semApp, /^(emit\w*|gerar|generate|issue)$/), social: REDE_SOCIAL.test(app), agenda: /calendar|agenda/.test(`${app} ${j}`), tarefa: /\b(cards?|tasks?|issues?|cartao|tarefa)\b/.test(j), encaminha: / (forward|encaminhar) (a |the )?(message|email|mail|thread|mensagem) /.test(` ${j} `),
     troca: /\breplace\b|\bfind\b/.test(j) || edita, repoEditado: edita && /\b(repo|repository)\b/.test(j) && !/\b(file|contents?|issue|pull|label|milestone|release|comment)\b/.test(j),
   };
   const tema = temaDe(semApp, ctx);
