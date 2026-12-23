@@ -3863,6 +3863,8 @@ test("CI vermelho a cada PR, com o Dev mudando o código: as voltas somam entre 
     if (c.estado === "travou") break;
     assert.equal(c.volta, i + 1, `volta ${i + 1}`);
     // Em máquina lenta a vaga ainda não soltou no primeiro tique; no painel o seguinte pega o card.
+    // O CI do sha novo ainda não rodou: o vermelho antigo, lido de novo num tique a mais, contaria outra volta.
+    if (c.estado !== "pr-pronta") gh.s.runs = [];
     for (let n = 0; n < 3 && c.estado !== "pr-pronta"; n++) {
       await m.esteira.tique(relogio.passo());
       await m.esteira.ocioso();

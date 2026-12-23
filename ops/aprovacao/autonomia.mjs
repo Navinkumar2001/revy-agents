@@ -8,6 +8,9 @@
 // alcança, o banco inclusive: para ele nem os três casos valem.
 //
 // Vale igual no gateway (ops/agente/plugin) e no Claude Code (aprovacao-hook.mjs, rotina-hook.mjs), por semPerguntar (aprovacao.mjs).
+// O turno que só lê (o chat das tarefas, a rotina que nasceu nele e o agente que ele chama; ops/agente/delegacao.mjs, turnoSoLe) usa
+// `soLendo()`: ali nem o agente ligado nem o "Sempre deixar" valem.
+//
 // Nada fica guardado entre chamadas: desligar vale na ação seguinte, no meio do turno. Banco fora ou sem a migração, agente
 // desconhecido ou corrente que não deu para ler: pergunta.
 import { agenteDaEntrada, lerAgentes, pessoaDaEntrada } from "../agente/agentes.mjs";
@@ -16,7 +19,7 @@ import { chaveDoAgente, SOZINHO } from "./autonomia-banco.mjs";
 import { contaDaAcao } from "./conta-da-acao.mjs";
 import { dicaDaTool } from "./dicas.mjs";
 import { perguntaALer } from "./tres-casos-comando.mjs";
-import { casoQuePergunta, casoSemCartao } from "./tres-casos.mjs";
+import { casoQuePergunta, casoSemCartao, navegadorAge } from "./tres-casos.mjs";
 
 // O nome da ação na lista do "Sempre deixar": sem a entrada no nome do servidor, e em minúsculas (o gateway muda a caixa).
 export const nomeDaAcao = (toolName) => String(toolName ?? "").toLowerCase().replace(/^(composio|timesheet)_[a-z0-9-]+__/, "$1__");
@@ -80,6 +83,17 @@ export function criarAutonomia({ agentes, banco, contaDe = async () => null, dic
         const todos = agentes(), id = agenteDaEntrada(entrada);
         return Object.hasOwn(todos, id) && (await banco.estado([{ agente: id, nascido: String(todos[id].criadoEm ?? "") }])).ligados.size > 0;
       } catch { return perguntaALer(comando, trabalho, { soLink: true }); }
+    },
+    /**
+     * A mesma, para o turno que só lê: nada passa sem o "sim", e o cartão não oferece "Sempre deixar". Pergunta também por toda ação na
+     * página do navegador e pela ferramenta sem cartão dos três casos, com o agente ligado ou não.
+     */
+    soLendo() {
+      return {
+        ...this,
+        avaliar: async ({ entrada, toolName, params = {} }) => ({ passa: false, modo: null, sempre: false, conta: await contaDe({ entrada, toolName, params }).catch(() => null) }),
+        perguntaAMais: async ({ toolName, params = {} }) => navegadorAge(toolName, params) || Boolean(casoSemCartao(toolName, params, dicaDe)),
+      };
     },
   };
 }

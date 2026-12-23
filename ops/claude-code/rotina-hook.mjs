@@ -35,9 +35,9 @@ function principal() {
       const comando = e.tool_input?.command;
       if (typeof comando !== "string" || !comando.trim()) return negar("rotina: comando ilegível.");
 
-      const [{ registroNoBanco }, { bancoPreguicoso }, { lerPessoas }, { lerAgentes, pessoaDaEntrada }, { autonomiaDe }, { naTabela }, { registrarUso, usoFalhou }, { lerCrons }] = await Promise.all([
+      const [{ registroNoBanco }, { bancoPreguicoso }, { lerPessoas }, { lerAgentes, pessoaDaEntrada }, { autonomiaDe }, { naTabela }, { registrarUso, usoFalhou }, { lerCrons }, { turnoSoLe }] = await Promise.all([
         import("../aprovacao/aprovacao.mjs"), import("../comum/banco.mjs"), import("../pessoas/pessoa.mjs"), import("../agente/agentes.mjs"),
-        import("../aprovacao/autonomia.mjs"), import("../aprovacao/autonomia-banco.mjs"), import("../operacao/uso.mjs"), import("../aprovacao/crons.mjs"),
+        import("../aprovacao/autonomia.mjs"), import("../aprovacao/autonomia-banco.mjs"), import("../operacao/uso.mjs"), import("../aprovacao/crons.mjs"), import("../agente/delegacao.mjs"),
       ]);
       if (e.hook_event_name === "PostToolUseFailure") { await usoFalhou(raiz, e.tool_use_id); return process.exit(0); }
       const pastas = [cwd, ...(cabeca ? [cabeca] : [])];
@@ -46,7 +46,8 @@ function principal() {
       // `cwd` do JSON: a pasta em que o Claude Code diz que o terminal está agora, de onde sai o caminho relativo. Fora das do trabalho
       // (`deFora`), o agente ligado pergunta tudo.
       const dentro = e.cwd === undefined || (pastaValida(e.cwd) && leitorDoTrabalho({ pastas, cwd, raiz })(e.cwd));
-      const autonomia = autonomiaDe({ raiz, banco: naTabela(banco), trabalho: { pastas, cwd: dentro ? e.cwd ?? cwd : cwd, deFora: !dentro } });
+      const doAgente = autonomiaDe({ raiz, banco: naTabela(banco), trabalho: { pastas, cwd: dentro ? e.cwd ?? cwd : cwd, deFora: !dentro } });
+      const autonomia = turnoSoLe(raiz, entrada, sessao) ? doAgente.soLendo() : doAgente;
       const aoPassar = ({ toolName, params, passou, conta }) => registrarUso(raiz, { pessoa: pessoaDaEntrada(entrada), tipo: "tool", alvo: toolName, modo: "escrita", resultado: "ok", args: params, passou, conta, destino: alvo ? `${alvo.slug}#${alvo.numero}` : null, chamada: e.tool_use_id });
       const esperar = (o) => esperarAprovacao({ registro: registroNoBanco(banco), autonomia, aoPassar, entrada, sessao, pessoas: lerPessoas(raiz), lerAgentes: () => lerAgentes(raiz), lerCrons: () => lerCrons(raiz), raiz, ...o });
       const r = await decidirComando({ comando, alvo, pastas, cwd, sessao, cron, esperar, conferir: (texto) => autonomia.leituraPergunta({ entrada, comando: texto }) });

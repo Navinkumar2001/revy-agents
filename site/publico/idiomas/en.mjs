@@ -2854,6 +2854,8 @@ export default {
   "O plano aparece aqui quando ficar pronto.": "The plan shows up here when it's ready.",
   "Partes": "Parts",
   "Ver o plano inteiro": "See the full plan",
+  "Ver o plano novo": "See the new plan",
+  "O plano mudou. Leia de novo antes de aprovar.": "The plan changed. Read it again before you approve.",
   "Olhando agora": "Looking now",
   "Grave": "Serious",
   "Testando agora": "Testing now",

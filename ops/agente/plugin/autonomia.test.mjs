@@ -286,3 +286,38 @@ test("chamado por outro agente, vale o mais restrito dos dois", { skip: semBanco
   assert.equal(quemEspera(ws, `ana--${AG}`, sessao), null);
   assert.deepEqual(gateway(ws, banco, [["before_tool_call", dentro, evento("d")]]), [true]);
 });
+
+test("o chat das tarefas só lê: a conversa, o agente que ele chama e quem está no meio perguntam, com \"Age sozinho\" e \"Sempre deixar\"; com o chat desligado, nada muda", { skip: semBanco, timeout: 300000 }, async (t) => {
+  const merge = (ent, n) => ({ toolName: `composio_${ent}__GITHUB_MERGE_A_PULL_REQUEST`, params: { owner: "zq", repo: "site", pull_number: n }, toolCallId: `m${n}` }), le = { toolName: "composio_ana__GITHUB_GET_A_REPOSITORY", params: { owner: "zq", repo: "site" }, toolCallId: "l1" };
+  const clique = (n) => normalizado("playwright__browser_click", { element: `Merge pull request ${n}` }), olha = normalizado("playwright__browser_snapshot"), CHAMADO = "outro-9", MEIO = "meio-3";
+  for (const chat of [false, true]) for (const como of ["nada", "sozinho", "sempre"]) {
+    const banco = await bancoDeTeste(t, { migrado: true }), ws = montar(t, { contas: ["ca_git"] }), ler = join(ws, "config", "agentes.json");
+    writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: { desenvolvedor: true } }));
+    writeFileSync(ler, JSON.stringify({ agentes: { [AG]: { nome: "Zq", contas: ["ca_git"], esteira: { etapas: {}, chat } }, [CHAMADO]: { nome: "O", contas: ["ca_git"] }, [MEIO]: { nome: "M", contas: [] } } }));
+    salvarDonas(ws, { migrado: true, pendentes: [], contas: { ca_git: { toolkit: "github", dona: "ana", apelido: "Git" } } });
+    for (const a of [AG, CHAMADO, MEIO]) {
+      if (como === "sozinho") await ligar(banco, a);
+      if (como === "sempre") await banco.consultar("insert into autonomia_sempre (agente, nascido, conta, acao, por) values ($1, '', 'ca_git', 'composio__github_merge_a_pull_request', 'ana')", [a]);
+    }
+    // O que delegar() grava: `origem` começou a conversa, `esperando` é a corrente até quem perguntou.
+    const chamado = (origem, esperando, n) => {
+      const chave = `agent:ana--${origem}:explicit:${n}2222222-2222-4333-8444-555555555555`, sessao = sessaoDaDelegacao(chave, CHAMADO), pasta = pastaDasDelegacoes(ws, "ana", CHAMADO);
+      mkdirSync(join(pasta, "sessoes"), { recursive: true });
+      writeFileSync(join(pasta, "sessoes", `${sessao}.chave`), esperando ? chave : "torto");
+      writeFileSync(join(pasta, `${n}3333333-2222-4333-8444-555555555555.pedido.json`), JSON.stringify({ agente: CHAMADO, quem: esperando?.at(-1), sessao, ...(esperando?.length > 1 && { pai: CONVERSA }), corrente: { id: "a".repeat(32), esperando, ancestrais: esperando?.length > 1 ? [CONVERSA] : [] } }));
+      return { ...painel, agentId: `ana--${CHAMADO}`, sessionKey: `agent:ana--${CHAMADO}:explicit:${sessao}`, sessionId: sessao, runId: `r${n}` };
+    };
+    const fora = { ...painel, agentId: `ana--${CHAMADO}`, sessionKey: `agent:ana--${CHAMADO}:explicit:${CONVERSA}` };
+    const quem = [painel, chamado(AG, [AG], 1), chamado(MEIO, [MEIO, AG], 2), chamado(MEIO, null, 3), chamado(MEIO, [MEIO], 4), fora, chamado(MEIO, [MEIO], 5)];
+    rmSync(join(pastaDasDelegacoes(ws, "ana", CHAMADO), "53333333-2222-4333-8444-555555555555.pedido.json")); // o pedido some depois de 10 min
+    const barrou = gateway(ws, banco, quem.flatMap((ctx, i) => [["before_tool_call", ctx, merge("ana", i)], ["before_tool_call", ctx, clique(i)], ["before_tool_call", ctx, le], ["before_tool_call", ctx, olha]]));
+    const livre = como === "nada", caso = `chat ${chat}, ${como}`, so = (i) => barrou.slice(i * 4, i * 4 + 4);
+    // [conversa, chamado, no meio, origem ilegível]: gravar e clicar perguntam; ler e olhar passam.
+    for (const i of [0, 1, 2]) assert.deepEqual(so(i), chat ? [true, true, false, false] : [livre, false, false, false], `${caso}: ${i}`);
+    assert.deepEqual(so(3), [true, chat, false, false], `${caso}: origem ilegível`);
+    assert.deepEqual(so(6), [true, chat, false, false], `${caso}: sabe-se quem começou, não quem está no meio`);
+    // Quem não tem nada com o chat segue como sempre.
+    for (const i of [4, 5]) assert.deepEqual(so(i), [livre, false, false, false], `${caso}: ${i}`);
+    assert.ok(!chat || (await pedidos(banco)).filter((p) => p.sessao === CONVERSA && p.agente === `ana--${AG}`).every((p) => !p.sempre), "o cartão do chat não oferece \"Sempre deixar\"");
+  }
+});

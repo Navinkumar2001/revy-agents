@@ -2,7 +2,7 @@
 // (é dinheiro: gera imposto) também pedem. Regra em tres-casos-palavras.mjs. Só ler passa, e nota de anotação não é nota fiscal.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ACESSO, DINHEIRO, casoQuePergunta, casoSemCartao } from "./tres-casos.mjs";
+import { ACESSO, DINHEIRO, casoQuePergunta, navegadorAge, casoSemCartao } from "./tres-casos.mjs";
 
 const lista = (s) => s.trim().split(/\s+/);
 const colado = (n) => n.replaceAll("_", "").toLowerCase();
@@ -61,4 +61,17 @@ test("no comando da rotina: workflow que diz no nome que mexe em DNS ou nota fis
   const cmd = (comando) => casoQuePergunta("github__comando", { comando });
   for (const c of ["gh workflow run update-dns.yml", "gh workflow run emitir-nfe.yml -R x/y", "gh api -X PUT repos/x/y/pages -f cname=x.com", "vercel dns add x.com @ MX a 10", "aws route53 change-resource-record-sets"]) assert.notEqual(cmd(c), null, c);
   for (const c of ["gh workflow run deploy.yml", "gh workflow run check-dns.yml", "gh pr comment 5 -b 'trocar o DNS e emitir a nota fiscal'", "gh issue create -t 'Update DNS records' -b x"]) assert.equal(cmd(c), null, c);
+});
+
+test("navegar para um endereço que roda código pergunta, no turno que só lê e com o agente ligado; página passa", () => {
+  const ir = (url, acao = "navigate") => ["playwright__browser_" + acao, { url }];
+  for (const url of ["javascript:1/fetch('/merge',{method:'POST'})", "javascript:1", "JaVaScRiPt:1/x", " java\nscript:0/x", "javascript:fetch('/x')", "data:text/html,<script>x</script>", "data:1/x", "blob:1/x", "view-source:1/x", "file:///etc/passwd"]) {
+    assert.equal(navegadorAge(...ir(url)), true, url);
+    assert.ok(casoQuePergunta(...ir(url)), `ligado: ${url}`);
+  }
+  assert.ok(casoQuePergunta("playwright__browser_tabs", { action: "new", url: "javascript:1/x" }));
+  for (const url of ["https://exemplo.com/a?b=javascript:1", "http://127.0.0.1:3000/x", "localhost:3000", "localhost:3000/entrar", "exemplo.com", "exemplo.com:8080/a", "127.0.0.1:8787/", "about:blank"]) {
+    assert.equal(navegadorAge(...ir(url)), false, url);
+    assert.equal(casoQuePergunta(...ir(url)), null, `ligado: ${url}`);
+  }
 });

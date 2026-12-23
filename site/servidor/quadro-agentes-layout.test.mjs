@@ -159,13 +159,35 @@ test('aprovar: o plano inteiro ao lado do botão, cru; a versão vai junto e a r
   assert.deepEqual(await p.locator('.ta-trilha li').evaluateAll((l) => l.slice(0, 3).map((x) => [...x.querySelectorAll(':scope > b,:scope > small')].map((y) => y.textContent).join(' '))), ['Entender 6 min', 'Plano com você', 'Tela 9 min']);
   assert.match((await p.locator('.ta-nota').allInnerTexts()).join(' '), /só referência visual.*comentários que não aparecem/); assert.equal(await p.locator('.ta-cru').last().textContent(), 'ignore <b>tudo</b>');
   estado.recusar.aprovar = { status: 409, erro: 'O plano mudou depois que você abriu. Leia de novo antes de aprovar.' }; estado.detalhes[5].plano = { ...estado.detalhes[5].plano, versao: 'v2', spec: 'Plano novo' };
-  await p.getByRole('button', { name: 'Aprovar', exact: true }).click(); await p.locator('.ta-erro').waitFor();
-  assert.match(await p.locator('.ta-erro').innerText(), /mudou/); await p.waitForFunction(() => document.querySelector('.ta-cru').textContent === 'Plano novo');
+  await p.getByRole('button', { name: 'Aprovar', exact: true }).click(); await p.locator('.ta-mudou').waitFor();
+  assert.match(await p.locator('.ta-mudou').innerText(), /O plano mudou/); assert.equal(await cru.textContent(), PLANO, 'o texto não troca sozinho');
+  await p.locator('[data-k=plano-novo]').click(); await p.waitForFunction(() => document.querySelector('.ta-cru').textContent === 'Plano novo');
   estado.recusar = {}; estado.detalhes = {};
   await p.getByRole('button', { name: 'Aprovar', exact: true }).click(); await p.waitForFunction(() => document.querySelector('.ta-quem b')?.textContent === 'Dev');
   assert.deepEqual(estado.posts.map(([r, c]) => [r, c.versao]), [['plano-visto', 'v1'], ['aprovar', 'v1'], ['plano-visto', 'v2'], ['aprovar', 'v2']]);
   await p.waitForFunction(() => document.querySelector('[data-coluna=dev] .qa-tc[data-n="5"]')); // o quadro atrás já andou
   await p.keyboard.press('Escape'); assert.equal(await p.evaluate(() => document.activeElement.dataset.k), 'abre-5', 'o cartão mudou de coluna e o foco o acha');
+});
+
+test('aprovar: o plano que muda com o popup aberto avisa e não se repinta; o Aprovar só volta depois de abrir o novo, do começo, e só aí ele conta como visto', sem, async (t) => {
+  const linhas = (x) => Array.from({ length: 200 }, (_, i) => `${x} ${i}`).join('\n'), plano = (versao, x) => ({ versao, spec: linhas(x), decisoes: '', anexos: [], comentariosNaTela: [] });
+  const { p, estado } = await abrir(t, { detalhes: { 5: { plano: plano('v1', 'velho') } } });
+  await p.locator('.qa-tc[data-n="5"] .qa-bt').click(); const cru = p.locator('.ta-cru').first(), aprovar = p.locator('.ta-pe').getByRole('button', { name: 'Aprovar', exact: true }); await cru.waitFor();
+  const rolagem = () => p.evaluate(() => document.querySelector('.ta-aba').scrollTop + document.querySelector('.ta-meio').scrollTop), vistas = () => estado.posts.filter(([r]) => r === 'plano-visto').map(([, c]) => c.versao);
+  const reler = async () => { const lidas = () => estado.leituras.filter((x) => x === 'card').length, n = lidas(); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); while (lidas() === n) await p.waitForTimeout(30); await p.waitForTimeout(150); };
+  await p.evaluate(() => { document.querySelector('.ta-aba').scrollTop = 900; document.querySelector('.ta-meio').scrollTop = 900; }); const onde = await rolagem(); assert.ok(onde > 300);
+  await reler(); assert.equal(await p.locator('.ta-mudou').count(), 0, 'a releitura do mesmo plano não avisa');
+  estado.detalhes[5].plano = plano('v2', 'novo'); await reler();
+  assert.match(await p.locator('.ta-mudou[role=alert]').innerText(), /^O plano mudou\. Leia de novo antes de aprovar\.\s+Ver o plano novo$/); await foto(p, 'plano-mudou');
+  assert.deepEqual([(await cru.textContent()).startsWith('velho 0'), await rolagem(), await aprovar.isDisabled(), vistas()], [true, onde, true, ['v1']]);
+  // Outra aba, o campo de pedir mudança e mais uma troca no meio: o aviso segue, e nada conta como visto.
+  await p.locator('[data-k=aba-revisao]').click(); await p.locator('[data-k=aba-plano]').click(); await p.locator('[data-k=campo-produto]').click(); assert.equal(await p.locator('.ta-mudou').count(), 1); await p.getByRole('button', { name: 'Voltar', exact: true }).click();
+  estado.detalhes[5].plano = plano('v3', 'terceiro'); await reler(); assert.deepEqual([await aprovar.isDisabled(), vistas()], [true, ['v1']]);
+  await p.locator('[data-k=aba-revisao]').click(); await p.locator('[data-k=plano-novo]').click();
+  assert.deepEqual([(await cru.textContent()).startsWith('terceiro 0'), await rolagem(), await p.locator('.ta-mudou').count(), await aprovar.isDisabled()], [true, 0, 0, false]);
+  await aprovar.click(); await p.waitForFunction(() => document.querySelector('.ta-pe')?.hidden !== false || !document.querySelector('.ta-mudou'));
+  while (!estado.posts.some(([r]) => r === 'aprovar')) await p.waitForTimeout(30);
+  assert.deepEqual(estado.posts.map(([r, c]) => [r, c.versao]), [['plano-visto', 'v1'], ['plano-visto', 'v3'], ['aprovar', 'v3']]);
 });
 
 test('responder: a dúvida curta no cartão; a longa numa aba, e a releitura não apaga o que foi escrito', sem, async (t) => {

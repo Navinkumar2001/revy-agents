@@ -89,10 +89,11 @@ export async function publicar(raiz, card, { sincronizar, tentativas = 3, pausaM
 const LINHA = (campo) => new RegExp(`^${campo}:[ \\t]*\`(.*)\`[ \\t]*$`, "m");
 const arquivoInstrucoes = (raiz, projeto) => join(raiz, "Projects", exigirProjeto(projeto), "INSTRUCOES.md");
 
-export function lerComandos(raiz, projeto) {
-  if (projeto == null) return { checagem: "", preparo: "" };
+// `arquivo`: as instruções que o dono aprovou, na tarefa do chat (plano-do-dono.mjs); null é sem instruções. Sem ele, valem as do projeto.
+export function lerComandos(raiz, projeto, arquivo = undefined) {
+  if (projeto == null || arquivo === null) return { checagem: "", preparo: "" };
   let texto = "";
-  try { texto = readFileSync(arquivoInstrucoes(raiz, projeto), "utf8"); } catch { /* sem arquivo: tudo vazio */ }
+  try { texto = readFileSync(arquivo ?? arquivoInstrucoes(raiz, projeto), "utf8"); } catch { /* sem arquivo: tudo vazio */ }
   return { checagem: texto.match(LINHA("Checagem"))?.[1] ?? "", preparo: texto.match(LINHA("Preparo"))?.[1] ?? "" };
 }
 

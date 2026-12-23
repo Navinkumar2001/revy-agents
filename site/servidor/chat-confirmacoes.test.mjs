@@ -225,7 +225,8 @@ comBanco("o dono aprova tudo o que o Dev é mandado a ler: as decisões e os ane
   await ate(() => p.chamadas.some((x) => x.etapa === "dev"));
   // O que o pedido do Dev manda ler da pasta do card é o que o popup mostrou.
   const lidos = [...p.chamadas.find((x) => x.etapa === "dev").texto.replaceAll("\\", "/").matchAll(new RegExp(`/esteira/${c.numero}/((?:anexos/)?[\\w-]+\\.\\w+)`, "g"))].map((x) => x[1]);
-  assert.deepEqual([...new Set(lidos)].sort(), ["anexos/foto.png", "anexos/outro.md", "decisoes.md", "design.html", "spec.md"]);
+  assert.deepEqual([...new Set(lidos)].sort(), ["anexos/foto.png", "anexos/outro.md", "decisoes.md", "design.html", "instrucoes-aprovadas.md", "spec.md"]);
+  assert.equal(readFileSync(join(pasta, "instrucoes-aprovadas.md"), "utf8"), visto.instrucoes);
 });
 
 comBanco("sem o número da tarefa a ordem curta pede confirmação, mesmo logo depois do aviso dela", async (t, banco) => {

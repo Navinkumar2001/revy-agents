@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ehLeituraComposio } from "./aprovacao.mjs";
-import { ACESSO, APAGAR, DINHEIRO, DUVIDA, casoQuePergunta } from "./tres-casos.mjs";
+import { ACESSO, APAGAR, DINHEIRO, DUVIDA, casoQuePergunta, navegadorAge } from "./tres-casos.mjs";
 
 const comp = (slug, params, dica) => casoQuePergunta(`composio_ana__${slug}`, params, dica);
 const mcp = (nome, params, dica) => casoQuePergunta(`zq__acao_${nome}`, params, dica);
@@ -129,6 +129,15 @@ test("navegador: enviar passa; comprar, apagar, senha, confirmação vaga e cód
   assert.equal(nav("fill_form", { fields: [{ name: "Nova senha" }] }), ACESSO);
   assert.equal(nav("handle_dialog", { accept: true }), DUVIDA); assert.equal(nav("run_code_unsafe", {}), ACESSO);
   assert.equal(nav("evaluate", { function: "() => document.querySelector('a').click()" }), DUVIDA);
+});
+
+test("turno que só lê: na página, navegar e olhar passam; o resto age, também o que o Playwright ganhar depois", () => {
+  const age = (acao, p) => navegadorAge(`playwright__browser_${acao}`, p);
+  for (const url of ["https://github.com/a/b", "http://localhost:3000", "localhost:3000/x", "exemplo.com", "about:blank"]) assert.equal(age("navigate", { url }), false, url);
+  for (const url of ["javascript:alert(1)", " java\nscript:alert(1)", "JavaScript:void 0", "data:text/html,<form>", "file:///etc/passwd", "view-source:x"]) assert.equal(age("navigate", { url }), true, url);
+  for (const [a, p] of [["snapshot"], ["take_screenshot"], ["hover", { element: "x" }], ["tabs", { action: "list" }], ["console_messages"], ["handle_dialog", { accept: false }]]) assert.equal(age(a, p), false, a);
+  for (const a of ["click", "type", "fill_form", "press_key", "select_option", "check", "drag", "evaluate", "run_code_unsafe", "file_upload", "handle_dialog", "mouse_click_xy", "nova_acao"]) assert.equal(age(a, {}), true, a);
+  assert.equal(navegadorAge("composio_ana__GMAIL_SEND_EMAIL"), false);
 });
 
 test("comando da rotina de evento: comentar e juntar passam; apagar, forçar, acesso e o que não dá para ler pedem", () => {

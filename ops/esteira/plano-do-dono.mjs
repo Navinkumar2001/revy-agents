@@ -4,8 +4,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pastaEsteira } from "../comum/caminhos.mjs";
-import { falasDoDono, pendentes, textoDaVolta, ultimoRetorno } from "./etapas.mjs";
-import { instrucoesDoProjeto } from "./pasta.mjs";
+import { soVisivel } from "../comum/invisivel.mjs";
+import { gravarAtomico } from "../comum/util.mjs";
+import { nasceuNoChat } from "./cards.mjs";
+import { CONFERENCIAS, falasDoDono, pendentes, textoDaVolta, ultimoRetorno } from "./etapas.mjs";
+import { instrucoesDoProjeto, pastaDeTrabalho } from "./pasta.mjs";
 import { lerPlano, versaoDoPlano } from "./plano.mjs";
 
 // Os campos de pedidoDaEtapa e pedidoDeContinuacao (etapas.mjs), e os do card que eles leem. `plano`: a parte daqui em que o dono o lê.
@@ -42,17 +45,37 @@ function oQueODonoDisse(lidos) {
 
 const ler = (arquivo) => { try { return arquivo ? readFileSync(arquivo, "utf8") : null; } catch { return null; } };
 
+// No card do chat, o que a tela não desenha sai dos dois lados: daqui e do que a etapa recebe (textoDaEtapa e instrucoesDaEtapa). Os arquivos do
+// plano já foram limpos quando a etapa os fechou (limparPlano).
+const comoSeLe = (card) => (nasceuNoChat(card) ? (x) => (typeof x === "string" ? soVisivel(x) : x) : (x) => x);
+export const textoDaEtapa = (card, texto) => comoSeLe(card)(texto);
+
 /** { titulo, pedido: { texto, de, rotina? }, arquivos, anexos, instrucoes, falas, voltas }. `lidos`: os eventos do card, todos. Só lê: não cria a pasta. */
 export function planoDoDono({ raiz, card, lidos }) {
+  const lido = comoSeLe(card);
   return {
-    titulo: card.titulo, pedido: { texto: card.pedido ?? "", ...origemDoPedido(card, lidos) }, ...lerPlano(join(pastaEsteira(raiz), String(card.numero))),
-    instrucoes: ler(instrucoesDoProjeto(raiz, card.projeto)), falas: oQueODonoDisse(lidos), voltas: textoDaVolta(ultimoRetorno(lidos)),
+    titulo: lido(card.titulo), pedido: { texto: lido(card.pedido ?? ""), ...origemDoPedido(card, lidos) }, ...lerPlano(join(pastaEsteira(raiz), String(card.numero))),
+    instrucoes: lido(ler(instrucoesDoProjeto(raiz, card.projeto))), falas: oQueODonoDisse(lidos).map(lido), voltas: lido(textoDaVolta(ultimoRetorno(lidos))),
   };
 }
 
-/** A versão que o popup mostrou por último a esta pessoa, se ainda é a de agora; senão null. */
-export function versaoVista({ raiz, card, lidos, pessoa = card.pessoa }) {
-  const versao = lidos.findLast((e) => e.tipo === "plano-visto" && e.dados?.pessoa === pessoa)?.dados.versao;
+// As instruções do projeto podem mudar depois do sim, e a tarefa do chat vale pelo que o dono leu: o Aprovar guarda o texto delas no evento
+// `aprovado`, e o Dev, quem confere e a checagem leem uma cópia na pasta do card. Ela é refeita do evento a cada leitura: a etapa que mexer
+// nela não muda o que a seguinte recebe. O card que não nasceu no chat, o do modo rápido (sem plano) e as etapas do plano leem as do projeto.
+const COPIA = "instrucoes-aprovadas.md";
+export function instrucoesDaEtapa({ raiz, card, lidos, etapa }) {
+  const aprovadas = nasceuNoChat(card) && card.exigePlano !== true && ["dev", ...CONFERENCIAS].includes(etapa) ? lidos.findLast((e) => e.tipo === "aprovado")?.dados?.instrucoes : undefined;
+  if (aprovadas === undefined) return instrucoesDoProjeto(raiz, card.projeto);
+  if (aprovadas === null) return null;
+  const arquivo = join(pastaDeTrabalho(raiz, card.numero), COPIA);
+  if (ler(arquivo) !== aprovadas) gravarAtomico(arquivo, aprovadas);
+  return arquivo;
+}
+
+/** A versão que o popup mostrou por último a esta pessoa, se ainda é a de agora; senão null. `pessoa`: quem fala, que pode não ser a dona do card. */
+export function versaoVista({ raiz, card, lidos, pessoa }) {
+  const versao = pessoa && lidos.findLast((e) => e.tipo === "plano-visto" && e.dados?.pessoa === pessoa)?.dados.versao;
   return versao && versao === versaoDoPlano(planoDoDono({ raiz, card, lidos })) ? versao : null;
 }
+export const PLANO_MUDOU = "O plano mudou depois que você abriu. Leia de novo antes de aprovar.";
 export const ABRA_O_PLANO = (numero) => `Abra o plano da tarefa #${numero} para ler e aprovar.`;
