@@ -226,6 +226,51 @@ test('o que está rodando não veio: o aviso não fala de VPS e fica na linha do
   assert.equal(await p.locator('#vps-linha').textContent(), 'Não deu para ler o que está rodando.');
 });
 
+// A máquina demora para dizer o que está rodando: os cards não esperam por isso, nem pelo nome do agente.
+test('primeira abertura: esqueleto com as três raias no lugar; os cards entram sem esperar "Também rodando" nem o agente', sem, async (t) => {
+  const srv = await subir(t);
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
+  const ctx = await navegador.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }); t.after(() => ctx.close());
+  const [nome, valor] = srv.cookie.split('='); await ctx.addCookies([{ name: nome, value: valor, url: srv.url }]);
+  const p = await ctx.newPage(), solta = {}, portao = (k) => new Promise((ok) => { solta[k] = ok; });
+  const portoes = { cards: portao('cards'), vps: portao('vps'), agente: portao('agente') };
+  await p.route('**/api/esteira/cards*', async (r) => { await portoes.cards; await r.fulfill({ json: { cards: CARDS } }); });
+  await p.route('**/api/esteira/vps', async (r) => { await portoes.vps; await r.fulfill({ json: VPS }); });
+  await p.route('**/api/agentes?id=*', async (r) => { await portoes.agente; await r.continue(); });
+  await p.goto(srv.url + '/quadro?agente=desenvolvedor-2', { waitUntil: 'commit' });
+  const caixas = (alvo) => p.locator(`${alvo} .coluna`).evaluateAll((l) => l.map((n) => { const r = n.getBoundingClientRect(); return [n.querySelector('h2 span').textContent, ...[r.x, r.y, r.width, r.height].map(Math.round)]; }));
+  await p.locator('#quadro-osso').waitFor({ state: 'visible' }); await p.evaluate(() => document.fonts.ready);
+  const osso = await caixas('#quadro-osso');
+  assert.deepEqual(osso.map((c) => c[0]), ['Com você', 'Trabalhando', 'Na fila']);
+  assert.equal(await p.locator('#quadro-osso').getAttribute('aria-hidden'), 'true');
+  solta.cards();
+  await p.locator('#colunas .card').first().waitFor();
+  assert.equal(await p.locator('#quadro-osso').isVisible(), false);
+  assert.deepEqual(await caixas('#colunas'), osso, 'as raias de verdade ficam onde o esqueleto estava');
+  assert.equal(await p.locator('#vps-linha').isVisible(), false);
+  assert.equal(await p.locator('#quadro').getAttribute('aria-busy'), null);
+  await p.locator('#colunas .card').first().evaluate((n) => { n.dataset.marca = '1'; });
+  solta.vps();
+  await p.locator('#vps-linha').waitFor({ state: 'visible' });
+  assert.equal(await p.locator('#colunas .card[data-marca="1"]').count(), 1, 'a linha entra sem refazer as raias');
+  solta.agente();
+  await p.waitForFunction(() => document.title.includes('Desenvolvedor'));
+});
+
+test('primeira leitura que falha: o esqueleto sai e fica o erro; Tentar de novo não espera a outra leitura', sem, async (t) => {
+  const { p, estado, url } = await abrir(t);
+  estado.falhar = true;
+  await p.route('**/api/esteira/vps', () => { /* nunca responde */ });
+  await p.evaluate(async () => { for (const n of await caches.keys()) await caches.delete(n); });
+  await p.goto(url + '/quadro?agente=desenvolvedor-2');
+  await p.locator('#quadro-erro').waitFor({ state: 'visible' });
+  assert.equal(await p.locator('#quadro-osso').isVisible(), false);
+  estado.falhar = false;
+  await p.locator('#quadro-tentar').click();
+  await p.locator('#colunas .card').first().waitFor();
+  assert.equal(await p.locator('#quadro-erro').isVisible(), false);
+});
+
 test('releitura que falha mostra o erro sem apagar o último quadro; Tentar de novo volta', sem, async (t) => {
   const { p, estado } = await abrir(t);
   estado.falhar = true;
