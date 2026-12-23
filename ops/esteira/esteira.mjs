@@ -2403,6 +2403,9 @@ export function criarEsteira({
     const lidos = new Map(await Promise.all([...presos].map(async (n) => [n, await lerCard(banco, n)])));
     const naOrdem = [...presos];
     if ([...lidos.values()].some((c) => c?.ordem != null)) naOrdem.sort((a, b) => lugarNaFila(lidos.get(a) ?? { numero: a }) - lugarNaFila(lidos.get(b) ?? { numero: b }));
+    // Quem esperou a vaga e a achou ocupada segura os de trás até o fim desta volta: ela pode liberar enquanto o próximo é lido, e ele
+    // passaria na frente. A vaga que liberou no meio já pediu outra volta (reabrirAgora), que começa por quem é a vez.
+    let naVez = false;
     for (const numero of naOrdem) {
       if (vivas.has(numero) || fechando(numero)) continue;
       const card = await lerCard(banco, numero);
@@ -2410,7 +2413,8 @@ export function criarEsteira({
         || (await situacao(numero, card.despacho)).pergunta) { presos.delete(numero); continue; }
       const espera = await respostasQueEsperam(numero);
       // Sem await daqui até a vaga do iniciar: a conferência vale.
-      if ((!espera && donoOcupado()) || vivas.has(numero) || fechando(numero)) continue;
+      if (!espera && (naVez || donoOcupado())) { naVez = true; continue; }
+      if (vivas.has(numero) || fechando(numero)) continue;
       const { texto = null } = espera ?? {};
       try { await iniciar(card, card.etapa, texto ? { retomar: true, texto, dono: card.despacho } : { retomar: card.retomar, dono: card.despacho }); presos.delete(numero); }
       catch (e) {
