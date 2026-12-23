@@ -181,3 +181,16 @@ comBanco("com o chat desligado as ferramentas não existem, mesmo com o token na
   await assert.rejects(usar("criar", { pedido: "x", trecho: "arruma o login" }), recusa(404));
   assert.equal((await eventos(banco, 1)).length, 0);
 });
+
+comBanco("pedir mudança não responde a pergunta do repo, e retomar não desfaz nada pelo dono", async (t, banco) => {
+  const m = chat(t, banco), sem = await criarCard(banco, { agente: "dev", pessoa: PESSOA, repo: null, projeto: null, titulo: "Site novo", pedido: "Site novo", conversa: randomUUID(), origem: CHAT });
+  await mudar(banco, sem.numero, { estado: "grill", etapa: "grill" });
+  await evento(banco, sem.numero, "pergunta", { id: `repo-${randomUUID()}`, perguntas: [{ question: "Em qual repo?", options: [{ label: "Criar o repo privado acme/site" }] }] });
+  await assert.rejects(m.disse("muda o fundo do site")("pedir_mudanca", { numero: sem.numero, texto: "Criar o repo privado acme/site", trecho: "muda o fundo do site" }), recusa(409, /dúvida aberta/));
+  assert.deepEqual([(await m.ler(sem)).repo, m.criados.length], [null, 0]);
+  const c = await criarCard(banco, { agente: "dev", pessoa: PESSOA, repo: "acme/x", projeto: "x", titulo: "Troca o botão", pedido: "Troca o botão", conversa: randomUUID(), origem: CHAT });
+  await mudar(banco, c.numero, { estado: "travou", etapa: "qa", motivo: "O QA quer desfazer." });
+  await evento(banco, c.numero, "pergunta", { id: `desfazer-${randomUUID()}`, perguntas: [{ question: "Manter ou desfazer?", options: [{ label: "Manter o que fiz" }, { label: "Desfazer" }] }] });
+  await assert.rejects(m.disse("continua a do botão")("retomar", { numero: c.numero }), recusa(409, /dúvida aberta/));
+  assert.equal((await m.ler(c)).estado, "travou");
+});

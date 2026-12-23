@@ -126,6 +126,11 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       return lista.at(-1)?.papel === "assistant" ? lista.at(-1).texto : null;
     } catch { return null; }
   };
+  // A dúvida aberta que muda algo por si: a do repo (pode criar um) e a de desfazer. Só o tarefa_responder a fecha, com as conferências dele.
+  async function semDuvidaAberta(t, c) {
+    const id = String((await rotas.ler("/api/esteira/card", consulta(c.conversa), { dono: t.pessoa })).perguntaAberta?.id ?? "");
+    if (/^(repo|desfazer)-/.test(id)) throw erro(409, `A tarefa #${c.numero} tem uma dúvida aberta. Mostre a dúvida ao dono e leve a resposta dele com tarefa_responder.`);
+  }
   // A fala do dono pede mesmo isto? Se não, a resposta da ferramenta é a pergunta a fazer. Cada pedido dele vale uma vez.
   async function exigirPedido(t, acao, card, candidatos, repo = null) {
     const chave = `${acao}:${card.numero}`;
@@ -209,6 +214,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       const c = await doDono(t, numero);
       if (typeof texto !== "string" || !texto.trim()) throw erro(400, "Falta dizer o que mudar.");
       if (!(await citou(t, trecho))) throw erro(409, SEM_TRECHO);
+      await semDuvidaAberta(t, c);
       const recado = `${texto.trim()}\n\n(O dono escreveu: "${trecho.trim()}")`;
       aoTocar(t, c.numero);
       if (c.estado === "spec-para-aprovar") await escrever(t, "mudar", { numero: c.numero, texto: recado, etapa: parte === "tela" ? "design" : "produto" });
@@ -223,6 +229,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     },
     async tarefa_retomar(t, { numero }) {
       const c = await doDono(t, numero);
+      await semDuvidaAberta(t, c);
       aoTocar(t, c.numero);
       await escrever(t, "retomar", { numero: c.numero });
       return { texto: `Retomei a tarefa #${c.numero}.` };
