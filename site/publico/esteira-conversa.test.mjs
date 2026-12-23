@@ -130,6 +130,11 @@ test('achadosHtml: nada grave, problemas para corrigir e nada a corrigir, no sin
   assert.match(texto(achadosHtml([grave('R1')])), /Conferência: 1 problema para corrigir/);
   assert.match(texto(achadosHtml([], { existe: true })), /Conferência: nada a corrigir/);
   assert.equal(achadosHtml([]), '');
+  const seg = { etapa: 'seguranca' };
+  assert.match(texto(achadosHtml([], { existe: true, ...seg })), /Segurança: nada a corrigir/);
+  assert.match(texto(achadosHtml([leve('S1')], seg)), /Segurança: nada grave, 1 observação/);
+  assert.match(texto(achadosHtml([grave('S1'), grave('S2')], seg)), /✗ Segurança: 2 problemas para corrigir/);
+  assert.match(achadosHtml([grave('S1')], seg), /class="es-recolhe es-review es-seguranca"/);
 });
 
 test('achadosHtml: aberto só com problema, que abre sozinho e mostra só eles; texto escapado', () => {
@@ -201,6 +206,7 @@ test('esperaDoCard: na fila ou entre etapas mostra trabalho; no limite diz a hor
   assert.deepEqual(esperaDoCard({ estado: 'na-fila', atualizado: antes(2) }, agora), { tipo: 'trabalhando', texto: 'Começando…' });
   assert.deepEqual(esperaDoCard({ estado: 'fazendo', atualizado: antes(900) }, agora), { tipo: 'trabalhando', texto: 'Começando…' });
   assert.equal(esperaDoCard({ estado: 'na-fila', atualizado: antes(200) }, agora).texto, 'Esperando a vez…');
+  assert.deepEqual(esperaDoCard({ estado: 'na-fila', atualizado: antes(200), esperandoCard: 12 }, agora), { tipo: 'trabalhando', texto: 'Esperando o card 12 terminar: os dois mexem nos mesmos arquivos.' });
   const limite = { estado: 'na-fila', motivo: 'limite da conta pessoal' };
   assert.deepEqual(esperaDoCard({ ...limite, retomarEm: new Date(2026, 11, 13, 9, 50).toISOString() }, agora), { tipo: 'volta', texto: 'O limite de uso acabou. Continuo sozinho às 09:50.' });
   assert.equal(esperaDoCard({ ...limite, retomarEm: new Date(2026, 11, 14, 9, 50).toISOString() }, agora).texto, 'O limite de uso acabou. Continuo sozinho em 14/12, às 09:50.');

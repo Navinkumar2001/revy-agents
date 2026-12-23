@@ -42,6 +42,8 @@ while an agent is browsing, you share the page with it.
 
 Whoever signs in to the dashboard as the owner can use those sessions. Prefer accounts you would lend to an assistant.
 
+Agents cannot open the dashboard in the browser, so none of them can approve its own actions.
+
 ## The Developer agent
 
 In **Settings › GitHub**, click **Sign in to GitHub** and paste the code on the page that opens. With Claude connected too,

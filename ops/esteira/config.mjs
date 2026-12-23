@@ -7,8 +7,8 @@ import { nivelDo } from "./nivel.mjs";
 
 export const ETAPAS = Object.freeze(["grill", "produto", "design", "dev", "qa", "review", "seguranca"]);
 export const ESTEIRA_PADRAO = Object.freeze({
-  etapas: Object.freeze({ grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: false }),
-  freios: Object.freeze({ voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 }),
+  etapas: Object.freeze({ grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: true }),
+  freios: Object.freeze({ voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 3 }),
 });
 // Quantos tickets do mesmo lote o Dev faz numa volta só (`freios.ticketsJuntos`, fora da tela e fora do padrão gravado: só
 // quem escreve à mão no agentes.json muda). Cada um é um subagente a mais na memória da VPS.
@@ -108,11 +108,11 @@ export function esforcoDaEtapa(card, etapa, { mecanico = false } = {}) {
   const medio = esforcos.indexOf("medium");
   return medio >= 0 && esforcos.indexOf(card.esforco) > medio ? "medium" : card.esforco;
 }
-// Grill, QA e review rodam no Sonnet; o dev fica no modelo do card. Só vale para o card no Claude Code da conta (sem modelo,
+// Grill, QA, review e segurança rodam no Sonnet; o dev fica no modelo do card. Só vale para o card no Claude Code da conta (sem modelo,
 // `claude-code` ou uma versão dele, `claude-code:haiku`): quem escolheu DeepSeek, Ember ou um alias antigo mantém o seu. `undefined` = sem `--model`, como hoje.
 export function modeloDaEtapa(card, etapa) {
   const daConta = !card.modelo || versaoDoClaude(card.modelo) !== null;
-  return daConta && ["grill", "qa", "review"].includes(etapa) ? "sonnet" : card.modelo;
+  return daConta && ["grill", "qa", "review", "seguranca"].includes(etapa) ? "sonnet" : card.modelo;
 }
 // Aliases do `claude --model` dos cards de antes de 11 dez: continuam rodando com eles, mas não são mais oferecidos.
 export const ALIASES_ANTIGOS = Object.freeze(["fable", "opus", "sonnet", "haiku"]);

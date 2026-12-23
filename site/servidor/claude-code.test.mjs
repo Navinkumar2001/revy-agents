@@ -1227,6 +1227,51 @@ test('enviar numa conversa com etapa da esteira rodando dá 409 e não roda', as
   assert.deepEqual(cc.andamento('gustavo'), []);
 });
 
+test('rodarEtapa: Review e Segurança do mesmo card rodam juntos, só leitura; um preparo por vez, um começo e um fim na tela', async (t) => {
+  const raiz = pasta(t), base = cicloFalso({ cwd: raiz });
+  let preparando = 0, maximo = 0;
+  const ciclo = { ...base, preparar: async (o) => { maximo = Math.max(maximo, ++preparando); await new Promise((r) => setTimeout(r, 20)); preparando--; return base.preparar(o); }, liberar: () => ({ escrita: true }) };
+  const rodando = {};
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { await new Promise((soltar) => { rodando[o.texto] = { o, soltar }; }); return ok(o); } });
+  const abrir = (etapa, sessao) => cc.rodarEtapa({ card: CARD, etapa, texto: etapa, sessao, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+  const r = abrir('review', CONVERSA), s = abrir('seguranca', CONVERSA.replace(/^./, 'a'));
+  for (let i = 0; i < 200 && Object.keys(rodando).length < 2; i++) await new Promise((x) => setTimeout(x, 10));
+  assert.deepEqual(Object.keys(rodando).sort(), ['review', 'seguranca']);
+  assert.equal(maximo, 1);
+  for (const { o } of Object.values(rodando)) {
+    const tools = o.ferramentas.split(',');
+    assert.deepEqual(['Bash', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch'].filter((x) => tools.includes(x)), []);
+    assert.ok(['Read', 'Glob', 'Grep', 'Agent'].every((x) => tools.includes(x)));
+    assert.equal(o.mcpConfig, null);
+    for (const x of ['Bash', 'Edit', 'Write', 'NotebookEdit']) assert.ok(o.settings.permissions.deny.includes(x), x);
+    assert.ok(!o.settings.permissions.allow.some((x) => /^(Bash|Edit|Write)/.test(x)));
+  }
+  assert.equal(cc.andamento('gustavo').length, 1, 'uma conversa, um turno na tela');
+  rodando.review.o.aoEvento({ tipo: 'texto', texto: 'Li tudo.\n\n## Findings\nNone.' });
+  rodando.seguranca.o.aoEvento({ tipo: 'texto', texto: '## Findings\nNone.' });
+  rodando.review.soltar(); await r;
+  assert.equal(cc.andamento('gustavo').length, 1);
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'gustavo' }), (e) => e.status === 409);
+  rodando.seguranca.soltar(); await s;
+  assert.deepEqual(cc.andamento('gustavo'), []);
+  const passos = readdirSync(raiz, { recursive: true }).filter((x) => String(x).endsWith('.jsonl')).flatMap((x) => readFileSync(join(raiz, String(x)), 'utf8').trim().split('\n').map((l) => JSON.parse(l)));
+  assert.deepEqual(passos.filter((x) => x.tipo === 'inicio' || x.tipo === 'fim').map((x) => x.tipo), ['inicio', 'fim']);
+  assert.ok(!JSON.stringify(passos).includes('## Findings'));
+});
+
+test('rodarEtapa: dois cards do mesmo repo não clonam nem preparam ao mesmo tempo; o que falha não segura o outro', async (t) => {
+  const raiz = pasta(t), base = cicloFalso({ cwd: raiz });
+  let agora = 0, maximo = 0, clones = 0;
+  const devagar = async (f) => { maximo = Math.max(maximo, ++agora); await new Promise((r) => setTimeout(r, 20)); agora--; return f?.(); };
+  const ciclo = { ...base, preparar: (o) => devagar(() => base.preparar(o)), liberar: () => ({ escrita: true }) };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, rodar: async (o) => ok(o), clonar: () => devagar(() => { if (++clones === 1) throw new Error('sem rede'); }) });
+  const abrir = (numero, conversa) => cc.rodarEtapa({ card: { ...CARD, numero, conversa }, etapa: 'dev', texto: 'x', sessao: conversa, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+  const [a, b] = await Promise.allSettled([abrir(7, CONVERSA), abrir(8, CONVERSA.replace(/^./, 'a'))]);
+  assert.match(a.reason.message, /sem rede/);
+  assert.equal(b.status, 'fulfilled');
+  assert.deepEqual([maximo, clones], [1, 2]);
+});
+
 // Revisão final, I2: card parado (pr-pronta, travou, spec-para-aprovar) não tem etapa viva, mas a escrita já foi liberada.
 // Uma mensagem comum rodaria o fechar e empurraria na padrão sem PR: a marca do card no ciclo recusa sempre.
 test('enviar numa conversa de card sem etapa viva dá 409, não roda nem fecha', async (t) => {

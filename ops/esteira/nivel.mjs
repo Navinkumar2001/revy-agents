@@ -24,7 +24,7 @@ const ASSUNTOS = Object.entries({
 const OUTRO = "uma parte sensível do projeto";
 const WORKFLOWS = ".github/workflows/";
 const FORA = /\.(?:css|md|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|eot)$/i;
-const TESTE = /(?:[._-](?:test|spec)\.[a-z]+|^test_[^/]*\.py)$/i;
+export const TESTE = /(?:[._-](?:test|spec)\.[a-z]+|^test_[^/]*\.py)$/i;
 // "site/servidor/OAuthClient.mjs" -> site, servidor, o, auth, client, mjs, oauth (o nome sem partir as maiúsculas também conta).
 function palavras(caminho) {
   const limpo = caminho.normalize("NFD").replace(/\p{M}/gu, "");

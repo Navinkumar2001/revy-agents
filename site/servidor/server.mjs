@@ -28,6 +28,7 @@ import { ligarComposio } from './composio-ligar.mjs';
 import { ligarChaveDeModelo } from './chave-modelo.mjs';
 import { criarLoginGithub } from './github-login.mjs';
 import { lerIntegracoes } from '../../ops/conexoes/integracoes.mjs';
+import { MARCA } from '../../ops/conexoes/navegador-trava.mjs';
 import { criarContasComposio, visiveisPara } from './contas-composio.mjs';
 import { paginaDePrints, CSP_DOS_PRINTS } from './prints-do-card.mjs';
 import { claudeNoChat, lerCliente, moduloLigado } from '../../ops/comum/cliente.mjs';
@@ -294,6 +295,8 @@ function proteger(resposta) {
   resposta.setHeader('X-Content-Type-Options', 'nosniff');
   resposta.setHeader('Referrer-Policy', 'no-referrer');
   resposta.setHeader('Content-Security-Policy', CSP);
+  // Por esta marca o navegador dos agentes reconhece o painel em qualquer endereço e sai dele (ops/conexoes/navegador-trava.mjs).
+  resposta.setHeader('Server-Timing', MARCA);
 }
 
 // O git pode levar segundos (push sem rede, rebase): roda o git-sync num processo à parte para o painel seguir respondendo.

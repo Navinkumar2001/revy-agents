@@ -2766,21 +2766,23 @@ function desenharEsteira() {
   const travouPergunta = card.estado === 'travou' && temPerguntaAberta(conversa);
   // Parado pelo dono: o "Parado a pedido" da conversa já conta; embaixo fica só o Retomar.
   if (card.estado === 'travou' && !card.parado && !travouPergunta) poe('travou', elemento('p', tx`Travou: ${card.motivo || tx('sem motivo registrado')}`, 'es-aviso'));
-  // QA e Review: os arquivos do card já lidos pelo servidor; o HTML vem escapado de esteira-conversa.mjs.
+  // QA, Review e Segurança: os arquivos do card já lidos pelo servidor; o HTML vem escapado de esteira-conversa.mjs.
   const html = (trecho) => { if (!trecho) return null; const t = document.createElement('template'); t.innerHTML = trecho; return t.content.firstElementChild; };
   // Aberto ou fechado e "Ver todos" são escolha da pessoa, guardada por card, etapa e rodada: a repintura de 3 s não a desfaz,
   // e a rodada nova (com falha) começa pelo padrão.
-  const chaveDe = (etapa) => `${card.numero}:${etapa}:${c.relatorios?.[etapa === 'qa' ? 'rodadaQa' : 'rodadaReview'] ?? 1}`;
+  const chaveDe = (etapa) => `${card.numero}:${etapa}:${c.relatorios?.[{ qa: 'rodadaQa', review: 'rodadaReview', seguranca: 'rodadaSeguranca' }[etapa]] ?? 1}`;
   const doQa = html(qaHtml({ criterios: c.criterios, prints: c.prints, numero: card.numero, ...blocosEscolhidos.get(chaveDe('qa')) }));
   const doReview = html(achadosHtml(c.achados, { existe: Boolean(arquivos?.review), ...blocosEscolhidos.get(chaveDe('review')) }));
-  for (const [etapa, bloco] of [['qa', doQa], ['review', doReview]]) {
+  const daSeguranca = html(achadosHtml(c.achadosSeguranca, { existe: Boolean(arquivos?.seguranca), etapa: 'seguranca', ...blocosEscolhidos.get(chaveDe('seguranca')) }));
+  const relatorios = [['qa', doQa], ['review', doReview], ['seguranca', daSeguranca]];
+  for (const [etapa, bloco] of relatorios) {
     const chave = chaveDe(etapa), det = bloco?.querySelector('details'); if (!det) continue;
     det.querySelector('summary').addEventListener('click', () => blocosEscolhidos.set(chave, { ...blocosEscolhidos.get(chave), aberto: !det.open }));
     det.querySelector('[data-ver-todos]')?.addEventListener('click', () => { blocosEscolhidos.set(chave, { aberto: true, todos: true }); pintarEsteira(); $('conversa').querySelector(`.es-${etapa} summary`)?.focus({ preventScroll: true }); });
   }
   // Etapa rodando não é bloco (o cartão ao vivo já mostra): só o da rodada anterior, que tem hora, fica no lugar dele. Com bloco
   // de trabalho na conversa, o resultado vai para dentro dele (porNosBlocos) e não há cartão solto.
-  for (const [etapa, bloco] of [['qa', doQa], ['review', doReview]]) {
+  for (const [etapa, bloco] of relatorios) {
     const hora = c.relatorios?.[etapa], rodando = c.etapas?.some(e => e.etapa === etapa && e.estado === 'agora');
     if (bloco && !(rodando && !hora) && (solto(etapa) || !hora)) porNaHora(bloco, hora, etapa);
   }

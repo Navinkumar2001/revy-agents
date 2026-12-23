@@ -158,7 +158,7 @@ test('Configurar: id que não existe mostra a mensagem e o link para a Equipe', 
 
 test('Configurar o Desenvolvedor: as etapas ficam em "Como ele trabalha", sem Repos, e cada chave grava na hora, sem repos nem freios', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=desenvolvedor' });
-  assert.equal(await p.locator('#abre-esteira small').textContent(), '6 ligadas');
+  assert.equal(await p.locator('#abre-esteira small').textContent(), '7 ligadas');
   await p.locator('#abre-esteira').click();
   await p.getByRole('heading', { name: 'Como ele trabalha' }).waitFor();
   const nota = await p.locator('.es-nota').textContent();
@@ -189,7 +189,7 @@ test('Configurar o Desenvolvedor: as etapas ficam em "Como ele trabalha", sem Re
   assert.equal(Object.hasOwn(esteira, 'repos'), false); assert.equal(Object.hasOwn(esteira, 'freios'), false);
   assert.equal(esteira.etapas.qa, false);
   assert.equal(esteira.etapas.design, true);
-  assert.equal(await p.locator('#abre-esteira small').textContent(), '5 ligadas');
+  assert.equal(await p.locator('#abre-esteira small').textContent(), '6 ligadas');
 });
 
 test('Configurar: a Prospecção mostra as quatro linhas e o Avançado fechado, só com o módulo, e o Desenvolvedor segue com "Como ele trabalha"', { skip: !CHROME, timeout: 90000 }, async t => {

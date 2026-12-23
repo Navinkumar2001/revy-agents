@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { falhaDaLinha } from "./ferramentas.mjs";
 
 const git = promisify(execFile);
 const cache = new Map();
@@ -29,6 +30,7 @@ export function mesmoArquivo(a, b) {
 
 // Falhas da saída do `node --test`: `{ arquivo, nome }`. TAP: `not ok N - nome`, com o arquivo do `# Subtest: <arquivo>` de
 // topo quando há; spec: `✖ nome (12ms)`, com o arquivo da linha `test at <arquivo>:l:c` do resumo. Sem duplicata.
+// pytest, go, cargo, vitest e jest: falhaDaLinha (ferramentas.mjs).
 function falhasBrutas(saida) {
   const itens = [];
   let arquivo = null;
@@ -41,6 +43,8 @@ function falhasBrutas(saida) {
     const m = /^not ok \d+ - (.+)$/.exec(t) ?? /^✖ (.+?)(?: \(\d+(?:\.\d+)?m?s\))?$/.exec(t);
     const nome = m?.[1]?.trim();
     if (nome && !/^failing tests:?$/.test(nome)) itens.push({ arquivo, nome });
+    const outra = nome ? null : falhaDaLinha(t);
+    if (outra?.nome) itens.push(outra);
   }
   const comArquivo = new Set(itens.filter((i) => i.arquivo).map((i) => i.nome));
   const vistos = new Set();
@@ -76,7 +80,7 @@ export function falhaSoDaBase(card, base) {
   const doCard = falhasDaSaida(doTexto(card));
   const daBase = falhasDaSaida(doTexto(base));
   if (!doCard.length || !daBase.length) return false;
-  if (doCard.some((i) => ARQUIVO_DE_TESTE.test(i.nome))) return false; // o arquivo inteiro quebrou
+  if (doCard.some((i) => ARQUIVO_DE_TESTE.test(i.nome)) || String(doTexto(card)).split(/\r?\n/).some((l) => falhaDaLinha(l)?.inteiro)) return false; // o arquivo inteiro quebrou
   const n = resumoDeFalhas(doTexto(card));
   if (n != null && n > falhasBrutas(doTexto(card)).length) return false;
   return doCard.every((c) => daBase.some((b) => b.nome === c.nome && mesmoArquivo(b.arquivo, c.arquivo)));

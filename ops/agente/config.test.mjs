@@ -8,6 +8,7 @@ import { PRAZO_MCP_MS, agentesComBot, agentesParaConfig, montarConfig, pessoasCo
 import { itemNoOpenclaw, nomeDaToolNoOpenclaw } from "./nomes-openclaw.mjs";
 import { formasDoNumero } from "../canal/whatsapp.mjs";
 import { lerAgentes } from "./agentes.mjs";
+import { origensBloqueadas } from "../claude-code/navegadores.mjs";
 import { conexoesDaEntrada } from "../conexoes/conexoes-da-entrada.mjs";
 import { PERFIL_REFLEXAO } from "../pessoas/pessoa-base.mjs";
 import { arquivoConexao, arquivoPessoas, pastaConexoes } from "../comum/caminhos.mjs";
@@ -143,7 +144,7 @@ test("o navegador (Playwright) é do dono com token; sem token não entra, e os 
   const config = montarConfig({ ana, gustavo: { dono: true } }, {}, undefined, { gustavo: "painel" });
   assert.deepEqual(config.mcp.servers.playwright, {
     command: "node",
-    args: ["${BRAIN_MOTOR}/ops/conexoes/navegador-mcp.mjs"],
+    args: ["${BRAIN_MOTOR}/ops/conexoes/navegador-mcp.mjs", "--blocked-origins", origensBloqueadas({})],
     env: { BRAIN_PESSOA: "gustavo", BRAIN_RAIZ: "${BRAIN_WORKSPACE}" },
     requestTimeoutMs: PRAZO_MCP_MS,
   });
@@ -190,6 +191,8 @@ test("navegador do app de desktop ('local'): o adaptador com as origens bloquead
   const servico = montarConfig(dono, {}, undefined, { lia: "servico" }, Date.now(), false, {}, [], {}, false, true, {}, [], [], { bloqueadas }).mcp.servers.playwright;
   assert.deepEqual(servico.args.slice(1), ["--blocked-origins", bloqueadas]);
   assert.deepEqual(servico.env, { BRAIN_PESSOA: "lia", BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_NAVEGADOR: "servico" });
+  // E no Chrome da pessoa, onde ela está com o painel aberto.
+  for (const modo of ["env", "painel", "perfil"]) assert.deepEqual(montarConfig(dono, {}, undefined, { lia: modo }, Date.now(), false, {}, [], {}, false, true, {}, [], [], { bloqueadas }).mcp.servers.playwright.args.slice(1), ["--blocked-origins", bloqueadas], modo);
   // Sem opcoes.bloqueadas, valem as portas padrão do painel e do gateway: o adaptador local nunca sobe sem lista.
   const padrao = montarConfig(dono, {}, undefined, { lia: "local" }).mcp.servers.playwright.args;
   assert.ok(padrao[2].split(";").includes("http://127.0.0.1:8787"));

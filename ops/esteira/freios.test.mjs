@@ -36,6 +36,16 @@ test("5 voltas somando checagem, QA e review travam", () => {
   assert.equal(r.estado, "travou");
   assert.match(r.motivo, /5 voltas sem passar no QA/);
 });
+test("Review e Segurança na mesma volta: conta uma volta só, e cada falha a dela; a terceira de qualquer uma trava", () => {
+  let card = { volta: 0, semProgresso: 0, falhas: {} }, r;
+  const seg = assinaturaDaEtapa("seguranca", [{ local: "a.mjs:1" }]), rev = assinaturaDaEtapa("review", [{ local: "a.mjs:1" }]);
+  assert.notEqual(seg, rev, "o mesmo arquivo nos dois relatórios não é a mesma falha");
+  for (const as of [[rev, seg], [seg], [seg]]) { r = avaliarVolta(card, { ok: false, origem: "review", assinatura: as }, F); card = r.campos; }
+  assert.equal(card.volta, 3);
+  assert.deepEqual(card.falhas, { [rev]: 1, [seg]: 3 });
+  assert.equal(r.estado, "travou");
+  assert.match(r.motivo, /a mesma falha 3 vezes/);
+});
 test("assinaturaDaEtapa", () => {
   assert.equal(assinaturaDaEtapa("qa", [{ numero: 3 }, { numero: 1 }]), "qa:1,3");
   assert.equal(assinaturaDaEtapa("review", [{ local: "a.mjs:10" }]), assinaturaDaEtapa("review", [{ local: "a.mjs:99" }]));
