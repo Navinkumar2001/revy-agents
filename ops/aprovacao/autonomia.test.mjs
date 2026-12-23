@@ -133,6 +133,29 @@ test("o cartão mostra todo destino, bcc inclusive, sem cortar", async () => {
   for (const d of ["maria@x.com", ...cc, "extra@z.com", "mau@z.com"]) assert.ok(texto.includes(d), d);
   assert.match(texto, /Cópia oculta: mau@z\.com/);
 });
+test("senha e token não saem no cartão, no Telegram nem no registro, em nenhum nível", () => {
+  const casos = [["app__acao_add_members", { members: [{ email: "a@x", nome: "A", password: "SEGREDO-1", x: 1 }] }], ["app__acao_enviar", { to: { phone: "1", token: "SEGREDO-2", a: 1, b: { apiKey: "SEGREDO-3", author: "Ana" } } }],
+    ["app__acao_enviar", { to: '{"phone":"1","accessToken":"SEGREDO-4","a":1,"b":2}' }], ["app__acao_criar", { body: { nova_senha: "SEGREDO-5", nome: "x" } }]];
+  for (const [tool, p] of casos) {
+    const texto = `${perguntaDoTelegram({ ...precisaDeSim(tool, p), tool, criado: 1, expira: 2 })} ${destinoDaAcao(tool, p)} ${alvoDaAcao(tool, p)}`;
+    assert.doesNotMatch(texto, /SEGREDO/, tool);
+  }
+  assert.match(destinoDaAcao(...casos[1]), /Ana/);
+});
+test("desligado, a chamada nem é lida; ligado, a ferramenta sem cartão pergunta; banco fora, segue como antes", async () => {
+  let lidas = 0;
+  const autonomia = (banco) => criarAutonomia({ agentes: () => TODOS, banco, contaDe: async () => null, dicaDe: () => { lidas++; return null; } }), b = emMemoria(), o = { entrada: `ana--${AG}`, toolName: "loja__pagar_boleto" };
+  await autonomia(b).avaliar({ entrada: `ana--${AG}`, pessoas: PESSOAS, toolName: "loja__acao_x", params: {} });
+  assert.equal(lidas, 0);
+  assert.equal(await autonomia(b).perguntaAMais(o), false);
+  await b.ligar({ agente: "outro-9", nascido: "" }, "ana");
+  assert.equal(await autonomia(b).perguntaAMais(o), false, "outro agente ligado não muda este");
+  assert.equal(await autonomia(b).perguntaAMais({ ...o, espera: () => ["outro-9"] }), true, "na corrente, vale para todos");
+  await b.ligar(QUEM, "ana");
+  assert.equal(await autonomia(b).perguntaAMais(o), true);
+  assert.equal(await autonomia(b).perguntaAMais({ ...o, toolName: "loja__listar_boletos" }), false);
+  assert.equal(await autonomia(quebrado).perguntaAMais(o), false);
+});
 test("o cartão mostra destino, permissão e quem pode ver, em qualquer nível", () => {
   const d = (tool, p) => Object.fromEntries(precisaDeSim(tool, p).detalhes);
   assert.equal(d("x__send_message", { mensagem: { toRecipients: [{ emailAddress: { address: "a@x.com" } }], bccRecipients: ["b@x.com"] } })["Cópia oculta"], "b@x.com");

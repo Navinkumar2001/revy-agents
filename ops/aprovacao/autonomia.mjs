@@ -15,7 +15,7 @@ import { ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { chaveDoAgente, SOZINHO } from "./autonomia-banco.mjs";
 import { contaDaAcao } from "./conta-da-acao.mjs";
 import { dicaDaTool } from "./dicas.mjs";
-import { casoQuePergunta } from "./tres-casos.mjs";
+import { casoQuePergunta, casoSemCartao } from "./tres-casos.mjs";
 
 // O nome da ação na lista do "Sempre deixar": sem a entrada no nome do servidor, e em minúsculas (o gateway muda a caixa).
 export const nomeDaAcao = (toolName) => String(toolName ?? "").toLowerCase().replace(/^(composio|timesheet)_[a-z0-9-]+__/, "$1__");
@@ -47,14 +47,27 @@ export function criarAutonomia({ agentes, banco, contaDe = async () => null, dic
         if (quem.some((q) => !q)) return pede;
         estado = await banco.estado(quem);
       } catch { return pede; }
-      if (casoQuePergunta(toolName, params, dicaDe(toolName))) return pede;
-      const ligado = (q) => estado.ligados.has(chaveDoAgente(q)), acao = nomeDaAcao(toolName);
-      if (quem.every(ligado)) return { ...pede, passa: true, modo: SOZINHO };
+      const ligado = (q) => estado.ligados.has(chaveDoAgente(q)), acao = nomeDaAcao(toolName), todosLigados = quem.every(ligado);
       // "Sempre deixar" é por ação e por conta. Mensagem do WhatsApp pessoal só sai sem "sim" com o agente ligado.
-      if (!conta || !/__/.test(String(toolName)) || ENVIO_WHATSAPP.test(String(toolName))) return pede;
+      if (!todosLigados && (!conta || !/__/.test(String(toolName)) || ENVIO_WHATSAPP.test(String(toolName)))) return pede;
+      // Só aqui se lê a chamada: com o agente desligado, e sem o que oferecer, o texto dela não muda nada.
+      if (casoQuePergunta(toolName, params, dicaDe(toolName))) return pede;
+      if (todosLigados) return { ...pede, passa: true, modo: SOZINHO };
       const liberado = (q) => ligado(q) || estado.sempre.some((s) => chaveDoAgente(s) === chaveDoAgente(q) && s.conta === conta.id && s.acao === acao);
       if (quem.every(liberado)) return { ...pede, passa: true, modo: "sempre" };
       return { ...pede, sempre: perfil.dono === true && !espera.length };
+    },
+    /**
+     * A chamada que hoje passaria sem pergunta deve perguntar? Só com um agente ligado na corrente, e só num dos três casos. Sem
+     * nenhum ligado, ou sem dar para saber (banco fora), segue como sempre seguiu. `comCartao`: a chamada tem cartão, e quem passaria
+     * sem ele é o motor (o navegador no Claude Code). `espera()`: os agentes que esperam a resposta deste.
+     */
+    async perguntaAMais({ entrada, toolName, params = {}, espera = () => [], comCartao = false }) {
+      if (!(comCartao ? casoQuePergunta(toolName, params) : casoSemCartao(toolName, params, dicaDe))) return false;
+      try {
+        const todos = agentes(), ids = [...new Set([agenteDaEntrada(entrada), ...(espera() ?? [])])].filter((id) => Object.hasOwn(todos, id));
+        return (await banco.estado(ids.map((id) => ({ agente: id, nascido: String(todos[id].criadoEm ?? "") })))).ligados.size > 0;
+      } catch { return false; }
     },
   };
 }

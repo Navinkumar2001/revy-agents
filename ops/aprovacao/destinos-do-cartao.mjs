@@ -21,12 +21,16 @@ const emCobra = (k) => k.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
 const rotuloDe = (k) => ROTULOS.find(([, re]) => re.test(k))?.[0] ?? null;
 const vazio = (v) => v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
 
+// Senha e chave nunca aparecem, em nenhum nível: nem no cartão, nem no registro de uso.
+export const SEGREDO = /token|secret|senha|passw|passcode|auth(?!or(s|_|$))|cookie|api_?key|private_?key|^(.*_)?key$|credential|credencia|^(pin|otp|cvv|cvc)$/i;
+export const semSegredo = (k, v) => (k && SEGREDO.test(emCobra(k)) && !vazio(v) ? "•••" : v);
 function emTexto(v) {
   if (Array.isArray(v)) return v.map(emTexto).filter(Boolean).join(", ");
   if (v && typeof v === "object") {
     const onde = v.email ?? v.address ?? v.emailAddress ?? v.id;
-    return onde !== undefined && Object.keys(v).length <= 3 ? emTexto(onde) : JSON.stringify(v);
+    return onde !== undefined && Object.keys(v).length <= 3 ? emTexto(onde) : JSON.stringify(v, semSegredo);
   }
+  if (typeof v === "string" && /^\s*[[{]/.test(v)) { try { return emTexto(JSON.parse(v)); } catch { /* é só texto */ } }
   return String(v).replace(/\s+/g, " ").trim();
 }
 // `private: false` e `public: true` querem dizer a mesma coisa: a pessoa lê uma palavra só.

@@ -18,12 +18,16 @@ const MOTIVO_PRAZO = "Ninguém respondeu em 10 min. Não fiz. Se aprovarem depoi
 
 // `mcp__composio__X` vira `composio_<entrada>__X` (o nome do OpenClaw, que o cartão usa para mostrar a conta);
 // `mcp__<nome>__x` (login direto) vira `<nome>__x`.
+// O navegador vira `playwright__browser_x`, também o nome do OpenClaw.
 // O servidor sai da lista de conexões (o nome pode ter `__` ou terminar em `_`): vale o prefixo mais longo.
 export const servidorDaTool = (tool, conexoes) =>
   [...(conexoes ?? [])].sort((a, b) => b.length - a.length).find((n) => String(tool ?? "").startsWith(`mcp__${n}__`)) ?? null;
 
+const NAVEGADOR = /^mcp__navegador__(browser_\w+)$/;
+export const ehNavegador = (tool) => NAVEGADOR.test(String(tool ?? ""));
 export function nomeDoPedido(tool, entrada, conexoes) {
-  const t = String(tool ?? "");
+  const t = String(tool ?? ""), nav = NAVEGADOR.exec(t);
+  if (nav) return `playwright__${nav[1]}`;
   const srv = conexoes ? servidorDaTool(t, conexoes) : /^mcp__(.+?)__/.exec(t)?.[1];
   if (!srv || !t.startsWith(`mcp__${srv}__`)) return t;
   const resto = t.slice(`mcp__${srv}__`.length);
@@ -66,6 +70,8 @@ export async function esperarAprovacao({ registro, entrada, sessao, tool, params
   const toolName = nomeDoPedido(tool, entrada, conexoes);
   if (aprovadaNaRotina({ rotina, lerCrons, entrada, toolName, params })) return { passa: true };
   const chamada = { chave: `claude-code:${sessao}`, sessao, toolName, params, canal: "claude-code", ...(sim ? { sim } : {}), ...(cron ? { cron } : {}) };
+  // Rotina apagada no meio do turno: o agente que age sozinho volta a perguntar.
+  if (rotina?.id ?? cron) { try { if (!lerCrons().some((c) => c.id === (rotina?.id ?? cron))) autonomia = null; } catch { autonomia = null; } }
   const r = await avaliarChamada(registro, { entrada, pessoas, lerAgentes, raiz, chamada, quemEspera, autonomia, daRotina: Boolean(rotina?.id) }, agora());
   const passou = (modo) => aoPassar({ toolName, params, passou: modo, conta: r.conta?.apelido || r.conta?.id });
   if (r.passa && (r.modo || r.id)) await passou(r.modo ?? "aprovado");
