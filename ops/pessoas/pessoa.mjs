@@ -27,6 +27,7 @@ import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { REVY, idValido, lerAgentes } from "../agente/agentes.mjs";
 import { indiceDeSkills } from "../skills/skills-do-motor.mjs";
 import { ID_CONTA } from "../comum/util.mjs";
+import { lerSenhas, removerSenha } from "./senha.mjs";
 
 // Perfil de sistema da reflexão noturna e da promoção mensal (ops/empresa/aprendizado.mjs): não é pessoa,
 // não tem Telegram nem navegador, e vê a pasta do brain como um dono. O nome fica reservado.
@@ -381,6 +382,8 @@ export function registrar(raiz, { pessoa, numero }) {
 export function remover(raiz, { pessoa }) {
   const registro = lerPessoas(raiz);
   if (!registro[pessoa]) throw new Error(`${pessoa} não está cadastrada`);
+  // A senha sai antes: as sessões abertas dela no painel caem junto.
+  if (Object.hasOwn(lerSenhas(raiz), pessoa)) removerSenha(raiz, pessoa);
   const { [pessoa]: _, ...resto } = registro;
   gravarPessoas(raiz, resto);
   definirVariavel(raiz, variavelDoToken(pessoa), null); // o token do timesheet não fica no .env

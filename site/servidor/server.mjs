@@ -576,8 +576,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // token -> { pessoa, validade }; pessoa null é o login antigo. Fica em disco (sessoes.mjs) e sobrevive ao reinício.
   const sessoes = criarSessoes(arquivoConexao(raiz, 'sessoes-painel'), agora, (pessoa) => {
     const senhas = lerSenhas(raiz);
-    // Login antigo (sem pessoa): cai quando a primeira senha por pessoa é criada, que é a troca dele.
-    return pessoa === null ? (Object.keys(senhas).length ? 'por-pessoa' : 'antiga') : sha(`sessao\0${senhas[pessoa] ?? ''}`).slice(0, 16);
+    // Login antigo (sem pessoa): vale para o PAINEL_SENHA de agora, e acaba quando a primeira senha por pessoa é criada.
+    return pessoa === null ? (Object.keys(senhas).length || !senhaAntiga ? false : sha(`sessao\0${senhaAntiga.toString('hex')}`).slice(0, 16)) : sha(`sessao\0${senhas[pessoa] ?? ''}`).slice(0, 16);
   });
   // 'u:<usuário>' e 'ip:<endereço>' -> horários das tentativas erradas no último minuto.
   const falhas = new Map();
@@ -1381,7 +1381,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const atual = String(dados.atual ?? ''), certa = temSenhas() ? quemEntra(raiz,eu,atual) === eu : Boolean(senhaAntiga) && timingSafeEqual(digest('dono:' + atual),senhaAntiga);
           if (!certa) throw erro(400,'A senha atual não confere.');
           try { definirSenha(raiz,eu,String(dados.nova ?? '')); } catch (e) { throw erro(400,e.message.replace(/^a senha/,'A senha nova')); }
-          sessoes.renovar(token);
+          sessoes.renovar(token,eu);
           return json(200,{ok:true,usuario:eu});
         }
         // Liberar mais no Consumo: só o dono. "hoje" vale até a meia-noite; "teto" muda o teto do dia de vez.

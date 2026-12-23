@@ -23,7 +23,7 @@ test('trocar a senha derruba as outras sessões da pessoa, também depois de rei
   const senhas = { ana: 'a1', bia: 'b1' }, marcaDe = (p) => senhas[p];
   const s = criarSessoes(arquivo, undefined, marcaDe);
   for (const [t, pessoa] of [['celular', 'ana'], ['pc', 'ana'], ['bia', 'bia'], ['desligado', 'ana']]) s.set(t, { pessoa, validade });
-  senhas.ana = 'a2'; s.renovar('pc');
+  senhas.ana = 'a2'; s.renovar('pc', 'ana');
   assert.deepEqual(['celular', 'pc', 'bia'].map((t) => s.get(t)?.pessoa), [undefined, 'ana', 'bia']);
   const depois = criarSessoes(arquivo, undefined, marcaDe);
   assert.deepEqual(['desligado', 'pc'].map((t) => depois.get(t)?.pessoa), [undefined, 'ana']);
@@ -37,4 +37,11 @@ test('sessão gravada antes da marca segue até a próxima troca; arquivo de sen
   assert.equal(s.get('velha').pessoa, 'ana');
   senha = null; assert.equal(s.get('velha').pessoa, 'ana');
   senha = 'a2'; assert.equal(s.get('velha'), undefined);
+});
+
+test('sessão antiga ganha a marca já no disco: a troca de senha antes de outro reinício ainda a derruba', () => {
+  const arquivo = join(mkdtempSync(join(tmpdir(), 'sessoes-')), 'sessoes.json'), validade = Date.now() + 60_000;
+  criarSessoes(arquivo).set('velha', { pessoa: 'ana', validade });
+  criarSessoes(arquivo, undefined, () => 'a1');
+  assert.equal(criarSessoes(arquivo, undefined, () => 'a2').get('velha'), undefined);
 });
