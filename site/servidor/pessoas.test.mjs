@@ -570,3 +570,20 @@ test('/api/pessoas/pedidos: o dono lê o que o colaborador confirmou sozinho, ma
  const fora = await subir(t, raiz, { aprovacoes: { listar: async () => { throw new Error('banco fora'); } } });
  assert.equal((await fetch(fora.url + '/api/pessoas/pedidos?pessoa=ana', { headers: fora.auth })).status, 503);
 });
+
+test('trocar a senha no perfil desconecta os outros aparelhos da pessoa e mantém este', async t => {
+ const raiz = await fixture(t); const { url, auth: antigo } = await subir(t, raiz);
+ definirSenha(raiz, 'gustavo', 'senha-velha-123');
+ const entrar = async (senha) => { const r = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'gustavo', senha }) }); return { cookie: r.headers.get('set-cookie')?.split(';')[0] ?? '' }; };
+ const estado = async (auth) => (await fetch(url + '/api/perfil', { headers: auth })).status;
+ const pc = await entrar('senha-velha-123'), celular = await entrar('senha-velha-123');
+ assert.deepEqual([await estado(antigo), await estado(pc), await estado(celular)], [401, 200, 200], 'o login antigo cai quando a pessoa ganha senha');
+ const csrf = (await (await fetch(url + '/api/pessoas', { headers: pc })).json()).csrf;
+ const troca = (atual) => fetch(url + '/api/perfil/senha', { method: 'POST', headers: { ...pc, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ atual, nova: 'senha-nova-1234' }) });
+ assert.equal((await troca('errada')).status, 400);
+ assert.equal(await estado(celular), 200, 'senha atual errada não derruba ninguém');
+ assert.equal((await troca('senha-velha-123')).status, 200);
+ assert.deepEqual([await estado(pc), await estado(celular), await estado(await entrar('senha-nova-1234'))], [200, 401, 200]);
+ definirSenha(raiz, 'gustavo', 'senha-do-terminal-1');
+ assert.equal(await estado(pc), 401, 'trocada no terminal, todas caem');
+});

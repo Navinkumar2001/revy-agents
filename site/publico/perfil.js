@@ -102,7 +102,7 @@ $('senha-form').addEventListener('submit', async e => {
   try {
     const r = await pedir('/api/perfil/senha', { atual: $('s-atual').value, nova });
     $('senha-form').reset(); $('senha-form').hidden = true; $('senha-abrir').hidden = false; $('senha-abrir').setAttribute('aria-expanded', 'false'); $('senha-abrir').focus();
-    perfil.temSenha = true; mostrarAviso(tx`Senha trocada. Para entrar, use o usuário ${r.usuario}.`, { ms: 6000 });
+    perfil.temSenha = true; mostrarAviso(tx`Senha trocada. Os outros aparelhos saíram da conta. Para entrar, use o usuário ${r.usuario}.`, { ms: 6000 });
   } catch (err) { $('s-conf').after($('senha-msg')); msg('senha-msg', err.message, true); }
 });
 
