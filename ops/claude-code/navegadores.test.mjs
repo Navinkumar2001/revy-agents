@@ -146,6 +146,8 @@ test('configMcpDoQa: Chromium próprio, headless, sem sandbox, com perfil e saí
   assert.equal(args[args.indexOf('--init-page') + 1], join('/m', 'ops', 'conexoes', 'navegador-trava.mjs'));
   assert.ok(!args.includes('--cdp-endpoint'));
   assert.ok(!args.some((a) => String(a).includes('9222')));
+  assert.deepEqual(mcpServers.navegador.env, { BRAIN_NAVEGADOR_LIMPO: '1' });
+  assert.ok(!('BRAIN_NAVEGADOR_LIMPO' in (configMcp('vps-playwright', { env }).mcpServers.navegador.env ?? {})), 'o navegador com a sessão do dono segue com a marca');
   assert.throws(() => configMcpDoQa({ saida, motor: '/m' }));
 });
 

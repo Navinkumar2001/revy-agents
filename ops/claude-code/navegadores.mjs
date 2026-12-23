@@ -6,6 +6,7 @@ import { lerCliente } from "../comum/cliente.mjs";
 import { portaDoGateway } from "../comum/portas.mjs";
 import { perfilNavegador } from "../conexoes/navegador-mcp.mjs";
 import { noApp } from "../conexoes/navegador-local.mjs";
+import { VARIAVEL_LIMPO } from "../conexoes/navegador-trava.mjs";
 
 export const NAVEGADORES = Object.freeze([
   Object.freeze({ id: "nenhum", nome: "nenhum" }),
@@ -106,6 +107,7 @@ export function configMcpDoQa({ saida, perfil, motor = raizDoMotor(), env = proc
       "--user-data-dir", perfil,
       "--output-dir", saida,
       ...argsDaTrava(env, motor)],
+    env: { [VARIAVEL_LIMPO]: "1" },
   } } };
 }
 

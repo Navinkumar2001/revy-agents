@@ -44,15 +44,20 @@ function naPagina({ portas, hosts, marca }) {
 }
 
 const prontos = new WeakMap();
+// O navegador do QA nasce limpo, sem a sessão de ninguém, e precisa abrir a cópia do painel que o card sobe para testar o próprio
+// Revy. Ali valem as portas e o domínio do painel de verdade, e a marca não. Quem liga é configMcpDoQa, no processo do MCP.
+export const VARIAVEL_LIMPO = "BRAIN_NAVEGADOR_LIMPO";
+const marcaQueVale = (env = process.env) => (env[VARIAVEL_LIMPO] === "1" ? null : MARCA);
+
 async function prepararContexto(context, lista) {
-  const dados = { portas: lista.portas, hosts: lista.hosts, marca: MARCA };
+  const marca = marcaQueVale(), dados = { portas: lista.portas, hosts: lista.hosts, marca };
   await context.route((url) => lista.bloqueia(url.href), (rota) => rota.abort("blockedbyclient"));
   await context.addInitScript(naPagina, dados);
   const fugir = (page) => page.goto("about:blank").catch(() => {});
   // O pedido que veio de redirecionamento não passa pela rota acima: aqui a aba sai antes de a resposta chegar.
   context.on("request", (r) => { if (r.isNavigationRequest() && lista.bloqueia(r.url())) paginaDe(r, fugir); });
   context.on("response", (r) => {
-    if (!temMarca(r.headers()["server-timing"])) return;
+    if (!marca || !temMarca(r.headers()["server-timing"])) return;
     lista.juntar(r.url());
     if (r.request().isNavigationRequest()) paginaDe(r.request(), fugir);
   });
@@ -77,6 +82,6 @@ export default async function travar({ page }, { lista = null } = {}) {
   // A aba que já estava aberta no painel, ou que abriu antes de a trava chegar nela.
   const url = page.url();
   if (!/^https?:/.test(url)) return;
-  const dados = { portas: l.portas, hosts: l.hosts, marca: MARCA };
+  const dados = { portas: l.portas, hosts: l.hosts, marca: marcaQueVale() };
   if (l.bloqueia(url) || await page.evaluate(naPagina, dados).catch(() => false)) { l.juntar(url); await page.goto("about:blank"); }
 }

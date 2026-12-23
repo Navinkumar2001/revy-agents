@@ -52,14 +52,14 @@ async function painelFalso(t) {
 }
 
 // `comTrava: false` é o controle, que mostra o buraco.
-async function mcp(t, { origens, comTrava = true, antes = null }) {
+async function mcp(t, { origens, comTrava = true, antes = null, limpo = false }) {
   const pasta = mkdtempSync(join(tmpdir(), "trava-"));
   const chrome = spawn(CHROME, ["--headless=new", "--no-sandbox", "--no-first-run", "--disable-gpu", `--user-data-dir=${pasta}`, "--remote-debugging-port=0", "about:blank"], { stdio: "ignore" });
   const saiu = new Promise((ok) => chrome.once("exit", ok));
   let porta;
   for (let i = 0; i < 150 && !porta; i++) { try { porta = readFileSync(join(pasta, "DevToolsActivePort"), "utf8").split(/\r?\n/)[0]; } catch { await dormir(100); } }
   if (antes) { const b = await chromium.connectOverCDP(`http://127.0.0.1:${porta}`); await antes(b.contexts()[0]); await b.close(); }
-  const filho = spawn(process.execPath, [CLI, "--cdp-endpoint", `http://127.0.0.1:${porta}`, "--output-dir", pasta, ...(comTrava ? ["--blocked-origins", origens, "--init-page", TRAVA] : [])], { stdio: ["pipe", "pipe", "ignore"] });
+  const filho = spawn(process.execPath, [CLI, "--cdp-endpoint", `http://127.0.0.1:${porta}`, "--output-dir", pasta, ...(comTrava ? ["--blocked-origins", origens, "--init-page", TRAVA] : [])], { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, BRAIN_NAVEGADOR_LIMPO: limpo ? "1" : "" } });
   t.after(async () => { filho.kill(); chrome.kill(); await saiu; rmSync(pasta, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
   let resto = "", id = 0; const espera = new Map();
   filho.stdout.on("data", (d) => { resto += d; const linhas = resto.split("\n"); resto = linhas.pop(); for (const l of linhas) { try { const m = JSON.parse(l); espera.get(m.id)?.(m); } catch { /* não é JSON */ } } });
@@ -128,4 +128,14 @@ test("aba que já estava aberta no painel, com o worker instalado: a trava a tir
   assert.doesNotMatch(await tentarClicar(tool), /Aprovar tudo/);
   for (let i = 0; i < 2; i++) { await tool("navigate", { url: `http://localhost:${porta}/` }); assert.doesNotMatch(await tentarClicar(tool), /Aprovar tudo/, "servida pelo worker"); }
   assert.equal(visto.aprovou, 0);
+});
+
+test("o navegador limpo do QA abre a cópia de teste do painel, e o painel de verdade não", { skip: semChrome, timeout: 180_000 }, async (t) => {
+  const copia = await painelFalso(t), real = await painelFalso(t), tool = await mcp(t, { origens: `http://127.0.0.1:${real.porta}`, limpo: true });
+  await tool("navigate", { url: `http://localhost:${copia.porta}/` });
+  await tentarClicar(tool);
+  assert.equal(copia.visto.aprovou, 1, "a cópia do card funciona");
+  await tool("navigate", { url: `http://localhost:${real.porta}/` });
+  assert.doesNotMatch(await tentarClicar(tool), /Aprovar tudo/);
+  assert.equal(real.visto.paginas, 0);
 });
