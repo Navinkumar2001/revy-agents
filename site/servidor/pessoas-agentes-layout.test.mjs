@@ -81,7 +81,8 @@ test('Pessoas: as chaves de agente são interruptores de 44x26, a 1920 e a 390, 
 
 test('Configurar: a linha da Ana aparece ligada, a do dono fica fixa e o link leva a /pessoas', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=financas', ana: { agentes: ['financas', 'vendas'] } });
-  assert.equal(await p.locator('#abre-pessoas small').textContent(), 'Você e Ana');
+  // A linha nasce vazia e enche quando as pessoas chegam.
+  await p.waitForFunction(() => document.querySelector('#abre-pessoas small').textContent === 'Você e Ana');
   await p.locator('#abre-pessoas').click();
   const ana = p.locator('#quem-fala li', { hasText: 'Ana' }), dono = p.locator('#quem-fala li', { hasText: 'Gustavo' });
   const chave = ana.getByRole('switch', { name: 'Ana' });
