@@ -1,0 +1,381 @@
+// O popup de uma tarefa do Desenvolvedor: o quadro por agente e o chat o abrem.
+//
+//   abrirTarefa(numero, { volta, aba, aoMudar, conversa, aoFechar, cartao })
+//     volta     o elemento que recebe o foco quando o popup fecha, ou uma função que o devolve (a lista pode ser refeita com ele aberto)
+//     aba       'duvida' | 'plano' | 'tela' | 'revisao' | 'arquivos' (sem ela, a do que a tarefa espera de você)
+//     aoMudar() roda depois de cada ação que deu certo
+//     conversa  o id da conversa do chat aberta na página. "Falar no chat" de uma tarefa dela só fecha o popup e solta o evento
+//               `tarefa-falar` no document, com { numero, titulo }; de outra conversa, vira um link para ela
+//     aoFechar() roda quando fecha; `cartao`: a tarefa como /api/esteira/cards a manda, para o topo aparecer antes de o resto chegar
+//   fecharTarefa()
+//
+// O módulo põe o próprio CSS na página (a que já o cita não baixa de novo). Texto de card, arquivo ou modelo entra por textContent; a tela
+// do Designer fica num iframe isolado, como na conversa.
+import { locale, tx } from './idioma.mjs';
+import { fraseDosAchados, linhasDeAndamento, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, urlDoCommit } from './esteira-conversa.mjs';
+import { tempoEmPalavras } from './passos-trilho.mjs';
+import { tecnicoLigado } from './preferencias.mjs';
+import { abrirMenu, chatDaTarefa, el, fecharMenu, icone, itensDaTarefa, itensDeModo, ler, mandar, menuAbertoEm, rosto } from './tarefa-acoes.mjs';
+import { FECHADAS, agoraNaTrilha, colunaDaTarefa, decisoesEmLista, desdeQuando, faixaDeTempo, fraseDaTarefa, nomeDoModo, nomeDoPapel, nomesDosPapeis, papeisDaTarefa, perguntaCurta, prDaTarefa, tamanhoDaTarefa, tokensDaTarefa, trilhaDaTarefa } from './tarefa-forma.mjs';
+import { classeDoPapel } from './time-do-dev.mjs';
+
+const PERIODO = 4000;
+const FALTA = locale.startsWith('en') ? 'Left' : 'Falta'; // o tempo que falta; no dicionário, "Falta" é a parte por fazer ("To do")
+const cssPronto = (() => {
+  if (typeof document === 'undefined') return Promise.resolve();
+  const jaTem = [...document.querySelectorAll('link[rel=stylesheet]')].find((l) => new URL(l.href).pathname === '/tarefa-popup.css');
+  const link = jaTem ?? el('link', { rel: 'stylesheet', href: '/tarefa-popup.css' });
+  if (!jaTem) document.head.append(link);
+  return link.sheet ? Promise.resolve() : new Promise((ok) => { link.addEventListener('load', ok); link.addEventListener('error', ok); });
+})();
+// Clique ou teclado: quem abriu com o mouse não vê moldura de foco no X.
+let comTeclado = false;
+if (typeof document !== 'undefined') { document.addEventListener('keydown', () => { comTeclado = true; }, true); document.addEventListener('pointerdown', () => { comTeclado = false; }, true); }
+
+let dialogo = null;
+let t = null; // a tarefa aberta: { numero, opcoes, c, aba, falha, campo, rascunho, marcadas, erro, enviando, arquivos, relogio, vez }
+const partes = {}; // topo, cabeca (trilha e números), abas, aba, pe
+
+function montar() {
+  dialogo = el('dialog', { class: 'tarefa', 'aria-labelledby': 'tarefa-titulo', tabindex: '-1' });
+  for (const [nome, tag] of [['topo', 'header'], ['meio', 'div'], ['pe', 'footer']]) dialogo.append(partes[nome] = el(tag, { class: `ta-${nome}` }));
+  partes.meio.append(partes.cabeca = el('div', { class: 'ta-cabeca' }), partes.abas = el('div', { class: 'ta-abas', role: 'tablist', 'aria-label': tx('Sobre a tarefa') }), partes.aba = el('div', { class: 'ta-aba', role: 'tabpanel', id: 'tarefa-aba', tabindex: '0' }));
+  // Só o clique que começou e acabou no fundo fecha: arrastar a seleção de um texto para fora não.
+  let noFundo = false;
+  dialogo.addEventListener('pointerdown', (e) => { noFundo = e.target === dialogo && fora(e); });
+  dialogo.addEventListener('click', (e) => { if (noFundo && e.target === dialogo && fora(e)) fecharTarefa(); });
+  dialogo.addEventListener('close', aoFecharDialogo);
+  partes.abas.addEventListener('keydown', (e) => {
+    const lista = [...partes.abas.children], i = lista.indexOf(document.activeElement), vai = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: lista.length - 1 }[e.key];
+    if (i < 0 || vai === undefined) return;
+    e.preventDefault(); const b = lista[(vai + lista.length) % lista.length]; b.click(); partes.abas.querySelector('[aria-selected=true]')?.focus();
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && t) reler(); });
+  document.body.append(dialogo);
+}
+const fora = (e) => { const r = dialogo.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
+
+export async function abrirTarefa(numero, opcoes = {}) {
+  if (!dialogo) montar();
+  if (t) { clearTimeout(t.relogio); fecharMenu(); }
+  const { cartao = null, aba = null, ...resto } = opcoes;
+  const esta = t = { numero: Number(numero), opcoes: { ...resto, volta: resto.volta ?? document.activeElement }, c: cartao, completa: false, aba, falha: null, campo: null, rascunho: new Map(), marcadas: new Map(), erro: '', enviando: false, arquivos: null, relogio: null, vez: 0 };
+  await Promise.race([cssPronto, new Promise((ok) => setTimeout(ok, 1500))]);
+  if (t !== esta) return;
+  pintar();
+  if (!dialogo.open) { document.documentElement.classList.add('tarefa-aberta'); dialogo.showModal(); }
+  (comTeclado ? partes.topo.querySelector('[data-k=fecha]') : dialogo)?.focus({ preventScroll: true });
+  await reler();
+}
+export function fecharTarefa() { if (dialogo?.open) dialogo.close(); }
+function aoFecharDialogo() {
+  const { opcoes, relogio } = t ?? { opcoes: {} };
+  clearTimeout(relogio); clearTimeout(t?.desarma); fecharMenu(); t = null;
+  document.documentElement.classList.remove('tarefa-aberta');
+  for (const p of [partes.topo, partes.cabeca, partes.abas, partes.aba, partes.pe]) p.replaceChildren();
+  const volta = typeof opcoes.volta === 'function' ? opcoes.volta() : opcoes.volta;
+  if (volta?.isConnected) volta.focus({ preventScroll: true });
+  opcoes.aoFechar?.();
+}
+
+// ---- Ler e agir ----
+async function reler() {
+  const esta = t, vez = ++esta.vez;
+  clearTimeout(esta.relogio);
+  try {
+    const r = await ler(`/api/esteira/card?numero=${encodeURIComponent(esta.numero)}`);
+    if (t !== esta || vez !== esta.vez) return;
+    // Os campos do cartão e os da tarefa inteira num objeto só; os da inteira valem.
+    esta.c = { ...r, ...r.card, nivel: r.nivel, podeTrocarNivel: r.podeTrocarNivel }; esta.completa = true; esta.falha = null;
+  } catch (e) {
+    if (t !== esta || vez !== esta.vez) return;
+    esta.falha = { sumiu: e.status === 404, texto: e.message };
+  }
+  pintar();
+  if (!esta.falha?.sumiu) esta.relogio = setTimeout(() => { if (t === esta && !document.hidden && !esta.enviando) reler(); }, PERIODO);
+}
+// Uma ação por vez. Deu certo: a tela relê e quem abriu o popup fica sabendo. Recusada: o motivo fica no pé, e a tela relê do mesmo jeito.
+async function agir(rota, corpo = {}) {
+  const esta = t; if (!esta || esta.enviando) return false;
+  esta.enviando = true; esta.erro = ''; esta.vez++; pintarPe();
+  let ok = false;
+  try { const r = await mandar(rota, { numero: esta.numero, ...corpo }); ok = true; if (typeof r?.aviso === 'string') esta.erro = r.aviso; esta.campo = null; esta.rascunho.clear(); esta.marcadas.clear(); }
+  catch (e) { esta.erro = e.message; }
+  esta.enviando = false;
+  if (ok) { try { esta.opcoes.aoMudar?.(); } catch (e) { console.error(e); } }
+  if (t === esta) { pintarPe(); await reler(); }
+  return ok;
+}
+
+// ---- Pintar ----
+// Cada parte é refeita e só entra na tela se mudou: a releitura não tira o foco, a rolagem nem o que está escrito.
+function trocar(alvo, nos) {
+  const novo = alvo.cloneNode(false); novo.append(...nos.flat(Infinity).filter(Boolean));
+  if (novo.isEqualNode(alvo)) return;
+  // Com o menu aberto num botão desta parte, ela espera: trocar o botão soltaria o menu.
+  if (alvo.contains(menuAbertoEm())) return;
+  const foco = alvo.contains(document.activeElement) ? document.activeElement : null, k = foco?.dataset.k, cursor = foco?.matches?.('textarea,input[type=text]') ? [foco.selectionStart, foco.selectionEnd] : null, topo = alvo.scrollTop;
+  alvo.replaceChildren(...novo.childNodes); alvo.scrollTop = topo;
+  if (!foco) return;
+  const mesmo = k && alvo.querySelector(`[data-k="${CSS.escape(k)}"]`);
+  (mesmo && !mesmo.disabled ? mesmo : dialogo).focus({ preventScroll: true });
+  if (mesmo && cursor) mesmo.setSelectionRange(...cursor);
+}
+const escrito = (chave) => t.rascunho.get(chave) ?? '';
+// O texto escrito vive em `rascunho`; o campo é refeito com ele quando o resto da parte muda.
+function campoDeTexto(chave, props) {
+  const n = el(props.linhas ? 'textarea' : 'input', { class: 'ta-campo', 'data-k': chave, 'aria-label': props.rotulo, placeholder: props.rotulo, maxlength: '4000', ...(props.linhas ? { rows: props.linhas } : { type: 'text', autocomplete: 'off' }), on: { input: (e) => { t.rascunho.set(chave, e.target.value); props.aoEscrever?.(); } } });
+  n.value = escrito(chave);
+  return n;
+}
+const botao = (texto, fazer, { cheio = false, k = texto, icone: qual = null, desligado = false, ...mais } = {}) => el('button', { class: `ta-bt${cheio ? ' cheio' : ''}`, 'data-k': k, disabled: t.enviando || desligado, ...mais, on: { click: fazer } }, qual && icone(qual), texto);
+function botaoConfirmado(texto, confirmar, fazer) {
+  // O primeiro toque pergunta e vale por 5 s; a releitura no meio não o desfaz.
+  const armado = t.armado === texto, desarmar = () => { clearTimeout(t?.desarma); if (t?.armado === texto) { t.armado = null; pintarPe(); } };
+  const b = botao(armado ? confirmar : texto, () => {
+    if (t.armado === texto) { desarmar(); fazer(); return; }
+    t.armado = texto; t.desarma = setTimeout(desarmar, 5000); pintarPe();
+  }, { k: texto });
+  if (armado) b.classList.add('certo');
+  return b;
+}
+const link = (texto, href, props = {}) => el('a', { class: 'ta-link', href, target: '_blank', rel: 'noopener noreferrer', ...props }, texto);
+const vazio = (texto) => el('p', { class: 'ta-sem' }, texto);
+
+function falar(c) {
+  if (!c.origem) return null;
+  if (t.opcoes.conversa && t.opcoes.conversa === c.origem) return { fazer: () => { const detail = { numero: c.numero, titulo: c.titulo }; t.opcoes.volta = null; fecharTarefa(); document.dispatchEvent(new CustomEvent('tarefa-falar', { detail })); } };
+  return { href: chatDaTarefa(c) };
+}
+
+function pintar() {
+  if (!t) return;
+  const c = t.c;
+  dialogo.setAttribute('aria-busy', String(!t.completa && !t.falha));
+  if (!c || t.falha?.sumiu) {
+    trocar(partes.topo, [el('div', { class: 'ta-l1' }, el('span', { class: 'ta-quem' }), fechar()), el('h2', { id: 'tarefa-titulo' }, t.falha?.sumiu ? tx('Esta tarefa não existe mais') : t.falha ? tx('Não deu para abrir a tarefa') : tx`Tarefa ${t.numero}`)]);
+    trocar(partes.cabeca, []); trocar(partes.abas, []); partes.abas.hidden = true; partes.aba.removeAttribute('aria-labelledby');
+    trocar(partes.aba, [t.falha?.sumiu ? vazio(tx('Ela pode ter sido apagada junto com o agente.')) : t.falha ? vazio(t.falha.texto) : ossos()]);
+    trocar(partes.pe, t.falha && !t.falha.sumiu ? [el('div', { class: 'ta-acoes' }, botao(tx('Tentar de novo'), reler, { cheio: true }))] : []); partes.pe.hidden = !partes.pe.childElementCount;
+    return;
+  }
+  pintarTopo(c);
+  trocar(partes.cabeca, t.completa ? [trilha(c), numeros(c)] : [ossos()]);
+  pintarAbas(c); pintarPe();
+}
+const ossos = () => el('div', { class: 'ta-osso', 'aria-hidden': 'true' }, el('i'), el('i'), el('i'));
+const fechar = () => el('button', { class: 'ta-ico', 'data-k': 'fecha', 'aria-label': tx('Fechar'), title: tx('Fechar'), on: { click: fecharTarefa } }, icone('fecha'));
+
+function pintarTopo(c) {
+  const papeis = papeisDaTarefa(c), curta = perguntaCurta(c.acao), onde = ondeDoCard(c), frase = fraseDaTarefa(c);
+  const travou = c.estado === 'travou' && !c.parado && c.motivo;
+  const quem = el('span', { class: 'ta-quem' }, papeis[0] && rosto(papeis[0], 28), papeis.length > 0 && el('b', {}, nomesDosPapeis(papeis)), el('span', {}, travou ? c.progresso?.frase ?? '' : frase));
+  const mais = t.completa && el('button', { class: 'ta-ico', 'data-k': 'mais', 'aria-label': tx('Opções'), title: tx('Opções'), 'aria-haspopup': 'menu', 'aria-expanded': 'false', on: { click: (e) => abrirMenu(e.currentTarget, itensDaTarefa(t.c, { agir, falar: falar(t.c) })) } }, icone('pontos'));
+  const pede = travou ? c.motivo : curta?.pergunta;
+  trocar(partes.topo, [el('div', { class: 'ta-l1' }, quem, mais, fechar()), el('h2', { id: 'tarefa-titulo' }, c.titulo ?? ''),
+    el('p', { class: 'ta-repo', title: onde.dica || null }, onde.texto && icone('github'), el('span', {}, onde.texto ?? tx('Onde: a escolher'))),
+    pede && el('p', { class: 'ta-pede', tabindex: pede.length > 240 ? '0' : null }, pede),
+    ...(c.avisos ?? []).filter((a) => !a.interno).slice(0, 3).map((a) => el('p', { class: 'ta-aviso' }, a.texto)),
+    t.falha && el('p', { class: 'ta-aviso', role: 'status' }, t.falha.texto)]);
+}
+
+function trilha(c) {
+  const agora = agoraNaTrilha(c), corrige = c.progresso?.corrigindo && c.etapa === 'dev';
+  return el('ol', { class: 'ta-trilha', 'aria-label': tx('Etapas') }, trilhaDaTarefa(c.etapas).map((e) => el('li', { class: [e.estado, classeDoPapel(e.papel)].filter(Boolean).join(' '), 'aria-current': e.estado === 'agora' ? 'step' : null },
+    el('span', { class: 'ta-bola' }, e.papel ? rosto(e.papel, 36) : icone('pr')), el('b', {}, e.nome),
+    el('small', {}, e.estado === 'agora' ? (corrige && e.id === 'dev' ? tx('corrigindo') : agora) : e.ms !== null ? tempoEmPalavras(e.ms) : '\u00a0'))));
+}
+function quadradinho(rotulo, valor, nota, { como = 'div', ...props } = {}) {
+  return el(como, { class: `ta-nm${valor === '—' ? ' off' : ''}`, ...props }, el('small', {}, rotulo), el('b', {}, el('span', {}, valor), como === 'button' && icone('baixo')), el('small', { title: nota.length > 30 ? nota : null }, nota));
+}
+function falta(c) {
+  const trabalhou = c.gasto?.ms > 0 ? tempoEmPalavras(c.gasto.ms) : '';
+  if (FECHADAS.includes(c.estado)) return quadradinho(tx('Levou'), trabalhou || '—', desdeQuando(c.atualizado));
+  const espera = { responder: tx('a sua resposta'), aprovar: tx('o seu sim'), decidir: tx('a sua decisão'), retomar: tx('você retomar'), conferir: tx('você conferir'), comentario: tx('a sua decisão'), pr: tx('o seu sim') }[c.acao?.tipo];
+  const nota = trabalhou ? tx`já trabalhou ${trabalhou}` : tamanhoDaTarefa(c.tempo) || tx('não começou');
+  return quadradinho(FALTA, faixaDeTempo(c.tempo) || espera || tx('sem previsão'), espera ? tx`com você ${desdeQuando(c.atualizado)}` : nota);
+}
+function numeros(c) {
+  const pr = prDaTarefa(c.pr), tokens = tokensDaTarefa(c.gasto), cache = tecnicoLigado() && c.gasto?.cacheLido > 0 && tokens !== null
+    ? tx`tokens, ${Math.round(100 * c.gasto.cacheLido / (c.gasto.entrada + c.gasto.cacheLido + c.gasto.cacheEscrito + c.gasto.saida))}% do cache` : 'tokens';
+  const modo = c.modo ? nomeDoModo(c.modo.nivel) : tx('a escolher'), troca = c.modo && c.podeTrocarNivel;
+  return el('div', { class: 'ta-num' },
+    quadradinho(tx('Modo'), modo, c.modo?.motivo ?? '', troca ? { como: 'button', 'data-k': 'modo', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': tx`Modo: ${modo}. Trocar`, on: { click: (e) => abrirMenu(e.currentTarget, itensDeModo(t.c, agir)) } } : {}),
+    falta(c), quadradinho(tx('Gasto'), tokens ?? '—', cache),
+    pr ? quadradinho('PR', `#${pr.numero}`, c.estado === 'pr-pronta' ? tx('aberta') : tx('ver no GitHub'), { como: 'a', href: pr.url, target: '_blank', rel: 'noopener noreferrer', 'data-k': 'pr' }) : quadradinho('PR', '—', FECHADAS.includes(c.estado) ? '' : tx('no fim')));
+}
+
+// ---- Abas ----
+const partesDaTarefa = (c) => (Array.isArray(c.entregas?.itens) ? c.entregas.itens.filter((i) => typeof i?.titulo === 'string') : []);
+const rodadas = (c) => ['qa', 'review', 'seguranca'].filter((e) => c.arquivos?.[e]).length;
+function pintarAbas(c) {
+  partes.abas.hidden = !t.completa;
+  if (!t.completa) { trocar(partes.abas, []); trocar(partes.aba, []); return; }
+  const longa = c.acao?.tipo === 'responder' && !perguntaCurta(c.acao), decide = (c.discordancias?.length ?? 0) + (c.comentarios?.length ?? 0);
+  const abas = [longa && ['duvida', tx('Dúvida'), c.acao.pergunta.perguntas.length > 1 ? c.acao.pergunta.perguntas.length : ''], ['plano', tx('Plano'), partesDaTarefa(c).length || ''], c.arquivos?.design && ['tela', tx('Tela'), ''],
+    ['revisao', tx('Revisão'), decide || rodadas(c) || ''], ['arquivos', tx('Arquivos'), t.arquivos?.lista?.length || '']].filter(Boolean);
+  const primeira = longa ? 'duvida' : decide && ['decidir', 'comentario'].includes(c.acao?.tipo) ? 'revisao' : 'plano';
+  // A aba pedida só vale enquanto existe: respondida a dúvida, volta a do que a tarefa espera agora.
+  const aba = abas.some(([id]) => id === t.aba) ? t.aba : primeira, mudou = partes.aba.dataset.aba !== aba;
+  trocar(partes.abas, abas.map(([id, nome, n]) => el('button', { role: 'tab', id: `tarefa-aba-${id}`, 'data-k': `aba-${id}`, 'aria-selected': String(id === aba), 'aria-controls': 'tarefa-aba', tabindex: id === aba ? '0' : '-1', on: { click: () => { t.aba = id; pintarAbas(t.c); } } }, nome, n !== '' && el('span', {}, String(n)))));
+  partes.aba.dataset.aba = aba; partes.aba.setAttribute('aria-labelledby', `tarefa-aba-${aba}`);
+  trocar(partes.aba, { duvida: abaDuvida, plano: abaPlano, tela: abaTela, revisao: abaRevisao, arquivos: abaArquivos }[aba](c));
+  if (mudou) partes.aba.scrollTop = 0;
+}
+
+// As perguntas do agente, com as opções dele e um campo para outra resposta. O que vai é o rótulo como ele escreveu.
+const chaveDe = (c, i) => `resposta:${c.acao.pergunta.id}:${i}`;
+function respostaDe(c, i) {
+  const texto = escrito(chaveDe(c, i)).trim();
+  return texto || [...(t.marcadas.get(chaveDe(c, i)) ?? [])].join(', ');
+}
+function abaDuvida(c) {
+  return c.acao.pergunta.perguntas.map((p, i) => {
+    const chave = chaveDe(c, i), varias = p.multiSelect === true, marcadas = t.marcadas.get(chave) ?? new Set();
+    const marcar = (valor) => {
+      const nova = new Set(varias ? marcadas : []); if (varias && marcadas.has(valor)) nova.delete(valor); else nova.add(valor);
+      t.marcadas.set(chave, nova); t.rascunho.delete(chave); pintarAbas(t.c); pintarPe();
+    };
+    return el('fieldset', { class: 'ta-pergunta' }, el('legend', {}, p.question), opcoesDaPergunta(p).map((o, k) => {
+      const caixa = el('input', { type: varias ? 'checkbox' : 'radio', name: chave, 'data-k': `${chave}:${k}`, on: { change: () => marcar(o.valor) } });
+      // A marca vai no atributo: é ele que a comparação da pintura enxerga.
+      if (marcadas.has(o.valor)) { caixa.checked = true; caixa.setAttribute('checked', ''); }
+      return el('label', { class: 'ta-opcao' }, caixa, el('span', {}, el('b', {}, o.rotulo, o.recomendada && el('i', {}, tx('recomendado'))), o.descricao && el('small', {}, o.descricao)));
+    }), campoDeTexto(chave, { rotulo: tx('Outra resposta'), aoEscrever: () => { if (t.marcadas.delete(chave)) pintarAbas(t.c); pintarPe(); } }));
+  });
+}
+
+const cru = (texto) => el('pre', { class: 'ta-cru' }, texto);
+function abaPlano(c) {
+  // Esperando o seu sim: o plano inteiro, como está nos arquivos, com o Aprovar logo abaixo. O sim vale para a `versao` deste texto.
+  if (c.plano) return [
+    c.plano.spec ? cru(c.plano.spec) : vazio(tx('O plano ainda não está na pasta da tarefa.')),
+    c.plano.decisoes && [el('h3', {}, tx('O que ficou decidido')), cru(c.plano.decisoes)],
+    c.plano.anexos.length > 0 && [el('h3', {}, tx('Anexos que vão junto')), el('ul', { class: 'ta-caixa' }, c.plano.anexos.map((a) => el('li', {}, el('span', { class: 'ta-cresce' }, a.nome), el('small', {}, tamanhoEmKb(a.tamanho)))))],
+    c.plano.comentariosNaTela.length > 0 && [el('h3', {}, tx('Escrito dentro da tela, sem aparecer nela')), c.plano.comentariosNaTela.map(cru)],
+  ];
+  if (t.verTudo) return [el('button', { class: 'ta-link', 'data-k': 'resumo', on: { click: () => { t.verTudo = false; pintarAbas(t.c); } } }, tx('Voltar ao resumo')), c.arquivos.spec && cru(c.arquivos.spec), c.arquivos.decisoes && [el('h3', {}, tx('O que ficou decidido')), cru(c.arquivos.decisoes)]];
+  const decisoes = decisoesEmLista(c.arquivos?.decisoes), itens = partesDaTarefa(c);
+  if (!decisoes.length && !itens.length && !c.arquivos?.spec && !c.arquivos?.decisoes) return [vazio(FECHADAS.includes(c.estado) ? tx('O plano desta tarefa já foi apagado.') : tx('O plano aparece aqui quando ficar pronto.'))];
+  const colunas = [
+    decisoes.length > 0 && el('div', {}, el('h3', {}, tx('O que ficou decidido')), el('ul', { class: 'ta-decidido' }, decisoes.map((d) => el('li', {}, d)))),
+    itens.length > 0 && el('div', {}, decisoes.length > 0 && el('h3', {}, tx('Partes')), el('ol', { class: 'ta-caixa ta-partes' }, itens.map((x, i) => {
+      const url = x.commit && urlDoCommit(c.repo, x.commit), sha = x.commit?.slice(0, 7);
+      return el('li', { class: x.estado }, el('span', { class: 'ta-nn' }, x.estado === 'feita' ? icone('ok') : String(i + 1)), el('span', { class: 'ta-cresce' }, x.titulo),
+        x.estado === 'feita' ? (url ? link(sha, url, { class: 'ta-sha', 'aria-label': tx`Ver o commit ${sha}` }) : sha && el('small', { class: 'ta-sha' }, sha)) : x.estado === 'fazendo' && el('small', {}, tx('agora')));
+    }))),
+  ].filter(Boolean);
+  return [colunas.length > 0 && el('div', { class: `ta-duas${colunas.length > 1 ? '' : ' so'}` }, colunas),
+    (c.arquivos?.spec || c.arquivos?.decisoes) && el('button', { class: 'ta-link', 'data-k': 'inteiro', on: { click: () => { t.verTudo = true; pintarAbas(t.c); } } }, tx('Ver o plano inteiro'))];
+}
+const tamanhoEmKb = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+// A tela do Designer: origem opaca (a rota manda CSP sandbox) dentro de um iframe só com scripts, sem foco nem clique. O link abre inteira.
+function abaTela(c) {
+  const url = `/api/esteira/design?numero=${c.numero}${c.arquivos.designVersao != null ? `&v=${encodeURIComponent(c.arquivos.designVersao)}` : ''}`;
+  return [el('div', { class: 'ta-tela' }, el('div', {}, el('iframe', { sandbox: 'allow-scripts', src: url, title: tx('Miniatura da tela'), referrerpolicy: 'no-referrer', tabindex: '-1', 'aria-hidden': 'true', inert: true })),
+    el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', 'data-k': 'abrir-tela', 'aria-label': tx('Abrir a tela (abre em outra aba)') }, tx('Abrir a tela'), icone('abre')))];
+}
+
+const SINAL = { ok: 'ok', volta: 'fecha' };
+function relatorio(papel, frase, estado, detalhes) {
+  return el('div', { class: `ta-caixa ta-rel ${estado}` }, el('p', {}, rosto(papel, 26), el('b', {}, nomeDoPapel(papel)), el('span', {}, frase), SINAL[estado] ? icone(SINAL[estado]) : el('i', { class: 'ta-viva' })), detalhes?.length > 0 && el('ul', {}, detalhes));
+}
+const semNome = (frase) => { const i = frase.indexOf(': '), r = i < 0 ? frase : frase.slice(i + 2); return r.charAt(0).toUpperCase() + r.slice(1); };
+function doRevisor(c, etapa, papel) {
+  const achados = (etapa === 'review' ? c.achados : c.achadosSeguranca) ?? [], agora = c.etapas?.some((e) => e.etapa === etapa && e.estado === 'agora') && c.estado === 'fazendo';
+  if (agora && !c.arquivos?.[etapa]) return relatorio(papel, tx('Olhando agora'), 'agora');
+  if (!c.arquivos?.[etapa]) return null;
+  const graves = achados.filter((a) => a.bloqueante), leves = achados.filter((a) => !a.bloqueante);
+  return relatorio(papel, semNome(fraseDosAchados(etapa, graves.length, leves.length)), graves.length ? 'volta' : 'ok', [...graves, ...leves].map((a) => el('li', {}, el('b', {}, a.bloqueante ? tx('Grave') : tx('Leve')), el('span', {}, a.texto ?? '', a.local && el('code', {}, a.local)))));
+}
+function doTeste(c) {
+  const lista = (c.criterios ?? []).filter(Boolean), falhas = lista.filter((x) => !x.passou), agora = c.etapas?.some((e) => e.etapa === 'qa' && e.estado === 'agora') && c.estado === 'fazendo';
+  const prints = c.prints?.length > 0 && el('li', {}, link(tx`Ver prints (${c.prints.length})`, `/card/${c.numero}/prints`, { 'data-k': 'prints' }));
+  if (!lista.length) return agora ? relatorio('qa', tx('Testando agora'), 'agora', prints ? [prints] : []) : prints ? relatorio('qa', tx('Prints do teste'), 'ok', [prints]) : null;
+  return relatorio('qa', falhas.length ? tx`${falhas.length} de ${lista.length} falharam` : tx`${lista.length} de ${lista.length} passaram`, falhas.length ? 'volta' : 'ok',
+    [...[...falhas, ...lista.filter((x) => x.passou)].map((x) => el('li', {}, el('b', {}, x.passou ? tx('Passou') : tx('Falhou')), el('span', {}, x.titulo ?? '', !x.passou && x.evidencia && el('small', {}, x.evidencia)))), prints].filter(Boolean));
+}
+function abaRevisao(c) {
+  const discorda = (c.estado === 'travou' ? c.discordancias ?? [] : []).map((d) => {
+    const chave = `porque:${d.achado}`, decidir = (decisao) => agir('decidir', { achado: d.achado, decisao, ...(escrito(chave).trim() && { texto: escrito(chave).trim() }) });
+    return el('div', { class: 'ta-caixa ta-decide' }, el('p', {}, el('b', {}, d.achado), d.texto, d.local && el('code', {}, d.local)), el('p', {}, rosto('dev', 26), el('span', {}, el('b', {}, tx('O Dev discorda')), d.motivo)),
+      campoDeTexto(chave, { rotulo: tx('Por quê (opcional)') }), el('div', { class: 'ta-acoes' }, botao(tx('Corrigir mesmo assim'), () => decidir('manter'), { k: `manter:${d.achado}` }), botao(tx('Deixar como está'), () => decidir('descartar'), { k: `descartar:${d.achado}` })));
+  });
+  const comentarios = (c.comentarios ?? []).map((x) => el('div', { class: 'ta-caixa ta-decide' }, el('p', {}, el('b', {}, tx`Comentário de ${x.autor ?? ''}`), x.local && el('code', {}, x.local)), el('p', { class: 'ta-solto' }, x.texto ?? ''),
+    el('div', { class: 'ta-acoes' }, botao(tx('Atender'), () => agir('comentario', { id: x.id, acao: 'atender' }), { k: `atender:${x.id}` }), botao(tx('Ignorar'), () => agir('comentario', { id: x.id, acao: 'ignorar' }), { k: `ignorar:${x.id}` }), /^https:\/\/github\.com\//.test(x.url ?? '') && link(tx('Ver no GitHub'), x.url))));
+  const feitos = [doRevisor(c, 'review', 'reviewer'), doRevisor(c, 'seguranca', 'seguranca'), doTeste(c)].filter(Boolean);
+  const linhas = linhasDeAndamento(c.andamento, c.fase).slice(-8);
+  if (!discorda.length && !comentarios.length && !feitos.length && !linhas.length) return [vazio(tx('Começa quando o código ficar pronto.'))];
+  return [discorda.length > 0 && el('h3', {}, tx('O Dev discorda destes pontos')), discorda, comentarios.length > 0 && el('h3', {}, tx('Comentários no GitHub')), comentarios,
+    feitos.length > 0 && el('h3', {}, tx('Revisão'), c.volta > 0 && el('span', {}, tx`volta ${c.volta} de ${c.voltas}`)), feitos,
+    linhas.length > 0 && [el('h3', {}, tx('O que o painel fez')), el('ul', { class: 'ta-caixa ta-linhas' }, linhas.map((l) => el('li', {}, el('small', {}, l.hora), el('span', { class: 'ta-cresce' }, l.texto), l.link && link(l.link.texto, l.link.href))))]];
+}
+
+async function lerArquivos() {
+  const esta = t, de = esta.c.atualizado; if (esta.arquivos?.de === de || esta.lendoArquivos) return;
+  esta.lendoArquivos = true;
+  let lista = null, falhou = '';
+  try { ({ arquivos: lista } = await ler(`/api/esteira/arquivos?numero=${esta.numero}`)); } catch (e) { falhou = e.message; }
+  esta.lendoArquivos = false; esta.arquivos = { de, lista: Array.isArray(lista) ? lista : null, falhou };
+  if (t === esta) pintarAbas(esta.c);
+}
+function abaArquivos(c) {
+  lerArquivos();
+  if (!t.arquivos) return [ossos()];
+  const { lista, falhou } = t.arquivos, pr = prDaTarefa(c.pr);
+  if (falhou) return [vazio(falhou)];
+  if (!lista?.length) return [vazio(pr ? tx('Os arquivos estão na PR.') : tx('Nenhum arquivo mudado ainda.')), pr && link(tx('Ver no GitHub'), `${pr.url}/files`)];
+  return [el('ul', { class: 'ta-caixa ta-arquivos' }, lista.map((a) => { const i = a.nome.lastIndexOf('/') + 1; return el('li', {}, el('span', { class: 'ta-cresce', title: a.nome }, el('i', {}, a.nome.slice(0, i)), a.nome.slice(i)), el('b', {}, a.mais ? `+${a.mais}` : ''), el('b', { class: 'menos' }, a.menos ? `−${a.menos}` : '')); }))];
+}
+
+// ---- O pé: o que a tarefa espera de você ----
+// Escrever algo (uma mudança, outra resposta) troca os botões por um campo, no mesmo lugar.
+const CAMPOS = {
+  produto: { rotulo: tx('O que mudar no plano'), enviar: tx('Pedir a mudança'), fazer: (texto, c) => agir('mudar', { texto, ...(c.arquivos?.design && { etapa: 'produto' }) }) },
+  design: { rotulo: tx('O que mudar na tela'), enviar: tx('Pedir a mudança'), fazer: (texto) => agir('mudar', { texto, etapa: 'design' }) },
+  ajuste: { rotulo: tx('O que ajustar'), enviar: tx('Pedir o ajuste'), fazer: (texto) => agir('mensagem', { texto }) },
+  retomar: { rotulo: tx('O que mudar antes de seguir'), enviar: tx('Mandar e retomar'), fazer: (texto) => agir('retomar', { texto }) },
+  outra: { rotulo: tx('Escreva a sua resposta'), enviar: tx('Responder'), fazer: (texto, c) => agir('responder', { id: c.acao.pergunta.id, respostas: respostasEmOrdem(c.acao.pergunta.perguntas, [texto]) }) },
+};
+function abrirCampo(qual) { t.campo = qual; t.erro = ''; pintarPe(); partes.pe.querySelector('.ta-campo')?.focus(); }
+function acoesDoPe(c) {
+  const tipo = c.acao?.tipo, pr = prDaTarefa(c.pr), campo = (texto, qual) => botao(texto, () => abrirCampo(qual), { k: `campo-${qual}` });
+  const irAPr = pr && link(tx('Abrir a PR'), pr.url, { class: 'ta-bt cheio', 'data-k': 'abrir-pr' });
+  const main = c.podeMandarNaMain && botaoConfirmado(tx('Mandar na main'), tx('Confirmar: mandar na main?'), () => agir('main'));
+  if (tipo === 'responder') {
+    const curta = perguntaCurta(c.acao), { id, perguntas } = c.acao.pergunta, mandarResposta = (textos) => agir('responder', { id, respostas: respostasEmOrdem(perguntas, textos) });
+    if (curta) return [curta.opcoes.map((o) => botao(o.rotulo, () => mandarResposta([o.valor]), { k: `op-${id}-${o.valor}` })), campo(tx('Outra resposta'), 'outra')];
+    const textos = () => perguntas.map((_, i) => respostaDe(c, i));
+    return [botao(tx('Responder'), () => mandarResposta(textos()), { cheio: true, k: `responder-${id}`, desligado: textos().some((x) => !x) })];
+  }
+  // Sem o texto do plano na tela não há o que aprovar: o botão espera a leitura.
+  if (tipo === 'aprovar') return [botao(tx('Aprovar'), () => { const { versao } = t.c.plano; agir('aprovar', { versao }); }, { cheio: true, desligado: !c.plano?.spec && !c.plano?.decisoes }), campo(tx('Mudar o plano'), 'produto'), c.arquivos?.design && campo(tx('Mudar a tela'), 'design')];
+  if (tipo === 'retomar') return [botao(tx('Retomar'), () => agir('retomar'), { cheio: true }), campo(tx('Dizer o que mudar'), 'retomar')];
+  if (tipo === 'conferir') return [botao(tx('Conferido'), () => agir('conferido'), { cheio: true }), pr && link(tx('Abrir a PR'), pr.url, { class: 'ta-bt', 'data-k': 'abrir-pr' })];
+  if (tipo === 'pr' || tipo === 'comentario') return [irAPr, campo(tx('Pedir ajuste'), 'ajuste'), main];
+  return c.estado === 'feito' && pr ? [link(tx('Abrir a PR'), pr.url, { class: 'ta-bt', 'data-k': 'abrir-pr' })] : [];
+}
+function pintarPe() {
+  const c = t?.c; if (!c || t.falha?.sumiu) return;
+  partes.pe.hidden = !t.completa; if (!t.completa) return;
+  const nada = t.campo && ({ produto: 'aprovar', design: 'aprovar', retomar: 'retomar', outra: 'responder' }[t.campo] ?? c.acao?.tipo) !== c.acao?.tipo;
+  if (nada) t.campo = null; // a tarefa andou enquanto a pessoa escrevia
+  const notas = [
+    c.acao?.tipo === 'aprovar' && c.plano?.comentariosNaTela.length > 0 && tx('A tela tem comentários que não aparecem nela. Estão no fim do plano.'),
+    c.esperaAoVivo && tx`Sobe sozinho às ${new Date(c.esperaAoVivo.sobeAs).toLocaleTimeString(document.documentElement.lang || 'pt-BR', { hour: '2-digit', minute: '2-digit' })}.`,
+  ].filter(Boolean).map((texto) => el('p', { class: 'ta-nota' }, texto));
+  const erro = t.erro && el('p', { class: 'ta-erro', role: 'alert' }, t.erro);
+  if (t.campo) {
+    const qual = CAMPOS[t.campo], enviar = () => { const texto = escrito(t.campo).trim(); if (texto && !t.enviando) qual.fazer(texto, t.c); };
+    const voltar = () => { const de = t.campo; t.campo = null; pintarPe(); partes.pe.querySelector(`[data-k="campo-${de}"]`)?.focus(); };
+    const area = campoDeTexto(t.campo, { rotulo: qual.rotulo, linhas: 2, aoEscrever: () => { partes.pe.querySelector('[data-k=enviar]').disabled = !escrito(t.campo).trim(); } });
+    area.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); enviar(); } });
+    trocar(partes.pe, [erro, area, el('div', { class: 'ta-acoes' }, botao(qual.enviar, enviar, { cheio: true, k: 'enviar', desligado: !escrito(t.campo).trim() }), botao(tx('Voltar'), voltar))]);
+    return;
+  }
+  const f = falar(c), noChat = f && (f.href ? el('a', { class: 'ta-bt quieto', 'data-k': 'falar', href: f.href }, icone('fala'), tx('Falar no chat')) : botao(tx('Falar no chat'), f.fazer, { k: 'falar', icone: 'fala' }));
+  const lista = [acoesDoPe(c), c.esperaAoVivo && botao(tx('Publicar agora'), () => agir('publicar')), noChat].flat(Infinity).filter(Boolean);
+  trocar(partes.pe, [erro, notas, lista.length > 0 && el('div', { class: 'ta-acoes' }, lista)]);
+  partes.pe.hidden = !partes.pe.childElementCount;
+}

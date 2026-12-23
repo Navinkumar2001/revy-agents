@@ -239,6 +239,27 @@ O que o agente salvou no turno é a pílula recolhida "Memória: 3 salvas" embai
 
 ### Quadro do Desenvolvedor
 
+São dois, e o servidor escolhe pela chave `esteira.chat` do agente. Com ela ligada, `/quadro?agente=X` é o quadro por agente (23 dez 2026, `quadro-agentes.*`); sem ela, o de três raias (`quadro.*`), no fim desta seção.
+
+**Colunas.** Oito, nesta ordem: Fila, PM, Designer, Dev, Reviewer, QA, Com você, Pronto. As seis do meio ficam sempre abertas e com a mesma largura, com ou sem tarefa; vazia, o rosto vai a 60% e o nome apaga, sem frase. Fila e Pronto são faixas de 48px (seta, nome em pé e contagem) que abrem no clique e começam fechadas a cada visita. Com menos de 1580px de quadro, abrir uma recolhe a outra. Superfície `--surface`, raio 16px, vão de 8px, título de 44px; a coluna rola por dentro e a página não. Com menos de 1190px de quadro são três por linha, com a Fila deitada em cima e o Pronto embaixo; até 760px, uma só, com Com você primeiro e as vazias escondidas. Em janela de menos de 1500px a barra lateral abre recolhida (`data-barra-fina`, em `tema.js`), a não ser que a pessoa a tenha aberto.
+
+**Cor.** Só a do papel, e só na barra de 3px do lado do cartão e no anel da etapa atual do popup (`time-do-dev.css`; os rostos são os personagens do projeto, `time-do-dev.mjs`). Amarelo só no ponto de "esperando você"; vermelho só em erro. A barra de progresso é cinza.
+
+**Cartão.** Título em até 3 linhas, repo, rosto com a frase do agora, dez traços de progresso e o tempo, que é sempre uma faixa ("15 a 30 min"); sem estimativa, não aparece. Review e Segurança rodando juntos são um cartão só, na coluna do Reviewer, com a frase que diz os dois. Em Com você entram os botões do que falta: a pergunta que cabe em botões é respondida ali; o plano só se aprova no popup. O cartão inteiro abre o popup. "…" guarda o resto. Na Fila dá para arrastar, e o menu faz o mesmo (Passar na frente, Subir, Descer). "Também rodando" é uma linha apagada embaixo.
+
+### Popup da tarefa
+
+`tarefa-popup.mjs` (`abrirTarefa`, `fecharTarefa`), usado pelo quadro e pelo chat; `/quadro?agente=X&tarefa=N` abre direto. Um `<dialog>` no centro, de até 920x690px e 85% da altura, raio 22px; no celular, uma folha que sobe de baixo. O tamanho não muda ao trocar de aba. Parados: em cima quem está com a tarefa, o título, a trilha de etapas com os rostos (anel na atual, cinza nas que faltam) e quatro números (Modo, Falta, Gasto, PR); embaixo, os botões. Só a aba rola: Plano, Tela, Revisão, Arquivos e, quando a pergunta não cabe em botões, Dúvida.
+
+- **Aprovar:** a aba Plano mostra o `spec.md` e o `decisoes.md` inteiros, crus, sem corte, com os anexos. O Aprovar manda a `versao` desse texto, e o servidor recusa (409) se o plano mudou; a tela relê. Se o `design.html` tem comentário, que ninguém vê na tela, uma linha acima dos botões avisa e o texto dele está no fim do plano.
+- **Escrever** (mudar, ajustar, outra resposta) troca os botões por um campo no mesmo lugar. Enter manda.
+- **O que não cabe** está em "…", "Abrir a conversa da tarefa".
+- **Texto de fora** entra por `textContent`; a tela do Designer fica num iframe `sandbox="allow-scripts"`, sem foco nem clique.
+- **Foco:** preso no popup; X, Esc e o clique fora fecham, e ele volta ao cartão, mesmo que tenha mudado de coluna. Aberto com o mouse, sem moldura.
+- **Releitura** a cada 4s (o quadro, 10s): só o que mudou é trocado, e o foco, a rolagem e o rascunho ficam.
+
+### Quadro sem o chat das tarefas
+
 Três raias iguais (Com você, Trabalhando, Na fila) respondem "quem age agora?": mesma largura, mesmo título (Manrope 15px, peso 650, contagem apagada) e superfície um degrau fora do painel, sem contorno, raio 14px. No desktop o painel ocupa a altura da janela (até 1600px de largura) e as raias descem até o fim; com muitos cards rola dentro da raia, com o título fixo, e a página não rola. Cabeçalho compacto: seta de voltar (botão-ícone de 40px, "Voltar à conversa") e "Quadro" no tamanho de título de página; o nome do agente só vai no título da aba. O botão "Terminados N" só existe com card terminado e abre uma quarta raia igual, fechada a cada visita. O card é uma superfície `--raised` (raio 14px, respiro 16px): linha de estado em palavras (cor só em Plano para aprovar, Travou, Pronto para revisar), título em até 3 linhas e rodapé apagado com repo, conta e "há 3 min". Quem trabalha leva um ponto vermelho com onda de luz de gravação (parada com movimento reduzido). Conversas e rotinas sem card ficam numa linha discreta "Também rodando" no rodapé do painel. Até 760px as raias empilham, as vazias somem e a página rola.
 
 ### Testes e Conferência na conversa do card

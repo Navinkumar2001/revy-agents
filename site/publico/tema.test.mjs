@@ -10,13 +10,14 @@ function botao(passo) {
   return { dataset: { tamanho: String(passo) }, disabled: false, textContent: '', atributos: {}, setAttribute(n, v) { this.atributos[n] = v; }, closest(s) { return s === '[data-tamanho]' ? this : null; } };
 }
 
-function abrir(guardado, barra) {
+function abrir(guardado, barra, { largura = 1920, fina } = {}) {
   const guardados = new Map([...(guardado === undefined ? [] : [['revy-tamanho', guardado]]), ...(barra === undefined ? [] : [['revy-barra', barra]])]);
   const classes = new Set();
   const props = new Map(), ouvintes = {};
   const botoes = [botao(-1), botao(0), botao(1)];
   const aviso = { textContent: '' };
   const document = {
+    currentScript: { dataset: fina ? { barraFina: String(fina) } : {} },
     documentElement: { dataset: {}, style: { setProperty: (n, v) => props.set(n, v) }, classList: { toggle: (c, sim) => (sim ? classes.add(c) : classes.delete(c)) } },
     readyState: 'complete',
     addEventListener: (tipo, f) => { ouvintes[tipo] = f; },
@@ -24,7 +25,7 @@ function abrir(guardado, barra) {
     querySelector: (s) => (s === '[data-tamanho-aviso]' ? aviso : null),
   };
   const localStorage = { getItem: (k) => guardados.get(k) ?? null, setItem: (k, v) => guardados.set(k, String(v)) };
-  runInNewContext(CODIGO, { document, localStorage, dispatchEvent: () => {}, Event: class {} });
+  runInNewContext(CODIGO, { document, localStorage, innerWidth: largura, dispatchEvent: () => {}, Event: class {} });
   const clicar = (passo) => ouvintes.click({ target: { closest: (s) => (s === '[data-tamanho]' ? botoes[passo + 1] : null) } });
   return { fs: () => props.get('--fs'), guardado: () => guardados.get('revy-tamanho'), botoes, aviso, clicar, classes };
 }
@@ -63,4 +64,7 @@ test('a barra lateral recolhida volta recolhida antes da primeira pintura; sem e
   assert.ok(abrir(undefined, 'fechada').classes.has('sb-fechada'));
   assert.ok(!abrir().classes.has('sb-fechada'));
   assert.ok(!abrir(undefined, 'aberta').classes.has('sb-fechada'));
+  // A página que pede largura abre com ela recolhida em tela estreita, a não ser que a pessoa a tenha aberto.
+  const quadro = (barra, largura) => abrir(undefined, barra, { largura, fina: 1500 }).classes.has('sb-fechada');
+  assert.deepEqual([quadro(undefined, 1440), quadro('aberta', 1440), quadro(undefined, 1635), quadro('fechada', 1635)], [true, false, false, true]);
 });

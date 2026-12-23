@@ -16,7 +16,7 @@ const CHROME = encontrarChrome();
 delete process.env.BRAIN_DB_URL;
 const sem = { skip: !CHROME, timeout: 180_000 };
 const CONVERSA = '00000000-0000-4000-8000-000000000001';
-const ENDERECOS = { '/quadro': ['', '?agente=dev'], '/conversa': ['', '?agente=fin', '?agente=dev', '?agente=revy', `?abrir=${CONVERSA}`, '?de=mapa'], '/agente': ['?id=fin', '?id=dev', '?id=revy'], '/prospeccao': ['', '?agente=fin'] };
+const ENDERECOS = { '/quadro': ['', '?agente=dev', '?agente=chat'], '/conversa': ['', '?agente=fin', '?agente=dev', '?agente=revy', `?abrir=${CONVERSA}`, '?de=mapa'], '/agente': ['?id=fin', '?id=dev', '?id=revy'], '/prospeccao': ['', '?agente=fin'] };
 // Várias páginas abrem juntas: o Chrome é um só, guardado como promessa.
 let chrome;
 const navegador = () => (chrome ??= chromium.launch({ executablePath: CHROME, headless: true }));
@@ -28,7 +28,7 @@ async function subir(t, { idioma = 'pt', dono = true, modulos = { desenvolvedor:
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ idioma, modulos }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true, idioma } })); definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const ag = (nome, x) => ({ nome, personagem: 'trabalho', faz: 'x', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-03T00:00:00Z', ...x });
-  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: ag('Dev', { esteira: { freios: {} } }), fin: ag('Fin') } }));
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: ag('Dev', { esteira: { freios: {} } }), chat: ag('Dev com chat', { esteira: { freios: {}, chat: true } }), fin: ag('Fin') } }));
   const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, aprovacoes: registroEmMemoria(), banco: { consultar: async () => ({ rows: [] }) }, esteira: {}, buscar: async () => ({ json: async () => ({}) }) });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => new Promise((ok) => { s.closeAllConnections(); s.close(ok); }));
   const url = `http://localhost:${s.address().port}`;

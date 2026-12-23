@@ -11,7 +11,9 @@
   aplicar(salvo === 'dark' ? 'dark' : 'light');
   // Barra lateral recolhida: classe sb-fechada no <html>, aqui para a página já abrir sem ela. Quem troca é o trilho.js.
   let fechada = false;
-  try { fechada = localStorage.getItem('revy-barra') === 'fechada'; } catch { /* sem localStorage: aberta */ }
+  // Página que precisa da largura (o quadro por agente) diz no <script> até quantos px a barra abre recolhida; quem já escolheu, manda.
+  const estreita = innerWidth < Number(document.currentScript?.dataset.barraFina ?? 0);
+  try { const barra = localStorage.getItem('revy-barra'); fechada = barra === 'fechada' || (estreita && barra !== 'aberta'); } catch { fechada = estreita; }
   raiz.classList.toggle('sb-fechada', fechada);
 
   const PASSOS = [15, 16, 17, 18, 20, 22], PADRAO = 17;

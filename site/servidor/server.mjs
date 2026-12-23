@@ -157,6 +157,8 @@ export const PAGINAS = {
 const COMUNS = { '/diff.mjs': 'diff.mjs', '/fila-modelo.mjs': 'fila-modelo.mjs' };
 // `?v=` nos endereços do painel, para o navegador guardar JS, CSS e fonte entre páginas (site/servidor/versao-estatica.mjs).
 const VERSAO = criarVersaoEstatica({ pastas: [PUBLICA], arquivos: Object.fromEntries(Object.entries(COMUNS).map(([e, n]) => [e, resolve(COMUM, n)])) });
+// O quadro por agente, no lugar do de três raias, para o Desenvolvedor com o chat das tarefas ligado (esteira.chat).
+const QUADRO_POR_AGENTE = 'quadro-agentes.html';
 const comprimir = criarCompressao();
 // Todo o resto de site/publico/ sai por extensão, com sessão. Html só pela tabela PAGINAS.
 const TIPOS = {
@@ -1459,7 +1461,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         }
         if (caminho.startsWith('/api/esteira/')) {
           if (!ehDono()) throw erro(403,'Só o dono.'); dono();
-          const r = await rotasEsteira.escrever(caminho,dados,{dono:dono()});
+          const r = await rotasEsteira.escrever(caminho,dados,{dono:dono(),daTela:true});
           // O dono escreveu ao card pelo painel: as respostas dele ficam no painel, não vão mais ao Telegram.
           if (r === undefined) return json(404,{erro:'Página não encontrada.'});
           const tocado = caminho === '/api/esteira/confirmacao' ? (r.sim ? r.numero : null) : dados?.numero;
@@ -1967,7 +1969,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/vps') resposta.setHeader('Content-Security-Policy', CSP_VPS);
         // Voz ligada e dono: a conversa pode abrir o WebSocket do Google. Desligado, a CSP é a de sempre.
         if (caminho === '/conversa' && vozLigada() && donoDaSessao(sessaoAtual)) resposta.setHeader('Content-Security-Policy', CSP_VOZ);
-        return terminar(200, VERSAO.marcar(await pagina(PAGINAS[caminho], caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && rotinasLigado(raiz), ocultar, idioma(), raiz, { consulta, navegador: pedido.headers['user-agent'] }), caminho));
+        const arquivo = caminho === '/quadro' && chatLigado(raiz, new URLSearchParams(consulta).get('agente') ?? '') ? QUADRO_POR_AGENTE : PAGINAS[caminho];
+        return terminar(200, VERSAO.marcar(await pagina(arquivo, caminho, donoDaSessao(sessaoAtual), donoDaSessao(sessaoAtual) && filaMultipessoa(raiz), donoDaSessao(sessaoAtual) && rotinasLigado(raiz), ocultar, idioma(), raiz, { consulta, navegador: pedido.headers['user-agent'] }), caminho));
       }
       // Arquivos voz*: com o módulo desligado são o mesmo 404 de arquivo que não existe.
       if (/^\/voz[-.]/.test(caminhoDecodificado(caminho)) && !vozLigada()) return terminar(404, 'Página não encontrada.');
