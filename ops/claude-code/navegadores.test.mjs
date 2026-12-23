@@ -48,6 +48,7 @@ test('configMcp do app: o adaptador local com o perfil fora do repo, a pasta do 
   const bloqueadas = args[args.indexOf('--blocked-origins') + 1];
   assert.equal(bloqueadas, origensBloqueadas(env));
   for (const o of ['http://127.0.0.1:8790', 'http://localhost:8790', 'http://[::1]:8790', 'http://127.0.0.1:18802', 'http://localhost:18802']) assert.ok(bloqueadas.split(';').includes(o), o);
+  assert.equal(args[args.indexOf('--init-page') + 1], join('/m', 'ops', 'conexoes', 'navegador-trava.mjs'));
   // Nunca o CDP fixo da VPS: o porteiro do adaptador acha o Chromium do perfil.
   assert.ok(!args.includes('--cdp-endpoint'));
   assert.ok(!args.some((a) => String(a).includes('9222')));
@@ -72,6 +73,7 @@ test('configMcp: nenhum é null; vps conecta no CDP do Chromium externo; pc apon
       args: [join('/srv/brain', 'node_modules', '@playwright', 'mcp', 'cli.js'),
         '--cdp-endpoint', 'http://127.0.0.1:9222',
         '--output-dir', join('/home/g', '.cache', 'brain', 'navegador-claude-code'),
+        '--init-page', join('/srv/brain', 'ops', 'conexoes', 'navegador-trava.mjs'),
         '--blocked-origins', 'http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080'],
     } },
   });
@@ -122,6 +124,7 @@ test('configMcp vps: PAINEL_PORT entra nas origens bloqueadas', () => {
 test('origensBloqueadas: painel, gateway e noVNC nos quatro hosts de loopback; o configMcp vps usa a mesma lista', () => {
   assert.equal(origensBloqueadas({}), 'http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080');
   assert.ok(origensBloqueadas({ PAINEL_PORT: '9999' }).startsWith('http://127.0.0.1:9999;http://localhost:9999'));
+  assert.ok(origensBloqueadas({ PAINEL_DOMINIO: ' Https://Painel.Exemplo.com/ ' }).endsWith(';https://painel.exemplo.com'), 'o endereço público também');
   const env = { PAINEL_PORT: '9100' };
   const args = configMcp('vps-playwright', { motor: '/m', env, home: '/h', node: '/n' }).mcpServers.navegador.args;
   assert.equal(args[args.indexOf('--blocked-origins') + 1], origensBloqueadas(env));
@@ -140,6 +143,7 @@ test('configMcpDoQa: Chromium próprio, headless, sem sandbox, com perfil e saí
   assert.equal(args[args.indexOf('--user-data-dir') + 1], perfil);
   assert.equal(args[args.indexOf('--output-dir') + 1], saida);
   assert.equal(args[args.indexOf('--blocked-origins') + 1], origensBloqueadas(env));
+  assert.equal(args[args.indexOf('--init-page') + 1], join('/m', 'ops', 'conexoes', 'navegador-trava.mjs'));
   assert.ok(!args.includes('--cdp-endpoint'));
   assert.ok(!args.some((a) => String(a).includes('9222')));
   assert.throws(() => configMcpDoQa({ saida, motor: '/m' }));
