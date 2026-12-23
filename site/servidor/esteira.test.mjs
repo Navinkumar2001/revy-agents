@@ -367,6 +367,18 @@ test('comandos: a rota saiu e dá 404 como qualquer rota desconhecida', async (t
   assert.equal(existsSync(join(raiz, 'Projects', 'app', 'INSTRUCOES.md')), false);
 });
 
+test('conversa: cada tarefa diz se pode ir para a main e se está indo; a que foi vira aviso', async (t) => {
+  const raiz = await fixture(t);
+  const linha = (numero, repo, estado = 'pr-pronta') => ({ numero, agente: 'dev', pessoa: 'gustavo', repo, titulo: `T${numero}`, pedido: 'x', estado, etapa: 'pr', volta: 1, conversa: UUID, origem: UUID, criado: '2026-12-10T00:00:00Z', atualizado: '2026-12-10T00:00:00Z' });
+  const cards = [linha(1, 'gustavocardoso/app'), linha(2, 'AcmeLabs/app'), linha(3, 'gustavocardoso/app'), linha(4, 'gustavocardoso/app', 'feito')];
+  // Só devolve os eventos dos tipos pedidos, como o banco: o `main` tem de estar na lista que a conversa lê.
+  const banco = { consultar: async (sql, valores) => ({ rows: SO_EVENTOS(sql) ? [{ id: 9, card: 4, quando: '2026-12-10T01:00:00Z', tipo: 'main', dados: { main: 'main' } }].filter((e) => valores[1]?.includes?.(e.tipo)) : /from esteira_cards/.test(sql) && /origem/.test(sql) ? cards : [] }) };
+  const rotas = criarRotasEsteira({ raiz, banco, claudeCode: {}, esteira: { fase: (n) => (n === 3 ? { nome: 'main' } : null) } });
+  const r = await rotas.ler('/api/esteira/conversa', new URLSearchParams({ conversa: UUID }), { dono: 'gustavo' });
+  assert.deepEqual(r.tarefas.map((x) => [x.numero, x.podeMandarNaMain, x.indoParaMain]), [[1, true, false], [2, false, false], [3, true, true], [4, false, false]]);
+  assert.deepEqual(r.avisos.filter((a) => a.tipo === 'na-main').map((a) => [a.numero, a.quando]), [[4, '2026-12-10T01:00:00Z']]);
+});
+
 test('card: devolve etapas, arquivos, pergunta aberta e podeMandarNaMain; sem pasta nada é criado', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gustavocardoso/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'pr-pronta', etapa: 'pr', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };

@@ -12,7 +12,7 @@ import { classeDoPapel, rostoDoPapel } from './time-do-dev.mjs';
 const ANDANDO = ['grill', 'produto', 'fazendo'];
 // O que trava a tarefa vem antes do que só espera ele olhar.
 const BLOQUEIA = ['responder', 'aprovar', 'retomar', 'decidir', 'comentario'];
-const RELER_NO_TURNO = 2500, RELER_PARADO = 5000, TROCOU_SOZINHO = 450;
+const RELER_NO_TURNO = 2500, RELER_PARADO = 5000, TROCOU_SOZINHO = 450, VALE_CONFIRMAR = 5000;
 
 // ---------- o que mostrar (funções puras) ----------
 
@@ -41,13 +41,14 @@ export const emAndamento = (tarefas = []) => tarefas.filter((t) => !t.acao && AN
   .sort((a, b) => Number(quemEsta(b).ids.includes('dev')) - Number(quemEsta(a).ids.includes('dev')) || a.numero - b.numero);
 export const temAberta = ({ tarefas = [], confirmacoes = [] } = {}) => confirmacoes.length > 0 || tarefas.some((t) => !FECHADAS.includes(t.estado));
 
-/** O que entra no meio da conversa, na ordem em que aconteceu: a tarefa criada, a dúvida respondida, o plano aprovado. */
+/** O que entra no meio da conversa, na ordem em que aconteceu: a tarefa criada, a dúvida respondida, o plano aprovado, a que foi para a main. */
 export function marcosDaConversa(avisos = []) {
   const lista = [];
   for (const a of avisos) {
     if (a.tipo === 'criada') lista.push({ id: a.id, numero: a.numero, titulo: a.titulo, tipo: 'criada', quando: Date.parse(a.quando) });
     if (a.tipo === 'duvida' && a.fechado) lista.push({ id: `${a.id}-fim`, numero: a.numero, titulo: a.titulo, tipo: 'nota', quando: Date.parse(a.fechado), texto: tx`você escolheu ${Object.values(a.respostas ?? {}).map((r) => `"${r}"`).join(', ')}` });
     if (a.tipo === 'plano' && a.aprovado) lista.push({ id: `${a.id}-fim`, numero: a.numero, titulo: a.titulo, tipo: 'nota', quando: Date.parse(a.fechado), texto: tx('plano aprovado') });
+    if (a.tipo === 'na-main') lista.push({ id: a.id, numero: a.numero, titulo: a.titulo, tipo: 'nota', quando: Date.parse(a.quando), texto: tx('foi para a main') });
   }
   return lista.sort((a, b) => a.quando - b.quando);
 }
@@ -94,6 +95,7 @@ export function criarChatDeTarefas(d) {
   const $ = d.$, vazio = () => ({ id: null, tarefas: [], avisos: [], confirmacoes: [] });
   let dados = vazio(), ligado = null, vez = 0, lidoEm = 0, noTurno = false, relogio = null;
   let mostrado = null, escolhido = null, trocouEm = -Infinity, recado = '', assPedido = '', assAnda = '', vistas = null;
+  let armado = null, desarma = null; // a tarefa em que ele tocou uma vez em Mandar na main
   const enviando = new Set(), resolvidas = new Set(), respostas = new Map(), ligadas = new Map(), marcos = new Map(), lugares = new Map();
   const tarefa = (n) => dados.tarefas.find((t) => t.numero === n) ?? null;
 
@@ -167,16 +169,32 @@ export function criarChatDeTarefas(d) {
     decidir: (t) => [el('h4', '', tx('Falta a sua decisão')), linha(tx('O Dev e a revisão não concordaram num ponto.')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b, 'revisao'), 'cheio'))],
     comentario: (t) => [el('h4', '', tx('Comentaram na PR')), linha(tx('Escolha o que a equipe deve atender.')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), 'cheio'), linkDaPr(t))],
     conferir: (t) => [el('h4', '', tx('No ar, falta você conferir')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), 'cheio'), botao(tx('Pedir ajuste'), 'liga', () => ligar(t.numero)))],
-    pr: (t) => { const pr = prDe(t.acao.pr); return [el('h4', '', tx('PR pronta')), ...(pr ? [linha(tx`${pr.repo}, PR ${pr.numero}`)] : []), acoes(linkDaPr(t, 'cheio'), botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), pr ? '' : 'cheio'))]; },
+    pr: (t) => { const pr = prDe(t.acao.pr), indo = t.indoParaMain || enviando.has(mostrado); return [el('h4', '', indo ? tx('Mandando para a main') : tx('PR pronta')), ...(pr ? [linha(tx`${pr.repo}, PR ${pr.numero}`)] : []), acoes(t.podeMandarNaMain && !indo ? botaoDaMain(t) : null, linkDaPr(t, 'cheio'), botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), pr ? '' : 'cheio'))]; },
   };
   function linkDaPr(t, classe = '') {
     const pr = prDe(t.acao.pr ?? t.pr); if (!pr) return null;
     const a = el('a', `ch-bt ${classe}`.trim(), tx('Abrir a PR')); a.href = pr.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.dataset.k = 'pr'; return a;
   }
 
+  // Dois toques, como no popup: o primeiro pergunta e vale por 5 s, e a releitura no meio não o desfaz. Só o segundo envia.
+  const botaoDaMain = (t) => (armado === t.numero ? botao(tx('Confirmar: mandar na main?'), 'main', () => mandarNaMain(t.numero), 'main') : botao(tx('Mandar na main'), 'main', () => {
+    if (cedo()) return;
+    desarmar(); armado = t.numero; desarma = setTimeout(() => { desarmar(); pintarPedido(true); }, VALE_CONFIRMAR);
+    trocouEm = performance.now(); pintarPedido(true); // o clique duplo não confirma
+  }, 'main'));
+  const desarmar = () => { clearTimeout(desarma); armado = null; };
+  async function mandarNaMain(numero) {
+    if (cedo()) return;
+    desarmar();
+    const envio = enviarUmaVez(mostrado, '/api/esteira/main', { numero }), id = dados.id;
+    pintarPedido(true); // o cartão já diz que está indo
+    if ((await envio)?.card?.estado !== 'na-fila' || dados.id !== id) return;
+    recado = tx('A main mudou no mesmo lugar e deu conflito. O Dev vai arrumar. Quando a PR ficar pronta de novo, toque em Mandar na main outra vez.'); pintarPedido();
+  }
+
   // O cartão trocou sozinho debaixo do dedo: o clique que já vinha não vale para o novo.
   const cedo = () => performance.now() - trocouEm < TROCOU_SOZINHO;
-  const assinaturaDe = (item) => JSON.stringify([item.chave, item.confirmacao, item.tarefa && [item.tarefa.titulo, item.tarefa.papeis, item.tarefa.motivo, item.tarefa.acao, item.tarefa.plano]]);
+  const assinaturaDe = (item) => JSON.stringify([item.chave, item.confirmacao, item.tarefa && [item.tarefa.titulo, item.tarefa.papeis, item.tarefa.motivo, item.tarefa.acao, item.tarefa.plano, item.tarefa.podeMandarNaMain, item.tarefa.indoParaMain]]);
   const abertos = () => pedidosAbertos({ ...dados, confirmacoes: dados.confirmacoes.filter((c) => !resolvidas.has(`conf-${c.id}`)) }).filter((x) => !resolvidas.has(x.chave));
   function pintarPedido(forcar = false) {
     const lista = abertos(), antes = mostrado;
@@ -390,7 +408,7 @@ export function criarChatDeTarefas(d) {
   function limpar() {
     for (const x of marcos.values()) x.no.remove();
     for (const g of document.querySelectorAll('#conversa > .ch-criadas')) g.remove();
-    marcos.clear(); dados = vazio(); mostrado = escolhido = vistas = null; recado = assPedido = assAnda = ''; vez++; noTurno = false;
+    desarmar(); marcos.clear(); dados = vazio(); mostrado = escolhido = vistas = null; recado = assPedido = assAnda = ''; vez++; noTurno = false;
     lugarPedido.replaceChildren(); lugarAnda.replaceChildren();
   }
   document.addEventListener('tarefa-falar', (e) => { if (ligado) ligar(e.detail.numero, e.detail.titulo); });

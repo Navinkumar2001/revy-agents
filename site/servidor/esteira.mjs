@@ -342,14 +342,15 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     const esperando = await confirmacoes.abertas({ pessoa: dono, conversa: id.toLowerCase() });
     // `deCard`: a conversa é a de um card, com a tela dela.
     if (!lista.length) return { tarefas: [], avisos: [], confirmacoes: esperando, ...((await cardDaConversa(banco, id.toLowerCase())) && { deCard: true }) };
-    const [lidos, perfis] = await Promise.all([eventosDosCards(banco, lista.map((c) => c.numero), [...DA_LISTA, "fato"], { manter: ["perguntas", "respostas", "achados"] }), historico()]);
-    const agentes = lerAgentes(raiz), segredos = segredosPadrao(), limpar = (t) => mascarar(String(t), segredos);
+    const [lidos, perfis] = await Promise.all([eventosDosCards(banco, lista.map((c) => c.numero), [...DA_LISTA, "fato", "main"], { manter: ["perguntas", "respostas", "achados"] }), historico()]);
+    const agentes = lerAgentes(raiz), regras = lerCliente(raiz).esteira, segredos = segredosPadrao(), limpar = (t) => mascarar(String(t), segredos);
     const tarefas = [], avisos = [];
     for (const c of lista) {
       const doCard = lidos.get(c.numero), pergunta = perguntaDo(c, doCard);
       const comentarios = c.estado === "pr-pronta" ? comentariosAbertos(doCard) : [];
       const r = resumo(c, doCard, { bloco: agentes[c.agente]?.esteira ?? null, perfis, comentarios });
-      tarefas.push({ ...r, motivo: r.motivo ? limpar(r.motivo) : null, ...(c.estado === "spec-para-aprovar" && { plano: planoNoChat(c) }) });
+      tarefas.push({ ...r, motivo: r.motivo ? limpar(r.motivo) : null, podeMandarNaMain: c.estado === "pr-pronta" && podeMandarNaMain(c.repo, regras), indoParaMain: esteira.fase?.(c.numero)?.nome === "main",
+        ...(c.estado === "spec-para-aprovar" && { plano: planoNoChat(c) }) });
       avisos.push(...avisosDoCard(c, doCard, { pergunta, limpar }));
     }
     return { tarefas, avisos: avisos.sort((a, b) => new Date(a.quando) - new Date(b.quando)), confirmacoes: esperando };

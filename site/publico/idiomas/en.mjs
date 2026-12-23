@@ -2749,6 +2749,8 @@ export default {
   "uma parte sensível do projeto": "a sensitive part of the project",
   // As tarefas do Desenvolvedor no chat (chat-tarefas.mjs)
   "plano aprovado": "plan approved",
+  "foi para a main": "went to main",
+  "A main mudou no mesmo lugar e deu conflito. O Dev vai arrumar. Quando a PR ficar pronta de novo, toque em Mandar na main outra vez.": "Main changed in the same place and there's a conflict. The Dev will fix it. When the PR is ready again, tap Send to main once more.",
   "você escolheu {0}": "you chose {0}",
   "Sua resposta": "Your answer",
   "O que mudar no plano?": "What should change in the plan?",
