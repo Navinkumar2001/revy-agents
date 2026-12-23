@@ -281,6 +281,14 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
       const { pessoa, agente, tipo } = quem;
       if (!Object.hasOwn(lerAgentes(raiz), agente)) return { tratada: false };
       if (tipo === "desenvolvedor") {
+        // O botão de uma confirmação do chat das tarefas: nem comando de card, nem fala para o modelo.
+        try {
+          const resposta = await tarefas?.doTelegram({ pessoa, agente, texto });
+          if (resposta) { tarefas.calou(entrada); return { tratada: true, resposta }; }
+        } catch (e) {
+          if (!e?.status) console.error(`Telegram do painel: ${e?.message ?? e}`);
+          return { tratada: true, resposta: e?.status ? txFrase(e.message) : tx("Não consegui falar com a esteira agora. Tente de novo em instantes.") };
+        }
         const r = await doDesenvolvedor({ pessoa, agente, texto: texto.trim(), proposta });
         // O que segue para o modelo é a fala do dono que as ferramentas de tarefa conferem (tarefas-do-chat.mjs); a tratada aqui encerra a anterior.
         if (r.tratada) tarefas?.calou(entrada); else tarefas?.falou({ entrada, pessoa, agente, texto: texto.trim() });

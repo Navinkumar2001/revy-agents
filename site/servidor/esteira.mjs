@@ -19,6 +19,8 @@ import { CONFERENCIAS, DA_REVISAO, MAX_DESIGN, ehFecho, lerQa, lerReview, lerTic
 import { avisoInterno, linhaDaEtapa } from "../../ops/esteira/voz.mjs";
 import { cardDaEspera } from "../../ops/esteira/lugar.mjs";
 import { acaoDe, avisosDoCard, papeisDe } from "../../ops/esteira/conversa-do-chat.mjs";
+import { criarConfirmacoes } from "../../ops/esteira/confirmacoes.mjs";
+import { algumChatLigado } from "../../ops/esteira/tarefas-tools.mjs";
 import { entregasDoCard } from "../../ops/esteira/entregas.mjs";
 import { enxuto, nivelDo, podeTrocarNivel } from "../../ops/esteira/nivel.mjs";
 import { contagemDosCards, modoDoCard, progressoDoCard } from "../../ops/esteira/progresso.mjs";
@@ -27,7 +29,7 @@ import { TIPOS_DO_HISTORICO, perfilDoCard, pesosDe, tempoDoCard } from "../../op
 export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/parar", "/api/esteira/aprovar", "/api/esteira/mudar",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/decidir", "/api/esteira/retomar",
-  "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco", "/api/esteira/ordem",
+  "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco", "/api/esteira/ordem", "/api/esteira/confirmacao",
 ]);
 const NADA_ESPERANDO = "Não há nada esperando.";
 
@@ -326,7 +328,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     const id = consulta.get("conversa") ?? "";
     if (!UUID.test(id)) throw erro(400, "Conversa inválida.");
     const lista = await cardsDaOrigem(banco, id.toLowerCase(), { pessoa: dono });
-    if (!lista.length) return { tarefas: [], avisos: [] };
+    const esperando = await confirmacoes.abertas({ pessoa: dono, conversa: id.toLowerCase() });
+    if (!lista.length) return { tarefas: [], avisos: [], confirmacoes: esperando };
     const [lidos, perfis] = await Promise.all([eventosDosCards(banco, lista.map((c) => c.numero), [...DA_LISTA, "fato", "discordancia", "decisao"], { manter: ["perguntas", "respostas", "achados"] }), historico()]);
     const agentes = lerAgentes(raiz), segredos = segredosPadrao(), limpar = (t) => mascarar(String(t), segredos);
     const tarefas = [], avisos = [];
@@ -338,8 +341,10 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
         acao: acaoDe(c, { pergunta, parado: r.parado, decidir: c.estado === "travou" && discordanciasAbertas(doCard).length > 0, comentarios: comentarios.length > 0 }) });
       avisos.push(...avisosDoCard(c, doCard, { pergunta, limpar }));
     }
-    return { tarefas, avisos: avisos.sort((a, b) => new Date(a.quando) - new Date(b.quando)) };
+    return { tarefas, avisos: avisos.sort((a, b) => new Date(a.quando) - new Date(b.quando)), confirmacoes: esperando };
   }
+  // O que o chat propôs e espera o dono confirmar. Cumprir usa as mesmas rotas de baixo.
+  const confirmacoes = criarConfirmacoes({ raiz, banco, duvidaDe: async (c) => perguntaDo(c, await eventos(banco, c.numero)), escrever: (...a) => rotas.escrever(...a) });
 
   async function card(consulta) {
     const conversa = consulta.get("conversa") ?? "";
@@ -446,7 +451,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
   // Erro sem status (ciclo, gh) vira 409 com a frase dele; os com status (403 de repo sem envio direto) passam como estão.
   const como409 = (e) => { throw e?.status ? e : erro(409, mascarar(e?.message ?? "Não consegui concluir.", segredosPadrao())); };
 
-  return {
+  const rotas = {
+    confirmacoes,
     // GET /api/esteira/print: { tipo, dados } ou erro. Sem mkdir (um GET não cria pasta) e sem ler fora de prints/.
     print(consulta) {
       const n = consulta.get("numero") ?? "", nome = consulta.get("nome") ?? "";
@@ -508,7 +514,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     async escrever(caminho, d, { dono, doChat = null }) {
       if (!comAcesso(raiz)) throw erro(409, SEM_ACESSO);
       switch (caminho) {
-        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...(doChat && { origem: doChat.origem ?? null, nivel: doChat.nivel ?? null }), ...comAnexos(dono, d.anexos) }) };
+        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...(doChat && { exigePlano: true, origem: doChat.origem ?? null, nivel: doChat.nivel ?? null }), ...comAnexos(dono, d.anexos) }) };
         case "/api/esteira/responder": {
           const r = await esteira.responder({ numero: d.numero, id: d.id, respostas: d.respostas, ...comAnexos(dono, d.anexos) });
           if (r?.reaberta) tiqueSeLigado(esteira, raiz); // resposta que chegou depois do prazo e virou mensagem
@@ -558,6 +564,11 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
         case "/api/esteira/esforco": return { card: await esteira.trocarEsforco({ numero: d.numero, esforco: d.esforco, pessoa: dono }) };
         case "/api/esteira/retomar": return { card: await esteira.retomar({ numero: d.numero, texto: d.texto }) };
         case "/api/esteira/publicar": return publicar(d.numero);
+        // O dono decidiu uma confirmação do chat: { id, sim }. O que vale é o que está gravado; do corpo só sai qual e se sim.
+        case "/api/esteira/confirmacao": {
+          if (!algumChatLigado(raiz)) return undefined;
+          return confirmacoes.decidir({ pessoa: dono, id: d.id, sim: d.sim });
+        }
         // O lugar na fila: "primeira", "ultima" ou { antesDe: <número> }.
         case "/api/esteira/ordem": {
           const card = await esteira.reordenar({ numero: d.numero, lugar: d.lugar });
@@ -568,4 +579,5 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       }
     },
   };
+  return rotas;
 }

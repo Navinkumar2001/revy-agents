@@ -1,6 +1,6 @@
 // O painel inteiro com o chat das tarefas, para os testes: servidor HTTP, banco, esteira e o MCP de verdade; quem pede (`rodar`) é do teste.
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { criarConversas } from "../empresa/conversas.mjs";
 import { definirSenha } from "../pessoas/senha.mjs";
@@ -29,23 +29,24 @@ function cicloFalso(cwd) {
   };
 }
 
-/** `rodar(o, usar)`: o turno. `usar(nome, args)` chama a ferramenta pelo MCP que o turno recebeu. `cwd`: a pasta que ele lê. */
-export async function painelDoChat(t, banco, { chat = true, cwd, claude = {}, ...extra } = {}) {
+/** `bot`: o agente tem bot no Telegram, e o que ele manda vai para estado/telegram.jsonl. `rodar(o, usar)`: o turno. `usar(nome, args)` chama a ferramenta pelo MCP que o turno recebeu. `cwd`: a pasta que ele lê. */
+export async function painelDoChat(t, banco, { chat = true, cwd, claude = {}, bot = false, ...extra } = {}) {
   const m = montar(t, banco, { chat, rodar: { grill: nunca, produto: nunca, dev: nunca }, ciclo: { alcancaRepo: async (slug) => ({ ok: true, slug, permissao: "WRITE", arquivado: false }) }, ...extra });
   mkdirSync(join(m.raiz, "Projects", "x"), { recursive: true });
   mkdirSync(join(m.raiz, "estado"), { recursive: true });
   writeFileSync(join(m.raiz, "Projects", "x", "INSTRUCOES.md"), "# x\n\nRepo: acme/x\nChecagem: `npm test`\nPreparo: ``\n");
   writeFileSync(join(m.raiz, "config", "pessoas.json"), JSON.stringify({ ana: { dono: true, telegram: { id: 111 } } }));
-  writeFileSync(join(m.raiz, "config", "cliente.json"), JSON.stringify({ terminal: true, modulos: { desenvolvedor: true }, repos: { donos: ["acme"], soLeitura: [] }, esteira: { donosMain: ["acme"], orgsBarradas: [], qaBarrado: [] } }));
-  writeFileSync(join(m.raiz, ".env"), "");
+  writeFileSync(join(m.raiz, "config", "cliente.json"), JSON.stringify({ terminal: true, modulos: { desenvolvedor: true, ...(bot && { telegramAgentes: true }) }, repos: { donos: ["acme"], soLeitura: [] }, esteira: { donosMain: ["acme"], orgsBarradas: [], qaBarrado: [] } }));
+  writeFileSync(join(m.raiz, ".env"), bot ? "TELEGRAM_BOT_TOKEN_DEV=222:teste\n" : "");
+  if (bot) { const f = join(m.raiz, "config", "agentes.json"), d = JSON.parse(readFileSync(f, "utf8")); d.agentes.dev.telegram = { usuario: "dev_teste_bot", id: 222 }; writeFileSync(f, JSON.stringify(d)); }
   definirSenha(m.raiz, "ana", "senha-da-ana-123");
   const ciclo = cicloFalso(cwd ?? m.raiz), conversas = criarConversas(async () => banco), turnos = [];
   const roteiro = { rodar: async () => "ok" };
   const claudeCode = criarClaudeCode({ raiz: m.raiz, home: m.raiz, env: { PATH: process.env.PATH }, estadoPassos: () => join(m.raiz, "estado"), reposDir: join(m.raiz, "repos"), login: async () => ({ estado: "logado", dica: "" }), ciclo,
     clonar: async () => {}, historico: (p, c, o) => conversas.historico(p, c, o),
-    rodar: async (o) => { turnos.push(o); const texto = await roteiro.rodar(o, async (nome, args = {}) => { const r = await pedirAoMcp(o.mcpConfig.mcpServers.tarefas, "tools/call", { name: `tarefa_${nome}`, arguments: args }); return { erro: r.isError, texto: r.content[0].text }; }); return { texto, textos: [texto], erro: null, sessao: o.sessao, custo: 0, uso: null }; },
+    rodar: async (o) => { turnos.push(o); roteiro.erro = null; const texto = await Promise.resolve(roteiro.rodar(o, async (nome, args = {}) => { const r = await pedirAoMcp(o.mcpConfig.mcpServers.tarefas, "tools/call", { name: `tarefa_${nome}`, arguments: args }); return { erro: r.isError, texto: r.content[0].text }; })).catch((e) => { roteiro.erro = e; throw e; }); return { texto, textos: [texto], erro: null, sessao: o.sessao, custo: 0, uso: null }; },
     ...claude });
-  const s = criarServidor({ raiz: m.raiz, senha: "x", env: {}, banco, esteira: m.esteira, claudeCode, conversas, sincronizar: () => ({ status: "ok" }), pausaSync: 0 });
+  const s = criarServidor({ raiz: m.raiz, senha: "x", env: bot ? { BRAIN_TELEGRAM_SAIDA: join(m.raiz, "estado", "telegram.jsonl") } : {}, banco, esteira: m.esteira, claudeCode, conversas, sincronizar: () => ({ status: "ok" }), pausaSync: 0 });
   await new Promise((r) => s.listen(0, "127.0.0.1", r));
   t.after(() => new Promise((r) => { s.closeAllConnections?.(); s.close(r); }));
   const url = `http://127.0.0.1:${s.address().port}`;
@@ -54,6 +55,12 @@ export async function painelDoChat(t, banco, { chat = true, cwd, claude = {}, ..
   const { csrf } = await (await fetch(`${url}/api/agente`, { headers: { cookie } })).json();
   const get = async (r) => (await fetch(url + r, { headers: { cookie } })).json();
   const post = async (r, corpo) => { const x = await fetch(url + r, { method: "POST", headers: { cookie, "content-type": "application/json", "x-painel-csrf": csrf }, body: JSON.stringify(corpo) }); return { status: x.status, ...(await x.json()) }; };
-  const dizer = (texto, conversa, rodar, mais = {}) => { if (rodar) roteiro.rodar = rodar; return post("/api/claude-code/mensagem", { texto, conversa, agente: "dev", modelo: "claude-code:haiku", ...mais }); };
-  return { ...m, url, get, post, dizer, turnos, conversas, servidor: s, claudeCode };
+  // O assert que falha dentro do turno falha o teste, e não só a resposta da rota.
+  const dizer = async (texto, conversa, rodar, mais = {}) => {
+    if (rodar) roteiro.rodar = rodar;
+    const r = await post("/api/claude-code/mensagem", { texto, conversa, agente: "dev", modelo: "claude-code:haiku", ...mais });
+    if (roteiro.erro) throw roteiro.erro;
+    return r;
+  };
+  return { ...m, url, cookie, get, post, dizer, turnos, conversas, servidor: s, claudeCode };
 }
