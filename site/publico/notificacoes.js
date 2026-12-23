@@ -10,6 +10,7 @@ import { decidirPedido } from '/decidir-aprovacao.mjs';
 import { agruparColheita, resumoDaProposta, tipoDe } from '/fila-modelo.mjs';
 import { dispensado, versaoDe } from '/sino-dispensa.mjs';
 import { mostrarAviso } from '/toast.mjs';
+import { chegaram, tocar } from '/sons.mjs';
 import { vigiarBanco } from '/aviso-banco.mjs';
 import { lerJunto } from '/leitura-junta.mjs';
 import { abrirReview, ESCOLHAS_DO_REVIEW } from '/review-popup.mjs';
@@ -37,9 +38,23 @@ const resumoDaColheita = (g) => {
   const n = (k, um, varios) => g[k].length ? `${g[k].length} ${g[k].length === 1 ? um : varios}` : '';
   return [n('propostas', tx('proposta'), tx('propostas')), n('erros', tx('erro que se repete'), tx('erros que se repetem')), n('skills', tx('skill falhou no teste'), tx('skills falharam no teste'))].filter(Boolean).join(', ');
 };
+const conversaDoLink = link => /[?&]abrir=([0-9a-f-]{8,64})/i.exec(link ?? '')?.[1] ?? null;
 if (botao) {
   const el = (tag, texto, classe) => { const n = document.createElement(tag); if (texto !== undefined && texto !== null) n.textContent = texto; if (classe) n.className = classe; return n; };
   let csrf = '', conhecidas = null, fila = null, gaveta, fundo, avisos;
+  // O que cada fonte trouxe na leitura anterior: só o que aparece depois da primeira soa.
+  const lidos = {};
+  const chaveDoCard = c => `card-${c.conversa ?? c.numero}:${c.tipo}`;
+  function soarNovos(fontes) {
+    const novos = [];
+    for (const [fonte, itens] of Object.entries(fontes)) {
+      if (!itens) continue; // a fonte não respondeu: fica a leitura anterior
+      const chaves = itens.map(([chave]) => chave);
+      for (const chave of chegaram(lidos[fonte], chaves)) novos.push({ chave, conversa: itens.find(([c]) => c === chave)[1] });
+      lidos[fonte] = new Set(chaves);
+    }
+    if (novos.length) tocar('aviso', { chaves: novos.map(n => n.chave), conversa: novos.length === 1 ? novos[0].conversa : null });
+  }
   let aprovacoes = [], nFila = 0, agentes = {}, lendoAgentes = null, temEsteira = false;
   // Configuração pendente (só o dono): { prontos, total, faltam, sessao } quando falta algum obrigatório; null quando não.
   let configuracao = null, configOff = false;
@@ -364,6 +379,7 @@ if (botao) {
         if (chegou.length) toast(chegou.length === 1 ? itemDoAviso(chegou[0]).titulo : tx`${chegou.length} avisos novos`);
       }
       avisosVistos = new Set(feed.map(a => a.id)); contar(); pintarSaber();
+      soarNovos({ avisos: feed.map(a => [`aviso-${a.id}`, conversaDoLink(a.link)]) });
     } catch {}
   }
   async function marcarAvisosLidos() {
@@ -467,6 +483,14 @@ if (botao) {
         }
       }
       conhecidas = ids;
+      const comConversa = (lista, chave, conversaDe = () => null) => lista.map(x => [chave(x), conversaDe(x)]);
+      soarNovos({
+        pedidos: ra?.ok ? comConversa(aprovacoes, a => `aprov-${a.id}`, a => a.conversa ?? null) : null,
+        propostas: daFila ? comConversa(pendentes, p => `fila-${p.id}`) : null,
+        prospeccao: rp?.ok ? comConversa(prospeccao, p => `prosp-${p.id}`) : null,
+        prospAvisos: rv?.ok ? comConversa(prospAvisos, a => `prosp-aviso-${a.id}`) : null,
+        cards: rc?.ok ? comConversa(cardsEsperando.filter(cardNoSino), chaveDoCard, c => c.conversa ?? null) : null,
+      });
       if (gaveta?.classList.contains('aberta')) fila?.atualizar();
     } catch {}
   }

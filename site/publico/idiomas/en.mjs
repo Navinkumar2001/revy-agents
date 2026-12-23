@@ -158,6 +158,8 @@ export default {
   "Avisos no celular": "Phone notifications",
   "Ativar avisos": "Turn on notifications",
   "Ativar neste aparelho": "Turn on for this device",
+  "Sons": "Sounds",
+  "Um toque curto ao enviar, quando chega a resposta e nos avisos, neste navegador.": "A short chime when you send, when the reply arrives and for alerts, in this browser.",
   "Detalhes técnicos": "Technical details",
   "Mostra as ferramentas, os tokens e o custo por trás de cada resposta e de cada card.": "Shows the tools, tokens and cost behind each reply and each card.",
   "Senha do painel": "Dashboard password",

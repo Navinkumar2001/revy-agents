@@ -138,6 +138,8 @@ Meu perfil responde a duas perguntas: quem sou eu e o que posso mudar. À esquer
 
 Todo ajuste é a mesma linha (`.bloco > .linha`): ícone de traço de 22px, nome (15px) com uma frase embaixo (13px) que diz o estado ou para que serve, e um só controle na ponta (lista, botão ou interruptor), com 44px de alvo. Linha fina entre ajustes, espaço entre grupos. O formulário que um botão abre fica embaixo da própria linha, alinhado ao texto dela, e só ele tem a ação principal cheia; o erro de um campo aparece logo embaixo do campo. A linha com controle largo leva `.larga`: até 560px o controle desce para baixo do texto. Até 1060px a pessoa vai para cima dos grupos. A lista de escolha usa `.escolha` (180px), para duas seguidas alinharem.
 
+**Sons (23 dez 2026).** Três toques curtos, sintetizados no navegador (`sons.mjs`, os mesmos do site): enviar, resposta que terminou e aviso (notificação nova ou pedido de aprovação). Valem para todo agente. Abrir, recarregar ou trocar de conversa não soa; um fato só soa uma vez, em qualquer aba; e nada toca durante o ditado ou a conversa por voz. Ligam e desligam na linha "Sons" do Meu perfil, por navegador, ligados por padrão.
+
 ### Map and Node Card
 
 Canvas 2D em `mapa.mjs`. Quatro vistas dos mesmos nós reais: Órbitas (um anel por tipo, crons perto da pessoa dona), Constelações (pessoas com seus crons, skills em cacho, fontes em volta do agente), Roda (todos num círculo, ligações curvas pelo meio) e Esfera (projeção que gira devagar). As ligações são só as que o estado sustenta: pessoa e fonte ao agente, cron à pessoa, pessoa à fonte configurada, skill ao agente; não há vínculo registrado entre skill e pessoa.

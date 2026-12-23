@@ -215,7 +215,7 @@ test('avisos no celular: ativar que falha diz isso e deixa o botão para tentar 
 test('Idioma: é a primeira preferência, e trocar deixa o painel em inglês', sem, async (t) => {
   const { p } = await abrir(t, { voz: VOZ });
   await p.locator('#voz-bloco').waitFor();
-  assert.deepEqual(await p.locator('main h3').allTextContents(), ['Idioma', 'Fuso horário', 'Avisos no celular', 'Conversa por voz', 'Detalhes técnicos', 'Senha do painel']);
+  assert.deepEqual(await p.locator('main h3').allTextContents(), ['Idioma', 'Fuso horário', 'Avisos no celular', 'Sons', 'Conversa por voz', 'Detalhes técnicos', 'Senha do painel']);
   await p.selectOption('#idioma', 'en');
   await p.locator('h2', { hasText: 'Preferences' }).waitFor();
   assert.equal(await p.locator('#idioma').inputValue(), 'en');
