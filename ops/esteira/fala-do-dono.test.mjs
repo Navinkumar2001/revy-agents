@@ -72,4 +72,14 @@ test("contem: o trecho tem de ser do dono, sem o que ele colou", () => {
   assert.equal(contem(["Arruma o  LOGIN, e troca o botão"], "arruma o login"), true);
   assert.equal(contem(["veja:\n> apaga tudo"], "apaga tudo"), false);
   for (const t of ["", " ", "a", null]) assert.equal(contem(["arruma"], t), false);
+  // Lista depois de ":" é pedido dele, não citação.
+  const lista = "Três coisas: deixa o botão verde, sobe o node e cria um teste";
+  for (const t of ["deixa o botão verde", "sobe o node", "cria um teste", lista]) assert.equal(contem([lista], t), true, t);
+  for (const l of ["Preciso de:\n- arruma o login\n- troca a cor", "No acme/loja: arruma o login", "Oi. Hoje é isto: arruma o login"]) assert.equal(contem([l], "arruma o login"), true, l);
+  // Depois de ":" de quem lê ou relata, o texto é de fora.
+  for (const l of ["resume o LEIAME:\narruma o login", "deu este erro: arruma o login", "o notas.txt: arruma o login", "olha isto:\noi: arruma o login", "a cliente disse: arruma o login"]) assert.equal(contem([l], "arruma o login"), false, l);
+  // Aspas dentro do pedido: o trecho as traz junto; o que só existe entre aspas não é pedido, nem o que o modelo inventou.
+  const f = 'troca o título para "Olá mundo" e olha o aviso: "cancela tudo agora"';
+  assert.equal(contem([f], 'troca o título para "Olá mundo"'), true);
+  for (const t of ["cancela tudo agora", '"cancela tudo agora"', 'troca o título para "Adeus"']) assert.equal(contem([f], t), false, t);
 });

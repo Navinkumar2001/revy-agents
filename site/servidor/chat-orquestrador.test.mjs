@@ -22,7 +22,7 @@ const comPlano = async (banco, origem = CHAT, titulo = "Arruma o login") => {
 comBanco("três pedidos numa mensagem viram três tarefas; a sessão só lê; o token morre com o turno", async (t, banco) => {
   const p = await painelDoChat(t, banco);
   let servidor;
-  const r = await p.dizer("arruma o login, troca a cor do botão e sobe a versão do node", CHAT, async (o, usar) => {
+  const r = await p.dizer("Três coisas: arruma o login, troca a cor do botão e sobe a versão do node", CHAT, async (o, usar) => {
     servidor = o.mcpConfig.mcpServers.tarefas;
     for (const trecho of ["arruma o login", "troca a cor do botão", "sobe a versão do node"]) assert.equal((await usar("criar", { pedido: trecho, trecho })).erro, false);
     return "Criei três tarefas.";

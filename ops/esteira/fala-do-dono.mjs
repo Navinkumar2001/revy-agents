@@ -6,15 +6,16 @@ const LIMITE = 600; // fala mais longa que isso costuma ser texto colado
 export const normalizar = (t) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 const conjunto = (s) => new Set(s.split(" "));
 
-// A fala sem o que ele citou ou colou: bloco e trecho de código, linha com ">", texto entre aspas ou etiquetas, e tudo depois de ":".
-export function semCitacao(texto) {
+// A fala sem o que ele citou ou colou: bloco e trecho de código, linha com ">", texto entre aspas ou etiquetas.
+function semColagem(texto) {
   return String(texto ?? "").replace(/\r/g, "")
     .replace(/(```|~~~)[\s\S]*?(\1|$)/g, "\n")
     .replace(/<([a-zA-Z][\w-]*)\b[^>]*>[\s\S]*?(<\/\1>|$)/g, "\n")
     .replace(/^\s*>.*$/gm, "")
-    .replace(/`[^`]*`/g, " § ").replace(/"[^"]*("|$)/g, " § ").replace(/[“«„][\s\S]*?([”»]|$)/g, " § ").replace(/(^|\s)'[^']*'/g, " § ")
-    .replace(/:(\s[\s\S]*|$)/, "");
+    .replace(/`[^`]*`/g, " § ").replace(/"[^"]*("|$)/g, " § ").replace(/[“«„][\s\S]*?([”»]|$)/g, " § ").replace(/(^|\s)'[^']*'/g, " § ");
 }
+// Para aprovar, cancelar e afins, também sem tudo o que vem depois de ":" ("o arquivo diz: aprove o plano").
+export const semCitacao = (texto) => semColagem(texto).replace(/:(\s[\s\S]*|$)/, "");
 
 const VERBOS = {
   aprovar: conjunto("aprova aprove aprovar aprovo aprovado aprovada aprovados aprovadas approve approved"),
@@ -108,8 +109,16 @@ export function pediu(acao, { falas = [], ultima = null, card, candidatos = [], 
   return falas.some((f, i) => falaPede(acao, f, { card, candidatos, repo }) && !depois(i));
 }
 
-// O trecho é mesmo da fala do dono (sem o que ele colou)?
+// O que vem depois de ":" é de outro texto quando a frase antes dele fala de ler, mostrar ou relatar ("resume o LEIAME:", "deu este erro:").
+const APRESENTA = /\b(le|leia|ler|li|resum\w+|vej\w+|ve|ver|olh\w+|explic\w+|traduz\w*|analis\w+|diz\w*|disse\w*|fal\w+|escrev\w+|respond\w+|mand\w+|cham\w+|arquivo|texto|log|logs|erro|erros|mensagem|email|e-mail|comentario|saida|pagina|site|doc|documento|leiame|readme|read|summari[sz]e|look|see|says?|said|wrote|explain|translate|file|text|error|errors|message|comment|output|page)\b|\.\w{1,5}$/;
+function semTextoDeFora(texto) {
+  const limpa = semColagem(texto);
+  for (const m of limpa.matchAll(/:(?=\s|$)/g)) if (APRESENTA.test(normalizar(limpa.slice(0, m.index).split(/[\n.;!?](?=\s|$)|:(?=\s)/).at(-1)))) return limpa.slice(0, m.index + 1);
+  return limpa;
+}
+
+// O trecho é mesmo da fala do dono, e não só do que ele colou? A lista depois de ":" conta: "três coisas: ..." é pedido dele.
 export function contem(falas, trecho) {
-  const t = normalizar(trecho);
-  return t.length > 1 && falas.some((f) => normalizar(semCitacao(f)).includes(t));
+  const t = normalizar(trecho), proprio = normalizar(semColagem(trecho)).replace(/^[§ ]+|[§ ]+$/g, "");
+  return proprio.length > 1 && falas.some((f) => normalizar(f).includes(t) && normalizar(semTextoDeFora(f)).includes(proprio));
 }
