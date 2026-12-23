@@ -88,6 +88,13 @@ responder({ a, erro });`;
   assert.deepEqual(chamadas, ["boa"]);
 });
 
+test("texto colado com U+2028 e U+2029 chega inteiro ao script, na entrada e na ponte", async () => {
+  const texto = "antes\u2028meio\u2029fim";
+  const codigo = `const e = await entrada(); responder([e.x, await ponte("boa", {})]);`;
+  const r = await roda(raizCom([{ acao: "a", nivel: 2, tools: ["boa"] }], codigo), { entrada: { x: texto }, ponte: async () => texto });
+  assert.deepEqual([r.ok, r.saida], [true, [texto, texto]], r.erro);
+});
+
 test("nível 1: ponte recusada", async () => {
   const chamadas = [];
   const r = await roda(raizCom(n1, `await entrada(); try { await ponte("boa", {}); responder("passou"); } catch (e) { responder(e.message); }`), { ponte: async (t) => chamadas.push(t) });

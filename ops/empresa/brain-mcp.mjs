@@ -5,11 +5,11 @@
 //
 // Sem dependência: o protocolo que as tools usam cabe aqui.
 import { randomUUID } from "node:crypto";
-import { createInterface } from "node:readline";
 import { gerarArquivo } from "../arquivos/arquivos.mjs";
 import { designDoExemplo, guardarDesign } from "../arquivos/design.mjs";
 import { bancoPreguicoso } from "../comum/banco.mjs";
 import { moduloLigado } from "../comum/cliente.mjs";
+import { aCadaLinha } from "../comum/linhas.mjs";
 import { buscar } from "./busca.mjs";
 import { lerDocumento } from "../arquivos/documentos.mjs";
 import { descreverHorario, ultimasExecucoes } from "../aprovacao/crons.mjs";
@@ -443,7 +443,7 @@ function enviar(msg) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
 }
 
-createInterface({ input: process.stdin }).on("line", async (linha) => {
+aCadaLinha(process.stdin, async (linha) => {
   let msg;
   try {
     msg = JSON.parse(linha);

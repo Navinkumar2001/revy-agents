@@ -1,5 +1,5 @@
 // MCP stdio de uma tool só, `eco`, para a sonda do modo restrito (sonda-restrita.mjs). Mesmo formato de ops/empresa/brain-mcp.mjs.
-import { createInterface } from "node:readline";
+import { aCadaLinha } from "../../comum/linhas.mjs";
 
 const ECO = {
   name: "eco",
@@ -11,7 +11,7 @@ function enviar(msg) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
 }
 
-createInterface({ input: process.stdin }).on("line", (linha) => {
+aCadaLinha(process.stdin, (linha) => {
   let msg;
   try { msg = JSON.parse(linha); } catch { return; }
   if (msg.id === undefined) return; // notificação

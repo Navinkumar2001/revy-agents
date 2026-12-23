@@ -2,9 +2,9 @@
 // O MCP das tools de Prospecção, por stdio (uma mensagem JSON por linha). Não tem banco: cada tools/call vira um POST na rota de
 // loopback /api/prospeccao/rodada/<execução>/tool do painel, com o token da execução. O token vem do `env` do --mcp-config
 // (arquivo 0600 que o claude-code escreve), nunca do argv.
-import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
+import { aCadaLinha } from "../comum/linhas.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { conferirToken, novoToken } from "./rodadas.mjs";
 import { definicoesDoPerfil, servidorDoPerfil } from "./tools.mjs";
@@ -34,7 +34,7 @@ function servir(env, { entrada = process.stdin, saida = process.stdout } = {}) {
   const perfil = env.PROSPECCAO_PERFIL ?? "dono";
   const conexao = { execucao: env.PROSPECCAO_EXECUCAO, token: env.PROSPECCAO_TOKEN, porta: env.PROSPECCAO_PORTA };
   const enviar = (msg) => saida.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
-  createInterface({ input: entrada }).on("line", async (linha) => {
+  aCadaLinha(entrada, async (linha) => {
     let msg;
     try { msg = JSON.parse(linha); } catch { return; }
     if (msg.id === undefined) return;

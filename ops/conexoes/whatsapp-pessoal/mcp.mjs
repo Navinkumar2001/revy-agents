@@ -7,10 +7,10 @@
 // uma mensagem não fingir ser outra nem fechar o bloco, e com tamanho limitado.
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { bancoPreguicoso } from "../../comum/banco.mjs";
 import { moduloLigado } from "../../comum/cliente.mjs";
+import { linhas } from "../../comum/linhas.mjs";
 import { raizDoWorkspace } from "../../comum/raizes.mjs";
 import { erro } from "../../comum/util.mjs";
 import { lerPessoas } from "../../pessoas/pessoa.mjs";
@@ -139,7 +139,7 @@ async function iniciar() {
   const raiz = raizDoWorkspace(), pessoa = process.env.BRAIN_PESSOA ?? "";
   const ferramentas = criarFerramentas({ raiz, pessoa, abrirBanco: bancoPreguicoso({ raiz }), enviar: (pedido) => chamarServico(pastaDoServico(raiz), "/enviar", pedido, { prazoMs: 45_000 }),
     transcrever: (pedido) => chamarServico(pastaDoServico(raiz), "/transcrever", pedido, { prazoMs: 55_000 }) });
-  for await (const linha of createInterface({ input: process.stdin })) {
+  for await (const linha of linhas(process.stdin)) {
     let msg;
     try { msg = JSON.parse(linha); } catch { continue; }
     if (msg.id === undefined) continue;
