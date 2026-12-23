@@ -17,6 +17,7 @@ import { MAX_ANEXOS, NOME_GERADO } from "./anexos.mjs";
 import { localizarArquivo } from "./arquivos.mjs";
 import { CONFERENCIAS, DA_REVISAO, MAX_DESIGN, ehFecho, lerQa, lerReview, precisa } from "../../ops/esteira/etapas.mjs";
 import { avisoInterno, linhaDaEtapa } from "../../ops/esteira/voz.mjs";
+import { cardDaEspera } from "../../ops/esteira/lugar.mjs";
 import { entregasDoCard } from "../../ops/esteira/entregas.mjs";
 import { enxuto, nivelDo, podeTrocarNivel } from "../../ops/esteira/nivel.mjs";
 
@@ -231,6 +232,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       // O esforço muda no meio do card (o modelo não): os do modelo do card, enquanto ele não fechou.
       esforcos: esforcosDoCard(c.modelo), podeTrocarEsforco: ESTADOS_COM_ESFORCO.includes(c.estado), estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
       motivo: c.motivo, retomarEm: c.retomarEm ?? null, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado,
+      // Na fila atrás de um card que mexe nos mesmos arquivos: o número dele.
+      esperandoCard: c.estado === "na-fila" ? cardDaEspera(c.motivo) : null,
       // Parado pelo Parar do dono: a tela diz "Parado" e não "Travou" (o estado é o mesmo: a mensagem ou o Retomar seguem).
       parado: c.estado === "travou" && c.motivo === PARADO_PELO_DONO,
       esperandoVoce: c.estado === "spec-para-aprovar" || c.estado === "travou" || c.estado === "conferir" || pergunta !== null || comentarios.length > 0,

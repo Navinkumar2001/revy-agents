@@ -38,6 +38,7 @@ import { anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, instrucoesDoProjeto
 import { numeroDaPR } from "./vigia.mjs";
 import { avaliarCI, separarComentarios } from "./vigia-regras.mjs";
 import { cabeMais, medirRecursos } from "./recursos.mjs";
+import { ENTRE_PARTIDAS, arquivoEmComum, arquivosDoPlano, cabeOutroCard, cardDaEspera, motivoDaEspera, tetoDeCards } from "./lugar.mjs";
 import { situacaoAgora } from "./situacao.mjs";
 import { FASES, LI, LINHAS, comecoDaRapida } from "./voz.mjs";
 
@@ -687,8 +688,17 @@ export function criarEsteira({
     else if (e.tipo === "texto") dizerSe(e.texto, (fala) => podeContar(entrada, fala));
   }
 
-  // Vagas: no máximo `freios.processos` vivos, 1 em segundo plano e 1 com o dono. A outra etapa com o dono parada numa
-  // pergunta cede a vaga (devolvida para quem chama encerrar); trabalhando, recusa. Síncrona: quem chama ocupa a vaga sem await.
+  // A última medida do computador (despacharFila), para o teto de cards; e o último card que partiu em segundo plano.
+  let maquina = null, partida = null;
+  // Quantos `claude` uma rodada usa: a revisão com os dois lados juntos conta dois até um deles acabar.
+  const processosDe = (v) => (v.juntos && !v.fechado && !v.par?.fechado ? 2 : 1);
+  const somaDos = (lista) => lista.reduce((s, v) => s + processosDe(v), 0);
+  // Processos de outros cards que saíram de `vivas` e ainda não fecharam.
+  const fechandoFora = (menos) => [...rodando.keys()].filter((n) => n !== menos && !vivas.has(n)).length;
+
+  // Vagas: em segundo plano, até `freios.processos` processos e o teto de cards deste computador (tetoDeCards); com o dono, 1, que o
+  // segundo plano não ocupa. A outra etapa com o dono parada numa pergunta cede a vaga (devolvida para quem chama encerrar);
+  // trabalhando, recusa. Síncrona: quem chama ocupa a vaga sem await.
   function conferirVaga(numero, comDono, freios) {
     const outras = [...vivas.values()].filter((v) => v.numero !== numero);
     let ceder = [];
@@ -699,7 +709,7 @@ export function criarEsteira({
     const resto = outras.filter((v) => !ceder.includes(v));
     // Sem vaga global a recusa sai antes de devolver `ceder`: quem chama só preempta com o retorno, então nunca mata outra rodada.
     if (vagas && vagas.livres() < 1) throw erro(409, SEM_VAGA);
-    if (resto.length >= freios.processos || (!comDono && resto.some((v) => !v.comDono))) throw erro(409, SEM_VAGA);
+    if (comDono ? freios.processos < 2 && resto.length > 0 : somaDos(resto) >= freios.processos || resto.filter((v) => !v.comDono).length >= tetoDeCards(maquina, freios.processos)) throw erro(409, SEM_VAGA);
     return ceder;
   }
 
@@ -1678,12 +1688,14 @@ export function criarEsteira({
 
   // Cabem os dois ao mesmo tempo? Pelas vagas de `claude` do painel, pelo freio de processos do agente (os outros cards contam) e pela
   // memória livre agora. Não cabendo, um roda depois do outro, com o mesmo resultado.
-  async function cabemDois(card) {
+  async function cabemDois(card, entrada) {
     const r = await Promise.resolve(recursos()).catch(() => null);
     if (!cabeMais(r, 2)) return false;
     if (vagas && vagas.livres() < 2) return false;
-    const outros = [...vivas.keys()].filter((n) => n !== card.numero).length + [...rodando.keys()].filter((n) => n !== card.numero && !vivas.has(n)).length;
-    return outros + 2 <= freiosDe(card.agente).processos;
+    const outros = somaDos([...vivas.values()].filter((v) => v.numero !== card.numero)) + fechandoFora(card.numero);
+    // Sem await daqui em diante: quem pergunta em seguida já conta os dois.
+    entrada.juntos = outros + 2 <= freiosDe(card.agente).processos;
+    return entrada.juntos;
   }
 
   async function rodarRevisao(rodada, os, entrada, despacho) {
@@ -1695,7 +1707,7 @@ export function criarEsteira({
     };
     try {
       const fins = [];
-      if (os.length > 1 && (await cabemDois(card))) fins.push(...await Promise.all(os.map(um)));
+      if (os.length > 1 && (await cabemDois(card, entrada))) fins.push(...await Promise.all(os.map(um)));
       else for (const o of os) {
         const fim = await um(o);
         fins.push(fim);
@@ -1886,6 +1898,8 @@ export function criarEsteira({
 
   // O título do card que roda ou espera antes deste em segundo plano, ou null.
   async function naFrenteDe(numero) {
+    const outro = cardDaEspera((await lerCard(banco, numero))?.motivo);
+    if (outro) return (await lerCard(banco, outro))?.titulo ?? null;
     const viva = [...vivas.values()].find((v) => !v.comDono && v.numero !== numero);
     if (viva) return (await lerCard(banco, viva.numero))?.titulo ?? null;
     return (await listarCards(banco, { estados: ["na-fila"] })).find((c) => c.numero < numero && !(c.retomarEm && new Date(c.retomarEm).getTime() > agora()))?.titulo ?? null;
@@ -2091,14 +2105,41 @@ export function criarEsteira({
     await despacharFila(t);
   }
 
+  // Os arquivos em que o card mexe, pelo que se sabe agora: os que o plano cita e os que a branch dele já mudou.
+  async function arquivosDoCard(card) {
+    const mudados = await Promise.resolve(ciclo.arquivosMudados?.({ conversa: card.conversa })).catch(() => null);
+    return [...arquivosDoPlano(specDo(card.numero)), ...(Array.isArray(mudados) ? mudados : [])];
+  }
+  // O primeiro dos `outros` que mexe no mesmo arquivo do mesmo repo, ou null. `lidos`: o que esta volta da fila já leu, por card.
+  async function quemEstaNoCaminho(card, outros, lidos) {
+    const ler = async (numero) => {
+      if (!lidos.has(numero)) { const c = numero === card.numero ? card : await lerCard(banco, numero); lidos.set(numero, { repo: String(c?.repo ?? "").toLowerCase(), arquivos: null, card: c }); }
+      return lidos.get(numero);
+    };
+    const comArquivos = async (l) => (l.arquivos ??= await arquivosDoCard(l.card));
+    const este = await ler(card.numero);
+    for (const numero of outros) {
+      const l = await ler(numero);
+      if (este.repo && l.repo === este.repo && arquivoEmComum(await comArquivos(este), await comArquivos(l))) return numero;
+    }
+    return null;
+  }
+
+  // A fila anda por ordem de chegada (o número do card). Em segundo plano, o primeiro parte como sempre; os outros só com folga no
+  // computador agora, um de cada vez. Dois que mexem no mesmo arquivo não andam juntos, e quem chegou depois não passa na frente de
+  // quem espera: nem por falta de folga (`cheio`), nem por mexer no que ele vai mexer (`parados`).
   // `naHora`: a volta do despertar (a fila andou fora do relógio): o card que acabou de voltar com 409 espera o tique.
   async function despacharFila(t, { naHora = false } = {}) {
     const ms = t.getTime();
+    const parados = [], arquivos = new Map();
+    let cheio = false, medida;
     for (const card of await listarCards(banco, { estados: ["na-fila"] })) {
       if (card.retomarEm && new Date(card.retomarEm).getTime() > ms) continue;
       if (naHora && voltaram.has(card.numero)) continue;
-      if ([...vivas.values()].some((v) => !v.comDono)) return;
       if (vagas && vagas.livres() < 1) return;
+      const etapa = card.etapa && card.etapa !== "aprovacao" ? card.etapa : "dev";
+      const comDono = COM_O_DONO.includes(etapa), freios = freiosDe(card.agente);
+      if (cheio && !comDono) continue;
       const conta = card.conta ?? "pessoal";
       let registro = null;
       // O DeepSeek roda na chave do OpenCode: o limite da assinatura não o segura.
@@ -2115,13 +2156,26 @@ export function criarEsteira({
         if (card.motivo !== motivo) await mudar(banco, card.numero, { motivo }, { despacho: card.despacho ?? undefined, de: ["na-fila"] });
         continue;
       }
+      const emFundo = () => [...vivas.values()].filter((v) => !v.comDono && v.numero !== card.numero).map((v) => v.numero);
+      const andando = comDono ? [] : emFundo();
+      if (!comDono) {
+        const outro = await quemEstaNoCaminho(card, [...andando, ...parados], arquivos);
+        const motivo = outro ? motivoDaEspera(outro) : cardDaEspera(card.motivo) ? null : card.motivo;
+        if (card.motivo !== motivo) await mudar(banco, card.numero, { motivo }, { despacho: card.despacho ?? undefined, de: ["na-fila"] });
+        if (outro) { parados.push(card.numero); continue; }
+        if (andando.length) {
+          if (medida === undefined) { medida = await Promise.resolve(recursos({ cpu: true })).catch(() => null); maquina = medida ?? maquina; }
+          // Uma vaga de `claude` fica para o chat. Quem acabou de partir ainda não usa a memória que vai usar.
+          const acabouDePartir = partida && partida.numero !== card.numero && ms - partida.em < ENTRE_PARTIDAS;
+          cheio = acabouDePartir || andando.length + fechandoFora(card.numero) >= tetoDeCards(medida, freios.processos) || !cabeOutroCard(medida) || Boolean(vagas && vagas.livres() < 2);
+          if (cheio) continue;
+        }
+      }
       // Daqui até a reserva não há await: a conferência das vagas e a ocupação são uma coisa só.
-      const etapa = card.etapa && card.etapa !== "aprovacao" ? card.etapa : "dev";
-      const comDono = COM_O_DONO.includes(etapa);
-      const vivos = [...vivas.values()];
-      if (vivos.some((v) => !v.comDono)) return;
-      const fechandoFora = [...rodando.keys()].filter((n) => !vivas.has(n)).length;
-      if (vivos.length + fechandoFora >= freiosDe(card.agente).processos) continue;
+      const vivos = [...vivas.values()].filter((v) => v.numero !== card.numero);
+      // Outro card partiu enquanto este era conferido (a volta do tique e a do despertar juntas): fica para a próxima volta.
+      if (!comDono && emFundo().some((n) => !andando.includes(n))) { cheio = true; continue; }
+      if (comDono ? freios.processos < 2 && vivos.length > 0 : somaDos(vivos) + fechandoFora(card.numero) >= freios.processos) { cheio ||= !comDono; continue; }
       if (vivas.has(card.numero) || fechando(card.numero) || respondendoAgora.has(card.numero)) continue;
       // Etapa com o dono só entra com a vaga dele livre: o tique nunca tira o dono de outro card.
       if (comDono && vivos.some((v) => v.comDono)) continue;
@@ -2134,8 +2188,8 @@ export function criarEsteira({
       } finally { if (!tomado || reserva.encerrada) soltar(reserva); }
       if (!tomado || reserva.encerrada) continue;
       reserva.despacho = dono;
+      if (!comDono) partida = { numero: card.numero, em: ms };
       acompanhar(partir(tomado, etapa, reserva, dono));
-      if (!comDono) return;
     }
   }
 

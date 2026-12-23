@@ -1451,8 +1451,10 @@ test("tique com uma etapa em segundo plano viva não inicia outra", { skip: semB
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(m.chamadas.length, 1);
   assert.equal((await lerCard(banco, a.numero)).estado, "fazendo");
-  // O despachante nem toma o B (nunca passa por `fazendo` e volta): a linha dele, despacho e `atualizado` inclusos, não muda.
-  assert.deepEqual(await lerCard(banco, b.numero), b);
+  // O despachante nem toma o B (nunca passa por `fazendo` e volta): da linha dele só muda o motivo, uma vez (os dois mexem no mesmo arquivo).
+  const depois = await lerCard(banco, b.numero);
+  assert.deepEqual({ ...depois, motivo: null, atualizado: b.atualizado }, b);
+  assert.equal(depois.motivo, `Esperando o card ${a.numero} terminar: os dois mexem nos mesmos arquivos.`);
   await m.esteira.cancelar(a.numero);
   await m.esteira.cancelar(b.numero);
   await m.esteira.ocioso();

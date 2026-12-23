@@ -206,6 +206,7 @@ test('esperaDoCard: na fila ou entre etapas mostra trabalho; no limite diz a hor
   assert.deepEqual(esperaDoCard({ estado: 'na-fila', atualizado: antes(2) }, agora), { tipo: 'trabalhando', texto: 'Começando…' });
   assert.deepEqual(esperaDoCard({ estado: 'fazendo', atualizado: antes(900) }, agora), { tipo: 'trabalhando', texto: 'Começando…' });
   assert.equal(esperaDoCard({ estado: 'na-fila', atualizado: antes(200) }, agora).texto, 'Esperando a vez…');
+  assert.deepEqual(esperaDoCard({ estado: 'na-fila', atualizado: antes(200), esperandoCard: 12 }, agora), { tipo: 'trabalhando', texto: 'Esperando o card 12 terminar: os dois mexem nos mesmos arquivos.' });
   const limite = { estado: 'na-fila', motivo: 'limite da conta pessoal' };
   assert.deepEqual(esperaDoCard({ ...limite, retomarEm: new Date(2026, 11, 13, 9, 50).toISOString() }, agora), { tipo: 'volta', texto: 'O limite de uso acabou. Continuo sozinho às 09:50.' });
   assert.equal(esperaDoCard({ ...limite, retomarEm: new Date(2026, 11, 14, 9, 50).toISOString() }, agora).texto, 'O limite de uso acabou. Continuo sozinho em 14/12, às 09:50.');

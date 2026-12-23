@@ -8,7 +8,7 @@ import { nivelDo } from "./nivel.mjs";
 export const ETAPAS = Object.freeze(["grill", "produto", "design", "dev", "qa", "review", "seguranca"]);
 export const ESTEIRA_PADRAO = Object.freeze({
   etapas: Object.freeze({ grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: true }),
-  freios: Object.freeze({ voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 }),
+  freios: Object.freeze({ voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 3 }),
 });
 // Quantos tickets do mesmo lote o Dev faz numa volta só (`freios.ticketsJuntos`, fora da tela e fora do padrão gravado: só
 // quem escreve à mão no agentes.json muda). Cada um é um subagente a mais na memória da VPS.

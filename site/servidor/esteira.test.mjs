@@ -509,6 +509,9 @@ test('card: Review e Segurança rodam juntos; cada um fica feito quando fecha, e
   await agente({ seguranca: false });
   assert.equal((await etapas({ estado: 'fazendo', etapa: 'dev', nivel: 'normal' }))[2], 'pulada');
   assert.equal((await etapas({ estado: 'fazendo', etapa: 'dev', nivel: 'cuidadosa' }))[2], 'falta', 'na cuidadosa roda mesmo desligada');
+  const esperando = async (campos) => { agora = campos; return (await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json()).card.esperandoCard; };
+  const motivo = 'Esperando o card 12 terminar: os dois mexem nos mesmos arquivos.';
+  assert.deepEqual([await esperando({ estado: 'na-fila', etapa: 'dev', motivo }), await esperando({ estado: 'fazendo', etapa: 'dev', motivo }), await esperando({ estado: 'na-fila', etapa: 'dev' })], [12, null, null]);
 });
 
 // A página /card/<n>/prints: dono logado, módulo ligado, CSP própria e sem cache.

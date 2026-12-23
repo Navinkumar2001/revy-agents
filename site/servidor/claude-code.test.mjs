@@ -1259,6 +1259,19 @@ test('rodarEtapa: Review e Segurança do mesmo card rodam juntos, só leitura; u
   assert.ok(!JSON.stringify(passos).includes('## Findings'));
 });
 
+test('rodarEtapa: dois cards do mesmo repo não clonam nem preparam ao mesmo tempo; o que falha não segura o outro', async (t) => {
+  const raiz = pasta(t), base = cicloFalso({ cwd: raiz });
+  let agora = 0, maximo = 0, clones = 0;
+  const devagar = async (f) => { maximo = Math.max(maximo, ++agora); await new Promise((r) => setTimeout(r, 20)); agora--; return f?.(); };
+  const ciclo = { ...base, preparar: (o) => devagar(() => base.preparar(o)), liberar: () => ({ escrita: true }) };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, rodar: async (o) => ok(o), clonar: () => devagar(() => { if (++clones === 1) throw new Error('sem rede'); }) });
+  const abrir = (numero, conversa) => cc.rodarEtapa({ card: { ...CARD, numero, conversa }, etapa: 'dev', texto: 'x', sessao: conversa, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+  const [a, b] = await Promise.allSettled([abrir(7, CONVERSA), abrir(8, CONVERSA.replace(/^./, 'a'))]);
+  assert.match(a.reason.message, /sem rede/);
+  assert.equal(b.status, 'fulfilled');
+  assert.deepEqual([maximo, clones], [1, 2]);
+});
+
 // Revisão final, I2: card parado (pr-pronta, travou, spec-para-aprovar) não tem etapa viva, mas a escrita já foi liberada.
 // Uma mensagem comum rodaria o fechar e empurraria na padrão sem PR: a marca do card no ciclo recusa sempre.
 test('enviar numa conversa de card sem etapa viva dá 409, não roda nem fecha', async (t) => {

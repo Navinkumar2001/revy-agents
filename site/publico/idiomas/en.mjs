@@ -1375,6 +1375,7 @@ export default {
   "Revisar": "Review",
   "Responder": "Answer",
   " · projeto {0}": " · project {0}",
+  "Esperando o card {0} terminar: os dois mexem nos mesmos arquivos.": "Waiting for card {0} to finish: both change the same files.",
   "Esperando a vez…": "Waiting its turn…",
   "às {0}": "at {0}",
   "em {0}, às {1}": "on {0}, at {1}",

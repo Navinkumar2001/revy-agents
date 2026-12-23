@@ -1,5 +1,6 @@
 // O que sobra do computador agora, para a esteira saber quantos `claude` cabem ao mesmo tempo. Só leitura, sem estado.
 //   medirRecursos() -> { livre, total } em bytes, ou null se não deu para medir (quem chama supõe que não cabe mais nada)
+//   medirRecursos({ cpu: true }) -> também { nucleos, cpu }: quantos processadores há e quanto deles está em uso (0 a 1, null sem medida)
 // Linux: MemAvailable, e o que falta para o limite do cgroup (contêiner) quando ele é menor. macOS: o os.freemem não conta o que o
 // sistema devolve na hora (páginas inativas), então vale o vm_stat. Windows: os.freemem já é a memória disponível.
 import { execFile } from "node:child_process";
@@ -29,7 +30,24 @@ async function doCgroup(ler) {
 }
 
 const vmStat = () => new Promise((ok) => { execFile("/usr/bin/vm_stat", { timeout: 3000 }, (e, saida) => ok(e ? "" : String(saida))); });
-export async function medirRecursos({ plataforma = process.platform, ler = (p) => readFile(p, "utf8").catch(() => null), rodarVmStat = vmStat, so = os } = {}) {
+
+// Quanto da CPU está em uso, entre duas leituras do contador do sistema (o os.loadavg é sempre 0 no Windows).
+async function usoDaCpu(so, esperar) {
+  const ler = () => so.cpus().reduce((s, c) => { const t = Object.values(c.times).reduce((a, b) => a + b, 0); return { total: s.total + t, parado: s.parado + c.times.idle }; }, { total: 0, parado: 0 });
+  const antes = ler();
+  await esperar();
+  const depois = ler(), total = depois.total - antes.total;
+  return total > 0 ? Math.min(1, Math.max(0, 1 - (depois.parado - antes.parado) / total)) : null;
+}
+// Os processadores que este processo pode usar: o contêiner pode ter uma cota menor que a máquina.
+async function nucleosDe(so, plataforma, ler) {
+  const todos = so.cpus().length || 1;
+  const cota = plataforma === "linux" ? /^(\d+) (\d+)/.exec((await ler("/sys/fs/cgroup/cpu.max")) ?? "") : null;
+  return cota ? Math.max(1, Math.min(todos, Math.floor(Number(cota[1]) / Number(cota[2])))) : todos;
+}
+
+const UM_SEGUNDO = () => new Promise((ok) => { setTimeout(ok, 1000); });
+export async function medirRecursos({ cpu = false, plataforma = process.platform, ler = (p) => readFile(p, "utf8").catch(() => null), rodarVmStat = vmStat, so = os, esperar = UM_SEGUNDO } = {}) {
   try {
     let total = so.totalmem(), livre = so.freemem();
     if (plataforma === "linux") {
@@ -45,6 +63,7 @@ export async function medirRecursos({ plataforma = process.platform, ler = (p) =
       if (!Number.isFinite(pagina) || !Number.isFinite(paginas[0]) || !Number.isFinite(paginas[1])) return null;
       livre = Math.min(total, pagina * paginas.reduce((s, n) => s + (Number.isFinite(n) ? n : 0), 0));
     }
-    return Number.isFinite(livre) && Number.isFinite(total) && total > 0 ? { livre, total } : null;
+    if (!Number.isFinite(livre) || !Number.isFinite(total) || total <= 0) return null;
+    return { livre, total, ...(cpu && { nucleos: await nucleosDe(so, plataforma, ler), cpu: await usoDaCpu(so, esperar) }) };
   } catch { return null; }
 }

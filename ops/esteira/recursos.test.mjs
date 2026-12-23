@@ -27,6 +27,17 @@ test("macOS: soma as páginas que o sistema devolve na hora; sem o vm_stat, null
 test("Windows: a memória disponível do sistema", async () => {
   assert.deepEqual(await medirRecursos({ plataforma: "win32", so: so(9 * GB, 32 * GB) }), { livre: 9 * GB, total: 32 * GB });
 });
+test("CPU: quanto rodou entre as duas leituras, e a cota do contêiner nos processadores", async () => {
+  // A primeira leitura conta os processadores; as outras duas medem.
+  let vez = 0;
+  const comCpu = { ...so(9 * GB, 32 * GB), cpus: () => { const n = Math.max(0, vez++ - 1); return Array.from({ length: 4 }, () => ({ times: { user: 100 + 60 * n, sys: 0, idle: 100 + 40 * n } })); } };
+  const maquina = { ...so(9 * GB, 32 * GB), cpus: () => Array.from({ length: 4 }, () => ({ times: { user: 1, idle: 1 } })) };
+  const r = await medirRecursos({ cpu: true, plataforma: "win32", so: comCpu, esperar: async () => {} });
+  assert.deepEqual([r.nucleos, Number(r.cpu.toFixed(2))], [4, 0.6]);
+  const ler = leitor({ "/proc/meminfo": "MemAvailable:    8000000 kB\n", "/sys/fs/cgroup/cpu.max": "200000 100000\n" });
+  const parada = await medirRecursos({ cpu: true, plataforma: "linux", ler, so: maquina, esperar: async () => {} });
+  assert.deepEqual([parada.nucleos, parada.cpu], [2, null], "o contador que não andou não é medida");
+});
 test("cabeMais: com a reserva do sistema; sem medida, não cabe", () => {
   assert.equal(cabeMais({ livre: 3 * GB }, 2), true);
   assert.equal(cabeMais({ livre: 2.9 * GB }, 2), false);

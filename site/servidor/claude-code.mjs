@@ -209,12 +209,13 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // Etapas da esteira rodando agora (só para o andamento e o emUso). Um card pode ter duas: o Review e a Segurança.
   const etapas = new Set();
   const naEtapa = (id) => [...etapas].some((t) => t.conversa === id);
-  // conversa do card -> o `preparar` em curso: dois processos do mesmo card nunca o fazem ao mesmo tempo (ele lê e grava o estado).
+  // repo -> o preparo em curso (clone, fetch, worktree): dois cards do mesmo repo, ou os dois processos de um card, nunca o fazem ao
+  // mesmo tempo (o git trava as referências do clone, e o ciclo lê e grava o estado da conversa).
   const preparando = new Map();
-  function prepararUmPorVez(id, pedido) {
-    const p = (preparando.get(id) ?? Promise.resolve()).catch(() => {}).then(() => ciclo.preparar(pedido));
-    preparando.set(id, p);
-    p.catch(() => {}).finally(() => { if (preparando.get(id) === p) preparando.delete(id); });
+  function umPreparoPorVez(repo, preparar) {
+    const p = (preparando.get(repo) ?? Promise.resolve()).catch(() => {}).then(preparar);
+    preparando.set(repo, p);
+    p.catch(() => {}).finally(() => { if (preparando.get(repo) === p) preparando.delete(repo); });
     return p;
   }
   // Rotinas por evento rodando agora (só para o emUso da conta: não são conversa e não entram no andamento).
@@ -902,10 +903,12 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     if (!ehOBrain(card.repo)) {
       const nome = pastaDoRepo(card.repo, { donos: cliente.esteira.donosMain, soLeitura });
       const repoTravado = Boolean(slugSoLeitura(card.repo, soLeitura));
-      await clonar({ nome, repo: card.repo, reposDir, executar, repoTravado, card: true, soLeitura });
       repo = { nome, repoTravado, slug: card.repo };
     }
-    const p = await prepararUmPorVez(id, { conversa: id, repo, titulo: card.titulo ?? '', card: card.numero, ...(etapa !== 'resposta' && { etapa }), ...(repo === null && { slug: card.repo }) });
+    const p = await umPreparoPorVez(card.repo.toLowerCase(), async () => {
+      if (repo) await clonar({ nome: repo.nome, repo: card.repo, reposDir, executar, repoTravado: repo.repoTravado, card: true, soLeitura });
+      return ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero, ...(etapa !== 'resposta' && { etapa }), ...(repo === null && { slug: card.repo }) });
+    });
     const agente = card.agente;
     const proprio = (etapa === 'qa' || etapa === 'dev') && navegador?.saida && navegador?.perfil ? navegador : null;
     // O perfil é apagado no fim: só vale dentro de estado/esteira/ da raiz, nunca um caminho qualquer.
