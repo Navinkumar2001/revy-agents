@@ -188,7 +188,7 @@ test('Configurar o Desenvolvedor: as etapas ficam em "Como ele trabalha", sem Re
   assert.equal(Object.hasOwn(esteira, 'repos'), false); assert.equal(Object.hasOwn(esteira, 'freios'), false);
   assert.equal(esteira.etapas.qa, false);
   assert.equal(esteira.etapas.design, true);
-  assert.equal(await p.locator('#abre-esteira small').textContent(), '5 ligadas');
+  assert.equal(await p.locator('#abre-esteira small').textContent(), '6 ligadas');
 });
 
 test('Configurar: a Prospecção mostra as quatro linhas e o Avançado fechado, só com o módulo, e o Desenvolvedor segue com "Como ele trabalha"', { skip: !CHROME, timeout: 90000 }, async t => {
