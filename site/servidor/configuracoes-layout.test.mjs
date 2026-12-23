@@ -125,6 +125,7 @@ test('Claude no PC: o login termina sozinho, sem código; a tela segue e diz que
   // O código é a reserva: o texto não promete um código e a tela mostra que está esperando.
   assert.match(await p.locator('.cx-conta-login').innerText(), /Se entrou direto, é só esperar[\s\S]*Esperando o login do Claude[\s\S]*Se o navegador mostrar um código, cole aqui/);
   await foto(p, 'claude-esperando');
+  for (let i = 0; i < 60 && !p.estado.esperas?.includes('pessoal'); i++) await p.waitForTimeout(50);
   assert.ok(p.estado.esperas?.includes('pessoal'), 'a tela pediu a espera');
   p.estado.claudeSozinho = true;
   await p.getByText('Claude conectado.').waitFor();

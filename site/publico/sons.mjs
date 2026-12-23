@@ -78,6 +78,8 @@ export async function tocar(nome, { chaves, conversa } = {}) {
       const d = decidir(ler(), { tipo: nome, chaves, conversa }, Date.now());
       guardar(d.memoria);
       if (d.tocar && !calados.some((calar) => calar())) soar(nome);
+      // Outra aba só enxerga o que esta gravou depois de um instante: a vez passa quando ela já vê.
+      if (d.tocar && chaves?.length) return new Promise((ok) => setTimeout(ok, 250));
     });
   } catch { /* som nunca quebra a tela */ }
 }
