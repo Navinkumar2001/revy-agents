@@ -157,3 +157,24 @@ test('a versão geral muda com qualquer arquivo servido e fica igual sem mudanç
   mudar(p, 'b.css', 'três'); agora = 30;
   assert.notEqual(v.geral(), antes);
 });
+
+test('fecho: os import dos import, sem repetir nem entrar em volta; import() e texto solto ficam fora; os textos só do idioma pedido, na frente', (t) => {
+  const p = pasta(t, {
+    'pagina.js': "import {\n  a,\n  b as c,\n} from './meio.mjs';\nexport { z } from '/folha.mjs';\nconst x = '/solto.mjs';\nif (x) import('/tarde.js');",
+    'meio.mjs': "import './folha.mjs';\nimport { tx } from './idioma.mjs'; // volta\nexport const b = () => \"import '/solto.mjs'\";",
+    'folha.mjs': "import '/meio.mjs';",
+    'idioma.mjs': "const t = await Promise.all([import('/idiomas/en.mjs'), import('/idiomas/es.mjs')]);",
+    'idiomas/en.mjs': "import x from './en-pedidos.mjs';", 'idiomas/en-pedidos.mjs': 'export default 1', 'idiomas/es.mjs': 'export default 1',
+    'solto.mjs': '1', 'tarde.js': '1',
+    'casca.css': '@import url(/tokens.css);\n.a{background:url(/f.svg)}', 'tokens.css': 'a{}', 'f.svg': '<svg/>',
+  });
+  let agora = 0;
+  const v = criarVersaoEstatica({ pastas: [p], agora: () => agora });
+  assert.deepEqual(v.fecho(['/pagina.js']), ['/meio.mjs', '/folha.mjs', '/idioma.mjs']);
+  assert.deepEqual(v.fecho(['/pagina.js'], 'en'), ['/idiomas/en.mjs', '/idiomas/en-pedidos.mjs', '/meio.mjs', '/folha.mjs', '/idioma.mjs']);
+  assert.deepEqual(v.fecho(['/casca.css']), ['/tokens.css'], 'do CSS, só o @import');
+  assert.deepEqual(v.fecho(['/nao-existe.js']), []);
+  assert.equal(v.fecho(['/pagina.js']), v.fecho(['/pagina.js']), 'uma conta por versão');
+  mudar(p, 'folha.mjs', "import './solto.mjs';"); agora += 5000;
+  assert.ok(v.fecho(['/pagina.js']).includes('/solto.mjs'), 'arquivo mudou: a lista muda junto');
+});

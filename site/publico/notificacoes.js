@@ -450,13 +450,13 @@ if (botao) {
       contar(); pintarVoce();
     } catch {}
   }
-  // `abertura === true`: a primeira leitura da página divide /api/aprovacoes/pendentes com a barra (leitura-junta.mjs); as
+  // `abertura === true`: a primeira leitura da página divide /api/aprovacoes/pendentes e /api/esteira/esperando com a barra e a Equipe (leitura-junta.mjs); as
   // outras (relógio, foco, depois de decidir) vão à rede. O evento do foco chega como argumento: por isso o `=== true`.
   async function ler(abertura) {
     try {
       lerAvisos();
       await lerAgentes();
-      const [r, , ra, rp, rv, rc] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }).catch(() => null), lerDispensados(), (abertura === true ? lerJunto('/api/aprovacoes/pendentes') : fetch('/api/aprovacoes/pendentes', { cache: 'no-store' })).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/pendencias', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/avisos', { cache: 'no-store' }).catch(() => null), temEsteira ? fetch('/api/esteira/esperando', { cache: 'no-store' }).catch(() => null) : null]);
+      const [r, , ra, rp, rv, rc] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }).catch(() => null), lerDispensados(), (abertura === true ? lerJunto('/api/aprovacoes/pendentes') : fetch('/api/aprovacoes/pendentes', { cache: 'no-store' })).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/pendencias', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/avisos', { cache: 'no-store' }).catch(() => null), temEsteira ? (abertura === true ? lerJunto('/api/esteira/esperando') : fetch('/api/esteira/esperando', { cache: 'no-store' })).catch(() => null) : null]);
       // Depois dos dispensados: o aviso da configuração confere se já foi tirado do sino.
       if (abertura !== undefined) lerConfiguracao();
       // Cada fonte vale por si: a fila de propostas que não abriu (banco fora, painel reiniciando) não segura os cards, os pedidos

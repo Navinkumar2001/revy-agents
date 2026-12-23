@@ -33,7 +33,13 @@
 </div>
 
 <p id="quadro-vazio" class="nada" hidden>Nenhum card ainda. Peça pela conversa do Desenvolvedor e ele aparece aqui.</p>
-<div id="colunas" class="colunas"></div>
+<!-- As raias no lugar até os cards chegarem; quadro.js troca pelas de verdade. -->
+<div id="quadro-osso" class="colunas" aria-hidden="true">
+<section class="coluna"><h2><span>Com você</span></h2><div class="card"><span class="osso osso-texto curto"></span><span class="osso osso-titulo"></span><span class="osso osso-texto"></span></div><div class="card"><span class="osso osso-texto curto"></span><span class="osso osso-titulo"></span><span class="osso osso-texto"></span></div></section>
+<section class="coluna"><h2><span>Trabalhando</span></h2><div class="card"><span class="osso osso-texto curto"></span><span class="osso osso-titulo"></span><span class="osso osso-texto"></span></div></section>
+<section class="coluna"><h2><span>Na fila</span></h2><div class="card"><span class="osso osso-texto curto"></span><span class="osso osso-titulo"></span><span class="osso osso-texto"></span></div></section>
+</div>
+<div id="colunas" class="colunas" hidden></div>
 
 <p id="vps-linha" class="rodando" hidden></p>
 <p class="visually-hidden" role="status" id="quadro-status">Carregando o quadro…</p>
