@@ -232,7 +232,7 @@ export async function janelaDoZap(banco, pessoa, id) {
 export async function historico(banco, pessoa, id, { limite = 40, comHora = false } = {}) {
   if (typeof id !== "string" || !UUID.test(id) || typeof pessoa !== "string" || !pessoa) return [];
   const { rows } = await banco.consultar(
-    `select m.papel, m.texto, m.dados->'quando' as quando, c.atualizada from mensagens m join conversas c on c.id = m.conversa
+    `select m.papel, m.texto${comHora ? ", m.dados->'quando' as quando, c.atualizada" : ""} from mensagens m join conversas c on c.id = m.conversa
      where c.id = $1 and c.pessoa = $2 order by m.ordem desc limit $3`,
     [id.toLowerCase(), pessoa, Math.max(1, Math.min(200, Number(limite) || 40))],
   );
