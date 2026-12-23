@@ -25,12 +25,13 @@ const JANELA_MS = 60 * 60000;
 const SLUG = /^[a-z][a-z0-9-]{0,79}$/;
 
 // As strings que o `rodarDevidos` escreve em `erro` (crons.mjs) e em `motivo` quando nada foi entregue, e as que a rodada grava.
-const ERROS_CONHECIDOS = [
+// Cada uma tem tradução em idioma-en.mjs, já com o "Falhou: " na frente.
+export const ERROS_CONHECIDOS = [
   'horário inválido', 'pessoa não cadastrada', 'projeto não encontrado', 'entrega falhou', 'consulta ao gateway falhou',
   'leitura da fonte falhou', 'gatilho inválido', 'executor inválido', 'entrega inválida', 'fonte do GitHub só do dono: não lida', 'item parou várias vezes',
   'passou do tempo e foi cortada', 'conversa da rotina não abriu', 'parou no meio', 'não rodou, o servidor estava parado',
 ];
-const MOTIVOS_SEM_ENTREGA = ['resposta vazia', 'sem canal de entrega'];
+export const MOTIVOS_SEM_ENTREGA = ['resposta vazia', 'sem canal de entrega'];
 const URL_DO_GITHUB = 'https://github.com/';
 
 const nomeDe = (id) => id.split('-').map((p) => p[0].toUpperCase() + p.slice(1)).join(' ');

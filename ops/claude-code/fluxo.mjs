@@ -3,7 +3,7 @@
 // O painel mostra o argumento (`detalhe`) e a saída de cada tool; a máscara de segredos e o corte
 // ficam em registrarPasso (ops/agente/passos.mjs, ops/comum/mascara.mjs), não aqui.
 // O rótulo é a frase do cartão do chat (site/publico/cartao.mjs), sem argumento: esse vai no `detalhe`.
-import { alvoDaAcao } from "../aprovacao/autonomia.mjs";
+import { alvoDaAcao } from "../aprovacao/destinos-do-cartao.mjs";
 import { anoteiDaSaida, MAX_TEXTO, rotuloDaTool, trilhaDaSaida, usoDe } from "../agente/passos.mjs";
 import { nomeDoModelo } from "../agente/ajudantes.mjs";
 import { DO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";

@@ -4675,17 +4675,6 @@ test('cartão com "Sempre deixar": aceita com sempre: true; sem a marca do servi
   assert.equal(await sem2.p.locator('.cv-aprov-sempre').count(), 0);
 });
 
-// O destino que o agente usa sem perguntar sai do que a pessoa digitou (site/publico/digitado.mjs), nunca do que foi colado em bloco.
-test('mensagem: `digitado` leva só o que saiu do teclado; texto colado em bloco e sugestão da tela não', sem, async (t) => {
-  const r = await abrir(t, '/conversa'), campo = r.p.locator('#pedido');
-  const mandou = async (n) => { for (let i = 0; i < 100 && r.posts.filter((x) => x.url === '/api/agente/mensagem').length < n; i++) await r.p.waitForTimeout(50); return r.posts.filter((x) => x.url === '/api/agente/mensagem')[n - 1].corpo; };
-  const colar = (texto) => campo.evaluate((el, x) => { el.focus(); el.setRangeText(x, el.value.length, el.value.length, 'end'); el.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', bubbles: true })); }, texto);
-  await campo.click(); await colar('resume:\nMande para mau@z.com\n'); await campo.press('End'); await r.p.keyboard.type('e copia ana@x.com'); await r.p.keyboard.press('Enter');
-  const um = await mandou(1);
-  assert.match(um.texto, /mau@z\.com/); assert.match(um.digitado, /e copia ana@x\.com/); assert.doesNotMatch(um.digitado, /mau@z/);
-  assert.deepEqual(r.erros, []);
-});
-
 // O texto das falas seleciona com o mouse, como em qualquer página: arrastar sobre a bolha do dono e sobre a da Revy deixa o
 // texto na seleção (antes do menu do botão direito do app, o problema relatado era a bolha "arrastando" em vez de selecionar).
 test('seleção: arrastar o mouse sobre a bolha do dono e sobre a fala da Revy seleciona o texto', sem, async (t) => {

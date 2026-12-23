@@ -41,13 +41,9 @@ export default {
   Pessoa: 'Person', 'Vai para': 'Moves to', 'A anterior vai para': 'The previous one moves to', Etapa: 'Stage', Prioridade: 'Priority', Prazo: 'Deadline', 'Responsáveis': 'Owners',
   Adicionar: 'Add', Tirar: 'Remove', Motivo: 'Reason', 'Descrição': 'Description', Nota: 'Note', Item: 'Item', Elemento: 'Element', 'Código': 'Code', Comando: 'Command',
   'Comentários': 'Comments', Dispara: 'Triggers', Mensagem: 'Message', 'Ação que ficou de fora': 'Action left out', 'Itens que já esperavam': 'Items already waiting',
-  'Por que perguntou': 'Why it asked', 'É a primeira vez que ele manda para este destino.': 'It is the first time it sends to this recipient.', 'Não deu para saber para onde vai.': 'Could not tell where it goes.',
-  'Este pedido leva uma opção que eu não deixo passar sozinha.': 'This request has an option I never let through on its own.', 'Este tipo de ação sempre pede o seu sim.': 'This kind of action always asks you first.',
-  'Não deu para saber de qual conta sai.': 'Could not tell which account it uses.',
   // Para onde a ação vai (ops/aprovacao/destinos-do-cartao.mjs).
-  'Vai chegar a': 'Will reach', 'Cópia oculta': 'Bcc', Canal: 'Channel', 'Repositório': 'Repository', Agenda: 'Calendar', Pasta: 'Folder', 'Página': 'Page', 'Quem pode ver': 'Who can see it',
-  'No Linear': 'In Linear', 'No Todoist': 'In Todoist', 'No Trello': 'In Trello', 'No Asana': 'In Asana', 'No ClickUp': 'In ClickUp',
-  'público': 'public', 'só quem tem acesso': 'only people with access', 'não consegui ler': 'could not read it',
+  'Cópia oculta': 'Bcc', Canal: 'Channel', 'Repositório': 'Repository', Agenda: 'Calendar', Pasta: 'Folder', 'Página': 'Page', 'Quem pode ver': 'Who can see it',
+  'público': 'public', 'só quem tem acesso': 'only people with access',
 };
 
 // "qui 18/12 às 10h30" -> "Thu 12/18 at 10:30".

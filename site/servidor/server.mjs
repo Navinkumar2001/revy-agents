@@ -107,7 +107,7 @@ import { cancelarPareamento, esperarPareamento, iniciarPareamento, linkDoPareame
 import { agenteDoZap, criarLigacaoWhatsapp, numeroDoDono } from './ligar-whatsapp.mjs';
 import { motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
 import { criarAvisoDeAgente, preferenciasNoBanco, NIVEIS as NIVEIS_DE_AVISO, RESPONDEU, INTERROMPIDA, avisoDaVoz } from '../../ops/operacao/aviso-de-agente.mjs';
-import { anotarCitados, nomeDaAcao } from '../../ops/aprovacao/autonomia.mjs';
+import { nomeDaAcao } from '../../ops/aprovacao/autonomia.mjs';
 import { comAutonomia, liberarSempre, mudarAutonomia, naTabela, tirarSempre } from '../../ops/aprovacao/autonomia-banco.mjs';
 import { definirCor, idDaEntrada, idValido, lerAgentes, REVY, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
 import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDoAgente } from './apresentacao.mjs';
@@ -591,6 +591,9 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
     return { pessoa: null };
   }
 
+  // A senha de quem já entrou, pedida de novo. No login antigo (sem estado/conexoes/senhas.json) vale o PAINEL_SENHA.
+  const senhaDe = (pessoa, tentativa) => (temSenhas() ? quemEntra(raiz, pessoa, tentativa) === pessoa : Boolean(senhaAntiga) && timingSafeEqual(digest(`dono:${tentativa}`), senhaAntiga));
+
   // Só o dono vê a tela da VPS. Sessão sem pessoa (login antigo) vale o único dono.
   const donoDaSessao = sessao => {
     try { return lerPessoas(raiz)[sessao.pessoa ?? agente.estado(undefined).dono]?.dono === true; } catch { return false; }
@@ -667,6 +670,11 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
         const conteudo = await readFile(resolve(PUBLICA, PUBLICOS[caminho][0]));
         // O service worker sai com o `?v=` do sw-cache.js que ele carrega: muda um, muda o outro, e o navegador atualiza.
         return terminar(200, caminho === '/sw.js' ? VERSAO.marcar(conteudo.toString('utf8'), caminho) : conteudo);
+      }
+      // Sem sessão também: o navegador a busca sozinho, e o 302 para o login virava aviso no console. Não tem dado nenhum.
+      if (caminho === '/especulacao.json' && leitura) {
+        resposta.setHeader('Content-Type', 'application/speculationrules+json');
+        return terminar(200, ESPECULACAO);
       }
       if (caminho === '/saude' && leitura) {
         resposta.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -785,9 +793,6 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
         };
         // Só as rotas do painel conhecem os blocos de opções e de rotina: a instrução vai junto da mensagem daquela vez, a todo
         // agente, a Revy também (agentes iguais). O bloco de rotina só propõe (proporRotinaDaFala): quem cria é o Criar do dono.
-        // Os endereços que a pessoa digitou valem como destino do agente que age sozinho (ops/aprovacao/autonomia.mjs). `digitado` é só o que
-        // saiu do teclado dela (site/publico/digitado.mjs), nunca o `texto` inteiro. Sem ele, ou com o banco fora: o agente pergunta.
-        const citou = async (pessoa, { conversa, digitado, apresentacao }) => { if (typeof conversa !== 'string' || typeof digitado !== 'string' || apresentacao === true) return; try { await anotarCitados(autonomia,{pessoa,chave:conversa,digitado}); } catch { /* sem anotar: pergunta */ } };
         const paraOAgente = (texto) => typeof texto === 'string' && texto.trim() ? comFormatoDoPainel(texto) : texto; // vazio segue vazio: a validação do 400 vê o que o dono mandou
         // A proposta de rotina escrita na fala: do agente da conversa, ou da Revy (sem `agente`) só para o dono, como o propor_cron dela.
         const proporDaFala = async (quem,motor,fala) => { if (motor || ehDono()) await proporRotinaDaFala(raiz,quem,motor?.agente ?? REVY,fala,agora()); };
@@ -1382,10 +1387,8 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
           if (caminho === '/api/perfil/salvar') return json(200,salvarNome(raiz,eu,dados.nome));
           if (caminho === '/api/perfil/foto') return json(200,definirFoto(raiz,eu,base64(dados.base64,MAX_FOTO)));
           if (caminho === '/api/perfil/remover-foto') return json(200,removerFoto(raiz,eu));
-          // Trocar a senha pede a atual. No login antigo (sem estado/conexoes/senhas.json) a atual é o PAINEL_SENHA,
-          // e depois da troca o usuário passa a ser o da pessoa.
-          const atual = String(dados.atual ?? ''), certa = temSenhas() ? quemEntra(raiz,eu,atual) === eu : Boolean(senhaAntiga) && timingSafeEqual(digest('dono:' + atual),senhaAntiga);
-          if (!certa) throw erro(400,'A senha atual não confere.');
+          // Trocar a senha pede a atual. No login antigo, depois da troca o usuário passa a ser o da pessoa.
+          if (!senhaDe(eu,String(dados.atual ?? ''))) throw erro(400,'A senha atual não confere.');
           try { definirSenha(raiz,eu,String(dados.nova ?? '')); } catch (e) { throw erro(400,e.message.replace(/^a senha/,'A senha nova')); }
           sessoes.renovar(token,eu);
           return json(200,{ok:true,usuario:eu});
@@ -1447,12 +1450,19 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
           const r = definirCor(raiz, dados.id, dados.cor ?? null);
           return json(200,{ id: r.id, cor: r.agente.cor ?? null, commit: await gravarNoGit([r.arquivo]) });
         }
-        // "Age sozinho" (ligar exige `confirmo`) e o desfazer do "Sempre deixar". Mora no banco, fora do git, e vale na próxima ação: os
+        // "Age sozinho" (ligar exige a senha de quem pede, com o mesmo limite de tentativas do login) e o desfazer do "Sempre deixar". Mora no banco, fora do git, e vale na próxima ação: os
         // motores perguntam a cada chamada. Um agente por pedido.
         if (caminho === '/api/agentes/autonomia') {
           if (!ehDono()) throw erro(403,'Só o dono.');
           const quem = { raiz, banco: autonomia, por: eu(), id: dados.id };
-          return json(200,{ ...(dados.tirar !== undefined ? await tirarSempre({...quem,nome:dados.tirar}) : await mudarAutonomia({...quem,autonomia:dados.autonomia,confirmo:dados.confirmo})), commit: false });
+          const conferirSenha = () => {
+            const chaves = [`u:${eu()}`, `ip:${ipDe(pedido)}`];
+            if (errosRecentes(chaves[0]).length >= TENTATIVAS || errosRecentes(chaves[1]).length >= TENTATIVAS_IP) throw erro(429,'Muitas tentativas. Aguarde um minuto e tente de novo.');
+            const certa = typeof dados.senha === 'string' && senhaDe(eu(),dados.senha);
+            for (const c of chaves) if (certa) falhas.delete(c); else falhas.set(c, [...errosRecentes(c), agora()]);
+            return certa;
+          };
+          return json(200,{ ...(dados.tirar !== undefined ? await tirarSempre({...quem,nome:dados.tirar}) : await mudarAutonomia({...quem,autonomia:dados.autonomia,conferirSenha})), commit: false });
         }
         // "Melhorar com IA" do "Quem ele é": devolve a sugestão e não grava nada.
         if (caminho === '/api/agentes/melhorar') {
@@ -1610,7 +1620,6 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
           if (esteiraLigada() && await rotasEsteira.ehDeCard(dados.conversa)) throw erro(409,DO_CARD);
           resposta.setHeader('Cache-Control','no-store');
           if (caminho === '/api/claude-code/na-frente') return json(200,claudeCode.naFrente({conversa:dados.conversa,pessoa:dono()}));
-          await citou(dono(),dados);
           const anexos = Array.isArray(dados.anexos) && dados.anexos.length ? dados.anexos : undefined;
           return json(200,claudeCode.mensagemNoMeio({conversa:dados.conversa,pessoa:dono(),texto:dados.texto,anexos,agora:dados.agora === true}));
         }
@@ -1705,7 +1714,6 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
           // Claude Code com DeepSeek (OpenCode Go): só com a chave no ambiente; não usa conta, então não grava nem devolve conta.
           const modeloCC = dados.modelo === undefined || dados.modelo === null ? CLAUDE_CODE.ref : dados.modelo;
           if (!ehClaudeCode(modeloCC) || (ehClaudeCodeOpencode(modeloCC) && !temClaudeCodeDeepseek(env ?? process.env))) throw erro(400,'Modelo indisponível para o Claude.');
-          if (caminho === '/api/claude-code/mensagem') await citou(quem,dados);
           const comConta = contasClaudeLigado() && versaoDoClaude(modeloCC) !== null;
           // Desligado, a conta é sempre a pessoal (o ~/.claude de hoje), venha o que vier do navegador. Ligado, a mesma regra
           // do navegador: a escolhida e, sem ela (aba aberta antes de ligar), a padrão do registro; conta que sumiu cai com aviso.
@@ -1755,7 +1763,6 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
           if (esteiraLigada() && await rotasEsteira.ehDeCard(dados.conversa)) throw erro(409,DO_CARD);
           resposta.setHeader('Cache-Control','no-store');
           const anexos = Array.isArray(dados.anexos) && dados.anexos.length ? dados.anexos : undefined;
-          await citou(dono(),dados);
           return json(200,await agente.mensagemNoMeio({conversa:dados.conversa,pessoa:sessaoAtual.pessoa ?? undefined,texto:dados.texto,anexos}));
         }
         if (caminho === '/api/agente/mensagem') {
@@ -1770,7 +1777,6 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
           // Com `agente`: a entrada vem do registro do agente; o modelo e o esforço são os da conversa, como na Revy.
           const motor = await motorDaConversa(dados,quem);
           if (motor?.soClaudeCode) throw erro(409,'Esse modelo não roda neste agente. Escolha outro no seletor.');
-          await citou(quem,dados);
           const { escolha, aviso } = await escolhaComTeto(escolhaPermitida(dados), quem);
           const conversaDoSinal = typeof dados.conversa === 'string' ? dados.conversa.toLowerCase() : null;
           const refeita = typeof dados.texto === 'string' && dados.apresentacao !== true ? reformulou(quem, dados.texto, agora()) : null;
@@ -1860,7 +1866,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
         if (sessaoAtual.pessoa && lerPessoas(raiz)[sessaoAtual.pessoa]?.dono !== true) return json(403,{erro:'Só o dono.'});
         resposta.setHeader('Content-Type', 'application/json; charset=utf-8');
         renovarCanal(); renovarZap();
-        const estado = await snapshot({ raiz, agora: agora(), buscar, ambiente: env ?? process.env, telegram: canal.estado, canalWhatsapp: zap.estado, estadoOpenClaw, contasComposio: contasComposio.vistas(sessaoAtual.pessoa ?? agente.estado(undefined).dono), pessoa: sessaoAtual.pessoa ?? agente.estado(undefined).dono });
+        const estado = await snapshot({ raiz, agora: agora(), buscar, ambiente: env ?? process.env, telegram: canal.estado, canalWhatsapp: zap.estado, estadoOpenClaw, contasComposio: contasComposio.vistas(sessaoAtual.pessoa ?? agente.estado(undefined).dono), pessoa: sessaoAtual.pessoa ?? agente.estado(undefined).dono, claudeLogado: await claudeLogado() });
         if (typeof estado.saude?.resumo === 'string') estado.saude = { ...estado.saude, resumo: traduzirFrase(idioma(), estado.saude.resumo), itens: (estado.saude.itens ?? []).map((i) => ({ ...i, nome: traduzirFrase(idioma(), i.nome), texto: traduzirFrase(idioma(), i.texto) })) };
         // Nome só das fontes nossas: o das outras é o que a pessoa ligou.
         const daCasa = new Set(['brain', 'modelo', 'navegador']);
@@ -1892,10 +1898,6 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
         resposta.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
         resposta.setHeader('Cache-Control', IMAGEM_GUARDADA);
         return terminar(200, img);
-      }
-      if (caminho === '/especulacao.json') {
-        resposta.setHeader('Content-Type', 'application/speculationrules+json');
-        return terminar(200, ESPECULACAO);
       }
       // A página antiga do canal virou o bloco da Revy em Configurar: quem tinha o endereço guardado cai lá.
       if (caminho === '/canal-whatsapp') {

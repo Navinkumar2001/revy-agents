@@ -1,7 +1,7 @@
 // O "sim" no Claude Code: a mesma regra do OpenClaw (precisaDeSim, avaliarChamada, conferir), esperando a resposta no próprio hook.
 // `sim` (cartão pronto, para tool que não é MCP, como o comando da rotina) e `cron` (pedido de rotina) entram na chamada:
 // sem eles `conferir` não acha o que pedir e deixaria passar. Sem resposta no prazo, nega. O pedido fica gravado (30 min): se aprovarem depois, refazer a mesma chamada passa uma vez.
-// `autonomia` (ops/aprovacao/autonomia.mjs): a ação livre do agente que age sozinho passa sem pedido; em turno de rotina, não.
+// `autonomia` (ops/aprovacao/autonomia.mjs): o agente que age sozinho passa sem pedido, no turno de rotina também.
 import { ESPERA_DO_HOOK_MS, avaliarChamada, conferir, ehEscritaComposio, ehLeituraComposio, lerAprovacao, publica } from "../aprovacao/aprovacao.mjs";
 import { decidirNaRotina } from "../aprovacao/rotinas.mjs";
 import { rotinaLigada } from "../aprovacao/crons.mjs";
@@ -66,8 +66,9 @@ export async function esperarAprovacao({ registro, entrada, sessao, tool, params
   const toolName = nomeDoPedido(tool, entrada, conexoes);
   if (aprovadaNaRotina({ rotina, lerCrons, entrada, toolName, params })) return { passa: true };
   const chamada = { chave: `claude-code:${sessao}`, sessao, toolName, params, canal: "claude-code", ...(sim ? { sim } : {}), ...(cron ? { cron } : {}) };
-  const r = await avaliarChamada(registro, { entrada, pessoas, lerAgentes, raiz, chamada, quemEspera, autonomia: rotina?.id ? null : autonomia }, agora());
-  if (r.passa && (r.modo || r.id)) await aoPassar({ toolName, params, passou: r.modo ?? "aprovado" });
+  const r = await avaliarChamada(registro, { entrada, pessoas, lerAgentes, raiz, chamada, quemEspera, autonomia, daRotina: Boolean(rotina?.id) }, agora());
+  const passou = (modo) => aoPassar({ toolName, params, passou: modo, conta: r.conta?.apelido || r.conta?.id });
+  if (r.passa && (r.modo || r.id)) await passou(r.modo ?? "aprovado");
   if (r.passa) return { passa: true };
   if (r.recusa) return { passa: false, motivo: r.recusa };
   const id = r.aprovacao.id;
@@ -78,9 +79,8 @@ export async function esperarAprovacao({ registro, entrada, sessao, tool, params
     const atual = await lerAprovacao(registro, id);
     if (atual?.estado === "aceito") {
       // Consome o "sim" (uma vez só); se outro hook levou antes, vira pedido novo e a chamada nega.
-      const c = await conferir(registro, { ...chamada, lidos: atual.lidos, agente: entrada, aprovador: r.aprovador ?? null }, agora());
-      if (c.passa && autonomia && !sim && !cron) await autonomia.aprovada({ entrada, pedido: c.pedido });
-      if (c.passa) await aoPassar({ toolName, params, passou: "aprovado" });
+      const c = await conferir(registro, { ...chamada, agente: entrada, aprovador: r.aprovador ?? null }, agora());
+      if (c.passa) await passou("aprovado");
       return c.passa ? { passa: true } : { passa: false, motivo: c.recusa ?? MOTIVO_USADO };
     }
     if (atual?.estado === "recusado") return { passa: false, motivo: MOTIVO_RECUSA };

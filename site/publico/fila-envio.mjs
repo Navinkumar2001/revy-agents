@@ -21,7 +21,7 @@ export function anexosDoItem(lista) {
 // `continuar`: o Continuar do aviso de interrompido (o servidor junta as do meio que o agente não leu).
 const ID_DO_ITEM = /^[\w-]{1,64}$/;
 const novoId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-const itemGuardado = ({ id, texto = '', skill = null, anexos, continuar, digitado } = {}, aba) => ({ id: typeof id === 'string' && ID_DO_ITEM.test(id) ? id : novoId(), texto: String(texto ?? ''), skill: skill ?? null, anexos: anexosDoItem(anexos), aba, ...(continuar === true && { continuar: true }), ...(typeof digitado === 'string' && { digitado }) });
+const itemGuardado = ({ id, texto = '', skill = null, anexos, continuar } = {}, aba) => ({ id: typeof id === 'string' && ID_DO_ITEM.test(id) ? id : novoId(), texto: String(texto ?? ''), skill: skill ?? null, anexos: anexosDoItem(anexos), aba, ...(continuar === true && { continuar: true }) });
 
 export function criarFilas({
   guardar = globalThis.localStorage,

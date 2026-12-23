@@ -897,6 +897,50 @@ test('Novo: modelo por cima do que a pessoa escreveu tem Desfazer; trocar de mod
   assert.equal(await p.getByRole('button', { name: 'Desfazer' }).count(), 0);
 });
 
+test('Novo: Melhorar com IA troca o texto no campo, tem Desfazer, e a frase curta da IA vai no Criar', { skip: !CHROME, timeout: 60000 }, async t => {
+  const ia = iaFalsa();
+  const { p, posts } = await subir(t, { caminho: '/agentes/novo', rotas: ia.rotas });
+  const texto = p.getByLabel('O que ele deve fazer?');
+  await botaoIa(p).click();
+  await p.locator('.toast').waitFor();
+  assert.equal(ia.pedidos.length, 0, 'sem nada escrito não chama a IA');
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'texto');
+  await p.getByLabel('Nome').fill('Nutricionista');
+  await texto.fill('anota o que eu como. e avisa de noite');
+  await botaoIa(p).click();
+  await p.getByRole('button', { name: 'Desfazer' }).waitFor();
+  assert.equal(await texto.inputValue(), SUGESTAO.instrucoes);
+  assert.deepEqual(ia.pedidos[0].corpo, { nome: 'Nutricionista', faz: 'anota o que eu como.', instrucoes: 'anota o que eu como. e avisa de noite' });
+  assert.ok(ia.pedidos[0].csrf);
+  await p.getByRole('button', { name: 'Desfazer' }).click();
+  assert.equal(await texto.inputValue(), 'anota o que eu como. e avisa de noite');
+  await botaoIa(p).click();
+  await p.waitForFunction((x) => document.getElementById('texto').value === x, SUGESTAO.instrucoes);
+  await criarNo(p);
+  await p.waitForURL(/\/conversa\?agente=/);
+  const { dados } = posts.find((x) => x.corpo?.dados).corpo;
+  assert.equal(dados.faz, SUGESTAO.faz); assert.equal(dados.instrucoes, SUGESTAO.instrucoes);
+});
+
+test('Novo: Melhorar com IA espera com o campo travado, cancela no mesmo botão e mostra o erro sem perder o texto', { skip: !CHROME, timeout: 60000 }, async t => {
+  let soltar; const segura = new Promise((ok) => { soltar = ok; });
+  const ia = iaFalsa({ segura }, { status: 502, json: { erro: 'O modelo não respondeu.' } });
+  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: ia.rotas, largura: 390 });
+  const texto = p.getByLabel('O que ele deve fazer?');
+  await texto.fill('cuida das compras');
+  await botaoIa(p).click();
+  await p.getByRole('button', { name: 'Cancelar' }).waitFor();
+  assert.equal(await texto.evaluate((x) => x.readOnly), true);
+  await p.getByRole('button', { name: 'Cancelar' }).click();
+  soltar();
+  assert.equal(await texto.evaluate((x) => x.readOnly), false);
+  await botaoIa(p).click();
+  await p.getByText('O modelo não respondeu.').waitFor();
+  assert.equal(await texto.inputValue(), 'cuida das compras');
+  assert.ok((await botaoIa(p).boundingBox()).height >= 44);
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
 test('Espera: Criar mostra o anel e a etapa do servidor com o formulário travado; a recusa tira o anel, mostra o erro e destrava', { skip: !CHROME, timeout: 60000 }, async t => {
   const etapa = { atual: null }, { segura, soltar } = segurar();
   const { p } = await subir(t, { caminho: '/agentes/novo', largura: 390, altura: 844, rotas: async (ctx) => {
@@ -1140,9 +1184,9 @@ test('Melhorar: prints', { skip: !CHROME || !process.env.AGENTE_FOTOS, timeout: 
 
 // "Age sozinho" (agente-sozinho.mjs): a chave ao lado de "Aprende com você", o "tem certeza?" de ligar, desligar direto e a lista do
 // "Sempre deixar". Grava na hora, sem o Salvar.
-test('Configurar: Age sozinho nasce desligado, só liga depois da confirmação e desliga na hora; a tela de criar não oferece', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Configurar: Age sozinho nasce desligado, só liga com a senha e desliga na hora; a tela de criar não oferece', { skip: !CHROME, timeout: 60000 }, async t => {
   const pedidos = [];
-  const rotas = async (ctx) => { await ctx.route('**/api/agentes/autonomia', (r) => { const c = r.request().postDataJSON(); pedidos.push(c); r.continue(); }); };
+  const rotas = async (ctx) => { await ctx.route('**/api/agentes/autonomia', (r) => { const c = r.request().postDataJSON(); pedidos.push(c); if (c.autonomia === 'sozinho') return r.fulfill(c.senha === 'certa' ? { json: { id: c.id, autonomia: 'sozinho', commit: false } } : { status: 403, json: { erro: 'Senha errada.' } }); r.continue(); }); };
   const { p, posts } = await subir(t, { caminho: '/agente?id=financas', largura: 1440, altura: 1000, rotas });
   const chave = p.locator('[data-sozinho]'), dlg = p.locator('.af-sozinho dialog');
   await chave.waitFor();
@@ -1152,21 +1196,24 @@ test('Configurar: Age sozinho nasce desligado, só liga depois da confirmação 
   await chave.click();
   assert.equal(await dlg.isVisible(), true);
   const texto = await dlg.innerText();
-  for (const frase of [/perigoso/i, /sem perguntar/, /Não é recomendado para todos os agentes/]) assert.match(texto, frase);
+  for (const frase of [/^Tem certeza\?/, /vai mandar mensagens, publicar e mexer nas suas contas sem perguntar/, /mal-intencionado pode enganar ele/, /Só pergunta antes de gastar dinheiro, apagar de vez ou mudar senha e acesso/]) assert.match(texto, frase);
   assert.equal(await p.evaluate(() => document.activeElement?.hasAttribute('data-nao')), true, 'o foco cai no Cancelar');
   await fotoAprende(p, 'configurar-confirmacao.png');
   await dlg.locator('[data-nao]').click();
   assert.equal(await chave.getAttribute('aria-checked'), 'false');
   await chave.click(); await p.keyboard.press('Escape');
   assert.equal(await chave.getAttribute('aria-checked'), 'false');
-  assert.deepEqual(pedidos, []);
   await chave.click(); await dlg.locator('[data-sim]').click();
+  assert.equal(await dlg.isVisible(), true, 'sem senha não envia'); assert.deepEqual(pedidos, []);
+  await dlg.locator('input').fill('errada'); await dlg.locator('[data-sim]').click();
+  await dlg.getByText('Senha errada.').waitFor(); assert.equal(await chave.getAttribute('aria-checked'), 'false');
+  await dlg.locator('input').fill('certa'); await p.keyboard.press('Enter');
   await p.waitForFunction(() => document.querySelector('[data-sozinho]').getAttribute('aria-checked') === 'true');
   assert.equal(await dlg.isVisible(), false);
   await chave.click();
   await p.waitForFunction(() => document.querySelector('[data-sozinho]').getAttribute('aria-checked') === 'false');
   assert.equal(await dlg.isVisible(), false, 'desligar não confirma');
-  assert.deepEqual(pedidos, [{ id: 'financas', autonomia: 'sozinho', confirmo: true }, { id: 'financas', autonomia: 'pergunta' }]);
+  assert.deepEqual(pedidos, [{ id: 'financas', autonomia: 'sozinho', senha: 'errada' }, { id: 'financas', autonomia: 'sozinho', senha: 'certa' }, { id: 'financas', autonomia: 'pergunta' }]);
   assert.deepEqual(posts.filter((x) => x.rota === 'salvar'), []);
   const novo = await subir(t, { caminho: '/agentes/novo' });
   await novo.p.locator('main button').first().waitFor();
@@ -1175,13 +1222,15 @@ test('Configurar: Age sozinho nasce desligado, só liga depois da confirmação 
 });
 
 test('Configurar: o "Sempre deixar" aparece na ficha e volta a perguntar; 390 sem rolagem lateral', { skip: !CHROME, timeout: 60000 }, async t => {
-  const rotas = async (ctx) => { await ctx.route('**/api/agentes?id=financas', async (r) => { const resp = await r.fetch(), d = await resp.json(); d.agentes[0].sempre = [{ acao: 'composio__gmail_send_email', frase: 'mandar um e-mail' }]; await r.fulfill({ json: d }); }); await ctx.route('**/api/agentes/autonomia', (r) => r.fulfill({ json: { id: 'financas', autonomia: 'pergunta' } })); };
+  const rotas = async (ctx) => { await ctx.route('**/api/agentes?id=financas', async (r) => { const resp = await r.fetch(), d = await resp.json(); Object.assign(d.agentes[0], { terminal: true, sempre: [{ acao: 'composio__gmail_send_email@ca_1', frase: 'mandar um e-mail' }] }); await r.fulfill({ json: d }); }); await ctx.route('**/api/agentes/autonomia', (r) => r.fulfill({ json: { id: 'financas', autonomia: 'pergunta' } })); };
   const { p } = await subir(t, { caminho: '/agente?id=financas', largura: 390, altura: 844, rotas });
   const tirar = p.locator('[data-tirar]');
   await tirar.waitFor(); await tirar.scrollIntoViewIfNeeded();
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await fotoAprende(p, 'configurar-sempre-390.png');
-  await p.locator('[data-sozinho]').click(); await fotoAprende(p, 'configurar-confirmacao-390.png'); await p.locator('.af-sozinho [data-nao]').click();
+  await p.locator('[data-sozinho]').click(); assert.match(await p.locator('.af-sozinho dialog').innerText(), /Este agente tem terminal\. Pelo terminal ele pode tudo na máquina onde a Revy roda, sem exceção/);
+  assert.equal(await p.evaluate(() => { const d = document.querySelector('.af-sozinho dialog').getBoundingClientRect(); return d.left >= 0 && d.right <= innerWidth && d.bottom <= innerHeight; }), true, 'cabe na tela');
+  await fotoAprende(p, 'configurar-confirmacao-390.png'); await p.locator('.af-sozinho [data-nao]').click();
   await tirar.click(); await p.waitForFunction(() => !document.querySelector('[data-tirar]'));
   assert.equal(await p.locator('[data-sempre-bloco]').isVisible(), false);
 });

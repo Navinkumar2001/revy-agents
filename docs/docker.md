@@ -11,14 +11,14 @@ Na pasta do motor:
 
 ```sh
 docker compose up -d           # a primeira vez monta a imagem: uns 5 minutos
-docker compose logs -f revy    # endereço, usuário e a senha inicial, que aparece só uma vez
+docker compose logs -f revy    # endereço, usuário e a primeira senha
 ```
 
 Abra http://localhost:8787, entre e conecte um modelo em **Configurações**. A sua conta do Claude basta para o chat e o
 Desenvolvedor; o Telegram e as rotinas precisam de uma chave do DeepSeek, que também serve para o chat. O programa do Claude é baixado na primeira subida, em segundo plano; o painel funciona enquanto isso.
 Se a internet cair no meio, ela tenta de novo sozinha.
 
-Para trocar a senha: `docker compose exec revy revy senha`.
+A primeira senha fica guardada nesse registro do Docker. Entre e troque: `docker compose exec revy revy senha`.
 
 Para escolher antes, ponha num arquivo `.env` ao lado do `compose.yml`:
 

@@ -92,6 +92,9 @@
 .af-aprende[hidden]{display:none}
 .af-aprende small a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 .af-aprende small,.af-sozinho small{white-space:normal}
+.sozinho-senha{display:block;margin-top:12px;font-size:13px;font-weight:650}
+.sozinho-senha input{display:block;width:100%;min-height:44px;margin-top:6px;box-sizing:border-box;border:1px solid var(--line-forte);border-radius:10px;background:var(--surface);color:var(--ink);padding:9px 12px;font:15px/1.5 Manrope,system-ui,sans-serif}
+.af-sozinho dialog p+p{margin-top:10px}
 .af-sozinho h3{margin:14px 0 4px;font-size:13px;font-weight:650}
 .troca:disabled,.personagem:disabled{opacity:.5;cursor:not-allowed}
 

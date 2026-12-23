@@ -115,6 +115,9 @@ test('páginas pedem pré-carregamento dos links do painel, nunca da Tela, do lo
   assert.equal(r.status, 200);
   assert.match(r.headers.get('content-type'), /^application\/speculationrules\+json/);
   const regras = await r.json(), texto = JSON.stringify(regras);
+  // O navegador busca as regras sozinho, às vezes já sem sessão: a lista não tem dado, e o 302 para o login virava aviso no console.
+  const semSessao = await fetch(url + '/especulacao.json', { redirect: 'manual' });
+  assert.equal(semSessao.status, 200); assert.equal(await semSessao.text(), texto);
   assert.ok(regras.prerender?.length, 'tem prerender');
   for (const fora of ['/vps', '/entrar', '/api/*', '/tela/*']) assert.ok(texto.includes(`"${fora}`), fora);
 });

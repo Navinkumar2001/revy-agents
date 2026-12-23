@@ -43,7 +43,11 @@ function hookDeAprovacao({ conexoes, aprovacao, node }) {
   if (!conexoes.length) return null;
   if (!aprovacao?.script || !Array.isArray(aprovacao.args)) throw new Error("composio sem hook de aprovação");
   const args = [...aprovacao.args, "--conexoes", conexoes.join(",")];
-  return { matcher: `mcp__(?:${conexoes.map(escaparRegex).join("|")})__.*`, hooks: [{ type: "command", command: `${aspas(node)} ${aspas(aprovacao.script)} ${args.map(aspas).join(" ")} || exit 2`, timeout: TIMEOUT_DO_HOOK_S }] };
+  const matcher = `mcp__(?:${conexoes.map(escaparRegex).join("|")})__.*`, cmd = `${aspas(node)} ${aspas(aprovacao.script)} ${args.map(aspas).join(" ")}`;
+  return {
+    PreToolUse: { matcher, hooks: [{ type: "command", command: `${cmd} || exit 2`, timeout: TIMEOUT_DO_HOOK_S }] },
+    PostToolUseFailure: { matcher, hooks: [{ type: "command", command: cmd }] }, // acerta o registro de uso
+  };
 }
 
 // Ajudantes (módulo `subagentes`): `ajudantes-hook.mjs` conta os `Agent` abertos por conversa, antes e depois de cada um.
@@ -62,8 +66,10 @@ export function configuracaoDaSessao({ repoTravado = false, soLeitura = [], escr
   const extras = [...(navegador ? ["mcp__navegador__*"] : []), ...(prospeccao ? ["mcp__prospeccao__*"] : []), ...(aprende ? ["mcp__memoria__aprender"] : []), ...(rotina ? ["mcp__rotina__propor_cron", "mcp__rotina__crons"] : []), ...(equipe ? ["mcp__equipe__perguntar_ao_agente"] : []), ...(ajudantes ? ["Agent"] : []), ...padroesDeConexao(lista)];
   const hookConexao = hookDeAprovacao({ conexoes: lista, aprovacao, node });
   const aj = hooksDosAjudantes({ ajudantes, node });
-  const pre = [...(hookConexao ? [hookConexao] : []), ...(aj.PreToolUse ?? [])];
-  if (escrita) return { permissions: { allow: [...LIVRE, ...extras], deny: navegador ? NAVEGADOR_NEGADO : [] }, ...(pre.length && { hooks: { ...aj, PreToolUse: pre } }) };
+  const pre = [...(hookConexao ? [hookConexao.PreToolUse] : []), ...(aj.PreToolUse ?? [])];
+  const falha = [...(hookConexao ? [hookConexao.PostToolUseFailure] : []), ...(aj.PostToolUseFailure ?? [])];
+  const depois = { ...aj, ...(falha.length && { PostToolUseFailure: falha }) };
+  if (escrita) return { permissions: { allow: [...LIVRE, ...extras], deny: navegador ? NAVEGADOR_NEGADO : [] }, ...(pre.length && { hooks: { ...depois, PreToolUse: pre } }) };
   const listaSL = listaSoLeitura(soLeitura);
   const semEdit = listaSL.map((s) => {
     const ub = join(reposDir, nomeDaPasta(s)).replace(/\\/g, "/");
@@ -73,7 +79,7 @@ export function configuracaoDaSessao({ repoTravado = false, soLeitura = [], escr
   const deny = [...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, ...semEdit, ...doUB, "Edit", "Write", "Bash", ...(navegador ? NAVEGADOR_NEGADO : [])];
   return {
     permissions: { allow: [...SOMENTE_LEITURA, ...extras], deny },
-    hooks: { ...aj, PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}"${argumentoDoHook(listaSL)} || exit 2` }] }, ...pre] },
+    hooks: { ...depois, PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}"${argumentoDoHook(listaSL)} || exit 2` }] }, ...pre] },
   };
 }
 
@@ -113,13 +119,17 @@ export function configuracaoDaRotina({ node, hook, args }) {
   const linha = ARGS_DA_ROTINA.filter((k) => k !== "raiz").filter((k) => !(ARGS_OPCIONAIS.has(k) && (args[k] === undefined || args[k] === null))).map((k) => `--${k} ${aspaSimples(String(args[k] ?? ""), k)}`).join(" ");
   const raiz = args.raiz;
   const dir = typeof raiz === "string" && raiz ? raiz.replace(/\\/g, "/").replace(/\/+$/, "") : null;
+  const comandoDoHook = `${prefixoDoHookDaRotina({ node, hook, raiz: String(args.raiz ?? "") })} ${linha}`;
   const doConfig = dir ? [`Read(${dir.startsWith("/") ? `/${dir}` : dir}/config/**)`, `Bash(*${dir}/config*)`] : []; // `//` = absoluto
   return {
     permissions: {
       allow: ["Bash"],
       deny: ["Edit", "Write", ...SEM_REDE_E_AJUDANTE, ...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, ...SEM_SEGREDO_DA_ROTINA, ...doConfig, ...SEM_TOKEN],
     },
-    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `${prefixoDoHookDaRotina({ node, hook, raiz: String(args.raiz ?? "") })} ${linha} || exit 2`, timeout: TIMEOUT_DO_HOOK_S }] }] },
+    hooks: {
+      PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `${comandoDoHook} || exit 2`, timeout: TIMEOUT_DO_HOOK_S }] }],
+      PostToolUseFailure: [{ matcher: "Bash", hooks: [{ type: "command", command: comandoDoHook }] }], // acerta o registro de uso
+    },
   };
 }
 

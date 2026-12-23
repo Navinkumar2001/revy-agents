@@ -446,7 +446,27 @@ export function avisoDoNaoFiz(pedido, { chave, canal, destino } = {}) {
   return { chave: k, canal: c, destino: doChat ? { ...d, chat: doChat } : d };
 }
 
-export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerAgentes, raiz, chaveDaSessao, viaDaSessao, destinoDaChave, quemEspera, autonomia = null, chamada }, agora = Date.now()) {
+// "Age sozinho" e "Sempre deixar" (ops/aprovacao/autonomia.mjs): { passa, modo, sempre, conta, recusa? }. Vale para qualquer ação que
+// pediria o "sim", na conversa e na rotina. Chamado por outro agente, vale o mais restrito da corrente: `quemEspera` diz quem são
+// (null: não deu para saber, pede). Falha ao avaliar: pede. "Sempre deixar" é só da conversa e só de ferramenta com nome próprio:
+// na rotina (`daRotina`) e no cartão já montado (script, comando) vale só o agente ligado.
+export async function semPerguntar(registro, { entrada, pessoas, raiz, quemEspera, autonomia, chamada, daRotina = false }, agora = Date.now()) {
+  const pede = { passa: false, modo: null, sempre: false, conta: null };
+  if (!autonomia || !(chamada?.sim ?? precisaDeSim(chamada?.toolName, chamada?.params))) return pede;
+  const { toolName, params } = chamada;
+  let livre;
+  try { livre = await autonomia.avaliar({ entrada, pessoas, toolName, params, espera: quemEspera ? quemEspera(raiz, entrada, chamada.sessao) : [] }); } catch { return pede; }
+  if ((daRotina || chamada.cron || chamada.sim) && livre.modo !== "sozinho") return { ...livre, passa: false, modo: null, sempre: false };
+  if (!livre.passa || !ENVIO_WHATSAPP.test(String(toolName))) return livre;
+  // O serviço do WhatsApp só manda com um "sim" gasto no banco para esta pessoa, conversa e texto (envio.mjs, autorizarEnvio): o do
+  // agente que age sozinho é gravado já usado, com as mesmas conferências e o mesmo teto por hora.
+  const { sim, recusa } = registro.cartaoDoEnvio ? await registro.cartaoDoEnvio({ entrada, toolName, params }, agora) : { recusa: "Não consegui conferir para quem a mensagem vai, então não mandei." };
+  if (recusa) return { ...livre, passa: false, recusa };
+  await registro.gravar({ id: randomBytes(8).toString("hex"), agente: entrada, chave: chamada.chave ?? null, sessao: chamada.sessao ?? null, canal: null, destino: null, hash: hashDaChamada(toolName, params), tool: String(toolName), ...sim, sozinho: true, criado: agora, expira: agora + VALIDADE_MS, estado: "usado", decidido: agora, usado: agora });
+  return livre;
+}
+
+export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerAgentes, raiz, chaveDaSessao, viaDaSessao, destinoDaChave, quemEspera, autonomia = null, daRotina = false, chamada }, agora = Date.now()) {
   // Sem entrada não há de quem é o pedido: lança antes de gravar, e o plugin bloqueia com "Não consegui registrar…".
   if (typeof entrada !== "string" || !entrada) throw new Error("avaliarChamada: chamada sem entrada do agente");
   const aprovador = aprovadorDe(pessoas, entrada);
@@ -466,20 +486,10 @@ export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerA
     }
   }
   const outroVia = typeof via === "string" && /^[a-z][a-z0-9-]*$/.test(via) && via !== agenteDaEntrada(entrada) ? via : null;
-  // "Age sozinho" e "Sempre deixar" (ops/aprovacao/autonomia.mjs). Cartão pronto (script de nível 3, comando da rotina) e pedido
-  // de rotina ficam de fora: pedem como sempre. Falha ao avaliar: pede.
-  // Chamado por outro agente, vale o mais restrito da corrente: `quemEspera` diz quem são (null: não deu para saber, pede).
-  let livre = { passa: false, sempre: false };
-  const efeito = !chamada?.sim && !chamada?.cron && precisaDeSim(chamada?.toolName, chamada?.params) !== null;
-  if (autonomia && efeito) {
-    let espera = null;
-    try { espera = quemEspera ? quemEspera(raiz, entrada, chamada?.sessao) : []; } catch { /* não deu para saber: pede */ }
-    try { livre = await autonomia.avaliar({ entrada, pessoas, toolName: chamada.toolName, params: chamada.params, conversa: conversa ?? chamada.chave, espera }); } catch { /* pede */ }
-    if (livre.passa === true) return { passa: true, sozinho: true, modo: livre.modo, aprovador };
-  }
-  const r = await conferir(registro, { ...chamada, sempre: livre.sempre === true, porque: livre.porque ?? null, lidos: livre.lidos, alcance: livre.destinos && livre.conta ? { conta: livre.conta.id, apelido: livre.conta.apelido ?? "", destinos: livre.destinos } : null, agente: entrada, aprovador, canal, destino, ...(conversa ? { conversa } : {}), ...(conversa && outroVia ? { via: outroVia } : {}) }, agora);
-  if (r.passa && r.id && autonomia && efeito) await autonomia.aprovada({ entrada, pedido: r.pedido });
-  if (r.passa || r.recusa || !aprovador) return { ...r, aprovador };
+  const livre = await semPerguntar(registro, { entrada, pessoas, raiz, quemEspera, autonomia, chamada, daRotina }, agora);
+  if (livre.passa || livre.recusa) return { passa: livre.passa, modo: livre.modo, conta: livre.conta, ...(livre.recusa ? { recusa: livre.recusa } : {}), aprovador };
+  const r = await conferir(registro, { ...chamada, ofereceSempre: livre.sempre ? livre.conta : null, agente: entrada, aprovador, canal, destino, ...(conversa ? { conversa } : {}), ...(conversa && outroVia ? { via: outroVia } : {}) }, agora);
+  if (r.passa || r.recusa || !aprovador) return { ...r, conta: livre.conta, aprovador };
   // O registro de agentes só é lido aqui, quando o aviso ao dono precisa do nome; arquivo quebrado não barra a chamada.
   let todos = agentes;
   if (!todos) { try { todos = lerAgentes?.() ?? {}; } catch { todos = {}; } }
@@ -493,24 +503,20 @@ export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerA
 // `cron` marca o pedido de uma rotina (ops/aprovacao/rotinas.mjs): o "sim" vale de qualquer conversa do Telegram da pessoa.
 // `sim` (opcional) é o cartão já montado por quem sabe mais que o nome da tool: o script de nível 3
 // (ops/skills/scripts-execucao.mjs, simDoScript) pede "sim" por ação, não por nome.
-async function conferirUma(registro, { agente, chave, sessao, toolName, params, canal = null, destino = null, cron = null, sim: simDado = null, aprovador = null, conversa = null, via = null, sempre = false, porque = null, lidos = undefined, alcance = null }, agora) {
-  const pede = simDado ?? precisaDeSim(toolName, params);
-  if (!pede) return { passa: true };
-  // Destino que não está nos parâmetros (rascunho, resposta, evento): o cartão mostra o que o servidor respondeu.
-  const sim = lidos === undefined ? pede : { ...pede, detalhes: [...linhasDoDestino("", {}, lidos), ...(pede.detalhes ?? [])] };
+async function conferirUma(registro, { agente, chave, sessao, toolName, params, canal = null, destino = null, cron = null, sim: simDado = null, aprovador = null, conversa = null, via = null, ofereceSempre = null }, agora) {
+  const sim = simDado ?? precisaDeSim(toolName, params);
+  if (!sim) return { passa: true };
   const hash = hashDaChamada(toolName, params);
   // Com `aprovador` (quem pede não é dono), o casamento ignora a conversa: o pedido segue a entrada e a chamada.
   const daConversa = (await todas(registro, agora)).filter((r) => r.agente === agente && r.hash === hash && (aprovador ? r.aprovador === aprovador : r.chave === chave && !r.aprovador));
   // Mensagem do WhatsApp pessoal: o sim vale só enquanto o destino e o texto forem os do cartão.
   const mesmoEnvio = (r) => !sim.envio || envioIgual(r.envio, sim.envio);
-  // Rascunho ou evento que mudou de destino depois do cartão: o sim era para os destinos de antes.
-  const mesmoDestino = (r) => lidos === undefined || estavel(r.lidos ?? null) === estavel(lidos);
-  for (const aceita of daConversa.filter((r) => simVale(r, agora) && mesmoEnvio(r) && mesmoDestino(r))) {
-    if (await registro.trocar({ ...aceita, estado: "usado", usado: agora }, "aceito")) return { passa: true, id: aceita.id, ...(aceita.alcance ? { pedido: aceita } : {}) };
+  for (const aceita of daConversa.filter((r) => simVale(r, agora) && mesmoEnvio(r))) {
+    if (await registro.trocar({ ...aceita, estado: "usado", usado: agora }, "aceito")) return { passa: true, id: aceita.id };
   }
-  const pendente = daConversa.find((r) => r.estado === "pendente" && mesmoEnvio(r) && mesmoDestino(r));
+  const pendente = daConversa.find((r) => r.estado === "pendente" && mesmoEnvio(r));
   if (pendente) return { passa: false, nova: false, aprovacao: pendente };
-  const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...(cron ? { cron } : {}), ...(conversa ? { conversa } : {}), ...(conversa && via ? { via } : {}), ...(aprovador ? { aprovador } : {}), ...sim, ...(porque ? { detalhes: [...(sim.detalhes ?? []), ["Por que perguntou", porque]] } : {}), ...(sempre && !aprovador ? { sempre: true } : {}), ...(lidos !== undefined ? { lidos } : {}), ...(alcance ? { alcance } : {}), criado: agora, expira: agora + VALIDADE_MS, estado: "pendente", decidido: null });
+  const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...(cron ? { cron } : {}), ...(conversa ? { conversa } : {}), ...(conversa && via ? { via } : {}), ...(aprovador ? { aprovador } : {}), ...sim, ...(ofereceSempre && !aprovador ? { sempre: true, conta: ofereceSempre } : {}), criado: agora, expira: agora + VALIDADE_MS, estado: "pendente", decidido: null });
   return { passa: false, nova: true, aprovacao: r };
 }
 

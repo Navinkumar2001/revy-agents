@@ -389,6 +389,7 @@ function linhaDeUso(l) {
   for (const u of l.itens) {
     const d = el('li'), h = el('time', null, HORA.format(new Date(u.quando))); h.dateTime = u.quando;
     d.append(h, el('code', null, u.alvo));
+    if (u.destino || u.conta) d.append(el('span', 'uso-destino', [u.destino, u.conta].filter(Boolean).join(' · ')));
     lista.append(d);
   }
   det.append(sum, lista); li.append(det);

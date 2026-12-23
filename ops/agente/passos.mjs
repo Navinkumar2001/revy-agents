@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { nomeDoModelo } from "./ajudantes.mjs";
-import { alvoDaAcao } from "../aprovacao/autonomia.mjs";
+import { alvoDaAcao } from "../aprovacao/destinos-do-cartao.mjs";
 import { DO_WHATSAPP, ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { ROTULO_ENVIAR, ROTULO_LER } from "../conexoes/whatsapp-pessoal/rastro.mjs";
 

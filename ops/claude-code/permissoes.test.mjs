@@ -180,6 +180,7 @@ test('conexões: sem aprovacao lança; com ela o hook entra nos dois modos, cobr
     assert.equal(new RegExp(`^(?:${h.matcher})$`).test('mcp__navegador__browser_click'), false);
     assert.equal(h.hooks[0].timeout, TIMEOUT_DO_HOOK_S); assert.equal(TIMEOUT_DO_HOOK_S, 900);
     assert.equal(h.hooks[0].command, '"/usr/bin/node" "/x/aprovacao-hook.mjs" "--raiz" "/r" "--estado" "/e" "--entrada" "gustavo" "--sessao" "abc" "--conexoes" "composio,linear" || exit 2');
+    assert.deepEqual(hooks.PostToolUseFailure, [{ matcher: h.matcher, hooks: [{ type: 'command', command: h.hooks[0].command.replace(' || exit 2', '') }] }], 'a chamada que falhou acerta o registro de uso');
     assert.equal(hooks.PreToolUse.some((x) => x.matcher === 'Bash'), !escrita, 'o hook do Bash segue só no modo restrito');
   }
   // sem conexões: nada muda (sem hook no modo liberado)
@@ -223,6 +224,7 @@ test('configuracaoDaRotina: o hook PreToolUse de Bash cita tudo com aspa simples
   const [h] = s.hooks.PreToolUse;
   assert.equal(h.matcher, 'Bash');
   assert.deepEqual(h.hooks, [{ type: 'command', command: `env -u GH_TOKEN -u GITHUB_TOKEN '/usr/bin/node' '/srv/rotina-hook.mjs' --raiz '/srv/ws' --entrada 'gustavo' --sessao '${ARGS.sessao}' --cron 'rev-1' --cwd '/srv/base' --cabeca '/srv/cab' --repo 'a/b' --pr '530' || exit 2`, timeout: TIMEOUT_DO_HOOK_S }]);
+  assert.deepEqual(s.hooks.PostToolUseFailure, [{ matcher: 'Bash', hooks: [{ type: 'command', command: h.hooks[0].command.replace(' || exit 2', '') }] }]);
   // opcionais ausentes não viram argumento
   assert.doesNotMatch(configuracaoDaRotina({ node: 'n', hook: 'h', args: ARGS }).hooks.PreToolUse[0].hooks[0].command, /--cabeca|--repo|--pr/);
 });

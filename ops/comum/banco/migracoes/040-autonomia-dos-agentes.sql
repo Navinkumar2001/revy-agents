@@ -29,16 +29,11 @@ create table autonomia_historico (
   por text not null,
   quando timestamptz not null default now()
 );
--- Para onde o agente pode mandar sem perguntar. Um escopo por linha:
---   entrada:<pessoa>[--agente]@<nascido>  o que a pessoa viu no cartão e aprovou, na conta `conta`
---   conversa:<pessoa>:<conversa>          o que a pessoa digitou naquela conversa (sem conta)
-create table destinos_conhecidos (
-  escopo text not null,
-  conta text not null default '',
-  destino text not null,
-  quando timestamptz not null default now(),
-  primary key (escopo, conta, destino)
-);
-create index destinos_conhecidos_quando on destinos_conhecidos (quando) where escopo like 'conversa:%';
 -- Como a ação passou, para o dono ler na ficha da pessoa. Vazio: leitura, ou ação que não pede o "sim".
 alter table registro_uso add column passou text check (passou in ('sozinho', 'sempre', 'aprovado'));
+-- De qual conta saiu e para onde foi, só em ação com efeito. O conteúdo segue fora: dele fica o hash.
+alter table registro_uso add column conta text;
+alter table registro_uso add column destino text;
+-- O id da chamada no motor. O Claude Code só sabe se deu certo depois, e acerta a linha por ele.
+alter table registro_uso add column chamada text;
+create index registro_uso_por_chamada on registro_uso (chamada) where chamada is not null;

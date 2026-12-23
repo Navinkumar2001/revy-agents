@@ -1,8 +1,6 @@
-// As linhas do cartão que dizem para onde a ação vai: todas, de qualquer ferramenta, sem corte. Vale também para a que está fora
-// da lista fechada (acoes-livres.mjs), que é justamente a que a pessoa precisa ler antes de dizer "sim".
-import { acaoLivre } from "./acoes-livres.mjs";
+// Para onde a ação vai: as linhas do cartão, que mostram todo destino, de qualquer ferramenta e sem corte (é o que a pessoa precisa
+// ler antes do "sim"), o resumo do passo na conversa e o destino que fica no registro de uso.
 
-const doTipo = { drive: "Arquivo", pasta: "Pasta", agenda: "Agenda", agendaOutlook: "Agenda", notion: "Página", canal: "Canal", pastaOutlook: "Pasta", linear: "No Linear", todoist: "No Todoist", trello: "No Trello", asana: "No Asana", clickup: "No ClickUp" };
 // O nome do campo, em snake_case e minúsculas -> o rótulo da linha. A ordem é a das linhas.
 const ROTULOS = [
   ["Para", /^(to|para|recipients?|to_(emails?|recipients?|addresses|number|user)|recipient_(emails?|ids?)|emails?|email_address(es)?|phones?|phone_numbers?|destinat\w*|user_ids?_to|to_user_ids?|dest(ination)?_(emails?|numbers?))$/],
@@ -16,6 +14,7 @@ const ROTULOS = [
   ["Arquivo", /^(document_?id|spreadsheet_?id|presentation_?id|file_?ids?|base_id|table_id)$/],
   ["Página", /^(page_?id|parent_(page|block)_id|block_id|database_id|row_id)$/],
   ["Permissão", /^(role|roles|permissions?|access_level|grantee\w*|scope|type|allow_\w+|anyone_can_\w+|guests_?can_?(modify|invite_others))$/],
+  ["Projeto", /^(list_?ids?|id_?list|board_?ids?|project_?ids?|team_?ids?)$/],
   ["Quem pode ver", /^(visibility|public|is_public|publicly_\w+|private|is_private|privacy(_\w+)?|sharing|link_(type|scope|sharing)|access|audience)$/],
 ];
 const emCobra = (k) => k.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
@@ -40,10 +39,9 @@ function visibilidade(k, v) {
 }
 
 const FUNDO = 4;
-/** [[rótulo, valor]] com todo destino, permissão e visibilidade que a chamada leva. `lidos`: os que estavam no servidor (rascunho,
- *  resposta, evento); null quando não deu para ler. */
-export function linhasDoDestino(toolName, params = {}, lidos) {
-  const linhas = new Map(), a = acaoLivre(toolName);
+/** [[rótulo, valor]] com todo destino, permissão e visibilidade que a chamada leva. */
+export function linhasDoDestino(toolName, params = {}) {
+  const linhas = new Map();
   const por = (rotulo, texto) => { if (texto) { const l = linhas.get(rotulo) ?? []; if (!l.includes(texto)) l.push(texto); linhas.set(rotulo, l); } };
   const p = params && typeof params === "object" ? params : {};
   if (typeof p.owner === "string" && typeof p.repo === "string") por("Repositório", `${p.owner}/${p.repo}`);
@@ -51,7 +49,7 @@ export function linhasDoDestino(toolName, params = {}, lidos) {
   const varrer = (o, fundo) => {
     for (const [chave, v] of Object.entries(o)) {
       if (vazio(v)) continue;
-      const k = emCobra(chave), rotulo = (fundo === 0 && a && Object.hasOwn(a.recursos, chave) ? doTipo[a.recursos[chave]] : null) ?? rotuloDe(k);
+      const k = emCobra(chave), rotulo = rotuloDe(k);
       if (rotulo === "Quem pode ver") por(rotulo, visibilidade(k, v));
       else if (rotulo) por(rotulo, emTexto(v));
       else if (typeof v === "object" && fundo < FUNDO) for (const x of Array.isArray(v) ? v : [v]) if (x && typeof x === "object") varrer(Array.isArray(x) ? Object.assign({}, x) : x, fundo + 1);
@@ -59,8 +57,20 @@ export function linhasDoDestino(toolName, params = {}, lidos) {
   };
   varrer(p, 0);
   if (/__(?:acao_)?(?:github_)?create_(?:a_|an_)?(?:organization_)?repository/i.test(String(toolName)) && !linhas.has("Quem pode ver")) por("Quem pode ver", "público");
-  if (lidos === null) por("Vai chegar a", "não consegui ler");
-  else for (const d of lidos ?? []) por("Vai chegar a", d);
-  const ordem = ["Vai chegar a", ...ROTULOS.map(([r]) => r)];
-  return [...linhas].sort(([x], [y]) => (ordem.indexOf(x) + 1 || 99) - (ordem.indexOf(y) + 1 || 99)).map(([r, v]) => [r, v.join(", ")]);
+  const ordem = ROTULOS.map(([r]) => r);
+  return [...linhas].sort(([x], [y]) => ordem.indexOf(x) - ordem.indexOf(y)).map(([r, v]) => [r, v.join(", ")]);
+}
+
+const LUGAR = new Set(["Permissão", "Quem pode ver"]), GENTE = new Set(["Para", "Convidados", "Cópia", "Cópia oculta", "Canal", "Repositório"]);
+/** O destino em uma linha, para o registro de uso ("" quando a chamada não leva nenhum). */
+export const destinoDaAcao = (toolName, params) => linhasDoDestino(toolName, params).filter(([r]) => !LUGAR.has(r)).map(([, v]) => v).join(", ").slice(0, 500);
+
+const LE = /(^|_)(get|list|fetch|find|search|read|retrieve|query)(_|$)/i;
+/** Para o passo da conversa: para quem foi e o quê ("ana@x.com · Orçamento"). "" em leitura e no que não vai a ninguém. */
+export function alvoDaAcao(toolName, params) {
+  const nome = String(toolName ?? ""), i = nome.lastIndexOf("__");
+  if (i < 0 || LE.test(nome.slice(i + 2)) || !params || typeof params !== "object" || Array.isArray(params)) return "";
+  const quem = linhasDoDestino(nome, params).filter(([r]) => GENTE.has(r)).map(([, v]) => v).join(", ");
+  const titulo = [params.subject, params.title, params.summary, params.name].find((v) => typeof v === "string" && v.trim()) ?? "";
+  return quem && [quem, titulo.trim()].filter(Boolean).join(" · ");
 }

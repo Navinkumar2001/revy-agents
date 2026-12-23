@@ -15,7 +15,6 @@ import { comQueda } from './quedas.mjs';
 import { BUSCAR, USAR, appsDaLista, buscarFerramentas, ferramentasDaBusca, instrucoesDaBusca } from './composio-busca.mjs';
 
 const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
-export const lerResultado = r => resultado(r);
 function resultado(r) {
   if (r?.isError) throw new Error('Composio recusou a leitura');
   const valor = r?.structuredContent ?? r?.content?.find(c => c.type === 'text')?.text;

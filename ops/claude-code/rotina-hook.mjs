@@ -2,6 +2,7 @@
 // Hook PreToolUse do `claude` de uma rotina por evento. A decisão mora em rotina-decisao.mjs; aqui só a casca, que roda
 // sempre (sem guarda por caminho: um link para o script não pode fazer o hook sair com 0 sem ler nada).
 // Uso: node rotina-hook.mjs --raiz <dir> --entrada <pessoa> --sessao <uuid> --cron <id> --cwd <dir> [--cabeca <dir>] [--repo <slug> --pr <n>]
+// No PostToolUseFailure, só acerta o registro de uso: o comando que passou deu erro.
 // Fail-closed: negar é sair com 2 e o motivo no stderr.
 import { ESPERA_MS, esperarAprovacao } from "./aprovacao-espera.mjs";
 import { alvoDe, decidirComando, lerArgumentos, pastaValida } from "./rotina-decisao.mjs";
@@ -33,11 +34,15 @@ function principal() {
       const comando = e.tool_input?.command;
       if (typeof comando !== "string" || !comando.trim()) return negar("rotina: comando ilegível.");
 
-      const [{ registroNoBanco }, { bancoPreguicoso }, { lerPessoas }, { lerAgentes }] = await Promise.all([
+      const [{ registroNoBanco }, { bancoPreguicoso }, { lerPessoas }, { lerAgentes, pessoaDaEntrada }, { autonomiaDe }, { naTabela }, { registrarUso, usoFalhou }] = await Promise.all([
         import("../aprovacao/aprovacao.mjs"), import("../comum/banco.mjs"), import("../pessoas/pessoa.mjs"), import("../agente/agentes.mjs"),
+        import("../aprovacao/autonomia.mjs"), import("../aprovacao/autonomia-banco.mjs"), import("../operacao/uso.mjs"),
       ]);
+      if (e.hook_event_name === "PostToolUseFailure") { await usoFalhou(raiz, e.tool_use_id); return process.exit(0); }
       // O registro só abre se precisar pedir: leitura e negação não tocam no banco.
-      const esperar = (o) => esperarAprovacao({ registro: registroNoBanco(bancoPreguicoso({ raiz })), entrada, sessao, pessoas: lerPessoas(raiz), lerAgentes: () => lerAgentes(raiz), raiz, ...o });
+      const banco = bancoPreguicoso({ raiz });
+      const aoPassar = ({ toolName, params, passou, conta }) => registrarUso(raiz, { pessoa: pessoaDaEntrada(entrada), tipo: "tool", alvo: toolName, modo: "escrita", resultado: "ok", args: params, passou, conta, destino: alvo ? `${alvo.slug}#${alvo.numero}` : null, chamada: e.tool_use_id });
+      const esperar = (o) => esperarAprovacao({ registro: registroNoBanco(banco), autonomia: autonomiaDe({ raiz, banco: naTabela(banco) }), aoPassar, entrada, sessao, pessoas: lerPessoas(raiz), lerAgentes: () => lerAgentes(raiz), raiz, ...o });
       const r = await decidirComando({ comando, alvo, pastas: [cwd, ...(cabeca ? [cabeca] : [])], cwd, sessao, cron, esperar });
       if (!r.passa) return negar(r.motivo);
       process.exit(0);

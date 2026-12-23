@@ -504,7 +504,7 @@ const M_SERVIDOR = "gh apontado para outro servidor ou repositório fora do form
 // consulta à API do GitHub, não destino, e sai da checagem. O pflag consome a palavra seguinte como valor; subcomando sem
 // a flag faz o gh dar erro sem rodar.
 const OPCAO_DE_TEXTO = new Set(["--jq", "-q", "--template", "-t", "--search", "-S"]);
-function destinoDoGhPermitido(args, leitura = false) {
+export function destinoDoGhPermitido(args, leitura = false) {
   for (let k = 0; k < args.length; k++) {
     const a = args[k];
     if (leitura && OPCAO_DE_TEXTO.has(a)) { k++; continue; }

@@ -201,6 +201,8 @@ export function montarCanais({ id, nomeAgente, aviso, comWhatsapp = false }) {
   const esconder = (nome, el) => {
     el.hidden = true; escondidos.add(nome);
     par.classList.toggle('so-um', paineis.length - escondidos.size === 1);
+    // Sobrou um canal: a frase fala só dele.
+    sec.querySelector('.canais-cab p').textContent = escondidos.has('telegram') ? tx`Ligue o WhatsApp para conversar com ${nomeAgente} pelo celular.` : tx`Ligue o Telegram para conversar com ${nomeAgente} pelo celular.`;
     if (escondidos.size === paineis.length) sec.hidden = true;
   };
   const tg = montarTelegram({ id, nomeAgente, aviso, esconder: () => esconder('telegram', tg.el) });

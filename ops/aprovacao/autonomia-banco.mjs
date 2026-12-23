@@ -1,14 +1,14 @@
 // Onde mora o que cada agente faz sem perguntar: as tabelas da migração 040. A regra está em autonomia.mjs; aqui se guarda, se
 // muda (sempre com quem mudou, histórico e aviso no sino do dono) e se apaga.
-import { lerAgentes, idValido, agenteDaEntrada } from "../agente/agentes.mjs";
+import { lerAgentes, idValido, agenteDaEntrada, tipoDoAgente } from "../agente/agentes.mjs";
 import { registrarAviso } from "../operacao/avisos.mjs";
+import { lerCliente } from "../comum/cliente.mjs";
 import { erro } from "../comum/util.mjs";
 import { tx, txFrase } from "../comum/texto.mjs";
 
 export const SOZINHO = "sozinho", PERGUNTA = "pergunta";
 // `nascido` é o criadoEm do agente: o que foi dado a um agente apagado não vale para outro com o mesmo id.
 export const chaveDoAgente = ({ agente, nascido }) => `${agente}@${nascido ?? ""}`;
-const DIAS_DA_CONVERSA = 180;
 
 export function naTabela(abrirBanco) {
   const q = async (sql, valores) => (await abrirBanco()).consultar(sql, valores);
@@ -29,31 +29,21 @@ export function naTabela(abrirBanco) {
       insert into autonomia_historico (agente, mudanca, acao, conta, por) select agente, 'sempre', $4, $3, $6 from m`, [agente, nascido, conta, acao, apelido, por]),
     tirar: ({ agente, nascido }, { acao, conta }, por) => mudar(`with m as (delete from autonomia_sempre where agente = $1 and nascido = $2 and conta = $3 and acao = $4 returning agente)
       insert into autonomia_historico (agente, mudanca, acao, conta, por) select agente, 'voltou-a-perguntar', $4, $3, $5 from m`, [agente, nascido, conta, acao, por]),
-    // Agente apagado: a escolha, as liberações e os destinos dele, de todas as pessoas. O histórico fica.
-    apagar: (agente, por) => mudar(`with a as (delete from autonomia_agentes where agente = $1), s as (delete from autonomia_sempre where agente = $1),
-        d as (delete from destinos_conhecidos where escopo like 'entrada:%' and split_part(split_part(escopo, '@', 1), '--', 2) = $1)
+    // Agente apagado: a escolha e as liberações dele, de todas as pessoas. O histórico fica.
+    apagar: (agente, por) => mudar(`with a as (delete from autonomia_agentes where agente = $1), s as (delete from autonomia_sempre where agente = $1)
       insert into autonomia_historico (agente, mudanca, por) values ($1, 'apagou', $2)`, [agente, por]),
     async historico(agente, limite = 50) {
       return (await q("select mudanca, acao, conta, por, quando from autonomia_historico where agente = $1 order by id desc limit $2", [agente, limite])).rows;
-    },
-    async guardar(escopo, conta, destinos) {
-      if (!escopo || !destinos.length) return;
-      await q("insert into destinos_conhecidos (escopo, conta, destino) select $1, $2, d from unnest($3::text[]) d on conflict (escopo, conta, destino) do update set quando = now()", [escopo, conta, destinos]);
-      if (escopo.startsWith("conversa:")) await q("delete from destinos_conhecidos where escopo like 'conversa:%' and quando < now() - make_interval(days => $1)", [DIAS_DA_CONVERSA]);
-    },
-    async conhecidos({ entrada, conta, conversa }, destinos) {
-      return new Set((await q("select destino from destinos_conhecidos where ((escopo = $1 and conta = $2) or (escopo = $3 and conta = '')) and destino = any($4::text[])", [entrada, conta, conversa, destinos])).rows.map((r) => r.destino));
     },
   };
 }
 
 // A mesma interface na memória, para os testes da regra que não precisam do Postgres.
 export function emMemoria() {
-  const ligados = new Set(), sempre = [], destinos = new Set(), historico = [];
+  const ligados = new Set(), sempre = [], historico = [];
   const anotar = (agente, mudanca, por, mais = {}) => { historico.unshift({ agente, mudanca, por, acao: null, conta: null, ...mais }); return true; };
   const igual = (q, l) => (s) => chaveDoAgente(s) === chaveDoAgente(q) && s.conta === l.conta && s.acao === l.acao;
   return {
-    destinos,
     async estado(quem) { const k = new Set(quem.map(chaveDoAgente)); return { ligados: new Set([...ligados].filter((x) => k.has(x))), sempre: sempre.filter((s) => k.has(chaveDoAgente(s))) }; },
     async ligar(q, por) { if (ligados.has(chaveDoAgente(q))) return false; ligados.add(chaveDoAgente(q)); return anotar(q.agente, "ligou", por); },
     async desligar(q, por) { return ligados.delete(chaveDoAgente(q)) && anotar(q.agente, "desligou", por); },
@@ -62,12 +52,9 @@ export function emMemoria() {
     async apagar(agente, por) {
       for (const k of [...ligados]) if (k.split("@")[0] === agente) ligados.delete(k);
       for (let i = sempre.length; i--;) if (sempre[i].agente === agente) sempre.splice(i, 1);
-      for (const d of [...destinos]) if (d.startsWith("entrada:") && d.split("\n")[0].split("@")[0].split("--")[1] === agente) destinos.delete(d);
       return anotar(agente, "apagou", por);
     },
     async historico(agente, limite = 50) { return historico.filter((h) => h.agente === agente).slice(0, limite); },
-    async guardar(escopo, conta, lista) { if (escopo) for (const d of lista) destinos.add(`${escopo}\n${conta}\n${d}`); },
-    async conhecidos({ entrada, conta, conversa }, lista) { return new Set(lista.filter((d) => destinos.has(`${entrada}\n${conta}\n${d}`) || destinos.has(`${conversa}\n\n${d}`))); },
   };
 }
 
@@ -82,11 +69,11 @@ const noBanco = async (fn) => { try { return await fn(); } catch (e) { console.e
 const avisar = (raiz, id, titulo, texto) => registrarAviso(raiz, { tipo: "alerta", titulo, texto, agente: id });
 const NAO_FOI = () => tx("Se não foi você, desligue em Configurar.");
 
-// Liga e desliga o "Age sozinho" de um agente. Ligar exige `confirmo: true`, que só o "tem certeza?" da tela manda; desligar não.
-export async function mudarAutonomia({ raiz, banco, por, id, autonomia, confirmo }) {
+// Liga e desliga o "Age sozinho" de um agente. Ligar exige a senha de quem pede: `conferirSenha()` devolve true ou lança. Desligar não.
+export async function mudarAutonomia({ raiz, banco, por, id, autonomia, conferirSenha }) {
   if (![SOZINHO, PERGUNTA].includes(autonomia)) throw erro(400, "Escolha se o agente age sozinho ou pergunta antes.");
-  if (autonomia === SOZINHO && confirmo !== true) throw erro(400, "Confirme que quer deixar este agente agir sozinho.");
   const { quem, nome } = agenteDe(raiz, id), liga = autonomia === SOZINHO;
+  if (liga && (await conferirSenha()) !== true) throw erro(403, "Senha errada.");
   const mudou = await noBanco(() => (liga ? banco.ligar(quem, por) : banco.desligar(quem, por)));
   if (mudou) avisar(raiz, id, liga ? tx`${nome} agora age sozinho` : tx`${nome} voltou a perguntar`, liga ? `${tx`Quem mudou: ${por}.`} ${NAO_FOI()}` : tx`Quem mudou: ${por}.`);
   return { id, autonomia };
@@ -106,19 +93,22 @@ const autonomiaDe = async ({ banco, quem }) => ((await noBanco(() => banco.estad
 // confere que é o dono. `frase`: a ação por extenso, para o aviso.
 export async function liberarSempre({ raiz, banco, por, pedido, acao, frase }) {
   const { quem, nome } = agenteDe(raiz, agenteDaEntrada(pedido?.agente ?? ""));
-  const conta = pedido?.alcance?.conta;
+  const conta = pedido?.conta?.id;
   if (pedido?.sempre !== true || !conta || !/^[a-z0-9][a-z0-9_-]{2,199}$/.test(acao ?? "")) throw erro(400, "Esta ação sempre pede o seu sim.");
-  const apelido = pedido.alcance.apelido ?? "";
+  const apelido = pedido.conta.apelido ?? "";
   if (await noBanco(() => banco.liberar(quem, { acao, conta, apelido }, por))) avisar(raiz, quem.agente, tx`${nome} não pergunta mais para isto`, `${txFrase(frase)}${apelido ? ` (${apelido})` : ""}. ${tx`Quem mudou: ${por}.`} ${NAO_FOI()}`);
 }
 
-// Junta à lista de agentes da tela o que está no banco (`comLista`: as liberações também, na ficha de um só). Banco fora: todos perguntam, que é o que eles fazem.
+// O agente alcança um terminal em algum dos motores? Aí nada do que ele faz por ali passa por esta regra, e a tela avisa ao ligar.
+const temTerminal = (raiz, agente) => lerCliente(raiz).terminal === true && tipoDoAgente(agente) !== "prospeccao";
+
+// Junta à lista de agentes da tela o que está no banco (`comLista`, a ficha de um só: as liberações e se ele tem terminal). Banco fora: todos perguntam, que é o que eles fazem.
 export async function comAutonomia({ raiz, banco, agentes, frase, comLista = false }) {
   const todos = lerAgentes(raiz), par = (id) => ({ agente: id, nascido: String(todos[id]?.criadoEm ?? "") });
   let e = { ligados: new Set(), sempre: [] };
   try { e = await banco.estado(agentes.map((a) => par(a.id))); } catch { /* todos perguntam */ }
   return agentes.map((a) => ({
     ...a, autonomia: e.ligados.has(chaveDoAgente(par(a.id))) ? SOZINHO : PERGUNTA,
-    ...(comLista && { sempre: e.sempre.filter((s) => chaveDoAgente(s) === chaveDoAgente(par(a.id))).map((s) => ({ acao: nomeDaLiberacao(s), frase: `${frase(s.acao)}${s.apelido ? ` (${s.apelido})` : ""}` })) }),
+    ...(comLista && { terminal: temTerminal(raiz, todos[a.id]), sempre: e.sempre.filter((s) => chaveDoAgente(s) === chaveDoAgente(par(a.id))).map((s) => ({ acao: nomeDaLiberacao(s), frase: `${frase(s.acao)}${s.apelido ? ` (${s.apelido})` : ""}` })) }),
   }));
 }

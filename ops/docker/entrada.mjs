@@ -105,7 +105,7 @@ export function enderecoPublico(env = process.env) {
   return { dominio: dominio || null, servico: tunel ? "tunel" : caddy ? "dominio" : null };
 }
 
-// Devolve { dono, senhaNova }: a senha gerada nesta subida, para mostrar uma vez, ou null.
+// Devolve { dono, senhaNova }: a senha gerada nesta subida, para mostrar no log, ou null.
 export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco }) {
   const { dominio } = enderecoPublico(env);
   const existente = temWorkspace(ws) ? donoDe(lerPessoas(ws)) : null;
@@ -275,7 +275,7 @@ async function subir({ ws, casa, motor, log }) {
   log(`painel: http://localhost:${process.env.REVY_PORTA || PORTA_DO_PAINEL}`);
   if (dominio) log(`na internet: https://${dominio}   (${servico ? `se não abrir em 2 minutos: ${registro(servico)}` : "sem TUNNEL_TOKEN nem compose.dominio.yml, quem o atende é um proxy seu"})`);
   log(`usuário: ${dono}`);
-  log(senhaNova ? `senha: ${senhaNova}   (aparece só desta vez; para trocar: docker compose exec revy revy senha)` : "senha: a que você já tem (para trocar: docker compose exec revy revy senha)");
+  log(senhaNova ? `senha: ${senhaNova}   (é a primeira senha e fica guardada neste registro; troque: docker compose exec revy revy senha)` : "senha: a que você já tem (para trocar: docker compose exec revy revy senha)");
   const gateway = lerVariaveis(ws).BRAIN_GATEWAY_PORTA;
   if (await esperar(() => responde(`http://127.0.0.1:${gateway}/readyz`, async (r) => (await r.json()).ready === true), 240_000)) log("agentes: prontos");
   else log(`os agentes não ficaram prontos; veja: ${registro("gateway")}`);
