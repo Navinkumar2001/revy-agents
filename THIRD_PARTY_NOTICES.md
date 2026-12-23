@@ -74,7 +74,16 @@ The Windows installer ships everything below. The Mac app ships only Electron, e
 | npm | Artistic License 2.0, `LICENSE` in `resources/npm` | [npm/cli](https://github.com/npm/cli) |
 | OpenClaw and Revy's dependencies | MIT; dependencies as in [npm packages](#npm-packages) | npm |
 
-`bash.exe` in `resources/mingit/usr/bin` is an unchanged copy of MinGit's `sh.exe`.
+`bash.exe` in `resources/mingit/usr/bin` is an unchanged copy of MinGit's `sh.exe`. The source code of Git, bash and the other GPL,
+LGPL and MPL programs in the installer, in the versions shipped, is in `Revy-<version>-codigo-fonte-de-terceiros.tar`, next to the
+installer on the [releases page](https://github.com/gacherubini/revy-releases/releases). `pg_dump.exe` and `pg_restore.exe` come from
+the official PostgreSQL 16.16 build.
+
+## Names, logos and drawings
+
+Company names and logos on the screens belong to their owners. They only show which service a connection or a model belongs to;
+Revy is not affiliated with or endorsed by any of them, and the MIT license doesn't cover them. The character drawings in
+`site/publico/personagens` were generated with ChatGPT for this project.
 
 ## npm packages
 
@@ -86,8 +95,6 @@ Each package carries its license in its own folder in `node_modules`. Nearly all
 | jszip | MIT or GPL 3.0 or later; used here under MIT |
 | pako | MIT and zlib |
 | lru-cache, sax, chownr, minimatch, minipass, tar, yallist | Blue Oak 1.0.0 |
-| big-integer | Unlicense |
-| buffers | none stated in the package |
 
 ## Downloaded on your computer, not shipped
 

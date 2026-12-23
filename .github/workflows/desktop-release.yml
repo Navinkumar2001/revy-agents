@@ -62,6 +62,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       # recursos/ (motor, MinGit, Postgres, npm) + o instalador NSIS e o latest.yml; sem publicar daqui.
       - run: npm run windows -- --publish never
+      # O código-fonte do Git, do bash e dos outros GPL que vão no instalador: a licença pede que saia junto.
+      - run: node fontes.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -70,6 +72,7 @@ jobs:
             desktop/dist/Revy-${{ needs.versao.outputs.versao }}-instalador.exe
             desktop/dist/Revy-${{ needs.versao.outputs.versao }}-instalador.exe.blockmap
             desktop/dist/latest.yml
+            desktop/dist/Revy-${{ needs.versao.outputs.versao }}-codigo-fonte-de-terceiros.tar
 
   mac:
     needs: versao
@@ -129,6 +132,7 @@ jobs:
           set -euo pipefail
           ls -la saida
           test -f saida/latest.yml
+          test -f "saida/Revy-${V}-codigo-fonte-de-terceiros.tar"
           test -f saida/latest-mac.yml
           # Rascunho que sobrou de uma rodada que caiu no meio: sai antes do novo.
           for id in $(gh api "repos/${REPO_DOS_INSTALADORES}/releases?per_page=100" -q ".[] | select(.draft and .tag_name == \"v${V}\") | .id"); do
@@ -142,6 +146,8 @@ jobs:
           - macOS 15 ou mais novo: abra uma vez (ele recusa), vá em Ajustes do Sistema > Privacidade e Segurança e clique em "Abrir Mesmo Assim".
 
           Depois disso o app se atualiza sozinho nos dois.
+
+          O arquivo \`Revy-${V}-codigo-fonte-de-terceiros.tar\` é o código-fonte do Git, do bash e dos outros programas livres que vão no instalador do Windows. Você não precisa dele para usar a Revy.
           EOF
           gh release create "v${V}" saida/* --repo "${REPO_DOS_INSTALADORES}" --draft --title "Revy ${V}" --notes-file notas.md
           gh release edit "v${V}" --repo "${REPO_DOS_INSTALADORES}" --draft=false --latest

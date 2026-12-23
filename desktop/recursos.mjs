@@ -2,7 +2,7 @@
 // Monta desktop/recursos/, o que o instalador do modo B leva em resources/ (o depois-de-empacotar.cjs copia):
 //   motor/     o motor deste repo (arquivos do git, sem testes, desktop/, docs/ e landing/) com o node_modules de produção
 //   mingit/    o Git para Windows mínimo, com uma cópia do sh.exe (bash 5) chamada bash.exe
-//   postgres/  os binários do embedded-postgres, sem as DLLs do pgAdmin
+//   postgres/  os binários do embedded-postgres, sem as DLLs do pgAdmin, e o pg_dump e o pg_restore da mesma versão
 //   npm/       o npm que baixa o Claude Code na primeira abertura (o Electron não traz npm), e o OpenClaw se o de openclaw/ falhar
 //   openclaw/  o OpenClaw da versão fixa do motor já instalado, num tgz só, e a ficha dele (desktop/local/openclaw-pronto.mjs)
 // Rodar de novo refaz o motor e o resto só se falta. Uso: npm run recursos (só no Windows; no Mac não faz nada)
@@ -11,35 +11,37 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { MINGIT, POSTGRES } from "./de-fora.mjs";
 import { nomeDaFicha, nomeDoPacote, tarDoWindows } from "./local/openclaw-pronto.mjs";
 
 const DESKTOP = dirname(fileURLToPath(import.meta.url));
 const REPO = join(DESKTOP, "..");
 const SAIDA = join(DESKTOP, "recursos");
-const MINGIT = {
-  url: "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip",
-  sha256: "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28",
-};
 const FORA_DO_MOTOR = [/^desktop\//, /^docs\//, /^landing\//, /\.test\.mjs$/, /^\.github\//];
 
 const passo = (t) => console.log(`recursos: ${t}`);
+
+// O tar do Windows (bsdtar) abre zip; o do Git Bash, se vier antes no PATH, não.
+const TAR = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+async function baixarZip(nome, { url, sha256 }) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${nome}: ${r.status}`);
+  const zip = Buffer.from(await r.arrayBuffer());
+  const hash = createHash("sha256").update(zip).digest("hex");
+  if (hash !== sha256) throw new Error(`${nome} com sha256 errado: ${hash}`);
+  const arquivo = join(SAIDA, `${nome}.zip`);
+  writeFileSync(arquivo, zip);
+  return arquivo;
+}
 
 async function mingit() {
   const pasta = join(SAIDA, "mingit");
   if (existsSync(join(pasta, "usr", "bin", "bash.exe"))) return passo("mingit já está");
   passo("baixando o MinGit");
-  const r = await fetch(MINGIT.url);
-  if (!r.ok) throw new Error(`MinGit: ${r.status}`);
-  const zip = Buffer.from(await r.arrayBuffer());
-  const hash = createHash("sha256").update(zip).digest("hex");
-  if (hash !== MINGIT.sha256) throw new Error(`MinGit com sha256 errado: ${hash}`);
+  const arquivo = await baixarZip("mingit", MINGIT);
   rmSync(pasta, { recursive: true, force: true });
   mkdirSync(pasta, { recursive: true });
-  const arquivo = join(SAIDA, "mingit.zip");
-  writeFileSync(arquivo, zip);
-  // O tar do Windows (bsdtar) abre zip; o do Git Bash, se vier antes no PATH, não.
-  const tar = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
-  execFileSync(tar, ["-xf", arquivo, "-C", pasta]);
+  execFileSync(TAR, ["-xf", arquivo, "-C", pasta]);
   rmSync(arquivo);
   // O serviço do gateway roda `exec bash ...` e o Claude Code quer um bash.exe: o sh.exe do MinGit é o bash 5.
   copyFileSync(join(pasta, "usr", "bin", "sh.exe"), join(pasta, "usr", "bin", "bash.exe"));
@@ -63,12 +65,16 @@ function motor() {
   if (r.status !== 0) throw new Error("npm ci do motor falhou");
 }
 
-function postgres() {
+async function postgres() {
   const pasta = join(SAIDA, "postgres");
-  if (existsSync(join(pasta, "bin", "pg_ctl.exe"))) return passo("postgres já está");
+  if (["pg_ctl.exe", ...POSTGRES.programas].every((f) => existsSync(join(pasta, "bin", f)))) return passo("postgres já está");
   passo("copiando o Postgres");
   const origem = join(DESKTOP, "node_modules", "@embedded-postgres", "windows-x64", "native");
   cpSync(origem, pasta, { recursive: true, filter: (de) => !/[\\/](wx[^\\/]*\.dll|testplug\.dll)$/i.test(de) });
+  passo("baixando o pg_dump");
+  const arquivo = await baixarZip("postgres-oficial", POSTGRES);
+  execFileSync(TAR, ["-xf", arquivo, "-C", pasta, "--strip-components", "1", ...POSTGRES.programas.map((f) => `pgsql/bin/${f}`)]);
+  rmSync(arquivo);
 }
 
 function npm() {
@@ -121,7 +127,7 @@ if (process.platform !== "win32") {
 }
 mkdirSync(SAIDA, { recursive: true });
 await mingit();
-postgres();
+await postgres();
 npm();
 openclaw();
 if (!process.argv.includes("--sem-motor")) motor();
