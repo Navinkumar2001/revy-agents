@@ -69,11 +69,13 @@ test('upgrade /tela/websockify: sem cookie → 401, colaborador → 403, Origin 
 });
 
 test('/api/tela/estado do dono devolve o disponivel da tela falsa', async t => {
-  const { gravar, url, cookie } = await montar(t);
+  const { raiz, gravar, url, cookie } = await montar(t);
   assert.equal((await fetch(url + '/api/tela/estado')).status, 401);
   const r = await fetch(url + '/api/tela/estado', { headers: { cookie } });
   assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await r.json(), { disponivel: true });
+  assert.deepEqual(await r.json(), { disponivel: true, senha: null }, 'tela que subiu sem senha');
+  await writeFile(join(raiz, 'estado', 'conexoes', 'tela-senha'), 'Ab3_x-9Z\n');
+  assert.equal((await (await fetch(url + '/api/tela/estado', { headers: { cookie } })).json()).senha, 'Ab3_x-9Z');
   await gravar(relativo.pessoas, { ana: {} });
   assert.equal((await fetch(url + '/api/tela/estado', { headers: { cookie } })).status, 403);
 });

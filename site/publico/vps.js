@@ -46,11 +46,12 @@ const avisar = (texto, recarregar) => {
 mostrarQuadroGuardado();
 try {
   const r = await fetch('/api/tela/estado', { cache: 'no-store' });
+  const estado = r.ok ? await r.json() : null;
   if (r.status === 403) avisar(tx('Só o dono vê esta tela.'));
-  else if (!r.ok || (await r.json())?.disponivel !== true) avisar(tx('A tela não está respondendo.'), true);
+  else if (estado?.disponivel !== true) avisar(tx('A tela não está respondendo.'), true);
   else {
     const { default: RFB } = await rfbModulo;
-    const rfb = new RFB(tela, `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/tela/websockify`);
+    const rfb = new RFB(tela, `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/tela/websockify`, estado.senha ? { credentials: { password: estado.senha } } : {});
     rfb.scaleViewport = true;
     rfb.resizeSession = false;
     const prazo = setTimeout(() => { if (!pronta) { avisar(tx('A tela demorou para responder.'), true); rfb.disconnect(); } }, ESPERA_MS);
