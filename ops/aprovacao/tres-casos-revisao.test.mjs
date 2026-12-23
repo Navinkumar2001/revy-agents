@@ -21,8 +21,16 @@ const COLADOS = {
 test("G1: nome colado pede igual com e sem as maiúsculas", () => {
   for (const [tema, nomes] of Object.entries(COLADOS)) for (const n of lista(nomes)) for (const nome of [`loja__acao_${n}`, `loja__acao_${n}`.toLowerCase()]) assert.equal(casoQuePergunta(nome, {}), tema, nome);
 });
+test("A3: MCP do workspace não guarda a lista dele: em minúsculas, o nome se separa sozinho", () => {
+  const temas = {
+    [DINHEIRO]: "setBudget updateBudget increaseBudget launchAd createAd createAdset topUpWallet topUpAccount initiateTransfer executeTrade placeMarketOrder payNow captureCharge upgradeToPro contratarServico quitarBoleto",
+    [ACESSO]: "disableMfa disable2fa setAcl makeAdmin addSshKey rotateKeys issueToken addDelegate setForwarding",
+    [APAGAR]: "killProcess wipeDisk wipeDevice dropCollection clearHistory factoryReset terminateInstance rollbackDeploy",
+  };
+  for (const [tema, nomes] of Object.entries(temas)) for (const n of lista(nomes)) assert.equal(casoQuePergunta(`loja__acao_${n.toLowerCase()}`, {}), tema, n);
+});
 test("G1: palavra comum que só parece ter um tema dentro passa em minúsculas", () => {
-  for (const n of lista("republicar desenhar_tela createfolder updatedescription sendmessage createpost keyboard_shortcut payload_echo createdocument addcomment secretaria_avisar marcarreuniao enviarrelatorio criartarefa forwardmessage updatestatus appendrow")) assert.equal(casoQuePergunta(`loja__acao_${n}`, {}), null, n);
+  for (const n of lista("republicar desenhar_tela createfolder updatedescription sendmessage createpost keyboard_shortcut payload_echo createdocument addcomment secretaria_avisar marcarreuniao enviarrelatorio loadpage readaddress updatethread createheadset setaddress sendbroadcast postupload startprocess spreadupdate updateroadmap uploadimage bandwidthset turnkeysetup monkeypatch clearlynamed multipageexport tipografia keywordset createtooltip updatehistory setdisk createdevice launchsurvey criartarefa forwardmessage updatestatus appendrow")) assert.equal(casoQuePergunta(`loja__acao_${n}`, {}), null, n);
 });
 test("G1: o nome com a caixa certa volta da lista que o adaptador guarda, também cortado pelo OpenClaw", (t) => {
   const raiz = mkdtempSync(join(tmpdir(), "dicas-")); t.after(() => rmSync(raiz, { recursive: true, force: true }));

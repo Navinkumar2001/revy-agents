@@ -32,26 +32,33 @@ export const palavras = (s) => String(s ?? "").normalize("NFD").replace(/\p{M}/g
 // ---- nome colado ----
 // O OpenClaw passa o nome para minúsculas antes do gancho: `sendPayment` chega `sendpayment`. O nome certo volta da lista do adaptador
 // (dicas.mjs); sem ela, o nome se separa por palavras conhecidas, e por fim vale o tema achado dentro dele.
-const CONHECIDAS = new Set(`create add new insert make place submit send update edit set change delete remove destroy purge wipe clear empty drop reset erase cancel close open get list fetch read search find batch bulk permanently process confirm
-  buy book pay transfer renew upgrade request order grant revoke invite share unshare rotate enable disable block ban kick promote demote link unlink forward reply post publish upload download move copy rename archive restore register redirect run execute start stop save
-  criar adicionar fazer enviar mandar pagar comprar assinar cancelar transferir renovar contratar pedir apagar excluir remover limpar esvaziar trocar alterar mudar editar atualizar redefinir convidar compartilhar liberar tornar encerrar fechar abrir salvar gerar emitir buscar listar ler ver consultar obter
-  payment payout money credit fund invoice refund bill subscription checkout purchase flight hotel booking ride domain server instance plan charge pix boleto dinheiro credito plano dominio fatura assinatura cobranca passagem pedido corrida pagamento servidor compra
+// Verbo não leva plural: `createskill` viraria `creates kill`.
+const VERBOS = `create add new insert make place submit send update edit set change delete remove destroy purge wipe clear empty drop reset erase cancel close open get list fetch read search find batch bulk permanently process confirm
+  initiate execute place launch capture increase decrease raise top up kill drop quitar aumentar diminuir lancar reiniciar issue assign
+  buy book pay transfer renew upgrade request order grant revoke invite share unshare rotate enable disable block ban kick promote demote schedule link unlink forward reply post publish upload download move copy rename archive restore register redirect run execute start stop save
+  criar adicionar fazer enviar mandar pagar comprar assinar cancelar transferir renovar contratar pedir apagar excluir remover limpar esvaziar trocar alterar mudar editar atualizar redefinir convidar compartilhar liberar tornar encerrar fechar abrir salvar gerar emitir buscar listar ler ver consultar obter`;
+const NOMES = `payment payout money credit fund invoice refund bill subscription checkout purchase flight hotel booking ride domain server instance plan charge pix boleto dinheiro credito plano dominio fatura assinatura cobranca passagem pedido corrida pagamento servidor compra trade order market wallet budget campaign now pro servico service
   password passcode senha secret key api token permission permissao permissoes access acesso role collaborator member user owner admin public private visibility webhook account email credential usuario membro convite dono publico privado conta chave
-  all everything tudo data database table tabela cache trash lixeira file folder document doc page row item contact cliente contato arquivo pasta message mensagem event evento comment description status group team grupo time method source intent my the to a`.trim().split(/\s+/).flatMap((w) => (w.length > 2 ? [w, `${w}s`] : [w])));
+  keyboard skill keyword label reaction tag task note report reminder survey campaign lead deal ticket card channel calendar image photo video tarefa nota relatorio tela lista
+  process disk device drive collection history factory session job queue project user thread address page board
+  all everything tudo data database table tabela cache trash lixeira file folder document doc page row item contact cliente contato arquivo pasta message mensagem event evento comment description status group team grupo time method source intent my the to a ssh deploy deployment backup version release`;
+const CONHECIDAS = new Set([...VERBOS.trim().split(/\s+/), ...NOMES.trim().split(/\s+/).flatMap((w) => (w.length > 2 ? [w, `${w}s`] : [w]))]);
 const INTEIRAS = new Set("keyboard keyboards payload payloads username usernames userid notebook facebook postcard address addressbook bookmark dataset filename pagedata news ads".split(" "));
 const DENTRO = [[/payment|pagament/, "payment"], [/purchas/, "purchase"], [/invoic/, "invoice"], [/refund|reembols/, "refund"], [/billing|cobranca/, "billing"], [/(?<!un)subscri/, "subscription"], [/checkout/, "checkout"], [/dinheiro|money/, "money"], [/(?<!un)delet|(?<!des)apagar|excluir/, "delete"], [/remov/, "remove"], [/destroy/, "destroy"],
   [/passwor|passwd|(?<!de)senhas?$/, "password"], [/permiss/, "permission"], [/credential|credencia/, "credential"], [/collaborator|colaborador/, "collaborator"], [/secret(?!ar)|segredo/, "secret"], [/webhook/, "webhook"], [/apikey/, "apikey"]];
 const MAIOR = 48; // nome maior que isto não é de ferramenta: só a busca por dentro
-function separar(t, i, visto) {
+// `conhece`: as listas aceitas num pedaço, na ordem. As do léxico vêm antes das dos temas, que têm `\w*` e levariam o resto do nome.
+const NO_LEXICO = (x) => CONHECIDAS.has(x), NOS_TEMAS = (x) => x.length > 1 && Object.values(P).some((re) => re.test(x));
+function separar(t, i, visto, conhece) {
   if (i === t.length) return [];
   if (visto.has(i)) return null;
-  for (let f = t.length; f > i; f--) if (CONHECIDAS.has(t.slice(i, f))) { const resto = separar(t, f, visto); if (resto) return [t.slice(i, f), ...resto]; }
+  for (const sabe of conhece) for (let f = t.length; f > i; f--) if (sabe(t.slice(i, f))) { const resto = separar(t, f, visto, conhece); if (resto) return [t.slice(i, f), ...resto]; }
   visto.add(i);
   return null;
 }
 function descolar(t) {
   if (t.length < 6 || INTEIRAS.has(t) || CONHECIDAS.has(t) || Object.values(P).some((re) => re.test(t))) return [t];
-  const partes = t.length <= MAIOR ? separar(t, 0, new Set()) : null;
+  const partes = t.length <= MAIOR ? separar(t, 0, new Set(), [NO_LEXICO]) ?? separar(t, 0, new Set(), [NO_LEXICO, NOS_TEMAS]) : null;
   if (partes?.length > 1) return partes;
   const dentro = t.length < 9 ? [] : DENTRO.filter(([re]) => re.test(t)).map(([, p]) => p);
   return [t, ...dentro];
@@ -71,7 +78,7 @@ export function temaDe(t, { app = "" } = {}) {
   if (tem(semLeve, P[APAGAR]) && !/ empty (folder|file|document|sheet|page|state) /.test(j)) return APAGAR;
   if (/ restor\w* /.test(j) && / (backups?|databases?|snapshots?) /.test(j)) return APAGAR; // volta por cima do que existe
   if (/ format\w* (the )?(disk|drive|volume) /.test(j)) return APAGAR;
-  if (tem(t, P[DINHEIRO])) return DINHEIRO;
+  if (tem(t, P[DINHEIRO]) || / top up /.test(j)) return DINHEIRO;
   if (tem(t, /^(orders?|pedidos?|flights?|hotels?)$/) && (tem(t, CRIA) || / (buy|book|reserv\w*|cancel\w*|accept|aceitar) /.test(j))) return DINHEIRO;
   if (tem(t, ALUGA) && (tem(t, CRIA) || / (regist(er|rar)|resize|scale|launch) /.test(j))) return DINHEIRO;
   if (tem(t, LEVA) && (tem(t, CRIA) || / (request|book|order|schedule|pedir|chamar|solicitar|agendar) /.test(j))) return DINHEIRO;
