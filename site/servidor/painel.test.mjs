@@ -967,3 +967,14 @@ test('snapshot: o modelo só aparece ligado com a chave do provedor ou com o Cla
  const com=await modelo({ambiente:{OPENCODE_API_KEY:'k'}}); assert.equal(com.estado,'configurado'); assert.match(com.modelo,/deepseek/);
  const claude=await modelo({ambiente:{},claudeLogado:true}); assert.equal(claude.estado,'configurado'); assert.equal(claude.modelo,'claude-code');
 });
+
+test('arquivo com o ?v= de agora sai comprimido quando o navegador aceita; página e API seguem inteiras', async t => {
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
+ const pagina=await fetch(url+'/',{headers:{...headers,'accept-encoding':'br, gzip'}}); assert.equal(pagina.headers.get('content-encoding'),null);
+ const [,v]=/src="\/trilho\.js\?v=([0-9a-f]{12})"/.exec(await pagina.text()), alvo=`${url}/trilho.js?v=${v}`;
+ const pedir=(forma,e=alvo)=>fetch(e,{headers:{...headers,'accept-encoding':forma}});
+ const inteiro=await pedir('identity'); assert.equal(inteiro.headers.get('content-encoding'),null); const texto=await inteiro.text();
+ for(const forma of ['br','gzip']){const r=await pedir(forma); assert.equal(r.headers.get('content-encoding'),forma); assert.equal(r.headers.get('vary'),'Accept-Encoding'); assert.match(r.headers.get('cache-control'),/immutable/); assert.equal(await r.text(),texto);}
+ assert.equal((await pedir('br',url+'/trilho.js?v=000000000000')).headers.get('content-encoding'),null,'versão que não é a de agora não entra no guardado');
+ assert.equal((await pedir('br',url+'/api/agente')).headers.get('content-encoding'),null);
+});
