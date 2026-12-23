@@ -265,6 +265,8 @@ export function rotinasDoTimer(raiz, { enviar, abrirBanco = bancoPreguicoso({ ra
           registrarAviso(raiz, { tipo: "alerta", titulo: cron?.nome || acaoDoTitulo(a.titulo), texto: tx`Você aprovou "${acaoDoTitulo(a.titulo)}", mas a rotina não conseguiu continuar a tempo. Não foi feito.`, agora });
           continue;
         }
+        // A retomada roda no gateway, com terminal: a rotina que só lê não vai por ali.
+        if (cron?.soLe === true) { await vinculos.apagar(v.sessao); continue; }
         // Outro processo usou ou venceu o pedido agora há pouco: a próxima rodada vê o estado novo.
         if (!(await registro.trocar({ ...a, retomado: agora, retomadoDesde: desde }, "aceito"))) continue;
         const { agente } = agenteDaRotina(raiz, cron ?? { pessoa: v.pessoa });

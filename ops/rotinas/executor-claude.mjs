@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { daSessao, marcarAvisadoAoDono, perguntaDoTelegram, vencerDaConversa, vencerPedidosDoHook } from "../aprovacao/aprovacao.mjs";
-import { eNada, lerCrons, rotinaLigada } from "../aprovacao/crons.mjs";
+import { SO_LE_NO_PAINEL, eNada, lerCrons, rotinaLigada } from "../aprovacao/crons.mjs";
 import { TRAVAS_GIT, ambienteGit } from "../claude-code/git-seguro.mjs";
 import { lerLimites, limiteDaConta } from "../claude-code/limites.mjs";
 import { executar as executarPadrao } from "../claude-code/proc.mjs";
@@ -286,6 +286,8 @@ export function criarExecutorDeRotinas({
       }
       return;
     }
+    // A rotina que só lê não roda com o terminal deste executor.
+    if (c.soLe === true) return falhar(c, prox, SO_LE_NO_PAINEL);
     // Parou no meio várias vezes (painel reiniciado, processo morto): não chama o modelo de novo.
     if (prox.tentativas >= MAX_TENTATIVAS) return falhar(c, prox, `parou ${MAX_TENTATIVAS} vezes no meio`);
     // 2. Dono e conta de novo: a rotina pode ter mudado de dono ou a conta ter sumido desde a aprovação.

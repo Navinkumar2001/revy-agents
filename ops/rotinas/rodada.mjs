@@ -8,7 +8,7 @@ import { bancoPreguicoso } from "../comum/banco.mjs";
 import { arquivoCronsLog } from "../comum/caminhos.mjs";
 import { estavel, registroNoBanco } from "../aprovacao/aprovacao.mjs";
 import { liberarAtrasados, pedidoDeAtrasados, perguntaDeAtrasados } from "../aprovacao/rotinas.mjs";
-import { agenteDaRotina, entregarResposta, lerCrons, notaDoProjeto, rotinaAgora, rotinaLigada } from "../aprovacao/crons.mjs";
+import { SO_LE_NO_PAINEL, agenteDaRotina, entregarResposta, lerCrons, notaDoProjeto, rotinaAgora, rotinaLigada } from "../aprovacao/crons.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { lerProjeto } from "../empresa/projetos.mjs";
 import { ehDono } from "../conexoes/composio-donas.mjs";
@@ -19,7 +19,7 @@ import { filaNoBanco } from "./fila.mjs";
 import { lerFonte, repoDaBusca } from "./fontes.mjs";
 import { criarGitHub } from "./github.mjs";
 import { fuso } from "../comum/fuso.mjs";
-import { tx } from "../comum/texto.mjs";
+import { tx, txFrase } from "../comum/texto.mjs";
 
 const hora = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { timeZone: fuso(), hour: "2-digit", minute: "2-digit" });
 const curta = (err) => String(err?.message ?? err).replace(/\s+/g, " ").trim().slice(0, 120);
@@ -193,6 +193,14 @@ export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, pergu
         continue;
       }
       nota = `${notaDoProjeto(projeto)}\n`;
+    }
+    if (c.soLe === true) {
+      linha({ id: c.id, pessoa: c.pessoa, erro: SO_LE_NO_PAINEL });
+      falhas.push({ id: c.id, erro: SO_LE_NO_PAINEL, causa: SO_LE_NO_PAINEL });
+      anotar(c, SO_LE_NO_PAINEL);
+      registrarAviso(raiz, { tipo: "alerta", titulo: c.nome || c.pedido, texto: tx`A rotina "${c.nome || c.pedido}" não rodou: ${txFrase(SO_LE_NO_PAINEL)}.`, agora });
+      await fila.concluir(prox.rotina, prox.item, { estado: "falhou", motivo: SO_LE_NO_PAINEL, agora });
+      continue;
     }
     try {
       // Agente apagado: roda na Revy da pessoa e o dono fica sabendo (como nas rotinas de horário).

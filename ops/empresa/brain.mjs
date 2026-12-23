@@ -17,6 +17,7 @@ import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { EXT_PROJETO, MAX_REFERENCIA, adicionarArquivo, filtrarLinks, lerProjeto, podeVer } from "./projetos.mjs";
 import { exigirSemTelefone, lerCrons, validarAgenteDaRotina, validarHorario } from "../aprovacao/crons.mjs";
+import { INVISIVEL, temInvisivel } from "../comum/invisivel.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { lerAgentes, tipoDoAgente } from "../agente/agentes.mjs";
 import { moduloLigado } from "../comum/cliente.mjs";
@@ -533,6 +534,7 @@ function exigirSemSegredoDeEvento(texto) {
 // `projeto` é opcional: amarra a rotina a um projeto que o proponente pode ver.
 // `acoes` são as tools com efeito que a rotina fará; aprovar o cron aprova essas (ops/aprovacao/rotinas.mjs).
 // `id` é opcional: o id de uma rotina da própria pessoa que esta proposta troca (a proposta guarda em `muda`).
+const EVENTO_SO_LE = "rotina por evento não roda no agente que cuida das tarefas pelo chat: peça na conversa da Revy";
 export async function proporCron(raiz, opcoes = {}) {
   const { pessoa, horario, gatilho, executor, entrega, pedido, enviaPara = [], nome, projeto, acoes, id, agente, agora = Date.now(), ...desconhecidos } = opcoes;
   if (Object.keys(desconhecidos).length) throw new Error(`campo desconhecido: ${Object.keys(desconhecidos).join(", ")}`);
@@ -547,6 +549,7 @@ export async function proporCron(raiz, opcoes = {}) {
   if (!temGatilho && (temExecutor || temEntrega)) throw new Error("executor e entrega só valem para rotina por evento (com gatilho)");
   const doAgente = validarAgenteDaRotina(raiz, agente, pessoa);
   // A entrada do agente de Prospecção no gateway não tem tools: a rotina por evento dele não teria como rodar.
+  if (temGatilho && chatLigado(raiz, doAgente)) throw new Error(EVENTO_SO_LE);
   if (temGatilho && doAgente && tipoDoAgente(lerAgentes(raiz)[doAgente]) === "prospeccao") throw new Error("rotina por evento não roda no agente de Prospecção: peça na conversa da Revy");
   // Gatilho, executor e entrega passam pelos validadores do módulo; um campo inválido recusa a proposta inteira.
   const doEvento = temGatilho
@@ -577,6 +580,8 @@ export async function proporCron(raiz, opcoes = {}) {
   if (typeof pedido !== "string" || !pedido.trim()) throw new Error("pedido vazio");
   const p = pedido.trim();
   exigirSemControle(p, "o pedido");
+  // Quem escreve é o chat das tarefas, e o dono lê a rotina na tela: nada escondido.
+  if (chatLigado(raiz, doAgente) && [p, rotulo, ...(Array.isArray(enviaPara) ? enviaPara : [])].some(temInvisivel)) throw new Error(INVISIVEL);
   if (p.length > MAX_TEXTO) throw new Error(`pedido longo demais (máximo ${MAX_TEXTO} caracteres)`);
   if (!Array.isArray(enviaPara) || enviaPara.length > MAX_DESTINOS) throw new Error(`enviaPara é uma lista de até ${MAX_DESTINOS} itens`);
   const destinos = enviaPara.map((d) => (typeof d === "string" ? d.trim() : ""));
@@ -930,6 +935,7 @@ function aplicarCron(raiz, proposta, { por, agora, direto = false }) {
   };
   // Mudar pela conversa não religa a rotina que o dono desligou na tela.
   if (antiga >= 0 && lista[antiga].ligada === false) entrada.ligada = false;
+  if (temGatilho && antiga >= 0 && lista[antiga].soLe === true) throw new Error(EVENTO_SO_LE);
   if (proposta.soLe === true || (antiga >= 0 && lista[antiga].soLe === true)) entrada.soLe = true;
   if (antiga >= 0) lista[antiga] = entrada; else lista.push(entrada);
   mkdirSync(dirname(arquivo), { recursive: true });
