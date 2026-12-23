@@ -134,6 +134,28 @@ test('aviso: a primeira leitura não toca; o que chega depois toca um som, mesmo
   assert.deepEqual(r.erros, []);
 });
 
+test('aviso: a segunda aba enxerga tarde o que a primeira gravou, e mesmo assim toca um som só', sem, async (t) => {
+  const r = await abrir(t);
+  r.sino.avisos = [aviso('a1')];
+  const p = await r.pagina(CONVERSA), outra = await r.pagina(CONVERSA);
+  await pronta(p); await pronta(outra); await gesto(outra); await gesto(p); await p.waitForTimeout(600);
+  // O navegador leva a gravação de uma aba à outra em instantes, não na hora: aqui a leitura das duas atrasa 100 ms.
+  for (const aba of [p, outra]) await aba.evaluate(() => {
+    const ler = Storage.prototype.getItem, vistos = new Map();
+    Storage.prototype.getItem = function (k) {
+      const agora = ler.call(this, k), v = vistos.get(k) ?? { mostra: agora, novo: agora, desde: 0 };
+      if (agora !== v.novo) { v.novo = agora; v.desde = performance.now(); }
+      vistos.set(k, v); return v.mostra;
+    };
+    localStorage.getItem('revy-sons-vistos'); // o que esta aba já via antes do aviso
+    setInterval(() => { for (const [k, v] of vistos) { const a = ler.call(localStorage, k); if (a !== v.novo) { v.novo = a; v.desde = performance.now(); } if (v.mostra !== v.novo && performance.now() - v.desde >= 100) v.mostra = v.novo; } }, 5);
+  });
+  r.sino.avisos = [aviso('a2'), aviso('a1')];
+  await Promise.all([reler(p), reler(outra)]); await p.waitForTimeout(500);
+  assert.equal((await sons(p)).aviso + (await sons(outra)).aviso, 1);
+  assert.deepEqual(r.erros, []);
+});
+
 test('Meu perfil: "Sons" vem ligado; desligado, nada toca; ligar toca o exemplo', sem, async (t) => {
   const r = await abrir(t);
   const perfil = await r.pagina('/perfil');
