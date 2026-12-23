@@ -41,6 +41,9 @@ export const INTERRUPT_GERA_RESULT = true;
 // Só ganha `result` próprio o pedido inicial e a primeira mensagem depois de um `interrupt`. O `result` traz
 // `queued_turn_count`: num `result` comum ele manda (é o que o claude ainda tem na fila); sem o campo, vale a contagem.
 export const TOOLS_ESTEIRA = `${TOOLS},AskUserQuestion,Agent`;
+// Review e Segurança do card: só leitura, com ajudantes (que herdam a lista). Sem Bash, Edit, Write nem MCP, o processo não tem com que
+// mudar o repo; quem grava o relatório é o servidor (site/servidor/claude-code.mjs, rodarEtapa).
+export const TOOLS_CONFERENCIA = `${TOOLS_LEITURA},Agent`;
 // Rotina por evento (revisão de PR sem ninguém olhando): Bash (que passa pelo hook da rotina) e leitura, sem Edit nem Write.
 // Read/Glob/Grep não passam por hook: quem os prende ao cwd e aos --add-dir é o --restricted (sonda de 15 dez, 2.1.347).
 export const TOOLS_ROTINA = "Bash,Read,Glob,Grep,Skill,ToolSearch";

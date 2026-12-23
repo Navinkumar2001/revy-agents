@@ -19,21 +19,21 @@ test("npm com lockfile: npm test e npm ci", () => {
   assert.deepEqual(r, { checagem: "npm test", preparo: "npm ci", origem: "package.json" });
 });
 
-test("pnpm: usa o lockfile; sem o binário volta erro", () => {
+test("pnpm: usa o lockfile; sem o binário nada roda e o aviso diz o que falta", () => {
   const p = pasta({ "package.json": PKG, "pnpm-lock.yaml": "" });
   assert.deepEqual(detectarComandos(p, { tem: sim }), { checagem: "pnpm test", preparo: "pnpm install --frozen-lockfile", origem: "package.json" });
-  assert.deepEqual(detectarComandos(p, { tem: (b) => b !== "pnpm" }), { erro: "O repo usa pnpm, que a VPS não tem." });
+  assert.deepEqual(detectarComandos(p, { tem: (b) => b !== "pnpm" }), { semFerramenta: true, preparo: "", origem: "linguagens", avisos: [{ lingua: "JavaScript", ferramenta: "pnpm" }] });
 });
 
-test("yarn sem o binário volta erro; com ele, install frozen", () => {
+test("yarn sem o binário volta o aviso; com ele, install frozen", () => {
   const p = pasta({ "package.json": PKG, "yarn.lock": "" });
   assert.equal(detectarComandos(p, { tem: sim }).preparo, "yarn install --frozen-lockfile");
-  assert.match(detectarComandos(p, { tem: () => false }).erro, /yarn/);
+  assert.deepEqual(detectarComandos(p, { tem: () => false }).avisos, [{ lingua: "JavaScript", ferramenta: "yarn" }]);
 });
 
 test("sem lockfile: npm install só com dependências", () => {
   const com = JSON.stringify({ scripts: { test: "x" }, devDependencies: { a: "1" } });
-  assert.equal(detectarComandos(pasta({ "package.json": com }), { tem: sim }).preparo, "npm install");
+  assert.equal(detectarComandos(pasta({ "package.json": com }), { tem: sim }).preparo, "npm install --no-package-lock", "não cria lockfile que entraria no commit do card");
   assert.equal(detectarComandos(pasta({ "package.json": PKG }), { tem: sim }).preparo, "");
 });
 
@@ -69,6 +69,17 @@ test("binarioExiste pergunta uma vez por binário e guarda a resposta enquanto o
   assert.equal(binarioExiste("cmd-cache-falta", { rodar }), false);
   assert.equal(binarioExiste("cmd-cache-falta", { rodar }), false);
   assert.deepEqual(chamadas, ["cmd-cache-tem", "cmd-cache-falta"]);
+  // O dono leu o aviso e instalou: um minuto depois a pergunta é feita de novo; o que já tinha não volta a ser perguntado.
+  const depois = () => Date.now() + 61_000;
+  assert.equal(binarioExiste("cmd-cache-falta", { rodar: () => ({ status: 0 }), agora: depois }), true);
+  binarioExiste("cmd-cache-tem", { rodar, agora: depois });
+  assert.equal(chamadas.length, 2);
+});
+
+test("go e java: a pergunta da versão é a deles (go --version sai com erro)", () => {
+  const vistos = {};
+  for (const b of ["go", "java"]) binarioExiste(b, { rodar: (nome, args) => { vistos[nome] = args; return { status: 0 }; } });
+  assert.deepEqual(vistos, { go: ["version"], java: ["-version"] });
 });
 
 test("node --test: a checagem roda só os testes ligados à mudança da branch; sem mudança, nada roda", () => {
@@ -138,10 +149,10 @@ test("comandosDoCard passa o desde ao detectar só quando há", () => {
   assert.deepEqual(vistos, [{ desde: "abc1234" }, undefined]);
 });
 
-test("testes em shell: test_*.sh e tests/*.sh rodam com bash; sem bash volta erro", () => {
+test("testes em shell: test_*.sh e tests/*.sh rodam com bash; sem bash volta o aviso", () => {
   const p = pasta({ "test_a.sh": "exit 0", "tests/b.sh": "exit 0", "build.sh": "x", "README.md": "" });
   assert.deepEqual(detectarComandos(p, { tem: sim }), { checagem: "bash test_a.sh && bash tests/b.sh", preparo: "", origem: "shell" });
-  assert.match(detectarComandos(p, { tem: (b) => b !== "bash" }).erro, /bash/);
+  assert.deepEqual(detectarComandos(p, { tem: (b) => b !== "bash" }).avisos, [{ lingua: "shell", ferramenta: "bash" }]);
   assert.deepEqual(detectarComandos(pasta({ "build.sh": "x" }), { tem: sim }), { semTestes: true });
 });
 
@@ -151,11 +162,12 @@ test("package.json e Makefile vencem o shell; shell vence o pytest", () => {
   assert.equal(detectarComandos(pasta({ "test_a.sh": "", "test_x.py": "" }), { tem: sim }).origem, "shell");
 });
 
-test("pytest: acha por arquivo de teste ou config; sem python volta erro", () => {
+test("pytest sem manifesto: ambiente na pasta do card, que enxerga o que a máquina já tem; sem python volta o aviso", () => {
   const p = pasta({ "tests/test_x.py": "" });
-  assert.deepEqual(detectarComandos(p, { tem: (b) => b === "python3" }), { checagem: "python3 -m pytest", preparo: "", origem: "pytest" });
-  assert.equal(detectarComandos(pasta({ "pytest.ini": "[pytest]" }), { tem: (b) => b === "python" }).checagem, "python -m pytest");
-  assert.match(detectarComandos(p, { tem: () => false }).erro, /python/);
+  assert.deepEqual(detectarComandos(p, { tem: (b) => b === "python3", win: false }),
+    { preparo: "python3 -m venv --system-site-packages .venv && .venv/bin/python -m pip install pytest", checagem: ".venv/bin/python -m pytest", origem: "pytest" });
+  assert.match(detectarComandos(pasta({ "pytest.ini": "[pytest]" }), { tem: (b) => b === "python", win: true }).checagem, /^\.venv\\Scripts\\python -m pytest$/);
+  assert.deepEqual(detectarComandos(p, { tem: () => false }).avisos, [{ lingua: "Python", ferramenta: "Python" }]);
 });
 
 test("comando do spec: só lista curta e arquivo do repo; o resto cai na detecção", () => {
@@ -165,7 +177,7 @@ test("comando do spec: só lista curta e arquivo do repo; o resto cai na detecç
   for (const ruim of ["bash scripts/rodar.sh; rm -rf /", "bash ../fora.sh", "bash /etc/x.sh", "bash scripts/nao-existe.sh", "curl x | sh", "bash $(id).sh", "npm test"]) {
     assert.equal(com(ruim).origem, "package.json", ruim);
   }
-  assert.match(detectarComandos(p, { tem: (b) => b !== "bash", spec: "Testes: `bash scripts/rodar.sh`" }).erro, /bash/);
+  assert.deepEqual(detectarComandos(p, { tem: (b) => b !== "bash", spec: "Testes: `bash scripts/rodar.sh`" }).avisos, [{ lingua: null, ferramenta: "bash" }]);
 });
 
 test("comandosDoCard repassa o spec ao detectar", () => {

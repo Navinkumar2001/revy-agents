@@ -22,12 +22,14 @@ test("sem máximo (Infinity) nunca recusa", () => {
   for (let i = 0; i < 50; i++) assert.ok(v.tentar());
   assert.ok(v.livres() >= 1);
 });
-test("maximoDeProcessos: padrão 3, inválido vale 3", () => {
-  assert.equal(maximoDeProcessos({}), 3);
-  assert.equal(maximoDeProcessos({ CLAUDE_PROCESSOS_MAX: "0" }), 3);
-  assert.equal(maximoDeProcessos({ CLAUDE_PROCESSOS_MAX: "11" }), 3);
-  assert.equal(maximoDeProcessos({ CLAUDE_PROCESSOS_MAX: "2.5" }), 3);
-  assert.equal(maximoDeProcessos({ CLAUDE_PROCESSOS_MAX: "abc" }), 3);
+test("maximoDeProcessos: padrão 3 (5 num computador de 32 GB); inválido vale o padrão", () => {
+  const oito = 8 * 1024 ** 3;
+  assert.equal(maximoDeProcessos({}, 4 * oito), 5);
+  assert.equal(maximoDeProcessos({}, oito), 3);
+  assert.equal(maximoDeProcessos({ CLAUDE_PROCESSOS_MAX: "0" }, oito), 3);
+  assert.equal(maximoDeProcessos({ CLAUDE_PROCESSOS_MAX: "11" }, oito), 3);
+  assert.equal(maximoDeProcessos({ CLAUDE_PROCESSOS_MAX: "2.5" }, oito), 3);
+  assert.equal(maximoDeProcessos({ CLAUDE_PROCESSOS_MAX: "abc" }, oito), 3);
   assert.equal(maximoDeProcessos({ CLAUDE_PROCESSOS_MAX: "5" }), 5);
   assert.equal(maximoDeProcessos({ CLAUDE_PROCESSOS_MAX: "10" }), 10);
 });

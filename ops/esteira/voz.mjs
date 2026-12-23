@@ -20,8 +20,10 @@ export const LINHAS = Object.freeze({
   testesFalharam: (volta = true) => eVoltei("Um teste falhou.", volta),
   qa: "Testando como um usuário.",
   review: "Revisando o código.",
+  seguranca: "Procurando falhas de segurança.",
   qaDevolveu: (n, volta = true) => eVoltei(`O teste achou ${problemas(n)}.`, volta),
   reviewDevolveu: (n, volta = true) => eVoltei(`A revisão achou ${problemas(n)}.`, volta),
+  segurancaDevolveu: (n, volta = true) => eVoltei(`A conferência de segurança achou ${problemas(n)}.`, volta),
   prPronta: "Pronto para você ver.",
   semPR: (pasta) => `Pronto. Não mudou nada no repo, então não abri PR: a entrega está na pasta do card (${pasta}).`,
   semResposta: (minutos, opcoes) => `Não tive resposta em ${minutos} minutos. Segui com: ${opcoes.join(", ")}.`,
@@ -43,6 +45,7 @@ const AVISOS_INTERNOS = Object.freeze([
   /^A sessão da etapa .+ não abriu no Claude Code; a etapa recomeçou do zero/,
   /^Os testes que falharam já falham na main; segui\.$/,
   /^O repo não tem testes \(nem script test no package\.json, nem alvo test no Makefile, nem test_\*\.sh, nem pytest\): a checagem não rodou nada\.$/,
+  /^Não achei testes automáticos neste repo: a checagem não rodou nada\.$/,
   /^Nenhum teste cobre o que esta volta mudou: a checagem não rodou nada\./,
   /; guardei num stash e segui com o código que passou na checagem\.$/,
   /^Já havia arquivos novos no worktree antes do /,
@@ -51,7 +54,7 @@ export const avisoInterno = (dados) => dados?.interno === true || (dados?.intern
 
 // As linhas de andamento (evento `andamento`, pela `chave`) que contam o trabalho de uma etapa: vão para dentro do bloco de
 // trabalho. As outras (a PR pronta com o link, o "Li." que responde ao dono, o deploy e o "Está no ar") ficam na conversa.
-export const linhaDaEtapa = (chave) => typeof chave === "string" && (["qa", "review", "conflito", "testes", "testes-falharam", "testes-passaram", "nivel"].includes(chave) || chave.endsWith("-devolveu"));
+export const linhaDaEtapa = (chave) => typeof chave === "string" && (["qa", "review", "seguranca", "conflito", "testes", "testes-falharam", "testes-passaram", "nivel"].includes(chave) || chave.endsWith("-devolveu"));
 
 // A fala que fica no lugar da aprovação do plano, na tarefa rápida. O título é o que o dono escreveu: sem a pontuação do fim.
 export const comecoDaRapida = (titulo) => `É uma tarefa rápida. Já vou fazer: ${String(titulo ?? "").trim().replace(/[.!?,;:…]+$/, "")}. Se não for isso, me fala.`;

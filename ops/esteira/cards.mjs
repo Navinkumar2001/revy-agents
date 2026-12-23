@@ -38,13 +38,18 @@ export const lerCard = (banco, numero) => um(banco, "select * from esteira_cards
 
 export const cardDaConversa = (banco, conversa) => um(banco, "select * from esteira_cards where conversa = $1", [conversa]);
 
-export async function listarCards(banco, { agente, estados } = {}) {
+// `marca`: cada card leva `marca`, quantos eventos ele tem e o último. Mudou a marca, mudou o diário (até numa resposta desfeita).
+export async function listarCards(banco, { agente, estados, marca = false } = {}) {
   const onde = [];
   const valores = [];
   if (agente) { valores.push(agente); onde.push(`agente = $${valores.length}`); }
   if (estados?.length) { valores.push(estados); onde.push(`estado = any($${valores.length})`); }
-  const { rows } = await banco.consultar(`select * from esteira_cards ${onde.length ? `where ${onde.join(" and ")}` : ""} order by numero`, valores);
-  return rows.map(card);
+  const filtro = onde.length ? `where ${onde.join(" and ")}` : "";
+  if (!marca) return (await banco.consultar(`select * from esteira_cards ${filtro} order by numero`, valores)).rows.map(card);
+  const { rows } = await banco.consultar(
+    `select c.*, m.marca from (select * from esteira_cards ${filtro}) c
+     left join (select card, count(*) || ':' || max(id) as marca from esteira_eventos group by card) m on m.card = c.numero order by c.numero`, valores);
+  return rows.map((r) => ({ ...card(r), marca: r.marca ?? null }));
 }
 
 // Com `despacho`, só grava se a rodada ainda é a dona do card (decisão 29); senão devolve null e nada muda.
@@ -96,9 +101,32 @@ export async function desfazerResposta(banco, numero, id) {
   await banco.consultar("delete from esteira_eventos where card = $1 and tipo = 'resposta' and dados->>'id' = $2", [numero, id]);
 }
 
+const doEvento = (r) => ({ id: Number(r.id), card: Number(r.card), quando: r.quando, tipo: r.tipo, dados: r.dados });
 export async function eventos(banco, numero, { desde = 0 } = {}) {
   const { rows } = await banco.consultar("select * from esteira_eventos where card = $1 and id > $2 order by id", [numero, desde]);
-  return rows.map((r) => ({ id: Number(r.id), card: Number(r.card), quando: r.quando, tipo: r.tipo, dados: r.dados }));
+  return rows.map(doEvento);
+}
+
+// O que pesa num evento e nenhuma lista usa: a saída dos testes, os textos do QA e do Review, a foto do worktree.
+const PESADOS = ["saida", "itens", "achados", "criterios", "foto", "comando", "perguntas", "respostas", "texto"];
+// Os eventos de vários cards numa consulta só, sem os campos pesados: Map do número do card para a lista dele (sempre há uma).
+// `tipos` vale para `numeros`; dos cards de `soNivel` vêm só os eventos `nivel`.
+export async function eventosDosCards(banco, numeros, tipos, { soNivel = [] } = {}) {
+  const mapa = new Map([...numeros, ...soNivel].map((n) => [n, []]));
+  if (!mapa.size) return mapa;
+  const { rows } = await banco.consultar(
+    `select id, card, quando, tipo, dados - $3::text[] as dados from esteira_eventos
+     where (card = any($1::bigint[]) and tipo = any($2::text[])) or (card = any($4::bigint[]) and tipo = 'nivel') order by id`, [numeros, tipos, PESADOS, soNivel]);
+  for (const r of rows) mapa.get(Number(r.card))?.push(doEvento(r));
+  return mapa;
+}
+
+// Os últimos cards que chegaram à PR (ou entregaram sem ela), do mais velho ao mais novo: a história de onde sai o tempo (tempo.mjs).
+export async function cardsTerminados(banco, limite = 200) {
+  const { rows } = await banco.consultar(
+    `select * from (select * from esteira_cards c where exists (select 1 from esteira_eventos e where e.card = c.numero and e.tipo in ('pr', 'feito'))
+     order by numero desc limit $1) t order by numero`, [limite]);
+  return rows.map(card);
 }
 
 // Cards parados com mensagem do dono sem resposta: evento `mensagem` com id que nenhum `respondida` cita.

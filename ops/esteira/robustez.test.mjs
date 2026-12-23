@@ -37,7 +37,7 @@ async function ate(cond, ms = 5000) {
 
 // `rodar(o, n)`: o papel do claude, em qualquer etapa. `relogio.ms`: a hora da esteira, que o teste adianta. `onde`: a raiz e a home de
 // outra montagem (o painel que subiu de novo no mesmo workspace).
-function montar(t, banco, { rodar = async () => DEV, ciclo = {}, etapas = { qa: false, review: false }, onde = null, login = null, ...extra } = {}) {
+function montar(t, banco, { rodar = async () => DEV, ciclo = {}, etapas = { qa: false, review: false, seguranca: false }, onde = null, login = null, ...extra } = {}) {
   const raiz = onde?.raiz ?? pasta(t, "rob-raiz-"), home = onde?.home ?? pasta(t, "rob-home-");
   if (!onde) {
     mkdirSync(join(raiz, "config"), { recursive: true });
@@ -214,7 +214,7 @@ test("Grill sem dono com outro card já com o dono: espera a vez, sem tirar ning
 
 test("etapa que falha ao abrir depois de pegar o card: trava com o motivo, não fica em fazendo", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const m = montar(t, banco, { etapas: { qa: true, review: false }, detectar: () => { throw new Error("não li o package.json"); } });
+  const m = montar(t, banco, { etapas: { qa: true, review: false, seguranca: false }, detectar: () => { throw new Error("não li o package.json"); } });
   const c = await cardEm(m, banco, { etapa: "qa" });
   await m.esteira.tique(); await m.esteira.ocioso();
   const depois = await lerCard(banco, c.numero);

@@ -1,10 +1,13 @@
 // Teto global de processos `claude` vivos neste painel, dividido entre o chat, a esteira e as rodadas de prospecção.
 // Síncrono: quem tenta e ganha já está com a vaga, sem await no meio. Cada vaga solta uma vez só.
-const PADRAO = 3;
+import os from "node:os";
 
-export function maximoDeProcessos(env = process.env) {
+// Num computador de 32 GB a esteira anda com até três cards: o teto sobe para ainda sobrar vaga ao chat.
+const padraoDe = (memoria) => (memoria >= 24 * 1024 ** 3 ? 5 : 3);
+
+export function maximoDeProcessos(env = process.env, memoria = os.totalmem()) {
   const n = Number(env?.CLAUDE_PROCESSOS_MAX);
-  return Number.isInteger(n) && n >= 1 && n <= 10 ? n : PADRAO;
+  return Number.isInteger(n) && n >= 1 && n <= 10 ? n : padraoDe(memoria);
 }
 
 export function criarVagas({ maximo }) {

@@ -2,15 +2,13 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { ehOBrain } from "./config.mjs";
+import { comandosDasLinguagens, pytestSolto, temAlvoTest } from "./linguagens.mjs";
 import { lerComandos } from "./pasta.mjs";
-
-const TESTE_PADRAO = /no test specified/i;
 
 // Repo em que `npm test` é só `node --test`: a checagem roda os testes ligados ao que a branch mudou, não a suíte. No motor
 // são 250 arquivos: estourava os 20 min e já derrubou a VPS por memória. Ligado = o teste que mudou, o que importa ou cita o
 // arquivo mudado e o que tem o mesmo começo de nome (equipe.css -> equipe-layout.test.mjs). Sem teste ligado, ou sem conseguir
 // comparar com a branch padrão, vale o `npm test`.
-const SO_NODE_TEST = /^node --test$/;
 const EH_TESTE = /\.test\.[cm]?js$/;
 // O que o `node --test` sem arquivos também roda: a pasta test/ e os outros nomes de teste, e TypeScript.
 const OUTRO_TESTE = /(?:^|\/)(?:test\/.*|test-[^/]*|(?:[^/]*[._-])?test)\.[cm]?[jt]s$/;
@@ -23,14 +21,18 @@ const doGit = (cwd, args) => { const r = spawnSync("git", args, { cwd, encoding:
 // `desde`: o commit da última checagem verde do card. Com ele, só o que mudou depois dela; fora da história do HEAD (ou sem ele),
 // desde a branch padrão. null: o git não deu a comparação, ou o teste em jogo não cabe na linha de comando (nome com espaço ou acento) ou
 // não é `*.test.js`: vale o `npm test`. []: comparou e nada liga a teste. O `-z` traz os nomes sem aspas nem escape.
-export function testesDaMudanca(cwd, { git = doGit, desde = null } = {}) {
+// `apagados`: também o que o card tirou (para saber que linguagem ele tocou).
+export function arquivosDaMudanca(cwd, { git = doGit, desde = null, apagados = false } = {}) {
   const valeODesde = typeof desde === "string" && /^[0-9a-f]{7,64}$/i.test(desde) && git(cwd, ["merge-base", "--is-ancestor", desde, "HEAD"]) !== null;
   let base = valeODesde ? desde : null;
   if (!base) {
     const padrao = git(cwd, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])?.[0] ?? "origin/main";
     base = git(cwd, ["merge-base", "HEAD", padrao])?.[0];
   }
-  const mudados = base ? git(cwd, ["diff", "-z", "--name-only", "--diff-filter=d", base]) : null;
+  return base ? git(cwd, ["diff", "-z", "--name-only", ...(apagados ? ["--no-renames"] : ["--diff-filter=d"]), base]) : null;
+}
+export function testesDaMudanca(cwd, { git = doGit, desde = null } = {}) {
+  const mudados = arquivosDaMudanca(cwd, { git, desde });
   const arquivos = git(cwd, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
   if (!mudados || !arquivos) return null;
   const naLinha = (f) => EH_TESTE.test(f) && CAMINHO_SEGURO.test(f) && !f.startsWith("-");
@@ -55,16 +57,19 @@ export function testesDaMudanca(cwd, { git = doGit, desde = null } = {}) {
 }
 
 // A resposta fica guardada por binário enquanto o processo vive: o spawnSync trava o event loop (até 10 s) e a checagem
-// pergunta a cada volta do Dev. Um binário instalado depois só aparece depois de reiniciar o serviço.
+// pergunta a cada volta do Dev. O "não tem" vale 1 min: o dono lê o aviso, instala e a próxima volta já acha, sem reiniciar nada.
 const binarios = new Map();
-export function binarioExiste(nome, { rodar = spawnSync } = {}) {
-  if (binarios.has(nome)) return binarios.get(nome);
+const VALE_O_NAO_MS = 60_000;
+const COMO_PERGUNTAR = { go: ["version"], java: ["-version"] };
+export function binarioExiste(nome, { rodar = spawnSync, agora = Date.now } = {}) {
+  const lido = binarios.get(nome);
+  if (lido && (lido.tem || agora() < lido.ate)) return lido.tem;
   let tem = false;
   try {
-    const r = rodar(nome, ["--version"], { stdio: "ignore", timeout: 10000, shell: process.platform === "win32" });
+    const r = rodar(nome, COMO_PERGUNTAR[nome] ?? ["--version"], { stdio: "ignore", timeout: 10000, shell: process.platform === "win32" });
     tem = !r.error && r.status === 0;
   } catch { /* sem o binário */ }
-  binarios.set(nome, tem);
+  binarios.set(nome, { tem, ate: agora() + VALE_O_NAO_MS });
   return tem;
 }
 
@@ -116,15 +121,8 @@ export function comandoDoSpec(spec, pasta) {
   return null;
 }
 
-function lerPackage(pasta) {
-  try {
-    const j = JSON.parse(readFileSync(join(pasta, "package.json"), "utf8"));
-    return j && typeof j === "object" && !Array.isArray(j) ? j : null;
-  } catch { return null; }
-}
-
 const temMakeTest = (pasta) => {
-  try { return /^test[ \t]*:/m.test(readFileSync(join(pasta, "Makefile"), "utf8")); } catch { return false; }
+  try { return temAlvoTest(readFileSync(join(pasta, "Makefile"), "utf8")); } catch { return false; }
 };
 
 // Quantos arquivos de teste a checagem roda juntos: os de tela abrem um Chrome cada um. `ESTEIRA_TESTES_JUNTOS` no .env do
@@ -137,47 +135,29 @@ export function testesJuntos(env = process.env) {
   return n >= 1 && n <= MAX_TESTES_JUNTOS ? n : TESTES_JUNTOS;
 }
 
-// Só os testes ligados ao que mudou em relação à main (com `desde`, depois da última checagem verde). Comparou e nada liga a
-// teste: `nadaLigado`, e nada roda.
-export function detectarComandos(pasta, { tem = binarioExiste, ligados = testesDaMudanca, desde = null, env = process.env, spec = "" } = {}) {
+// O que faltou na máquina nunca é falha de teste nem volta ao Dev: `semFerramenta` (nada rodou) ou `avisos` junto do que rodou,
+// [{ lingua, ferramenta }]. Quem diz isso ao dono e à PR é o ferramentas.mjs.
+const falta = (lingua, ferramenta, origem) => ({ semFerramenta: true, preparo: "", origem, avisos: [{ lingua, ferramenta }] });
+
+// Na ordem: o comando do spec, as linguagens do repo (linguagens.mjs), o Makefile da raiz, teste em shell e pytest solto.
+// Num `node --test`, só os testes ligados ao que mudou em relação à main (com `desde`, depois da última checagem verde).
+// Comparou e nada liga a teste: `nadaLigado`, e nada roda.
+export function detectarComandos(pasta, { tem = binarioExiste, ligados = testesDaMudanca, mudados = arquivosDaMudanca, desde = null, env = process.env, spec = "", win = process.platform === "win32" } = {}) {
   const doSpec = comandoDoSpec(spec, pasta);
-  if (doSpec) {
-    if (!tem(doSpec.bin)) return { erro: `O spec manda rodar ${doSpec.bin}, que a VPS não tem.` };
-    return { checagem: doSpec.cmd, preparo: "", origem: "spec" };
-  }
-  const pkg = lerPackage(pasta);
-  const teste = pkg?.scripts?.test;
-  if (typeof teste === "string" && teste.trim() && !TESTE_PADRAO.test(teste)) {
-    const tem_ = (f) => existsSync(join(pasta, f));
-    const gerenciador = tem_("pnpm-lock.yaml") ? "pnpm" : tem_("yarn.lock") ? "yarn" : "npm";
-    if (!tem(gerenciador)) return { erro: `O repo usa ${gerenciador}, que a VPS não tem.` };
-    let preparo = "";
-    if (tem_("package-lock.json") || tem_("npm-shrinkwrap.json")) preparo = "npm ci";
-    else if (gerenciador === "pnpm") preparo = "pnpm install --frozen-lockfile";
-    else if (gerenciador === "yarn") preparo = "yarn install --frozen-lockfile";
-    else if (Object.keys(pkg.dependencies ?? {}).length || Object.keys(pkg.devDependencies ?? {}).length) preparo = "npm install";
-    const soNode = SO_NODE_TEST.test(teste.trim());
-    const area = soNode ? ligados(pasta, desde ? { desde } : {}) : null;
-    if (area?.length) return { checagem: `node --test --test-concurrency=${testesJuntos(env)} ${area.join(" ")}`, preparo, origem: "package.json" };
-    // A suíte inteira de `node --test` nunca roda na VPS: passa do teto de tempo e já derrubou a máquina por memória.
-    // Só sem git para comparar (pasta que não é repo) ela é o que resta.
-    if (Array.isArray(area)) return { nadaLigado: true, preparo, origem: "package.json" };
-    return { checagem: `${gerenciador} test`, preparo, origem: "package.json" };
-  }
-  if (temMakeTest(pasta)) {
-    if (!tem("make")) return { erro: "O repo usa make, que a VPS não tem." };
-    return { checagem: "make test", preparo: "", origem: "Makefile" };
-  }
+  if (doSpec) return tem(doSpec.bin) ? { checagem: doSpec.cmd, preparo: "", origem: "spec" } : falta(null, doSpec.bin, "spec");
+  // A suíte inteira de `node --test` nunca roda na VPS: passa do teto de tempo e já derrubou a máquina por memória.
+  // Só sem git para comparar (pasta que não é repo) ela é o que resta.
+  const area = () => {
+    const testes = ligados(pasta, desde ? { desde } : {});
+    if (testes?.length) return { checagem: `node --test --test-concurrency=${testesJuntos(env)} ${testes.join(" ")}` };
+    return Array.isArray(testes) ? { nadaLigado: true } : null;
+  };
+  const dasLinguagens = comandosDasLinguagens(pasta, { tem, win, area, mudados: () => mudados(pasta, { desde, apagados: true }) });
+  if (dasLinguagens) return dasLinguagens;
+  if (temMakeTest(pasta)) return tem("make") ? { checagem: "make test", preparo: "", origem: "Makefile" } : falta(null, "make", "Makefile");
   const shells = testesShell(pasta);
-  if (shells.length) {
-    if (!tem("bash")) return { erro: "O repo tem testes em shell, e a VPS não tem bash." };
-    return { checagem: shells.map((f) => `bash ${f}`).join(" && "), preparo: "", origem: "shell" };
-  }
-  if (temPytest(pasta)) {
-    const py = ["python3", "python"].find((b) => tem(b));
-    if (!py) return { erro: "O repo usa pytest, e a VPS não tem python." };
-    return { checagem: `${py} -m pytest`, preparo: "", origem: "pytest" };
-  }
+  if (shells.length) return tem("bash") ? { checagem: shells.map((f) => `bash ${f}`).join(" && "), preparo: "", origem: "shell" } : falta("shell", "bash", "shell");
+  if (temPytest(pasta)) { const py = pytestSolto({ tem, win }); return py ? { ...py, origem: "pytest" } : falta("Python", "Python", "pytest"); }
   return { semTestes: true };
 }
 

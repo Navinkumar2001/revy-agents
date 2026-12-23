@@ -829,6 +829,47 @@ test('naBranch: o commit está no histórico do worktree do card', async (t) => 
   for (const commit of [feito, 'c0ffee0', '--all', '', null]) assert.equal(await cl.naBranch({ conversa: CONVERSA, commit }), false, String(commit));
 });
 
+test('arquivosEntre e diffDoCard: o que mudou desde um commit e o card inteiro, em arquivo; commit torto ou sumido não passa', async (t) => {
+  const { cl } = entrega(t);
+  const fora = mkdtempSync(join(tmpdir(), 'diff-')), arquivo = join(fora, 'd.patch');
+  assert.equal(await cl.arquivosEntre({ conversa: CONVERSA, desde: 'c0ffee0' }), null);
+  assert.match((await cl.diffDoCard({ conversa: CONVERSA, arquivo })).erro, /worktree/);
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'um.txt'), 'primeiro\n');
+  await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add um' });
+  const um = git(p.cwd, 'rev-parse', 'HEAD');
+  assert.deepEqual(await cl.arquivosEntre({ conversa: CONVERSA, desde: um }), []);
+  writeFileSync(join(p.cwd, 'dois é.txt'), 'segundo\n');
+  await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add dois' });
+  assert.deepEqual(await cl.arquivosEntre({ conversa: CONVERSA, desde: um }), ['dois é.txt']);
+  for (const desde of ['--output=x', 'HEAD', '', null, 'f'.repeat(40)]) assert.equal(await cl.arquivosEntre({ conversa: CONVERSA, desde }), null, String(desde));
+  assert.deepEqual(await cl.diffDoCard({ conversa: CONVERSA, arquivo }), { ok: true });
+  const completo = readFileSync(arquivo, 'utf8');
+  assert.match(completo, /\+primeiro/); assert.match(completo, /\+segundo/); assert.match(completo, /2 files changed/);
+  assert.deepEqual(await cl.diffDoCard({ conversa: CONVERSA, desde: um, arquivo }), { ok: true });
+  const novo = readFileSync(arquivo, 'utf8');
+  assert.match(novo, /\+segundo/); assert.doesNotMatch(novo, /\+primeiro/);
+  for (const desde of ['--ext-diff', 'f'.repeat(40)]) {
+    assert.ok((await cl.diffDoCard({ conversa: CONVERSA, desde, arquivo })).erro, desde);
+  }
+  assert.equal(existsSync(arquivo), false, 'o diff que falhou não deixa o anterior no lugar');
+  assert.equal(git(p.cwd, 'status', '--porcelain'), '');
+});
+
+test('entregarCard com o commit conferido: só ele vai para a PR; o solto fica fora e outro HEAD não passa', async (t) => {
+  const { origem, cl, gh } = entrega(t);
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add m' });
+  const cabeca = git(p.cwd, 'rev-parse', 'HEAD');
+  assert.match((await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x', cabeca: 'f'.repeat(40) })).erro, /mudou depois da última conferência/);
+  assert.equal(comando(gh, 'pr', 'create').length, 0);
+  writeFileSync(join(p.cwd, 'solto.txt'), 'ninguém viu\n');
+  assert.deepEqual(await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x', cabeca }), { pr: URL_PR });
+  assert.equal(git(origem, 'rev-parse', p.branch), cabeca);
+  assert.ok(!git(origem, 'ls-tree', '--name-only', p.branch).includes('solto'));
+});
+
 test('entregarCard: empurra a branch e abre a PR pronta (sem --draft) com o corpo; main intacta', async (t) => {
   const { origem, cl, gh } = entrega(t);
   const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card' });
