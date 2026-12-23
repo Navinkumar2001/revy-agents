@@ -50,7 +50,8 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   (`TOOLS_DE_TAREFA`), a regra do chat (`REGRA_DO_CHAT`) e quando ele vale (`chatLigado`). Quem executa é `site/servidor/tarefas-do-chat.mjs`,
   pelas mesmas funções da tela; o `brain-mcp.mjs` só leva o pedido ao painel (`ROTA_TAREFAS`).
 - `confirmacoes.mjs`: o que o chat propõe e só o dono confirma (tabela `esteira_confirmacoes`): grava, mostra (`abertas`), confere se ainda vale
-  e cumpre pelas rotas da tela (`decidir`). A tela confirma em `POST /api/esteira/confirmacao { id, sim }`; o Telegram, no botão (`lerCodigo`).
+  e cumpre pelas rotas da tela (`decidir`). A tela confirma em `POST /api/esteira/confirmacao { id, sim, conversa }`
+  (a conversa aberta tem de ser a da confirmação); o Telegram, no botão (`lerCodigo`).
 - `fala-do-dono.mjs`: o atalho, quando a mensagem inteira do dono é uma ordem curta (`ordemCurta`). Função pura.
 - `conversa-do-chat.mjs`: o que a conversa mostra de cada card: papel (`papeisDe`), ação aberta (`acaoDe`) e avisos (`avisosDoCard`). Funções puras.
 - Rotas do painel: `site/servidor/esteira.mjs` (`/api/esteira/*`), só montam respostas; quem decide é `criarEsteira`.
@@ -62,15 +63,21 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - No chat, a ferramenta propõe, o servidor pergunta e só o dono confirma. Aprovar plano, cancelar, responder dúvida (criar repo e desfazer inclusive),
   pedir mudança, guardar preferência e retomar o que o dono parou viram uma confirmação gravada. A tela mostra a linha gravada, nunca o texto do
   modelo. Ela vale uma vez, por 24 h, e cai se o plano, a dúvida ou o card mudar. Um "sim" escrito não confirma nada. Ação nova com efeito entra
-  por `pedirConfirmacao`; não conserte com lista de palavras.
-- O atalho por texto pede tudo junto: a mensagem inteira é a ordem, um alvo só, nenhum outro cartão ou pergunta na tela, sem anexo nem mensagem
-  do meio, e o card igual ao que o dono via. Na dúvida, confirmação.
+  por `pedirConfirmacao`; não conserte com lista de palavras. O texto que a tela não mostra (tags, zero width, bidi, controle) é recusado no
+  `propor` e no `nascer` (`ops/comum/invisivel.mjs`): campo novo em `dados` já passa por lá. O cartão diz também o que o texto não diz
+  (`vale`, `parte`, `retoma`).
+- O atalho por texto pede tudo junto: a mensagem inteira é a ordem, com o número da tarefa, nenhum outro cartão ou pergunta na tela, sem anexo nem
+  mensagem do meio, e o card igual ao que o dono via. Sem o número, só se a última coisa na conversa foi o aviso daquela tarefa, gravado pelo
+  servidor (`avisadoAgora`); no Telegram, nunca. Na dúvida, confirmação.
 - Criar, listar, ver, pausar e ordenar seguem direto, com teto por turno (5 tarefas; as outras esperam uma confirmação só). O pedido do card leva a
   mensagem do dono literal ao lado do resumo do chat, marcado como tal.
 - Card do chat nasce com `exige_plano` e o `iniciar` não abre o Dev enquanto ele for true, venha o card de onde vier. Só a aprovação ou o modo rápido
-  escolhido na tela o tiram; o modo rápido do Grill vira normal.
+  escolhido na tela o tiram; o modo rápido do Grill vira normal. Enquanto for true, nenhuma etapa tem terminal, rede, conexão ou navegador, e só se
+  grava na pasta do card (`configuracaoDoPlano` e `so-na-pasta.mjs`, em `ops/claude-code`). Etapa que precise de um comando de leitura: o motor o
+  roda e põe o resultado no pedido.
 - Com o chat ligado, todo turno do agente só lê: mensagem, rotina, apresentação. A rotina nascida nele leva `soLe` e segue assim com o chat
-  desligado; ela consulta e cria tarefas. O agente do chat não escreve no brain, nem o agente a quem ele pergunta (`ESCRITAS_NO_BRAIN`): a memória
+  desligado; ela consulta e cria tarefas, cinco por dia somando as rotinas do agente, e nenhuma com uma dela aberta. `soLe` só vale no turno do
+  painel: gateway e executor de evento recusam a rotina (`SO_LE_NO_PAINEL`). O agente do chat não escreve no brain, nem o agente a quem ele pergunta (`ESCRITAS_NO_BRAIN`): a memória
   entra no pedido do Dev, e a ficha do projeto traz comandos que a esteira roda.
 - O token do chat é de um turno e morre com ele. No gateway, a chave da conversa vem do gancho do plugin, por cima do modelo.
 - Aviso na conversa sai dos eventos já gravados, com id do fato: não acorda modelo nem se repete no reinício. Volta da revisão ao Dev não é aviso.

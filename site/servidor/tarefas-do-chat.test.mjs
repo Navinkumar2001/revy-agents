@@ -33,7 +33,7 @@ function chat(t, banco, extra = {}) {
   };
   // O que a tela mostra para confirmar, e o clique do dono pela rota dela.
   const abertas = async (conversa = CHAT) => (await rotas.ler("/api/esteira/conversa", new URLSearchParams({ conversa }), { dono: PESSOA })).confirmacoes;
-  const clicar = (id, sim = true, dono = PESSOA) => rotas.escrever("/api/esteira/confirmacao", { id, sim }, { dono });
+  const clicar = (id, sim = true, dono = PESSOA, conversa = CHAT) => rotas.escrever("/api/esteira/confirmacao", { id, sim, conversa }, { dono });
   return { ...m, rotas, tarefas, disse, comPlano, historia, criados, noTelegram, abertas, clicar };
 }
 const recusa = (status, re) => (e) => { assert.equal(e.status, status, e.message); if (re) assert.match(e.message, re); return true; };
@@ -160,7 +160,7 @@ comBanco("confirmação: a falha devolve o cartão; outro texto troca o cartão 
 comBanco("atalho: a mensagem inteira é uma ordem curta, com um alvo só e nada mais na tela", async (t, banco) => {
   const m = chat(t, banco), a = await m.comPlano(), b = await m.comPlano({ titulo: "Troca o botão" });
   const tenta = async (fala, c, mais) => { await m.disse(fala, mais)("aprovar_plano", { numero: c.numero }); const l = await m.abertas(); for (const x of l) await m.clicar(x.id, false); return l.length === 0; };
-  assert.equal(await tenta("aprova o plano", a), false, "duas esperando: qual?");
+  assert.equal(await tenta("aprova o plano", a), false, "sem o número nem o aviso dela: de que ele fala?");
   assert.equal(await tenta(`aprova a #${a.numero}`, b), false, "é da outra");
   assert.equal(await tenta(`aprova a #${a.numero}`, a, { anexos: 1 }), false, "veio com anexo");
   assert.equal(await tenta([`aprova a #${a.numero}`, "e o rodapé?"], a), false, "falou outra coisa no meio");
@@ -249,7 +249,7 @@ comBanco("ver, pausar, retomar e ordenar passam pelas funções da tela; a que o
 
 comBanco("rotina: consulta e cria, com o pedido dela no card; o resto não", async (t, banco) => {
   const m = chat(t, banco), c = await m.comPlano();
-  const sessao = m.tarefas.paraOTurno({ pessoa: PESSOA, agente: "dev", conversa: CHAT, porta: () => 1, desde: Date.now(), rotina: "Abra uma tarefa por erro novo" });
+  const sessao = m.tarefas.paraOTurno({ pessoa: PESSOA, agente: "dev", conversa: CHAT, porta: () => 1, desde: Date.now(), rotina: { id: "r1", pedido: "Abra uma tarefa por erro novo" } });
   const { servidores } = sessao.abrir({ falas: () => ["PREÂMBULO"], repo: () => "acme/x" }), token = servidores.tarefas.env.BRAIN_TAREFAS_TOKEN;
   const usar = (nome, args = {}) => m.tarefas.pelaSessao(token, `tarefa_${nome}`, args);
   assert.equal(JSON.parse((await usar("listar")).texto).tarefas.length, 1);

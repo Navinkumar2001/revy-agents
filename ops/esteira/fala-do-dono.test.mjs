@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ordemCurta } from "./fala-do-dono.mjs";
 
-const le = (t) => { const o = ordemCurta(t); return o && [o.acao, o.numero, o.solta]; };
+const le = (t) => { const o = ordemCurta(t); return o && [o.acao, o.numero]; };
 
 test("a mensagem inteira é uma ordem curta: vale, com o número que ele disse", () => {
   for (const [t, certo] of [
-    ["aprova", ["aprovar", null, true]], ["Aprovado!", ["aprovar", null, true]], ["pode aprovar", ["aprovar", null, true]],
-    ["aprova o plano", ["aprovar", null, false]], ["Aprova o plano da tarefa #12.", ["aprovar", 12, false]], ["aprova a 12", ["aprovar", 12, false]], ["approve the plan of task 12", ["aprovar", 12, false]],
-    ["cancela a 12", ["cancelar", 12, false]], ["Cancela a tarefa, por favor", ["cancelar", null, false]], ["cancel task #7", ["cancelar", 7, false]],
-    ["retoma a #3", ["retomar", 3, false]], ["resume the task", ["retomar", null, false]],
+    ["aprova", ["aprovar", null]], ["Aprovado!", ["aprovar", null]], ["pode aprovar", ["aprovar", null]],
+    ["aprova o plano", ["aprovar", null]], ["Aprova o plano da tarefa #12.", ["aprovar", 12]], ["aprova a 12", ["aprovar", 12]], ["approve the plan of task 12", ["aprovar", 12]],
+    ["cancela a 12", ["cancelar", 12]], ["Cancela a tarefa, por favor", ["cancelar", null]], ["cancel task #7", ["cancelar", 7]],
+    ["retoma a #3", ["retomar", 3]], ["resume the task", ["retomar", null]],
   ]) assert.deepEqual(le(t), certo, t);
 });
 

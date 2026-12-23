@@ -564,10 +564,11 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
         case "/api/esteira/esforco": return { card: await esteira.trocarEsforco({ numero: d.numero, esforco: d.esforco, pessoa: dono }) };
         case "/api/esteira/retomar": return { card: await esteira.retomar({ numero: d.numero, texto: d.texto }) };
         case "/api/esteira/publicar": return publicar(d.numero);
-        // O dono decidiu uma confirmação do chat: { id, sim }. O que vale é o que está gravado; do corpo só sai qual e se sim.
+        // O dono decidiu uma confirmação do chat: { id, sim, conversa }. O que vale é o que está gravado; do corpo só sai qual, se sim e a conversa
+        // aberta, que tem de ser a da confirmação. A do Telegram (sem conversa) só se decide por lá.
         case "/api/esteira/confirmacao": {
           if (!algumChatLigado(raiz)) return undefined;
-          return confirmacoes.decidir({ pessoa: dono, id: d.id, sim: d.sim });
+          return confirmacoes.decidir({ pessoa: dono, id: d.id, sim: d.sim, conversa: d.conversa ?? "" });
         }
         // O lugar na fila: "primeira", "ultima" ou { antesDe: <número> }.
         case "/api/esteira/ordem": {

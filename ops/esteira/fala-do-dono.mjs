@@ -11,7 +11,7 @@ const VERBOS = {
 };
 const LIGACAO = /^(o|a|da|do|the|of)$/, TAREFA = /^(tarefa|card|task)$/, PLANO = /^(plano|plan)$/, NUMERO = /^#?(\d{1,9})$/;
 
-/** { acao, numero, solta } ou null. `numero`: o que ele disse, ou null. `solta`: só o verbo ("aprova"), sem dizer o quê. */
+/** { acao, numero } ou null. `numero`: o que ele disse, ou null. */
 export function ordemCurta(texto) {
   const cru = String(texto ?? "").trim();
   if (!cru || cru.length > 80 || /[\r\n]/.test(cru)) return null;
@@ -21,9 +21,9 @@ export function ordemCurta(texto) {
   if (!acao) return null;
   const resto = m[2] ? m[2].split(" ") : [];
   const nomes = resto.filter((p) => !LIGACAO.test(p));
-  if (!nomes.length) return resto.length || acao !== "aprovar" ? null : { acao, numero: null, solta: true };
+  if (!nomes.length) return resto.length || acao !== "aprovar" ? null : { acao, numero: null };
   const numero = NUMERO.exec(nomes.at(-1))?.[1];
   const ditos = numero === undefined ? nomes : nomes.slice(0, -1);
   if (new Set(ditos).size !== ditos.length || !ditos.every((p) => TAREFA.test(p) || (acao === "aprovar" && PLANO.test(p)))) return null;
-  return { acao, numero: numero === undefined ? null : Number(numero), solta: false };
+  return { acao, numero: numero === undefined ? null : Number(numero) };
 }

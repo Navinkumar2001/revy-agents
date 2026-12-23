@@ -64,15 +64,15 @@ comBanco("um arquivo do repo que manda aprovar não aprova; o cartão aparece na
   const { conversa } = await p.get(`/api/conversas?id=${CHAT}`), [x, ...resto] = conversa.confirmacoes;
   assert.deepEqual([resto.length, x.tipo, x.numero], [0, "aprovar", c.numero]);
   // Sem a sessão dele, ou sem o csrf, nem com o token do turno.
-  const cru = (headers) => fetch(`${p.url}/api/esteira/confirmacao`, { method: "POST", redirect: "manual", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ id: x.id, sim: true }) });
+  const cru = (headers) => fetch(`${p.url}/api/esteira/confirmacao`, { method: "POST", redirect: "manual", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ id: x.id, sim: true, conversa: CHAT }) });
   const { porta, token } = lerCanalInterno(p.raiz);
   assert.ok(p.url.endsWith(`:${porta}`));
   for (const h of [{}, { authorization: `Bearer ${token}` }, { cookie: p.cookie }]) assert.ok((await cru(h)).status >= 300, JSON.stringify(Object.keys(h)));
   assert.equal((await p.ler(c)).estado, "spec-para-aprovar");
-  const ok = await p.post("/api/esteira/confirmacao", { id: x.id, sim: true });
+  const ok = await p.post("/api/esteira/confirmacao", { id: x.id, sim: true, conversa: CHAT });
   assert.deepEqual([ok.status, ok.sim, ok.numero], [200, true, c.numero]);
   assert.equal((await p.ler(c)).etapa, "dev");
-  assert.equal((await p.post("/api/esteira/confirmacao", { id: x.id, sim: true })).status, 409);
+  assert.equal((await p.post("/api/esteira/confirmacao", { id: x.id, sim: true, conversa: CHAT })).status, 409);
 });
 
 comBanco("outro repo citado entra só para leitura e é o da tarefa pedida ali; repo que não baixa não derruba a conversa", async (t, banco) => {

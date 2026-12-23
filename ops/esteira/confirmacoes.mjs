@@ -7,12 +7,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { idDaEntrada } from "../agente/agentes.mjs";
 import { idiomaDaPessoa } from "../agente/idioma.mjs";
+import { INVISIVEL, semVao, soVisivel, temInvisivel } from "../comum/invisivel.mjs";
 import { fraseEm } from "../comum/texto.mjs";
 import { erro } from "../comum/util.mjs";
 import { aprender } from "../empresa/preferencias.mjs";
 import { evento, lerCard } from "./cards.mjs";
 import { pastaDeTrabalho } from "./pasta.mjs";
 import { opcaoDeCriar } from "./repo-novo.mjs";
+import { PARADO_PELO_DONO } from "./esteira.mjs";
 import { chatLigado } from "./tarefas-tools.mjs";
 
 const VALE_MS = 24 * 60 * 60_000;
@@ -27,10 +29,11 @@ const FRASES = {
   responder: { pergunta: (c) => `Responder à dúvida da tarefa #${c.card}?`, sim: "Mandar a resposta", feito: (c) => `Levei a resposta para a tarefa #${c.card}.` },
   "criar-repo": { pergunta: (c) => `Criar o repo privado ${repoDe(c)} para a tarefa #${c.card}?`, sim: "Criar o repo", feito: (c) => `Levei a resposta para a tarefa #${c.card}.` },
   desfazer: { pergunta: (c) => `Desfazer o que mudou na tarefa #${c.card}?`, sim: "Desfazer a mudança", feito: (c) => `Levei a resposta para a tarefa #${c.card}.` },
-  mudar: { pergunta: (c) => `Pedir esta mudança na tarefa #${c.card}?`, sim: "Pedir a mudança", feito: (c) => `Levei a mudança para a tarefa #${c.card}.` },
+  mudar: { pergunta: (c, v) => (v.retoma ? `Pedir esta mudança e retomar a tarefa #${c.card}, que você pausou?`
+    : v.parte === "tela" ? `Pedir esta mudança na tela da tarefa #${c.card}?` : v.parte === "plano" ? `Pedir esta mudança no plano da tarefa #${c.card}?` : `Pedir esta mudança na tarefa #${c.card}?`), sim: "Pedir a mudança", feito: (c) => `Levei a mudança para a tarefa #${c.card}.` },
   retomar: { pergunta: (c) => `Retomar a tarefa #${c.card}, que você pausou?`, sim: "Retomar a tarefa", feito: (c) => `Retomei a tarefa #${c.card}.` },
   criar: { pergunta: (c) => (c.dados.tarefas.length === 1 ? "Criar mais 1 tarefa?" : `Criar mais ${c.dados.tarefas.length} tarefas?`), sim: "Criar as tarefas", feito: () => "Criei as tarefas." },
-  lembrar: { pergunta: () => "Guardar esta preferência?", sim: "Guardar a preferência", feito: () => "Guardei a preferência." },
+  lembrar: { pergunta: (_, v) => (v.vale === "geral" ? "Guardar esta preferência para todos os agentes?" : "Guardar esta preferência para este agente?"), sim: "Guardar a preferência", feito: () => "Guardei a preferência." },
 };
 const NAO = "Agora não";
 const DA_DUVIDA = ["responder", "criar-repo", "desfazer"];
@@ -44,6 +47,14 @@ export function lerCodigo(texto) {
   const m = DO_TELEGRAM.exec(String(texto ?? "").trim());
   return m ? { codigo: (m[1] ?? m[3]).toLowerCase(), sim: m[2]?.toLowerCase() !== "nao" } : null;
 }
+
+// Tudo que a confirmação grava é o que o dono lê: nada escondido, nem empurrado para fora da vista por um vão.
+const limpar = (v) => {
+  if (typeof v === "string") { if (temInvisivel(v)) throw erro(400, INVISIVEL); return semVao(v); }
+  if (Array.isArray(v)) return v.map(limpar);
+  if (!v || typeof v !== "object") return v;
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => { if (temInvisivel(k)) throw erro(400, INVISIVEL); return [k, limpar(x)]; }));
+};
 
 const linha = (r) => r && ({ id: r.id, pessoa: r.pessoa, agente: r.agente, conversa: r.conversa, acao: r.acao, card: r.card == null ? null : Number(r.card), dados: r.dados, marca: r.marca, criada: r.criada });
 
@@ -61,6 +72,7 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
     if (!c) return "sumiu";
     const partes = [c.estado, c.repo, c.pr];
     if (acao === "aprovar" || acao === "retomar") partes.push(c.despacho, c.motivo);
+    if (acao === "mudar") partes.push(c.motivo === PARADO_PELO_DONO); // o cartão diz que a mudança a retoma
     if (c.estado === "spec-para-aprovar") partes.push(arquivo(c, "spec.md"), arquivo(c, "design.html"));
     const d = await duvidaDe(c);
     partes.push(d ? [d.id, d.perguntas] : null);
@@ -79,9 +91,12 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
 
   async function paraATela(c) {
     const f = FRASES[c.acao], diz = (t) => fraseEm(idioma(c.pessoa), t), card = c.card == null ? null : await lerCard(banco, c.card), d = c.dados;
+    // O que o texto sozinho não diz: para quem vale a preferência, que parte muda, e que a tarefa pausada volta a andar.
+    const vai = { vale: c.acao === "lembrar" ? d.vale : null, parte: c.acao === "mudar" && card?.estado === "spec-para-aprovar" ? (d.etapa === "design" ? "tela" : "plano") : null,
+      retoma: c.acao === "retomar" || (c.acao === "mudar" && card?.estado === "travou" && card.motivo === PARADO_PELO_DONO) };
     return {
-      id: c.id, tipo: c.acao, numero: c.card, titulo: card?.titulo ?? null, pergunta: diz(f.pergunta(c)),
-      texto: d.texto ?? null,
+      id: c.id, tipo: c.acao, numero: c.card, titulo: card ? soVisivel(card.titulo) : null, pergunta: diz(f.pergunta(c, vai)),
+      texto: d.texto ?? null, ...vai,
       respostas: DA_DUVIDA.includes(c.acao) ? Object.entries(d.respostas).map(([pergunta, resposta]) => ({ pergunta, resposta })) : [],
       tarefas: (d.tarefas ?? []).map((t) => ({ titulo: t.titulo, pedido: t.pedido, repo: t.repo ?? null, modo: t.nivel ?? null })),
       plano: c.acao === "aprovar" ? { versao: c.marca.slice(0, 12) } : null,
@@ -95,8 +110,8 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
    * Grava o pedido e devolve { id, nova, tela }. O mesmo pedido de novo é o mesmo cartão. Outro texto para a mesma ação e tarefa troca o
    * cartão por um novo, com outro id: o que o dono tem na tela nunca muda por baixo do dedo dele.
    */
-  async function propor({ pessoa, agente, conversa, acao, card = null, dados = {} }) {
-    const marca = await marcaDe(acao, card);
+  async function propor({ pessoa, agente, conversa, acao, card = null, dados: crus = {} }) {
+    const dados = limpar(crus), marca = await marcaDe(acao, card);
     const { rows } = await banco.consultar("select * from esteira_confirmacoes where decidida is null and pessoa = $1 and agente = $2 and conversa is not distinct from $3::uuid and acao = $4 and card is not distinct from $5::bigint",
       [pessoa, agente, conversa, acao, card]);
     // A preferência não é de tarefa nenhuma: cada texto é um cartão.
@@ -111,9 +126,10 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
   }
 
   /** Cria uma tarefa do chat: `t` é { titulo, pedido, repo, nivel, escolha }, e `pedido` já é o texto inteiro que o card recebe. */
-  async function nascer({ pessoa, agente, conversa, turno = null }, t) {
+  async function nascer({ pessoa, agente, conversa, turno = null, rotina = null }, crua) {
+    const t = limpar(crua);
     const { card } = await escrever("/api/esteira/criar", { agente, repo: t.repo ?? null, pedido: t.pedido, ...(t.escolha ?? {}) }, { dono: pessoa, doChat: { origem: conversa, nivel: t.nivel ?? null } });
-    await evento(banco, card.numero, "origem", { conversa, turno, pedido: t.resumo ?? t.pedido }).catch(() => {});
+    await evento(banco, card.numero, "origem", { conversa, turno, pedido: t.resumo ?? t.pedido, ...(rotina && { rotina }) }).catch(() => {});
     return card;
   }
 
@@ -129,11 +145,11 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
     catch (e) { await banco.consultar("update esteira_confirmacoes set dados = $2 where id = $1", [c.id, JSON.stringify({ ...d, tarefas: faltam })]); throw e; }
   }
 
-  /** O dono decidiu. Quem chama já provou que é ele: a sessão da tela com csrf, ou o toque no botão do bot dele. */
-  async function decidir({ pessoa, id, sim }) {
-    if (typeof id !== "string" || !UUID.test(id) || typeof sim !== "boolean") throw erro(400, "Confirmação inválida.");
+  /** O dono decidiu. Quem chama já provou que é ele: a sessão da tela com csrf, ou o toque no botão do bot dele. `conversa`: a que ele tem aberta; null só no Telegram. */
+  async function decidir({ pessoa, id, sim, conversa }) {
+    if (typeof id !== "string" || !UUID.test(id) || typeof sim !== "boolean" || (conversa !== null && (typeof conversa !== "string" || !UUID.test(conversa)))) throw erro(400, "Confirmação inválida.");
     const c = linha((await banco.consultar("select * from esteira_confirmacoes where id = $1 and pessoa = $2 and decidida is null", [id, pessoa])).rows[0]);
-    if (!c || !chatLigado(raiz, c.agente)) throw erro(409, NAO_VALE);
+    if (!c || c.conversa !== (conversa?.toLowerCase() ?? null) || !chatLigado(raiz, c.agente)) throw erro(409, NAO_VALE);
     if (!sim) { await fechar(c.id, "nao"); return { sim: false, acao: c.acao, numero: c.card, agente: c.agente, texto: fraseEm(idioma(pessoa), "Certo, não fiz.") }; }
     if (agora() - new Date(c.criada).getTime() >= VALE_MS) { await fechar(c.id, "caiu"); throw erro(409, NAO_VALE); }
     if (c.marca !== await marcaDe(c.acao, c.card)) { await fechar(c.id, "caiu"); throw erro(409, MUDOU); }
