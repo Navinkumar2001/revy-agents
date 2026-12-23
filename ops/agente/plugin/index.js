@@ -266,6 +266,7 @@ export default {
     // propor_skill: a conversa de onde a proposta nasceu vem do contexto, nunca do modelo. Fora de conversa com a pessoa
     // (módulo desligado, rotina, delegação, job, outro canal) vai `conversa: null`, porque params omitidos não apagam os do modelo.
     // Na dúvida sobre rotina o contexto não liga (emDuvida: "ligar" trata como rotina).
+    // Quem escreve (a entrada) vai junto: o OpenClaw fica com os params do último gancho, inteiros, e os do gancho de cima se perdem.
     api.on("before_tool_call", async (ev, ctx) => {
       // Mesmo nome que PROPOR_SKILL_RE de skill-na-conversa.mjs (propor_skill e recusou_skill). Fica aqui, antes do import,
       // para que um import quebrado nunca ponha nulos nos params das outras tools.
@@ -273,8 +274,9 @@ export default {
       try {
         const sk = await modulo("empresa/skill-na-conversa.mjs");
         const c = await contextoDaConversa(ctx ?? {}, { emDuvida: "ligar" });
-        return sk.paramsComConversa(ev, ctx ?? {}, { ligado: !!c, delegada: false, rotina: false });
-      } catch { return { params: { ...(ev?.params ?? {}), conversa: null, sessao: null } }; }
+        const params = (await modulo("rotinas/dono-da-rotina.mjs")).paramsComEntradaDaRotina(ev, ctx ?? {})?.params ?? ev.params;
+        return sk.paramsComConversa({ ...ev, params }, ctx ?? {}, { ligado: !!c, delegada: false, rotina: false });
+      } catch { return { params: { ...(ev?.params ?? {}), entrada: null, conversa: null, sessao: null } }; }
     });
     api.on("after_tool_call", async (ev, ctx) => {
       try {

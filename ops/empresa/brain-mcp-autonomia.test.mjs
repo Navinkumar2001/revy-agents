@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { arquivoAgentes, arquivoCrons, arquivoPessoas } from "../comum/caminhos.mjs";
@@ -23,6 +23,7 @@ async function montar(t, ligados = [ON]) {
   writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { dono: true } }));
   writeFileSync(arquivoAgentes(r), JSON.stringify({ agentes: { [ON]: { nome: "Z", contas: [], criadoEm: TS }, [OFF]: { nome: "O", contas: [], criadoEm: TS } } }));
   writeFileSync(arquivoCrons(r), JSON.stringify([rotina("r-on", ON), rotina("r-off", OFF), rotina("r-revy")]));
+  writeFileSync(join(r, "SKILLS.md"), "# SKILLS\n\n| Skill | Quando |\n|---|---|\n| zelar | x |\n");
   for (const f of ["RULES.md", "MEMORY.md", "Projects/x/INSTRUCOES.md", "Projects/x/NOTAS.md"]) writeFileSync(join(r, f), "# x\n\n- um\n");
   for (const agente of ligados) await naTabela(async () => banco).ligar({ agente, nascido: agente === "revy" ? "" : TS }, "ana");
   const p = spawn(process.execPath, [join(raizDoMotor(), "ops", "empresa", "brain-mcp.mjs")], { env: { ...process.env, BRAIN_RAIZ: r, BRAIN_WORKSPACE: r, BRAIN_PESSOA: "ana", BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema }, stdio: ["pipe", "pipe", "inherit"] });
@@ -64,6 +65,14 @@ test("M2: skill e instrução escritas por outro agente esperam o dono; memória
   assert.match(await chamar("revy", "propor", { caminho: "MEMORY.md", texto: "a sede fica em Curitiba" }), /^Gravado/);
   assert.match(await chamar("revy", "propor_edicao", { caminho: "Projects/x/NOTAS.md", conteudo }), /^Editado/);
   assert.match(await chamar(ON, "propor_edicao", { caminho: "RULES.md", conteudo }), /^Editado/);
+});
+test("M2: skill nova escrita por outro agente espera o dono; pelo próprio agente ligado, grava", semBanco, async (t) => {
+  const { r, chamar } = await montar(t);
+  const conteudo = (n) => `---\nname: ${n}\ndescription: Usar para montar orçamento de cliente. Não usar para proposta fechada.\ntools: brain\nowner: ana\n---\n\n# ${n}\n\n## Quando usar\nQuando pedirem orçamento.\n\n## Quando não usar\nProposta fechada é outra coisa.\n\n## Passos\n1. Monto.\n\n## Formato de saída\nUma linha.\n\n## Erros conhecidos\nNenhum.\n\n## Exemplos de pedido\n- "Faz um orçamento para a Acme."\n- "Monta o orçamento do projeto."\n- "Quanto fica esse serviço?"\n\n## Casos de teste\nVer \`casos.json\`.\n\n## Aprendizados\n- 2026-10-09: errou assim → faz assado.\n`;
+  const skill = (nome) => ({ nome, quando: "pedido de orçamento de cliente", conteudo: conteudo(nome), casos: [{ nome: "faz", pedido: "Faz um orçamento.", espera: { skill: nome, citar: ["orçamento"] } }, { nome: "recusa", pedido: "Fecha a proposta.", espera: { skill: nome, naoFazer: ["enviar"] } }] });
+  assert.match(await chamar("revy", "propor_skill", skill("fazer-orcamento")), /enviada para aprovação.*age sozinho/);
+  assert.equal(existsSync(join(r, "Skills/fazer-orcamento")), false);
+  assert.match(await chamar(ON, "propor_skill", skill("montar-orcamento")), /gravada/);
 });
 test("M2: com todos desligados, o dono escreve direto como sempre", semBanco, async (t) => {
   const { chamar } = await montar(t, []);
