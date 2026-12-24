@@ -19,8 +19,16 @@ const T = Date.parse('2026-11-11T15:00:00Z');
 const sem = { skip: !CHROME, timeout: 90_000 };
 const VOZ = { nome: 'Jarvis', modo: 'debochado', voz: 'Charon', paciencia: 'normal', sensibilidade: 'normal', respostas: 'curtas', camadas: { agenda: true, email: true, projetos: true } };
 
+// t.after roda na ordem do registro, e aqui a limpeza precisa ser ao contrário: página, servidor e só então a pasta.
+// Com a pasta apagada antes, a página ia para /entrar e o servidor não fechava mais.
+const limpezas = new WeakMap();
+function aoFim(t, limpar) {
+  if (!limpezas.has(t)) { const pilha = []; limpezas.set(t, pilha); t.after(async () => { while (pilha.length) await pilha.pop()(); }); }
+  limpezas.get(t).push(limpar);
+}
+
 async function subir(t, { modulos = { voz: true }, voz } = {}) {
-  const raiz = await mkdtemp(join(tmpdir(), 'voz-perfil-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
+  const raiz = await mkdtemp(join(tmpdir(), 'voz-perfil-')); aoFim(t, () => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos, ...(voz && { voz }) }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: { dono: true } }));
@@ -28,7 +36,7 @@ async function subir(t, { modulos = { voz: true }, voz } = {}) {
   const conversas = { donaDe: async () => null, registrar: async () => ({}), listar: async () => [] };
   const push = { avisar: async () => ({}), chavePublica: () => 'k' };
   const s = criarServidor({ raiz, senha: 'x', agora: () => T, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, conversas, push, env: {} });
-  await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => { s.closeAllConnections(); return new Promise((ok) => s.close(ok)); });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); aoFim(t, () => { s.closeAllConnections(); return new Promise((ok) => s.close(ok)); });
   return { raiz, url: `http://127.0.0.1:${s.address().port}`, rebaixar: () => writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: {} })) };
 }
 let navegadorUnico;
@@ -40,7 +48,7 @@ async function abrir(t, { pessoa = 'ana', largura = 1440, altura = 900, rotas = 
   if (pessoa === 'bia') await srv.rebaixar();
   navegadorUnico ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await navegadorUnico.newContext({ viewport: { width: largura, height: altura }, locale: 'pt-BR', reducedMotion: 'reduce' });
-  t.after(() => ctx.close());
+  aoFim(t, () => ctx.close());
   await ctx.addCookies([{ name: nome, value: valor, url: srv.url }]);
   if (permissao) await ctx.addInitScript((v) => { Object.defineProperty(Notification, 'permission', { get: () => v }); Notification.requestPermission = async () => v; }, permissao);
   const p = await ctx.newPage();
