@@ -6,6 +6,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFil
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { ambienteDoPerfil, argumentosDoGateway, prepararPerfilDoCaso } from "../skills/skills-qualidade.mjs";
@@ -42,8 +43,9 @@ function montarWorkspace(t, { cliente, modelo, env = "", pessoas = { ana: { dono
   return ws;
 }
 
-function rodarGateway(t, { cliente, modelo, env, pessoas, ambienteExtra = {}, args = [], openclawFalso = false, motor = raizDoMotor(), comWorkspace = true }) {
+function rodarGateway(t, { cliente, modelo, env, pessoas, ambienteExtra = {}, args = [], openclawFalso = false, motor = raizDoMotor(), comWorkspace = true, naCasa = () => {} }) {
   const casa = pastaTemp(t, "casa-");
+  naCasa(casa);
   const ws = montarWorkspace(t, { cliente, modelo, env, pessoas });
   const caminhos = [dirname(process.execPath)];
   if (openclawFalso) {
@@ -235,4 +237,21 @@ test("--validador: valida a config que o --so-config escreveu no perfil, pelo Op
   assert.match(recusa.erro, /invalido: Unrecognized key/);
   // O validador não gera a config: a inválida continua lá.
   assert.equal(readFileSync(config, "utf8"), '{"invalido":true}');
+});
+
+test("gateway.sh: a subida solta a trava de plugins de um gateway que morreu, antes de chamar o openclaw", { skip: PULAR }, (t) => {
+  const banco = (casa) => join(casa, ".openclaw-teste-x", "state", "openclaw.sqlite");
+  const naCasa = (casa) => {
+    mkdirSync(dirname(banco(casa)), { recursive: true });
+    const db = new DatabaseSync(banco(casa));
+    db.exec("create table state_leases (scope text, lease_key text, owner text, expires_at integer, payload_json text, created_at integer)");
+    db.prepare("insert into state_leases values ('core:plugin-lifecycle', 'global', 'morto', ?, null, 1000)").run(Date.now() + 300_000);
+    db.close();
+  };
+  const r = rodarGateway(t, { cliente: { perfil: "teste-x" }, openclawFalso: true, naCasa });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /OPENCLAW-FALSO --profile teste-x gateway/);
+  assert.match(r.stderr, /trava de plugins .* foi solta/);
+  const db = new DatabaseSync(banco(r.casa), { readOnly: true });
+  try { assert.equal(db.prepare("select count(*) as n from state_leases").get().n, 0); } finally { db.close(); }
 });
