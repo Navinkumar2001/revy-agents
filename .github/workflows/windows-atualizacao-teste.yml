@@ -8,11 +8,16 @@ on:
       rodada:
         description: Rodada do desktop-release que montou o instalador novo
         required: true
+      interromper:
+        description: Em vez da atualização, corta a primeira subida do gateway em vários instantes
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
 jobs:
   windows:
+    if: ${{ !inputs.interromper }}
     # A segunda máquina tem as ferramentas do Git no PATH, de outra versão das que vão no app.
     strategy:
       fail-fast: false
@@ -51,3 +56,28 @@ jobs:
           path: desktop/dist/teste-windows
           if-no-files-found: ignore
           retention-days: 7
+  # O PC desligado, ou o app caído, no meio da primeira subida do gateway: ele tem de voltar sozinho (desktop/windows-gateway-interrompido.mjs).
+  interrompido:
+    if: ${{ inputs.interromper }}
+    strategy:
+      fail-fast: false
+      matrix:
+        atraso: [0, 250, 500, 750]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: nova
+          run-id: ${{ inputs.rodada }}
+          github-token: ${{ github.token }}
+      - run: npm install --prefix libs --no-audit --no-fund playwright-core
+      - run: node desktop/windows-gateway-interrompido.mjs "$(dirname "$(find nova -name latest.yml)")" libs ${{ matrix.atraso }}
