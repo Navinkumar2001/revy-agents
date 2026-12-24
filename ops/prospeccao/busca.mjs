@@ -18,6 +18,8 @@ import { inserirLead, jaVistos, listarLeads, mudarLead } from "./leads.mjs";
 import { lerListas, lerNicho } from "./nichos.mjs";
 import { iso, normalizar } from "./regras.mjs";
 
+// Presa pelo digest: a imagem lê a internet dentro do servidor, e uma troca no Docker Hub não pode entrar sozinha.
+const IMAGEM = "gosom/google-maps-scraper:v1.30.1@sha256:f77e7ca726750bf46dfad9a1e4713d52dcd7870afcec3e834f2859fa8eb8a05a";
 const GEO = /^(-?\d{1,2}(?:\.\d{1,8})?),(-?\d{1,3}(?:\.\d{1,8})?)$/;
 // `<projetoBanco>-busca-<id>`: o projeto separa as instalações que dividem um Docker (ids de cada banco se repetem).
 const NOME = /^[a-z0-9][a-z0-9_-]*-busca-\d+$/;
@@ -43,7 +45,7 @@ export function comandoGosom({ pasta, geo, profundidade, nome }) {
     cmd: "docker",
     args: [
       "run", "--rm", "--name", nome, "-v", "gmaps-pw-cache:/opt", "-v", `${pasta}:/work`,
-      "gosom/google-maps-scraper", "-input", "/work/queries.txt", "-results", "/work/out.csv", "-lang", "pt",
+      IMAGEM, "-input", "/work/queries.txt", "-results", "/work/out.csv", "-lang", "pt",
       "-geo", geo, "-depth", String(profundidade),
     ],
   };
