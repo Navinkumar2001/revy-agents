@@ -8,6 +8,7 @@
 //
 // `embutido`: sem o campo de busca próprio (a tela que usa já tem busca e catálogo, e mostra o componente num diálogo).
 // "Buscar outro" e "Ligar outro" viram "Voltar aos apps" e "Concluir" e chamam `aoFechar`.
+import { ocupar } from './espera.mjs';
 import { tx } from './idioma.mjs';
 const SUGESTOES = [tx('Notion'), tx('Slack'), tx('Trello'), 'HubSpot'];
 
@@ -40,10 +41,9 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
   const dizer = (texto, erro = false) => { msg.textContent = texto ?? ''; msg.classList.toggle('erro', erro); };
   const mostrar = (...filhos) => { palco.replaceChildren(...filhos); atalhos.hidden = filhos.length > 0; };
   const limpar = () => { esperando = null; mostrar(); dizer(''); campo.value = ''; if (embutido) aoFechar(); else campo.focus(); };
-  const seguro = (b, fn) => async () => {
-    b.disabled = true; dizer('');
-    try { await fn(); } catch (e) { dizer(e.message || tx('Não foi possível concluir.'), true); }
-    b.disabled = false;
+  const seguro = (b, fn, frase = tx('Conectando…')) => () => {
+    dizer('');
+    return ocupar(b, frase, async () => { try { await fn(); } catch (e) { dizer(e.message || tx('Não foi possível concluir.'), true); } });
   };
 
   async function procurar() {
@@ -152,7 +152,7 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
     const ok = botao('primary-button', tx('Confirmar')), nao = botao('text-button', tx('Cancelar')), acoes = el('div', 'ligar-acoes');
     ok.hidden = !n; acoes.append(ok, nao);
     ok.addEventListener('click', seguro(ok, async () => { await api('/api/fontes/confirmar', { id: r.id }); await aoLigar(r.id); pronto({ ...r, marca: f.marca ?? r.marca }); }));
-    nao.addEventListener('click', seguro(nao, async () => { await api('/api/fontes/descartar', { id: r.id }); limpar(); }));
+    nao.addEventListener('click', seguro(nao, async () => { await api('/api/fontes/descartar', { id: r.id }); limpar(); }, tx('Cancelando…')));
     c.append(marca(f.nome || r.nome, f.marca ?? r.marca), txt, ...(n ? [lista] : []), acoes);
     mostrar(c); (n ? ok : nao).focus();
   }

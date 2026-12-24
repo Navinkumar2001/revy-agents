@@ -289,6 +289,30 @@ test('decisão que falha: a linha fica, os botões voltam e o erro aparece', { s
   assert.equal(await p.locator('#espera .aviso button[data-d=aceitar]').isDisabled(), false);
 });
 
+test('decidir mostra o anel no botão até o servidor responder, e o clique duplo manda uma vez só', { skip: !CHROME, timeout: 60000 }, async t => {
+  const comum = { id: 'ap3', agente: 'financas', caminho: 'telegram', titulo: 'Pagar?', criado: Date.now() - 60000, expira: Date.now() + 3600000 };
+  const review = { ...comum, id: 'ap4', tipo: 'review', titulo: 'x', detalhes: [['PR', '#1 de ana']], review: { corpo: 'Olhei.', comentarios: [] } };
+  let soltar, posts = 0;
+  const p = await subir(t, { rotas: async ctx => {
+    await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [comum, review] } }));
+    await ctx.route('**/api/aprovacoes/decidir', async r => { posts++; await new Promise(ok => { soltar = ok; }); await r.fulfill({ status: 409, json: { erro: 'Não deu.' } }); });
+  } });
+  const linha = p.locator('#espera .aviso').first(), b = linha.locator('button[data-d=aceitar]');
+  await b.click();
+  await linha.locator('button[aria-busy=true] .anel').waitFor();
+  assert.equal(await b.isDisabled(), true); assert.equal(await linha.locator('button[data-d=recusar]').isDisabled(), true);
+  await b.click({ force: true }).catch(() => {});
+  soltar(); await linha.locator('.erro').waitFor();
+  await p.waitForFunction(() => !document.querySelector('#espera [aria-busy=true]'));
+  assert.equal(await b.textContent(), 'Aceitar'); assert.equal(await b.isDisabled(), false); assert.equal(posts, 1);
+
+  const doReview = p.locator('#espera .aviso').nth(1);
+  await doReview.locator('button[data-ver]').click();
+  await p.locator('dialog[open] .rev-pop-pri').click();
+  await doReview.locator('button[data-ver][aria-busy=true] .anel').waitFor();
+  soltar(); await doReview.locator('.erro').waitFor(); assert.equal(posts, 2);
+});
+
 test('aside: pedido feito na conversa do painel leva à conversa em vez de decidir por POST', { skip: !CHROME, timeout: 60000 }, async t => {
   let posts = 0;
   const pedido = { id: 'ap3', agente: 'financas', caminho: 'painel', sessao: 'sess-9', titulo: 'Pagar?', criado: Date.now() - 60000, expira: Date.now() + 3600000 };

@@ -2,6 +2,7 @@
 // desenho de Novo agente. Só o dono chega aqui. O DOM sai de createElement/textContent: nada que venha do servidor vira HTML.
 import { tx } from './idioma.mjs';
 import { mostrarAviso } from '/toast.mjs';
+import { ocupar } from '/espera.mjs';
 import { mostrarPersonagem } from '/personagens.mjs';
 import { csrfDaRede, pegarRapido } from '/pegar-rapido.mjs';
 import {
@@ -428,13 +429,11 @@ $('apagar').addEventListener('click', () => { $('apagar-t').textContent = tx`Apa
 $('apagar-nao').addEventListener('click', () => { confirmarApagar(false); $('apagar').focus(); });
 $('apagar-sim').addEventListener('click', async () => {
   const id = aberta;
-  $('apagar-sim').disabled = true;
   try {
-    await pedir('/api/rotinas/remover', { id });
+    await ocupar($('apagar-sim'), tx('Apagando…'), () => pedir('/api/rotinas/remover', { id }));
     dados.rotinas = dados.rotinas.filter((x) => x.id !== id); dados.eventos = dados.eventos.filter((x) => x.id !== id);
     $('dlg-detalhes').close(); foco = null; voltar(); mostrarAviso(tx('Rotina apagada.'), { ms: 4000 });
   } catch (e) { $('dlg-detalhes').close(); mostrarErro(tx`Não deu para apagar: ${semPonto(e.message)}.`); }
-  $('apagar-sim').disabled = false;
 });
 
 // ---- leitura ----
