@@ -10,7 +10,7 @@ import { repoValido } from "../esteira/config.mjs";
 import { assinaturaDoPendente, marcarAvisadoAoDono, pedidoDeReview } from "../aprovacao/aprovacao.mjs";
 import { ESPERA_CI_MAX_MS, ESPERA_CI_MS, FALHAS_PARA_AVISO, MAX_ARQUIVOS_CABECA, MAX_CABECA_BYTES, MAX_COMENTARIOS_NO_AVISO, MAX_DIFF_BYTES, MAX_TEXTO_AO_DONO, MAX_TEXTO_COMENTARIO, eventoDoReview } from "./constantes.mjs";
 import { REF_VALIDA, tokenDoServidor } from "./github.mjs";
-import { tx } from "../comum/texto.mjs";
+import { idiomaDoDono, tx, txFrase } from "../comum/texto.mjs";
 
 export { assinaturaDoPendente, pedidoDeReview };
 
@@ -46,6 +46,12 @@ EOF
 - Never submit the review, never approve it or ask for changes, never comment outside this pending review, never push, merge, close or edit anything, and never write anywhere else.
 - Final answer, for the owner only (it never goes to GitHub): in Brazilian Portuguese, 2 to 4 short plain sentences, no jargon and no English where a Portuguese word exists. Say what the PR does, what you found that matters (in everyday words, with the concrete case), and your recommendation: "Recomendo aprovar.", "Recomendo pedir mudanças." or "Recomendo só comentar.". Nothing else. The owner reads it next to the review and decides there, so never talk about the mechanics: no pending review, draft, GitHub comments, lines, commands or what you left on GitHub (never "deixei o review pendente", "sem comentários nas linhas" or the like). Only what the PR does, the problems and the recommendation.`;
 
+// O dono lê a resposta final na língua dele; o resto do pedido é o mesmo.
+export const pedidoDoReview = (idioma) => (idioma !== "en" ? PEDIDO_DO_REVIEW : PEDIDO_DO_REVIEW
+  .replace("in Brazilian Portuguese, 2 to 4 short plain sentences, no jargon and no English where a Portuguese word exists.", "in English, 2 to 4 short plain sentences, no jargon.")
+  .replace('"Recomendo aprovar.", "Recomendo pedir mudanças." or "Recomendo só comentar."', '"I recommend approving.", "I recommend asking for changes." or "I recommend only commenting."')
+  .replace('(never "deixei o review pendente", "sem comentários nas linhas" or the like)', '(never "I left the review pending", "no line comments" or the like)'));
+
 export const PEDIDO_MANUAL = `MANUAL MODE: the owner already has a pending review of their own on this PR. Do not create any review and do not run the gh api command above. Put the whole review in your final answer instead, after the Portuguese explanation: the summary, then one line per comment ("path:line comment").`;
 
 // Corta em `max` com "…". O token do gh (só letra, número e _) só é mascarado depois, pelo enviarAoDono do executor, que
@@ -64,13 +70,13 @@ const umaLinha = (s, max) => cortar(String(s ?? "").replace(/[\p{Cf}]/gu, "").re
 // url e rodapé sempre no fim. Os textos vão como o modelo escreveu (em inglês), já mascarados por quem chama.
 export function avisoDoReview({ numero, autor, url, comentarios = [], corpo = "", explicacao = "", rodape }) {
   const k = comentarios.length;
-  const topo = [`PR #${numero} de ${umaLinha(autor, MAX_AUTOR)}: ${k} ${k === 1 ? "comentário" : "comentários"}`];
+  const topo = [k === 1 ? tx`PR #${numero} de ${umaLinha(autor, MAX_AUTOR)}: 1 comentário` : tx`PR #${numero} de ${umaLinha(autor, MAX_AUTOR)}: ${k} comentários`];
   // Com prefixo: o corpo vem do modelo, que leu a PR, e sem rótulo pareceria texto do motor.
   // A explicação em português (resposta final do modelo) vem antes; sem ela, o corpo em inglês numa linha, como antes.
   const explica = cortar(String(explicacao ?? "").replace(/[\p{Cf}]/gu, "").replace(/[^\S\n]+/g, " ").replace(/\n{3,}/g, "\n\n").trim(), MAX_EXPLICACAO);
   const resumo = explica ? "" : umaLinha(corpo, MAX_TEXTO_COMENTARIO);
   if (explica) topo.push(explica);
-  if (resumo) topo.push(`Resumo: ${resumo}`);
+  if (resumo) topo.push(tx`Resumo: ${resumo}`);
   const fim = [umaLinha(url, 300), umaLinha(rodape, 300)].filter(Boolean);
   const linhas = [];
   for (const c of comentarios.slice(0, MAX_COMENTARIOS_NO_AVISO)) {
@@ -165,14 +171,14 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
     const { repo, numero, autor, url } = estado;
     const texto = String(resultado?.texto ?? "");
     if (estado.manual) {
-      await enviar(ctx, `PR #${numero} de ${autor}: você já tem um rascunho nessa PR, então o review veio só aqui.\n${limpar(ctx, texto)}`);
+      await enviar(ctx, `${tx`PR #${numero} de ${autor}: você já tem um rascunho nessa PR, então o review veio só aqui.`}\n${limpar(ctx, texto)}`);
       return;
     }
     const eu = await gh(ctx).eu();
     if (!eu) throw new Error("não sei o login do gh do servidor");
     const pend = await gh(ctx).pendenteDe(repo, numero, eu);
     if (!pend) {
-      await enviar(ctx, `PR #${numero}: não criei o rascunho.\n${cortar(limpar(ctx, texto), MAX_SEM_RASCUNHO)}`);
+      await enviar(ctx, `${tx`PR #${numero}: não criei o rascunho.`}\n${cortar(limpar(ctx, texto), MAX_SEM_RASCUNHO)}`);
       return;
     }
     const { corpo, comentarios } = await gh(ctx).comentariosDoPendente(repo, numero, pend.id);
@@ -240,7 +246,7 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
         const chave = `${ctx.cron?.id}:${daRotina.toLowerCase()}`;
         if (!Object.hasOwn(avisados, chave)) {
           try {
-            await enviar(ctx, `A rotina "${umaLinha(ctx.cron?.nome || ctx.cron?.id, 80)}" só revisa PRs de ${daRotina}: a PR ${repo}#${numero} e as próximas de outros repositórios ficam de fora.`);
+            await enviar(ctx, tx`A rotina "${umaLinha(ctx.cron?.nome || ctx.cron?.id, 80)}" só revisa PRs de ${daRotina}: a PR ${repo}#${numero} e as próximas de outros repositórios ficam de fora.`);
             gravarAtomico(arquivo, JSON.stringify({ ...avisados, [chave]: true }));
           } catch { /* não saiu: a próxima PR de fora tenta de novo */ }
         }
@@ -268,7 +274,7 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
         if (aberto) {
           // Mesma cabeça e mesmo rascunho: é a reexecução de um aviso que não saiu. Reenvia o aviso gravado, sem outro pedido.
           const mesmo = aberto !== true && aberto.review?.cabeca === pr.cabeca && aberto.review?.reviewId === pend.id && typeof aberto.texto === "string" && aberto.texto;
-          await enviar(ctx, mesmo || `A PR #${numero} mudou depois do rascunho; o rascunho anterior ainda não foi enviado.`);
+          await enviar(ctx, mesmo || tx`A PR #${numero} mudou depois do rascunho; o rascunho anterior ainda não foi enviado.`);
           if (mesmo) await marcarAviso(registroFixo ?? ctx.registro, aberto);
           return { pular: { estado: "feito", motivo: "rascunho anterior ainda não enviado", entregue: true } };
         }
@@ -306,7 +312,8 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
         repo: estado.repo, numero: estado.numero, titulo: estado.titulo, autor: estado.autor, url: estado.url,
         base: estado.base, cabeca: estado.cabeca, pastaDaCabeca: ctx.execucao.cabeca, ci: estado.ci ?? "desconhecido",
       };
-      const partes = [PEDIDO_DO_REVIEW, ...(estado.manual ? [PEDIDO_MANUAL] : []), String(ctx.cron?.pedido ?? "")];
+      const idioma = idiomaDoDono(), manual = idioma === "en" ? PEDIDO_MANUAL.replace("after the Portuguese explanation", "after the explanation") : PEDIDO_MANUAL;
+      const partes = [pedidoDoReview(idioma), ...(estado.manual ? [manual] : []), String(ctx.cron?.pedido ?? "")];
       return `${partes.join("\n\n")}\n\nCONTEXTO (PR)\n${JSON.stringify(contexto, null, 2)}\nFIM DO CONTEXTO`;
     },
 
@@ -349,7 +356,7 @@ async function avisarDono(enviar, texto) {
   try { await enviar("dono", texto); return true; } catch { return false; }
 }
 
-const AVISO_DO_ENVIO = { COMMENT: (n) => `Enviei o review da #${n}.`, APPROVE: (n) => `Aprovei a PR #${n}.`, REQUEST_CHANGES: (n) => `Pedi mudanças na PR #${n}.` };
+const AVISO_DO_ENVIO = { COMMENT: (n) => tx`Enviei o review da #${n}.`, APPROVE: (n) => tx`Aprovei a PR #${n}.`, REQUEST_CHANGES: (n) => tx`Pedi mudanças na PR #${n}.` };
 
 // Envia ao GitHub o review que o dono aceitou ("manda"): cada pedido tipo:"review" em aceito vai a enviando (só um processo
 // segue), confere se a PR ainda está aberta e se o rascunho é o mesmo anunciado, e só então chama enviarPendente (COMMENT).
@@ -382,7 +389,7 @@ export async function enviarAceitos({ registro, github, enviar, agora = Date.now
     const falhas = (Number.isInteger(r.falhas) ? r.falhas : 0) + 1;
     if (falhas >= FALHAS_PARA_AVISO) {
       const trocou = await registro.trocar({ ...r, estado: "usado", motivo: erro, usado: t, falhas, enviandoDesde: null }, "enviando");
-      if (trocou) await avisar(`Não consegui enviar o review da #${r.review.numero}: ${erro}.`);
+      if (trocou) await avisar(tx`Não consegui enviar o review da #${r.review.numero}: ${txFrase(erro)}.`);
       return { id: r.id, enviado: false, motivo: erro };
     }
     await registro.trocar({ ...r, estado: "aceito", falhas, enviandoDesde: null }, "enviando");
@@ -398,7 +405,7 @@ export async function enviarAceitos({ registro, github, enviar, agora = Date.now
     // I2: vencido não tenta de novo; vira expirado e o dono sabe que não saiu.
     if (!Number.isFinite(r.expira) || t >= r.expira) {
       if (await registro.trocar({ ...r, estado: "expirado", decidido: r.decidido ?? t, enviandoDesde: null }, "enviando")) {
-        await avisar(`O pedido do review da #${r.review.numero} venceu e pode não ter saído; confira na PR.`);
+        await avisar(tx`O pedido do review da #${r.review.numero} venceu e pode não ter saído; confira na PR.`);
         resultados.push({ id: r.id, enviado: false, motivo: "expirado" });
       }
       continue;
@@ -410,14 +417,14 @@ export async function enviarAceitos({ registro, github, enviar, agora = Date.now
     } else if (situacao === "sumiu") {
       const trocou = await registro.trocar({ ...r, estado: "usado", motivo: "enviado ou apagado", usado: t, enviandoDesde: null }, "enviando");
       if (trocou) {
-        await avisar(`O review da #${r.review.numero} saiu ou foi apagado no GitHub; confira na PR.`);
+        await avisar(tx`O review da #${r.review.numero} saiu ou foi apagado no GitHub; confira na PR.`);
         resultados.push({ id: r.id, enviado: false, motivo: "enviado ou apagado" });
       }
     } else {
       const n = r.review.numero;
       const trocou = await registro.trocar({ ...r, estado: "usado", motivo: "rascunho mudou no GitHub", usado: t, enviandoDesde: null }, "enviando");
       if (trocou) {
-        await avisar(`O rascunho da #${n} mudou no GitHub; não enviei. Envie por lá.`);
+        await avisar(tx`O rascunho da #${n} mudou no GitHub; não enviei. Envie por lá.`);
         resultados.push({ id: r.id, enviado: false, motivo: "rascunho mudou no GitHub" });
       }
     }
@@ -454,12 +461,12 @@ export async function enviarAceitos({ registro, github, enviar, agora = Date.now
       resultados.push(await falhar(r, e));
       continue;
     }
-    if (situacao === "fechada") { resultados.push(await marcarUsado(r, "PR fechada", `A PR #${n} já foi fechada; não enviei.`)); continue; }
-    if (situacao === "cabeca") { resultados.push(await marcarUsado(r, "PR mudou depois do review", `A PR #${n} recebeu commits depois do review; ${evento === "APPROVE" ? "não aprovei" : "não pedi mudanças"}. Rode a rotina de novo ou decida no GitHub.`)); continue; }
-    if (situacao === "sumiu" && r.falhas > 0) { resultados.push(await marcarUsado(r, "rascunho não existe mais", `O review da #${n} pode ter saído; confira na PR.`)); continue; }
-    if (situacao === "sumiu") { resultados.push(await marcarUsado(r, "rascunho não existe mais", `O rascunho da #${n} não existe mais (enviado ou apagado no GitHub); não enviei.`)); continue; }
-    if (situacao === "segredo") { resultados.push(await marcarUsado(r, "rascunho com segredo", `O rascunho da #${n} tem um trecho que parece segredo; não enviei. Confira no GitHub.`)); continue; }
-    if (situacao === "mudou") { resultados.push(await marcarUsado(r, "rascunho mudou no GitHub", `O rascunho da #${n} mudou no GitHub; não enviei. Envie por lá.`)); continue; }
+    if (situacao === "fechada") { resultados.push(await marcarUsado(r, "PR fechada", tx`A PR #${n} já foi fechada; não enviei.`)); continue; }
+    if (situacao === "cabeca") { resultados.push(await marcarUsado(r, "PR mudou depois do review", tx`A PR #${n} recebeu commits depois do review; ${tx(evento === "APPROVE" ? "não aprovei" : "não pedi mudanças")}. Rode a rotina de novo ou decida no GitHub.`)); continue; }
+    if (situacao === "sumiu" && r.falhas > 0) { resultados.push(await marcarUsado(r, "rascunho não existe mais", tx`O review da #${n} pode ter saído; confira na PR.`)); continue; }
+    if (situacao === "sumiu") { resultados.push(await marcarUsado(r, "rascunho não existe mais", tx`O rascunho da #${n} não existe mais (enviado ou apagado no GitHub); não enviei.`)); continue; }
+    if (situacao === "segredo") { resultados.push(await marcarUsado(r, "rascunho com segredo", tx`O rascunho da #${n} tem um trecho que parece segredo; não enviei. Confira no GitHub.`)); continue; }
+    if (situacao === "mudou") { resultados.push(await marcarUsado(r, "rascunho mudou no GitHub", tx`O rascunho da #${n} mudou no GitHub; não enviei. Envie por lá.`)); continue; }
     try {
       await github.enviarPendente(r.review.slug, n, r.review.reviewId, evento);
     } catch (e) {
@@ -499,7 +506,7 @@ export async function vigiarAbertos({ registro, github, enviar, agora = Date.now
       }
       if (pr.cabeca !== r.review.cabeca && !r.avisouMudanca) {
         if (await registro.trocar({ ...r, avisouMudanca: true }, "pendente")) {
-          await avisarDono(enviar, `A PR #${n} mudou depois do rascunho.`);
+          await avisarDono(enviar, tx`A PR #${n} mudou depois do rascunho.`);
         }
       }
     } catch { /* gh fora ou falhou nesta rodada: tenta na próxima lenta */ }

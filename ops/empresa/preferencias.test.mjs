@@ -412,3 +412,15 @@ test("anotarRecusaDeSkill: texto do modelo vira uma linha só, sem controle, e c
   const longa = anotarRecusaDeSkill({ raiz: montar(), pessoa: "chefe", texto: "a".repeat(1000), agora: AGORA });
   assert.equal(longa.length, MAX_LETRAS);
 });
+
+test("com a pessoa em inglês, a linha que ela lê sai em inglês; a marca do dado e o português seguem iguais", () => {
+  const r = montar();
+  mkdirSync(join(r, "config", "perfis"), { recursive: true });
+  writeFileSync(join(r, "config", "perfis", "ana.json"), JSON.stringify({ idioma: "en" }));
+  const saida = grava(r, "ana--financas", "short answers", "agente", "ana");
+  assert.equal(saida.split("\n")[0], "Anotei: short answers"); // o painel lê esta linha (ops/agente/passos.mjs)
+  assert.match(saida, /termine a resposta com uma linha só: Noted: short answers$/);
+  assert.match(grava(r, "ana--financas", "short answers", "agente", "ana"), /Não escreva a linha "Noted" desta vez/);
+  for (const texto of [contextoDePreferencias(r, "ana--financas"), contextoParaClaudeCode(r, "ana", "financas")]) { assert.match(texto, /"Noted: \.\.\."/); assert.doesNotMatch(texto, /Anotei/); }
+  assert.match(contextoDePreferencias(r, "chefe--financas"), /termine a resposta com a linha que a ferramenta devolveu: "Anotei: \.\.\."/);
+});

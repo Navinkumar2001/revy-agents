@@ -1,5 +1,6 @@
 // Rotina de agente vira conversa no painel: o lado do timer (abre a conversa e enfileira) e o do painel (roda no Claude
 // Code, grava a resposta e entrega). Claude Code, entrega e conversas falsos; um teste com o banco de verdade.
+import { idiomaDeTeste } from "../testes/idioma-de-teste.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -274,4 +275,12 @@ test("banco de verdade: a conversa da rotina nasce com o título, aparece primei
   assert.deepEqual(primeira.mensagens.map((m) => [m.role, m.texto, m.rotina?.nome ?? null]), [
     ["user", CRON.pedido, "Prospecção da manhã"], ["assistant", "Pronto.", null], ["user", "e os lembretes?", null], ["assistant", "Também.", null]]);
   assert.equal((await fila.ultimas(CRON.id, 1))[0].estado, "feito");
+});
+
+test("painel: a rotina que não terminou diz isso na conversa no idioma da pessoa dela", async (t) => {
+  idiomaDeTeste(t, { perfis: { [CRON.pessoa]: "en" } });
+  const p = painel(t, { enviarClaude: () => { throw Object.assign(new Error("busy"), { status: 409 }); } });
+  await p.chat.enfileirar(CRON, { agora: T });
+  await p.executor.tique(); p.andar(2 * 60_000); await p.executor.tique(); p.andar(60 * 60_000); await p.executor.tique();
+  assert.equal(p.conversas.todas.get(ID).mensagens.at(-1).texto, "_The routine didn't finish: busy. Write here to ask again._");
 });

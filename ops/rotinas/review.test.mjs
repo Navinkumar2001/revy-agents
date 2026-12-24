@@ -1,3 +1,4 @@
+import { idiomaDeTeste } from "../testes/idioma-de-teste.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -12,7 +13,7 @@ import { validarEntrega } from "./evento.mjs";
 import { criarExecutorDeRotinas } from "./executor-claude.mjs";
 import { filaEmMemoria } from "./fila.mjs";
 import { criarGitHub } from "./github.mjs";
-import { assinaturaDoPendente, avisoDoReview, enviarAceitos, entregaReview, pedidoDeReview, PEDIDO_DO_REVIEW, PEDIDO_MANUAL, RODAPE_DO_AVISO, vigiarAbertos } from "./review.mjs";
+import { assinaturaDoPendente, avisoDoReview, enviarAceitos, entregaReview, pedidoDeReview, pedidoDoReview, PEDIDO_DO_REVIEW, PEDIDO_MANUAL, RODAPE_DO_AVISO, vigiarAbertos } from "./review.mjs";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const SEGREDO = "segredo-do-env-123456";
@@ -1429,4 +1430,16 @@ test("CI pelo executor: rodando adia sem gastar tentativa nem chamar o claude; t
   assert.equal(chamadas.length, 1);
   assert.match(chamadas[0].texto, /"ci": "falhou"/);
   assert.equal((await fila.ultimas("r1", 5))[0].estado, "feito");
+});
+
+test("com o dono em inglês, o pedido do review e os avisos dele saem em inglês; as travas do pedido não mudam", async (t) => {
+  assert.equal(pedidoDoReview("pt"), PEDIDO_DO_REVIEW);
+  const en = pedidoDoReview("en");
+  assert.doesNotMatch(en, /Portuguese|Recomendo|deixei|sem coment/); assert.match(en, /for the owner only \(it never goes to GitHub\): in English, 2 to 4 short plain sentences, no jargon\. Say what/);
+  assert.match(en, /"I recommend approving\."/); assert.equal(en.slice(0, en.indexOf("- Final answer")), PEDIDO_DO_REVIEW.slice(0, PEDIDO_DO_REVIEW.indexOf("- Final answer")));
+  idiomaDeTeste(t, { perfis: { rui: "en" } });
+  assert.equal(avisoDoReview({ numero: 2, autor: "bo", url: "u", corpo: "Ship.", comentarios: [{ caminho: "a", linha: 1, texto: "x" }], rodape: "r" }), "PR #2 by bo: 1 comment\nSummary: Ship.\n- a:1 x\nu\nr");
+  const { ctx } = contexto(t, { github: falsoGitHub({ pr: { titulo: "Fix", autor: "mallory" } }) }), e = entrega(), prep = await e.preparar(ctx);
+  assert.ok((await e.pedido(ctx, prep.estado)).startsWith(en));
+  assert.doesNotMatch(await e.pedido(ctx, { ...prep.estado, manual: true }), /Portuguese/);
 });

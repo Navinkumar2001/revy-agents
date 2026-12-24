@@ -384,7 +384,7 @@ export function criarGuarda({ raiz, estado = estadoDoOpenClaw(), agora = () => D
         const teto = tetoDe(tetos(), agentId).usdPorDia;
         if (!(uso.pessoas[agentId]?.custoUsd >= teto)) return undefined;
         registrarErro(raiz, { pessoa: agentId, origem: "agente", tipo: "teto-dia", frase: "limite de gasto do dia atingido", agora: agora(), unico: true });
-        return { handled: true, reply: { text: FRASE_TETO_DIA } };
+        return { handled: true, reply: { text: fraseEm(idiomaDaPessoa(raiz, agentId), FRASE_TETO_DIA) } };
       } catch {
         return undefined;
       }

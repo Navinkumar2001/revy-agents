@@ -19,6 +19,7 @@ import { lerErros } from "../comum/erros.mjs";
 import { lint as lintar } from "../skills/lint.mjs";
 import { arquivoColheitaEstado } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { tx, txFrase } from "../comum/texto.mjs";
 import { noFuso } from "../comum/fuso.mjs";
 
 const JANELA_MS = 7 * 24 * 60 * 60 * 1000;
@@ -105,7 +106,8 @@ export function colher(raiz, { agora = Date.now(), lint = lintar } = {}) {
   return { candidatos: [...erros, ...skills, ...lints], omitidosLint: Math.max(0, achados.length - MAX_LINT) };
 }
 
-const ROTULO_PROPOSTA = { confirmacao: "ainda vale?", linha: "linha", skill: "skill nova", cron: "rotina", edicao: "edição", arquivo: "anexo" };
+// Com os parênteses: palavra solta em idioma-en.mjs trocaria também o dado igual a ela nas respostas da API (tipo: "linha").
+const ROTULO_PROPOSTA = { confirmacao: "(ainda vale?)", linha: "(linha)", skill: "(skill nova)", cron: "(rotina)", edicao: "(edição)", arquivo: "(anexo)" };
 const NOME_SINAL = { recusa_sim: ["recusa de \"sim\"", "recusas de \"sim\""], recusa_fila: ["recusa na fila", "recusas na fila"], falha: ["falha registrada", "falhas registradas"], cortado: ["turno cortado", "turnos cortados"], reformulada: ["pergunta refeita", "perguntas refeitas"], reflexao: ["reflexão noturna", "reflexões noturnas"] };
 
 // A colheita com o que mora no banco: propostas pendentes primeiro (são as que "1, 3" aprova), depois
@@ -121,28 +123,28 @@ export async function colherTudo(raiz, { agora = Date.now(), sinais, pendentes, 
   return { candidatos: [...propostas, ...erros, ...skills, ...resumo, ...lints], omitidosLint: base.omitidosLint };
 }
 
-const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+const plural = (n, um, varios) => `${n} ${tx(n === 1 ? um : varios)}`;
 
 export function formatar({ candidatos, omitidosLint = 0 }) {
-  if (!candidatos.length) return VAZIO;
+  if (!candidatos.length) return tx(VAZIO);
   const linhas = candidatos.map((c, i) => {
-    if (c.fonte === "proposta" && c.tipo === "confirmacao") return `${i + 1}. Ainda vale? (${c.alvo}) ${String(c.linha ?? "").replace(/^- /, "").slice(0, 160)}`;
-    if (c.fonte === "rotina-evento") return `${i + 1}. Rotina por evento de @${c.pessoa} esperando no painel: ${c.alvo}`;
-    if (c.fonte === "proposta") return `${i + 1}. Proposta de @${c.pessoa} (${ROTULO_PROPOSTA[c.tipo] ?? c.tipo}): ${c.alvo}`;
-    if (c.fonte === "sinal") { const [um, varios] = NOME_SINAL[c.tipo] ?? [c.tipo, c.tipo]; return `${i + 1}. Na semana: ${plural(c.vezes, um, varios)}`; }
+    if (c.fonte === "proposta" && c.tipo === "confirmacao") return `${i + 1}. ${tx("Ainda vale?")} (${c.alvo}) ${String(c.linha ?? "").replace(/^- /, "").slice(0, 160)}`;
+    if (c.fonte === "rotina-evento") return `${i + 1}. ${tx`Rotina por evento de @${c.pessoa} esperando no painel: ${c.alvo}`}`;
+    if (c.fonte === "proposta") return `${i + 1}. ${tx`Proposta de @${c.pessoa} ${tx(ROTULO_PROPOSTA[c.tipo] ?? `(${c.tipo})`)}: ${c.alvo}`}`;
+    if (c.fonte === "sinal") { const [um, varios] = NOME_SINAL[c.tipo] ?? [c.tipo, c.tipo]; return `${i + 1}. ${tx`Na semana: ${plural(c.vezes, um, varios)}`}`; }
     if (c.fonte === "skill") {
-      const casos = Array.isArray(c.casos) && c.casos.length ? `caso(s) ${c.casos.join(", ")} falharam` : "falhou";
-      return `${i + 1}. Skill ${c.nome}: ${casos} (${c.arquivo})`;
+      const casos = Array.isArray(c.casos) && c.casos.length;
+      return `${i + 1}. ${casos ? tx`Skill ${c.nome}: caso(s) ${c.casos.join(", ")} falharam (${c.arquivo})` : tx`Skill ${c.nome}: falhou (${c.arquivo})`}`;
     }
     if (c.fonte === "erro") {
-      const quando = c.primeiro === c.ultimo ? c.primeiro : `${c.primeiro} a ${c.ultimo}`;
-      return `${i + 1}. Erro repetido: ${c.origem}/${c.tipo}, ${c.vezes} vezes, ${plural(c.pessoas, "pessoa", "pessoas")}, ${quando}`;
+      const onde = `${c.origem}/${c.tipo}`, pessoas = c.pessoas === 1 ? tx("1 pessoa") : tx`${c.pessoas} pessoas`;
+      return `${i + 1}. ${c.primeiro === c.ultimo ? tx`Erro repetido: ${onde}, ${c.vezes} vezes, ${pessoas}, ${c.primeiro}` : tx`Erro repetido: ${onde}, ${c.vezes} vezes, ${pessoas}, ${c.primeiro} a ${c.ultimo}`}`;
     }
     const onde = c.arquivo ? `${c.arquivo}${c.linha ? `:${c.linha}` : ""}: ` : "";
-    return `${i + 1}. Lint: ${onde}${c.mensagem}`;
+    return `${i + 1}. Lint: ${onde}${txFrase(c.mensagem)}`;
   });
-  if (omitidosLint) linhas.push(`(mais ${plural(omitidosLint, "achado do lint ficou", "achados do lint ficaram")} de fora)`);
-  return ["Colheita da semana:", ...linhas].join("\n");
+  if (omitidosLint) linhas.push(omitidosLint === 1 ? tx("(mais 1 achado do lint ficou de fora)") : tx`(mais ${omitidosLint} achados do lint ficaram de fora)`);
+  return [tx("Colheita da semana:"), ...linhas].join("\n");
 }
 
 // Marca um grupo de erros como resolvido agora. Lint some sozinho quando corrigido.

@@ -8,20 +8,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { raizDoMotor } from "../../comum/raizes.mjs";
-import { FRASE_OFERTA } from "../oferta-skill.mjs";
+import { FRASE_OFERTA, fraseDaOferta } from "../oferta-skill.mjs";
 import { PREAMBULO } from "../../aprovacao/crons.mjs";
 import { vinculosNoBanco } from "../../aprovacao/rotinas.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../../testes/banco-teste.mjs";
 
 const PLUGIN = pathToFileURL(join(raizDoMotor(), "ops", "agente", "plugin", "index.js")).href;
 
-function rodar(t, ctxs, { ligado = true, prompt = "" } = {}) {
+function rodar(t, ctxs, { ligado = true, prompt = "", idioma } = {}) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-oferta-"));
   t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(ws, "config"), { recursive: true });
   mkdirSync(join(ws, "estado-perfil"), { recursive: true });
   writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true } }));
-  if (ligado) writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: { guardarSkill: true } }));
+  if (ligado) writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: { guardarSkill: true }, ...(idioma ? { idioma } : {}) }));
   const script = `
     const handlers = {};
     const api = { on(n, f) { (handlers[n] ??= []).push(f); }, logger: { error() {}, warn() {} } };
@@ -51,6 +51,11 @@ test("módulo ligado: o painel e o Telegram recebem a regra, com a ferramenta da
   assert.ok(r[0].includes(FRASE_OFERTA) && r[0].includes("brain_gustavo__propor_skill"));
   assert.ok(r[1].includes("brain_gustavo__propor_skill"), "a pessoa da entrada, não o id cru");
   assert.ok(!r[1].includes("brain_gustavo--financas__"));
+});
+
+test("com a pessoa em inglês, qualquer agente recebe a pergunta da oferta em inglês", (t) => {
+  const r = rodar(t, [painel, { agentId: "gustavo--horta", sessionKey: "agent:gustavo--horta:telegram:direct:1", sessionId: "s2" }], { idioma: "en" });
+  for (const texto of r) { assert.ok(texto.includes(fraseDaOferta("en")) && texto.includes("brain_gustavo__propor_skill")); assert.ok(!texto.includes(FRASE_OFERTA)); }
 });
 
 test("job, WhatsApp e módulo desligado não recebem a regra", (t) => {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checarCodigo, revisarCodigo, checarProposta, chamarDeepSeek, chamarOpenCodeGo } from "./scripts-checagem.mjs";
+import { checarCodigo, montarPrompt, revisarCodigo, checarProposta, chamarDeepSeek, chamarOpenCodeGo } from "./scripts-checagem.mjs";
 
 const bom = `const { entrada, responder } = await import(process.argv[2]);\nresponder({ soma: entrada.a + entrada.b });`;
 const ruins = [
@@ -112,4 +112,15 @@ test("revisão: lê resumo e riscos quando vêm, e segue sem eles quando não v�
   assert.ok(!("resumo" in sem) && !("riscos" in sem));
   const muitos = await revisarCodigo({ codigo: "x", skillMd: "y", nivel: 3, chamarModelo: async () => JSON.stringify({ recomendacao: "aprovar", parecer: "ok", riscos: ["a", "b", "c", "d", "e", "f", "g"] }) });
   assert.equal(muitos.riscos.length, 5);
+});
+
+test("o parecer sai no idioma de quem aprova; a recomendação continua a palavra que o código lê", async () => {
+  const pedido = { codigo: bom, skillMd: "x", nivel: 1 };
+  assert.match(montarPrompt(pedido), /"texto curto em português, citando/);
+  const en = montarPrompt(pedido, "en");
+  assert.match(en, /"texto curto em inglês, citando/); assert.match(en, /"recomendacao":"aprovar"\|"não aprovar"/); assert.match(en, /"resumo" e "riscos" também em inglês/);
+  let visto = "";
+  const r = await revisarCodigo({ ...pedido, idioma: "en", chamarModelo: async (p) => { visto = p; throw new Error("offline"); } });
+  assert.equal(visto, en);
+  assert.deepEqual(r, { recomendacao: "não aprovar", parecer: "The automatic review failed (offline). Without an opinion, the proposal doesn't go on." });
 });

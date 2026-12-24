@@ -69,8 +69,8 @@ export function passoNaLista(p) {
 export const paradoDe = m => m?.parado === true || (typeof m?.texto === 'string' && /^_Parado a pedido[._ ]/.test(m.texto));
 
 // "Anotei: ..." que a tool `aprender` devolveu (o servidor tira do dado da ferramenta, não do que o modelo escreveu). Fica na
-// mensagem, uma vez cada. Se o texto da resposta já traz uma linha "Anotei:" (canal sem passos, ou o modelo obedeceu), não repete.
-const LINHA_ANOTEI = /^[\s*_>-]*Anotei:/im;
+// mensagem, uma vez cada. Se o texto da resposta já traz uma linha "Anotei:" ou "Noted:" (canal sem passos, ou o modelo obedeceu), não repete.
+const LINHA_ANOTEI = /^[\s*_>-]*(?:Anotei|Noted):/im;
 export function anoteiDoTurno(m) {
   if (typeof m?.texto === 'string' && LINHA_ANOTEI.test(m.texto)) return [];
   const textos = (Array.isArray(m?.passos) ? m.passos : []).filter(p => p && p.ok !== false && typeof p.anotei === 'string' && p.anotei.trim()).map(p => p.anotei.trim().slice(0, 300));

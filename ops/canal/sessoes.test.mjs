@@ -1,3 +1,4 @@
+import { idiomaDeTeste } from "../testes/idioma-de-teste.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, existsSync, writeFileSync } from "node:fs";
@@ -247,4 +248,14 @@ test("conversa com o número de um agente: o aviso do WhatsApp leva a entrada, p
     { canal: "whatsapp", numero: "+5551900000001", texto: AVISO },
     { canal: "whatsapp", numero: "+5551900000001", pessoa: "gustavo", entrada: "gustavo--zq-teste", texto: AVISO },
   ]);
+});
+
+test("o aviso de conversa nova sai no idioma de quem conversava, com qualquer agente", async (t) => {
+  idiomaDeTeste(t, { perfis: { ana: "en" } });
+  const c = cenario({ pessoas: ["dono", "ana"], telegramPorPessoa: false });
+  mkdirSync(join(c.base.estado, "agents", "ana--horta", "agent"), { recursive: true });
+  writeFileSync(join(c.base.estado, "agents", "ana--horta", "agent", "openclaw-agent.sqlite"), "");
+  const k = "agent:ana--horta:telegram:direct:123";
+  await cuidarDasSessoes({ ...c.base, lerSessoes: (sqlite) => (sqlite.includes("ana--horta") ? [sessao({ chave: k, lastInteractionAt: c.parada })] : []) });
+  assert.match(c.enviados[0].texto, /^Our chat was idle for 2 hours/);
 });

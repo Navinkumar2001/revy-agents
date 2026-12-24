@@ -57,11 +57,12 @@ export default {
     preferencias.catch((erro) => api.logger?.error?.(`brain-tetos: preferências desligadas, ops/empresa/preferencias.mjs não carregou: ${erro?.message}`));
     // Em que idioma responder (ops/agente/idioma.mjs): vazio em português.
     const idiomas = import(pathToFileURL(join(MOTOR, "ops", "agente", "idioma.mjs")).href).catch(() => null);
+    const idiomaDe = async (ctx) => { try { return (await idiomas).idiomaDaPessoa(WORKSPACE, pessoaDoCtx(await modulo("agente/agentes.mjs"), ctx)); } catch { return "pt"; } };
     const idiomaDoTurno = async (ctx) => { try { return (await idiomas).regraDeIdioma(WORKSPACE, pessoaDoCtx(await modulo("agente/agentes.mjs"), ctx)); } catch { return ""; } };
     const nomeDoTurno = async (ctx) => { try { return (await modulo("agente/nome-do-agente.mjs")).notaDoNome(WORKSPACE, (await modulo("agente/agentes.mjs")).agenteDaEntrada(String(entradaDoCtx(ctx) ?? ""))); } catch { return ""; } };
     const preferenciasDoTurno = async (ctx) => { try { return (await preferencias).contextoDePreferencias(WORKSPACE, entradaDoCtx(ctx)); } catch { return ""; } };
-    // No WhatsApp vai junto o pedido de narrar as etapas (ops/agente/progresso-zap.mjs, NOTA_NARRACAO).
-    const notaNarracao = import(pathToFileURL(join(MOTOR, "ops", "agente", "progresso-zap.mjs")).href).then((m) => m.NOTA_NARRACAO).catch(() => "");
+    // No WhatsApp vai junto o pedido de narrar as etapas (ops/agente/progresso-zap.mjs, notaDaNarracao).
+    const notaNarracao = import(pathToFileURL(join(MOTOR, "ops", "agente", "progresso-zap.mjs")).href).then((m) => m.notaDaNarracao).catch(() => () => "");
     const quedas = import(pathToFileURL(join(MOTOR, "ops", "conexoes", "quedas.mjs")).href).catch(() => null);
     const guia = import(pathToFileURL(join(MOTOR, "ops", "agente", "guia-tools.mjs")).href).catch(() => null);
     // Por último, para o resto do prompt continuar em cache. Qualquer falha aqui: sem aviso.
@@ -99,7 +100,7 @@ export default {
       // Cron, reflexão e promoção levam o PREAMBULO ("Não faça perguntas nem ofertas"): mesmo sem banco, ficam fora.
       if (String(ev?.prompt ?? "").startsWith((await modulo("aprovacao/crons.mjs")).PREAMBULO)) return "";
       const c = await contextoDaConversa(ctx);
-      return c ? (await oferta).regraDaOferta(c.pessoa) : "";
+      return c ? (await oferta).regraDaOferta(c.pessoa, await idiomaDe(ctx)) : "";
     };
     // Quem usa cada skill (Ajustes): a linha some do prompt e a leitura é barrada para o agente que não a tem.
     const semSkills = async (ctx) => { try { return (await modulo("skills/quem-usa.mjs")).skillsForaDoAgente(WORKSPACE, (await modulo("agente/agentes.mjs")).agenteDaEntrada(String(entradaDoCtx(ctx) ?? ""))); } catch { return []; } };
@@ -112,7 +113,7 @@ export default {
     api.on("before_prompt_build", async (ev, ctx) => {
       try {
         const doZap = /^agent:[^:]+:whatsapp:/.test(String(ctx?.sessionKey ?? "")) && !ctx?.jobId;
-        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir, { semSkills: await semSkills(ctx) }), await nomeDoTurno(ctx), await regraDoTurno(ctx, ev), (await guia)?.guiaDoPerfil({ estado: ESTADO(), raiz: WORKSPACE, entrada: entradaDoCtx(ctx), chave: ctx?.sessionKey }) ?? "", doZap ? await notaNarracao : "", await preferenciasDoTurno(ctx), await idiomaDoTurno(ctx), await avisoDeQuedaDoTurno(ctx)].filter(Boolean).join("\n\n");
+        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir, { semSkills: await semSkills(ctx) }), await nomeDoTurno(ctx), await regraDoTurno(ctx, ev), (await guia)?.guiaDoPerfil({ estado: ESTADO(), raiz: WORKSPACE, entrada: entradaDoCtx(ctx), chave: ctx?.sessionKey }) ?? "", doZap ? (await notaNarracao)(await idiomaDe(ctx)) : "", await preferenciasDoTurno(ctx), await idiomaDoTurno(ctx), await avisoDeQuedaDoTurno(ctx)].filter(Boolean).join("\n\n");
         return texto ? { appendSystemContext: texto } : undefined;
       } catch { return undefined; }
     });
@@ -509,7 +510,7 @@ export default {
           const id = r.aprovacao.id;
           setTimeout(async () => {
             try { if ((await a.lerAprovacao(a.registro, id))?.estado !== "pendente") return; } catch { return; }
-            const aviso = `Não fiz: ${r.aprovacao.titulo}. Não houve resposta em 30 min.`;
+            const aviso = await modulo("comum/texto.mjs").then((t) => t.noIdiomaDe(a.pessoaDe(ctx), () => t.tx`Não fiz: ${t.txFrase(r.aprovacao.titulo)}. Não houve resposta em 30 min.`)).catch(() => `Não fiz: ${r.aprovacao.titulo}. Não houve resposta em 30 min.`);
             const antigo = () => (aviso30.canal === "whatsapp" ? enviarPeloZap(aviso30.destino, aviso) : enviarAoDono(aviso));
             // Conversa com o bot de um agente: o aviso sai pelo mesmo bot (fora-da-conversa.mjs) e nunca cai no privado do dono.
             const doBotDoAgente = /^agent:[^:]+--[^:]+:telegram:direct:/.test(aviso30.chave);
@@ -721,7 +722,7 @@ export default {
           fontes.push({ ...f, candidatos: async () => (a.respostaDeTexto(ev.cleanedBody) ? f.candidatos() : []) });
         }
         return await sim.tratarMensagem({
-          canal, texto: ev.cleanedBody, decisao, chave: chave(ctx), fontes, escolhas: esc.escolhas(), responder, desde: daOferta,
+          quem: a.entradaDe(ctx), canal, texto: ev.cleanedBody, decisao, chave: chave(ctx), fontes, escolhas: esc.escolhas(), responder, desde: daOferta,
           pedeTextoInteiro: telegramComSkill ? sk.pedeTextoInteiro : undefined,
           textoDaSkill: telegramComSkill ? async () => { const p = (await skillsPendentes(a, ctx)).at(-1); return p ? sk.textoInteiro(p) : null; } : null,
           colheita: () => respostaDaColheita(a, ev, ctx),
@@ -736,13 +737,13 @@ export default {
       if (!numeros || a.lerPessoas(WORKSPACE)[a.pessoaDe(ctx)]?.dono !== true) return undefined;
       const alvos = a.aprendizado.propostasDosNumeros(WORKSPACE, numeros);
       if (!alvos) return undefined;
-      const feitas = [], fora = [];
+      const { tx, txFrase } = await modulo("comum/texto.mjs"), feitas = [], fora = [];
       for (const { n, id } of alvos) {
-        if (!id) { fora.push(`${n} (não é proposta)`); continue; }
+        if (!id) { fora.push(`${n} (${tx("não é proposta")})`); continue; }
         try { await a.brain.aprovar(WORKSPACE, id, { por: a.pessoaDe(ctx) }); feitas.push(String(n)); }
-        catch (e) { fora.push(`${n} (${e.message})`); }
+        catch (e) { fora.push(`${n} (${txFrase(e.message)})`); }
       }
-      const texto = [feitas.length ? `Aprovei: ${feitas.join(", ")}.` : "", fora.length ? `Não aprovei: ${fora.join("; ")}.` : ""].filter(Boolean).join(" ");
+      const texto = [feitas.length ? tx`Aprovei: ${feitas.join(", ")}.` : "", fora.length ? tx`Não aprovei: ${fora.join("; ")}.` : ""].filter(Boolean).join(" ");
       return { handled: true, reply: { text: texto } };
     }
     // WhatsApp: anota a forma do número que chegou (o envio da rotina usa essa) e narra as etapas

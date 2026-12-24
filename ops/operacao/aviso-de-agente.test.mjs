@@ -1,5 +1,6 @@
 // Aviso de agente: o mesmo push, sino e Telegram para todo agente, com o "Me avisar", a presença na conversa e o agrupamento.
 // Agentes de id inventado, um de cada tipo (comum, esteira, prospecção): nada depende do nome.
+import { idiomaDeTeste } from "../testes/idioma-de-teste.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -315,4 +316,14 @@ test("banco: Me avisar por pessoa e agente, padrão Quando precisar de você; pr
   await push.marcarPresenca("ana", ins(2).endpoint, agora, { vendo: "'; drop table x" });
   const { rows } = await banco.consultar("select vendo from push_inscricoes where endpoint = $1", [ins(2).endpoint]);
   assert.equal(rows[0].vendo, null);
+});
+
+test("o push sai no idioma de quem recebe, com o resumo dos juntos", async (t) => {
+  idiomaDeTeste(t, { perfis: { bia: "en" } });
+  for (const [pessoa, primeiro, juntos] of [["bia", "Replied. Tap to read.", /And 1 more notification\.$/], ["rui", RESPONDEU, /E mais 1 aviso\.$/]]) {
+    const m = montar();
+    for (let i = 0; i < 3; i++) await m.a.avisar({ pessoa, agente: "zq-comum-3", evento: "resposta", titulo: RESPONDEU, conversa: CONVERSA });
+    await m.andar(JANELA_MS);
+    assert.equal(m.pushes[0].aviso.corpo, primeiro); assert.match(m.pushes[1].aviso.corpo, juntos);
+  }
 });

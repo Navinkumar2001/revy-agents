@@ -9,6 +9,10 @@
 // Só a regra do SOUL.md não bastou: num teste de 11 nov o DeepSeek fez 3 chamadas sem escrever nada; com o
 // pedido no próprio turno, narrou cada etapa. Vai no contexto de sistema de todo turno do WhatsApp.
 export const NOTA_NARRACAO = "Conversa pelo WhatsApp: quem pediu não vê as etapas. Se a tarefa tiver mais de uma consulta ou gerar arquivo, escreva junto de cada chamada de ferramenta uma linha curta do que vai fazer, em português simples (\"Vou puxar as horas de novembro.\", \"Tenho os dados, agora monto os slides.\"); ela chega na hora. Pergunta de uma consulta só: sem essa linha.";
+// A mesma nota pedindo a linha no idioma de quem lê.
+export const notaDaNarracao = (idioma) => (idioma !== "en" ? NOTA_NARRACAO : NOTA_NARRACAO
+  .replace("em português simples", "em inglês simples")
+  .replace("Vou puxar as horas de novembro.", "I'll pull the hours for November.").replace("Tenho os dados, agora monto os slides.", "I have the data, now I'll build the slides."));
 
 export const INTERVALO_MS = 10_000;
 export const MAXIMO = 5;

@@ -1,3 +1,4 @@
+import { idiomaDeTeste } from "../testes/idioma-de-teste.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -567,4 +568,12 @@ test("repo só leitura (repos.soLeitura): clone sem push e busca pelo caminho co
     const pasta = m.comandos.find((c) => c[0] === "gh" && c[1] === "repo" && c[2] === "clone")?.[4] ?? "";
     assert.match(pasta.replace(/\\/g, "/"), soLeitura ? /\/app$/ : /\/acme--app$/);
   }
+});
+
+test("com o dono em inglês, o aviso da rotina que não rodou sai inteiro em inglês", async (t) => {
+  idiomaDeTeste(t, { perfis: { rui: "en" } });
+  const m = montar(t, { rodar: async () => { throw new Error("o gh do servidor não está logado"); } });
+  await naFila(m);
+  await m.ex.tique();
+  assert.match(m.enviados[0].texto, /^The routine "Revisar PRs" didn't run .+: the server's gh is not signed in\.$/);
 });

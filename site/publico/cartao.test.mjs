@@ -94,6 +94,7 @@ test('anoteiDoTurno: uma linha por preferência, só de passo que deu certo, e n
   assert.deepEqual(anoteiDoTurno({ texto: 'Feito.', passos }), ['prefere resposta curta']);
   assert.deepEqual(anoteiDoTurno({ texto: 'Feito.\n\nAnotei: prefere resposta curta.', passos }), []);
   assert.deepEqual(anoteiDoTurno({ texto: '_Anotei: outro jeito de dizer_', passos }), []);
+  assert.deepEqual(anoteiDoTurno({ texto: 'Done.\n\nNoted: short answers.', passos }), []);
   assert.deepEqual(anoteiDoTurno({ texto: 'Não anotei nada.', passos: [] }), []);
   assert.deepEqual(anoteiDoTurno({}), []);
   assert.equal(fraseDoPasso('Anotando uma preferência'), 'Anotando uma preferência');

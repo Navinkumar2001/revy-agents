@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { criarNarrador, INTERVALO_MS, MAXIMO, narracaoDe } from "./progresso-zap.mjs";
+import { criarNarrador, INTERVALO_MS, MAXIMO, narracaoDe, NOTA_NARRACAO, notaDaNarracao } from "./progresso-zap.mjs";
 
 const comTool = (texto) => ({ content: [{ type: "text", text: texto }, { type: "toolCall", name: "dispatch_action" }] });
 
@@ -46,4 +46,11 @@ test("falha no envio não derruba", async () => {
   const n = criarNarrador({ enviar: async () => { throw new Error("fora"); } });
   n.comecar("k", { chat: "+5551" });
   assert.equal(await n.narrar("k", "Vou começar."), false);
+});
+
+test("a nota de narrar as etapas pede o idioma da pessoa", () => {
+  assert.equal(notaDaNarracao("pt"), NOTA_NARRACAO);
+  assert.match(notaDaNarracao("pt"), /em português simples/);
+  const en = notaDaNarracao("en");
+  assert.match(en, /em inglês simples \("I'll pull the hours for November\."/); assert.doesNotMatch(en, /português|Vou puxar/);
 });

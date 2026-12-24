@@ -19,7 +19,7 @@ import { lerAgentes, PERSONAGENS, REVY } from "../agente/agentes.mjs";
 import { bancoPreguicoso, urlDoBanco } from "../comum/banco.mjs";
 import { registrarAviso } from "./avisos.mjs";
 import { criarPush } from "./push.mjs";
-import { tx } from "../comum/texto.mjs";
+import { noIdiomaDe, tx } from "../comum/texto.mjs";
 
 export const NIVEIS = Object.freeze(["tudo", "precisa", "nada"]);
 export const NIVEL_PADRAO = "precisa";
@@ -118,7 +118,7 @@ export function criarAvisoDeAgente({ raiz, push, preferencias, agora = () => Dat
     // O resumo mostra o mais importante: o que pede o dono antes do informativo; entre iguais, o mais recente.
     const juntos = j.juntos.splice(0), mais = juntos.length - 1;
     const escolhido = juntos.reduce((a, b) => (b.pede || !a.pede ? b : a));
-    const aviso = mais ? { ...escolhido.aviso, corpo: curto(`${escolhido.aviso.corpo} E mais ${mais} ${mais === 1 ? "aviso" : "avisos"}.`, 180) } : escolhido.aviso;
+    const aviso = mais ? { ...escolhido.aviso, corpo: curto(`${escolhido.aviso.corpo} ${noIdiomaDe(escolhido.pessoa, () => (mais === 1 ? tx("E mais 1 aviso.") : tx`E mais ${mais} avisos.`))}`, 180) } : escolhido.aviso;
     j.ultimo = agora();
     j.timer = relogio.esperar(() => fechar(chave), janelaMs); j.timer?.unref?.();
     return mandar(escolhido.pessoa, aviso, escolhido.conversa);
@@ -147,7 +147,7 @@ export function criarAvisoDeAgente({ raiz, push, preferencias, agora = () => Dat
       const nivel = await preferencias.ler(pessoa, quem.id);
       if (!passaNoNivel(nivel, evento)) { saida.push = "nivel"; return saida; }
       const pede = typeof pedeODono === "boolean" ? pedeODono : PEDEM_O_DONO.includes(evento);
-      const aviso = formatoDoAviso(quem, { titulo: tituloDoPush || titulo, url, chave, tag: tagDoAviso(chave, { pede, assunto }) });
+      const aviso = noIdiomaDe(pessoa, () => formatoDoAviso(quemAvisa(raiz, agente), { titulo: tituloDoPush || titulo, url, chave, tag: tagDoAviso(chave, { pede, assunto }) }));
       const id = `${pessoa}|${chave}`, j = janelas.get(id);
       if (j && agora() - j.ultimo < janelaMs) {
         j.juntos.push({ pessoa, aviso, conversa: onde, pede });

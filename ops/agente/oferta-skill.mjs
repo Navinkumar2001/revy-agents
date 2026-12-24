@@ -1,15 +1,16 @@
 // Oferta de guardar uma tarefa que deu certo como skill (módulo `guardarSkill`). Puro, sem I/O.
 export const FRASE_OFERTA = "Quer que eu guarde isso como skill?";
+export const fraseDaOferta = (idioma) => (idioma === "en" ? "Want me to save this as a skill?" : FRASE_OFERTA);
 
-// Acha a oferta num texto: "guarde/guardar/guardo ... como (uma) skill".
-export const OFERTA_RE = /guard\w*\b[^.?!\n]{0,40}\bcomo (uma )?skill/i;
+// Acha a oferta num texto: "guarde/guardar/guardo ... como (uma) skill" ou "save ... as a skill".
+export const OFERTA_RE = /guard\w*\b[^.?!\n]{0,40}\bcomo (uma )?skill|\bsave\b[^.?!\n]{0,40}\bas (a )?skill/i;
 
 const TELEGRAM_RE = /^agent:[a-z0-9-]+(?:--[a-z0-9-]+)?:telegram:direct:\d+$/;
 const PAINEL_RE = /^agent:[^:]+:explicit:[^:]+$/;
 
-export function regraDaOferta(pessoa) {
+export function regraDaOferta(pessoa, idioma = "pt") {
   return `## Guardar como skill
-Ao terminar uma tarefa, ofereça guardá-la como skill: a última linha da resposta final é, sozinha, "${FRASE_OFERTA}" (depois de entregar o que a pessoa pediu, sem substituir a resposta). Esta oferta faz parte da resposta e vale mais que a vontade de ser breve. Ofereça só se:
+Ao terminar uma tarefa, ofereça guardá-la como skill: a última linha da resposta final é, sozinha, "${fraseDaOferta(idioma)}" (depois de entregar o que a pessoa pediu, sem substituir a resposta). Esta oferta faz parte da resposta e vale mais que a vontade de ser breve. Ofereça só se:
 - a tarefa levou 5 ou mais chamadas de ferramenta (cada leitura de arquivo, busca ou consulta conta), terminou sem erro e você não abriu nenhuma skill nela; ou
 - a pessoa disse que o pedido se repete ("de novo", "toda semana", "como da outra vez"). Depois de uma tarefa de 5 ou mais chamadas, você pode procurar o mesmo pedido nas conversas anteriores com brain_${pessoa}__buscar (onde: "conversas"); em tarefa curta, não procure.
 Ofereça no máximo uma vez nesta conversa. Não ofereça se as anotações da pessoa disserem que ela não quer skill para algo parecido.

@@ -1,3 +1,4 @@
+import { idiomaDeTeste } from "../testes/idioma-de-teste.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -121,4 +122,21 @@ test("CLI: entrada inválida imprime uso e sai com erro", () => {
 test("proposta de rotina na colheita leva o nome dela; sem isso a linha saía vazia e a gaveta a mostrava crua", async () => {
   const c = await colherTudo(pasta(), { agora: Date.now(), pendentes: async () => [{ id: "p1", tipo: "cron", pessoa: "ana", nome: "Resumo da manhã", horario: "0 8 * * *", pedido: "Resumir" }], lint: () => ({ categorias: [] }) });
   assert.match(formatar(c), /^1\. Proposta de @ana \(rotina\): Resumo da manhã$/m);
+});
+
+test("com o dono em inglês, a lista da semana sai em inglês e o que a pessoa escreveu fica como está", (t) => {
+  idiomaDeTeste(t, { perfis: { rui: "en" } });
+  const candidatos = [
+    { fonte: "proposta", tipo: "confirmacao", alvo: "MEMORY.md", linha: "- Prefere café" }, { fonte: "proposta", tipo: "cron", pessoa: "ana", alvo: "Horta" }, { fonte: "rotina-evento", pessoa: "ana", alvo: "Horta" },
+    { fonte: "sinal", tipo: "falha", vezes: 2 }, { fonte: "skill", nome: "x", casos: ["a"], arquivo: "f" }, { fonte: "erro", origem: "tool", tipo: "ler", vezes: 3, pessoas: 1, primeiro: "2026-12-01", ultimo: "2026-12-02" },
+  ];
+  assert.equal(formatar({ candidatos, omitidosLint: 2 }), `This week's list:
+1. Still true? (MEMORY.md) Prefere café
+2. Proposal from @ana (routine): Horta
+3. Event routine from @ana waiting in the panel: Horta
+4. This week: 2 failures logged
+5. Skill x: case(s) a failed (f)
+6. Repeated error: tool/ler, 3 times, 1 person, 2026-12-01 to 2026-12-02
+(2 more lint findings were left out)`);
+  assert.equal(formatar({ candidatos: [] }), "Weekly list: nothing new this week.");
 });

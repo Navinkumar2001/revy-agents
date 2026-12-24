@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
 import { preferenciasDe } from './perfil.mjs';
-import { comFormatoDoPainel, semFormatoDoPainel } from './apresentacao.mjs';
+import { comFormatoDoPainel, pedidoDeApresentacao, semFormatoDoPainel } from './apresentacao.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { usarFila, pendentes, proporCron } from '../../ops/empresa/brain.mjs';
@@ -229,4 +229,14 @@ test('criar com modelo "secretaria" deixa a proposta "Resumo da manhã, seg-sex 
   await s.post('/api/agentes/criar', { dados: { ...dados, nome: 'Lembretes' }, modelo: 'lembretes' });
   await s.post('/api/agentes/criar', { dados: { ...dados, nome: 'Outro' }, modelo: 'nao-existe' });
   assert.equal((await pendentes(s.raiz)).length, 1);
+});
+
+test('a primeira fala do agente novo é pedida no idioma da pessoa', async t => {
+  const raiz = await mkdtemp(join(tmpdir(), 'apresenta-en-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  await mkdir(join(raiz, 'config', 'perfis'), { recursive: true });
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, zoe: {} }));
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { horta: { nome: 'Horta', personagem: 'financas', contas: [], faz: 'Rega', instrucoes: '', criadoEm: '2026-12-12T10:00:00.000Z' } } }));
+  await writeFile(join(raiz, 'config', 'perfis', 'zoe.json'), JSON.stringify({ idioma: 'en' }));
+  assert.match(pedidoDeApresentacao(raiz, 'ana', 'horta'), /Faça assim, em português, com tom natural/);
+  assert.match(pedidoDeApresentacao(raiz, 'zoe', 'horta'), /Faça assim, em inglês, com tom natural/);
 });
