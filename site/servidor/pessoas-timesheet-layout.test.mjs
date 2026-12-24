@@ -40,7 +40,7 @@ async function abrir(t, env, pessoa = 'ana') {
   await page.fill('#usuario', 'gustavo');
   await page.fill('#senha', 'senha-do-gustavo-123');
   await Promise.all([page.waitForURL(url + '/'), page.click('button[type=submit]')]);
-  await page.goto(`${url}/pessoas?pessoa=${pessoa}`);
+  await page.goto(`${url}/pessoas?pessoa=${pessoa}&aba=acesso`);
   await page.waitForSelector('#ficha:not([hidden]) #ficha-nome:not(:empty)');
   return { raiz, chamadas, page, posts };
 }

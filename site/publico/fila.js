@@ -102,7 +102,7 @@ function corpo(p, multi) {
     fatos.append(fato(tx('Quando usar'), p.quando || '—'));
     if (p.recomendacao || p.parecer) {
       const par = el('dd'), { rotulo, itens, resto } = partesDoParecer(p.parecer);
-      par.append(el('span', p.recomendacao ?? tx('sem parecer'), 'fila-parecer ' + (/^aprov/i.test(p.recomendacao ?? '') ? 'bom' : 'ruim')));
+      par.append(el('span', tx(p.recomendacao ?? 'sem parecer'), 'fila-parecer ' + (/^aprov/i.test(p.recomendacao ?? '') ? 'bom' : 'ruim')));
       if (rotulo) par.append(el('span', rotulo, 'fila-parecer-rotulo'));
       if (itens.length) { const ol = el('ul', undefined, 'fila-parecer-itens'); for (const t of itens) ol.append(el('li', t)); par.append(ol); }
       if (resto) par.append(itens.length ? el('p', resto, 'fila-parecer-resto') : ' ' + resto);
@@ -127,10 +127,10 @@ function corpo(p, multi) {
       fatos.append(fato(tx('Chaves do .env'), p.chaves?.length ? p.chaves.join(', ') : tx('nenhuma')), fato(tx('Grava em'), p.grava?.length ? p.grava.join(', ') : tx('nada fora da saída')));
       fatos.append(fato(tx('Aprovações'), p.aprovacoes?.length ? p.aprovacoes.map(a => '@' + a.por + ' (' + a.papel + ')').join(', ') + tx(' · falta ') + (p.aguardando ?? tx('dono e desenvolvedor')) : tx('precisa de um dono e de um desenvolvedor')));
     }
-    if (p.recomendacao || p.parecer) fatos.append(fato(tx('Revisão'), (p.recomendacao ?? tx('sem parecer')) + (p.parecer ? ' · ' + p.parecer : '')));
+    if (p.recomendacao || p.parecer) fatos.append(fato(tx('Revisão'), tx(p.recomendacao ?? 'sem parecer') + (p.parecer ? ' · ' + p.parecer : '')));
     c.append(fatos);
     if (riscos(p)) c.append(riscos(p));
-    if (p.avisos?.length) c.append(el('p', tx('Avisos: ') + p.avisos.join('; '), 'fila-aviso'));
+    if (p.avisos?.length) c.append(el('p', tx('Avisos: ') + p.avisos.map(a => tx(a)).join('; '), 'fila-aviso'));
     c.append(recolhivel(tx('Ver o código'), el('pre', p.codigo ?? '')), recolhivel(tx('Ver os casos de teste'), el('pre', JSON.stringify(p.casos ?? [], null, 2))));
   } else if (tipo === 'arquivar') {
     const fatos = el('dl', undefined, 'fila-fatos');

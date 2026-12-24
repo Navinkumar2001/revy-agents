@@ -9,7 +9,7 @@ import { vencerDaConversa } from "../aprovacao/aprovacao.mjs";
 import { entradasDasPessoas, pessoaDaEntrada } from "../agente/agentes.mjs";
 import { JANELA_DE_COMPACTACAO } from "../agente/modelo.mjs";
 import { deslocamento } from "../comum/fuso.mjs";
-import { tx } from "../comum/texto.mjs";
+import { noIdiomaDe, tx } from "../comum/texto.mjs";
 
 export const PARADA_MS = 2 * 3_600_000;
 // O mesmo ponto de todo agente (modelo.mjs): acima de 400 mil tokens a conversa do canal é compactada.
@@ -111,7 +111,7 @@ export async function cuidarDasSessoes({ raiz, agora = Date.now(), pessoas, esta
             : telegramPorPessoa ? { canal: "telegram", pessoa: pessoaDaEntrada(d.pessoa), chat: d.chat } : { para: "dono" };
           // No WhatsApp, a conversa com o número de um agente leva a entrada: o aviso sai pela conta dele.
           const zap = { canal: "whatsapp", numero: d.numero, ...(d.pessoa.includes("--") ? { pessoa: pessoaDaEntrada(d.pessoa), entrada: d.pessoa } : {}) };
-          await enviar({ ...(d.canal === "whatsapp" ? zap : telegram), texto: vencidos ? `${tx(AVISO)}\n${tx(AVISO_APROVACAO)}` : tx(AVISO) }).catch((err) => { falhas.push({ chave: d.chave, causa: `aviso: ${err.message}` }); });
+          await enviar({ ...(d.canal === "whatsapp" ? zap : telegram), texto: noIdiomaDe(d.pessoa, () => (vencidos ? `${tx(AVISO)}\n${tx(AVISO_APROVACAO)}` : tx(AVISO))) }).catch((err) => { falhas.push({ chave: d.chave, causa: `aviso: ${err.message}` }); });
         }
       }
     } catch (err) {

@@ -1,10 +1,11 @@
 // Roda o comando de checagem do repo depois de cada volta do Dev. Teto de tempo: passou, mata a árvore e conta como falha.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { ambienteDoFilho } from "../claude-code/ambiente.mjs";
 import { portaoPadrao } from "../claude-code/ciclo.mjs";
 import { FALTOU_MEMORIA, comandoNoEscopo } from "../claude-code/escopos.mjs";
 import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
+import { MASCARA } from "../comum/mascara.mjs";
 import { ambienteDasFerramentas, falhaDaLinha, tirarAtalhosDeInstalacao } from "./ferramentas.mjs";
 
 const MAX_SAIDA = 8000;
@@ -30,6 +31,33 @@ const TEMPO_ESGOTADO = "tempo esgotado";
 const PRAZO_DA_SAIDA_MS = 2000;
 const SEM_MEMORIA = "sem memória";
 const INTERROMPIDA = "checagem interrompida";
+
+// O banco de TESTE do servidor, a única variável do .env que a checagem recebe, e só se o código do card fala dela: sem ele os testes de
+// banco pulam e ela fica verde sem os ter rodado (23 dez 2026: 362 de 578). Apontando para o banco de verdade, ou sem dar para comparar os
+// dois, não vai: esses testes criam e apagam esquema.
+const VARIAVEL = "BRAIN_DB_URL_TESTE";
+const endereco = (url) => { const u = new URL(url); return `${u.hostname.replace(/^(?:localhost|\[::1\])$/i, "127.0.0.1").toLowerCase()}:${u.port || 5432}${u.pathname}`; };
+// No mesmo servidor, o usuário do banco de verdade (ou o administrador) abre os dois: bastaria o teste, escrito pelo modelo, trocar o nome.
+const alcancaOReal = (teste, real) => {
+  const [t, r] = [new URL(teste), new URL(real)], servidor = (u) => endereco(u.href).split("/")[0];
+  return servidor(t) === servidor(r) && (!t.username || t.username === r.username || t.username === "postgres");
+};
+const usaOBanco = (cwd) => spawnSync("git", ["grep", "-qF", VARIAVEL], { cwd, stdio: "ignore", timeout: 20_000, windowsHide: true }).status === 0;
+export function bancoDaChecagem(cwd, { env = process.env, usa = usaOBanco } = {}) {
+  const teste = String(env[VARIAVEL] ?? "").trim(), real = String(env.BRAIN_DB_URL ?? "").trim();
+  if (!teste || !usa(cwd)) return null;
+  if (real) try { if (endereco(teste) === endereco(real) || alcancaOReal(teste, real)) return null; } catch { return null; }
+  return teste;
+}
+
+// Quantos testes a saída diz que foram pulados: eles não provam nada, mesmo com a checagem verde. Cada `node --test` dá um resumo (soma);
+// dos outros vale a maior conta de uma linha, porque há quem repita o total.
+export function testesPulados(saida) {
+  const texto = String(saida ?? ""), contas = (re) => [...texto.matchAll(re)].map((m) => Number(m[1] ?? m[2]));
+  const doNode = contas(/^(?:#|ℹ) skipped (\d+)\s*$/gm);
+  if (doNode.length) return doNode.reduce((a, b) => a + b, 0);
+  return Math.max(0, ...contas(/^(?!\s*Test (?:Files|Suites)\b).*?(?:\b(\d+) (?:skipped|ignored)\b|\bskipped: *(\d+)\b)/gim));
+}
 
 export function assinaturaDaFalha(saida) {
   const linhas = String(saida ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(-20)
@@ -77,8 +105,11 @@ function rodarComando(comando, { cwd, env, limiteMs, sinal, coletor = null, marc
   });
 }
 
-export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_000, ambiente = {}, sinal, marca = null, aoProcesso = null, escopo = {} }) {
+// `banco` (bancoDaChecagem): vai só ao comando dos testes, nunca ao preparo, que roda script de pacote de fora.
+export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_000, ambiente = {}, banco = null, sinal, marca = null, aoProcesso = null, escopo = {} }) {
   const env = { ...ambienteDoFilho(process.env), ...ambienteDasFerramentas(), ...ambiente };
+  // A saída vai ao diário do card e ao Dev: sem o endereço do banco, que leva a senha.
+  const semSenha = (s) => (banco ? s.replaceAll(banco, MASCARA) : s);
   const fimEm = Date.now() + tempoMs;
   if (preparo && String(preparo).trim()) tirarAtalhosDeInstalacao(cwd);
   let acumulado = "";
@@ -87,15 +118,17 @@ export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_
     // `fase` diz onde quebrou: a falha do preparo (npm ci) nunca é comparada com a base.
     const fase = comando === preparo && comando !== checagem ? "preparo" : "checagem";
     const coletor = fase === "checagem" ? coletorDeFalhas() : null;
-    const r = await rodarComando(comando, { cwd, env, limiteMs: fimEm - Date.now(), sinal, coletor, marca, aoProcesso, escopo });
+    const r = await rodarComando(comando, { cwd, env: fase === "checagem" && banco ? { ...env, [VARIAVEL]: banco } : env, limiteMs: fimEm - Date.now(), sinal, coletor, marca, aoProcesso, escopo });
+    r.saida = semSenha(r.saida);
     if (r.abortado) return { ok: false, saida: INTERROMPIDA, assinatura: INTERROMPIDA, interrompida: true };
     if (r.passou) return { ok: false, saida: `${acumulado}${r.saida}\n${TEMPO_ESGOTADO}`.trim().slice(-MAX_SAIDA), assinatura: TEMPO_ESGOTADO, fase };
     acumulado = (acumulado + r.saida).slice(-MAX_SAIDA);
     if (r.semMemoria) return { ok: false, semMemoria: true, saida: `${acumulado}\n${FALTOU_MEMORIA}`.trim().slice(-MAX_SAIDA), assinatura: SEM_MEMORIA, fase };
-    const linhasDeFalha = coletor?.texto();
+    const linhasDeFalha = coletor && semSenha(coletor.texto());
     if (r.codigo !== 0) return { ok: false, saida: acumulado, assinatura: assinaturaDaFalha(acumulado), fase, codigo: r.codigo, ...(linhasDeFalha && { linhasDeFalha }) };
   }
-  return { ok: true, saida: acumulado, assinatura: "" };
+  const pulados = testesPulados(acumulado);
+  return { ok: true, saida: acumulado, assinatura: "", ...(pulados && { pulados }) };
 }
 
 // Card do próprio workspace: a checagem é o portão do próprio brain, no mesmo formato.

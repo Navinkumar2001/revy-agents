@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Hook do Claude Code para `Agent` (módulo `subagentes`): até LIMITE ajudantes abertos por conversa, ajudante não abre
-// outro (o `claude` 2.1.332 dá `Agent` ao ajudante; sonda do card 4) e nada em segundo plano (a resposta espera todos).
+// outro (o `claude` 2.1.332 dá `Agent` ao ajudante; sonda do card 4) e nada em segundo plano (a resposta espera todos). O tipo `fork` roda
+// sempre em segundo plano, mesmo sem `run_in_background`: a etapa encerra antes dele e o trabalho se perde.
 // Cada ajudante aberto é um arquivo `<pasta>/<session_id>/<tool_use_id>`: PreToolUse cria e conta, PostToolUse(Failure) apaga.
 // O processo que morre não roda o Post: o painel apaga a pasta da sessão quando o processo seguinte começa (ajudantes-pasta.mjs).
 // Criar antes de contar: dois PreToolUse ao mesmo tempo podem os dois negar, nunca os dois passar do limite.
@@ -37,6 +38,7 @@ process.stdin.on("end", () => {
   if (limite === null) return negar("ajudantes: limite ilegível.");
   if (e.agent_id) return negar("Ajudante não abre outro ajudante.");
   if (e.tool_input?.run_in_background === true) return negar("Abra o ajudante sem run_in_background: a resposta espera todos os ajudantes.");
+  if (e.tool_input?.subagent_type === "fork") return negar("O ajudante fork roda em segundo plano, e a resposta espera todos os ajudantes. Abra um de outro tipo (general-purpose) e escreva no pedido o que ele precisa saber.");
   mkdirSync(dir, { recursive: true });
   writeFileSync(meu, "");
   let abertos = 0;

@@ -69,7 +69,7 @@ if (cfg.roteiro) {
       await new Promise((r) => { acordar = r; });
     }
   };
-  const gravar = () => { if (cfg.registro) appendFileSync(cfg.registro, JSON.stringify({ args, mcpLido, entrada: recebidas.map((l) => l + "\n").join(""), linhas: recebidas, fechou: fechado, cwd: process.cwd() }) + "\n"); };
+  const gravar = () => { if (cfg.registro) appendFileSync(cfg.registro, JSON.stringify({ args, mcpLido, entrada: recebidas.map((l) => l + "\n").join(""), linhas: recebidas, fechou: fechado, cwd: process.cwd(), ...(cfg.ambiente && { ambiente: process.env }) }) + "\n"); };
   (async () => {
     for (const passo of cfg.roteiro) {
       if (passo.escrever !== undefined) process.stdout.write(passo.escrever + "\n");

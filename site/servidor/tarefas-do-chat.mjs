@@ -18,20 +18,23 @@ import { join } from "node:path";
 import { agenteDaEntrada, idDaEntrada, lerAgentes, pessoaDaEntrada } from "../../ops/agente/agentes.mjs";
 import { idiomaDaPessoa } from "../../ops/agente/idioma.mjs";
 import { INVISIVEL, soVisivel, temInvisivel } from "../../ops/comum/invisivel.mjs";
+import { mascarar, segredosPadrao } from "../../ops/comum/mascara.mjs";
 import { fraseEm } from "../../ops/comum/texto.mjs";
 import { erro } from "../../ops/comum/util.mjs";
 import { acharSegredos } from "../../ops/empresa/git-sync.mjs";
 import { MAX_LETRAS, quemAprende } from "../../ops/empresa/preferencias.mjs";
-import { lerCard, listarCards } from "../../ops/esteira/cards.mjs";
+import { eventos, lerCard, listarCards } from "../../ops/esteira/cards.mjs";
 import { codigoDe, duvidaLimpa, lerCodigo } from "../../ops/esteira/confirmacoes.mjs";
 import { linkDaTarefa } from "../../ops/esteira/caminho.mjs";
 import { DESFAZER, PARADO_PELO_DONO, ehUmSim } from "../../ops/esteira/esteira.mjs";
 import { normalizar, ordemCurta } from "../../ops/esteira/fala-do-dono.mjs";
 import { pastaDeTrabalho } from "../../ops/esteira/pasta.mjs";
+import { relatoDoCard } from "../../ops/esteira/relato.mjs";
 import { opcaoDeCriar, pedeRepoNovo } from "../../ops/esteira/repo-novo.mjs";
 import { chatLigado, configMcpTarefas, ehDeTarefa } from "../../ops/esteira/tarefas-tools.mjs";
 import { lerBlocos } from "../publico/blocos.mjs";
 import { semFormatoDoPainel } from "../publico/formato-do-painel.mjs";
+import { traduzirResposta } from "./idioma.mjs";
 import { respostasDoTexto } from "./telegram-painel.mjs";
 
 const VALE_A_FALA = 15 * 60_000; // no Telegram não há fim de turno à vista: a fala do dono vale este tempo, ou até a próxima
@@ -43,6 +46,9 @@ const LOGO_DEPOIS = 5000;
 const MAX_TEXTO = 6000;
 const MAX_MUDANCA = 4000;
 const FECHADOS = ["feito", "cancelado"];
+// As marcas do painel no pedido do card: gravadas em português; a tela as mostra na língua dela (comMarcas, site/publico/idioma.mjs).
+export const MARCA_DO_TITULO = (detalhe) => `[O título acima${detalhe ? " e este resumo são" : " é o resumo"} do chat, que os escreveu com as palavras dele. Se não baterem com a mensagem abaixo, vale a mensagem.]`;
+export const MARCA_DA_FALA = (rotina) => (rotina ? "[O pedido da rotina que abriu esta tarefa, como está gravado:]" : "[A mensagem do dono, como ele a escreveu:]");
 const SEM_DONO = "Só o dono, falando neste chat agora, pode mudar uma tarefa. Aqui eu só mostro.";
 const NA_ROTINA = "Numa rotina eu só consulto e crio tarefas. O resto o dono decide na conversa.";
 const NAO_ACHEI = "Tarefa não encontrada.";
@@ -211,27 +217,33 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     return { texto: `Ainda não fiz: isso é o dono quem confirma. ${t.telegram ? "Já mandei a ele a pergunta, com os botões" : "A pergunta já está na tela dele, com o botão"}: ${JSON.stringify(tela.pergunta)} Diga em uma linha que falta ele confirmar, sem repetir a pergunta e sem dizer que está feito.` };
   }
 
-  const curta = (c) => ({ numero: c.numero, titulo: c.titulo, estado: c.parado ? "pausada" : c.estado, com: (c.papeis ?? []).map((p) => p.nome), progresso: c.progresso ?? null, tempo: c.tempo ?? null,
+  // A frase do andamento e os motivos, como a tela os mostra: o modelo os repete ao dono.
+  const naLingua = (idioma, card) => traduzirResposta(idioma, "/api/esteira/card", { card }).card;
+  // A porcentagem da barra fica na tela: ela pula de etapa em etapa, e o modelo a citava como medida.
+  const andamento = (p) => (p ? { frase: p.frase, corrigindo: p.corrigindo } : null);
+  const curta = (c) => ({ numero: c.numero, titulo: c.titulo, estado: c.parado ? "pausada" : c.estado, com: (c.papeis ?? []).map((p) => p.nome), andamento: andamento(c.progresso), falta: c.tempo ?? null,
     ...(c.repo && { repo: c.repo }), ...(c.motivo && { motivo: c.motivo }), ...(c.pr && { pr: c.pr }), espera_o_dono: c.acao ?? null });
 
   // O pedido que o card recebe: o que o chat entendeu, marcado como dele, e a mensagem do dono como ele a escreveu.
   function corpoDoPedido(t, pedido) {
     const [titulo, ...resto] = cortar(pedido, 10_000).split("\n");
     const detalhe = resto.join("\n").trim(), falas = cortar(soVisivel(t.falas().join("\n\n")), 8000); // o que o dono colou pode trazer texto escondido
-    return `${titulo.trim()}\n\n[O título acima${detalhe ? " e este resumo são" : " é o resumo"} do chat, que os escreveu com as palavras dele. Se não baterem com a mensagem abaixo, vale a mensagem.]${detalhe ? `\n${detalhe}` : ""}\n\n`
-      + `[${t.rotina ? "O pedido da rotina que abriu esta tarefa, como está gravado" : "A mensagem do dono, como ele a escreveu"}:]\n> ${falas.replace(/\n/g, "\n> ")}`;
+    return `${titulo.trim()}\n\n${MARCA_DO_TITULO(detalhe)}${detalhe ? `\n${detalhe}` : ""}\n\n`
+      + `${MARCA_DA_FALA(t.rotina)}\n> ${falas.replace(/\n/g, "\n> ")}`;
   }
 
   const acoes = {
     async tarefa_listar(t) {
-      if (t.conversa) return { tarefas: (await rotas.ler("/api/esteira/conversa", consulta(t.conversa), { dono: t.pessoa })).tarefas.map(curta) };
+      if (t.conversa) return { tarefas: (await rotas.ler("/api/esteira/conversa", consulta(t.conversa), { dono: t.pessoa })).tarefas.map((c) => curta(naLingua(idiomaDaPessoa(raiz, t.pessoa), c))) };
       const abertas = (await listarCards(banco, { agente: t.agente })).filter((c) => c.pessoa === t.pessoa && !FECHADOS.includes(c.estado));
       return { tarefas: abertas.map((c) => ({ numero: c.numero, titulo: c.titulo, estado: c.estado, etapa: c.etapa, ...(c.pr && { pr: c.pr }) })) };
     },
     async tarefa_ver(t, { numero }) {
-      const c = await doDono(t, numero), v = await rotas.ler("/api/esteira/card", consulta(c.conversa), { dono: t.pessoa });
-      return { numero: c.numero, titulo: c.titulo, estado: v.card.parado ? "pausada" : c.estado, etapa: c.etapa, progresso: v.card.progresso, tempo: v.card.tempo, modo: v.nivel, repo: c.repo, motivo: v.card.motivo ?? null, pr: c.pr ?? null,
-        duvida: v.perguntaAberta?.perguntas ?? null, plano: cortar(v.arquivos.spec), achados: [...v.achados, ...v.achadosSeguranca], discordancias: v.discordancias, agora: v.fase?.texto ?? null };
+      const c = await doDono(t, numero), v = await rotas.ler("/api/esteira/card", consulta(c.conversa), { dono: t.pessoa }), segredos = segredosPadrao(), idioma = idiomaDaPessoa(raiz, t.pessoa);
+      v.card = naLingua(idioma, v.card);
+      const relato = relatoDoCard({ idioma, card: c, eventos: await eventos(banco, c.numero), etapas: v.etapas, pergunta: Boolean(v.perguntaAberta), parado: v.card.parado, modo: v.card.modo, limpar: (x) => mascarar(String(x), segredos), agora: agora() });
+      return { numero: c.numero, titulo: c.titulo, estado: v.card.parado ? "pausada" : c.estado, ...relato, andamento: andamento(v.card.progresso), falta: v.card.tempo, repo: c.repo, motivo: v.card.motivo ?? null, pr: c.pr ?? null,
+        duvida: v.perguntaAberta?.perguntas ?? null, plano: cortar(v.arquivos.spec), achados: [...v.achados, ...v.achadosSeguranca], discordancias: v.discordancias, agora: v.fase?.texto ? fraseEm(idioma, v.fase.texto) : null };
     },
     async tarefa_criar(t, { pedido, repo, modo }) {
       pedido = texto(pedido, "Falta o pedido.", 10_000);

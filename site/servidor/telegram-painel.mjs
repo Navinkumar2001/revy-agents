@@ -34,7 +34,7 @@ import { escolhaDoChat } from "../../ops/rotinas/no-chat.mjs";
 import { confirmaAbrir, ehConfirmacao, pedidoValido } from "../../ops/canal/proposta-de-card.mjs";
 import { lerBlocos } from "../publico/blocos.mjs";
 import { fuso } from "../../ops/comum/fuso.mjs";
-import { tx, txFrase } from "../../ops/comum/texto.mjs";
+import { perguntaEm, tx, txFrase } from "../../ops/comum/texto.mjs";
 
 const FOCO_MS = 12 * 3600_000;
 const FECHADOS = ["feito", "cancelado"];
@@ -68,7 +68,8 @@ export function respostasDoTexto(perguntas, texto) {
     const ops = (Array.isArray(p.options) ? p.options : []).filter((o) => typeof o?.label === "string");
     if (/^\d{1,2}$/.test(t)) { const o = ops[Number(t) - 1]; if (o) return o.label; }
     const n = semMarca(t);
-    return ops.find((o) => semMarca(o.label) === n)?.label ?? null;
+    // O rótulo como a pessoa o leu também vale: a opção do painel em inglês responde com o texto gravado.
+    return ops.find((o) => [o.label, perguntaEm("en", o.label.replace(RECOMENDADA, ""))].some((r) => semMarca(r) === n))?.label ?? null;
   };
   if (lista.length === 1) return { [lista[0].question]: opcao(lista[0], limpo) ?? limpo };
   const partes = limpo.split(/[\s,;]+/).filter(Boolean);

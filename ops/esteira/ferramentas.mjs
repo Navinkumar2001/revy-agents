@@ -96,5 +96,5 @@ export function linhasDosTestes(c) {
   if (c?.semTestes) return ["No automated tests found in this repo; no check was run."];
   if (c?.semFerramenta) return avisos;
   if (c?.nadaLigado) return ["No test covers what changed; no check was run."];
-  return [`\`${c?.comando ?? ""}\` passed`, ...(avisos.length ? ["", ...avisos] : [])];
+  return [`\`${c?.comando ?? ""}\` passed${c?.pulados ? ` (${c.pulados} skipped)` : ""}`, ...(avisos.length ? ["", ...avisos] : [])];
 }

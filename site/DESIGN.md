@@ -94,6 +94,10 @@ importa os tokens e define só os papéis extras do painel (`--hover`, `--poco`,
 
 **The Evidence Rule.** Cor representa estado registrado; configuração não comprova saúde do serviço, e último registro não comprova presença online.
 
+**Cor de quem (23 dez 2026).** Pessoas e Meu perfil têm cor com sentido, por pedido do dono. Cada personagem tem um tom (`.tom-<personagem>` em `casca.css`): é o agente ou a pessoa. No nível de acesso, cinza é nada, azul é ler, verde é ler e fazer e chave ligada. Na Atividade a linha começa com o rosto do agente e um selo do tipo (ler, fazer, script, falha, bloqueio). Sobre os tons o texto é sempre quase preto, para o contraste AA nos dois temas, e a cor nunca vai sozinha: há nome, marca ou texto junto.
+
+**Pessoas.** Cartões das pessoas em cima e três abas. Agentes: um personagem por agente, de pé no campo da cor dele; fora, cinza e apagado; tocar liga e desliga. Acesso: Permissões e Aplicativos, dois cartões. Atividade: o que fez por último e o que confirmou sem o dono. Adicionar pessoa é uma janela com a escolha dos agentes.
+
 ## Typography
 
 Sora (títulos), Manrope (texto) e JetBrains Mono (dados, rótulos, status) são servidas localmente em `fonts/`, com as licenças OFL ao lado; a CSP do painel não deixa usar o Google Fonts.
@@ -132,13 +136,13 @@ A barra lateral é um arquivo só (`trilho.html`), encaixado pelo servidor em to
 
 Controles escuros, borda fina e foco gelo externo (2px). Ação principal na cor de ação com texto branco. Seletores (vistas do mapa, Markdown / Alterações / Editar) são segmentos em monoespaçada maiúscula, com o ativo na cor de ação. Texto e `aria-pressed` ou `aria-current` acompanham a seleção.
 
-### Perfil e linha de ajuste (22 dez 2026)
+### Perfil e linha de ajuste (23 dez 2026)
 
-Meu perfil responde a duas perguntas: quem sou eu e o que posso mudar. À esquerda (232px, parada na rolagem) a foto, o nome editável com o lápis e o papel; à direita os grupos Preferências e Segurança, com título de 17px. Não mostra gasto: uso e custo ficam no Mapa.
+Meu perfil é a pessoa: uma cena na cor do personagem que ela escolheu (foto, nome editável, botões da foto, o personagem com uma fala), "Quem fica com você" com os dez personagens, os cartões Senha, Telegram e Sobre você (só o dono), e a semana por agente, cada um na cor dele. Preferências, voz e contas do Claude ficam em Ajustes, não aqui. A foto passa sempre por um popup de enquadrar (arrastar, controle, roda, pinça, teclado) e sobe recortada em 512x512.
 
-Todo ajuste é a mesma linha (`.bloco > .linha`): ícone de traço de 22px, nome (15px) com uma frase embaixo (13px) que diz o estado ou para que serve, e um só controle na ponta (lista, botão ou interruptor), com 44px de alvo. Linha fina entre ajustes, espaço entre grupos. O formulário que um botão abre fica embaixo da própria linha, alinhado ao texto dela, e só ele tem a ação principal cheia; o erro de um campo aparece logo embaixo do campo. A linha com controle largo leva `.larga`: até 560px o controle desce para baixo do texto. Até 1060px a pessoa vai para cima dos grupos. A lista de escolha usa `.escolha` (180px), para duas seguidas alinharem.
+Todo ajuste é a mesma linha (`.bloco > .linha`): ícone de traço de 22px, nome (15px) com uma frase embaixo (13px) que diz o estado ou para que serve, e um só controle na ponta (lista, botão ou interruptor), com 44px de alvo. Linha fina entre ajustes, espaço entre grupos. O formulário que um botão abre fica embaixo da própria linha, alinhado ao texto dela, e só ele tem a ação principal cheia; o erro de um campo aparece logo embaixo do campo. A linha com controle largo leva `.larga`: até 560px o controle desce para baixo do texto. A lista de escolha usa `.escolha` (180px), para duas seguidas alinharem.
 
-**Sons (23 dez 2026).** Três toques curtos, sintetizados no navegador (`sons.mjs`, os mesmos do site): enviar, resposta que terminou e aviso (notificação nova ou pedido de aprovação). Valem para todo agente. Abrir, recarregar ou trocar de conversa não soa; um fato só soa uma vez, em qualquer aba; e nada toca durante o ditado ou a conversa por voz. Ligam e desligam na linha "Sons" do Meu perfil, por navegador, ligados por padrão.
+**Sons (23 dez 2026).** Três toques curtos, sintetizados no navegador (`sons.mjs`, os mesmos do site): enviar, resposta que terminou e aviso (notificação nova ou pedido de aprovação). Valem para todo agente. Abrir, recarregar ou trocar de conversa não soa; um fato só soa uma vez, em qualquer aba; e nada toca durante o ditado ou a conversa por voz. Ligam e desligam na linha "Sons" de Ajustes, Notificações, por navegador, ligados por padrão.
 
 ### Map and Node Card
 
@@ -243,7 +247,7 @@ O que o agente salvou no turno é a pílula recolhida "Memória: 3 salvas" embai
 
 São dois, e o servidor escolhe pela chave `esteira.chat` do agente. Com ela ligada, `/quadro?agente=X` é o quadro por agente (23 dez 2026, `quadro-agentes.*`); sem ela, o de três raias (`quadro.*`), no fim desta seção.
 
-**Colunas.** Oito, nesta ordem: Fila, PM, Designer, Dev, Reviewer, QA, Com você, Pronto. As seis do meio ficam sempre abertas e com a mesma largura, com ou sem tarefa; vazia, o rosto vai a 60% e o nome apaga, sem frase. Fila e Pronto são faixas de 48px (seta, nome em pé e contagem) que abrem no clique e começam fechadas a cada visita. Com menos de 1580px de quadro, abrir uma recolhe a outra. Superfície `--surface`, raio 16px, vão de 8px, título de 44px; a coluna rola por dentro e a página não. Com menos de 1190px de quadro são três por linha, com a Fila deitada em cima e o Pronto embaixo; até 760px, uma só, com Com você primeiro e as vazias escondidas. Em janela de menos de 1500px a barra lateral abre recolhida (`data-barra-fina`, em `tema.js`), a não ser que a pessoa a tenha aberto.
+**Colunas.** Oito, nesta ordem: Fila, PM, Designer, Dev, Reviewer, QA, Com você, Pronto. As seis do meio ficam sempre abertas e com a mesma largura, com ou sem tarefa; vazia, o rosto vai a 60% e o nome apaga, sem frase. Fila e Pronto são faixas de 48px (seta, nome em pé e contagem; a do Pronto não soma as canceladas, que ficam no fim) que abrem no clique e começam fechadas a cada visita. Com menos de 1580px de quadro, abrir uma recolhe a outra. Superfície `--surface`, raio 16px, vão de 8px, título de 44px; a coluna rola por dentro e a página não. Com menos de 1260px de quadro são três por linha, com a Fila deitada em cima e o Pronto embaixo; até 760px, uma só, com Com você primeiro e as vazias escondidas. Em janela de menos de 1500px a barra lateral abre recolhida (`data-barra-fina`, em `tema.js`), a não ser que a pessoa a tenha aberto.
 
 **Cor.** Só a do papel, e só na barra de 3px do lado do cartão e no anel da etapa atual do popup (`time-do-dev.css`; os rostos são os personagens do projeto, `time-do-dev.mjs`). Amarelo só no ponto de "esperando você"; vermelho só em erro. A barra de progresso é cinza.
 
@@ -251,10 +255,10 @@ São dois, e o servidor escolhe pela chave `esteira.chat` do agente. Com ela lig
 
 ### Popup da tarefa
 
-`tarefa-popup.mjs` (`abrirTarefa`, `fecharTarefa`), usado pelo quadro e pelo chat; `/quadro?agente=X&tarefa=N` abre direto. Um `<dialog>` no centro, de até 920x690px e 85% da altura, raio 22px; no celular, uma folha que sobe de baixo. O tamanho não muda ao trocar de aba. Parados: em cima quem está com a tarefa, o título, a trilha de etapas com os rostos (anel na atual, cinza nas que faltam) e quatro números (Modo, Falta, Gasto, PR); embaixo, os botões. Só a aba rola: Plano, Tela, Revisão, Arquivos e, quando a pergunta não cabe em botões, Dúvida.
+`tarefa-popup.mjs` (`abrirTarefa`, `fecharTarefa`), usado pelo quadro e pelo chat; `/quadro?agente=X&tarefa=N` abre direto. Um `<dialog>` no centro, de até 920x690px e 85% da altura, raio 22px; no celular, uma folha que sobe de baixo. O tamanho não muda ao trocar de aba. Parados: em cima quem está com a tarefa, o título, a trilha de etapas com os rostos (anel na atual, cinza nas que faltam) e quatro números (Modo, Falta, Gasto, PR; o Gasto não soma o que veio do cache, que só aparece com os detalhes técnicos); embaixo, os botões. Só a aba rola: Plano, Tela, Revisão, Arquivos e, quando a pergunta não cabe em botões, Dúvida.
 
 - **Uma etapa só:** o cartão, o alto do popup e o anel da trilha dizem o mesmo papel. Plano para aprovar é do PM, com o anel em Plano, mesmo com a Tela já feita; PR esperando você fica em PR, na cor de quem a entregou; na fila e pronta, sem anel.
-- **Aprovar:** a aba Plano mostra o `spec.md` e o `decisoes.md` inteiros, crus, sem corte, com os anexos. O Aprovar manda a `versao` desse texto, e o servidor recusa (409) se o plano mudou. O plano que muda com o popup aberto não se repinta: o pé diz "O plano mudou. Leia de novo antes de aprovar." (`.ta-mudou`), o Aprovar para, e "Ver o plano novo" troca o texto, volta ao topo e só então o devolve. Se o `design.html` tem comentário, que ninguém vê na tela, uma linha acima dos botões avisa e o texto dele está no fim do plano.
+- **Aprovar:** a aba Plano mostra o `spec.md` e o `decisoes.md` inteiros, crus, sem corte, com os anexos. Título e negrito aparecem como tal, com o `#` e o `**` apagados mas à vista: nenhuma letra some. O Aprovar manda a `versao` desse texto, e o servidor recusa (409) se o plano mudou. O plano que muda com o popup aberto não se repinta: o pé diz "O plano mudou. Leia de novo antes de aprovar." (`.ta-mudou`), o Aprovar para, e "Ver o plano novo" troca o texto, volta ao topo e só então o devolve. Se o `design.html` tem comentário, que ninguém vê na tela, uma linha acima dos botões avisa e o texto dele está no fim do plano.
 - **Escrever** (mudar, ajustar, outra resposta) troca os botões por um campo no mesmo lugar. Enter manda.
 - **O que não cabe** está em "…", "Abrir a conversa da tarefa".
 - **Texto de fora** entra por `textContent`; a tela do Designer fica num iframe `sandbox="allow-scripts"`, sem foco nem clique.
@@ -267,12 +271,15 @@ Três raias iguais (Com você, Trabalhando, Na fila) respondem "quem age agora?"
 
 ### Chat do Desenvolvedor
 
-Com `esteira.chat: true`, e só para o dono, o chat comum mostra as tarefas que saíram dele (`chat-tarefas.mjs` e `.css`, classes `ch-*`). O chat é neutro: a cor do agente do time (`time-do-dev`) aparece só na faixa de 3px do cartão, com o rosto dele. Balão, botão e campo não levam cor, com duas exceções pedidas pelo dono: "Mandar na main", no cartão "PR pronta", e "Aprovar", no do plano, são verdes (`--ok`, texto `--bg`).
+Com `esteira.chat: true`, e só para o dono, o chat comum mostra as tarefas que saíram dele (`chat-tarefas.mjs` e `.css`, classes `ch-*`). O chat é neutro: a cor do agente do time (`time-do-dev`) aparece só na faixa de 3px do cartão, com o rosto dele. Balão, botão e campo não levam cor, com três exceções pedidas pelo dono: "Mandar na main", no cartão "PR pronta", e "Aprovar", no do plano, são verdes (`--ok`, texto `--bg`), e o cartão "entrou na main" tem moldura `--ok` e fundo a 15%.
 
-- **Cartão da tarefa:** entra depois da resposta em que nasceu e fica ali; muda de agente no lugar. Tocar abre o popup da tarefa.
-- **Um pedido por vez:** no fim da conversa, até 640px. "Mais N esperando você" passa ao próximo. Confirmação e pedido da mesma tarefa viram um cartão só. Texto de confirmação vai inteiro e cru, com o botão ao lado.
+- **Ordem:** a do tempo, sempre. Pedido, linha do que anda, nota e cartão entram depois da última fala de antes deles, nunca entre a pergunta e a resposta. A mensagem nova e o "pensando" dela vêm embaixo do que já estava lá, e mudar de estado não tira ninguém do lugar.
+- **Rostos:** todo cartão e toda nota têm o de quem fez (`time-do-dev`): quem está com a tarefa, quem perguntou, ou, terminada, quem a entregou.
+- **Cartão da tarefa:** entra depois da resposta em que nasceu e fica ali; muda de agente no lugar; a que o dono pausou diz "Pausada". Tocar abre o popup da tarefa. Terminada sem merge, diz "Pronto" ou "Cancelada"; na main, fica só com o rosto e o nome, porque quem conta que acabou é o cartão verde.
+- **Entrou na main:** o agente diz "Pronto, <tarefa> entrou na main.", com o link da PR, na hora do merge (botão, conversa ou GitHub), e "Já está no ar." quando o deploy confirma. Um por merge, e fica na conversa.
+- **Um pedido por vez:** na hora em que chegou, até 640px. "Mais N esperando você" passa ao próximo. Confirmação e pedido da mesma tarefa viram um cartão só. Texto de confirmação vai inteiro e cru, com o botão ao lado.
 - **Plano:** o cartão traz as partes, "Aprovar", "Ver o plano" e "Mudar"; na confirmação pedida no chat, o último é "Agora não". "Aprovar" vale sem abrir o plano, em dois toques: o primeiro vira "Confirmar: aprovar o plano?" por 5 s; o segundo envia a versão que veio com as partes. Plano novo volta ao primeiro toque, e a recusa mostra o motivo em cima do cartão. Sem texto de plano, o botão não aparece. Pedido numa conversa que não é a da tarefa, o cartão é o mesmo, também quando o plano muda, e o "Plano aprovado." sai no aviso, porque a nota fica na conversa dela. "Ver o plano" abre o popup, onde está tudo o que o Dev recebe e também dá para aprovar: o pedido com a origem, o plano, as decisões, os anexos, o que a pessoa disse e as instruções do projeto. Vão de 4 linhas vazias ou mais vira "60 linhas vazias" (`.ta-vao`). Com tela, o pé diz que ela é só referência visual.
-- **PR pronta:** "Mandar na main" vem primeiro, só no repo que aceita envio direto. O primeiro toque vira "Confirmar: mandar na main?" por 5 s; o segundo envia. Indo, o cartão diz "Mandando para a main" e o botão sai. Foi: fica a nota "foi para a main" na conversa. Falhou: o motivo em cima do cartão, e o botão de volta.
+- **PR pronta:** "Mandar na main" vem primeiro, só no repo que aceita envio direto. O primeiro toque vira "Confirmar: mandar na main?" por 5 s; o segundo envia. Indo, o cartão diz "Mandando para a main" e o botão sai. Foi: entra o cartão "entrou na main". Falhou: o motivo em cima do cartão, e o botão de volta.
 - **O que anda:** uma linha ("Dev escrevendo o código, parte 3 de 4 · mais 1") que abre a lista.
 - **Mudar:** a tarefa sobe para dentro do campo, com o ×; Esc também solta. A mensagem enviada fica com o título da tarefa em cima.
 - **Topo:** rosto e nome do agente, e "Quadro" com quantos esperam a pessoa.
@@ -502,3 +509,7 @@ em `prospeccao-trabalho.css`). Da família da peça Passos: painel `--raised`, r
   sinal vai escondido para leitor de tela. Sem cor sozinha: a frase diz o que houve.
 - **Ao vivo:** relê a cada 20 s com a aba visível e na volta à aba. Não avisa nada: o que pede o dono segue no sino e no Telegram.
 - Nome do lead e prévia da mensagem dele entram por textContent; telefone não chega à tela.
+
+## Cor nos Ajustes (23 dez 2026)
+
+O dono pediu um pouco de cor onde estava tudo preto e branco. Em `/ajustes` (`site/publico/ajustes.css`) a cor é pouca e sempre ao lado de um nome: um tom por aba e por linha no ícone (`--t-*`, escuros no claro e claros no escuro), o rosto do agente na cor dele, a marca do serviço nas cores oficiais e o estado em verde, âmbar ou vermelho. Texto e botões continuam neutros; cor nunca é o único sinal.

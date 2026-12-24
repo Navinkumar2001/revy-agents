@@ -23,8 +23,8 @@ export const rotaDeCancelar = claudeCode => claudeCode ? '/api/claude-code/cance
 export const corpoDoClaudeCode = ({ texto, conversa, esforco, conta, anexos, modelo, agente, skill, projeto, resumo, tarefa }) => ({ texto, conversa, ...(tarefa && { tarefa }), ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }), ...(anexos?.length && { anexos }), ...(skill && { skill, chamada: true }), ...(projeto && { projeto }), ...(resumo && { resumo }), ...(modelo && modelo !== CLAUDE_CODE && { modelo }) });
 
 const ROTULOS = {
-  logado: ['logado', tx('Claude conectado.')],
-  expirou: [tx('login expirou'), tx('O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.')],
+  logado: [tx('logado'), tx('Claude conectado.')],
+  expirou: [tx('login expirou'), tx('O login do Claude expirou. Entre de novo em Ajustes, Modelos.')],
   ausente: [tx('não instalado'), tx('O Claude não está instalado. Avise quem instalou a Revy.')],
 };
 const SEM_LOGIN = [tx('ainda não entrou'), tx('Entre na sua conta do Claude em Configurações.')];

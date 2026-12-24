@@ -1,4 +1,4 @@
-// A seção "Contas do Claude" do Meu perfil no navegador: só o dono com o módulo ligado, adicionar com link e código,
+// A seção "Contas do Claude" de Ajustes, Modelos, no navegador: só o dono com o módulo ligado, adicionar com link e código,
 // remover com o segundo clique, 1440 e 390 px sem rolagem lateral. Servidor real, login e Claude falsos, nada de rede.
 // Fotos: CONTAS_FOTOS=<pasta>.
 import test from 'node:test';
@@ -56,7 +56,7 @@ async function subir(t, { modulos = { contasClaude: true } } = {}) {
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
-async function abrir(t, { largura = 1440, altura = 900, ...opcoes } = {}) {
+async function abrir(t, { largura = 1440, altura = 900, rota = '/ajustes#modelos', ...opcoes } = {}) {
   const srv = await subir(t, opcoes);
   const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
@@ -67,8 +67,8 @@ async function abrir(t, { largura = 1440, altura = 900, ...opcoes } = {}) {
   const p = await ctx.newPage();
   await p.clock.setFixedTime(AGORA);
   const pedidos = []; p.on('request', (r) => pedidos.push(new URL(r.url()).pathname));
-  await p.goto(srv.url + '/perfil');
-  await p.locator('#p-nome').waitFor();
+  await p.goto(srv.url + rota);
+  await p.locator('.aj-folha .aj-cartao, .aj-folha .grupo').first().waitFor();
   return { ...srv, p, pedidos };
 }
 const semRolagem = (p) => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
@@ -146,21 +146,21 @@ test('nome fora da regra mostra o erro e não cria a conta', sem, async (t) => {
 });
 
 for (const largura of [1440, 390]) {
-  test(`Meu perfil a ${largura} px: "Detalhes técnicos" nasce desligado, liga por pessoa e continua depois de recarregar`, sem, async (t) => {
-    const { p } = await abrir(t, { largura, modulos: {} });
-    const chave = p.locator('#tec-troca');
+  test(`Ajustes a ${largura} px: "Detalhes técnicos" nasce desligado, liga por pessoa e continua depois de recarregar`, sem, async (t) => {
+    const { p } = await abrir(t, { largura, modulos: {}, rota: '/ajustes#geral' });
+    const chave = p.locator('[data-a="tecnico"]');
     await chave.waitFor();
     assert.equal(await chave.getAttribute('aria-checked'), 'false');
     // O nome do interruptor é o título da linha: não há um segundo rótulo repetindo.
     assert.equal(await p.getByRole('switch', { name: 'Detalhes técnicos' }).count(), 1);
     assert.ok(await semRolagem(p));
     await chave.click();
-    await p.waitForFunction(() => document.getElementById('tec-troca').getAttribute('aria-checked') === 'true');
+    await p.waitForFunction(() => document.querySelector('[data-a="tecnico"]').getAttribute('aria-checked') === 'true');
     assert.equal(await p.evaluate(() => document.documentElement.dataset.tecnico), '1');
     assert.ok(await semRolagem(p));
     await foto(p, `perfil-tecnico-${largura}.png`);
-    await p.reload(); await p.locator('#tec-troca').waitFor();
-    await p.waitForFunction(() => document.getElementById('tec-troca').getAttribute('aria-checked') === 'true');
+    await p.reload(); await p.locator('[data-a="tecnico"]').waitFor();
+    await p.waitForFunction(() => document.querySelector('[data-a="tecnico"]').getAttribute('aria-checked') === 'true');
     const perfil = await p.evaluate(async () => (await fetch('/api/perfil')).json());
     assert.equal(perfil.tecnico, true);
   });

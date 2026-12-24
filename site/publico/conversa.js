@@ -1,4 +1,4 @@
-import { locale, tx, txDado, txHtml, txData } from './idioma.mjs';
+import { comNotas, locale, tx, txDado, txHtml, txData, txPergunta } from './idioma.mjs';
 import { tecnicoLigado, definirTecnico, escolhaLembrada, ehNomeCru, fontesVisiveis, semCaminhoDoServidor } from './preferencias.mjs';
 import { lerTabela, extrairMedia, nomeNoPainel, pedacosInline, separarFontes } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, comDecisao, duracao, falhou as passoFalhou, juntar, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
@@ -294,6 +294,12 @@ function abrirCriacao(tipo) {
   $('criar-nome').maxLength = tipo === 'skill' ? 64 : 60;
   $('criar-nome').placeholder = tipo === 'skill' ? 'ata-de-reuniao' : tx('Resumo da manhã');
   $('criar-nome').value = '';
+  // Vindo de Ajustes, Skills, Nova skill: o nome e o que ela faz já preenchidos, uma vez só.
+  if (tipo === 'skill') try {
+    const nova = JSON.parse(sessionStorage.getItem('revy-skill-nova'));
+    sessionStorage.removeItem('revy-skill-nova');
+    if (nova) { $('criar-nome').value = String(nova.nome); if (!$('pedido').value) $('pedido').value = String(nova.faz); }
+  } catch { /* segue em branco */ }
   inicio(); notaDaCriacao(); controles();
   if (agente?.disponivel) $('criar-nome').focus();
 }
@@ -689,7 +695,7 @@ async function atualizarEstadoClaudeCode() {
 function avisoDoModelo(m) {
   if (m?.disponivel === false) return m.aviso || tx('Não está disponível agora.');
   if (!usaConta(m?.ref) || !estadoClaudeCode) return null;
-  if (contasLigadas()) return estadoClaudeCode.contas.some(c => c.estado === 'logado') ? null : tx('Nenhuma conta do Claude está logada. Entre de novo em Meu perfil, Contas do Claude.');
+  if (contasLigadas()) return estadoClaudeCode.contas.some(c => c.estado === 'logado') ? null : tx('Nenhuma conta do Claude está logada. Entre de novo em Ajustes, Modelos.');
   const b = bolinha(estadoClaudeCode);
   return b.chave === 'logado' ? null : b.dica;
 }
@@ -1170,7 +1176,7 @@ function montarFala(role, texto, pendente = false, skill = null, anexos = [], cu
   }
   else {
     // Blocos de opções e de rotina, em todo agente (a Revy também): o bloco válido sai do texto e vira cartão.
-    const blocos = lerBlocos(texto);
+    const blocos = lerBlocos(comNotas(texto));
     const { texto: limpo, midias } = extrairMedia(blocos.texto);
     let p = blocos.opcoes.length ? null : lerPergunta(limpo);
     // No agente de Prospecção a proposta só se aprova no cartão dela: opção de "aprovar" vinda da fala sai.
@@ -1680,7 +1686,7 @@ function grupoDoBloco(g, i, t) {
   const conta = contaDoGrupo(g); if (conta) resumo.push(elemento('span', `· ${conta}`, 'bt-grupo-conta'));
   if (vivo) { const ponto = elemento('span', undefined, 'bt-grupo-vivo'); ponto.setAttribute('aria-label', tx('agora')); resumo.push(ponto); }
   if (g.resultado) { const selo = elemento('span', undefined, `bt-selo${g.resultadoBom ? '' : ' ruim'}`); selo.append(icone(g.resultadoBom ? 'check' : 'aviso', ''), g.resultado); resumo.push(selo); }
-  else if (!g.atual && g.passos && !g.falhas) { const ok = icone('check', 'bt-grupo-ok'); ok.setAttribute('aria-label', 'feito'); ok.removeAttribute('aria-hidden'); resumo.push(ok); }
+  else if (!g.atual && g.passos && !g.falhas) { const ok = icone('check', 'bt-grupo-ok'); ok.setAttribute('aria-label', tx('feito')); ok.removeAttribute('aria-hidden'); resumo.push(ok); }
   if (g.falhas) resumo.push(elemento('span', textoDasFalhas(g.falhas), 'bt-falhou'));
   const d = dobraLembrada(id, `bt-grupo${vivo ? ' atual' : ''}`, resumo, listaDePassos(g.itens, vivo, t.abertos, t.fechados), vivo, t.abertos, t.fechados);
   d.querySelector('summary').classList.add('bt-grupo-topo');
@@ -2936,7 +2942,7 @@ const temPerguntaAberta = (id) => id === conversa && Boolean(cardAtual?.pergunta
 const esperaResposta = (id) => temPerguntaAberta(id) && !(respondida?.numero === cardAtual.card.numero && respondida.aberta.id === cardAtual.perguntaAberta.id);
 // Chegaram as falas da pergunta respondida (`novas`, as mensagens que acabaram de entrar): o eco sai na mesma pintura, sem um
 // quadro com as duas nem sem nenhuma.
-const ecoChegou = (novas) => Boolean(respondida) && novas.some(m => m.role === 'user' && semMarca(m.texto).trim() === respondida.ultima);
+const ecoChegou = (novas) => Boolean(respondida) && novas.some(m => m.role === 'user' && [respondida.ultima, txPergunta(respondida.ultima)].includes(semMarca(m.texto).trim()));
 function consumirEco(novas) { if (ecoChegou(novas)) { respondida = null; pintarEsteira(); } }
 const chaveDaPergunta = (aberta = cardAtual.perguntaAberta) => `${cardAtual.card.numero}:${aberta.id}`;
 function respostasDaPergunta(aberta) {
@@ -2981,7 +2987,7 @@ function falaDeEspera({ tipo, texto }) {
 function falaDaFase({ texto, desde }) {
   const { fala, corpo } = falaDoAgente('');
   fala.classList.add('es-espera', 'fase-viva'); fala.setAttribute('role', 'status');
-  corpo.replaceChildren(blocoVivo(texto, { desde, classe: 'fase' }));
+  corpo.replaceChildren(blocoVivo(txDado(texto), { desde, classe: 'fase' }));
   return fala;
 }
 setInterval(() => {
@@ -3059,7 +3065,7 @@ function ecoDaPergunta(card, { aberta, r }, falasAntes) {
   const bloco = elemento('div', undefined, 'es-eco');
   r.textos.forEach((texto, i) => {
     const p = aberta.perguntas[i]; if (!p) return;
-    for (const [role, t, chave] of [['assistant', p.question, `${i}`], ['user', semMarca(texto).trim(), `${i}=${texto}`]]) {
+    for (const [role, t, chave] of [['assistant', txPergunta(p.question), `${i}`], ['user', txPergunta(semMarca(texto).trim()), `${i}=${texto}`]]) {
       const d = montarFala(role, t), k = `${card.numero}:${aberta.id}:${chave}`;
       falasNaPonta.add(k); if (falasAntes.has(k)) d.classList.add('sem-entrada');
       bloco.append(d);
@@ -3074,12 +3080,12 @@ function pintarPergunta(card, aberta, r, falasAntes) {
   const vista = (no, chave) => { chave = `${card.numero}:${aberta.id}:${chave}`; falasNaPonta.add(chave); if (falasAntes.has(chave)) no.classList.add('vista'); };
   const atual = Math.min(r.textos.length, aberta.perguntas.length - 1);
   aberta.perguntas.slice(0, atual + 1).forEach((p, i) => {
-    const { fala, corpo } = falaDoAgente(p.question); bloco.append(fala); vista(fala, i);
+    const { fala, corpo } = falaDoAgente(txPergunta(p.question)); bloco.append(fala); vista(fala, i);
     // Logo abaixo dos passos ao vivo, o rosto já está na linha de cima.
     if (i === 0 && emCurso.get(conversa)?.pendente?.isConnected) fala.classList.add('segue');
     if (i < r.textos.length) {
-      const dita = elemento('div', undefined, 'es-dita'); dita.append(elemento('div', semMarca(r.textos[i]), 'cv-corpo'));
-      if (!r.enviando) { const mudar = botaoDeAcao(tx('Mudar'), 'es-mudar', () => { r.textos.length = i; r.marcadas.clear(); pintarEsteira(); $('pedido').focus(); }); mudar.setAttribute('aria-label', tx`Mudar a resposta: ${semMarca(r.textos[i])}`); dita.prepend(mudar); }
+      const dita = elemento('div', undefined, 'es-dita'); dita.append(elemento('div', txPergunta(semMarca(r.textos[i])), 'cv-corpo'));
+      if (!r.enviando) { const mudar = botaoDeAcao(tx('Mudar'), 'es-mudar', () => { r.textos.length = i; r.marcadas.clear(); pintarEsteira(); $('pedido').focus(); }); mudar.setAttribute('aria-label', tx`Mudar a resposta: ${txPergunta(semMarca(r.textos[i]))}`); dita.prepend(mudar); }
       vista(dita, `${i}=${r.textos[i]}`); bloco.append(dita); return;
     }
     const opcoes = opcoesDaPergunta(p); if (!opcoes.length) return;
@@ -3096,7 +3102,7 @@ function pintarPergunta(card, aberta, r, falasAntes) {
       b.dataset.chave = `${aberta.id}:${i}:${o.valor}`;
       if (varias) b.setAttribute('aria-pressed', String(r.marcadas.has(o.valor)));
       const titulo = elemento('span', o.rotulo, 'es-opcao-rotulo');
-      if (o.recomendada) titulo.append(elemento('span', 'recomendado', 'es-recomendada'));
+      if (o.recomendada) titulo.append(elemento('span', tx('recomendado'), 'es-recomendada'));
       b.append(titulo); if (o.descricao) b.append(elemento('span', o.descricao, 'es-opcao-desc'));
       lista.append(b);
     }
@@ -3662,7 +3668,7 @@ function virarFala(id, x) {
   else if (vivo?.isConnected && vivo.parentNode === el.parentNode && el.compareDocumentPosition(vivo) & Node.DOCUMENT_POSITION_PRECEDING) mover(() => vivo.before(el));
 }
 // A fala seguinte, sem contar a hora entre falas nem o que o chat das tarefas põe entre elas.
-function proximaFala(el) { let n = el.nextElementSibling; while (n?.matches('.cv-quando, .ch-criadas, .ch-nota')) n = n.nextElementSibling; return n; }
+function proximaFala(el) { let n = el.nextElementSibling; while (n?.matches('.cv-quando, .ch-criadas, .ch-nota, .ch-main, .ch-ponta')) n = n.nextElementSibling; return n; }
 // O Esc valeu no Claude Code: ele corta o passo e lê já. A mensagem fica onde ele a leu, como no passo `lida` (que vem depois).
 function ouvindoNoMeio(id) {
   for (const x of esperandoNoMeio(id)) { x.parou = true; x.lida = true; emCurso.get(id)?.passos?.ler?.(x.id); virarFala(id, x); }
@@ -4266,9 +4272,9 @@ function mostrarFila(abrir) {
 // A ponta do card (pergunta, avisos, ações) e a fila ficam sempre depois da última mensagem. O que entra depois da ponta vai
 // para antes dela e a fila volta para o fim.
 new MutationObserver((mudancas) => {
-  const raiz = $('conversa'), ponta = $('esteira-ponta'), lista = $('fila-envio'); // a ponta do chat das tarefas vem entre as duas
+  const raiz = $('conversa'), ponta = $('esteira-ponta'), lista = $('fila-envio');
   for (const m of mudancas) for (const n of m.addedNodes) {
-    if (n === ponta || n === lista || n === tarefas.ponta || n.parentNode !== raiz) continue;
+    if (n === ponta || n === lista || n.parentNode !== raiz) continue;
     if (ponta.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) raiz.insertBefore(n, ponta);
   }
   if (lista.nextElementSibling) raiz.append(lista);
@@ -4344,7 +4350,9 @@ async function adotarAndamento(lido = null) {
     // Etapa da esteira rodando: só os passos ao vivo. O texto de `andamento` é o prompt da etapa, não uma fala da pessoa.
     if (t.card !== undefined) { adotarEtapa(t); continue; }
     // O servidor já manda só o texto do dono; a marca sai aqui também, para nada da instrução do painel virar fala dele.
-    const pergunta = { role: 'user', texto: semFormatoDoPainel(t.texto), skill: typeof t.skill === 'string' ? t.skill : undefined, anexos: anexosValidos((t.anexos ?? []).map(nome => ({ nome }))) };
+    // Com a hora em que ela foi feita: sem hora, a pergunta ia para cima de tudo o que a conversa já tinha (os cartões das tarefas).
+    const comecou = new Date(t.desde ?? NaN).getTime();
+    const pergunta = { role: 'user', texto: semFormatoDoPainel(t.texto), skill: typeof t.skill === 'string' ? t.skill : undefined, anexos: anexosValidos((t.anexos ?? []).map(nome => ({ nome }))), ...(comecou > 0 && { quando: comecou }) };
     let entrada = hist.itens.find(e => e.id === id);
     // Modelo, esforço, conta e projeto do turno que está rodando: sem eles a conversa reabria no padrão (primeiro turno,
     // ainda fora do banco) ou na escolha antiga (o banco só grava a nova quando o turno acaba).

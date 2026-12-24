@@ -20,6 +20,9 @@
 // Falha fechada: se uma fonte falha ao listar, o erro sobe e nada é decidido (listar só as outras poderia
 // fazer um "sim" valer para um pedido quando há dois).
 
+// O texto sai no idioma de quem está falando (tratarMensagem, sim-no-canal.mjs). `rotulo` fica em português e é traduzido só aqui.
+import { tx, txFrase } from "../comum/texto.mjs";
+
 export const VALIDADE_ESCOLHA_MS = 10 * 60 * 1000;
 
 export function criarEscolhas({ agora = Date.now } = {}) {
@@ -55,9 +58,9 @@ export const escolhas = () => (globalThis[CHAVE_GLOBAL] ??= criarEscolhas());
 export const limpo = (r) => String(r ?? "").replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 120);
 
 export function perguntaDeQual(candidatos, decisao) {
-  const lista = candidatos.map((c, i) => `${i + 1}. ${limpo(c.rotulo)}`).join("\n");
-  const como = candidatos.length === 2 ? "Responda 1 ou 2." : "Responda com o número.";
-  return `Tem ${candidatos.length} pedidos esperando:\n${lista}\n${decisao === "recusar" ? "Recusar qual?" : "Qual?"} ${como}`;
+  const lista = candidatos.map((c, i) => `${i + 1}. ${limpo(txFrase(c.rotulo))}`).join("\n");
+  const como = tx(candidatos.length === 2 ? "Responda 1 ou 2." : "Responda com o número.");
+  return `${tx`Tem ${candidatos.length} pedidos esperando:`}\n${lista}\n${tx(decisao === "recusar" ? "Recusar qual?" : "Qual?")} ${como}`;
 }
 
 // Só um número inteiro dentro da lista; qualquer outro texto não escolhe nada.
@@ -79,11 +82,11 @@ export async function responderNoCanal({ texto, decisao, chave, fontes, escolhas
     if (c) {
       const f = fonteDe(c.origem);
       // Fonte que sumiu (módulo desligado no meio): o número não decide nada às cegas nem vai para a colheita.
-      if (!f) return { resposta: "Esse pedido não está mais esperando." };
+      if (!f) return { resposta: tx("Esse pedido não está mais esperando.") };
       return (await f.executar(c, guardada.decisao, { porEscolha: true })) ?? {};
     }
     // Um "não" depois de "Qual?" desiste: nada é feito e a pergunta não se repete.
-    if (decisao === "recusar") return { resposta: "Certo, não fiz nada." };
+    if (decisao === "recusar") return { resposta: tx("Certo, não fiz nada.") };
   }
   // (2) Não é sim/não.
   if (!decisao) return null;

@@ -243,7 +243,8 @@ test('hook de verdade num turno de rotina: lê a rotina do disco e deixa passar 
   const cron = rotinaAprovada();
   writeFileSync(join(raiz, 'config', 'pessoas.json'), JSON.stringify(PESSOAS));
   writeFileSync(join(raiz, 'config', 'crons.json'), JSON.stringify([cron]));
-  const env = { ...process.env, BRAIN_RAIZ: raiz, BRAIN_WORKSPACE: raiz }; delete env.BRAIN_DB_URL;
+  // Como na etapa da esteira: sem o workspace do painel no ambiente, a raiz vem só do argumento.
+  const env = { ...process.env }; for (const k of ['BRAIN_RAIZ', 'BRAIN_WORKSPACE', 'BRAIN_DB_URL']) delete env[k];
   const rodar = (tool, versao = cron.versao) => spawnSync(process.execPath, [HOOK, '--raiz', raiz, '--estado', raiz, '--entrada', 'gustavo--zq-agente-7', '--sessao', 's', '--rotina', cron.id, '--rotina-versao', versao, '--conexoes', 'composio'],
     { input: JSON.stringify({ tool_name: tool, tool_input: {} }), encoding: 'utf8', env, timeout: 60_000 }).status;
   assert.equal(rodar('mcp__composio__GMAIL_CREATE_EMAIL_DRAFT'), 0);

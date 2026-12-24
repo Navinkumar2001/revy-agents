@@ -176,6 +176,15 @@ test("quem estourou o gasto do dia recebe a frase fixa, sem chamar o modelo, e v
   assert.deepEqual(eventos.map((e) => [e.origem, e.tipo, e.frase]), [["agente", "teto-dia", "limite de gasto do dia atingido"]]);
 });
 
+test("a frase do teto sai no idioma da pessoa, na Revy e em qualquer agente", async () => {
+  const estado = estadoNovo(), r = raiz(undefined, { padrao: { usdPorDia: 0.01 } });
+  banco(estado, "ana", [["s1", HOJE_CEDO, resposta({ custo: 1 })]]);
+  mkdirSync(join(r, "config", "perfis"), { recursive: true });
+  writeFileSync(join(r, "config", "perfis", "ana.json"), JSON.stringify({ idioma: "en" }));
+  const guarda = criarGuarda({ raiz: r, estado, agora: () => AGORA, maxIdadeMs: 0, diario: diarioEmMemoria() });
+  for (const agentId of ["ana", "ana--horta"]) assert.equal((await guarda.antesDaResposta({ agentId, corpo: "hi" })).reply.text, "You reached today's usage limit. I'll be back tomorrow.");
+});
+
 test("entrada de agente (ana--financas) vale como a pessoa: teto do dia e de tools são os de ana", async () => {
   const estado = estadoNovo();
   const r = raiz(undefined, { padrao: { usdPorDia: 0.01, toolsPorTurno: 2 } });

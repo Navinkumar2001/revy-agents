@@ -34,14 +34,17 @@ async function subir(t, dono, viewport = { width: 1280, height: 900 }) {
   return p;
 }
 
-test('dono: barra com três seções e menu em grupos', { skip: !CHROME, timeout: 60000 }, async t => {
+test('dono: barra com três seções; o sol/lua no cartão dele e o menu curto, na ordem', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, true);
   assert.deepEqual(await p.locator('#trilho a').evaluateAll(a => a.map(x => x.dataset.s)), ['equipe', 'conexoes', 'mapa']);
+  // O tema troca no botão do cartão, sem abrir o menu.
+  const antes = await p.evaluate(() => document.documentElement.dataset.theme);
+  await p.click('.sb-cartao [data-tema]');
+  assert.notEqual(await p.evaluate(() => document.documentElement.dataset.theme), antes);
+  assert.equal(await p.locator('#eu-menu').isVisible(), false);
   await p.click('#eu-botao');
-  const grupos = await p.locator('#eu-menu .eu-grupo').allTextContents();
-  assert.deepEqual(grupos, ['O que os agentes fazem', 'Acompanhar', 'Avançado']);
-  await p.waitForFunction(() => /Dono · \d+ agentes?/.test(document.getElementById('eu-menu-papel').textContent));
-  assert.equal(await p.locator('#eu-menu [data-s="tela"]').count(), 1);
+  assert.deepEqual(await p.locator('#eu-menu a:visible').evaluateAll(a => a.map(x => x.getAttribute('href'))), ['/perfil', '/pessoas', '/memoria', '/projetos', '/ajustes', '/configuracoes', '/vps']);
+  assert.equal(await p.locator('#eu-menu [data-tema]').count(), 0);
   assert.equal(await p.locator('#fab-conversa').count(), 0);
   const caixa = await p.locator('#eu-menu').boundingBox();
   assert.ok(caixa.y >= 0 && caixa.y + caixa.height <= 900, 'o menu cabe na tela');
@@ -50,8 +53,6 @@ test('dono: barra com três seções e menu em grupos', { skip: !CHROME, timeout
 test('colaborador: sem Tela no HTML', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, false);
   assert.equal(await p.locator('[data-s="tela"]').count(), 0);
-  await p.click('#eu-botao');
-  assert.equal(await p.locator('#eu-menu .eu-grupo').count(), 3);
 });
 
 test('PC: a barra encosta na borda esquerda de cima a baixo, sem passar de 272 px, e o conteúdo abre espaço só para ela', { skip: !CHROME, timeout: 60000 }, async t => {

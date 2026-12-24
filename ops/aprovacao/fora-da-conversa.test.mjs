@@ -144,7 +144,7 @@ test("'Não fiz' da colaboradora no bot do agente, sem telegramMultipessoa: sai 
 
 test("o plugin passa a entrada do bot da conversa no 'Não fiz' e não cai no privado do dono quando o módulo não carrega", () => {
   const plugin = readFileSync(new URL("../agente/plugin/index.js", import.meta.url), "utf8");
-  const bloco = plugin.slice(plugin.indexOf("const aviso = `Não fiz:"), plugin.indexOf("\"Não fiz\" não saiu"));
+  const bloco = plugin.slice(plugin.indexOf("const aviso = await modulo(\"comum/texto.mjs\")"), plugin.indexOf("\"Não fiz\" não saiu"));
   // A conversa do aviso é a de avisoDoNaoFiz: a da origem da corrente no pedido de um agente chamado, senão a da chamada.
   assert.match(plugin, /const aviso30 = a\.avisoDoNaoFiz\(r\.aprovacao, \{ chave: ctx\.sessionKey, canal, destino \}\);/);
   assert.match(bloco, /enviarForaDaConversa\(WORKSPACE, \{ canal: aviso30\.canal, pessoa: a\.pessoaDe\(ctx\), destino: aviso30\.destino, entrada: f\.entradaDoBotDaChave\(aviso30\.chave\) \}/);

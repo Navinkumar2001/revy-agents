@@ -28,7 +28,7 @@ const PREFIXO = "Criar o repo privado ";
 export const opcaoDeCriar = (slug) => `${PREFIXO}${slug}`;
 const daOpcao = (texto) => { const t = String(texto ?? "").trim(); return t.startsWith(PREFIXO) ? repoValido(t.slice(PREFIXO.length)) : null; };
 // "criar loja", "repo novo loja", "novo repo: loja": pede um nome novo sem ser a opção pronta.
-const ESCRITO = /^(?:criar|crie|cria|create|repo novo|novo repo|repositorio novo|novo repositorio|new repo|novo|new)(?:\s+(?:o|um|a|repo|repositorio|privado|private|chamado|called))*\s*:?\s+([A-Za-z0-9][A-Za-z0-9._\/-]*)$/i;
+const ESCRITO = /^(?:criar|crie|cria|create|repo novo|novo repo|repositorio novo|novo repositorio|new repo|novo|new)(?:\s+(?:o|um|a|the|new|repo|repositorio|privado|private|chamado|called))*\s*:?\s+([A-Za-z0-9][A-Za-z0-9._\/-]*)$/i;
 
 const NAO = /^(?:nao|no|nenhum|cancela|cancelar|depois)$/i;
 

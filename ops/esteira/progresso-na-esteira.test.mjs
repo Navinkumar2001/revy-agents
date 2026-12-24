@@ -33,6 +33,7 @@ comBanco("com memória as duas conferem ao mesmo tempo; sem memória, uma depois
     const abriram = async (n) => (await m.tipos(c, "etapa")).filter((e) => e.etapa !== "dev").length === n;
     await m.esteira.tique();
     await ate(() => abriram(junto ? 2 : 1));
+    await ate(() => m.juntos() === (junto ? 2 : 1)); // o evento sai antes de o processo abrir
     vistos.comeco = await agoraDe(banco, c.numero);
     portoes.review.abrir();
     await ate(async () => (await m.tipos(c, "reprovou")).length === 1 && (await abriram(2)));

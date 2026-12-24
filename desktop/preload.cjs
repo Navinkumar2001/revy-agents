@@ -47,6 +47,8 @@ if (location.protocol !== "file:") {
     },
     // As Configurações do painel no modo local: abre a tela do app que baixa o GitHub CLI e o navegador dos testes.
     prepararDesenvolvedor: () => ipcRenderer.invoke("revy:painel-desenvolvedor"),
+    // A linha "Abrir quando o computador ligar" dos Ajustes: sem argumento lê, com true/false grava.
+    abrirComOComputador: (ligar) => ipcRenderer.invoke("revy:abrir-com-o-computador", ligar),
   });
   const avisar = () => ipcRenderer.send("revy:tema", document.documentElement.dataset.theme === "light" ? "light" : "dark");
   addEventListener("DOMContentLoaded", () => {

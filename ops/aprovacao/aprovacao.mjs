@@ -22,7 +22,7 @@ import { lerEscolha, limpo, responderNoCanal, escolhas as escolhasDoSim } from "
 import { SIM } from "../canal/proposta-de-card.mjs";
 import { linhasDoDestino, semSegredo } from "./destinos-do-cartao.mjs";
 import { noFuso, fuso } from "../comum/fuso.mjs";
-import { locale, tx, txFrase } from "../comum/texto.mjs";
+import { locale, noIdiomaDe, tx, txFrase } from "../comum/texto.mjs";
 
 export const VALIDADE_MS = 30 * 60 * 1000;
 // Depois do "sim", o agente tem este prazo para refazer a chamada.
@@ -513,7 +513,7 @@ export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerA
   if (!todos) { try { todos = lerAgentes?.() ?? {}; } catch { todos = {}; } }
   const acao = acaoDoTitulo(r.aprovacao.titulo), agente = agenteDaEntrada(entrada);
   const quem = agente === "revy" ? "Revy" : todos[agente]?.nome ?? agente;
-  return { ...r, aprovador, avisoAoDono: `${pessoa[0].toUpperCase()}${pessoa.slice(1)} pediu pelo ${quem}: ${acao}. Decida no painel, em Esperando você.`, motivo: `Pedi ao ${aprovador} para aprovar: ${acao}.` };
+  return { ...r, aprovador, avisoAoDono: noIdiomaDe(aprovador, () => tx`${pessoa[0].toUpperCase() + pessoa.slice(1)} pediu pelo ${quem}: ${txFrase(acao)}. Decida no painel, em Esperando você.`), motivo: `Pedi ao ${aprovador} para aprovar: ${acao}.` };
 }
 
 // Chamada nova com efeito: aceita e ainda não usada passa (e fica usada); recusada ou nada, vira pedido.
@@ -642,12 +642,12 @@ export async function alvoDoSim(registro, agente, chave, agora = Date.now(), tex
   if (daConversa.length > 1 && daConversa.at(-1).envio) return null;
   const daEntrada = String(agente ?? "").includes("--") ? (r) => r.agente === agente : (r) => pessoaDaEntrada(r.agente ?? "") === pessoa;
   const alvo = daConversa.at(-1) ?? abertos.filter((r) => r.cron && !r.envio && r.tipo !== "review" && daEntrada(r)).at(-1) ?? null;
-  // Comando de shell da rotina por evento (hook; o texto do comando vem de terceiro): só "sim" ou "não" exatos, e só se for
+  // Comando de shell da rotina por evento (hook; o texto do comando vem de terceiro): só "sim" ou "não" (yes, no) exatos, e só se for
   // o único pedido aberto da pessoa. "ok", "s", "👍" dados a outra pergunta não o decidem; sem texto, não decide.
   // E só SIM_DO_HOOK_MS depois de a pergunta dele ter saído ao dono (o executor marca `avisadoAoDono`): um "sim" que chega
   // antes foi escrito para outra coisa.
   if (alvo?.tool === "github__comando") {
-    if (!["sim", "nao"].includes(normalizar(texto))) return null;
+    if (!["sim", "yes", "nao", "no"].includes(normalizar(texto))) return null;
     if (!Number.isFinite(alvo.avisadoAoDono) || agora - alvo.avisadoAoDono < SIM_DO_HOOK_MS) return null;
     const daPessoa = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && r.tipo !== "review" && pessoaDaEntrada(r.agente ?? "") === pessoa);
     if (daPessoa.length !== 1) return null;
@@ -678,7 +678,7 @@ export function fonteDeAprovacoes({ registro, entrada, chave, escolhas: esc, tex
     async executar(c, decisao, { porEscolha = false } = {}) {
       // O comando do hook só se decide com "sim"/"não" exatos e ele sozinho (alvoDoSim): nunca pelo número de uma lista.
       if (porEscolha && (await lerAprovacao(registro, c.id))?.tool === "github__comando") {
-        return { resposta: 'Esse comando da rotina só se decide com só "sim" ou "não", sem outro pedido esperando, ou no painel, em Esperando você.' };
+        return { resposta: tx('Esse comando da rotina só se decide com só "sim" ou "não", sem outro pedido esperando, ou no painel, em Esperando você.') };
       }
       const d = await decidir(registro, { id: c.id, agente: entrada, decisao }, agora);
       // Pedido já respondido ou expirado entre a pergunta e o número: não repete o efeito nem a nota.
@@ -709,6 +709,8 @@ const PALAVRAS_DO_REVIEW = [
 const eventoDaPalavra = (t) => PALAVRAS_DO_REVIEW.find(([re]) => re.test(t))?.[1] ?? null;
 const ROTULO_DO_EVENTO = { APPROVE: (n) => `aprovar a PR #${n}`, REQUEST_CHANGES: (n) => `pedir mudanças na PR #${n}` };
 const ACAO_DO_EVENTO = { COMMENT: "Enviar o review", APPROVE: "Aprovar a PR", REQUEST_CHANGES: "Pedir mudanças na PR" };
+// O "sim" escrito sozinho, nas duas línguas.
+const soSim = (texto) => ["sim", "yes"].includes(normalizar(texto));
 const emPauta = (r, agora) => Number.isFinite(r.avisadoAoDono) && agora >= r.avisadoAoDono && agora - r.avisadoAoDono <= REVIEW_EM_PAUTA_MS;
 const numeroDoReview = (r) => (Number.isInteger(r?.review?.numero) && r.review.numero >= 1 ? r.review.numero : null);
 
@@ -722,7 +724,7 @@ export function fonteDeReview({ registro, entrada, texto = null, agora = Date.no
   const t = normalizar(texto);
   const evento = eventoDaPalavra(t);
   const propria = evento !== null;
-  const solta = t === "sim" || respostaDeTexto(texto) === "recusar";
+  const solta = soSim(texto) || respostaDeTexto(texto) === "recusar";
   return {
     origem: "review",
     async candidatos() {
@@ -737,15 +739,15 @@ export function fonteDeReview({ registro, entrada, texto = null, agora = Date.no
     },
     async executar(c, decisao) {
       const d = await decidir(registro, { id: c.id, agente: entrada, decisao, evento: c.evento }, agora);
-      if (d.erro) return { resposta: d.erro };
+      if (d.erro) return { resposta: tx(d.erro) };
       const n = numeroDoReview(d.aprovacao);
       if (decisao === "aceitar") {
         const evento = eventoDoReview(d.aprovacao.review?.evento);
-        if (evento === "APPROVE") return { resposta: `Aprovando a PR${n === null ? "" : ` #${n}`}. Te aviso quando sair.` };
-        if (evento === "REQUEST_CHANGES") return { resposta: `Pedindo mudanças na PR${n === null ? "" : ` #${n}`}. Te aviso quando sair.` };
-        return { resposta: `Enviando o review${n === null ? "" : ` da #${n}`}. Te aviso quando sair.` };
+        if (evento === "APPROVE") return { resposta: n === null ? tx("Aprovando a PR. Te aviso quando sair.") : tx`Aprovando a PR #${n}. Te aviso quando sair.` };
+        if (evento === "REQUEST_CHANGES") return { resposta: n === null ? tx("Pedindo mudanças na PR. Te aviso quando sair.") : tx`Pedindo mudanças na PR #${n}. Te aviso quando sair.` };
+        return { resposta: n === null ? tx("Enviando o review. Te aviso quando sair.") : tx`Enviando o review da #${n}. Te aviso quando sair.` };
       }
-      if (decisao === "recusar") return { resposta: `Ok, não envio o review${n === null ? "" : ` da #${n}`}. O rascunho segue no GitHub.` };
+      if (decisao === "recusar") return { resposta: n === null ? tx("Ok, não envio o review. O rascunho segue no GitHub.") : tx`Ok, não envio o review da #${n}. O rascunho segue no GitHub.` };
       return undefined;
     },
   };
@@ -762,8 +764,8 @@ async function porqueOReviewSumiu(registro, entrada, agora) {
     .sort((a, b) => b.decidido - a.decidido)[0];
   if (!achado) return null;
   const n = numeroDoReview(achado);
-  const da = n === null ? "" : ` da #${n}`;
-  return achado.motivo === "PR fechada" ? `A PR${n === null ? "" : ` #${n}`} já foi fechada; não fiz nada.` : `Esse review${da} já foi enviado ou apagado no GitHub; não fiz nada.`;
+  if (achado.motivo === "PR fechada") return n === null ? tx("A PR já foi fechada; não fiz nada.") : tx`A PR #${n} já foi fechada; não fiz nada.`;
+  return n === null ? tx("Esse review já foi enviado ou apagado no GitHub; não fiz nada.") : tx`Esse review da #${n} já foi enviado ou apagado no GitHub; não fiz nada.`;
 }
 
 // O `responder` do tratarMensagem (sim-no-canal.mjs) quando há fonte de review: as regras do review por cima de
@@ -783,7 +785,7 @@ export function responderComReview({ registro, entrada, agora = Date.now() }) {
     if (guardada) {
       if (lerEscolha(texto, guardada) || decisao === "recusar") return comum();
       esc.tirar(chave);
-      if (/^\d+$/.test(String(texto ?? "").trim())) return { resposta: "Esse número não está na lista; não fiz nada." };
+      if (/^\d+$/.test(String(texto ?? "").trim())) return { resposta: tx("Esse número não está na lista; não fiz nada.") };
     }
     if (!decisao) return null;
     const review = fontes.find((f) => f.origem === "review");
@@ -801,17 +803,18 @@ export function responderComReview({ registro, entrada, agora = Date.now() }) {
     const acoes = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && !r.aprovador && r.tipo !== "review" && pessoaDaEntrada(r.agente ?? "") === pessoa);
     if (acoes.some((r) => !decidiveis.has(r.id) || r.tool === "github__comando")) {
       const nomes = [...reviews.map((c) => ({ nome: c.rotulo, criado: c.criado })), ...acoes.map((r) => ({ nome: nomeDoPedidoAberto(r), criado: r.criado }))]
-        .sort((a, b) => a.criado - b.criado).map((x) => `- ${limpo(x.nome)}`);
-      return { resposta: `Tem ${nomes.length} pedidos esperando e não sei a qual você respondeu:\n${nomes.join("\n")}\nDecida no painel, em Esperando você.` };
+        .sort((a, b) => a.criado - b.criado).map((x) => `- ${limpo(txFrase(x.nome))}`);
+      return { resposta: `${tx`Tem ${nomes.length} pedidos esperando e não sei a qual você respondeu:`}\n${nomes.join("\n")}\n${tx("Decida no painel, em Esperando você.")}` };
     }
     const fixas = [...outras.map(({ f, lista }) => ({ ...f, candidatos: async () => lista })), { ...review, candidatos: async () => reviews }];
     // "sim" serve a qualquer pergunta (a da Revy também): sozinho, nunca envia o review, só abre a confirmação.
-    if (decidiveis.size === 0 && reviews.length === 1 && (!reviews[0].emPauta || normalizar(texto) === "sim")) {
+    if (decidiveis.size === 0 && reviews.length === 1 && (!reviews[0].emPauta || soSim(texto))) {
       esc.guardar(chave, { decisao, candidatos: reviews });
       const n = reviews[0].numero;
       // A confirmação diz a ação: aprovar e pedir mudanças não podem passar por "Enviar o review".
-      if (decisao !== "recusar" && reviews[0].evento !== "COMMENT") return { resposta: `${ACAO_DO_EVENTO[reviews[0].evento]}${n === null ? "" : ` #${n}`}? Responda 1.` };
-      return { resposta: `${decisao === "recusar" ? "Descartar" : "Enviar"} o review${n === null ? "" : ` da PR #${n}`}? Responda 1.` };
+      if (decisao !== "recusar" && reviews[0].evento !== "COMMENT") return { resposta: tx`${tx(ACAO_DO_EVENTO[reviews[0].evento])}${n === null ? "" : ` #${n}`}? Responda 1.` };
+      const acao = tx(decisao === "recusar" ? "Descartar o review" : "Enviar o review");
+      return { resposta: tx`${n === null ? acao : tx`${acao} da PR #${n}`}? Responda 1.` };
     }
     return comum(fixas);
   };
@@ -892,11 +895,12 @@ export function motivoDoBloqueio({ aprovacao, nova }) {
     + `Quando a pessoa aprovar, refaça exatamente a mesma chamada, com os mesmos parâmetros. Se recusar, pergunte o que mudar.`;
 }
 
-// O push do pedido novo, no idioma do dono.
-export const avisoDoPedido = (p) => ({ titulo: tx("Precisa da sua aprovação"), corpo: `${txFrase(p.titulo)}${p.onde ? ` · ${txFrase(p.onde)}` : ""}` });
+// O push do pedido novo, no idioma de quem decide: o aprovador ou a própria pessoa.
+export const avisoDoPedido = (p) => noIdiomaDe(p.aprovador ?? p.agente, () => ({ titulo: tx("Precisa da sua aprovação"), corpo: `${txFrase(p.titulo)}${p.onde ? ` · ${txFrase(p.onde)}` : ""}` }));
 
-// Pergunta do Telegram, em texto: o mesmo resumo do cartão.
-export function perguntaDoTelegram(a) {
+// Pergunta do Telegram, em texto: o mesmo resumo do cartão, no idioma de quem pediu (a entrada do pedido).
+export const perguntaDoTelegram = (a) => noIdiomaDe(a.agente, () => perguntaEmTexto(a));
+function perguntaEmTexto(a) {
   // Título novo já é a pergunta ("Você quer…?"); o antigo, gravado antes, era só o nome da ação.
   // O destinatário que já aparece numa linha de baixo sai do título ("…para joao@x.com?" -> "…?").
   const valores = new Set((a.detalhes ?? []).map(([, v]) => String(v)));
@@ -934,7 +938,7 @@ function perguntaDoNavegador(a) {
 
 // Pergunta do WhatsApp, em texto: o mesmo resumo do cartão.
 export function perguntaDoWhatsApp(a) {
-  if (String(a.onde ?? "").startsWith("Navegador")) return perguntaDoNavegador(a);
+  if (String(a.onde ?? "").startsWith("Navegador")) return noIdiomaDe(a.agente, () => perguntaDoNavegador(a));
   // Mesmo texto da pergunta do Telegram para tudo que não é navegador.
   return perguntaDoTelegram(a);
 }

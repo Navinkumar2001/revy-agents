@@ -16,7 +16,7 @@ import { TICKETS_JUNTOS_MAX, definirBrain } from '../../ops/esteira/config.mjs';
 
 definirBrain('gustavocardoso/gustavo-brain');
 import { mcpDaEntrada } from '../../ops/claude-code/conexoes-mcp.mjs';
-import { rodar as rodarReal, TOOLS_ROTINA } from '../../ops/claude-code/execucao.mjs';
+import { rodar as rodarReal, TOOLS, TOOLS_ROTINA } from '../../ops/claude-code/execucao.mjs';
 import { configuracaoDaRotina } from '../../ops/claude-code/permissoes.mjs';
 import { PASTA_SUPERPOWERS } from '../../ops/claude-code/superpowers.mjs';
 import { TEMPO_MAX_CLAUDE_MS } from '../../ops/rotinas/constantes.mjs';
@@ -70,7 +70,7 @@ const ok = async (o) => ({ texto: 'feito', erro: null, sessao: o.sessao, custo: 
 
 test('login expirado ou binário ausente: 503 com a dica, e nada roda', async (t) => {
   const raiz = pasta(t); let rodou = 0;
-  for (const [estado, dica, re] of [['expirou', 'Login expirou: rode /login na VPS.', /^O login do Claude expirou\. Entre de novo em Meu perfil, Contas do Claude\.$/], ['ausente', 'O binário claude não está instalado na VPS.', /instalado/]]) {
+  for (const [estado, dica, re] of [['expirou', 'Login expirou: rode /login na VPS.', /^O login do Claude expirou\. Entre de novo em Ajustes, Modelos\.$/], ['ausente', 'O binário claude não está instalado na VPS.', /instalado/]]) {
     const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: async () => ({ estado, dica }), rodar: async () => { rodou++; }, ciclo: cicloFalso() });
     await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && re.test(e.message));
   }
@@ -172,7 +172,7 @@ test('falha ao clonar vira 400 sem rodar; erro do Claude vira 502; erro de login
   const mk = (extra) => criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: ok, ...extra });
   await assert.rejects(mk({ clonar: async () => { throw new Error('nada'); } }).enviar({ texto: 'no crm, muda', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 400);
   await assert.rejects(mk({ rodar: async () => { throw new Error('boom'); } }).enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 502);
-  await assert.rejects(mk({ rodar: async (o) => ({ ...(await ok(o)), erro: 'Invalid API key · Please run /login' }) }).enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && /Meu perfil, Contas do Claude/.test(e.message) && !/\/login|VPS/.test(e.message));
+  await assert.rejects(mk({ rodar: async (o) => ({ ...(await ok(o)), erro: 'Invalid API key · Please run /login' }) }).enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && /Ajustes, Modelos/.test(e.message) && !/\/login|VPS/.test(e.message));
 });
 
 test('andamento leva modelo, esforço e conta do turno, para a página recarregada reabrir como estava', async (t) => {
@@ -285,7 +285,7 @@ test('toda conversa roda livre, sem sandbox, mesmo com estado antigo de só leit
     assert.equal(o.livre, true);
     assert.equal(o.leitura, false);
     assert.equal(o.settings.sandbox, undefined, 'CLAUDE_CODE_SANDBOX não é mais lido');
-    assert.deepEqual(o.settings.permissions.allow, ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash']);
+    assert.deepEqual(o.settings.permissions.allow, ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash', 'mcp__pesquisa__web_search', 'mcp__pesquisa__web_fetch']);
     assert.equal(o.env, undefined);
   }
 });
@@ -527,6 +527,20 @@ test('brain: Commit: numa fala anterior do turno vira o resumo; código juntado 
   assert.match(r.mensagem, /Juntado em `main`: lint e testes passaram\. Sobe na VPS em até 1 min\./);
 });
 
+test('instalação em inglês: as notas do painel no fim da resposta saem em inglês; a de parar fica como a tela a procura', async (t) => {
+  const raiz = pasta(t);
+  mkdirSync(join(raiz, 'config'), { recursive: true });
+  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ idioma: 'en' }));
+  const fala = async (fecho) => {
+    const ciclo = cicloFalso(); ciclo.fechar = async () => ({ mudou: true, em: 'main', ...fecho });
+    return (await criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: ok, ciclo }).enviar({ texto: 'change it', conversa: randomUUID(), pessoa: 'ana' })).mensagem;
+  };
+  assert.match(await fala({ juntou: true, deploy: true }), /_Merged into `main`: lint and tests passed\. It goes live on the server within 1 min\._/);
+  assert.match(await fala({ main: 'main', commit: 'abc1234', pr: 'https://github.com/a/b/pull/1' }), /_Pushed to `main` \(abc1234\)\._\n\n_Draft PR: https:\/\/github\.com\/a\/b\/pull\/1_/);
+  const comErro = await fala({ foraDoCommit: ['a.png', 'b.png', 'c.png', 'd.png', 'e.png', 'f.png'] });
+  assert.match(comErro, /New images were left out of the commit \(browser on\): a\.png, b\.png, c\.png, d\.png, e\.png and 1 more\. /);
+});
+
 test('parar: a resposta volta como parada e a próxima mensagem leva a nota do commit', async (t) => {
   const raiz = pasta(t); const textos = [];
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: (o) => { textos.push(o.texto); if (!o.texto.includes('longa')) return ok(o); return new Promise((res, rej) => { o.sinal.addEventListener('abort', () => rej(Object.assign(new Error('c'), { cancelado: true }))); }); } });
@@ -595,7 +609,7 @@ test('enviar: o dono sem navegador leva o MCP da prospecção, com Claude como m
   const { cc, ler } = registroDeMcp(t, {});
   await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'gustavo' });
   const { mcp, settings } = ler();
-  assert.deepEqual(Object.keys(mcp.mcpServers), ['prospeccao']);
+  assert.deepEqual(Object.keys(mcp.mcpServers), ['prospeccao', 'pesquisa']);
   assert.equal(mcp.mcpServers.prospeccao.env.BRAIN_PESSOA, 'gustavo');
   assert.equal(mcp.mcpServers.prospeccao.env.BRAIN_MCP_MODELO_PROSPECCAO, 'claude');
   assert.equal(mcp.mcpServers.prospeccao.env.PROSPECCAO_TOKEN, 'tok');
@@ -603,19 +617,19 @@ test('enviar: o dono sem navegador leva o MCP da prospecção, com Claude como m
   assert.ok(settings.permissions.allow.includes('mcp__prospeccao__*'));
 });
 
-test('enviar: o dono com navegador leva os dois MCPs; quem não é dono não leva nenhum', async (t) => {
+test('enviar: o dono com navegador leva os dois MCPs; quem não é dono só leva a pesquisa', async (t) => {
   const a = registroDeMcp(t, { navegador: 'vps-playwright' });
   await a.cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'gustavo' });
-  assert.deepEqual(Object.keys(a.ler().mcp.mcpServers).sort(), ['navegador', 'prospeccao']);
+  assert.deepEqual(Object.keys(a.ler().mcp.mcpServers).sort(), ['navegador', 'pesquisa', 'prospeccao']);
   const b = registroDeMcp(t, { navegador: 'vps-playwright' });
   await b.cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
   // Quem não é dono: nem prospecção nem navegador (a regra única não dá conexão à Revy de colaborador).
-  assert.equal(b.ler().mcp, null);
+  assert.deepEqual(Object.keys(b.ler().mcp.mcpServers), ['pesquisa']);
   assert.ok(!b.ler().settings.permissions.allow.includes('mcp__prospeccao__*'));
   assert.ok(!b.ler().settings.permissions.allow.includes('mcp__navegador__*'));
   const c = registroDeMcp(t, {});
   await c.cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
-  assert.equal(c.ler().mcp, null);
+  assert.deepEqual(Object.keys(c.ler().mcp.mcpServers), ['pesquisa']);
 });
 
 test('limite da assinatura vira 429 com a frase em português, e a falha fica para a página que voltou', async (t) => {
@@ -771,13 +785,13 @@ test('--resume que falha por outro motivo não vira conversa nova', async (t) =>
   assert.equal(vezes, 2);
 });
 
-test('login expirado de outra conta manda entrar de novo pelo Meu perfil, não rodar /login na VPS', async (t) => {
+test('login expirado de outra conta manda entrar de novo por Ajustes, não rodar /login na VPS', async (t) => {
   const raiz = contaRaiz(t);
   const expirado = async () => ({ estado: 'expirou', dica: 'Login expirou: rode /login na VPS.' });
   const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: expirado, ciclo: cicloFalso(), rodar: ok });
-  assert.match((await cc.estado({ conta: 'trabalho' })).dica, /Entre de novo na conta trabalho em Meu perfil/);
+  assert.match((await cc.estado({ conta: 'trabalho' })).dica, /Entre de novo na conta trabalho em Ajustes › Modelos/);
   assert.match((await cc.estado({ conta: 'pessoal' })).dica, /rode \/login na VPS/);
-  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', conta: 'trabalho' }), (e) => e.status === 503 && /Meu perfil/.test(e.message) && !/\/login/.test(e.message));
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', conta: 'trabalho' }), (e) => e.status === 503 && /Ajustes › Modelos/.test(e.message) && !/\/login/.test(e.message));
 });
 
 test('com o módulo desligado o uso não vira arquivo; ligado vira', async (t) => {
@@ -1033,7 +1047,7 @@ test('agente: sem prospecção, sem navegador que não é dele e nunca em modo l
   const cc = criarClaudeCode({ raiz, env, estadoPassos: () => raiz, login: logado, disponiveis: sondaDe(false, true), rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso({ navegador: 'vps-playwright' }) });
   await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: 'financas' });
   // `equipe`: o agente pergunta a outro agente (perguntar_ao_agente); quem pergunta vai no ambiente do MCP, não no argumento.
-  assert.deepEqual(Object.keys(chamadas[0].mcpConfig.mcpServers), ['composio', 'equipe']);
+  assert.deepEqual(Object.keys(chamadas[0].mcpConfig.mcpServers), ['composio', 'equipe', 'pesquisa']);
   assert.deepEqual(chamadas[0].mcpConfig.mcpServers.equipe.env, { BRAIN_PESSOA: 'ana', BRAIN_RAIZ: raiz, BRAIN_MCP_SO: 'equipe', BRAIN_MCP_AGENTE: 'financas', BRAIN_MCP_CHAVE: `agent:ana--financas:explicit:${CONVERSA.toLowerCase()}` });
   assert.ok(chamadas[0].settings.permissions.allow.includes('mcp__equipe__perguntar_ao_agente'));
   assert.equal(chamadas[0].livre, false);
@@ -1044,7 +1058,7 @@ test('agente: sem prospecção, sem navegador que não é dele e nunca em modo l
   reg.agentes.financas.contas = ['gmail_a', 'navegador'];
   writeFileSync(join(raiz, 'config', 'agentes.json'), JSON.stringify(reg));
   await cc.enviar({ texto: 'oi', conversa: '8d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana', agente: 'financas' });
-  assert.deepEqual(Object.keys(chamadas[1].mcpConfig.mcpServers).sort(), ['composio', 'equipe', 'navegador']);
+  assert.deepEqual(Object.keys(chamadas[1].mcpConfig.mcpServers).sort(), ['composio', 'equipe', 'navegador', 'pesquisa']);
   assert.equal(chamadas[1].livre, false);
   // A Revy: livre e com a prospecção do dono.
   await cc.enviar({ texto: 'oi', conversa: '9d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana' });
@@ -1910,6 +1924,36 @@ test('equipe: os dois motores dão o mesmo; o agente de Prospecção não pergun
   }
 });
 
+test('pesquisa: toda conversa leva, de qualquer agente e modelo; a nativa só na Prospecção com o Claude de verdade', async (t) => {
+  const raiz = raizDeProspeccao(t, { ligado: false }), chamadas = [], arq = join(raiz, 'config', 'agentes.json'), lido = JSON.parse(readFileSync(arq, 'utf8'));
+  // Agente de nome inventado: a regra não tem lista de nomes.
+  lido.agentes['zk-novo-91'] = { nome: 'Novo', personagem: 'ideias', faz: '', instrucoes: '', modelo: 'claude', contas: [] };
+  writeFileSync(arq, JSON.stringify(lido));
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: { OPENCODE_API_KEY: 'oc-x' }, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: async (o) => { chamadas.push(o); return ok(o); } });
+  const nativas = (o) => ['WebSearch', 'WebFetch'].filter((x) => (o.ferramentas ?? TOOLS).split(',').includes(x));
+  for (const modelo of ['claude-code', 'claude-code:haiku', 'claude-code-deepseek']) for (const agente of [undefined, 'financas', 'zk-novo-91', 'vendas']) {
+    await cc.enviar({ texto: 'oi', conversa: randomUUID(), pessoa: 'ana', agente, modelo });
+    const o = chamadas.at(-1), { allow, deny } = o.settings.permissions, quem = `${agente ?? 'revy'} em ${modelo}`;
+    assert.deepEqual(o.mcpConfig.mcpServers.pesquisa.env, { BRAIN_RAIZ: raiz }, quem);
+    for (const x of ['mcp__pesquisa__web_search', 'mcp__pesquisa__web_fetch']) { assert.ok(allow.includes(x), quem); assert.ok(!deny.includes(x), quem); }
+    const nativa = agente === 'vendas' && modelo !== 'claude-code-deepseek';
+    assert.deepEqual(nativas(o), nativa ? ['WebSearch', 'WebFetch'] : [], quem);
+    assert.equal(allow.includes('WebSearch'), nativa, quem);
+    if (agente === 'vendas') assert.equal(deny.includes('WebSearch') && deny.includes('WebFetch'), !nativa, quem);
+  }
+});
+
+test('pesquisa: nenhuma etapa do card leva, nem o Plano, o Review e a Segurança', async (t) => {
+  const raiz = pasta(t), vistos = {};
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) }, clonar: async () => {}, rodar: async (o) => { vistos[o.texto] = o; return ok(o); } });
+  for (const [etapa, exigePlano] of [['grill', false], ['grill', true], ['dev', false], ['qa', false], ['review', false], ['seguranca', false]]) {
+    const nome = `${etapa}-${exigePlano}`;
+    await cc.rodarEtapa({ card: { ...CARD, exigePlano }, etapa, texto: nome, sessao: randomUUID(), primeira: true, extraDirs: [], sinal: new AbortController().signal });
+    assert.equal(vistos[nome].mcpConfig?.mcpServers?.pesquisa, undefined, nome);
+    assert.ok(!vistos[nome].settings.permissions.allow.some((x) => x.includes('pesquisa')), nome);
+  }
+});
+
 test('rotina: só a conversa de um agente que não é a Revy ganha o MCP rotina', async (t) => {
   const raiz = raizComAgentes(t), chamadas = [];
   writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { rotinas: true } }));
@@ -2058,15 +2102,15 @@ function etapaQueFalha(t, { falha, lancar = false, contas = false, login = { est
 
 test('rodarEtapa: login expirado no resultado vira a frase do chat, pronta para o motivo do card', async (t) => {
   const r = await etapaQueFalha(t, { falha: { erro: 'Invalid API key · Please run /login', sessao: CONVERSA } })();
-  assert.deepEqual([r.erro, r.fraseDoPainel], ['O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.', true]);
+  assert.deepEqual([r.erro, r.fraseDoPainel], ['O login do Claude expirou. Entre de novo em Ajustes, Modelos.', true]);
   assert.equal(r.semLogin, true, 'a esteira segura os outros cards da conta');
   const daConta = await etapaQueFalha(t, { contas: true, falha: { erro: 'OAuth token has expired', sessao: CONVERSA } })({ conta: 'trabalho' });
-  assert.equal(daConta.erro, 'O login da conta trabalho expirou. Entre de novo na conta trabalho em Meu perfil › Contas do Claude.');
+  assert.equal(daConta.erro, 'O login da conta trabalho expirou. Entre de novo na conta trabalho em Ajustes › Modelos.');
 });
 
 test('rodarEtapa: login pedido num erro lançado vira a frase do login vencido, como no chat', async (t) => {
   const e = Object.assign(new Error('OAuth token has expired. Please run /login'), { gasto: { custo: 1 } });
-  await assert.rejects(etapaQueFalha(t, { falha: e, lancar: true })(), (x) => x === e && x.message === 'O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.' && x.gasto.custo === 1 && x.semLogin === true);
+  await assert.rejects(etapaQueFalha(t, { falha: e, lancar: true })(), (x) => x === e && x.message === 'O login do Claude expirou. Entre de novo em Ajustes, Modelos.' && x.gasto.custo === 1 && x.semLogin === true);
 });
 
 test('rodarEtapa no DeepSeek: chave recusada (no resultado ou lançada) vira a frase do OpenCode', async (t) => {
@@ -2118,7 +2162,7 @@ test('rodarEtapa: silêncio, outro erro, limite, cancelamento e sessão sumida s
   await assert.rejects(etapaQueFalha(t, { env, lancar: true, falha: new Error(sumiu) })({ modelo: 'claude-code-deepseek' }), (x) => x.message === sumiu);
 });
 
-test('erros do Claude na tela: login vencido manda ao Meu perfil, erro cru vira frase e o detalhe fica no log', async (t) => {
+test('erros do Claude na tela: login vencido manda a Ajustes, erro cru vira frase e o detalhe fica no log', async (t) => {
   const r = await etapaQueFalha(t, { falha: { erro: 'Invalid API key · Please run /login', sessao: CONVERSA } })();
   assert.doesNotMatch(r.erro, /VPS|\/login/);
   const raiz = pasta(t), erros = [];
@@ -2127,7 +2171,7 @@ test('erros do Claude na tela: login vencido manda ao Meu perfil, erro cru vira 
   await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 502 && e.message === 'O Claude não conseguiu terminar. Tente de novo.');
   assert.ok(erros.some((m) => m.includes('Tool crashed: ENOSPC')), 'o detalhe vai ao log');
   const expirado = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: async () => ({ estado: 'expirou', dica: 'Login expirou: rode /login na VPS.' }), ciclo: cicloFalso(), rodar: ok });
-  await assert.rejects(expirado.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && e.message === 'O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.');
+  await assert.rejects(expirado.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && e.message === 'O login do Claude expirou. Entre de novo em Ajustes, Modelos.');
 });
 
 // ---------- versão do Claude escolhida na conversa ----------

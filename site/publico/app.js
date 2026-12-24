@@ -263,7 +263,7 @@ function linha(item,tipo,texto,status,antes) {
   if(abreModelos)b.href='/conversa';else b.type='button';b.dataset.k=tipo+':'+item.id;
   const label=elemento('span',undefined,'txt');label.append(elemento('strong',item.nome||item.id),(()=>{const sm=elemento('small',texto);sm.title=texto;return sm;})());
   if(antes)b.append(antes);b.append(label);
-  if(status){const s=elemento('span',status,'tag');if(status==='falha recente'||status==='falha')s.style.setProperty('--c','var(--red)');b.append(s);}
+  if(status){const s=elemento('span',rotuloEstado(status),'tag');if(status==='falha recente'||status==='falha')s.style.setProperty('--c','var(--red)');b.append(s);}
   if(!abreModelos)b.addEventListener('click',()=>selecionar(item,tipo));
   b.addEventListener('pointerenter',()=>mapa.passar(tipo,item.id));b.addEventListener('pointerleave',()=>mapa.passar(null));
   b.addEventListener('focus',()=>mapa.passar(tipo,item.id));b.addEventListener('blur',()=>mapa.passar(null));
@@ -414,7 +414,7 @@ const SECOES={
   atividade:{titulo:tx('Atividade recente'),render(c) {
     const pessoa=pessoaSelecionada(),eventos=atividadePara(estado,selecionado,pessoa);
     c.append(eventos.length?lista(eventos.map(e=>{
-      const tag=elemento('span',e.status,'tag');tag.style.setProperty('--c',e.status==='falha'?'var(--red)':e.status==='entregue'?'var(--green)':'var(--muted)');
+      const tag=elemento('span',rotuloEstado(e.status),'tag');tag.style.setProperty('--c',e.status==='falha'?'var(--red)':e.status==='entregue'?'var(--green)':'var(--muted)');
       return fixa([elemento('strong',e.categoria!=='outro'?`${e.origem}: ${e.categoria}`:e.fonte||e.origem),elemento('small',`${hora(e.quando)} · ${e.pessoa?nomePessoa(e.pessoa):tx('Sistema')}`)],tag);
     })):vazio(selecionado?.tipo==='skill'?tx('Sem telemetria por skill. Não há associação com execuções no registro.'):pessoa?tx('Nenhuma atividade registrada para esta pessoa.'):tx('Nenhuma atividade registrada para esta seleção.')));
     return {resumo:(pessoa?nomePessoa(pessoa):tx('Todos os perfis'))+(selecionado&&selecionado.tipo!=='pessoa'?` / ${selecionado.id}`:'')+tx('. Apenas metadados operacionais.')};

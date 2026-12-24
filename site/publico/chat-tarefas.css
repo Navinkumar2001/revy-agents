@@ -32,13 +32,22 @@
 .editor-page .ch-ct:hover{border-color:var(--line-forte);background:var(--surface)}
 .editor-page .ch-ct:focus-visible{border-radius:calc(14*var(--p))}
 .ch-ct.sem-papel .ch-quem b{color:var(--muted);font-weight:550}
+.ch-ct .ch-nome{color:var(--ink)}
 .ch-nome{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;line-height:1.4}
-.ch-nota{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px calc(14*var(--p));margin:calc(4*var(--p)) 0 calc(14*var(--p)) 2px;color:var(--muted);font-size:calc(15*var(--p));line-height:1.7}
-.ch-nota>span{min-width:0;overflow-wrap:anywhere}
+.ch-nota{position:relative;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px calc(14*var(--p));margin:calc(4*var(--p)) 0 calc(14*var(--p)) 2px;padding-left:calc(31*var(--p));color:var(--muted);font-size:calc(15*var(--p));line-height:1.7}
+.ch-nota>span:not(.ag-av){min-width:0;overflow-wrap:anywhere}
+.ch-nota .ag-av{position:absolute;left:0;top:calc(3*var(--p));display:block;width:calc(22*var(--p));height:calc(22*var(--p));border-radius:32%;overflow:hidden}
+.ch-nota .ag-av img{display:block;width:100%;height:100%;object-fit:cover}
+/* entrou na main: o verde do botão que a mandou, na moldura e num fundo leve */
+.ch-main{box-sizing:border-box;width:fit-content;max-width:min(calc(640*var(--p)),100%);margin:calc(10*var(--p)) 0 calc(20*var(--p));padding:calc(12*var(--p)) calc(18*var(--p)) calc(13*var(--p));border:1px solid color-mix(in srgb,var(--ok) 55%,var(--bg));border-radius:calc(14*var(--p));background:color-mix(in srgb,var(--ok) 15%,var(--bg));color:var(--ink);font-size:calc(16*var(--p));line-height:1.5}
+.ch-main p{margin:calc(6*var(--p)) 0 0;overflow-wrap:anywhere}
+.editor-page .ch-main .ch-alvo{display:inline;padding:0;color:var(--ink);font-size:inherit;font-weight:650;line-height:inherit}
+.ch-main a{display:inline-flex;align-items:center;min-height:calc(30*var(--p));color:var(--ink);font-size:calc(15*var(--p));text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--ok) 70%,var(--bg));text-underline-offset:3px}
 .cv-msg.user.com-tarefa{flex-wrap:wrap}
 .ch-de{flex:1 0 100%;margin:0 4px calc(4*var(--p));color:var(--muted);font-size:calc(14.5*var(--p));line-height:1.35;text-align:right;overflow-wrap:anywhere}
 
-/* o pedido aberto, um por vez */
+/* o pedido aberto, um por vez, e o que anda: a conversa segue embaixo deles */
+.ch-ponta{margin-bottom:calc(22*var(--p))}
 .ch-pede{width:min(calc(640*var(--p)),100%);box-sizing:border-box;margin:calc(22*var(--p)) 0 calc(10*var(--p));padding:calc(16*var(--p)) calc(20*var(--p)) calc(20*var(--p)) calc(22*var(--p));border:1px solid var(--line);border-radius:calc(18*var(--p));background:var(--surface);font-size:calc(16*var(--p));line-height:1.5}
 .ch-pede .ch-quem{margin-bottom:calc(10*var(--p))}
 .ch-pede h4{margin:calc(4*var(--p)) 0 calc(14*var(--p));color:var(--ink);font-size:calc(20*var(--p));font-weight:650;line-height:1.35;letter-spacing:-.015em;overflow-wrap:anywhere}
@@ -144,6 +153,9 @@
   .ch-pede .ch-quem b+.ch-alvo{flex:1 0 100%;margin:0}
   .editor-page .ch-bt,.editor-page .ch-outro,.ch-mais summary{min-height:44px}
   .editor-page .ch-alvo{min-height:32px}
+  .ch-main{width:auto}
+  .editor-page .ch-main .ch-alvo{min-height:0}
+  .ch-main a{min-height:44px;margin-bottom:-8px}
   .editor-page .ch-liga .ch-x,.editor-page .ch-recado .ch-x{width:44px;height:36px;min-height:36px}
   .com-tarefas #chat-inicio .ag-av{width:calc(84*var(--p));height:calc(84*var(--p))}
   .editor-page .com-tarefas .cv-inicio h2{font-size:calc(27*var(--p))}

@@ -27,7 +27,7 @@ import { arquivoCrons } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { VALIDADE_ATRASADOS_MS } from "../rotinas/constantes.mjs";
 import { ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
-import { tx, txFrase } from "../comum/texto.mjs";
+import { noIdiomaDe, tx, txFrase } from "../comum/texto.mjs";
 
 export const EXECUCOES_COM_SIM = 5;
 export const MAX_ACOES = 20;
@@ -267,7 +267,8 @@ export function pedidoDeLiberar(cron, tool, agora = Date.now()) {
   };
 }
 
-export const perguntaDeLiberar = (cron, puladas) => tx`Na rotina "${cron.nome || cron.pedido.slice(0, 40)}" não fiz: ${puladas.map((t) => txFrase(fraseDaTool(t))).join(", ")}. Quer liberar? Responda sim ou não.`;
+// As duas perguntas vão à pessoa da rotina, no idioma dela.
+export const perguntaDeLiberar = (cron, puladas) => noIdiomaDe(cron.pessoa, () => tx`Na rotina "${cron.nome || cron.pedido.slice(0, 40)}" não fiz: ${puladas.map((t) => txFrase(fraseDaTool(t))).join(", ")}. Quer liberar? Responda sim ou não.`);
 
 // "Tem N esperando, faço essas também?": ao criar a rotina por evento, o que já existia só entra na fila com o "sim" do
 // dono. Mesmo registro e mesmo "sim" do Telegram do pedido de liberar; `tipo: "atrasados"` diz que a decisão não refaz
@@ -283,7 +284,7 @@ export function pedidoDeAtrasados(cron, n, agora = Date.now()) {
   };
 }
 
-export const perguntaDeAtrasados = (cron, n) => tx`A rotina "${cron.nome || cron.pedido.slice(0, 40)}" começou. Já tem ${n} esperando de antes dela. Faço essas também? Responda sim ou não.`;
+export const perguntaDeAtrasados = (cron, n) => noIdiomaDe(cron.pessoa, () => tx`A rotina "${cron.nome || cron.pedido.slice(0, 40)}" começou. Já tem ${n} esperando de antes dela. Faço essas também? Responda sim ou não.`);
 
 // O "sim" foi dado: os itens de antes vão para a fila, uma vez. Só pedido aceito e ainda dentro dos 24 h conta; recusado,
 // pendente ou vencido não toca em nada. Quem ganha a troca aceito -> usado é quem libera (dois processos não liberam duas vezes).

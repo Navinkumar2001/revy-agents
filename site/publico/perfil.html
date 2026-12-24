@@ -12,82 +12,44 @@
 <link rel="apple-touch-icon" href="/icone-apple.png">
 <link rel="stylesheet" href="/casca.css">
 <link rel="stylesheet" href="/perfil.css">
+<link rel="stylesheet" href="/enquadrar.css">
 <script type="module" src="/perfil.js"></script>
 </head>
 <body class="editor-page">
 <a class="skip" href="#p-nome">Ir para o perfil</a>
 <!--trilho-->
-<main class="perfil vidro carrega" aria-busy="true">
-<div class="osso-tela" aria-hidden="true"><div class="osso-pilha"><span class="osso osso-av grande"></span><span class="osso osso-titulo"></span></div><div class="osso-pilha"><span class="osso osso-titulo"></span><span class="osso osso-campo"></span><span class="osso osso-campo"></span><span class="osso osso-campo"></span></div></div>
-<h1 class="visually-hidden">Meu perfil</h1>
+<main class="perfil carrega" aria-busy="true">
+<div class="osso-tela" aria-hidden="true"><div class="osso-pilha"><span class="osso osso-av grande"></span><span class="osso osso-titulo"></span></div><div class="osso-pilha"><span class="osso osso-titulo"></span><span class="osso osso-campo"></span><span class="osso osso-campo"></span></div></div>
+<h1>Meu perfil</h1>
 <p id="erro" class="aviso erro" role="alert" hidden></p>
-<section class="cracha" aria-label="Nome e foto">
-<label class="foto" id="foto" for="p-foto" aria-hidden="true"><span class="eu-av foto-av" id="foto-av"></span></label>
+<section class="cena tom-revy" id="cena" aria-label="Nome e foto">
+<div class="quem">
+<label class="foto" id="foto" for="p-foto" title="Trocar foto"><span class="eu-av foto-av" id="foto-av"></span></label>
 <div class="cracha-texto">
 <div class="nome-campo"><label class="visually-hidden" for="p-nome">Seu nome</label>
-<input id="p-nome" class="nome" maxlength="60" autocomplete="name" placeholder="Seu nome">
+<input id="p-nome" class="nome" maxlength="60" autocomplete="name" placeholder="Seu nome" spellcheck="false">
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 1-4.5L16 4.5l3.5 3.5L8.5 19ZM13.5 7l3.5 3.5"/></svg></div>
 <p class="papel" id="p-papel"></p>
-</div>
-<div class="foto-botoes"><button id="trocar-foto" type="button">Trocar foto</button><button id="tirar-foto" class="text-button" type="button" hidden>Tirar foto</button></div>
+<div class="foto-botoes"><button id="trocar-foto" type="button">Trocar foto</button><button id="ajustar-foto" type="button" hidden>Ajustar</button><button id="tirar-foto" type="button" hidden>Tirar foto</button></div>
 <input id="p-foto" type="file" accept="image/png,image/jpeg,image/webp" hidden>
 <p id="cracha-msg" class="msg" role="status"></p>
+</div>
+</div>
+<div class="par"><p class="fala" id="fala"></p><button type="button" class="boneco" id="boneco" aria-label="Seu personagem"><img id="boneco-img" alt="" width="512" height="512"></button></div>
 </section>
 
-<div class="grupos">
-<section class="grupo" aria-labelledby="pref-titulo">
-<h2 id="pref-titulo">Preferências</h2>
-
-<div class="bloco">
-<div class="linha larga">
-<svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3Z"/></svg>
-<div class="linha-texto"><h3 id="idioma-titulo">Idioma</h3><p class="estado" id="idioma-explica">O idioma do painel, em todos os seus aparelhos.</p></div>
-<select id="idioma" class="escolha" aria-labelledby="idioma-titulo" aria-describedby="idioma-explica"><option value="en" lang="en">English</option><option value="pt" lang="pt-BR">Português</option></select>
-</div>
-<p id="idioma-msg" class="msg" role="status"></p>
-</div>
-
-<div class="bloco" id="fuso-bloco" hidden>
-<div class="linha larga">
-<svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
-<div class="linha-texto"><h3 id="fuso-titulo">Fuso horário</h3><p class="estado" id="fuso-explica">A hora das rotinas, dos lembretes e das conversas.</p></div>
-<select id="fuso" class="escolha" aria-labelledby="fuso-titulo" aria-describedby="fuso-explica"></select>
-</div>
-<p id="fuso-msg" class="msg" role="status"></p>
-</div>
-
-<div class="bloco">
-<div class="linha larga">
-<svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15ZM10 21h4"/></svg>
-<div class="linha-texto"><h3 id="avisos-titulo">Avisos no celular</h3><p class="estado" id="push-estado" role="status">…</p></div>
-<button id="push-ligar" type="button" hidden>Ativar avisos</button>
-</div>
-</div>
-
-<div class="bloco">
-<div class="linha">
-<svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4ZM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>
-<div class="linha-texto"><h3 id="sons-titulo">Sons</h3><p class="estado" id="sons-explica">Um toque curto ao enviar, quando chega a resposta e nos avisos, neste navegador.</p></div>
-<button id="sons-troca" class="interruptor" type="button" role="switch" aria-checked="true" aria-labelledby="sons-titulo" aria-describedby="sons-explica"><span class="interruptor-trilho" aria-hidden="true"></span></button>
-</div>
-</div>
-
-<div class="bloco" id="tec-bloco">
-<div class="linha">
-<svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5M14 4l-4 16"/></svg>
-<div class="linha-texto"><h3 id="tec-titulo">Detalhes técnicos</h3><p class="estado" id="tec-explica">Mostra as ferramentas, os tokens e o custo por trás de cada resposta e de cada card.</p></div>
-<button id="tec-troca" class="interruptor" type="button" role="switch" aria-checked="false" aria-labelledby="tec-titulo" aria-describedby="tec-explica"><span class="interruptor-trilho" aria-hidden="true"></span></button>
-</div>
-<p id="tec-msg" class="msg" role="status"></p>
-</div>
+<section class="cartao companhia" aria-labelledby="companhia-titulo">
+<div class="linha"><svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m3 9v-2a6 6 0 0 0-3-5"/></svg><div class="linha-texto"><h2 id="companhia-titulo">Quem fica com você</h2><p class="estado">Dá a cor do seu perfil e da sua foto.</p></div>
+<div class="rostos" id="rostos" role="group" aria-labelledby="companhia-titulo"></div></div>
+<p id="companhia-msg" class="msg" role="status"></p>
 </section>
 
-<section class="grupo" aria-labelledby="seg-titulo">
-<h2 id="seg-titulo">Segurança</h2>
+<div class="cartoes">
+<section class="cartao" id="seg-bloco" aria-labelledby="senha-titulo">
 <div class="bloco">
 <div class="linha larga">
 <svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-<div class="linha-texto"><h3 id="senha-titulo">Senha do painel</h3><p class="estado">A que você digita para entrar aqui.</p></div>
+<div class="linha-texto"><h2 id="senha-titulo">Senha do painel</h2><p class="estado">A que você digita para entrar aqui.</p></div>
 <button id="senha-abrir" type="button" aria-expanded="false" aria-controls="senha-form">Trocar senha</button>
 </div>
 <form id="senha-form" class="senha" aria-labelledby="senha-titulo" novalidate hidden>
@@ -100,7 +62,22 @@
 </form>
 </div>
 </section>
+<section class="cartao" id="tg-bloco" aria-labelledby="tg-titulo" hidden>
+<div class="linha"><svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 4-3 16-6-4-3 3v-5L3 11Zm-12 10 8-6"/></svg><div class="linha-texto"><h2 id="tg-titulo">Telegram</h2><p class="estado" id="tg-estado"></p></div>
+<a class="botao" id="tg-ligar" href="/configuracoes?passo=telegram" hidden></a></div>
+</section>
+<section class="cartao" id="sobre-bloco" aria-labelledby="sobre-titulo" hidden>
+<div class="linha"><svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6ZM6 3v18M10 8h5M10 12h5"/></svg><div class="linha-texto"><h2 id="sobre-titulo">Sobre você</h2><p class="estado">O que os agentes leem sobre você.</p></div>
+<a class="botao" href="/memoria">Ver na Memória</a></div>
+<ul id="sobre-lista"></ul>
+</section>
 </div>
+
+<section class="cartao" id="semana" aria-labelledby="semana-titulo" hidden>
+<div class="semana-cabeca"><h2 id="semana-titulo">Sua semana</h2><p class="estado">Conversas com os agentes nos últimos 7 dias.</p></div>
+<ul id="semana-lista"></ul>
+</section>
+
 </main>
 <div id="avisos" role="status" aria-live="polite"></div>
 </body>

@@ -6,7 +6,7 @@
 import { tx } from "../../site/publico/idioma.mjs";
 import { ETAPAS } from "./config.mjs";
 import * as ordem from "./etapas.mjs";
-import { cardDaEspera } from "./lugar.mjs";
+import { cardDaEspera, ehEspera } from "./lugar.mjs";
 import { assuntoDe, nivelDo } from "./nivel.mjs";
 
 const MIN = 60_000;
@@ -152,7 +152,7 @@ function fraseDoCard({ card, eventos, partes, volta, agora, fase = null, pergunt
   if (card.estado === "na-fila") {
     if (card.retomarEm && new Date(card.retomarEm) > agora) return tx("Esperando o limite de uso voltar");
     const outro = cardDaEspera(card.motivo);
-    return outro ? tx`Esperando o card ${outro} terminar: os dois mexem nos mesmos arquivos.` : tx("Na fila");
+    return outro ? tx`Esperando o card ${outro} terminar: os dois mexem nos mesmos arquivos.` : ehEspera(card.motivo) ? card.motivo : tx("Na fila");
   }
   if (DA_FASE[fase]) return DA_FASE[fase];
   if (respondendo) return tx("Respondendo você");

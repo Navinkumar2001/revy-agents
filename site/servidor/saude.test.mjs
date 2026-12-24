@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { snapshot } from './estado.mjs';
@@ -171,9 +171,10 @@ test('saúde: o servidor repassa a consulta injetada e entrega o bloco em /api/e
   const estado = await (await fetch(url + '/api/estado', { headers })).json();
   assert.equal(chamadas.length, 1);
   assert.equal(estado.saude.itens[0].texto, 'Respondendo');
-  const pagina = await (await fetch(url + '/', { headers })).text();
-  // Saúde é aba do Painel, logo depois de Consumo.
-  assert.ok(pagina.indexOf('data-s="consumo"') > 0 && pagina.indexOf('data-s="consumo"') < pagina.indexOf('data-s="saude"'));
+  // Saúde é aba do Monitor, em Ajustes, logo depois de Consumo.
+  assert.equal((await fetch(url + '/ajustes', { headers })).status, 200);
+  const monitor = readFileSync(new URL('../publico/ajustes-monitor.mjs', import.meta.url), 'utf8');
+  assert.match(monitor, /const ABAS = \[\['consumo', [^\]]+\], \['saude'/);
 });
 
 test('saúde: Telegram sem token é opcional e não conta como problema', async t => {

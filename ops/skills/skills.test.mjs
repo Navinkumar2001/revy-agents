@@ -281,3 +281,14 @@ test("anotarLog: o limite do dia conta só as linhas de quem anota, não as que 
   writeFileSync(join(r, "Skills", "demo", "LOGS.md"), `# Log da skill\n\n${linhas("ana", "10", "x").join("\n")}\n`);
   assert.throws(() => anotarLog(r, { pessoa: "ana", skill: "demo", texto: "mais", agora }), /limite de/);
 });
+
+test("o parecer da skill sai no idioma do dono; a recomendação continua a palavra que o código lê", async () => {
+  assert.match(montarPrompt(BASE), /"parecer":"em português, um item curto/);
+  const en = montarPrompt(BASE, "en");
+  assert.match(en, /"parecer":"em inglês, um item curto/); assert.match(en, /"aprovar com ressalva"/);
+  let visto = "";
+  const falha = await revisarSkill({ ...BASE, idioma: "en", chamarModelo: async (p) => { visto = p; throw new Error("offline"); } });
+  assert.equal(visto, en);
+  assert.deepEqual([falha.recomendacao, falha.parecer], ["sem parecer", "The automatic review failed (offline). The owner decides without an opinion."]);
+  assert.equal((await revisarSkill({ ...BASE, idioma: "en", chamarModelo: async () => "?" })).parecer, "The automatic review didn't return the expected format. The owner decides without an opinion.");
+});

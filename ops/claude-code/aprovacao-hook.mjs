@@ -18,7 +18,7 @@ import { destinoDaAcao } from "../aprovacao/destinos-do-cartao.mjs";
 import { quemEspera, turnoSoLe } from "../agente/delegacao.mjs";
 import { registrarUso, usoFalhou } from "../operacao/uso.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
-import { lerAgentes, pessoaDaEntrada } from "../agente/agentes.mjs";
+import { agenteDaEntrada, lerAgentes, pessoaDaEntrada } from "../agente/agentes.mjs";
 
 const negar = (motivo) => { process.stderr.write(`${motivo}\n`); process.exit(2); };
 process.on("uncaughtException", (e) => negar(`aprovação: erro inesperado (${e?.message ?? e}).`));
@@ -44,6 +44,7 @@ process.stdin.on("end", async () => {
     if (!navegador && !servidorDaTool(tool, conexoes)) return process.exit(0); // MCP que não é conta (prospecção)
     const raiz = arg("raiz"), estado = arg("estado"), entrada = arg("entrada"), sessao = arg("sessao");
     if (!raiz || !estado || !entrada || !sessao) return negar("aprovação: faltam argumentos do hook.");
+    process.env.BRAIN_RAIZ = raiz; // o idioma e o fuso do dono (texto.mjs, fuso.mjs) saem do workspace, que não vem no ambiente do claude
     if (e.hook_event_name === "PostToolUseFailure") { await usoFalhou(raiz, e.tool_use_id).catch((x) => { if (!navegador) throw x; }); return process.exit(0); }
     const banco = bancoPreguicoso({ raiz }), doAgente = autonomiaDe({ raiz, banco: naTabela(banco) });
     const soLe = turnoSoLe(raiz, entrada, sessao, { travado: process.argv.includes("--so-le") }), autonomia = soLe ? doAgente.soLendo() : doAgente;
@@ -53,7 +54,7 @@ process.stdin.on("end", async () => {
     const r = await esperarAprovacao({
       registro: registroNoBanco(banco), autonomia, quemEspera, sim,
       // O gateway registra toda tool (ops/operacao/uso.mjs); aqui, a ação com efeito que passou, e como passou.
-      aoPassar: ({ toolName, params, passou, conta }) => registrarUso(raiz, { pessoa: pessoaDaEntrada(entrada), tipo: "tool", alvo: toolName, modo: "escrita", resultado: "ok", args: params, passou, conta, destino: destinoDaAcao(toolName, params), chamada: e.tool_use_id }),
+      aoPassar: ({ toolName, params, passou, conta }) => registrarUso(raiz, { pessoa: pessoaDaEntrada(entrada), agente: agenteDaEntrada(entrada), tipo: "tool", alvo: toolName, modo: "escrita", resultado: "ok", args: params, passou, conta, destino: destinoDaAcao(toolName, params), chamada: e.tool_use_id }),
       entrada, sessao, tool, params: e.tool_input ?? {},
       pessoas: lerPessoas(raiz), lerAgentes: () => lerAgentes(raiz), raiz, conexoes,
       rotina: { id: arg("rotina"), versao: arg("rotina-versao") }, lerCrons: () => lerCrons(raiz),

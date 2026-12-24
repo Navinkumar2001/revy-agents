@@ -1,4 +1,5 @@
 // A primeira fala do agente novo: o pedido escondido que o servidor manda no lugar do dono (nunca aparece como mensagem dele).
+import { idiomaDaPessoa } from '../../ops/agente/idioma.mjs';
 import { lerAgentes, REVY } from '../../ops/agente/agentes.mjs';
 import { FIM_DO_TURNO, FORMATO_DA_FALA } from '../../ops/agente/formato-da-fala.mjs';
 import { estadoAgentes } from './agentes.mjs';
@@ -25,7 +26,7 @@ export function pedidoDeApresentacao(raiz, pessoa, id) {
     a.instrucoes ? `Instruções que ele deu:\n${a.instrucoes}` : '',
     contas.length ? `Contas conectadas a você: ${contas.join(', ')}.` : 'Você ainda não tem contas conectadas.',
     '',
-    `Faça assim, em português, com tom natural e curto:
+    `Faça assim, em ${idiomaDaPessoa(raiz, pessoa) === 'en' ? 'inglês' : 'português'}, com tom natural e curto:
 1. Cumprimente ${nomeDe(raiz, pessoa)} pelo nome e diga em uma ou duas frases o que você faz, pelo que ele escreveu.
 2. Diga que quer acertar o formato logo de cara e faça UMA pergunta curta com opções (bloco opcoes). Se precisar, uma segunda pergunta depois que ele responder (por exemplo, o horário). No máximo duas perguntas.
 3. Com as respostas, proponha UMA rotina com o bloco rotina e diga em uma frase o que ela faz e quando. Não crie nada além da proposta.`,

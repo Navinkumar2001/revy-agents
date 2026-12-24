@@ -7,6 +7,7 @@
 // tool_search antes de chamar (systemPromptReport de 25 out 2026).
 // O plugin brain-tetos acrescenta este texto ao prompt de sistema a cada turno,
 // lendo as cópias da pasta do agente (privado/<pessoa>).
+import { semAsSkills } from "../skills/quem-usa.mjs";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { cidadeDoFuso, fuso } from "../comum/fuso.mjs";
@@ -22,13 +23,15 @@ export function linhaDeData(agora = new Date()) {
     .format(agora).replace(/^(\S+), (\d+) de/, "$1, $2 de");
 }
 
-export function contextoExtra(pasta, { maxPorArquivo = MAX_POR_ARQUIVO, agora = new Date() } = {}) {
+export function contextoExtra(pasta, { maxPorArquivo = MAX_POR_ARQUIVO, agora = new Date(), semSkills = [] } = {}) {
   if (!pasta) return "";
   const partes = [];
   for (const nome of ARQUIVOS_DO_CONTEXTO) {
     const arq = join(pasta, nome);
     if (!existsSync(arq)) continue;
     let texto = readFileSync(arq, "utf8").trim();
+    // As linhas das skills que o dono não deu a este agente (ops/skills/quem-usa.mjs) não entram no prompt.
+    if (nome === "SKILLS.md") texto = semAsSkills(texto, semSkills);
     if (texto.length > maxPorArquivo) texto = `${texto.slice(0, maxPorArquivo)}\n(cortado: leia ${nome} inteiro)`;
     partes.push(`## ${nome}\n${texto}`);
   }

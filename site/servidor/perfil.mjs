@@ -7,6 +7,7 @@ import { erro } from './skills.mjs';
 import { idiomaValido } from './idioma.mjs';
 import { lerJson } from '../../ops/comum/util.mjs';
 import { pastaPerfis } from "../../ops/comum/caminhos.mjs";
+import { PERSONAGENS } from '../publico/personagens.mjs';
 
 export const MAX_FOTO = 2 * 1024 * 1024;
 export const LIMITE_FOTO = Math.ceil(MAX_FOTO * 4 / 3) + 1024;
@@ -38,7 +39,8 @@ export function nomeDe(raiz, id) {
 }
 
 // Preferências da pessoa, no mesmo arquivo do perfil: `tecnico` (mostrar detalhes técnicos; padrão desligado) e
-// `escolhas` (o último modelo e esforço usados com cada agente, valem em todo aparelho dela).
+// `escolhas` (o último modelo e esforço usados com cada agente, valem em todo aparelho dela) e `companheiro` (o personagem
+// que fica com ela no Meu perfil; a cor dele é a cor da pessoa no painel).
 const ID_AGENTE = /^[a-z][a-z0-9-]{0,63}$/;
 const REF = /^[\w./:@+-]{1,120}$/;
 export function preferenciasDe(raiz, id) {
@@ -48,7 +50,7 @@ export function preferenciasDe(raiz, id) {
       if (ID_AGENTE.test(agente) && typeof e?.modelo === 'string' && REF.test(e.modelo)) escolhas[agente] = { modelo: e.modelo, ...(typeof e.esforco === 'string' && REF.test(e.esforco) && { esforco: e.esforco }) };
     }
   }
-  return { tecnico: d.tecnico === true, escolhas };
+  return { tecnico: d.tecnico === true, escolhas, ...(PERSONAGENS.includes(d.companheiro) && { companheiro: d.companheiro }) };
 }
 
 // null: a pessoa não escolheu, e vale o cookie ou o idioma da instalação (idioma.mjs).
@@ -60,6 +62,10 @@ export function salvarPreferencias(raiz, id, dados) {
   if (dados?.tecnico !== undefined) {
     if (typeof dados.tecnico !== 'boolean') throw erro(400, 'Detalhes técnicos: ligado ou desligado.');
     novo.tecnico = dados.tecnico;
+  }
+  if (dados?.companheiro !== undefined) {
+    if (!PERSONAGENS.includes(dados.companheiro)) throw erro(400, 'Escolha um personagem da lista.');
+    novo.companheiro = dados.companheiro;
   }
   if (dados?.idioma !== undefined) {
     if (!idiomaValido(dados.idioma)) throw erro(400, 'Escolha um idioma da lista.');

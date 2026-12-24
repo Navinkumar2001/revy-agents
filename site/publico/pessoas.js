@@ -1,11 +1,12 @@
-// Tela Pessoas: quem usa o agente, o papel de cada um, o que pode usar de cada aplicativo e o que fez por último.
+// Tela Pessoas: os cartões de quem usa em cima; embaixo, as abas Agentes (quem a pessoa vê), Acesso (papel, permissões e
+// aplicativos) e Atividade (o que fez por último e o que confirmou sozinha).
 // O rascunho fica na aba até Salvar; trocar de pessoa com mudança pendente pede para salvar ou descartar.
 import { locale, tx } from './idioma.mjs';
 import { marcaFonte } from '/galaxia.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
 import { porEmail, miolo, linhaDoApp, separarConexoes, pastilha, nomeDoApp } from '/contas-lista.mjs';
 import { chaveDaConta } from '/contas-app.mjs';
-import { avatarHtml, ajustarAvatares } from '/personagens.mjs';
+import { PERSONAGENS } from '/personagens.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import { esperarTela } from '/espera.mjs';
 import { FUSO } from './fuso.mjs';
@@ -42,28 +43,59 @@ function chip(marca, slug, nome) {
   else c.textContent = [...nome][0].toUpperCase();
   return c;
 }
+const personagemDe = p => (PERSONAGENS.includes(p) ? p : 'revy');
+// A pessoa: a foto (ou a inicial) no tom do personagem que ela escolheu no Meu perfil.
 function avatar(p, classe) {
-  const a = el('span', `av${classe ? ' ' + classe : ''}${p.papel === 'dono' ? ' dono' : ''}`); a.setAttribute('aria-hidden', 'true');
+  const a = el('span', `av tom-${personagemDe(p.companheiro)}${classe ? ' ' + classe : ''}`); a.setAttribute('aria-hidden', 'true');
   if (p.foto) { const i = el('img'); i.src = `/api/perfil/foto?pessoa=${encodeURIComponent(p.id)}`; i.alt = ''; a.append(i); }
   else a.textContent = [...(p.nome || p.id)][0].toUpperCase();
   return a;
 }
+// O rosto de um agente, na cor dele. `agente` que não existe mais (apagado) fica sem rosto.
+function rosto(id, classe) {
+  const a = (dados.todos ?? []).find(x => x.id === id);
+  if (!a) return null;
+  const s = el('span', `rosto tom-${personagemDe(a.personagem)}${classe ? ' ' + classe : ''}`), i = el('img');
+  i.src = `/personagens/${personagemDe(a.personagem)}-rosto.png`; i.alt = ''; s.append(i); s.title = a.nome;
+  return s;
+}
 
-// ---- elenco ----
+// ---- as pessoas em cima ----
+function quantos(p) {
+  if (p.papel === 'dono' || p.agentes === 'todos') return tx('todos os agentes');
+  return p.agentes.length ? tx`${p.agentes.length + 1} agentes` : tx('só a Revy');
+}
 function elenco() {
   const ul = $('elenco');
   if (!dados.pessoas.length) { ul.replaceChildren(el('li', 'vazio', tx('Ninguém cadastrado ainda.'))); return; }
   ul.replaceChildren(...dados.pessoas.map(p => {
     const li = el('li'), b = el('button'); b.type = 'button';
     if (p.id === sel) b.setAttribute('aria-current', 'true');
-    const vencidas = p.liberado.filter(l => !l.vigente).length;
-    const papel = el('span', 'resumo', p.papel === 'dono' ? tx('Dono') : tx('Colaborador'));
-    if (vencidas) papel.append(el('span', 'alerta', vencidas === 1 ? tx(' · 1 acesso venceu') : tx` · ${vencidas} acessos venceram`));
-    b.append(avatar(p), el('b', null, p.nome), papel);
+    const vencidas = p.liberado.filter(l => !l.vigente).length, texto = el('span', 'quem');
+    const resumo = el('span', 'resumo', `${p.papel === 'dono' ? tx('Dono') : tx('Colaborador')}, ${quantos(p)}`);
+    if (vencidas) resumo.append(el('span', 'alerta', vencidas === 1 ? tx(' · 1 acesso venceu') : tx` · ${vencidas} acessos venceram`));
+    texto.append(el('b', null, p.nome), resumo);
+    b.append(avatar(p), texto);
     b.addEventListener('click', () => escolher(p.id, true));
     li.append(b);
     return li;
   }));
+}
+
+// ---- as abas ----
+const ABAS = ['agentes', 'acesso', 'atividade'];
+let aba = ABAS.includes(new URLSearchParams(location.search).get('aba')) ? new URLSearchParams(location.search).get('aba') : 'agentes';
+const endereco = () => history.replaceState(null, '', `/pessoas?pessoa=${encodeURIComponent(sel)}${aba === 'agentes' ? '' : '&aba=' + aba}`);
+function mostrarAba(nova, foco) {
+  aba = nova;
+  for (const b of document.querySelectorAll('[data-aba]')) {
+    const on = b.dataset.aba === aba;
+    b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1;
+    $('painel-' + b.dataset.aba).hidden = !on;
+    if (on && foco) b.focus();
+  }
+  $('aba-lado').hidden = aba !== 'agentes';
+  if (sel) endereco();
 }
 
 // ---- ficha ----
@@ -72,14 +104,13 @@ function escolher(id, foco) {
   if (sujo()) { $('salvar-nota').textContent = tx`Salve ou descarte as mudanças de ${pessoa(sel).nome} antes de abrir outra pessoa.`; $('salvar').focus(); return; }
   sel = id;
   rascunho = doRascunho(pessoa(id)); original = JSON.stringify(rascunho);
-  history.replaceState(null, '', '/pessoas?pessoa=' + encodeURIComponent(id));
+  endereco();
   elenco(); ficha(); carregarUso(); carregarSozinha();
   if (foco) $('ficha').focus();
 }
 function ficha() {
   const p = pessoa(sel);
   $('ficha').hidden = false;
-  $('ficha-av').replaceWith(Object.assign(avatar({ ...p, ...rascunho }, 'grande'), { id: 'ficha-av' }));
   $('ficha-nome').textContent = p.nome;
   const lig = (sim, texto) => el('span', sim ? 'sim' : '', texto);
   // `whatsapp` só vem quando o canal está ativo: sem a chave, a ficha é a de hoje.
@@ -93,6 +124,7 @@ function ficha() {
   document.querySelector('[data-papel=dono]').hidden = outroDono;
   document.querySelector('.papeis').hidden = outroDono && rascunho.papel !== 'dono';
   $('papel-texto').hidden = !document.querySelector('.papeis').hidden;
+  $('papel-desc').textContent = rascunho.papel === 'dono' ? tx('Vê tudo e aprova') : tx('Usa o que você liberar');
   // Aprovar automação (nível 3) é marca de dono; o colaborador nem vê a chave. "Agir sem aprovação" é só do colaborador.
   $('chave-dev').hidden = rascunho.papel !== 'dono';
   $('desenvolvedor').checked = rascunho.desenvolvedor;
@@ -108,8 +140,8 @@ let telegramOcupado = false;
 function telegram(p) {
   $('ficha-telegram')?.remove();
   if (!dados.telegramMultipessoa || !p.telegramEditavel) return;
-  const bloco = el('section', 'bloco'); bloco.id = 'ficha-telegram'; bloco.setAttribute('aria-labelledby', 'telegram-titulo');
-  const titulo = el('h3', null, tx('Telegram')); titulo.id = 'telegram-titulo';
+  const bloco = el('section', 'extra'); bloco.id = 'ficha-telegram'; bloco.setAttribute('aria-labelledby', 'telegram-titulo');
+  const titulo = el('h4', null, tx('Telegram')); titulo.id = 'telegram-titulo';
   const rotulo = el('label', null, tx('ID do Telegram')); rotulo.htmlFor = 'telegram-id';
   const campo = el('input'); campo.id = 'telegram-id'; campo.setAttribute('inputmode', 'numeric'); campo.autocomplete = 'off'; campo.setAttribute('aria-describedby', 'telegram-dica');
   const ligar = el('button', 'primary-button', p.telegram ? tx('Trocar') : tx('Ligar')); ligar.id = 'telegram-ligar'; ligar.type = 'button';
@@ -120,7 +152,7 @@ function telegram(p) {
   ligar.addEventListener('click', () => gravarTelegram(p.id, campo.value.trim(), tx('Telegram ligado.')));
   campo.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ligar.click(); } });
   bloco.append(titulo, rotulo, linha, dica, nota);
-  document.querySelector('#ficha .ficha-topo').after(bloco);
+  $('extras').prepend(bloco);
 }
 async function gravarTelegram(id, valor, ok) {
   if (telegramOcupado) return;
@@ -143,8 +175,8 @@ function timesheet(p) {
   antigo?.remove();
   // Timesheet é de uma instalação só: sem TS_MCP_URL no servidor a seção nem aparece.
   if (!dados.timesheetDisponivel) return;
-  const bloco = el('section', 'bloco'); bloco.id = 'ficha-timesheet'; bloco.dataset.pessoa = p.id; bloco.setAttribute('aria-labelledby', 'timesheet-titulo');
-  const titulo = el('h3', null, tx('Timesheet')); titulo.id = 'timesheet-titulo';
+  const bloco = el('section', 'extra'); bloco.id = 'ficha-timesheet'; bloco.dataset.pessoa = p.id; bloco.setAttribute('aria-labelledby', 'timesheet-titulo');
+  const titulo = el('h4', null, tx('Timesheet')); titulo.id = 'timesheet-titulo';
   bloco.append(titulo);
   const rUsuario = el('label', null, tx('Login (e-mail)')); rUsuario.htmlFor = 'ts-usuario';
   const usuario = el('input'); usuario.id = 'ts-usuario'; usuario.type = 'email'; usuario.autocomplete = 'off'; usuario.value = digitado.usuario || p.timesheet?.usuario || '';
@@ -165,7 +197,7 @@ function timesheet(p) {
     bloco.append(chave);
   }
   bloco.append(nota);
-  document.querySelector('#ficha .bloco').after(bloco);
+  $('extras').append(bloco);
 }
 async function gravarTimesheet(id, corpo, ok) {
   if (timesheetOcupado) return;
@@ -179,35 +211,48 @@ async function gravarTimesheet(id, corpo, ok) {
     if (!d.aviso) mostrarAviso(ok);
   } catch (e) { timesheetOcupado = false; if ($('ts-nota')) { $('ts-nota').classList.add('erro'); $('ts-nota').textContent = e.message; } }
 }
-// Agentes que a pessoa usa (a Revy é de todos e não entra). Cada troca grava na hora, sem passar pela barra Salvar.
+// Quem a pessoa vê: um personagem de pé no campo da cor dele; fora, apagado. A Revy é de todos e o dono usa todos, então
+// esses não se tocam. Cada toque grava na hora, sem passar pela barra Salvar.
 let agentesOcupado = false;
-function troca(rotulo, ligada, desligada, id, chave) {
-  const b = el('button', 'troca'); b.type = 'button'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(ligada)); b.setAttribute('aria-label', rotulo); b.disabled = desligada;
-  if (id) b.id = id;
-  b.dataset.chave = chave ?? id ?? '';
+const MARCA = { sim: '<path d="m6 12.5 4 4 8-9"/>', nao: '<path d="M12 5v14M5 12h14"/>' };
+const icone = (d, classe) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); if (classe) s.setAttribute('class', classe); s.innerHTML = d; return s; };
+function chaveGeral(ligada, id) {
+  const l = el('label', 'geral'), b = el('button', 'troca'); b.type = 'button'; b.id = id; b.dataset.chave = id;
+  b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(ligada)); b.setAttribute('aria-label', tx('Todos os agentes, os novos também'));
+  l.append(el('span', null, tx('Todos os agentes, os novos também')), b);
+  return { l, b };
+}
+// `fixo`: não se toca (a Revy de todos, o dono). Senão é um botão de ligar e desligar.
+function boneco(a, { ligado, fixo, legenda, aoTocar }) {
+  const p = personagemDe(a.personagem), b = el(fixo ? 'div' : 'button', `boneco tom-${p}${ligado ? '' : ' fora'}`), img = el('img');
+  img.src = `/personagens/${p}.png`; img.alt = ''; img.width = img.height = 512;
+  b.dataset.agente = a.id;
+  if (!fixo) {
+    b.type = 'button'; b.dataset.chave = a.id; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(ligado));
+    const marca = el('span', 'marca'); marca.append(icone(ligado ? MARCA.sim : MARCA.nao)); b.append(marca);
+    b.addEventListener('click', aoTocar);
+  }
+  b.append(img, el('b', null, a.nome));
+  if (legenda) b.append(el('small', null, legenda));
   return b;
 }
 function agentes(p) {
-  const bloco = $('agentes-pessoa'), corpo = $('agentes-corpo');
-  const lista = dados.agentes ?? [];
-  bloco.hidden = !lista.length;
-  if (!lista.length) return;
-  if (p.papel === 'dono') { corpo.replaceChildren(el('p', 'tudo', tx('Todos os agentes'))); return; }
-  const todos = p.agentes === 'todos', ligados = todos ? lista.map(a => a.id) : p.agentes;
+  const corpo = $('agentes-corpo'), lista = dados.agentes ?? [], dono = p.papel === 'dono';
+  const todos = dono || p.agentes === 'todos', ligados = todos ? lista.map(a => a.id) : p.agentes;
   const salvar = valor => gravarAgentes(p.id, valor);
-  const linhaTodos = el('div', 'agente-linha todos'), t = troca(tx('Todos os agentes'), todos, false, 'agentes-todos');
-  t.addEventListener('click', () => salvar(todos ? ligados : 'todos'));
-  linhaTodos.append(el('b', null, tx('Todos os agentes')), t);
-  const ul = el('ul', 'agentes-lista');
-  for (const a of lista) {
-    const li = el('li', 'agente-linha'), av = el('span', 'agente-av'); av.innerHTML = avatarHtml(a, 34);
-    const on = ligados.includes(a.id), b = troca(a.nome, on, todos, null, a.id);
-    b.addEventListener('click', () => salvar(on ? ligados.filter(x => x !== a.id) : [...ligados, a.id]));
-    li.append(av, el('b', null, a.nome), b);
-    ul.append(li);
-  }
-  corpo.replaceChildren(linhaTodos, ul);
-  ajustarAvatares(corpo);
+  if (dono) $('aba-lado').replaceChildren(el('p', 'tudo', tx('O dono usa todos os agentes.')));
+  else if (lista.length) {
+    const g = chaveGeral(todos, 'agentes-todos');
+    g.b.addEventListener('click', () => salvar(todos ? ligados : 'todos'));
+    $('aba-lado').replaceChildren(g.l);
+  } else $('aba-lado').replaceChildren();
+  const grade = el('div', 'bonecos');
+  grade.append(...dados.todos.map(a => {
+    const revy = a.id === 'revy', ligado = revy || dono || ligados.includes(a.id);
+    const legenda = revy && !dono ? tx('Para todos') : ligado ? a.faz : tx`Escondido de ${p.nome}`;
+    return boneco(a, { ligado, fixo: revy || dono, legenda, aoTocar: () => salvar(ligados.includes(a.id) ? ligados.filter(x => x !== a.id) : [...ligados, a.id]) });
+  }));
+  corpo.replaceChildren(grade);
 }
 async function gravarAgentes(id, valor) {
   if (agentesOcupado) return;
@@ -219,7 +264,7 @@ async function gravarAgentes(id, valor) {
     dados.pessoas = dados.pessoas.map(x => (x.id === id ? { ...x, agentes: d.pessoa.agentes } : x));
   } catch (e) { nota.classList.add('erro'); nota.textContent = e.message; }
   agentesOcupado = false;
-  if (sel === id) { agentes(pessoa(id)); if (foco) document.querySelector(`#agentes-pessoa [data-chave="${CSS.escape(foco)}"]`)?.focus(); }
+  if (sel === id) { elenco(); agentes(pessoa(id)); if (foco) document.querySelector(`#ficha [data-chave="${CSS.escape(foco)}"]`)?.focus(); }
 }
 
 // Cada aplicativo tem um acesso só: nenhum, só ler ou ler e fazer. Por baixo, cada tool do aplicativo vira uma liberação.
@@ -298,7 +343,7 @@ function apps() {
     li.append(chip(app.marca, app.slug, app.nome), nomeAchado(app.nome, termo));
     const g = el('div', 'segmentos'); g.setAttribute('role', 'radiogroup'); g.setAttribute('aria-label', tx`Acesso ao ${app.nome}`);
     for (const [m, nome] of MODOS) {
-      const b = el('button', null, nome); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(modo === m));
+      const b = el('button', null, nome); b.type = 'button'; b.dataset.modo = m; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(modo === m));
       b.addEventListener('click', () => { definirAcesso(app, m); document.querySelector(`[aria-label="Acesso ao ${app.nome}"] [aria-checked=true]`)?.focus(); });
       g.append(b);
     }
@@ -349,6 +394,9 @@ function deOnde(u) {
   if (/^brain(_[a-z0-9-]+)?__/.test(u.alvo)) return { nome: tx('a pasta da Revy'), slug: 'brain' };
   if (/^web_/.test(u.alvo)) return { nome: tx('a web'), slug: 'web' };
   if (/^playwright/.test(u.alvo)) return { nome: tx('o navegador'), slug: 'navegador' };
+  // Ferramenta da Composio: o aplicativo está no nome (composio__GMAIL_SEND_EMAIL é Gmail).
+  const toolkit = /^composio[^_]*(?:_[a-z0-9-]+)?__([A-Z0-9]+)_/.exec(u.alvo)?.[1].toLowerCase();
+  if (toolkit) return { nome: nomeDoApp(toolkit), slug: toolkit };
   const app = dados.apps.find(a => a.tools.includes(u.alvo));
   return app ? { nome: app.nome, slug: app.slug, marca: app.marca } : { nome: u.alvo.split('__')[0], slug: u.alvo.split('__')[0] };
 }
@@ -369,22 +417,38 @@ const quantas = n => (n === 1 ? tx('1 vez') : tx`${n} vezes`);
 function agruparUso(uso) {
   const linhas = [];
   for (const u of uso) {
-    const onde = deOnde(u), dia = DIA.format(new Date(u.quando)), chave = `${dia}|${onde.slug}|${u.modo}|${u.resultado}|${u.passou ?? ''}`, ultima = linhas.at(-1);
+    const onde = deOnde(u), dia = DIA.format(new Date(u.quando)), chave = `${dia}|${u.agente ?? ''}|${onde.slug}|${u.modo}|${u.resultado}|${u.passou ?? ''}`, ultima = linhas.at(-1);
     if (ultima?.chave === chave) ultima.itens.push(u);
-    else linhas.push({ chave, dia, onde, modo: u.modo, resultado: u.resultado, passou: u.passou, itens: [u] });
+    else linhas.push({ chave, dia, onde, agente: u.agente, script: u.tipo === 'script', modo: u.modo, resultado: u.resultado, passou: u.passou, itens: [u] });
   }
   return linhas;
 }
 const VISIVEIS = 5, POR_VEZ = 10;
 let usoLinhas = [], usoVisiveis = VISIVEIS;
 
+// Que tipo de coisa foi: ler, fazer ou rodar um script. A cor vem daí; falha e bloqueio têm a deles.
+const TIPOS = {
+  leitura: '<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"/><circle cx="12" cy="12" r="2.5"/>',
+  escrita: '<path d="m4 20 1-4.5L16 4.5l3.5 3.5L8.5 19Z"/>',
+  script: '<path d="m6 8 4 4-4 4m7 0h5"/>',
+  erro: '<path d="m7 7 10 10M17 7 7 17"/>',
+  barrado: '<circle cx="12" cy="12" r="8"/><path d="m6.5 6.5 11 11"/>',
+};
+// O começo da linha: o rosto do agente, com o selo do tipo. Linha antiga, sem agente anotado: a marca do aplicativo.
+function quemFez(l) {
+  const tipo = l.resultado === 'erro' || l.resultado === 'barrado' ? l.resultado : l.script ? 'script' : l.modo;
+  const q = el('span', 'quem-fez'), selo = el('span', `tipo tipo-${tipo}`);
+  selo.append(icone(TIPOS[tipo] ?? TIPOS.leitura));
+  q.append(rosto(l.agente) ?? chip(l.onde.marca, l.onde.slug, l.onde.nome), selo);
+  return q;
+}
 function linhaDeUso(l) {
   const li = el('li'), det = el('details', 'uso-linha'), sum = el('summary'), [res, classe] = RESULTADO[l.resultado] ?? [l.resultado, ''];
   const novo = l.itens[0], t = el('time', null, HORA.format(new Date(novo.quando))); t.dateTime = novo.quando;
   const texto = el('span', 'oque', `${l.modo === 'escrita' ? tx('Fez algo em') : tx('Consultou')} ${l.onde.nome}`);
   if (PASSOU[l.passou]) texto.append(el('span', 'vezes', ` · ${PASSOU[l.passou]}`));
   if (l.itens.length > 1) texto.append(el('span', 'vezes', ` · ${quantas(l.itens.length)}`));
-  sum.append(chip(l.onde.marca, l.onde.slug, l.onde.nome), texto, t, el('span', `res ${classe}`, res));
+  sum.append(quemFez(l), texto, t, el('span', `res ${classe}`, res));
   const lista = el('ul', 'uso-detalhe');
   for (const u of l.itens) {
     const d = el('li'), h = el('time', null, HORA.format(new Date(u.quando))); h.dateTime = u.quando;
@@ -443,7 +507,7 @@ async function carregarSozinha() {
       const li = el('li', 'pedido'), [rotulo, classe] = ESTADO_PEDIDO[r.estado] ?? [r.estado, ''];
       const quando = el('time', null, `${rotuloDoDia(DIA.format(new Date(r.criado)), dados.hoje)}, ${HORA.format(new Date(r.criado))}`); quando.dateTime = new Date(r.criado).toISOString();
       const texto = el('span', 'oque'); texto.append(el('b', null, r.titulo), el('small', null, [r.onde, peloAgente(r.agente)].filter(Boolean).join(' · ')));
-      li.append(texto, quando, el('span', `res ${classe}`, rotulo));
+      li.append(rosto(r.agente) ?? el('span', 'rosto'), texto, quando, el('span', `res ${classe}`, rotulo));
       return li;
     }));
   } catch (e) {
@@ -454,13 +518,36 @@ async function carregarSozinha() {
   }
 }
 
-// ---- adicionar pessoa ----
-function abrirNovo(aberto) {
-  $('novo').hidden = !aberto; $('abrir-novo').setAttribute('aria-expanded', String(aberto));
-  if (aberto) $('novo-nome').focus(); else { $('novo').reset(); $('novo-msg').textContent = ''; }
+// ---- adicionar pessoa: a janela, com os agentes que a pessoa vai ver ----
+let novos = { todos: false, ids: new Set() };
+function agentesDoNovo(foco) {
+  const caixa = $('novo-agentes'), lista = dados?.agentes ?? [];
+  caixa.hidden = !lista.length;
+  if (!lista.length) return;
+  const g = chaveGeral(novos.todos, 'novo-todos');
+  g.b.addEventListener('click', () => { novos.todos = !novos.todos; agentesDoNovo('novo-todos'); });
+  const topo = el('div', 'novo-agentes-topo'); topo.append(el('b', null, tx('Agentes que vai usar')), g.l);
+  const grade = el('div', 'bonecos mini');
+  grade.append(...dados.todos.map(a => {
+    const revy = a.id === 'revy';
+    return boneco(a, { ligado: revy || novos.todos || novos.ids.has(a.id), fixo: revy, aoTocar: () => {
+      if (novos.todos) { novos.todos = false; novos.ids = new Set(lista.map(x => x.id)); }
+      if (novos.ids.has(a.id)) novos.ids.delete(a.id); else novos.ids.add(a.id);
+      agentesDoNovo(a.id);
+    } });
+  }));
+  caixa.replaceChildren(topo, grade);
+  if (foco) caixa.querySelector(`[data-chave="${CSS.escape(foco)}"]`)?.focus();
 }
-$('abrir-novo').addEventListener('click', () => abrirNovo($('novo').hidden));
-$('novo-cancelar').addEventListener('click', () => { abrirNovo(false); $('abrir-novo').focus(); });
+function abrirNovo(aberto) {
+  const janela = $('novo-janela');
+  $('abrir-novo').setAttribute('aria-expanded', String(aberto));
+  if (aberto) { novos = { todos: false, ids: new Set() }; agentesDoNovo(); janela.showModal(); $('novo-nome').focus(); }
+  else { if (janela.open) janela.close(); $('novo').reset(); $('novo-msg').textContent = ''; $('novo-msg').classList.remove('erro'); }
+}
+$('abrir-novo').addEventListener('click', () => abrirNovo(true));
+for (const id of ['novo-cancelar', 'novo-fechar']) $(id).addEventListener('click', () => { abrirNovo(false); $('abrir-novo').focus(); });
+$('novo-janela').addEventListener('close', () => { $('abrir-novo').setAttribute('aria-expanded', 'false'); });
 // Campo vazio: o erro fica no formulário, em português, e não no balão do navegador (que vem na língua dele).
 function faltando(campos, msg) {
   for (const [id] of campos) $(id).removeAttribute('aria-invalid');
@@ -478,11 +565,19 @@ $('novo').addEventListener('submit', async e => {
   const botao = $('novo').querySelector('[type=submit]'); botao.disabled = true; $('novo-msg').classList.remove('erro'); $('novo-msg').textContent = tx('Adicionando…');
   try {
     const d = await pedir('/api/pessoas/adicionar', { nome: $('novo-nome').value, celular: $('novo-cel').value });
-    dados.pessoas = [...dados.pessoas, d.pessoa].sort((a, b) => a.id.localeCompare(b.id));
+    // Os agentes escolhidos vão em seguida, pela mesma rota da ficha. Se falhar, a pessoa já está cadastrada e o aviso diz.
+    let nova = d.pessoa, falhou = '';
+    if (novos.todos || novos.ids.size) {
+      try { nova = { ...nova, agentes: (await pedir('/api/pessoas/agentes', { pessoa: nova.id, agentes: novos.todos ? 'todos' : [...novos.ids] })).pessoa.agentes }; }
+      catch (err) { falhou = err.message; }
+    }
+    dados.pessoas = [...dados.pessoas, nova].sort((a, b) => a.id.localeCompare(b.id));
     abrirNovo(false);
     if (sujo()) { rascunho = JSON.parse(original); }
-    escolher(d.pessoa.id, true);
-    mostrarAviso(tx`Pronto: ${d.pessoa.nome} já pode falar com o agente.`, { ms: 4000 });
+    mostrarAba('agentes');
+    escolher(nova.id, true);
+    if (falhou) { $('agentes-msg').textContent = falhou; $('agentes-msg').classList.add('erro'); }
+    mostrarAviso(tx`Pronto: ${nova.nome} já pode falar com o agente.`, { ms: 4000 });
   } catch (err) { $('novo-msg').textContent = err.message; $('novo-msg').classList.add('erro'); }
   botao.disabled = false;
 });
@@ -492,6 +587,14 @@ async function lerConexoes() {
 }
 
 // ---- início ----
+for (const b of document.querySelectorAll('[data-aba]')) {
+  b.addEventListener('click', () => mostrarAba(b.dataset.aba));
+  b.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    mostrarAba(ABAS[(ABAS.indexOf(aba) + (e.key === 'ArrowRight' ? 1 : -1) + ABAS.length) % ABAS.length], true);
+  });
+}
 for (const b of document.querySelectorAll('[data-papel]')) b.addEventListener('click', () => { rascunho.papel = b.dataset.papel; if (rascunho.papel !== 'dono') rascunho.desenvolvedor = false; ficha(); });
 $('filtro-apps').addEventListener('input', apps);
 $('filtro-apps').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.target.value = ''; apps(); } });
@@ -512,8 +615,11 @@ await esperarTela(async () => { try {
   const [lidos, agentes] = await Promise.all([buscar('/api/pessoas'), buscar('/api/agentes').catch(() => ({ agentes: [] })), lerConexoes()]);
   dados = lidos;
   csrf = dados.csrf;
-  dados.agentes = agentes.agentes.filter(a => !a.revy);
+  // Sem a lista de agentes (leitura que falhou), a Revy continua lá.
+  dados.todos = agentes.agentes.length ? [...agentes.agentes].sort((a, b) => !!b.revy - !!a.revy) : [{ id: 'revy', nome: 'Revy', personagem: 'revy', revy: true }];
+  dados.agentes = dados.todos.filter(a => a.id !== 'revy');
   const pedida = new URLSearchParams(location.search).get('pessoa');
+  mostrarAba(aba);
   elenco();
   const primeira = dados.pessoas.find(p => p.id === pedida) ?? dados.pessoas.find(p => p.papel !== 'dono') ?? dados.pessoas[0];
   if (primeira) escolher(primeira.id, false);

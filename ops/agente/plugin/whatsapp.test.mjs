@@ -98,3 +98,10 @@ test("módulo desligado: sessão de Telegram passa pelos mesmos ganchos sem escr
   assert.equal(existsSync(m.saida), false);
   assert.equal(existsSync(join(m.estado, "whatsapp-numeros.json")), false);
 });
+
+test("com a pessoa em inglês, a nota de narração do WhatsApp pede as etapas em inglês", (t) => {
+  const m = montar(t);
+  writeFileSync(join(m.ws, "config", "cliente.json"), JSON.stringify({ modulos: { whatsapp: true }, idioma: "en" }));
+  const [r] = rodarPlugin(m, [["contexto", { sessionKey: `agent:bia--horta:whatsapp:direct:${NUMERO}`, agentId: "bia--horta", workspaceDir: m.ws }]]);
+  assert.match(r.appendSystemContext, /Conversa pelo WhatsApp/); assert.match(r.appendSystemContext, /em inglês/); assert.doesNotMatch(r.appendSystemContext, /em português/);
+});

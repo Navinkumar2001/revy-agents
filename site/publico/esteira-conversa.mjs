@@ -1,6 +1,6 @@
 // Conversa de um card da esteira do Desenvolvedor: perguntas com botões (AskUserQuestion).
 // Tudo que vem do modelo passa por `escapar`; nada aqui monta HTML com texto cru.
-import { locale, tx, txHtml } from './idioma.mjs';
+import { locale, tx, txHtml, txPergunta } from './idioma.mjs';
 import { escapar } from './personagens.mjs';
 import { ICONE_SETA, tempoEmPalavras } from './passos-trilho.mjs';
 import { FUSO } from './fuso.mjs';
@@ -22,11 +22,12 @@ export function ondeDoCard({ repo, projeto } = {}) {
 // O que a conversa mostra quando o card anda sem nada na tela: entre o Aprovar e a etapa, entre duas etapas, ou por horas quando
 // o limite da conta acaba. `trabalhando` usa o cartão de trabalho; `volta` é uma fala com a hora (a do aparelho). Texto puro.
 const DEMOROU = 90_000; // a fila anda a cada minuto: passou disso, outro card está na frente
-export function esperaDoCard({ estado, retomarEm, motivo, atualizado, esperandoCard } = {}, agora = new Date()) {
+export function esperaDoCard({ estado, retomarEm, motivo, atualizado, esperandoCard, espera } = {}, agora = new Date()) {
   if (estado === 'fazendo') return { tipo: 'trabalhando', texto: tx('Começando…') };
   if (estado !== 'na-fila') return null;
   const volta = retomarEm ? new Date(retomarEm) : null;
   if ((!volta || !(volta > agora)) && esperandoCard) return { tipo: 'trabalhando', texto: tx`Esperando o card ${esperandoCard} terminar: os dois mexem nos mesmos arquivos.` };
+  if ((!volta || !(volta > agora)) && espera?.frase) return { tipo: 'trabalhando', texto: espera.frase };
   if (!volta || !(volta > agora)) return { tipo: 'trabalhando', texto: agora - new Date(atualizado ?? agora) > DEMOROU ? tx('Esperando a vez…') : tx('Começando…') };
   const hora = volta.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
   const quando = volta.toDateString() === agora.toDateString() ? tx`às ${hora}` : tx`em ${volta.toLocaleDateString(locale, { day: '2-digit', month: '2-digit' })}, às ${hora}`;
@@ -75,11 +76,11 @@ export function situacaoDoCard({ card, perguntaAberta } = {}) {
 }
 
 // A pergunta do agente vira uma fala da conversa, uma por vez (conversa.js desenha). `valor` é o rótulo como o agente mandou, e é
-// ele que volta na resposta; `rotulo` sai sem a marca "(Recommended)", que vira `recomendada`.
+// ele que volta na resposta; `rotulo` sai sem a marca "(Recommended)", que vira `recomendada`, e no idioma da tela quando a opção é do painel.
 const RECOMENDADA = /\s*\((?:recommended|recomendad[oa])\)/i;
 export function opcoesDaPergunta(p) {
   return (Array.isArray(p?.options) ? p.options : []).filter((o) => typeof o?.label === 'string' && o.label.trim())
-    .map((o) => ({ valor: o.label, rotulo: o.label.replace(RECOMENDADA, '').trim(), descricao: typeof o.description === 'string' ? o.description : '', recomendada: RECOMENDADA.test(o.label) }));
+    .map((o) => ({ valor: o.label, rotulo: txPergunta(o.label.replace(RECOMENDADA, '').trim()), descricao: typeof o.description === 'string' ? txPergunta(o.description) : '', recomendada: RECOMENDADA.test(o.label) }));
 }
 export const semMarca = (texto) => String(texto ?? '').replace(new RegExp(RECOMENDADA.source, 'gi'), '');
 // As respostas dadas em ordem, no formato do AskUserQuestion: { [question]: texto }.

@@ -4,12 +4,11 @@
 // sem seguir redirect sozinho e sem nunca falar com endereço privado ou de loopback.
 // O HTML de um site é dado de terceiro: aqui ele só é lido por expressão regular, nunca executado; o que for adiante
 // (tela, rodada) passa por `textoDoHtml`.
-import { lookup as resolverDns } from "node:dns";
 import { request as pedirHttp } from "node:http";
 import { request as pedirHttps } from "node:https";
-import { BlockList, isIP } from "node:net";
 import { Script, createContext } from "node:vm";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
+import { ehEnderecoPublico, lookupPublico, urlPermitida } from "../comum/endereco-publico.mjs";
 import { PROSPECCAO_PADRAO } from "./config.mjs";
 import { marcarPerdido } from "./etapas.mjs";
 import { LISTAS_PADRAO, compilar } from "./nichos.mjs";
@@ -220,48 +219,7 @@ const MAX_REDIRECTS = 5;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const FALHA = Object.freeze({ status: 0, html: "" });
 
-const NAO_PUBLICOS = new BlockList();
-for (const [rede, prefixo] of [
-  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12],
-  ["192.168.0.0", 16], ["224.0.0.0", 3],
-]) NAO_PUBLICOS.addSubnet(rede, prefixo, "ipv4");
-NAO_PUBLICOS.addAddress("::", "ipv6");
-NAO_PUBLICOS.addAddress("::1", "ipv6");
-NAO_PUBLICOS.addSubnet("fc00::", 7, "ipv6");
-NAO_PUBLICOS.addSubnet("fe80::", 10, "ipv6");
-
-/** IP que se pode contatar: nem privado, nem loopback, nem link-local, nem multicast (IPv4 mapeado em IPv6 incluso). */
-export function ehEnderecoPublico(ip) {
-  const versao = isIP(String(ip));
-  if (!versao) return false;
-  try {
-    return !NAO_PUBLICOS.check(String(ip), versao === 4 ? "ipv4" : "ipv6");
-  } catch {
-    return false;
-  }
-}
-
-/** O `lookup` de `http.request`: resolve o nome e só entrega endereços públicos; sem nenhum, a conexão falha. */
-export function lookupPublico(host, opcoes, cb) {
-  if (typeof opcoes === "function") { cb = opcoes; opcoes = {}; }
-  resolverDns(host, { ...opcoes, all: true }, (err, enderecos) => {
-    if (err) { cb(err); return; }
-    const publicos = enderecos.filter((e) => ehEnderecoPublico(e.address));
-    if (!publicos.length) { cb(Object.assign(new Error("endereço não público"), { code: "ENDERECO_NAO_PUBLICO" })); return; }
-    if (opcoes.all) cb(null, publicos);
-    else cb(null, publicos[0].address, publicos[0].family);
-  });
-}
-
-// http ou https, e IP literal só se for público. Nome passa pelo `lookup` na hora de conectar.
-function urlPermitida(texto, base) {
-  let u;
-  try { u = new URL(texto, base); } catch { return null; }
-  if (u.protocol !== "http:" && u.protocol !== "https:") return null;
-  const host = u.hostname.replace(/^\[|\]$/g, "");
-  if (isIP(host) && !ehEnderecoPublico(host)) return null;
-  return u;
-}
+export { ehEnderecoPublico };
 
 function descomprimir(res) {
   const codificacao = String(res.headers["content-encoding"] ?? "").trim().toLowerCase();

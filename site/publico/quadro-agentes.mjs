@@ -1,7 +1,7 @@
 // O quadro por agente: as tarefas do Desenvolvedor com o chat ligado (esteira.chat), uma coluna por papel. Sem o chat, a página é quadro.html.
 // Clicar numa tarefa abre o popup dela (tarefa-popup.mjs); `?tarefa=N` abre a página já com ele. As colunas ficam no lugar e só o cartão que
 // mudou é trocado, então a releitura de 10 s não tira o foco nem a rolagem.
-import { tx } from './idioma.mjs';
+import { tx, txPergunta } from './idioma.mjs';
 import { ondeDoCard, respostasEmOrdem } from './esteira-conversa.mjs';
 import { pegarRapido } from './pegar-rapido.mjs';
 import { mostrarAviso } from './toast.mjs';
@@ -48,7 +48,7 @@ function dizer(c, coluna) {
   }
   if (coluna === 'pronto') { const pr = prDaTarefa(c.pr); return [c.estado === 'cancelado' && tx('Cancelada'), desdeQuando(c.atualizado), pr && `PR #${pr.numero}`].filter(Boolean).join(' · '); }
   const pergunta = c.acao?.tipo === 'responder' ? c.acao.pergunta?.perguntas?.[0]?.question : null;
-  return typeof pergunta === 'string' ? pergunta : fraseDaTarefa(c);
+  return typeof pergunta === 'string' ? txPergunta(pergunta) : fraseDaTarefa(c);
 }
 function barra(pct) {
   const cheios = pct / 10;
@@ -102,17 +102,19 @@ function desenhar() {
   const por = Object.fromEntries(COLUNAS.map((c) => [c.id, []])), onde = new Map();
   for (const c of cards) { const k = colunaDaTarefa(c); por[k].push(c); onde.set(c.numero, k); }
   por.fila.sort((a, b) => a.lugar - b.lugar || a.numero - b.numero);
-  por.pronto.sort((a, b) => new Date(b.atualizado) - new Date(a.atualizado) || b.numero - a.numero);
+  const cancelada = (c) => c.estado === 'cancelado', prontas = por.pronto.filter((c) => !cancelada(c)).length;
+  por.pronto.sort((a, b) => cancelada(a) - cancelada(b) || new Date(b.atualizado) - new Date(a.atualizado) || b.numero - a.numero);
   const foco = $('qa-colunas').contains(document.activeElement) ? document.activeElement : null, k = foco?.dataset.k;
   for (const [id, { sec, lista, n }] of partes) {
     const itens = por[id], velhos = new Map([...lista.children].map((x) => [Number(x.dataset.n), x])), topo = lista.scrollTop;
     const nos = itens.map((c) => { const novo = cartao(c, id, vistas !== null && vistas.get(c.numero) !== id), velho = velhos.get(c.numero); return velho?.isEqualNode(novo) ? velho : novo; });
     if (nos.length !== lista.children.length || nos.some((x, i) => x !== lista.children[i])) { lista.replaceChildren(...nos); lista.scrollTop = topo; }
-    n.textContent = itens.length ? String(itens.length) : ''; sec.classList.toggle('vazia', !itens.length);
+    const quantas = id === 'pronto' ? prontas : itens.length;
+    n.textContent = quantas ? String(quantas) : ''; sec.classList.toggle('vazia', !itens.length);
   }
   vistas = onde;
   if (foco && k && document.activeElement !== foco) focar(k); // trocado ou só mudado de lugar, ele perde o foco
-  const andando = cards.filter((c) => !['fila', 'voce', 'pronto'].includes(onde.get(c.numero))).length, prontas = por.pronto.length;
+  const andando = cards.filter((c) => !['fila', 'voce', 'pronto'].includes(onde.get(c.numero))).length;
   const resumo = [por.voce.length > 0 && el('b', {}, tx`${por.voce.length} esperando você`), andando > 0 && el('span', {}, tx`${andando} andando`), prontas > 0 && el('span', {}, prontas > 1 ? tx`${prontas} prontas` : tx`${prontas} pronta`)].filter(Boolean);
   $('qa-resumo').replaceChildren(...resumo);
 }

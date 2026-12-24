@@ -1,6 +1,6 @@
 // O Telegram do Desenvolvedor e da Prospecção no painel: como a conversa escolhe o card, que rota da esteira cada mensagem
 // usa, o turno da Prospecção no Claude Code do painel e a rota interna que o gancho do gateway chama.
-// O card de ponta a ponta com a esteira de verdade está em ops/esteira/esteira.test.mjs ("Telegram do Desenvolvedor").
+// O card de ponta a ponta com a esteira de verdade está em ops/esteira/esteira-conversa.test.mjs ("Telegram do Desenvolvedor").
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";

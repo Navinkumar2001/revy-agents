@@ -14,7 +14,7 @@ import { donoDe } from "../pessoas/pessoa.mjs";
 import { donoDoWhatsapp, pessoasComConta } from "../conexoes/whatsapp-pessoal/comum.mjs";
 
 // Nomes dos servidores fixos da sessão: uma conexão direta com o mesmo nome nunca os substitui.
-const RESERVADOS = new Set(["composio", "navegador", "prospeccao", "memoria", "whatsapp"]);
+const RESERVADOS = new Set(["composio", "navegador", "prospeccao", "memoria", "whatsapp", "pesquisa"]);
 const NADA = () => ({ servidores: {}, navegador: false });
 
 export function mcpDaEntrada({ raiz, pessoa, agente = REVY, env = process.env, motor = raizDoMotor(), node = process.execPath, busca = false }) {

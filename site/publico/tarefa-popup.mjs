@@ -11,7 +11,7 @@
 //
 // O módulo põe o próprio CSS na página (a que já o cita não baixa de novo). Texto de card, arquivo ou modelo entra por textContent; a tela
 // do Designer fica num iframe isolado, como na conversa.
-import { locale, tx } from './idioma.mjs';
+import { comMarcas, locale, tx, txDado, txPergunta } from './idioma.mjs';
 import { fraseDosAchados, linhasDeAndamento, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, urlDoCommit } from './esteira-conversa.mjs';
 import { tempoEmPalavras } from './passos-trilho.mjs';
 import { tecnicoLigado } from './preferencias.mjs';
@@ -216,17 +216,17 @@ function falta(c) {
   return quadradinho(FALTA, faixaDeTempo(c.tempo) || espera || tx('sem previsão'), espera ? tx`com você ${desdeQuando(c.atualizado)}` : nota);
 }
 function numeros(c) {
-  const pr = prDaTarefa(c.pr), tokens = tokensDaTarefa(c.gasto), cache = tecnicoLigado() && c.gasto?.cacheLido > 0 && tokens !== null
-    ? tx`tokens, ${Math.round(100 * c.gasto.cacheLido / (c.gasto.entrada + c.gasto.cacheLido + c.gasto.cacheEscrito + c.gasto.saida))}% do cache` : 'tokens';
+  const pr = prDaTarefa(c.pr), tokens = tokensDaTarefa(c.gasto), nota = tecnicoLigado() && tokens?.relidos ? tx`tokens, mais ${tokens.relidos} relidos do cache` : 'tokens';
   const modo = c.modo ? nomeDoModo(c.modo.nivel) : tx('a escolher'), troca = c.modo && c.podeTrocarNivel;
   return el('div', { class: 'ta-num' },
     quadradinho(tx('Modo'), modo, c.modo?.motivo ?? '', troca ? { como: 'button', 'data-k': 'modo', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': tx`Modo: ${modo}. Trocar`, on: { click: (e) => abrirMenu(e.currentTarget, itensDeModo(t.c, agir)) } } : {}),
-    falta(c), quadradinho(tx('Gasto'), tokens ?? '—', cache),
+    falta(c), quadradinho(tx('Gasto'), tokens?.novos ?? '—', nota),
     pr ? quadradinho('PR', `#${pr.numero}`, c.estado === 'pr-pronta' ? tx('aberta') : tx('ver no GitHub'), { como: 'a', href: pr.url, target: '_blank', rel: 'noopener noreferrer', 'data-k': 'pr' }) : quadradinho('PR', '—', FECHADAS.includes(c.estado) ? '' : tx('no fim')));
 }
 
 // ---- Abas ----
-const partesDaTarefa = (c) => (Array.isArray(c.entregas?.itens) ? c.entregas.itens.filter((i) => typeof i?.titulo === 'string') : []);
+// O servidor marca a próxima parte como a da vez mesmo na fila ou parada; "agora" é só com alguém nela.
+const partesDaTarefa = (c) => (Array.isArray(c.entregas?.itens) ? c.entregas.itens.filter((i) => typeof i?.titulo === 'string').map((i) => (i.estado === 'fazendo' && c.estado !== 'fazendo' ? { ...i, estado: 'falta' } : i)) : []);
 const rodadas = (c) => ['qa', 'review', 'seguranca'].filter((e) => c.arquivos?.[e]).length;
 function pintarAbas(c) {
   partes.abas.hidden = !t.completa;
@@ -257,7 +257,7 @@ function abaDuvida(c) {
       const nova = new Set(varias ? marcadas : []); if (varias && marcadas.has(valor)) nova.delete(valor); else nova.add(valor);
       t.marcadas.set(chave, nova); t.rascunho.delete(chave); pintarAbas(t.c); pintarPe();
     };
-    return el('fieldset', { class: 'ta-pergunta' }, el('legend', {}, p.question), opcoesDaPergunta(p).map((o, k) => {
+    return el('fieldset', { class: 'ta-pergunta' }, el('legend', {}, txPergunta(p.question)), opcoesDaPergunta(p).map((o, k) => {
       const caixa = el('input', { type: varias ? 'checkbox' : 'radio', name: chave, 'data-k': `${chave}:${k}`, on: { change: () => marcar(o.valor) } });
       // A marca vai no atributo: é ele que a comparação da pintura enxerga.
       if (marcadas.has(o.valor)) { caixa.checked = true; caixa.setAttribute('checked', ''); }
@@ -268,20 +268,32 @@ function abaDuvida(c) {
 
 // Um vão grande esconderia o que vem depois dele: encurta e diz de quanto era. O arquivo não muda.
 const VAO = /\n(?:[^\S\n]*\n){4,}|[^\S\n]{40,}/g;
+// O texto cru, letra por letra, com cara de texto: o título e o negrito aparecem como tal, e a marca (#, **) fica apagada, nunca escondida.
+// Quem aprova vê tudo o que o Dev recebe.
+function vestir(texto) {
+  const marca = (m) => el('span', { class: 'ta-marca' }, m);
+  const negrito = (linha) => linha.split(/(\*\*[^*\n]+\*\*)/).map((p) => (/^\*\*[^*]+\*\*$/.test(p) ? el('strong', {}, marca('**'), p.slice(2, -2), marca('**')) : p));
+  let codigo = false;
+  return texto.split(/(?<=\n)/).flatMap((linha) => {
+    if (/^\s*(```|~~~)/.test(linha)) { codigo = !codigo; return [linha]; }
+    const m = codigo ? null : /^(#{1,6}[ \t]+)(\S[^\n]*)(\n?)$/.exec(linha);
+    return m ? [el('strong', { class: 'ta-titulo' }, marca(m[1]), m[2]), m[3]] : codigo ? [linha] : negrito(linha);
+  });
+}
 function cru(texto) {
   const nos = []; let i = 0;
   for (const m of texto.matchAll(VAO)) {
     const linhas = m[0].split('\n').length - 2;
-    nos.push(texto.slice(i, m.index), el('span', { class: 'ta-vao' }, linhas > 0 ? tx`${linhas} linhas vazias` : tx`${m[0].length} espaços`)); i = m.index + m[0].length;
+    nos.push(...vestir(texto.slice(i, m.index)), el('span', { class: 'ta-vao' }, linhas > 0 ? tx`${linhas} linhas vazias` : tx`${m[0].length} espaços`)); i = m.index + m[0].length;
   }
-  return el('pre', { class: 'ta-cru' }, nos, texto.slice(i));
+  return el('pre', { class: 'ta-cru' }, nos, vestir(texto.slice(i)));
 }
 const DE_QUEM = { chat: tx('De você, no chat'), telegram: tx('De você, pelo Telegram'), tela: tx('De você, no quadro') };
 const deQuem = (p) => (p.de === 'rotina' ? (p.rotina ? tx`Da rotina "${p.rotina}"` : tx('De uma rotina')) : DE_QUEM[p.de]);
 // Esperando o seu sim: tudo o que o Dev recebe, como está nos arquivos, com o Aprovar logo abaixo. O sim vale para a `versao` deste texto.
 function abaPlano(c) {
   if (c.plano) return [
-    c.plano.pedido && [el('h3', {}, tx('O pedido'), el('span', {}, deQuem(c.plano.pedido))), cru(c.plano.pedido.texto)],
+    c.plano.pedido && [el('h3', {}, tx('O pedido'), el('span', {}, deQuem(c.plano.pedido))), cru(comMarcas(c.plano.pedido.texto))],
     el('h3', {}, tx('O plano')), c.plano.spec ? cru(c.plano.spec) : vazio(tx('O plano ainda não está na pasta da tarefa.')),
     c.plano.decisoes && [el('h3', {}, tx('O que ficou decidido')), cru(c.plano.decisoes)],
     c.plano.anexos.length > 0 && [el('h3', {}, tx('Anexos que vão junto')), el('ul', { class: 'ta-caixa' }, c.plano.anexos.map((a) => el('li', {}, el('span', { class: 'ta-cresce' }, a.nome), el('small', {}, tamanhoEmKb(a.tamanho)))))],
@@ -345,7 +357,7 @@ function abaRevisao(c) {
   if (!discorda.length && !comentarios.length && !feitos.length && !linhas.length) return [vazio(tx('Começa quando o código ficar pronto.'))];
   return [discorda.length > 0 && el('h3', {}, tx('O Dev discorda destes pontos')), discorda, comentarios.length > 0 && el('h3', {}, tx('Comentários no GitHub')), comentarios,
     feitos.length > 0 && el('h3', {}, tx('Revisão'), c.volta > 0 && el('span', {}, tx`volta ${c.volta} de ${c.voltas}`)), feitos,
-    linhas.length > 0 && [el('h3', {}, tx('O que o painel fez')), el('ul', { class: 'ta-caixa ta-linhas' }, linhas.map((l) => el('li', {}, el('small', {}, l.hora), el('span', { class: 'ta-cresce' }, l.texto), l.link && link(l.link.texto, l.link.href))))]];
+    linhas.length > 0 && [el('h3', {}, tx('O que o painel fez')), el('ul', { class: 'ta-caixa ta-linhas' }, linhas.map((l) => el('li', {}, el('small', {}, l.hora), el('span', { class: 'ta-cresce' }, txDado(l.texto)), l.link && link(l.link.texto, l.link.href))))]];
 }
 
 async function lerArquivos() {

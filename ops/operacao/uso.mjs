@@ -15,7 +15,7 @@ export const RESULTADOS_USO = ["ok", "erro", "barrado"];
 // Como a ação com efeito passou: o agente age sozinho, o dono marcou "Sempre deixar", ou alguém aprovou aquela vez.
 export const PASSOU = ["sozinho", "sempre", "aprovado"];
 // Colunas da migração 040: só entram no comando quando a linha tem o dado.
-const EXTRAS = ["passou", "conta", "destino", "chamada"];
+const EXTRAS = ["passou", "conta", "destino", "chamada", "agente"];
 export const LIMITE_LISTA = 200;
 // O registro é para o dono ver o uso recente; 90 dias é o suficiente e a tabela não cresce sem fim.
 export const DIAS_RETENCAO = 90;
@@ -32,8 +32,8 @@ export const deveRegistrar = (toolName) => /__/.test(String(toolName ?? "")) || 
 
 // A fase de scripts passou a chamar os argumentos de `argumentos` e a recusa de `recusado`; o painel e a
 // migração 011 usam `args` e `barrado`. Um só registro, os dois nomes.
-function normalizar({ pessoa, tipo = "tool", alvo, modo, resultado, args, argumentos, passou, conta, destino, chamada, quando = new Date() }) {
-  return { pessoa, tipo, alvo, modo, resultado: resultado === "recusado" ? "barrado" : resultado, args: args ?? argumentos, quando, ...(PASSOU.includes(passou) && { passou }), ...(conta && { conta: String(conta).slice(0, 200) }), ...(destino && { destino: String(destino).slice(0, 500) }), ...(chamada && { chamada: String(chamada).slice(0, 200) }) };
+function normalizar({ pessoa, tipo = "tool", alvo, modo, resultado, args, argumentos, passou, conta, destino, chamada, agente, quando = new Date() }) {
+  return { pessoa, tipo, alvo, modo, resultado: resultado === "recusado" ? "barrado" : resultado, args: args ?? argumentos, quando, ...(PASSOU.includes(passou) && { passou }), ...(conta && { conta: String(conta).slice(0, 200) }), ...(destino && { destino: String(destino).slice(0, 500) }), ...(chamada && { chamada: String(chamada).slice(0, 200) }), ...(agente && { agente: String(agente).slice(0, 64) }) };
 }
 
 export function usoNoBanco(abrirBanco) {
@@ -55,9 +55,9 @@ export function usoNoBanco(abrirBanco) {
     async listar({ pessoa, limite = 50 } = {}) {
       const n = Math.min(Math.max(1, Number(limite) || 50), LIMITE_LISTA);
       const { rows } = pessoa
-        ? await q("select pessoa, tipo, alvo, modo, resultado, hash_args, quando, passou, conta, destino from registro_uso where pessoa = $1 order by quando desc, id desc limit $2", [pessoa, n])
-        : await q("select pessoa, tipo, alvo, modo, resultado, hash_args, quando, passou, conta, destino from registro_uso order by quando desc, id desc limit $1", [n]);
-      return rows.map(({ hash_args, quando, passou, conta, destino, ...r }) => ({ ...r, hash: hash_args, quando: quando.toISOString(), ...(passou && { passou }), ...(conta && { conta }), ...(destino && { destino }) }));
+        ? await q("select pessoa, tipo, alvo, modo, resultado, hash_args, quando, passou, conta, destino, agente from registro_uso where pessoa = $1 order by quando desc, id desc limit $2", [pessoa, n])
+        : await q("select pessoa, tipo, alvo, modo, resultado, hash_args, quando, passou, conta, destino, agente from registro_uso order by quando desc, id desc limit $1", [n]);
+      return rows.map(({ hash_args, quando, passou, conta, destino, agente, ...r }) => ({ ...r, hash: hash_args, quando: quando.toISOString(), ...(passou && { passou }), ...(conta && { conta }), ...(destino && { destino }), ...(agente && { agente }) }));
     },
     async daPessoa(pessoa, limite = 100) {
       return this.listar({ pessoa, limite });
@@ -80,7 +80,7 @@ const porRaiz = new Map();
 // A mesma interface, na memória, para os testes que não querem o Postgres.
 export function usoEmMemoria() {
   const linhas = [];
-  const linha = (r, i) => ({ pessoa: r.pessoa, tipo: r.tipo, alvo: r.alvo, modo: r.modo, resultado: r.resultado, hash: hashDosArgs(r.args), quando: r.quando.toISOString(), ...(r.passou && { passou: r.passou }), ...(r.conta && { conta: r.conta }), ...(r.destino && { destino: r.destino }), _i: i });
+  const linha = (r, i) => ({ pessoa: r.pessoa, tipo: r.tipo, alvo: r.alvo, modo: r.modo, resultado: r.resultado, hash: hashDosArgs(r.args), quando: r.quando.toISOString(), ...(r.passou && { passou: r.passou }), ...(r.conta && { conta: r.conta }), ...(r.destino && { destino: r.destino }), ...(r.agente && { agente: r.agente }), _i: i });
   return {
     async registrar(entrada) { const r = normalizar(entrada); linhas.push(r); },
     async falhou(chamada) { for (const l of linhas) if (l.chamada === chamada && l.resultado === "ok") l.resultado = "erro"; },

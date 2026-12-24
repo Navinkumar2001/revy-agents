@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { TETO_ESPERA_BUSCA_MS, buscasAbertasNoBanco, fecho, entradasDoGateway, gerarUnitsDoCheckout, guardarMexido, painelResponde, planejar, tentarComUnits, puxarMotor, rodarDeploy, sincronizarUnits } from "./deploy.mjs";
+import { TETO_ESPERA_BUSCA_MS, TETO_ESPERA_CARD_MS, buscasAbertasNoBanco, fecho, entradasDoGateway, gerarUnitsDoCheckout, guardarMexido, painelResponde, planejar, tentarComUnits, puxarMotor, rodarDeploy, sincronizarUnits } from "./deploy.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarOcupacao, painelOcupado } from "./ocupado.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
@@ -151,6 +151,24 @@ test("conversa em andamento no painel segura o restart; livre, segue", async (t)
   assert.equal((await rodarDeploy(o)).status, "ok");
 });
 
+test("só a checagem de um card rodando: segura o deploy até o teto, contado da primeira espera; conversa segura sempre", async (t) => {
+  const c = montar(t), s = sistema();
+  const inicio = Date.parse("2026-12-23T12:00:00Z"), em = (ms) => ({ ...o, agora: inicio + ms });
+  let marcador = { ocupado: true, desde: "x", cede: true };
+  const { o } = opcoes(c, s, { ocupado: () => marcador });
+  await rodarDeploy(em(0));
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 4;\n" }, "Change a");
+  assert.equal((await rodarDeploy(em(0))).status, "esperando");
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 5;\n" }, "Change a again");
+  assert.equal((await rodarDeploy(em(TETO_ESPERA_CARD_MS - 60_000))).status, "esperando", "outro commit no meio");
+  marcador = { ocupado: true, desde: "x" };
+  assert.equal((await rodarDeploy(em(TETO_ESPERA_CARD_MS + 60_000))).status, "esperando", "um claude ou uma conversa");
+  assert.deepEqual(s.chamadas, []);
+  marcador = { ocupado: true, desde: "x", cede: true };
+  assert.equal((await rodarDeploy(em(TETO_ESPERA_CARD_MS + 120_000))).status, "ok");
+  assert.equal(lerDeploy(c).esperando, undefined);
+});
+
 test("erro de sintaxe: nada reinicia, alerta, e o mesmo HEAD só é tentado de novo depois", async (t) => {
   const c = montar(t), s = sistema();
   let agora = Date.parse("2026-12-01T12:00:00Z");
@@ -274,6 +292,15 @@ test("ocupação: o arquivo existe enquanto há chamada; pid morto vale como liv
   assert.ok(existsSync(arquivo), "a longa ainda roda");
   soltar();
   await longa;
+  assert.ok(!existsSync(arquivo));
+  // `cede`: só enquanto nada mais roda junto.
+  const cede = () => painelOcupado(arquivo).cede === true;
+  await oc.durante(async () => {
+    assert.equal(cede(), true);
+    await oc.durante(async () => { assert.equal(painelOcupado(arquivo).ocupado, true); assert.equal(cede(), false); });
+    assert.equal(cede(), true, "a conversa acabou, a checagem segue");
+    await oc.durante(async () => assert.equal(cede(), true), { cede: true });
+  }, { cede: true });
   assert.ok(!existsSync(arquivo));
   writeFileSync(arquivo, JSON.stringify({ pid: 999999999 }));
   assert.equal(painelOcupado(arquivo, { vivo: () => false }).ocupado, false);

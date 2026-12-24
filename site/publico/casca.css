@@ -79,6 +79,7 @@
 .sb-av img{display:block;width:100%;height:100%;object-fit:cover}
 .sb .cor-revy{--c:#2B2B2B}.sb .cor-trabalho{--c:#B44A12}.sb .cor-divulgacao{--c:#5A2CA0}.sb .cor-financas{--c:#1B6A3F}.sb .cor-agenda{--c:#A05208}
 .sb .cor-vendas{--c:#2F7034}.sb .cor-atendimento{--c:#1F4FA8}.sb .cor-carreira{--c:#2A3F86}.sb .cor-prospeccao{--c:#7C2C8C}.sb .cor-ideias{--c:#7D5A00}
+.sb .cor-saude{--c:#3F6212}.sb .cor-professor{--c:#8F1D1D}.sb .cor-advogado{--c:#4A0F20}.sb .cor-medico{--c:#2B7A9B}.sb .cor-chef{--c:#8A5A2B}.sb .cor-viagem{--c:#0E6E73}.sb .cor-designer{--c:#A3285F}.sb .cor-dados{--c:#8F6400}.sb .cor-economias{--c:#1D3FB8}
 /* Age sozinho: um triângulo pequeno, a única cor de alerta da barra. */
 .sb-so{flex:none;width:1.2em;height:1.2em;margin-right:.6em;color:var(--perigo-txt)}
 .sb-so svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
@@ -98,6 +99,19 @@
 .sb-eu-nome small{font-size:.84em;color:var(--muted);font-weight:500}
 .sb-eu-nome small:empty{display:none}
 .sb-eu>svg{color:var(--muted)}
+/* O cartão do dono: o botão abre o menu; o sol/lua fica por cima dele, ao lado da seta, fora do menu. */
+.sb-cartao{position:relative}
+.sb-cartao .sb-eu-nome{margin-right:2.5em}
+.sb .sb-tema{position:absolute;right:2.2em;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:2.4em;height:2.4em;border:1px solid var(--line);border-radius:.65em;background:var(--surface)}
+.sb .sb-tema:hover{border-color:var(--revy-cinza);background:var(--hover)}
+.sb .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+[data-theme=light] .sb-tema .so-escuro,:root:not([data-theme=light]) .sb-tema .so-claro{display:none}
+/* A cor da pessoa: o tom do personagem que ela escolheu no Meu perfil, o mesmo dos cartões de People e do próprio perfil.
+   São tons claros, então o que vai por cima é sempre texto quase preto. */
+[class*=tom-]{--tom:#d9d9d9}.tom-revy{--tom:#ffd451}.tom-financas{--tom:#8fdba9}.tom-agenda{--tom:#ffb566}.tom-trabalho{--tom:#ff9d7c}.tom-prospeccao{--tom:#cdaaf8}
+.tom-atendimento{--tom:#9ebfff}.tom-carreira{--tom:#93d9ee}.tom-divulgacao{--tom:#f3b0e0}.tom-vendas{--tom:#b9e27f}.tom-ideias{--tom:#f2d9a0}.tom-saude{--tom:#c5e388}.tom-professor{--tom:#ff9c9c}.tom-advogado{--tom:#e5a3b4}.tom-medico{--tom:#9fd8ee}.tom-chef{--tom:#e3bd94}.tom-viagem{--tom:#8fded9}.tom-designer{--tom:#ffadd0}.tom-dados{--tom:#f7cf6a}.tom-economias{--tom:#a9b8ff}
+.eu-av[class*=tom-]{background:var(--tom);color:#0a0a0a;padding:2px;box-sizing:border-box}
+.eu-av[class*=tom-] img{border-radius:50%}
 /* Pílula de atualização, no topo do pé (pilula-atualizacao.mjs): app pronto para reiniciar ou painel novo para recarregar.
    Azul discreto, a mesma cor do agente com esteira; a frase diz o que é, e o botão claro diz o que fazer. */
 .sb-atualizar{--az:#4F7DF3;display:flex;align-items:center;gap:.4em;min-width:0;min-height:2.6em;padding:.25em .25em .25em .8em;border:1px solid color-mix(in srgb,var(--az) 40%,var(--line));border-radius:999px;background:color-mix(in srgb,var(--az) 15%,var(--surface));color:color-mix(in srgb,var(--az) 30%,var(--ink));font-size:.84em;font-weight:650;letter-spacing:-.01em;animation:sb-atualizar-entra .32s var(--mola)}
@@ -123,6 +137,8 @@
   .sb-fechada .sb-topo{flex-direction:column;align-items:flex-start;gap:.3em}
   .sb-fechada .sb-topo b,.sb-fechada .sb-eu-nome,.sb-fechada .sb-eu>svg,.sb-fechada .sb-rotulo,.sb-fechada .sb-convs-caixa,.sb-fechada .sb-ag-link::after{display:none}
   .sb-fechada .sb .sb-recolher{margin-left:0}
+  .sb-fechada .sb-cartao{display:grid;gap:.3em}
+  .sb-fechada .sb-cartao .sb-tema{position:static;transform:none;width:var(--sb-cel);height:var(--sb-cel)}
   .sb-fechada .sb :is(.sb-nova,.sb-secoes a,.sb-ag-link,.sb-eu){width:var(--sb-cel);padding:0;gap:0;overflow:hidden;white-space:nowrap}
   .sb-fechada .sb-ag{width:var(--sb-cel)}
   .sb-fechada .sb-so{position:absolute;left:.1em;bottom:.15em;width:1em;height:1em;margin:0;border-radius:4px;background:var(--surface)}
@@ -147,17 +163,16 @@
 
 .eu-av{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:var(--text);color:var(--bg);font:750 15px Manrope,system-ui,sans-serif}
 .eu-av img{width:100%;height:100%;object-fit:cover;display:block}
-.eu-menu{position:fixed;z-index:13;left:calc(var(--sb-ocupa) + 8px);bottom:12px;width:240px;border-radius:14px;padding:8px;background:color-mix(in srgb,var(--surface) 96%,transparent);font-family:Manrope,system-ui,sans-serif;animation:eu-abre .2s var(--mola)}
+.eu-menu{position:fixed;z-index:13;left:calc(var(--sb-ocupa) + 8px);bottom:12px;width:240px;max-height:calc(100dvh - 24px);overflow:auto;border-radius:14px;padding:8px;background:color-mix(in srgb,var(--surface) 96%,transparent);font-family:Manrope,system-ui,sans-serif;animation:eu-abre .2s var(--mola)}
 .eu-menu[hidden]{display:none}
 @keyframes eu-abre{from{opacity:0;transform:translateY(6px)}}
-.eu-quem{display:flex;gap:12px;align-items:center;padding:8px 8px 12px;margin-bottom:6px;border-bottom:1px solid var(--line)}
-.eu-quem b{display:block;font-size:14px;font-weight:700;color:var(--ink)}
-.eu-quem small{display:block;font-size:12.5px;color:var(--muted)}
 .eu-menu a,.eu-menu button{display:flex;width:100%;align-items:center;gap:10px;min-height:44px;padding:10px;border:0;border-radius:9px;background:none;font:600 14px Manrope,system-ui,sans-serif;color:var(--text);text-decoration:none;cursor:pointer;text-align:left}
 .eu-menu a:hover,.eu-menu button:hover,.eu-menu :focus-visible{background:var(--raised);color:var(--ink)}
 .eu-menu [aria-current=page]{background:var(--hover);color:var(--ink)}
 .eu-menu .eu-sair{color:var(--red)}
 .eu-menu form{margin:0}
+.eu-menu [hidden]{display:none}
+.eu-menu hr{border:0;border-top:1px solid var(--line);margin:8px 2px}
 
 
 /* base das páginas secundárias (veio do antigo style.css): :where mantém a especificidade baixa de antes */
@@ -225,7 +240,7 @@ html{background:var(--bg)}
   .sb-abrir{display:grid;top:8px;left:8px}
   .sb-fundo{display:block;position:fixed;z-index:30;inset:0;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .2s}
   .sb-gaveta .sb-fundo{opacity:1;pointer-events:auto}
-  .eu-menu{z-index:33;left:12px;top:auto;bottom:calc(var(--fs,17px) * .84 * 3.6 + 14px);width:min(300px,calc(100vw - 24px))}
+  .eu-menu{z-index:33;left:12px;top:auto;bottom:calc(var(--fs,17px) * .84 * 3.6 + 14px);width:min(300px,calc(100vw - 24px));max-height:calc(100dvh - 130px)}
   /* Faixa atrás do botão do menu e do sino: o que rola some por baixo dela em vez de passar sob os dois botões. */
   body::before{content:'';position:fixed;z-index:5;inset:0 0 auto;height:calc(60px + env(safe-area-inset-top));background:linear-gradient(var(--bg) 62%,color-mix(in srgb,var(--bg) 0%,transparent));pointer-events:none}
   .editor-page,.editor-page:not(:has(.conversa-workspace)){height:auto;min-height:100dvh;padding:60px 8px 40px}
@@ -242,17 +257,6 @@ html{background:var(--bg)}
 .sb{view-transition-name:barra}.notif-sino{view-transition-name:sino}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.16s}
 @media(prefers-reduced-motion:reduce){@view-transition{navigation:none}}
-
-/* menu grande da pessoa: as telas fora da barra, por grupo */
-.eu-menu.grande{width:300px;max-height:calc(100dvh - 24px);overflow:auto}
-.eu-grupo{margin:12px 10px 4px;font:600 11px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
-.eu-menu .eu-n{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--amber);color:var(--bg);font:700 11px/20px var(--mono);text-align:center}
-.eu-menu .eu-ok{margin-left:auto;width:8px;height:8px;border-radius:50%;background:var(--green)}
-.eu-menu [hidden]{display:none}
-.eu-grade{display:grid;grid-template-columns:1fr 1fr;gap:2px}
-.eu-menu .eu-grade a{min-height:40px;padding:8px 10px;font-size:13.5px}
-.eu-menu hr{border:0;border-top:1px solid var(--line);margin:8px 2px}
-@media(max-width:760px){.eu-menu.grande{width:min(300px,calc(100vw - 24px));max-height:calc(100dvh - 130px)}}
 
 /* Aviso que some sozinho (toast.mjs): o "deu certo" de toda tela e as notificações do sino. Com ação (Desfazer, Ver),
    o botão fica dentro da pílula. */

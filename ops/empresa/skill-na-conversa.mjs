@@ -1,6 +1,7 @@
 // Proposta de skill nascida numa conversa com a pessoa (módulo `guardarSkill`): a chave da conversa vem do plugin,
 // nunca do modelo, e a proposta fica pendente para aprovar ali. A fonte do "sim" (no fim) lê a fila e chama brain.mjs; o resto é puro.
 import { pessoaDaEntrada } from "../agente/agentes.mjs";
+import { noIdiomaDe, tx, txFrase } from "../comum/texto.mjs";
 import { semAcento } from "../comum/util.mjs";
 
 export const PROPOR_SKILL_RE = /^brain_[a-z0-9-]+__(?:propor_skill|recusou_skill)$/;
@@ -46,14 +47,13 @@ export function textoDaPropostaNaConversa(p, { dono }) {
 // Fonte do "sim" do Telegram, resumo e texto inteiro
 // ---------------------------------------------------------------------------
 // Tudo que sai daqui vai ao Telegram como texto puro (sem parse_mode) e vem de conteúdo que o modelo escreveu:
-// controle e caracteres de formato/bidi saem, e cada campo tem tamanho máximo.
+// controle e caracteres de formato/bidi saem, e cada campo tem tamanho máximo. O que o bot diz sai no idioma da pessoa.
 
 export const JANELA_SKILL_MS = 24 * 60 * 60 * 1000;
 const MAX_PASSOS = 8;
 const MAX_PASSO = 120;
 const MAX_CAMPO = 200;
 const MAX_TEXTO = 3500;
-const FIM_DO_CORTE = "\n… (o resto está no painel, em Esperando você)";
 
 const cortar = (s, n) => { const l = Array.from(s); return l.length > n ? l.slice(0, n).join("") : s; };
 // Uma linha só, sem controle/bidi/formato.
@@ -77,6 +77,8 @@ export function fonteDeSkills({ raiz, entrada, chave, agora, relogio = () => ago
     return todas.filter((p) => p.tipo === "skill" && p.estado === "pendente" && p.conversa === chave && p.pessoa === pessoa
       && Number.isFinite(Date.parse(p.criadaEm)) && agora - Date.parse(p.criadaEm) <= JANELA_SKILL_MS);
   };
+  const diz = (texto) => ({ resposta: noIdiomaDe(pessoa, texto) });
+  const naoGuardei = (nome, e) => diz(() => tx`Não guardei a skill ${nome}: ${txFrase(linhaLimpa(e?.message, 160))}`);
   return {
     origem: "skill",
     async candidatos() {
@@ -86,23 +88,23 @@ export function fonteDeSkills({ raiz, entrada, chave, agora, relogio = () => ago
       // Não confia no candidato guardado: confere de novo que o pedido ainda é desta pessoa e desta conversa.
       const p = (await abertas()).find((x) => x.id === c?.id);
       const nome = linhaLimpa(p?.nome ?? c?.rotulo?.replace(/^guardar a skill /, "") ?? "", 60);
-      if (!p) return { resposta: `Não guardei a skill ${nome}: esse pedido não está mais esperando.` };
+      if (!p) return diz(() => tx`Não guardei a skill ${nome}: esse pedido não está mais esperando.`);
       if (decisao === "recusar") {
         try {
           await (recusar ?? (await brain()).recusar)(raiz, p.id, { por: pessoa, motivo: "recusada na conversa" });
         } catch (e) {
-          return { resposta: `Não guardei a skill ${nome}: ${linhaLimpa(e?.message, 160)}` };
+          return naoGuardei(nome, e);
         }
-        return { resposta: `Não guardei a skill ${nome}. Não vou oferecer de novo algo parecido.` };
+        return diz(() => tx`Não guardei a skill ${nome}. Não vou oferecer de novo algo parecido.`);
       }
       // Resumo que talvez nunca chegou à pessoa: o "sim" mostra o resumo e não grava; quem grava é o próximo "sim".
       if (!vista(p.id)) { marcarVista(p.id); return { resposta: resumoDaSkill(p, { podeAprovar: true }) }; }
       try {
         const fazer = aprovar ?? (await brain()).aprovarNaConversa;
         const r = await fazer(raiz, p.id, { por: pessoa, conversa: chave });
-        return { resposta: `Guardei a skill ${nome}. Ela vale para todos os agentes.${r?.commit === "pendente" ? " O commit sai na próxima rodada." : ""}` };
+        return diz(() => `${tx`Guardei a skill ${nome}. Ela vale para todos os agentes.`}${r?.commit === "pendente" ? ` ${tx("O commit sai na próxima rodada.")}` : ""}`);
       } catch (e) {
-        return { resposta: `Não guardei a skill ${nome}: ${linhaLimpa(e?.message, 160)}` };
+        return naoGuardei(nome, e);
       }
     },
   };
@@ -131,7 +133,7 @@ function lerSkill(conteudo) {
     if (vazia) continue;
     const h = /^##\s+(.+?)\s*$/.exec(l);
     if (h) {
-      emPassos = !achou && /^passos$/i.test(h[1]);
+      emPassos = !achou && /^(passos|steps)$/i.test(h[1]);
       if (emPassos) achou = true;
       else { const t = linhaLimpa(h[1], 40); if (t) outras.push(t); }
       continue;
@@ -148,36 +150,39 @@ function lerSkill(conteudo) {
   return { itens, outras, fora };
 }
 
-export function resumoDaSkill(p, { podeAprovar = false } = {}) {
+export const resumoDaSkill = (p, opcoes) => noIdiomaDe(p?.pessoa, () => resumir(p, opcoes));
+function resumir(p, { podeAprovar = false } = {}) {
   const { itens, outras, fora } = lerSkill(p?.conteudo);
   const passos = itens.slice(0, MAX_PASSOS);
   const mais = itens.length - passos.length;
   return [
-    `Skill nova: ${linhaLimpa(p?.nome, 60)}`,
-    `Quando usar: ${linhaLimpa(p?.quando)}`,
-    "Passos:",
-    ...(passos.length ? passos.map((t, i) => `${i + 1}. ${t}`) : ["(sem passos)"]),
-    ...(mais > 0 ? [`(+${mais} ${mais === 1 ? "passo" : "passos"} no texto inteiro)`] : []),
-    ...(outras.length ? [`Outras seções: ${outras.slice(0, 5).join(", ")}${outras.length > 5 ? ", ..." : ""}`] : []),
-    ...(fora > 0 ? [`(+${fora} ${fora === 1 ? "linha" : "linhas"} fora do resumo: mande "texto inteiro")`] : []),
+    tx`Skill nova: ${linhaLimpa(p?.nome, 60)}`,
+    tx`Quando usar: ${linhaLimpa(p?.quando)}`,
+    tx("Passos:"),
+    ...(passos.length ? passos.map((t, i) => `${i + 1}. ${t}`) : [tx("(sem passos)")]),
+    ...(mais > 0 ? [mais === 1 ? tx("(+1 passo no texto inteiro)") : tx`(+${mais} passos no texto inteiro)`] : []),
+    ...(outras.length ? [tx`Outras seções: ${outras.slice(0, 5).join(", ") + (outras.length > 5 ? ", ..." : "")}`] : []),
+    ...(fora > 0 ? [fora === 1 ? tx('(+1 linha fora do resumo: mande "texto inteiro")') : tx`(+${fora} linhas fora do resumo: mande "texto inteiro")`] : []),
     podeAprovar
-      ? 'Responda sim para guardar (vale para todos os agentes) ou diga o que mudar. Mande "texto inteiro" para ver o SKILL.md.'
-      : "Mandei para o dono aprovar.",
+      ? tx('Responda sim para guardar (vale para todos os agentes) ou diga o que mudar. Mande "texto inteiro" para ver o SKILL.md.')
+      : tx("Mandei para o dono aprovar."),
   ].join("\n");
 }
 
 export function pedeTextoInteiro(texto) {
   if (typeof texto !== "string" || texto.length > 60) return false;
   const t = semAcento(texto).replace(/[.!?\s]+$/g, "").trim();
-  return /^((me )?(manda|mostra) (o )?)?texto inteiro$/.test(t) || /^(mostra|ver) tudo$/.test(t);
+  return /^((me )?(manda|mostra) (o )?)?texto inteiro$/.test(t) || /^(mostra|ver) tudo$/.test(t)
+    || /^((send|show)( me)? (the )?)?full text$/.test(t) || /^show (me )?everything$/.test(t);
 }
 
 // O corpo vai com prefixo fixo em cada linha e cabeçalho/fim do código: o que o agente escreveu não imita o bot nem a lista "Qual?".
-export function textoInteiro(p) {
+export const textoInteiro = (p) => noIdiomaDe(p?.pessoa, () => inteiro(p));
+function inteiro(p) {
   const t = blocoLimpo(p?.conteudo);
   const corte = Array.from(t).length > MAX_TEXTO;
   const corpo = (corte ? cortar(t, MAX_TEXTO) : t).split("\n").map((l) => `│ ${l}`).join("\n");
-  return `SKILL.md da skill ${linhaLimpa(p?.nome, 60)} (escrito pelo agente):\n${corpo}\nFim do SKILL.md.${corte ? FIM_DO_CORTE : ""}`;
+  return `${tx`SKILL.md da skill ${linhaLimpa(p?.nome, 60)} (escrito pelo agente):`}\n${corpo}\n${tx("Fim do SKILL.md.")}${corte ? `\n${tx("… (o resto está no painel, em Esperando você)")}` : ""}`;
 }
 
 export function notaDasSkills(propostas, { vista = () => true } = {}) {

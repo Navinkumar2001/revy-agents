@@ -662,7 +662,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     if (navegador !== undefined && navegador !== null && !Object.hasOwn(NOTA_NAVEGADOR, navegador)) throw erro(400, 'Navegador inválido.');
     if (resumo !== undefined && resumo !== null) conferirResumo(resumo);
     let pedido = texto;
-    if (skill !== undefined && skill !== null) pedido = `${notaDaSkill(raiz, skill, { chamada })}\n\n${texto}`;
+    if (skill !== undefined && skill !== null) pedido = `${notaDaSkill(raiz, skill, { chamada, agente: agente || 'revy' })}\n\n${texto}`;
     if (tela !== undefined && tela !== null) {
       const nota = notaDaTela(raiz, tela);
       if (nota) pedido = `${nota}\n\n${pedido}`;

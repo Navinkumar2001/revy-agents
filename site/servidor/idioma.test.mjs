@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import en from '../publico/idiomas/en.mjs';
-import enDoAgente from '../publico/idiomas/en-agente.mjs';
+import enDoAgente, { partes } from '../publico/idiomas/en-agente.mjs';
 import EN_SERVIDOR from './idioma-en.mjs';
 import { criarTxDado, traduzirCom, trocarTextosDoHtml } from '../publico/idioma.mjs';
 import { FASES, LI, LINHAS, comecoDaRapida } from '../../ops/esteira/voz.mjs';
 import { cookieDoIdioma, idiomaDoPedido, traduzirFrase, traduzirHtml, traduzirResposta } from './idioma.mjs';
 
-const traduzDado = criarTxDado(enDoAgente);
+const traduzDado = criarTxDado(enDoAgente, partes);
 const PUBLICA = join(import.meta.dirname, '..', 'publico');
 const buracos = (s) => [...s.matchAll(/\{\d+\}/g)].map((m) => m[0]).sort().join();
 
@@ -101,13 +101,43 @@ test('o que o servidor grava na conversa tem inglês: todo nome de passo, fase e
   for (const t of Object.values(FASES)) ve(t);
   for (const t of Object.values(LINHAS)) if (typeof t === 'string') ve(t);
   for (const volta of [true, false]) for (const n of [1, 3]) for (const linha of ['testesFalharam', 'qaDevolveu', 'reviewDevolveu']) ve(linha === 'testesFalharam' ? LINHAS[linha](volta) : LINHAS[linha](n, volta));
-  for (const t of [LINHAS.semPR('x/y'), LINHAS.semResposta(10, ['a', 'b']), LINHAS.sensivel('login'), comecoDaRapida('Trocar o logo')]) ve(t);
+  for (const t of [LINHAS.semPR('x/y'), LINHAS.semResposta(10, ['a', 'b']), LINHAS.sensivel('login'), LINHAS.unicoRepo('x/y'), 'Publicando agora, pedido do dono.', comecoDaRapida('Trocar o logo')]) ve(t);
   const agora = Date.parse('2026-12-14T15:00:00Z');
   for (const t of Object.values(LI)) if (typeof t === 'string') ve(t);
   for (const t of [LI.naFase(FASES.testes), LI.atrasDe('Outro card'), LI.noLimite(agora, agora), LI.noLimite(agora + 5 * 86400_000, agora), LI.travouComMotivo('x')]) ve(t);
   assert.deepEqual(falta, []);
   assert.equal(traduzDado('O teste achou 3 problemas. Voltei para arrumar.'), 'Testing found 3 problems. I went back to fix them.');
   assert.equal(traduzDado('Sobe às 14:10.'), 'Goes live at 14:10.');
+  // O valor que é palavra do painel também muda de língua; o que é nome da pessoa, não.
+  assert.equal(traduzDado(LINHAS.sensivel('login e senha, permissões e banco')), "This touches login and passwords, permissions and the database. I'll check it more carefully.");
+  for (const [pt, ingles] of [['Médio', 'medium'], ['Muito alto', 'very high'], ['Sem raciocínio', 'no reasoning']]) assert.equal(traduzDado(`Esforço trocado para ${pt}; vale a partir da próxima etapa.`), `Effort changed to ${ingles}; applies from the next stage.`);
+  assert.equal(traduzDado(LI.atrasDe('Trocar o banco e o login')), "Got it. I'll start as soon as Trocar o banco e o login finishes.");
+});
+
+test('a falha da conversa, o aviso do card e o motivo de quem travou saem em inglês', () => {
+  const motivo = 'Falta o arquivo .env na raiz.', ingles = 'The .env file is missing from the root folder.';
+  assert.deepEqual(traduzirResposta('en', '/api/agente/andamento', { andamento: [], falhas: [{ conversa: 'c', motivo }] }).falhas, [{ conversa: 'c', motivo: ingles }]);
+  const card = traduzirResposta('en', '/api/esteira/card', { card: { titulo: 'x' }, avisos: [{ texto: 'Não achei testes automáticos neste repo: a checagem não rodou nada.' }, { tipo: 'travou', motivo: 'A etapa qa não fechou duas vezes: falta o qa.md.' }] });
+  assert.deepEqual(card.avisos, [{ texto: 'I found no automated tests in this repo: the check ran nothing.' }, { tipo: 'travou', motivo: 'The qa stage failed to finish twice: qa.md is missing.' }]);
+});
+
+test('toda recusa, trava e aviso da esteira que chega à tela tem inglês', () => {
+  const recusa = (erro) => traduzirResposta('en', '/api/esteira/nivel', { erro }).erro;
+  assert.equal(recusa('Este card mexe em login e senha e banco. Ele precisa da conferência completa.'), 'This card touches login and passwords and the database. It needs the full review.');
+  const falta = [], raiz = join(PUBLICA, '../..');
+  for (const f of ['ops/esteira/esteira.mjs', 'ops/esteira/config.mjs', 'ops/esteira/repo-novo.mjs', 'ops/esteira/nivel.mjs', 'site/servidor/esteira.mjs']) {
+    const fonte = readFileSync(join(raiz, f), 'utf8');
+    // O que vai em erro(4xx, …), travar(…, …), avisarSoNoCard/avisarUmaVez(…, …) e no `texto` de um aviso: a frase ali mesmo ou a constante dela.
+    const TEXTO = '("(?:[^"\\\\]|\\\\.)+"|`(?:[^`$]|\\$\\{[^}]*\\})+`|[A-Z][A-Z_]{4,})';
+    const onde = [`erro\\(\\d{3}, ${TEXTO}`, `(?:travar|travarSemChecagem|avisarSoNoCard|avisarUmaVez)\\([\\w.]+, ${TEXTO}`, `"aviso", \\{ texto: ${TEXTO}`, `exigirEstado\\([^)]*, ${TEXTO}\\)`];
+    for (const re of onde) for (const [, achado] of fonte.matchAll(new RegExp(re, 'g'))) {
+      const nome = /^[A-Z_]+$/.test(achado) ? new RegExp(`const ${achado} = (?:\\([^)]*\\) => )?("(?:[^"\\\\]|\\\\.)+"|\`[^\`]+\`)`).exec(fonte)?.[1] : achado;
+      if (!nome) continue; // vem de outro arquivo
+      const frase = (nome[0] === '"' ? JSON.parse(nome) : nome.slice(1, -1)).replace(/\$\{[^}]*\}/g, 'x');
+      if (/\p{L}{3}/u.test(frase) && traduzirFrase('en', frase) === frase) falta.push(`${f}: ${frase}`);
+    }
+  }
+  assert.deepEqual([...new Set(falta)], []);
 });
 
 test('a fala do agente volta como foi escrita, nos dois motores, mesmo igual a uma frase do painel', () => {

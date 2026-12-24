@@ -34,6 +34,7 @@ test("o que o dono e a PR leem", () => {
   assert.equal(fraseDoAviso({ lingua: "Go", ferramenta: "Go" }), "Não consegui rodar os testes de Go: Go não está instalado aqui.");
   assert.equal(fraseDoAviso({ lingua: null, ferramenta: "make" }), "Não consegui rodar os testes: make não está instalado aqui.");
   assert.deepEqual(linhasDosTestes({ comando: "npm test", avisos: [{ lingua: "Go", ferramenta: "Go" }] }), ["`npm test` passed", "", "The Go tests were not run: Go is not installed on this machine."]);
+  assert.deepEqual(linhasDosTestes({ comando: "npm test", pulados: 7 }), ["`npm test` passed (7 skipped)"]);
   assert.deepEqual(linhasDosTestes({ nadaLigado: true, comando: null }), ["No test covers what changed; no check was run."]);
 });
 test("o ambiente leva os lugares das linguagens, nunca um segredo; e chega ao comando", async (t) => {

@@ -1,18 +1,18 @@
 // As entregas do plano: o Produto as escreve em "## Entregas" no spec.md, numeradas e com as marcas da esteira
-// (`(Critérios: 1-5)`, `(Área: x)`, `(Lote: n)`, `(Mecânico)`); o Dev anda por elas de lote em lote, e quando a checagem de um
+// (`(Critérios: 1-5)`, `(Área: x)`, `(Lote: n)`, `(Mecânico)`; em inglês, as de linguaDe); o Dev anda por elas de lote em lote, e quando a checagem de um
 // lote passa o servidor grava o evento "entregas" ({ de, ate, commit }: índices a partir de 0, `ate` não entra). A API do card
 // manda a lista com o estado de cada uma. Spec sem "## Entregas" (card antigo ou o de "## Tickets") não tem lista: null, e a
 // tela não mostra o painel. A exceção é o card rápida, que não passa pelo Plano: o pedido inteiro é uma entrega só (ver
 // entregaDaRapida). Nada aqui inventa estado: feita só com o evento, fazendo só com o card no Dev.
-import { CONFERENCIAS, criteriosDoSpec, lerTickets, loteAtual, numeradosDaSecao } from "./etapas.mjs";
+import { CONFERENCIAS, SECAO_ENTREGAS, criteriosDoSpec, lerTickets, loteAtual, numeradosDaSecao } from "./etapas.mjs";
 import { nivelDo } from "./nivel.mjs";
 
-const MARCA = /\(\s*(?:crit[ée]rios?|[áa]rea|lote|mec[âa]nic[oa])\b[^)]*\)/gi;
+const MARCA = /\(\s*(?:crit[ée]rios?|criteria|[áa]rea|lote|batch|mec[âa]nic[oa]|mechanical)\b[^)]*\)/gi;
 
 // "1, 2, 5-7" → [1, 2, 5, 6, 7]. Faixa invertida ou grande demais (mais de 50) fica de fora.
 function numerosDe(texto) {
   const lista = [];
-  for (const parte of String(texto).split(/[,;]|\s+e\s+/)) {
+  for (const parte of String(texto).split(/[,;]|\s+(?:e|and)\s+/)) {
     const m = /^\s*C?(\d+)\s*(?:[-–—a]\s*C?(\d+))?\s*$/i.exec(parte);
     if (!m) continue;
     const de = Number(m[1]), ate = m[2] ? Number(m[2]) : de;
@@ -24,7 +24,7 @@ function numerosDe(texto) {
 
 // Os critérios da marca `(Critérios: 1, 2, 5-7)`; [] sem ela.
 export function criteriosDaEntrega(texto) {
-  const m = /\(\s*crit[ée]rios?\s*:\s*([^)]*)\)/i.exec(String(texto ?? ""));
+  const m = /\(\s*(?:crit[ée]rios?|criteria)\s*:\s*([^)]*)\)/i.exec(String(texto ?? ""));
   return m ? numerosDe(m[1]) : [];
 }
 
@@ -36,7 +36,7 @@ export function tituloDaEntrega(texto) {
 
 // As entregas do spec: [{ numero, titulo, criterios }]. Só a seção "## Entregas"; sem ela, [].
 export function lerEntregas(textoSpec) {
-  return numeradosDaSecao(textoSpec, "Entregas").map((i) => ({ numero: i.numero, titulo: tituloDaEntrega(i.texto) || `Entrega ${i.numero}`, criterios: criteriosDaEntrega(i.texto) }));
+  return numeradosDaSecao(textoSpec, SECAO_ENTREGAS).map((i) => ({ numero: i.numero, titulo: tituloDaEntrega(i.texto) || `Entrega ${i.numero}`, criterios: criteriosDaEntrega(i.texto) }));
 }
 
 // O que os eventos "entregas" dizem: índice → commit da primeira vez em que a entrega passou na checagem.
@@ -73,7 +73,7 @@ function entregaDaRapida({ spec, eventos, card }) {
 // A lista para a API do card, ou null sem "## Entregas" (fora o card rápida). `card`: { etapa, estado, subcard, nivel, titulo };
 // `juntos`: quantas entregas o Dev faz numa volta (freios.ticketsJuntos). Fazendo: as do lote atual, só com o card no Dev e andando.
 export function entregasDoCard({ spec, eventos, card, juntos = 1 } = {}) {
-  const brutas = numeradosDaSecao(spec, "Entregas");
+  const brutas = numeradosDaSecao(spec, SECAO_ENTREGAS);
   const unica = brutas.length ? null : entregaDaRapida({ spec, eventos, card });
   if (!brutas.length && !unica) return null;
   const lista = unica ? [unica] : lerEntregas(spec);

@@ -8,6 +8,7 @@ import { slugDoNome } from "../agente/agentes.mjs";
 import { pastaEsteira } from "../comum/caminhos.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { evento, mudar, vencidosParaLimpar } from "./cards.mjs";
+import { repoValido } from "./config.mjs";
 import { conferirDesign } from "./etapas.mjs";
 import { ARQUIVOS_DO_PLANO, PASTA_DOS_ANEXOS, anexosDaPasta } from "./plano.mjs";
 
@@ -108,6 +109,11 @@ const LINHA_REPO = /^\s*[-*]?\s*Repos?:/i;
 
 function lerTexto(arquivo) { try { return readFileSync(arquivo, "utf8"); } catch { return ""; } }
 
+const nomesDosProjetos = (raiz) => {
+  let nomes = [];
+  try { nomes = readdirSync(join(raiz, "Projects"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { /* sem Projects */ }
+  return nomes.filter((n) => n.toLowerCase() !== "repos" && PROJETO_VALIDO.test(n) && !n.includes("..")).sort();
+};
 function citaORepo(raiz, projeto, slug) {
   const pasta = join(raiz, "Projects", projeto);
   try {
@@ -119,13 +125,21 @@ function citaORepo(raiz, projeto, slug) {
   return lerTexto(join(pasta, "INSTRUCOES.md")).split(/\r?\n/).some((l) => LINHA_REPO.test(l) && palavra.test(l));
 }
 
+// Os projetos do workspace com os repos que cada um nomeia (projeto.json ou a linha Repo:/Repos:); [] no que não diz nenhum.
+export function projetosComRepos(raiz) {
+  return nomesDosProjetos(raiz).map((nome) => {
+    const pasta = join(raiz, "Projects", nome), achados = [];
+    try { const j = JSON.parse(lerTexto(join(pasta, "projeto.json"))); achados.push(j?.repo, ...(Array.isArray(j?.repos) ? j.repos : [])); } catch { /* sem projeto.json */ }
+    for (const l of lerTexto(join(pasta, "INSTRUCOES.md")).split(/\r?\n/)) if (LINHA_REPO.test(l)) achados.push(...l.replace(/https?:\/\/(?:www\.)?github\.com\//gi, "").split(/[\s`(),;:]+/).map((x) => x.replace(/\.git$|\.$/i, "")));
+    return { nome, repos: [...new Map(achados.map((r) => (typeof r === "string" ? repoValido(r.trim()) : null)).filter(Boolean).map((r) => [r.toLowerCase(), r])).values()] };
+  });
+}
+
 // Projects/<slug> cujo projeto.json ou linha Repo:/Repos: do INSTRUCOES.md nomeia o repo. O índice Projects/repos nunca casa.
 export function projetoDoRepo(raiz, slug) {
   const alvo = String(slug ?? "").trim().toLowerCase();
   if (!alvo) return { projeto: null, outros: [] };
-  let nomes = [];
-  try { nomes = readdirSync(join(raiz, "Projects"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { /* sem Projects */ }
-  const achados = nomes.filter((n) => n.toLowerCase() !== "repos" && PROJETO_VALIDO.test(n) && !n.includes("..") && citaORepo(raiz, n, alvo)).sort();
+  const achados = nomesDosProjetos(raiz).filter((n) => citaORepo(raiz, n, alvo));
   return { projeto: achados[0] ?? null, outros: achados.slice(1) };
 }
 

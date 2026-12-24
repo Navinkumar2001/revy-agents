@@ -5,6 +5,7 @@
     const m = /(?:^|;\s*)painel_vista=([A-Za-z0-9_-]+)/.exec(document.cookie)?.[1]; if (!m) return;
     const g = JSON.parse(localStorage.getItem('revy:trilho:' + m) || 'null'); if (!g) return;
     if (typeof g.avatar === 'string') for (const av of document.querySelectorAll('.eu-av')) av.innerHTML = g.avatar;
+    if (/^[a-z]+$/.test(g.tom ?? '')) for (const av of document.querySelectorAll('.eu-av')) av.classList.add('tom-' + g.tom);
     const nome = document.getElementById('eu-nome'); if (nome && typeof g.nome === 'string') nome.textContent = g.nome;
     const papel = document.getElementById('eu-papel'); if (papel && typeof g.papel === 'string') papel.textContent = g.papel;
     const ags = document.getElementById('sb-lista'); if (ags && typeof g.agentes === 'string') ags.innerHTML = g.agentes;

@@ -27,6 +27,7 @@ export const LINHAS = Object.freeze({
   prPronta: "Pronto para você ver.",
   semPR: (pasta) => `Pronto. Não mudou nada no repo, então não abri PR: a entrega está na pasta do card (${pasta}).`,
   semResposta: (minutos, opcoes) => `Não tive resposta em ${minutos} minutos. Segui com: ${opcoes.join(", ")}.`,
+  unicoRepo: (slug) => `Repo: ${slug}, o único que achei. Se o pedido é de outro, cancele este card e diga qual.`,
   conflito: "A main mudou no mesmo lugar. Estou juntando os dois lados.",
   sensivel: (assunto) => `Isto mexe em ${assunto}. Vou conferir com mais cuidado.`,
   semLista: "Não consegui ver tudo o que mudou. Vou conferir com mais cuidado.",

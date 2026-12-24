@@ -34,9 +34,11 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   `contagemDosCards`. `caminhoDoCard` tira as etapas do card do `seguinte`, em grupos (duas juntas são um grupo). Funções puras.
 - `tempo.mjs`: a faixa do que falta (`tempoDoCard`), o que um card terminado ensina (`perfilDoCard`) e os pesos da barra (`pesosDe`).
   `medir-tempo.mjs` compara previsto e real no banco (só lê): `BRAIN_WORKSPACE=<workspace> node ops/esteira/medir-tempo.mjs`.
+- `relato.mjs`: o que o chat conta de uma tarefa (`relatoDoCard`, no `tarefa_ver`): a situação e há quanto tempo, o trabalho de cada etapa, as devoluções e o modo. Função pura.
 - `cards.mjs`: cards e diário de eventos no Postgres (`esteira_cards`, `esteira_eventos`). Toda função recebe o `banco` primeiro.
 - `freios.mjs`: `avaliarVolta` decide se o card segue, passa ou trava (mesma falha, sem progresso, número de voltas).
-- `checagem.mjs`: roda o comando de checagem do repo depois de cada volta do Dev, com teto de tempo.
+- `checagem.mjs`: roda o comando de checagem do repo depois de cada volta do Dev, com teto de tempo. O ambiente é uma lista fechada; do `.env` só entra
+  `BRAIN_DB_URL_TESTE` (`bancoDaChecagem`), se o código do card fala dela, no comando dos testes e nunca no preparo; a rodada na branch padrão recebe o mesmo. Os testes pulados são contados (`pulados`): não provam nada.
 - `pasta.mjs`: pasta de trabalho do card em `estado/esteira/<numero>/` (fora do git); spec e decisões vão para o workspace.
 - `vigia.mjs`: leitura do GitHub com o gh do servidor (PR, runs, log, comentários); a única escrita é o rerun do CI.
 - `vigia-regras.mjs`: quando repetir o CI ou devolver ao Dev, e quem escreveu cada comentário. Funções puras.
@@ -59,7 +61,8 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   versão que o popup mostrou à pessoa (evento `plano-visto`). O Aprovar guarda o texto das instruções do projeto no evento `aprovado`: no card do
   chat, o Dev, quem confere e a checagem leem essa cópia (`instrucoesDaEtapa`), e o que mudar depois só vale para a próxima tarefa.
 - `fala-do-dono.mjs`: o atalho, quando a mensagem inteira do dono é uma ordem curta (`ordemCurta`). Função pura.
-- `conversa-do-chat.mjs`: o que a conversa mostra de cada card: papel (`papeisDe`), ação aberta (`acaoDe`) e avisos (`avisosDoCard`). Funções puras.
+- `conversa-do-chat.mjs`: o que a conversa mostra de cada card: papel (`papeisDe`), ação aberta (`acaoDe`), desde quando (`desdeQuando`, que a
+  troca de etapa não muda) e avisos (`avisosDoCard`). Funções puras.
 - Rotas do painel: `site/servidor/esteira.mjs` (`/api/esteira/*`), só montam respostas; quem decide é `criarEsteira`.
 
 ## Invariantes
@@ -99,11 +102,20 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - O token do chat é de um turno e morre com ele. No gateway, a chave da conversa vem do gancho do plugin, por cima do modelo.
 - Aviso na conversa sai dos eventos já gravados, com id do fato: não acorda modelo nem se repete no reinício. Volta da revisão ao Dev não é aviso.
 - O estado durável fica no banco (`cards.mjs`); em memória só os processos vivos, as perguntas esperando resposta e os relógios do vigia (`lidasPR`, `alcances`).
+- O Dev que fechou deixa o evento `dev-fechou` depois do commit. Reinício do painel dali até a checagem gravar segue da checagem (`devFechado`,
+  `depoisDoCommit`), sem abrir o Dev. Parar, travar ou uma volta nova apagam esse atalho.
+- Entrega nova em que o Dev encerra sem mudar o código volta a ele uma vez, na mesma sessão (`semTrabalho`); encerrando de novo sem mudar, vale como feita.
+- Os testes de `esteira.mjs` ficam em `esteira-<tema>.test.mjs`, um arquivo por tema para rodarem lado a lado; o começo do nome é o que faz a checagem
+  achá-los. O que mais de um usa fica em `ops/testes/esteira-inteira.mjs`.
+- O card que a fila segura diz por quê no `motivo` (`ESPERA` e `motivoDaEspera`, `lugar.mjs`); motivo novo de espera entra lá, com a frase em inglês.
+- Commit, checagem, PR e ida para a main (`naFase`) seguram o deploy com `cede`: o que já espera há 2 h passa (`TETO_ESPERA_CARD_MS`, `deploy.mjs`).
 - Card em `fazendo` ou `grill` sem ninguém neste processo (nem rodada, fase, ida para a main, resposta, nem espera da vaga) por dois tiques
   e 30 s volta pelo caminho do `recuperar` (`recuperarPerdidos`). Coisa nova que segure um card em memória entra no `semDono`, senão o
   tique abre um segundo processo nele.
 - Sem scope do systemd, o `claude` e a checagem sobrevivem ao painel que cai: o pid fica na coluna `pid` e a volta (`matarOrfaoDoCard`) só
   mata o que prova ser do card pela linha de comando. Na revisão são dois: os pids ficam nos eventos `processo`. No Windows, os processos que o cmd.exe da checagem abriu ficam de fora.
+- Cada teste roda uma vez por volta: o Dev roda só os do que mudou, a checagem roda os ligados, e o QA recebe no pedido o que ela já provou neste commit
+  (`passouNaChecagem`). Regra nova de teste no pedido de uma etapa não pode mandar repetir isso.
 - A checagem e o portão do brain (`portaoPadrao`) rodam num scope `brain-claude-checagem-*`, com o teto do `claude` (`comandoNoEscopo`,
   `ops/claude-code/escopos.mjs`). Falta de memória volta como `semMemoria`: o card trava com a frase, não volta ao Dev nem se compara com a main.
 - Login do Claude vencido (`semLogin` no resultado ou no erro do `rodarEtapa`): só o primeiro card trava; os outros da conta esperam em

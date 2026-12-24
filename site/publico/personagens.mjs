@@ -1,5 +1,5 @@
 // Espelha PERSONAGENS de ops/agente/agentes.mjs (módulo do servidor, não importável no navegador).
-export const PERSONAGENS = ['revy', 'carreira', 'trabalho', 'financas', 'prospeccao', 'ideias', 'atendimento', 'agenda', 'vendas', 'divulgacao'];
+export const PERSONAGENS = ['revy', 'carreira', 'trabalho', 'financas', 'prospeccao', 'ideias', 'atendimento', 'agenda', 'vendas', 'divulgacao', 'saude', 'professor', 'advogado', 'medico', 'chef', 'viagem', 'designer', 'dados', 'economias'];
 
 // Texto do cartão da Revy quando o registro não tem um (o servidor e a tela Equipe usam este).
 export const FAZ_REVY = 'Seu agente do dia a dia: lembretes, anotações e qualquer pedido.';

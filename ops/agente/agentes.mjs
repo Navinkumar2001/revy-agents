@@ -9,7 +9,7 @@ import { CLAUDE_CODE } from "./modelo.mjs";
 import { erro, gravarAtomico, ID_CONTA, ehObjeto as objeto } from "../comum/util.mjs";
 
 export const REVY = "revy";
-export const PERSONAGENS = Object.freeze(["revy", "carreira", "trabalho", "financas", "prospeccao", "ideias", "atendimento", "agenda", "vendas", "divulgacao"]);
+export const PERSONAGENS = Object.freeze(["revy", "carreira", "trabalho", "financas", "prospeccao", "ideias", "atendimento", "agenda", "vendas", "divulgacao", "saude", "professor", "advogado", "medico", "chef", "viagem", "designer", "dados", "economias"]);
 export const CONTAS_ESPECIAIS = Object.freeze(["navegador", "timesheet"]);
 // Conta que "todas" não inclui: só entra marcada de propósito (na Revy, em `maisContas`).
 export const SO_MARCADAS = Object.freeze(["whatsapp"]);

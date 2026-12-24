@@ -83,13 +83,13 @@ async function pagina(t, casa, mundo, { largura = 1440, altura = 900, tema = 'da
     mundo.gets.push(rota + u.search);
     const c = u.searchParams.get('conversa') ?? u.searchParams.get('id');
     const daConversa = () => (c === CHAT ? mundo.dados : c === DO_CARD || c === DA_TAREFA ? { ...vazio, deCard: true } : vazio);
-    if (rota === '/api/esteira/conversa') return json(daConversa());
+    if (rota === '/api/esteira/conversa') return json({ agora: new Date().toISOString(), ...daConversa() });
     if (rota === '/api/esteira/cards') return json({ cards: mundo.cards ?? [...mundo.dados.tarefas.map((x) => ({ ...x, origem: CHAT })), { ...T(9, 'Um card antigo', { estado: 'feito' }), conversa: DO_CARD }] });
     if (rota === '/api/esteira/card' && u.searchParams.get('numero')) return json(mundo.card);
     if (rota === '/api/esteira/card' && c === DA_TAREFA) return json({ card: { ...tarefas[0], origem: CHAT, agente: 'dev' }, etapas: [], respostas: 1 });
     if (rota === '/api/esteira/card') return c === DO_CARD ? json({ card: { ...T(9, 'Um card antigo', { estado: 'feito' }), conversa: DO_CARD, agente: 'dev' }, etapas: [], respostas: 1 }) : json({ erro: 'Card não encontrado.' }, 404);
     if (rota === '/api/esteira/opcoes') return json({ modelos: [] });
-    if (rota === '/api/conversas') return c ? json({ conversa: { id: c, agente: 'dev', ...(mundo.comTarefas !== false && daConversa()) } }) : json({ conversas: mundo.semConversas ? [] : listar(u.searchParams.get('com')) });
+    if (rota === '/api/conversas') return c ? json({ conversa: { id: c, agente: 'dev', ...(mundo.comTarefas !== false && { agora: new Date().toISOString(), ...daConversa() }) } }) : json({ conversas: mundo.semConversas ? [] : listar(u.searchParams.get('com')) });
     if (rota === '/api/esteira/esperando') return json({ itens: mundo.esperando ?? [] });
     return json({ ok: true });
   });
@@ -101,7 +101,7 @@ async function pagina(t, casa, mundo, { largura = 1440, altura = 900, tema = 'da
 const foto = async (p, nome) => { if (FOTOS) { mkdirSync(FOTOS, { recursive: true }); await p.screenshot({ path: join(FOTOS, `${nome}.png`) }); } };
 const semSobra = (p) => p.evaluate(() => {
   const c = document.querySelector('#conversa'), fora = [], largo = document.documentElement.clientWidth;
-  for (const e of document.querySelectorAll('.ch-ct,.ch-pede,.ch-pede *,.ch-anda *,.ch-outro,.ch-nota,.ch-liga,.cv-topo > *,.cv-sugestoes button')) { const r = e.getBoundingClientRect(); if (r.width && (r.right > largo + 1 || r.left < -1)) fora.push(`${e.className || e.tagName} ${Math.round(r.left)}-${Math.round(r.right)}`); }
+  for (const e of document.querySelectorAll('.ch-ct,.ch-pede,.ch-pede *,.ch-anda *,.ch-outro,.ch-nota,.ch-main,.ch-main *,.ch-liga,.cv-topo > *,.cv-sugestoes button')) { const r = e.getBoundingClientRect(); if (r.width && (r.right > largo + 1 || r.left < -1)) fora.push(`${e.className || e.tagName} ${Math.round(r.left)}-${Math.round(r.right)}`); }
   return { pagina: document.documentElement.scrollWidth - largo, conversa: c.scrollWidth - c.clientWidth, fora: fora.slice(0, 5) };
 });
 const reler = async (p) => { await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(250); };
@@ -201,7 +201,7 @@ test('abrir não faz pedido a mais; a conversa de um card continua com a tela de
   await p.locator(`#historico [data-id="${DO_CARD}"] .hist-abrir`).click();
   await p.waitForSelector('#painel-chat.com-card');
   assert.deepEqual(contar(m), ['/api/esteira/card'], 'a lista já diz que é de um card');
-  assert.deepEqual(await p.evaluate(() => [document.querySelector('#painel-chat').classList.contains('com-tarefas'), document.querySelector('#tarefas-ponta'), document.querySelector('#tarefas-quadro')]), [false, null, null]);
+  assert.deepEqual(await p.evaluate(() => [document.querySelector('#painel-chat').classList.contains('com-tarefas'), document.querySelector('.ch-ponta'), document.querySelector('#tarefas-quadro')]), [false, null, null]);
   // E de volta: o chat e o seletor livre.
   await p.locator(`#historico [data-id="${CHAT}"] .hist-abrir`).click(); await p.waitForSelector('.ch-pede');
   assert.equal(await p.evaluate(() => document.querySelector('#escolher-modelo').disabled), false);
@@ -215,7 +215,7 @@ test('abrir não faz pedido a mais; a conversa de um card continua com a tela de
 test('chat desligado, ou quem não é o dono: a página é a de antes', sem, async (t) => {
   const casa = await subir(t, { chat: false }), m = { comTarefas: false }, p = await pagina(t, casa, m);
   await p.waitForTimeout(400);
-  const nada = () => p.evaluate(() => [document.querySelectorAll('[class*="ch-"],#tarefas-ponta,#tarefas-quadro,#tarefas-rosto').length, document.querySelector('#painel-chat').className, document.querySelector('#chat-titulo').textContent, document.querySelector('#cabeca-agente').hidden, document.querySelector('#conversa').lastElementChild.id, document.querySelector('#esteira-ponta').nextElementSibling.id]);
+  const nada = () => p.evaluate(() => [document.querySelectorAll('[class*="ch-"],#tarefas-quadro,#tarefas-rosto').length, document.querySelector('#painel-chat').className, document.querySelector('#chat-titulo').textContent, document.querySelector('#cabeca-agente').hidden, document.querySelector('#conversa').lastElementChild.id, document.querySelector('#esteira-ponta').nextElementSibling.id]);
   assert.deepEqual(await nada(), [0, 'cv-pane', 'Conversa', false, 'fila-envio', 'fila-envio']);
   assert.ok(m.gets.some((g) => g.startsWith('/api/esteira/card?'))); assert.ok(!m.gets.some((g) => g.startsWith('/api/esteira/conversa')));
   await foto(p, 'desligado-1440');
@@ -224,7 +224,7 @@ test('chat desligado, ou quem não é o dono: a página é a de antes', sem, asy
   const m2 = { comTarefas: false }, q = await pagina(t, await subir(t), m2, { abrir: false });
   await q.route(/\/api\/agentes($|\?)/, (r) => r.fulfill({ status: 403, contentType: 'application/json', body: '{"erro":"Só o dono."}' }));
   await m2.ir(''); await q.waitForTimeout(400);
-  assert.equal(await q.evaluate(() => document.querySelectorAll('[class*="ch-"],#tarefas-ponta,#tarefas-quadro,.com-tarefas').length), 0);
+  assert.equal(await q.evaluate(() => document.querySelectorAll('[class*="ch-"],#tarefas-quadro,.com-tarefas').length), 0);
   assert.ok(!m2.gets.some((g) => g.startsWith('/api/esteira/conversa')));
 });
 
@@ -406,7 +406,7 @@ test('mandar na main pelo cartão: dois toques, um envio, e a nota de que foi', 
   assert.deepEqual(await botoes(p), ['Abrir a PR', 'Ver detalhes'], 'enviando, não há o que tocar de novo');
   await foto(p, 'main-enviando-1440');
   soltar(); await p.waitForFunction(() => !document.querySelector('.ch-pede'));
-  assert.equal(await p.locator('.ch-nota span').innerText(), 'foi para a main');
+  assert.equal(await p.locator('.ch-main p').innerText(), 'Pronto, Aviso de estoque no fim entrou na main.');
   assert.deepEqual(naMain(m), [{ numero: 5 }]); assert.equal(await p.locator('.ch-recado').count(), 0);
   await foto(p, 'main-foi-1440'); assert.deepEqual(m.erros, []);
 });
@@ -443,7 +443,7 @@ for (const idioma of ['pt', 'en']) for (const tema of ['dark', 'light']) test(`m
   assert.equal(await b.textContent(), idioma === 'en' ? 'Confirm: send to main?' : 'Confirmar: mandar na main?'); assert.ok(await contraste(b) >= 4.5); await foto(p, `main-confirmar-${idioma}-${tema}-360`);
   for (const largura of [320, 360, 1440]) { await p.setViewportSize({ width: largura, height: 780 }); await p.waitForTimeout(60); assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }, String(largura)); }
   await foto(p, `main-confirmar-${idioma}-${tema}-1440`);
-  if (idioma === 'en') { m.dados.tarefas[0].indoParaMain = true; await reler(p); assert.equal(await p.locator('.ch-pede h4').textContent(), 'Sending to main'); m.dados.tarefas[0] = { ...m.dados.tarefas[0], estado: 'feito', acao: null }; m.dados.avisos.push({ id: 'main-9', numero: 5, titulo: 'x', tipo: 'na-main', quando: em(0) }); await reler(p); assert.equal(await p.locator('.ch-nota span').innerText(), 'went to main'); }
+  if (idioma === 'en') { m.dados.tarefas[0].indoParaMain = true; await reler(p); assert.equal(await p.locator('.ch-pede h4').textContent(), 'Sending to main'); m.dados.tarefas[0] = { ...m.dados.tarefas[0], estado: 'feito', acao: null }; m.dados.avisos.push({ id: 'main-9', numero: 5, titulo: 'x', tipo: 'na-main', quando: em(0) }); await reler(p); assert.equal(await p.locator('.ch-main p').innerText(), 'Done, Aviso de estoque baixo is on main.'); }
   assert.deepEqual(m.erros, []);
 });
 
@@ -466,11 +466,11 @@ for (const [nome, confirmacoes, resto] of [['o da tarefa', [], 'Mudar'], ['o da 
   m.dados.tarefas[0].titulo = 'Guardar o carrinho por 30 dias'; await reler(p); await p.locator('.ch-pede .ch-alvo', { hasText: '30 dias' }).waitFor();
   assert.equal(await b.textContent(), PERGUNTA_DO_SIM);
   // Os títulos que o cartão mostrou do envio em diante: aprovado pela confirmação, o pedido da tarefa não pisca no lugar dela.
-  await p.evaluate(() => { window.titulos = []; new MutationObserver(() => { const h = document.querySelector('.ch-pede h4'); if (h) window.titulos.push(h.textContent); }).observe(document.querySelector('#tarefas-ponta'), { childList: true, subtree: true }); });
+  await p.evaluate(() => { window.titulos = []; new MutationObserver(() => { const h = document.querySelector('.ch-pede h4'); if (h) window.titulos.push(h.textContent); }).observe(document.querySelector('#conversa'), { childList: true, subtree: true }); });
   m.responder = async (rota) => (rota === '/api/esteira/aprovar' ? aprovado(m) : null);
   await p.waitForTimeout(PASSOU); await b.click(); await p.waitForFunction(() => !document.querySelector('.ch-pede'));
   assert.deepEqual(aprovacoes(m), [{ numero: 3, versao: 'v1' }]); assert.deepEqual(await p.evaluate(() => window.titulos), []);
-  assert.equal(await p.locator('.ch-nota span').innerText(), 'plano aprovado'); assert.equal(await p.locator('.ch-recado').count(), 0);
+  assert.equal(await p.locator('.ch-nota > span:last-child').innerText(), 'plano aprovado'); assert.equal(await p.locator('.ch-recado').count(), 0);
   assert.ok(!m.posts.some(([r]) => r === '/api/esteira/plano-visto' || r === '/api/esteira/confirmacao'), 'nem abriu o plano, nem respondeu a confirmação por fora');
   assert.deepEqual(m.erros, []);
 });
@@ -587,7 +587,7 @@ test('a mensagem do meio, o Parar e a fila seguem; a ligada espera na fila com o
   const soltar = []; m.responder = (rota) => (rota === '/api/claude-code/mensagem' ? new Promise((ok) => soltar.push(() => ok({ corpo: { mensagem: `Resposta ${soltar.length}`, modelo: 'claude-code' } }))) : null);
   await p.locator('#pedido').fill('cria uma tarefa'); await p.locator('#pedido').press('Enter');
   await p.waitForSelector('.cv-msg.digitando'); assert.equal(await p.locator('#cancelar').isVisible(), true);
-  const nova = T(7, 'Nova', { papeis: ['pm'], estado: 'grill' }); m.dados = { tarefas: [nova], avisos: [criada(nova, 0)], confirmacoes: [] };
+  const nova = T(7, 'Nova', { papeis: ['pm'], estado: 'grill' }); m.dados = { tarefas: [nova], avisos: [{ ...criada(nova, 0), quando: new Date().toISOString() }], confirmacoes: [] };
   await p.waitForSelector('.ch-ct'); // a leitura do turno, sem recarregar
   assert.equal(await p.evaluate(() => document.querySelector('.ch-criadas').previousElementSibling.classList.contains('digitando')), true);
   await p.locator('.ch-ct').evaluate(() => document.dispatchEvent(new CustomEvent('tarefa-falar', { detail: { numero: 7 } })));
@@ -603,6 +603,141 @@ test('a mensagem do meio, o Parar e a fila seguem; a ligada espera na fila com o
   await p.locator(`#historico [data-id="${CHAT}"] .hist-abrir`).click(); await p.waitForSelector('.ch-ct');
   assert.deepEqual(await ordem(p), ['eu', 'dele', 'eu', 'dele', 'cartoes 1', 'eu', 'dele']);
   assert.deepEqual(m.erros, []);
+});
+
+// A conversa segue o relógio: o que espera o dono e o que anda ficam onde aconteceram, e a mensagem nova, com o pensando dela, vem embaixo.
+const linhaDoTempo = (p) => p.evaluate(() => [...document.querySelector('#conversa').children].flatMap((n) => (n.matches('.cv-msg') ? [n.matches('.digitando') ? 'pensando' : n.classList.contains('na-fila') ? 'espera' : n.classList.contains('user') ? 'eu' : 'dele']
+  : n.matches('.ch-criadas') ? [`criadas ${n.children.length}`] : n.matches('.ch-main') ? ['na main'] : n.matches('.ch-nota') ? ['nota'] : [...(n.querySelector('.ch-pede') ? ['pedido'] : []), ...(n.querySelector('.ch-anda') ? ['anda'] : [])])));
+const DO_COMECO = ['eu', 'dele', 'criadas 2', 'anda', 'eu', 'dele'];
+/** O mundo com um turno que só responde quando o teste manda: soltar[i](). */
+function comTurno(dados) {
+  const soltar = [], m = { dados, falas: FALAS.slice(0, 4), responder: (rota, corpo) => (rota === '/api/claude-code/mensagem' ? new Promise((ok, _, desde = Date.now()) => soltar.push(() => { m.falas = [...m.falas, { role: 'user', texto: corpo.texto, quando: desde }, { role: 'assistant', texto: `Resposta ${soltar.length}`, quando: Date.now() }]; ok({ corpo: { mensagem: `Resposta ${soltar.length}`, modelo: 'claude-code' } }); })) : null) };
+  return { m, soltar };
+}
+const ate = async (fn) => { while (!fn()) await new Promise((r) => setTimeout(r, 20)); };
+const mandarNoChat = async (p, texto) => { await p.locator('#pedido').fill(texto); await p.locator('#pedido').press('Enter'); };
+const acabou = (p) => p.waitForFunction(() => !document.querySelector('.cv-msg.digitando'));
+
+test('a ordem é a do tempo: a mensagem e o pensando dela ficam embaixo do que já estava lá, com dois cartões e ao recarregar', sem, async (t) => {
+  const casa = await subir(t), anda = { ...tarefas[0], desde: em(-29.5) }, plano = { ...tarefas[2], desde: em(-3) };
+  const { m, soltar } = comTurno({ tarefas: [anda, plano], avisos: [criada(anda, -29.5), criada(plano, -29.5)], confirmacoes: [] }), p = await pagina(t, casa, m);
+  assert.deepEqual(await linhaDoTempo(p), [...DO_COMECO, 'pedido']);
+  const marcar = () => p.evaluate(() => { window.antes = ['.ch-anda', '.ch-pede'].map((s) => document.querySelector(s)); });
+  const osMesmos = () => p.evaluate(() => window.antes.every((n) => n.isConnected));
+  await marcar(); await mandarNoChat(p, 'e aí?'); await p.waitForSelector('.cv-msg.digitando');
+  assert.deepEqual(await linhaDoTempo(p), [...DO_COMECO, 'pedido', 'eu', 'pensando']); await foto(p, 'ordem-pensando-1440');
+  // Muda de etapa enquanto ele pensa: o que está na tela muda ali mesmo.
+  Object.assign(m.dados.tarefas[0], { etapa: 'qa', papeis: [{ id: 'qa' }], progresso: { frase: 'Testando como um usuário' } }); await reler(p);
+  assert.match(await p.locator('.ch-anda').innerText(), /^QA/); assert.deepEqual(await linhaDoTempo(p), [...DO_COMECO, 'pedido', 'eu', 'pensando']);
+  await marcar(); soltar[0](); await acabou(p);
+  const depois = [...DO_COMECO, 'pedido', 'eu', 'dele'];
+  assert.deepEqual(await linhaDoTempo(p), depois); assert.equal(await osMesmos(), true, 'ninguém saiu da tela para voltar');
+  await m.ir(); await p.waitForSelector('.ch-pede'); assert.deepEqual(await linhaDoTempo(p), depois);
+  await p.locator(`#historico [data-id="${OUTRA}"] .hist-abrir`).click(); await p.waitForTimeout(200);
+  await p.locator(`#historico [data-id="${CHAT}"] .hist-abrir`).click(); await p.waitForSelector('.ch-pede'); assert.deepEqual(await linhaDoTempo(p), depois);
+  // Aprovado: a nota e o trabalho que volta a andar entram na hora em que ele aprovou, no fim.
+  const agora = new Date().toISOString();
+  Object.assign(m.dados.tarefas[1], { estado: 'fazendo', acao: null, esperandoVoce: false, papeis: [{ id: 'dev' }], desde: agora });
+  m.dados.avisos.push({ id: 'fato-3', numero: 3, titulo: plano.titulo, tipo: 'plano', quando: em(-3), aprovado: true, fechado: agora }); await reler(p);
+  const noFim = ['eu', 'dele', 'criadas 2', 'eu', 'dele', 'eu', 'dele', 'nota', 'anda'];
+  assert.deepEqual(await linhaDoTempo(p), noFim);
+  await mandarNoChat(p, 'boa'); await p.waitForSelector('.cv-msg.digitando'); assert.deepEqual(await linhaDoTempo(p), [...noFim, 'eu', 'pensando']);
+  soltar[1](); await acabou(p); await m.ir(); await p.waitForSelector('.ch-anda'); assert.deepEqual(await linhaDoTempo(p), [...noFim, 'eu', 'dele']);
+  assert.deepEqual(m.erros, []);
+});
+
+test('a ordem é a do tempo: o pedido que chega no meio do turno fica embaixo do pensando e não sai de lá', sem, async (t) => {
+  const casa = await subir(t), anda = { ...tarefas[0], desde: em(-29.5) }, { m, soltar } = comTurno({ tarefas: [anda], avisos: [criada(anda, -29.5)], confirmacoes: [] }), p = await pagina(t, casa, m), base = ['eu', 'dele', 'criadas 1'];
+  await mandarNoChat(p, 'e aí?'); await p.waitForSelector('.cv-msg.digitando');
+  Object.assign(m.dados.tarefas[0], { estado: 'spec-para-aprovar', acao: { tipo: 'aprovar' }, plano: PLANO, esperandoVoce: true, desde: new Date().toISOString() }); await reler(p);
+  assert.deepEqual(await linhaDoTempo(p), [...base, 'eu', 'dele', 'eu', 'pensando', 'pedido']);
+  await mandarNoChat(p, 'outra'); await p.waitForSelector('#fila-envio .cv-fila-item');
+  soltar[0](); await p.waitForFunction(() => document.querySelectorAll('.cv-msg.user').length === 4);
+  assert.deepEqual(await linhaDoTempo(p), [...base, 'eu', 'dele', 'eu', 'dele', 'pedido', 'eu', 'pensando']);
+  soltar[1](); await acabou(p); await m.ir(); await p.waitForSelector('.ch-pede');
+  assert.deepEqual(await linhaDoTempo(p), [...base, 'eu', 'dele', 'eu', 'dele', 'pedido', 'eu', 'dele']);
+  assert.deepEqual(m.erros, []);
+});
+
+test('a ordem é a do tempo: a mensagem do meio espera embaixo do cartão, e lida, segue embaixo; o relógio do PC errado não muda nada', sem, async (t) => {
+  const casa = await subir(t), anda = { ...tarefas[0], desde: em(-29.5) };
+  for (const atraso of [0, -20 * MIN, 20 * MIN]) {
+    const { m, soltar } = comTurno({ tarefas: [structuredClone(anda)], avisos: [criada(anda, -29.5)], confirmacoes: [] }), p = await pagina(t, casa, m, { abrir: false }), base = ['eu', 'dele', 'criadas 1'];
+    await p.addInitScript((x) => { const D = Date, agora = D.now; if (x) { window.Date = class extends D { constructor(...a) { super(...(a.length ? a : [agora() + x])); } static now() { return agora() + x; } }; } }, atraso);
+    await p.route(/no-meio$/, (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ csrf: 'x', entregue: true, id: 'm1' }) }));
+    await m.ir(); await p.waitForSelector('.ch-ct');
+    await mandarNoChat(p, 'e aí?'); await p.waitForSelector('.cv-msg.digitando');
+    Object.assign(m.dados.tarefas[0], { estado: 'travou', acao: { tipo: 'retomar' }, motivo: 'Parou', esperandoVoce: true, desde: new Date().toISOString() }); await reler(p);
+    await mandarNoChat(p, 'e mais isto'); await p.waitForSelector('.cv-msg.na-fila');
+    const jaLa = [...base, 'eu', 'dele', 'eu'];
+    assert.deepEqual(await linhaDoTempo(p), [...jaLa, 'pensando', 'pedido', 'espera'], `relógio ${atraso}`);
+    // Acabou o turno, a que esperava vira o turno seguinte: embaixo do pedido, que não sai de onde estava.
+    soltar[0](); await ate(() => soltar.length === 2); await p.waitForFunction(() => !document.querySelector('.cv-msg.na-fila') && document.querySelector('.cv-msg.digitando'));
+    assert.deepEqual(await linhaDoTempo(p), [...jaLa, 'dele', 'pedido', 'eu', 'pensando'], `relógio ${atraso}`);
+    soltar[1](); await acabou(p);
+    assert.deepEqual(await linhaDoTempo(p), [...jaLa, 'dele', 'pedido', 'eu', 'dele'], `relógio ${atraso}`);
+    assert.deepEqual(m.erros, []); await p.close();
+  }
+});
+
+test('a ordem é a do tempo: recarregar com o turno rodando, em qualquer motor, deixa a pergunta e o pensando embaixo do cartão', sem, async (t) => {
+  const casa = await subir(t), anda = { ...tarefas[0], desde: em(-29.5) };
+  for (const motor of [{ claudeCode: true }, { ouve: true }, { retomando: true }]) {
+    const m = { dados: { tarefas: [anda], avisos: [criada(anda, -29.5)], confirmacoes: [] }, falas: FALAS.slice(0, 2) }, p = await pagina(t, casa, m, { abrir: false });
+    const turno = { conversa: CHAT, agente: 'dev', texto: 'e aí?', desde: AGORA - MIN, ...motor };
+    await p.route(/\/api\/agente\/andamento/, (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ csrf: 'x', andamento: [turno], falhas: [] }) }));
+    await m.ir(); await p.waitForSelector('.ch-ct'); await p.waitForSelector('.cv-msg.digitando');
+    assert.deepEqual(await linhaDoTempo(p), ['eu', 'dele', 'criadas 1', 'anda', 'eu', 'pensando'], JSON.stringify(motor));
+    assert.deepEqual(m.erros, []); await p.close();
+  }
+});
+
+// A conversa do dono: uma tarefa que já entrou na main, com o que ele decidiu nela, e outra andando.
+const PR_2 = 'https://github.com/acme/loja/pull/2';
+const conversaDoDono = () => {
+  const feita = { ...tarefas[1], estado: 'feito', etapa: 'pr', papeis: [], entregou: 'qa', pr: PR_2, atualizado: em(-3) }, anda = { ...tarefas[0], desde: em(-29.5) }, a = (x) => ({ numero: 2, titulo: feita.titulo, aberto: false, ...x });
+  return { tarefas: [feita, anda], avisos: [criada(feita, -29.5), criada(anda, -29.4), a({ id: 'duvida-1', tipo: 'duvida', papel: { id: 'pm' }, quando: em(-28), respostas: { a: 'Tabela fixa' }, fechado: em(-27) }), a({ id: 'fato-1', tipo: 'plano', quando: em(-26), aprovado: true, fechado: em(-25) }), a({ id: 'main-1', tipo: 'na-main', quando: em(-3), pr: PR_2 })], confirmacoes: [] };
+};
+
+test('os rostos: a tarefa que terminou e o que ele decidiu nela trazem quem fez; na main, um cartão verde só, que fica', sem, async (t) => {
+  const casa = await subir(t), m = { dados: conversaDoDono() }, p = await pagina(t, casa, m), rostos = (s) => p.locator(`${s} .ag-av img`).evaluateAll((l) => l.map((i) => (i.naturalWidth ? i.getAttribute('src').split('/').pop() : 'quebrado')));
+  await p.waitForSelector('.ch-main'); await p.waitForFunction(() => [...document.querySelectorAll('#conversa img')].every((i) => i.complete));
+  assert.deepEqual(await rostos('.ch-ct'), ['vendas-rosto.png', 'trabalho-rosto.png'], 'o QA que entregou e o Dev que está andando');
+  assert.deepEqual(await rostos('.ch-nota'), ['carreira-rosto.png', 'carreira-rosto.png']); assert.deepEqual(await rostos('.ch-main'), ['trabalho-rosto.png']);
+  // Quem diz que ela acabou é o cartão verde; o de onde ela nasceu fica só com o nome.
+  assert.equal(await p.locator('.ch-ct').first().innerText(), 'Frete por faixa de CEP'); assert.match(await p.locator('.ch-ct').nth(1).innerText(), /^Dev\s+Cupom/);
+  assert.equal(await p.locator('.ch-main').innerText(), 'Desenvolvedor\n\nPronto, Frete por faixa de CEP entrou na main.\n\nAbrir a PR 2');
+  assert.equal(await p.locator('.ch-main a').getAttribute('href'), PR_2);
+  const ordemDele = ['eu', 'dele', 'criadas 2', 'nota', 'nota', 'anda', 'eu', 'dele', 'eu', 'dele', 'na main'];
+  assert.deepEqual(await linhaDoTempo(p), ordemDele);
+  // No ar, ele diz ali mesmo; recarregar não o tira nem repete.
+  m.dados.avisos.at(-1).noAr = true; await reler(p); assert.equal(await p.locator('.ch-main p').innerText(), 'Pronto, Frete por faixa de CEP entrou na main. Já está no ar.');
+  await m.ir(); await p.waitForSelector('.ch-main'); assert.deepEqual(await linhaDoTempo(p), ordemDele);
+  // Sem PR, e a que terminou sem merge: a situação volta ao cartão dela, com o rosto.
+  m.dados.avisos.pop(); m.dados.tarefas[1] = { ...m.dados.tarefas[1], estado: 'cancelado', papeis: [], entregou: null, etapa: 'design' }; await reler(p);
+  assert.deepEqual(await p.locator('.ch-ct b').allTextContents(), ['Pronto', 'Cancelada']); assert.deepEqual(await rostos('.ch-ct'), ['vendas-rosto.png', 'ideias-rosto.png']);
+  assert.deepEqual(m.erros, []);
+});
+
+for (const idioma of ['pt', 'en']) for (const tema of ['dark', 'light']) test(`o cartão da main se lê e cabe (${idioma}, ${tema})`, sem, async (t) => {
+  const casa = await subir(t), m = { dados: conversaDoDono() }; m.dados.avisos.at(-1).noAr = true;
+  const p = await pagina(t, casa, m, { idioma, tema }); await p.waitForSelector('.ch-main');
+  assert.equal(await p.locator('.ch-main p').innerText(), idioma === 'en' ? "Done, Frete por faixa de CEP is on main. It's live." : 'Pronto, Frete por faixa de CEP entrou na main. Já está no ar.');
+  assert.ok(await contraste(p.locator('.ch-main')) >= 7); await foto(p, `na-main-${idioma}-${tema}-1440`);
+  for (const largura of [320, 390, 1440]) { await p.setViewportSize({ width: largura, height: 844 }); await p.waitForTimeout(60); assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }, String(largura)); }
+  await p.setViewportSize({ width: 390, height: 844 }); await p.locator('.ch-main').scrollIntoViewIfNeeded(); await p.waitForTimeout(100); await foto(p, `na-main-${idioma}-${tema}-390`);
+  assert.deepEqual(m.erros, []);
+});
+
+test('fotos do dono: a mensagem nova com uma tarefa andando e outra pronta', { skip: !CHROME || !FOTOS, timeout: 180_000 }, async (t) => {
+  const casa = await subir(t);
+  for (const tema of ['dark', 'light']) for (const [largura, altura] of [[1440, 1000], [390, 1000]]) {
+    const dados = conversaDoDono(); Object.assign(dados.tarefas[1], { desde: em(-2) }); dados.avisos.push({ id: 'fato-7', numero: 1, titulo: tarefas[0].titulo, tipo: 'plano', quando: em(-2.5), aprovado: true, fechado: em(-2), aberto: false });
+    const { m } = comTurno(dados); m.falas = FALAS; const p = await pagina(t, casa, m, { largura, altura, tema });
+    await p.waitForTimeout(200); await foto(p, `cena-parada-${tema}-${largura}`);
+    await mandarNoChat(p, 'e o cupom, falta muito?'); await p.waitForSelector('.cv-msg.digitando'); await p.waitForTimeout(400); await foto(p, `cena-pensando-${tema}-${largura}`);
+    await p.close();
+  }
 });
 
 test('um som por confirmação, também com duas abas, e nenhum pelo que já estava lá', sem, async (t) => {

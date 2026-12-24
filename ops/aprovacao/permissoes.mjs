@@ -74,12 +74,12 @@ export function toolsLiberadas(perfil, agora = Date.now()) {
 // Uma marca por chamada: dois envios da mesma tool no mesmo turno não trocam de resultado. Sem o id da chamada, vale o turno e a tool.
 export const chaveDaChamada = ({ toolCallId, runId, toolName }) => (toolCallId ? `id:${toolCallId}` : runId ? `${runId}:${toolName ?? ""}` : null);
 export function criarPorteiro({ pessoas, uso, barrados = null, passadas = null, agora = () => Date.now() }) {
-  const anotar = async (agente, toolName, params, modo, resultado, passagem) => {
+  const anotar = async (agente, toolName, params, modo, resultado, passagem, doAgente) => {
     if (!agente || !deveRegistrar(toolName)) return;
-    try { await uso?.registrar({ pessoa: agente, tipo: "tool", alvo: String(toolName), modo, resultado, args: params ?? {}, ...(modo === "escrita" && { destino: destinoDaAcao(toolName, params) }), ...passagem }); } catch { /* sem registro: a decisão vale igual */ }
+    try { await uso?.registrar({ pessoa: agente, tipo: "tool", alvo: String(toolName), modo, resultado, args: params ?? {}, ...(modo === "escrita" && { destino: destinoDaAcao(toolName, params) }), ...passagem, ...(doAgente && { agente: doAgente }) }); } catch { /* sem registro: a decisão vale igual */ }
   };
   return {
-    async antes({ agente, toolName, params }) {
+    async antes({ agente, toolName, params, doAgente }) {
       let registro;
       try { registro = pessoas(); } catch {
         const nome = String(toolName ?? "");
@@ -87,14 +87,14 @@ export function criarPorteiro({ pessoas, uso, barrados = null, passadas = null, 
       }
       const d = decidirPermissao({ pessoas: registro, agente, toolName, params, agora: agora() });
       if (d.passa) return undefined;
-      await anotar(agente, toolName, params, d.modo, "barrado");
+      await anotar(agente, toolName, params, d.modo, "barrado", undefined, doAgente);
       return { block: true, blockReason: d.motivo };
     },
-    async depois({ agente, toolName, params, error, runId, toolCallId }) {
+    async depois({ agente, toolName, params, error, runId, toolCallId, doAgente }) {
       const chave = chaveDaChamada({ toolCallId, runId, toolName });
       const barrado = chave ? barrados?.delete(chave) === true : false, passagem = chave ? passadas?.get(chave) : undefined;
       if (chave) passadas?.delete(chave);
-      await anotar(agente, toolName, params, modoDaTool(toolName, params), barrado ? "barrado" : error ? "erro" : "ok", passagem);
+      await anotar(agente, toolName, params, modoDaTool(toolName, params), barrado ? "barrado" : error ? "erro" : "ok", passagem, doAgente);
     },
   };
 }

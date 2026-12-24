@@ -7,6 +7,38 @@ import { mostrarAviso } from './toast.mjs';
 import { criarJanela, ICONE } from './agente-janelas.mjs';
 import { partesDaFrase, servicoDaAcao } from './agente-pecas.mjs';
 
+// O "Tem certeza?" com o aviso de perigo e a senha do painel: o mesmo no Configurar do agente e em Ajustes.
+// `perguntar(agente, confirmar)`: `confirmar(senha)` grava; o erro dele aparece na própria janela.
+let janelaUnica = null;
+export function janelaDeCerteza() {
+  if (janelaUnica) return janelaUnica;
+  let confirmar = null;
+  const certeza = criarJanela({ id: 'dlg-certeza', classe: 'certeza', titulo: tx('Tem certeza?'), aoFechar: () => { senha.value = ''; } });
+  certeza.el.setAttribute('aria-describedby', 'dlg-certeza-p');
+  certeza.titulo.insertAdjacentHTML('beforebegin', ICONE.alerta);
+  certeza.meio.innerHTML = txHtml`<div id="dlg-certeza-p"></div><form id="f-certeza"><label class="cf-rot" for="cf-senha">Sua senha do painel</label><input type="password" id="cf-senha" autocomplete="current-password" required><p class="cf-erro" role="alert" hidden></p></form>`;
+  certeza.pe.innerHTML = txHtml`<button type="submit" form="f-certeza" class="cf-bt risco" data-sim>Deixar agir sozinho</button><button type="button" class="cf-bt cheio" data-nao data-fechar>Cancelar</button>`;
+  certeza.pe.hidden = false;
+  const senha = certeza.meio.querySelector('input'), erro = certeza.meio.querySelector('.cf-erro'), sim = certeza.pe.querySelector('[data-sim]'), nao = certeza.pe.querySelector('[data-nao]');
+  const travar = (t) => { sim.disabled = nao.disabled = senha.readOnly = t; certeza.el.toggleAttribute('data-travado', t); };
+
+  function perguntar({ nome, terminal }, aoConfirmar) {
+    confirmar = aoConfirmar;
+    certeza.meio.querySelector('#dlg-certeza-p').innerHTML = `<p>${escapar(tx`${nome} vai mandar mensagens, publicar e mexer nas suas contas sem perguntar. Um e-mail ou site mal-intencionado pode enganar ele. Só pergunta antes de gastar dinheiro, apagar de vez ou mudar senha e acesso.`)}</p>${terminal ? txHtml`<p class="cf-terminal">Este agente tem terminal. Pelo terminal ele pode tudo na máquina onde a Revy roda, sem exceção e sem perguntar: gastar, apagar, trocar senhas e mudar esta própria escolha.</p>` : ''}`;
+    travar(false); erro.hidden = true;
+    certeza.abrir(nao);
+  }
+  certeza.meio.querySelector('form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if (sim.disabled) return;
+    travar(true); erro.hidden = true;
+    try { await confirmar(senha.value); senha.value = ''; certeza.fechar(); } catch (e) { erro.textContent = e.message; erro.hidden = false; senha.select(); }
+    travar(false);
+  });
+  janelaUnica = { perguntar, ocupada: () => sim.disabled };
+  return janelaUnica;
+}
+
 // `atual()` devolve o agente como a página o tem agora; `marca(toolkit)` desenha a pastilha do serviço. Devolve { chave, sempre }: os dois
 // blocos, para quem chama pôr no lugar, e `receber`, para o dado que a rede traz depois.
 export function montarSozinho({ atual, csrf, marca, aoMudar = () => {} }) {
@@ -16,15 +48,7 @@ export function montarSozinho({ atual, csrf, marca, aoMudar = () => {} }) {
   const lista = document.createElement('button'); lista.type = 'button'; lista.className = 'cf-lin'; lista.id = 'sempre';
   const chave = caixa.querySelector('[data-sozinho]');
 
-  const certeza = criarJanela({ id: 'dlg-certeza', classe: 'certeza', titulo: tx('Tem certeza?'), aoFechar: () => { senha.value = ''; } }), jSempre = criarJanela({ id: 'dlg-sempre', titulo: tx('Sempre deixar, do chat') });
-  certeza.el.setAttribute('aria-describedby', 'dlg-certeza-p');
-  certeza.titulo.insertAdjacentHTML('beforebegin', ICONE.alerta);
-  certeza.meio.innerHTML = txHtml`<div id="dlg-certeza-p"></div><form id="f-certeza"><label class="cf-rot" for="cf-senha">Sua senha do painel</label><input type="password" id="cf-senha" autocomplete="current-password" required><p class="cf-erro" role="alert" hidden></p></form>`;
-  certeza.pe.innerHTML = txHtml`<button type="submit" form="f-certeza" class="cf-bt risco" data-sim>Deixar agir sozinho</button><button type="button" class="cf-bt cheio" data-nao data-fechar>Cancelar</button>`;
-  certeza.pe.hidden = false;
-  const senha = certeza.meio.querySelector('input'), erro = certeza.meio.querySelector('.cf-erro'), sim = certeza.pe.querySelector('[data-sim]'), nao = certeza.pe.querySelector('[data-nao]');
-  const travar = (t) => { sim.disabled = nao.disabled = senha.readOnly = t; certeza.el.toggleAttribute('data-travado', t); };
-
+  const janelaDoSim = janelaDeCerteza(), jSempre = criarJanela({ id: 'dlg-sempre', titulo: tx('Sempre deixar, do chat') });
   function pintar() {
     caixa.classList.toggle('on', ligado);
     chave.setAttribute('aria-checked', String(ligado));
@@ -36,7 +60,7 @@ export function montarSozinho({ atual, csrf, marca, aoMudar = () => {} }) {
       ? `<ul>${sempre.map((a) => { const { acao, conta } = partesDaFrase(a.frase), frase = txDado(acao); return `<li class="cf-item">${marca(servicoDaAcao(a.acao))}<span class="cf-txt"><b>${escapar(frase.charAt(0).toUpperCase() + frase.slice(1))}</b>${conta ? `<small>${escapar(conta)}</small>` : ''}</span><button type="button" class="cf-bt" data-tirar="${escapar(a.acao)}" aria-label="${escapar(tx`Voltar a perguntar: ${conta ? `${frase}, ${conta}` : frase}`)}">${tx('Voltar a perguntar')}</button></li>`; }).join('')}</ul>`
       : txHtml('<p class="cf-nota">Nada aqui. Quando você escolher “Sempre deixar” no chat, a ação aparece nesta lista.</p>');
   }
-  const receber = (a) => { if (sim.disabled || chave.disabled) return; ligado = a.autonomia === 'sozinho'; sempre = [...(a.sempre ?? [])]; pintar(); };
+  const receber = (a) => { if (janelaDoSim.ocupada() || chave.disabled) return; ligado = a.autonomia === 'sozinho'; sempre = [...(a.sempre ?? [])]; pintar(); };
   // O agente da página acompanha: ela se redesenha com ele quando a rede traz dado novo.
   async function gravar(corpo) {
     const r = await enviar('/api/agentes/autonomia', csrf, { id: atual().id, ...corpo });
@@ -45,24 +69,11 @@ export function montarSozinho({ atual, csrf, marca, aoMudar = () => {} }) {
     Object.assign(atual(), { autonomia: r.autonomia, sempre });
     pintar(); aoMudar(ligado);
   }
-  function perguntar() {
-    const { nome, terminal } = atual();
-    certeza.meio.querySelector('#dlg-certeza-p').innerHTML = `<p>${escapar(tx`${nome} vai mandar mensagens, publicar e mexer nas suas contas sem perguntar. Um e-mail ou site mal-intencionado pode enganar ele. Só pergunta antes de gastar dinheiro, apagar de vez ou mudar senha e acesso.`)}</p>${terminal ? txHtml`<p class="cf-terminal">Este agente tem terminal. Pelo terminal ele pode tudo na máquina onde a Revy roda, sem exceção e sem perguntar: gastar, apagar, trocar senhas e mudar esta própria escolha.</p>` : ''}`;
-    travar(false); erro.hidden = true;
-    certeza.abrir(nao);
-  }
   chave.addEventListener('click', async () => {
-    if (!ligado) { perguntar(); return; }
+    if (!ligado) { janelaDoSim.perguntar(atual(), (senha) => gravar({ autonomia: 'sozinho', senha })); return; }
     chave.disabled = true;
     try { await gravar({ autonomia: 'pergunta' }); mostrarAviso(tx('Salvo')); } catch (e) { mostrarAviso(e.message, { ms: 8000 }); }
     chave.disabled = false; chave.focus();
-  });
-  certeza.meio.querySelector('form').addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    if (sim.disabled) return;
-    travar(true); erro.hidden = true;
-    try { await gravar({ autonomia: 'sozinho', senha: senha.value }); senha.value = ''; certeza.fechar(); } catch (e) { erro.textContent = e.message; erro.hidden = false; senha.select(); }
-    travar(false);
   });
   lista.addEventListener('click', () => jSempre.abrir());
   jSempre.meio.addEventListener('click', async (ev) => {

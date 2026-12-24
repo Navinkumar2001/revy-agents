@@ -966,6 +966,18 @@ test('mandarNaPadrao: gustavocardoso/x → main do origin recebe o commit e a PR
   assert.equal(comando(gh, 'pr', 'create').length, 0);
 });
 
+// O GitHub marca a PR como mergeada sozinho quando os commits dela chegam na main, e aí o `gh pr close` recusa: não é falha.
+test('mandarNaPadrao: a PR que o GitHub já fechou sozinho não vira aviso; a que ficou aberta, sim', async (t) => {
+  const url = 'https://github.com/gustavocardoso/crm/pull/3', recusa = { status: 1, stdout: '', stderr: "X Pull request gustavocardoso/crm#3 (card) can't be closed because it was already merged" };
+  for (const [state, aviso] of [['MERGED', false], ['CLOSED', false], ['OPEN', true], [null, true]]) {
+    const { cl } = entrega(t, { lista: `${url}\n`, saida: { 'pr close': recusa, 'pr view': state ? { status: 0, stdout: JSON.stringify({ state }), stderr: '' } : { status: 1, stdout: '', stderr: 'rede caiu' } } });
+    const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card' });
+    writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+    const r = await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: { esteira: { donosMain: ['gustavocardoso'], orgsBarradas: [] } }, resumo: 'Add m' });
+    assert.equal(r.erro, undefined); assert.equal(/não consegui fechar a PR/.test(r.aviso ?? ''), aviso, String(state));
+  }
+});
+
 // Revisão final, M5: card em pr-pronta parado 7 dias perde a worktree na limpeza; o Mandar na main a recria pela branch.
 test('mandarNaPadrao: worktree do card removida pela limpeza volta pelo preparar e o commit chega na main', async (t) => {
   let agora = Date.parse('2026-11-01T00:00:00Z');

@@ -25,7 +25,7 @@ import { avisoDoAmbiente } from "../operacao/aviso-de-agente.mjs";
 import { lerProjeto } from "../empresa/projetos.mjs";
 import { CONTA_DA_PROSPECCAO } from "../prospeccao/config.mjs";
 import { fuso } from "../comum/fuso.mjs";
-import { tx, txFrase } from "../comum/texto.mjs";
+import { noIdiomaDe, tx, txFrase } from "../comum/texto.mjs";
 
 const MAX_NOME = 50;
 // Agente ocupado (o dono conversando com ele, outra execução da Prospecção, sem vaga de processo): tenta de novo em 2 min,
@@ -140,10 +140,10 @@ export function criarRotinasNoChat({ raiz, fila, conversas, claudeCode, enviar, 
     await fila.concluir(c.id, prox.item, { estado: "falhou", motivo, agora: agora() });
     log({ id: c.id, pessoa: c.pessoa, conversa, erro: motivo });
     anotar(c, motivo);
-    if (conversa) await naConversa(c, conversa, `_A rotina não terminou: ${motivo}. Escreva aqui para pedir de novo._`);
+    if (conversa) await naConversa(c, conversa, noIdiomaDe(c.pessoa, () => tx`_A rotina não terminou: ${txFrase(motivo)}. Escreva aqui para pedir de novo._`));
     registrarAviso(raiz, { tipo: "alerta", titulo: nomeDe(c), texto: tx`A rotina "${nomeDe(c)}" não terminou: ${txFrase(motivo)}.`, agora: agora(), ...(conversa && { link: `/conversa?abrir=${conversa}` }) });
     // O push, como o de qualquer agente (aviso-de-agente.mjs): a rotina que falhou pede o dono.
-    if (avisar) { try { await avisar({ pessoa: c.pessoa, agente: c.agente ?? null, evento: "rotina-falhou", titulo: String(c.nome ?? "").trim() ? tx`A rotina não terminou: ${nomeDe(c)}` : tx("Rotina não terminou"), conversa }); } catch { /* cortesia */ } }
+    if (avisar) { try { await avisar({ pessoa: c.pessoa, agente: c.agente ?? null, evento: "rotina-falhou", titulo: noIdiomaDe(c.pessoa, () => (String(c.nome ?? "").trim() ? tx`A rotina não terminou: ${nomeDe(c)}` : tx("Rotina não terminou"))), conversa }); } catch { /* cortesia */ } }
     return "falhou";
   }
 

@@ -21,3 +21,10 @@ test("conversaComPessoa: painel e Telegram sim; job, cron, heartbeat, delegaçã
   assert.equal(conversaComPessoa({ sessionKey: "agent:ana:explicit:abc" }, { delegada: true }), null);
   assert.equal(conversaComPessoa({ sessionKey: "agent:ana:explicit:abc" }, { rotina: true }), null);
 });
+test("em inglês a oferta tem a frase em inglês, e a marca a reconhece; em português nada muda", () => {
+  const en = regraDaOferta("ana", "en");
+  assert.ok(en.includes('"Want me to save this as a skill?"') && !en.includes(FRASE_OFERTA));
+  for (const t of ["Want me to save this as a skill?", "I can save these steps as a skill."]) assert.match(t, OFERTA_RE);
+  for (const t of ["I saved the skill report.", "I used the report skill."]) assert.doesNotMatch(t, OFERTA_RE);
+  assert.equal(regraDaOferta("ana", "pt"), regraDaOferta("ana"));
+});

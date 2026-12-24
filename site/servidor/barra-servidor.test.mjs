@@ -53,7 +53,7 @@ test('dono: a barra tem Equipe, Conexões e Mapa (Rotinas só com o módulo), No
   // O sino fica fora da barra, com a marcação de hoje, e o menu da pessoa também.
   assert.match(html, /<\/aside>[\s\S]*id="notif-botao"/);
   assert.doesNotMatch(b, /notif-botao|id="eu-menu"/);
-  assert.deepEqual(menu(html), ['perfil', 'pessoas', 'memoria', 'skills', 'projetos', 'consumo', 'saude', 'erros', 'atividade', 'configuracoes', 'tela']);
+  assert.deepEqual(menu(html), ['perfil', 'pessoas', 'memoria', 'projetos', 'ajustes', 'configuracoes', 'tela']);
 });
 
 test('dono com Rotinas ligado: Rotinas entra na barra e acende na página dela', async (t) => {
@@ -67,7 +67,7 @@ test('colaborador: só Equipe e Mapa na barra, sem os itens só do dono no menu'
   const html = await ana('/mapa');
   assert.deepEqual(secoes(html), ['equipe', 'mapa']);
   assert.match(barra(html), /data-s="mapa" aria-current="page"/);
-  assert.deepEqual(menu(html), ['perfil', 'pessoas', 'skills', 'projetos', 'consumo', 'saude', 'erros', 'atividade']);
+  assert.deepEqual(menu(html), ['perfil', 'pessoas', 'projetos', 'ajustes']);
 });
 
 test('tela em ocultar sai do menu; na conversa nenhuma seção fica acesa', async (t) => {
