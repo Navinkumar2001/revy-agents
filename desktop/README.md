@@ -108,7 +108,7 @@ npm run mac         # dist/Revy-<versão>-{arm64,x64}-mac.{dmg,zip} e latest-mac
   volta. Só segue endereços de `github.com/gacherubini/revy-releases`. Rodando do dmg, da quarentena do macOS ou sem
   permissão na pasta do app, não baixa: a pílula vira "Nova versão · Baixar" e abre a página do release.
 - Publicar uma versão (Windows e Mac juntos): subir `version` no `package.json`, fazer merge e empurrar a tag
-  `desktop-v<versão>` (ou rodar o workflow `desktop-release` à mão). O `.github/workflows/desktop-release.yml` monta o
+  `desktop-v<versão>` (à mão, o workflow `desktop-release` só monta; publica com a opção `publicar`). O `.github/workflows/desktop-release.yml` monta o
   NSIS no Windows e os dmg/zip no Mac, cria o release `v<versão>` em `revy-releases` como rascunho com tudo (o `.exe`,
   o `latest.yml`, os dmg, os zip, o `latest-mac.yml` e os `.blockmap`) e só então publica. Usa o segredo
   `RELEASES_TOKEN` (fine-grained PAT com Contents read/write só no `revy-releases`).
