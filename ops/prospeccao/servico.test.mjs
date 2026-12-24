@@ -153,7 +153,7 @@ test("situação ligada gravada religa a sessão na subida, sem QR", comBanco, a
 
 test("situação ligada sem credenciais na pasta: vira deslogada e avisa, sem abrir socket", comBanco, async (t) => {
   const { pasta, sockets, banco, telegrams } = await montar(t, { antes: ({ pasta }) => gravarSituacao(pasta, "vendas", { final: "0001", desde: 1, situacao: "ligada" }) });
-  await ate(() => lerSituacoes(pasta).vendas?.situacao === "deslogada");
+  await ate(() => lerSituacoes(pasta).vendas?.situacao === "deslogada" && telegrams.length > 0); // o aviso sai depois da situação
   assert.equal(sockets.length, 0);
   assert.equal((await listarAvisos(banco, { agente: "vendas" })).filter((a) => a.tipo === "desconectado").length, 1);
   assert.equal(telegrams.length, 1);
@@ -163,7 +163,7 @@ test("deslogado no celular: para, apaga a sessão e abre o aviso desconectado (s
   const { pasta, raiz, casa, banco, pedir, ligar, sockets, telegrams } = await montar(t);
   await ligar();
   sockets.at(-1).ev.emit("connection.update", queda(401));
-  await ate(async () => (await pedir("/estado", { agente: "vendas" })).estado === "deslogada");
+  await ate(async () => (await pedir("/estado", { agente: "vendas" })).estado === "deslogada" && telegrams.length > 0);
   assert.equal(lerSituacoes(pasta).vendas.situacao, "deslogada");
   assert.equal(existsSync(pastaDaSessao(raiz, "vendas", { casa })), false);
   const avisos = (await listarAvisos(banco, { agente: "vendas" })).filter((a) => a.tipo === "desconectado");

@@ -210,14 +210,14 @@ comBanco("o dono aprova tudo o que o Dev é mandado a ler: as decisões e os ane
   por("spec.md", SPEC); por("decisoes.md", DEC); por("design.html", "<p>a</p>"); por("anexos/foto.png", "aaaa");
   const pedir = async () => { await p.dizer("e aí?", CHAT, async (_, usar) => (await usar("aprovar_plano", { numero: c.numero })).texto); const l = await abertas(p); assert.equal(l.length, 1); return l[0]; };
   const plano = async () => (await p.get(`/api/esteira/card?numero=${c.numero}`)).plano, aprovar = async (versao) => (await p.post("/api/esteira/aprovar", { numero: c.numero, versao })).status;
-  const antes = await plano(); let velho = await pedir(), visto = antes;
+  const antes = await plano(), pedido = await pedir(); let visto = antes;
   assert.deepEqual([antes.decisoes, antes.anexos], [DEC, [{ nome: "foto.png", tamanho: 4 }]]);
   for (const [nome, texto] of [["decisoes.md", `${DEC}mais uma`], ["anexos/foto.png", "bbbb"], ["anexos/outro.md", "x"], ["design.html", "<p>b</p>"], ["spec.md", `${SPEC}\n`]]) {
     por(nome, texto);
-    assert.deepEqual(await abertas(p), [], `${nome}: o cartão some`);
-    assert.equal((await p.post("/api/esteira/confirmacao", { id: velho.id, sim: true, conversa: CHAT })).status, 409, nome);
+    assert.deepEqual((await abertas(p)).map((x) => x.id), [pedido.id], `${nome}: o cartão fica`);
+    assert.equal((await p.post("/api/esteira/confirmacao", { id: pedido.id, sim: true, conversa: CHAT })).status, 409, nome);
     assert.equal(await aprovar(visto.versao), 409, nome);
-    velho = await pedir(); const agora = await plano();
+    const agora = await plano();
     assert.notEqual(agora.versao, visto.versao, nome); visto = agora;
   }
   assert.deepEqual(visto.anexos.map((a) => a.nome), ["foto.png", "outro.md"]);
@@ -227,6 +227,57 @@ comBanco("o dono aprova tudo o que o Dev é mandado a ler: as decisões e os ane
   const lidos = [...p.chamadas.find((x) => x.etapa === "dev").texto.replaceAll("\\", "/").matchAll(new RegExp(`/esteira/${c.numero}/((?:anexos/)?[\\w-]+\\.\\w+)`, "g"))].map((x) => x[1]);
   assert.deepEqual([...new Set(lidos)].sort(), ["anexos/foto.png", "anexos/outro.md", "decisoes.md", "design.html", "instrucoes-aprovadas.md", "spec.md"]);
   assert.equal(readFileSync(join(pasta, "instrucoes-aprovadas.md"), "utf8"), visto.instrucoes);
+});
+
+comBanco("aprovar pelo cartão do chat, sem abrir o plano: a versão velha é recusada, a do cartão aprova e encerra a confirmação", async (t, banco) => {
+  const p = await painelDoChat(t, banco), c = await comPlano(banco, { exigePlano: true }), spec = join(pastaDeTrabalho(p.raiz, c.numero), "spec.md");
+  writeFileSync(spec, SPEC);
+  const conversa = () => p.get(`/api/esteira/conversa?conversa=${CHAT}`), aprovar = async (versao) => (await p.post("/api/esteira/aprovar", { numero: c.numero, versao })).status;
+  const velha = (await conversa()).tarefas[0].plano.versao;
+  writeFileSync(spec, `${SPEC}\nmais uma parte\n`);
+  await p.dizer("aprova o plano", CHAT, async (_, usar) => (await usar("aprovar_plano", { numero: c.numero })).texto);
+  const { tarefas: [{ plano }], confirmacoes: [conf] } = await conversa();
+  assert.equal(conf.tipo, "aprovar");
+  assert.equal(await aprovar(velha), 409); assert.deepEqual([(await p.ler(c)).estado, (await abertas(p)).length], ["spec-para-aprovar", 1]);
+  assert.equal(await aprovar(plano.versao), 200);
+  const depois = await conversa();
+  assert.deepEqual([depois.confirmacoes, depois.tarefas[0].plano], [[], undefined]);
+  assert.deepEqual(depois.avisos.filter((a) => a.tipo === "plano" && !a.aprovado), [], "nenhum aviso de plano segue aberto");
+  const { rows: [gravada] } = await banco.consultar("select resultado from esteira_confirmacoes where id = $1", [conf.id]);
+  assert.equal(gravada.resultado, "sim");
+  assert.equal((await eventos(banco, c.numero)).filter((e) => e.tipo === "plano-visto").length, 0);
+  await ate(() => p.chamadas.some((x) => x.etapa === "dev"));
+});
+
+comBanco("pedido noutra conversa, a confirmação leva o plano: a tarefa não está na lista dali, com ou sem outras tarefas", async (t, banco) => {
+  const p = await painelDoChat(t, banco), VAZIA = S(2), COM_OUTRA = S(3);
+  await comPlano(banco, { origem: COM_OUTRA });
+  for (const conversa of [VAZIA, COM_OUTRA]) {
+    const c = await comPlano(banco, { exigePlano: true });
+    writeFileSync(join(pastaDeTrabalho(p.raiz, c.numero), "spec.md"), "# Spec\n\n## Entregas\n\n1. Rota nova\n2. Botão\n");
+    await p.dizer(`aprova o plano da tarefa #${c.numero}`, conversa, async (_, usar) => (await usar("aprovar_plano", { numero: c.numero })).texto);
+    const { tarefas, confirmacoes: [conf] } = await p.get(`/api/esteira/conversa?conversa=${conversa}`), popup = (await p.get(`/api/esteira/card?numero=${c.numero}`)).plano;
+    assert.ok(!tarefas.some((x) => x.numero === c.numero));
+    assert.deepEqual([conf.numero, conf.plano], [c.numero, { partes: ["Rota nova", "Botão"], versao: popup.versao }]);
+    assert.equal((await p.post("/api/esteira/aprovar", { numero: c.numero, versao: conf.plano.versao })).status, 200);
+    assert.deepEqual(await abertas(p, conversa), []);
+  }
+});
+
+comBanco("pedido noutra conversa e o plano mudou: a versão velha é recusada, e o mesmo cartão segue ali com o plano novo; cai quando a tarefa sai da espera", async (t, banco) => {
+  const p = await painelDoChat(t, banco), OUTRA = S(2), c = await comPlano(banco, { exigePlano: true }), spec = join(pastaDeTrabalho(p.raiz, c.numero), "spec.md");
+  const escrever = (...partes) => writeFileSync(spec, `# Spec\n\n## Entregas\n\n${partes.map((x, i) => `${i + 1}. ${x}\n`).join("")}`), aprovar = async (versao) => (await p.post("/api/esteira/aprovar", { numero: c.numero, versao })).status;
+  escrever("Rota nova");
+  await p.dizer(`aprova o plano da tarefa #${c.numero}`, OUTRA, async (_, usar) => (await usar("aprovar_plano", { numero: c.numero })).texto);
+  const [antes] = await abertas(p, OUTRA);
+  escrever("Rota nova", "Botão");
+  assert.equal(await aprovar(antes.plano.versao), 409);
+  const depois = await abertas(p, OUTRA);
+  assert.deepEqual(depois.map((x) => [x.id, x.plano.partes]), [[antes.id, ["Rota nova", "Botão"]]]);
+  assert.notEqual(depois[0].plano.versao, antes.plano.versao); assert.equal((await p.ler(c)).estado, "spec-para-aprovar");
+  // Voltou para a equipe: não há o que aprovar, e o pedido velho não vale para o plano que vier depois.
+  assert.equal((await p.post("/api/esteira/mudar", { numero: c.numero, texto: "troca o botão", etapa: "produto" })).status, 200);
+  assert.deepEqual(await abertas(p, OUTRA), []);
 });
 
 comBanco("sem o número da tarefa a ordem curta pede confirmação, mesmo logo depois do aviso dela", async (t, banco) => {

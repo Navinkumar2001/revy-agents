@@ -82,9 +82,9 @@
 .editor-page .ch-bt:hover{border-color:var(--ink);background:var(--raised)}
 .editor-page .ch-bt.cheio{border-color:var(--ink);background:var(--ink);color:var(--bg)}
 .editor-page .ch-bt.cheio:hover{background:color-mix(in srgb,var(--ink) 88%,var(--bg))}
-/* mandar na main: o único botão com cor do chat, a pedido do dono (DESIGN.md) */
-.editor-page .ch-bt.main{border-color:var(--ok);background:var(--ok);color:var(--bg)}
-.editor-page .ch-bt.main:hover{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 88%,var(--ink))}
+/* mandar na main e aprovar o plano: os únicos botões com cor do chat, a pedido do dono (DESIGN.md) */
+.editor-page .ch-bt.verde{border-color:var(--ok);background:var(--ok);color:var(--bg)}
+.editor-page .ch-bt.verde:hover{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 88%,var(--ink))}
 .editor-page .ch-bt.quieto{min-height:calc(34*var(--p));padding:0;border:0;color:var(--muted);font-weight:500}
 .editor-page .ch-bt.quieto:hover{background:none;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .editor-page .ch-bt:focus-visible{border-radius:99px}

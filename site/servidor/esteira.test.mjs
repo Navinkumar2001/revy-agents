@@ -379,6 +379,28 @@ test('conversa: cada tarefa diz se pode ir para a main e se está indo; a que fo
   assert.deepEqual(r.avisos.filter((a) => a.tipo === 'na-main').map((a) => [a.numero, a.quando]), [[4, '2026-12-10T01:00:00Z']]);
 });
 
+test('conversa: o plano que espera o dono leva a mesma versão que a leitura da tarefa; sem texto na pasta, sem versão', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const linha = (numero, estado = 'spec-para-aprovar') => ({ numero, agente: 'dev', pessoa: 'gustavo', repo: 'gustavocardoso/app', projeto: 'app', titulo: `T${numero}`, pedido: 'x', estado, etapa: 'aprovacao', volta: 1, conversa: UUID, origem: UUID, criado: '2026-12-10T00:00:00Z', atualizado: '2026-12-10T00:00:00Z' });
+  const cards = [linha(1), linha(2), linha(3), linha(4, 'fazendo')];
+  // A fala do dono entra na versão e não está nos tipos que a lista do chat lê: só a leitura de todos os eventos a traz.
+  const falas = [{ id: 8, card: 1, quando: '2026-12-10T01:00:00Z', tipo: 'concluida', dados: { etapa: 'produto' } }, { id: 9, card: 1, quando: '2026-12-10T02:00:00Z', tipo: 'mensagem', dados: { id: 'm1', texto: 'faz azul' } }];
+  const banco = { consultar: async (sql, valores) => ({ rows: SO_EVENTOS(sql) ? falas.filter((e) => (Array.isArray(valores[1]) ? valores[1].includes(e.tipo) : Number(valores[0]) === e.card))
+    : !/from esteira_cards/.test(sql) ? [] : /numero = \$1/.test(sql) ? cards.filter((c) => c.numero === Number(valores[0])) : /origem/.test(sql) ? cards : [] }) };
+  const rotas = criarRotasEsteira({ raiz, banco, claudeCode: {}, esteira: { fase: () => null, comentariosPendentes: async () => [] } });
+  const por = async (n, nome, texto) => { const pasta = join(pastaEsteira(raiz), String(n)); await mkdir(pasta, { recursive: true }); await writeFile(join(pasta, nome), texto); };
+  await por(1, 'spec.md', '# Spec\n\n## Entregas\n\n1. Rota nova\n2. Botão\n'); await por(2, 'design.html', '<p>x</p>');
+  const ler = async () => (await rotas.ler('/api/esteira/conversa', new URLSearchParams({ conversa: UUID }), { dono: 'gustavo' })).tarefas.map((x) => x.plano);
+  const daTarefa = async (n) => (await rotas.ler('/api/esteira/card', new URLSearchParams({ numero: String(n) }), { dono: 'gustavo' })).plano;
+  const [um, dois, tres, quatro] = await ler(), popup = await daTarefa(1);
+  assert.deepEqual(popup.falas.map((f) => /faz azul/.test(f)), [true]);
+  assert.match(popup.versao, /^[0-9a-f]{32}$/);
+  assert.deepEqual(um, { partes: ['Rota nova', 'Botão'], versao: popup.versao });
+  assert.deepEqual([dois, tres, quatro], [{ partes: [] }, { partes: [] }, undefined], 'só a tela, ou nem a pasta: não há texto para aprovar');
+  await por(1, 'decisoes.md', 'Outra coisa.');
+  assert.notEqual((await ler())[0].versao, um.versao); assert.equal((await ler())[0].versao, (await daTarefa(1)).versao);
+});
+
 test('card: devolve etapas, arquivos, pergunta aberta e podeMandarNaMain; sem pasta nada é criado', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gustavocardoso/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'pr-pronta', etapa: 'pr', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };

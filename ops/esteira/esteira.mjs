@@ -3204,8 +3204,9 @@ export function criarEsteira({
   }
 
   // "Mandar na main" é um push e o fechamento da PR: não tem meio seguro. O Parar espera ele acabar (no máximo 2 min) e diz o que houve.
+  // `mandando` cobre também a gravação do "feito", que vem depois da fase: sem ela o Parar lia o card ainda como PR pronta.
   async function pararNaMain(card) {
-    for (let i = 0; i < 1200 && fase(card.numero)?.nome === "main"; i++) await new Promise((ok) => setTimeout(ok, 100));
+    for (let i = 0; i < 1200 && (mandando.has(card.numero) || fase(card.numero)?.nome === "main"); i++) await new Promise((ok) => setTimeout(ok, 100));
     const c = (await lerCard(banco, card.numero)) ?? card;
     await naConversa(c, "assistant", PARADO_NA_MAIN);
     return c;
