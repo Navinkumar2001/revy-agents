@@ -176,7 +176,7 @@ export function casoQuePergunta(toolName, params = {}, dica = null, trabalho = n
 const VERBO_CLARO = inteira("send\\w*", "create", "add", "insert", "append", "reply", "forward", "post", "publish", "upload", "move", "copy", "comment", "merge", "star", "archive", "trash", "untrash", "restore", "rename", "draft", "enviar", "mandar", "criar", "responder", "publicar", "comentar", "mover", "registrar", "lancar", "iniciar", "parar");
 
 /**
- * O mesmo, para a ferramenta que passa sem cartão (precisaDeSim devolveu null): só o agente ligado pergunta por ela. `pagar_boleto` de
+ * O mesmo, para a ferramenta que passa sem cartão (precisaDeSim devolveu null): só o agente ligado pergunta por ela. `pagarboleto` de
  * um MCP do workspace, o botão "Alterar senha". Nome que só lê, ferramenta do próprio brain e botão sem tema passam. Roda em toda
  * chamada, então `dica` aqui é a função, e só lê o disco quando o nome não basta.
  */

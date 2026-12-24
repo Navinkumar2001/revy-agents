@@ -53,6 +53,28 @@ export function destinoDeJanelaNova(alvo, origem) {
   return "nada";
 }
 
+// As duas regras acima em toda janela do app, também nas que o painel abre. Endereço que não é de site nem de email (ms-settings:,
+// search-ms:, file:) não abre nada: o Windows o entregaria a um programa sem perguntar.
+export function guardarNavegacao(conteudo, { origem, abrirFora, janelaNova = {} }) {
+  conteudo.on("will-navigate", (e, alvo) => {
+    const painel = origem();
+    if (!painel || alvo.startsWith("file:") || ficaNaJanela(alvo, painel)) return;
+    e.preventDefault();
+    if (destinoDeJanelaNova(alvo, painel) === "navegador") abrirFora(alvo);
+  });
+  conteudo.setWindowOpenHandler(({ url }) => {
+    const destino = destinoDeJanelaNova(url, origem() ?? "");
+    if (destino === "navegador") abrirFora(url);
+    return destino === "app" ? { action: "allow", overrideBrowserWindowOptions: janelaNova } : { action: "deny" };
+  });
+}
+
+// Microfone, avisos e o resto que o navegador perguntaria: o Electron dá tudo a qualquer página se ninguém responde. Só o painel
+// recebe, e nem ele abre programa do computador (openExternal).
+export function permissaoDaPagina(permissao, { url, principal }, origem) {
+  return permissao !== "openExternal" && principal === true && naOrigemDoPainel(url, origem);
+}
+
 // O Google recusa login em navegador embutido quando vê "Electron" no user agent.
 export function agenteSemElectron(agente) {
   return String(agente).replace(/\s(Electron|revy-desktop|Revy)\/\S+/g, "");

@@ -38,6 +38,8 @@ export const ID_APROVACAO = /^[a-f0-9]{16}$/;
 const ARRISCADO = /\b(envi|send|submit|subm|compr|buy|purchas|checkout|pag(ar|ue|ament)|pay|finaliz|conclu|public|publish|post|apag|exclu|delet|remov|trash|lixeira|confirm|aceit|accept|agree|concord|assin|sign|transfer|place order|pedido|cancel|unsubscribe|descadastr)/i;
 // Verbo de escrita no nome da tool de um MCP externo (Composio, conexões).
 export const ESCRITA = /(^|_)(send|create|delete|update|insert|move|upload|reply|forward|patch|remove|trash|share|add|edit|post|publish|write|copy|rename|archive|modify|set|replace|batch|import|lancar|lançar|criar|editar|apagar|registrar|atualizar|excluir|enviar)(_|$)/i;
+// O que gasta, apaga ou mexe em acesso e não está em ESCRITA: `pagar_boleto` de um MCP do workspace passava sem o "sim".
+const ACAO_FORTE = /(^|_)(pagar|comprar|transferir|cobrar|emitir|estornar|reembolsar|agendar|cancelar|deletar|remover|limpar|zerar|revogar|conceder|redefinir|trocar|alterar|mudar|esvaziar|pay|buy|cancel|purge|wipe|destroy|drop|truncate|revoke|grant|reset)(_|$)|^(purchase|place_order|charge|refund|transfer|withdraw|execute|exec)(_|$)/i;
 // Regra de leitura da Composio, offline e determinística: o slug tem verbo de leitura e nenhum de escrita
 // (ESCRITA acima, mais os verbos abaixo). Na dúvida, recusa.
 const LEITURA = /(^|_)(get|list|fetch|find|search|read|retrieve|query|describe|lookup|count|view)(_|$)/i;
@@ -194,6 +196,11 @@ export function fraseDaTool(nome) {
 const NAVEGADOR_LIVRE = new Set(["navigate", "navigate_back", "navigate_forward", "reload", "snapshot", "find", "take_screenshot", "click", "hover", "type",
   "press_key", "select_option", "check", "uncheck", "fill_form", "handle_dialog", "wait_for", "tabs", "close", "resize", "console_messages", "network_requests", "network_request"]);
 
+// `element` é opcional no Playwright MCP, e a regra do clique lê só ele: sem o nome, "Comprar" passava calado. Quem corrige é o agente,
+// clicando de novo com o nome; a pessoa não vê pergunta a mais. Devolve o motivo, ou null.
+export const cliqueSemNome = (toolName, params) => (toolName === "playwright__browser_click" && !String(params?.element ?? "").trim()
+  ? "Não cliquei: faltou dizer em quê. Clique de novo com o campo element, com o nome do botão ou link como está escrito na página." : null);
+
 // null quando a tool passa direto; senão o que o cartão mostra: { titulo, onde, detalhes: [[rótulo, valor]] }.
 export function precisaDeSim(toolName, params = {}) {
   const nome = String(toolName ?? "");
@@ -224,7 +231,7 @@ export function precisaDeSim(toolName, params = {}) {
   }
   // Na Composio, tudo que não é leitura pede "sim" na conversa, mesmo sem verbo de ESCRITA no nome.
   const composio = /^composio(_|$)/i.test(servidor);
-  if (composio ? ehLeituraComposio(tool) : !ESCRITA.test(tool)) return null;
+  if (composio ? ehLeituraComposio(tool) : !ESCRITA.test(tool) && !ACAO_FORTE.test(tool)) return null;
   const onde = composio ? appDaComposio(servidor, tool) : ondeDoMcp(servidor, tool);
   return { titulo: perguntaDaAcao(tool, p, onde, composio), onde, detalhes: detalhesDoMcp(nome, p, { conta: /^composio_[a-z0-9-]+$/i.test(servidor) }) };
 }
@@ -469,7 +476,7 @@ export async function semPerguntar(registro, { entrada, pessoas, raiz, quemEsper
   return livre;
 }
 
-// O cartão da chamada que passaria sem nenhum e que, com o agente ligado, cai num dos três casos: `pagar_boleto` de um MCP do workspace,
+// O cartão da chamada que passaria sem nenhum e que, com o agente ligado, cai num dos três casos: `pagarboleto` de um MCP do workspace,
 // o botão "Alterar senha". null: segue como sempre. `navegadorSemCartao`: no Claude Code o navegador não pede "sim", nem no que tem cartão.
 export async function simDoTema({ entrada, raiz, quemEspera, autonomia, toolName, params = {}, sessao, navegadorSemCartao = false }) {
   const sim = precisaDeSim(toolName, params);
@@ -490,7 +497,8 @@ export async function simDoTema({ entrada, raiz, quemEspera, autonomia, toolName
 export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerAgentes, raiz, chaveDaSessao, viaDaSessao, destinoDaChave, quemEspera, autonomia = null, daRotina = false, chamada }, agora = Date.now()) {
   // Sem entrada não há de quem é o pedido: lança antes de gravar, e o plugin bloqueia com "Não consegui registrar…".
   if (typeof entrada !== "string" || !entrada) throw new Error("avaliarChamada: chamada sem entrada do agente");
-  const aprovador = aprovadorDe(pessoas, entrada);
+  const aprovador = aprovadorDe(pessoas, entrada), semNome = cliqueSemNome(chamada?.toolName, chamada?.params);
+  if (semNome) return { passa: false, recusa: semNome, aprovador };
   const pessoa = pessoaDaEntrada(entrada);
   let conversa = null, via = null, canal = chamada?.canal ?? null, destino = chamada?.destino ?? null;
   // Sessão aberta por delegação (de qualquer entrada, a Revy inclusive): a chave da conversa de quem começou a corrente,
@@ -537,7 +545,7 @@ async function conferirUma(registro, { agente, chave, sessao, toolName, params, 
   }
   const pendente = daConversa.find((r) => r.estado === "pendente" && mesmoEnvio(r));
   if (pendente) return { passa: false, nova: false, aprovacao: pendente };
-  const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...(cron ? { cron } : {}), ...(conversa ? { conversa } : {}), ...(conversa && via ? { via } : {}), ...(aprovador ? { aprovador } : {}), ...sim, ...(ofereceSempre && !aprovador ? { sempre: true, conta: ofereceSempre } : {}), criado: agora, expira: agora + VALIDADE_MS, estado: "pendente", decidido: null });
+  const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...(cron ? { cron } : {}), ...(conversa ? { conversa } : {}), ...(conversa && via ? { via } : {}), ...(aprovador ? { aprovador } : {}), ...sim, ...(ofereceSempre && !aprovador ? { sempre: true, conta: ofereceSempre } : {}), ...(!cron && !aprovador && (canal === "telegram" || canal === "whatsapp") ? { perguntado: null } : {}), criado: agora, expira: agora + VALIDADE_MS, estado: "pendente", decidido: null });
   return { passa: false, nova: true, aprovacao: r };
 }
 
@@ -633,6 +641,12 @@ export async function vencerPedidosDoHook(registro, rotinas, agora = Date.now())
   }
   return n;
 }
+// A pergunta deste pedido acabou de sair no canal (o plugin chama na entrega). O "sim" escrito vale para a última que saiu:
+// `perguntado: null` é o pedido que ainda não foi mostrado, e o texto que saiu no lugar dele é do agente, não a pergunta.
+export async function marcarPerguntado(registro, id, agora = Date.now()) {
+  const r = await lerAprovacao(registro, id);
+  return r?.estado === "pendente" ? registro.trocar({ ...r, perguntado: agora }, "pendente") : false;
+}
 // O "sim" do Telegram: o pedido desta conversa (da Revy, ou de um agente dela que nasceu nesta conversa) e, sem ele, o pedido
 // de rotina mais recente da pessoa (a rotina grava o pedido na entrada em que roda, que pode ser a de um agente). Na conversa
 // com o bot de um agente (entrada pessoa--agente), só o pedido de rotina dessa mesma entrada: o "sim" ali não decide o da Revy.
@@ -642,9 +656,12 @@ export async function alvoDoSim(registro, agente, chave, agora = Date.now(), tex
   const abertos = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && !r.aprovador && r.tipo !== "review");
   const daConversa = abertos.filter((r) => (r.agente === agente && r.chave === chave) || (r.conversa && r.conversa === chave && pessoaDaEntrada(r.agente ?? "") === pessoa));
   // Pedido de mensagem do WhatsApp pessoal: com outro aberto na conversa, ou vindo de rotina, o "sim" escrito não diz qual. Só o painel decide.
-  if (daConversa.length > 1 && daConversa.at(-1).envio) return null;
+  const mostrados = daConversa.filter((r) => r.perguntado !== null).sort((a, b) => (a.perguntado ?? a.criado) - (b.perguntado ?? b.criado));
+  if (daConversa.length > 1 && (daConversa.at(-1).envio || mostrados.at(-1)?.envio)) return null;
+  // Pedido aberto aqui cuja pergunta não saiu: o "sim" foi dado a outro texto. Vai ao agente, que repete a chamada e a pergunta sai.
+  if (daConversa.length && !mostrados.length) return null;
   const daEntrada = String(agente ?? "").includes("--") ? (r) => r.agente === agente : (r) => pessoaDaEntrada(r.agente ?? "") === pessoa;
-  const alvo = daConversa.at(-1) ?? abertos.filter((r) => r.cron && !r.envio && r.tipo !== "review" && daEntrada(r)).at(-1) ?? null;
+  const alvo = mostrados.at(-1) ?? abertos.filter((r) => r.cron && !r.envio && r.tipo !== "review" && daEntrada(r)).at(-1) ?? null;
   // Comando de shell da rotina por evento (hook; o texto do comando vem de terceiro): só "sim" ou "não" (yes, no) exatos, e só se for
   // o único pedido aberto da pessoa. "ok", "s", "👍" dados a outra pergunta não o decidem; sem texto, não decide.
   // E só SIM_DO_HOOK_MS depois de a pergunta dele ter saído ao dono (o executor marca `avisadoAoDono`): um "sim" que chega

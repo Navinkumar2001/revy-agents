@@ -410,7 +410,9 @@ export default {
     const resumosEmTroca = (globalThis[Symbol.for("brain.resumos-em-troca")] ??= new Map());
     api.on("reply_payload_sending", async (ev = {}, ctx = {}) => {
       try {
-        const texto = (await troca).tirar({ sessao: ev.sessionKey ?? ctx.sessionKey, numeros: [ctx.conversationId, ctx.senderId], kind: ev.kind });
+        const saiu = (await troca).retirar({ sessao: ev.sessionKey ?? ctx.sessionKey, numeros: [ctx.conversationId, ctx.senderId], kind: ev.kind }), texto = saiu?.texto ?? null;
+        // O "sim" escrito decide a pergunta que saiu. Sem a marca (banco fora), ele vai ao agente e a pergunta sai de novo.
+        if (saiu?.id) try { const a = await aprovacao; await a.marcarPerguntado(a.registro, saiu.id); } catch (e) { api.logger?.warn?.(`brain-tetos: a pergunta saiu sem a marca: ${e?.message}`); }
         // Última fala do bot foi a oferta de guardar como skill (e não uma pergunta de aprovação): o próximo "sim" é dela.
         // Só no Telegram direto: o painel não passa pelo before_agent_reply e a marca nunca sairia do mapa.
         const sessaoDaOferta = ev.sessionKey ?? ctx.sessionKey;
@@ -451,6 +453,8 @@ export default {
         return undefined;
       }
       try {
+        const semNome = a.cliqueSemNome(ev.toolName, ev.params);
+        if (semNome) { marcarBarrado(ctx, ev); return { block: true, blockReason: semNome }; }
         // brain__rodar com script de nível 3 ainda não liberado pede "sim"; níveis 1 e 2 passam.
         const simRodar = a.ehRodar(ev.toolName) ? a.scripts.simDoScript(WORKSPACE, ev.params?.skill, ev.params?.acao, ev.params?.entrada) : null;
         const dl = await delegacao, quemEspera = dl?.quemEspera ?? (() => null);
@@ -502,7 +506,10 @@ export default {
         }
         if (r.nova) avisarPorPush(a, a.pessoaDe(ctx), r.aprovacao);
         // Pedido novo ou ainda aberto: a mensagem do agente vira a pergunta nos dois casos.
-        if (destino?.chat) try { (await troca).guardar(chave(ctx), destino.chat, canal === "whatsapp" ? a.perguntaDoWhatsApp(r.aprovacao) : a.perguntaDoTelegram(r.aprovacao)); } catch { /* sem troca: sai o texto do agente */ }
+        // Chamado por outro agente, a resposta que leva a pergunta é a da conversa de quem começou a corrente.
+        const { conversa: origem, canal: canalDaOrigem, destino: chatDaOrigem } = r.aprovacao;
+        const onde = destino?.chat ? { chave: chave(ctx), canal, chat: destino.chat } : origem && chatDaOrigem?.chat ? { chave: origem, canal: canalDaOrigem, chat: chatDaOrigem.chat } : null;
+        if (onde) try { (await troca).guardar(onde.chave, onde.chat, onde.canal === "whatsapp" ? a.perguntaDoWhatsApp(r.aprovacao) : a.perguntaDoTelegram(r.aprovacao), { id: r.aprovacao.id }); } catch { /* sem troca: sai o texto do agente */ }
         // "Não fiz" vai à conversa onde a pessoa responde: na sessão aberta por outro agente, a da origem da corrente
         // (r.aprovacao.conversa, com canal e destino dela), pelo bot daquela conversa.
         const aviso30 = a.avisoDoNaoFiz(r.aprovacao, { chave: ctx.sessionKey, canal, destino });

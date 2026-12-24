@@ -7,7 +7,7 @@ import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipc
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, calarAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, guardarNavegacao, permissaoDaPagina, agenteSemElectron, enderecoDoAviso, calarAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao } from "./logica.mjs";
 import { conferirPrimeiraAbertura, pastaPadrao, trocarDeModo, voltaAoLocal } from "./local/logica-local.mjs";
 import { criarModoLocal, limparSobrasDoLocal } from "./local/modo-local.mjs";
 import { entrarComBilhete } from "./local/sessao.mjs";
@@ -61,6 +61,7 @@ app.userAgentFallback = agenteSemElectron(app.userAgentFallback);
 // Botão direito em qualquer página do app (a janela principal, as que ela abre e as telas locais): Copiar, Colar, Recortar,
 // Selecionar tudo e Copiar link, só os que valem ali (logica.mjs, itensDoMenuDeContexto).
 app.on("web-contents-created", (_e, conteudo) => {
+  guardarNavegacao(conteudo, { origem: () => lerConfig().endereco, abrirFora: (url) => shell.openExternal(url), janelaNova: { autoHideMenuBar: true, icon: icone() } });
   conteudo.on("context-menu", (_ev, params) => {
     const itens = itensDoMenuDeContexto(params);
     if (!itens.length) return;
@@ -79,6 +80,7 @@ function iniciar() {
   process.env.REVY_IDIOMA = globalThis.RevyTextos.usar(["pt", "en"].includes(process.env.REVY_IDIOMA) ? process.env.REVY_IDIOMA : globalThis.RevyTextos.idiomaDe(app.getPreferredSystemLanguages()[0] ?? app.getLocale()));
   if (process.platform === "win32") app.setAppUserModelId("com.revy.desktop");
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuDaAplicacao(MAC)));
+  session.defaultSession.setPermissionRequestHandler((_c, permissao, devolver, d) => devolver(permissaoDaPagina(permissao, { url: d.requestingUrl, principal: d.isMainFrame }, lerConfig().endereco)));
   criarJanela();
   criarBandeja();
   if (!globalShortcut.register(ATALHO, alternar)) console.warn(`atalho ${ATALHO} já está em uso`);
@@ -247,20 +249,6 @@ function criarJanela() {
   });
 
   const conteudo = janela.webContents;
-  conteudo.on("will-navigate", (e, alvo) => {
-    const origem = lerConfig().endereco;
-    if (!origem || alvo.startsWith("file:")) return;
-    if (!ficaNaJanela(alvo, origem)) {
-      e.preventDefault();
-      shell.openExternal(alvo);
-    }
-  });
-  conteudo.setWindowOpenHandler(({ url }) => {
-    const destino = destinoDeJanelaNova(url, lerConfig().endereco ?? "");
-    if (destino === "navegador") shell.openExternal(url);
-    if (destino !== "app") return { action: "deny" };
-    return { action: "allow", overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: icone() } };
-  });
   conteudo.on("did-fail-load", (_e, codigo, _descricao, alvo, principal) => {
     if (!principal || codigo === -3) return; // -3: navegação cancelada, não é erro
     janela.loadFile(join(aqui, "paginas", "erro.html"), { query: { endereco: alvo, idioma: process.env.REVY_IDIOMA } });

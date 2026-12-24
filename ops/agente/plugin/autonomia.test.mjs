@@ -71,6 +71,8 @@ async function claude(ws, banco, para, { slug = "GMAIL_SEND_EMAIL", tool = `mcp_
   }
 }
 
+// A resposta do turno sai com a pergunta do pedido no lugar do texto: só depois dela o "sim" escrito decide.
+const respondeu = ["reply_payload_sending", {}, { kind: "final", sessionKey: zap.sessionKey, payload: { text: "Posso?" } }];
 const rotinaDe = (ws, ...ids) => writeFileSync(join(ws, "config", "crons.json"), JSON.stringify(ids.map((id) => ({ id, pessoa: "ana", agente: AG, horario: "0 8 * * *", titulo: "x", prompt: "x" }))));
 const ligar = (banco, agente = AG) => naTabela(async () => banco).ligar({ agente, nascido: "" }, "ana");
 const usos = async (banco) => (await banco.consultar("select alvo, resultado, passou, conta, destino, chamada from registro_uso order by id")).rows;
@@ -126,11 +128,11 @@ test("Telegram: \"sempre deixar\" libera a ação só deste agente, com aviso no
   const banco = await bancoDeTeste(t, { migrado: true }), ws = montar(t);
   const ev = envio("maria@x.com");
   assert.deepEqual(gateway(ws, banco, [
-    ["before_tool_call", zap, mais(ev, "um")], ["before_agent_reply", zap, { cleanedBody: "sim" }], ["before_tool_call", zap, mais(ev, "um")], ["after_tool_call", zap, mais(ev, "um")],
-    ["before_tool_call", zap, ev], ["after_tool_call", zap, { ...ev, error: "barrada" }], ["before_agent_reply", zap, { cleanedBody: "sempre deixar" }], ["before_tool_call", zap, ev], ["after_tool_call", zap, ev],
+    ["before_tool_call", zap, mais(ev, "um")], respondeu, ["before_agent_reply", zap, { cleanedBody: "sim" }], ["before_tool_call", zap, mais(ev, "um")], ["after_tool_call", zap, mais(ev, "um")],
+    ["before_tool_call", zap, ev], ["after_tool_call", zap, { ...ev, error: "barrada" }], respondeu, ["before_agent_reply", zap, { cleanedBody: "sempre deixar" }], ["before_tool_call", zap, ev], ["after_tool_call", zap, ev],
     ["before_tool_call", zap, mais(ev, "outro")], ["after_tool_call", zap, mais(ev, "outro")],
     ["before_tool_call", { ...zap, jobId: "j1", trigger: "cron", runId: "r9", sessionId: "s-cron" }, mais(ev, "rotina")],
-  ]), [true, false, false, false, true, false, false, false, false, false, false, true]);
+  ]), [true, false, false, false, false, true, false, false, false, false, false, false, false, true]);
   assert.deepEqual((await banco.consultar("select agente, conta, acao, por from autonomia_sempre")).rows, [{ agente: AG, conta: "ca_gmail", acao: "composio__gmail_send_email", por: "ana" }]);
   assert.deepEqual((await usos(banco)).filter((u) => u.resultado === "ok").map((u) => [u.passou, u.conta]), [["aprovado", "Pessoal"], ["sempre", "Pessoal"], ["sempre", "Pessoal"]]);
   assert.match(lerAvisos(ws).avisos[0].titulo, /Zq não pergunta mais/);
@@ -182,13 +184,13 @@ test("G1: ligado, nome colado que o OpenClaw entrega em minúsculas pede; MCP se
   const pedem = ["sendPayment", "createOrder", "trocarSenha", "updatePermissions", "batchDelete"].map((n) => normalizado(`loja__acao_${n}`, { valor: 5 }));
   const semCartao = ["loja__pagar_boleto", "loja__pagarBoleto", "loja__trocarSenha"].map((n) => normalizado(n, { valor: 5 })), passam = ["loja__acao_sendMessage", "loja__getPayment", "loja__listar_boletos"].map((n) => normalizado(n));
   const passos = [...pedem, ...semCartao, ...passam].map((ev) => ["before_tool_call", painel, ev]);
-  assert.deepEqual(gateway(ws, banco, passos), [true, true, true, true, true, false, false, false, true, false, false]);
+  assert.deepEqual(gateway(ws, banco, passos), [true, true, true, true, true, true, false, false, true, false, false]);
   await ligar(banco);
   assert.deepEqual(gateway(ws, banco, passos), [true, true, true, true, true, true, true, true, false, false, false]);
   const p = (await pedidos(banco)).find((x) => x.tool === "loja__pagar_boleto");
   assert.equal(p.estado, "pendente"); assert.match(p.titulo, /pagar boleto/);
   // O "sim" vale para a mesma chamada, uma vez.
-  assert.deepEqual(gateway(ws, banco, [["before_tool_call", zap, normalizado("loja__pagar_boleto", { valor: 9 })], ["before_agent_reply", zap, { cleanedBody: "sim" }], ["before_tool_call", zap, normalizado("loja__pagar_boleto", { valor: 9 })], ["before_tool_call", zap, normalizado("loja__pagar_boleto", { valor: 9 })]]), [true, false, false, true]);
+  assert.deepEqual(gateway(ws, banco, [["before_tool_call", zap, normalizado("loja__pagar_boleto", { valor: 9 })], respondeu, ["before_agent_reply", zap, { cleanedBody: "sim" }], ["before_tool_call", zap, normalizado("loja__pagar_boleto", { valor: 9 })], ["before_tool_call", zap, normalizado("loja__pagar_boleto", { valor: 9 })]]), [true, false, false, false, true]);
 });
 test("M1: desligado, um botão com texto repetido não trava o gateway", { skip: semBanco, timeout: 60000 }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true }), ws = montar(t), i = Date.now();
