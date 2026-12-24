@@ -77,6 +77,10 @@ comBanco("a página reaberta mostra a tarefa logo depois da resposta que a criou
   assert.ok(falas.every((f, i) => Number.isFinite(f.quando) && f.quando >= (falas[i - 1]?.quando ?? 0)), JSON.stringify(falas));
   const [criada] = marcosDaConversa((await p.get(`/api/esteira/conversa?conversa=${CHAT}`)).avisos);
   assert.equal(falas[lugarDoMarco(criada, falas)]?.texto, "Criei a tarefa.");
+  // O que ela espera do dono, ou o trabalho que anda, também: a conversa segue embaixo.
+  const { agora, tarefas: [t1] } = await p.get(`/api/esteira/conversa?conversa=${CHAT}`);
+  assert.ok(Math.abs(Date.parse(agora) - Date.now()) < 5000);
+  assert.equal(falas[lugarDoMarco({ tipo: "ponta", quando: Date.parse(t1.desde) }, falas)]?.texto, "Criei a tarefa.", JSON.stringify([t1.estado, t1.desde, falas]));
 });
 
 comBanco("chat desligado: a troca é gravada como sempre, sem hora", async (t, banco) => {

@@ -3668,7 +3668,7 @@ function virarFala(id, x) {
   else if (vivo?.isConnected && vivo.parentNode === el.parentNode && el.compareDocumentPosition(vivo) & Node.DOCUMENT_POSITION_PRECEDING) mover(() => vivo.before(el));
 }
 // A fala seguinte, sem contar a hora entre falas nem o que o chat das tarefas põe entre elas.
-function proximaFala(el) { let n = el.nextElementSibling; while (n?.matches('.cv-quando, .ch-criadas, .ch-nota')) n = n.nextElementSibling; return n; }
+function proximaFala(el) { let n = el.nextElementSibling; while (n?.matches('.cv-quando, .ch-criadas, .ch-nota, .ch-main, .ch-ponta')) n = n.nextElementSibling; return n; }
 // O Esc valeu no Claude Code: ele corta o passo e lê já. A mensagem fica onde ele a leu, como no passo `lida` (que vem depois).
 function ouvindoNoMeio(id) {
   for (const x of esperandoNoMeio(id)) { x.parou = true; x.lida = true; emCurso.get(id)?.passos?.ler?.(x.id); virarFala(id, x); }
@@ -4272,9 +4272,9 @@ function mostrarFila(abrir) {
 // A ponta do card (pergunta, avisos, ações) e a fila ficam sempre depois da última mensagem. O que entra depois da ponta vai
 // para antes dela e a fila volta para o fim.
 new MutationObserver((mudancas) => {
-  const raiz = $('conversa'), ponta = $('esteira-ponta'), lista = $('fila-envio'); // a ponta do chat das tarefas vem entre as duas
+  const raiz = $('conversa'), ponta = $('esteira-ponta'), lista = $('fila-envio');
   for (const m of mudancas) for (const n of m.addedNodes) {
-    if (n === ponta || n === lista || n === tarefas.ponta || n.parentNode !== raiz) continue;
+    if (n === ponta || n === lista || n.parentNode !== raiz) continue;
     if (ponta.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) raiz.insertBefore(n, ponta);
   }
   if (lista.nextElementSibling) raiz.append(lista);
@@ -4350,7 +4350,9 @@ async function adotarAndamento(lido = null) {
     // Etapa da esteira rodando: só os passos ao vivo. O texto de `andamento` é o prompt da etapa, não uma fala da pessoa.
     if (t.card !== undefined) { adotarEtapa(t); continue; }
     // O servidor já manda só o texto do dono; a marca sai aqui também, para nada da instrução do painel virar fala dele.
-    const pergunta = { role: 'user', texto: semFormatoDoPainel(t.texto), skill: typeof t.skill === 'string' ? t.skill : undefined, anexos: anexosValidos((t.anexos ?? []).map(nome => ({ nome }))) };
+    // Com a hora em que ela foi feita: sem hora, a pergunta ia para cima de tudo o que a conversa já tinha (os cartões das tarefas).
+    const comecou = new Date(t.desde ?? NaN).getTime();
+    const pergunta = { role: 'user', texto: semFormatoDoPainel(t.texto), skill: typeof t.skill === 'string' ? t.skill : undefined, anexos: anexosValidos((t.anexos ?? []).map(nome => ({ nome }))), ...(comecou > 0 && { quando: comecou }) };
     let entrada = hist.itens.find(e => e.id === id);
     // Modelo, esforço, conta e projeto do turno que está rodando: sem eles a conversa reabria no padrão (primeiro turno,
     // ainda fora do banco) ou na escolha antiga (o banco só grava a nova quando o turno acaba).

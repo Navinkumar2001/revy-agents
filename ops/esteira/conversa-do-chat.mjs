@@ -1,6 +1,6 @@
 // As tarefas de uma conversa do chat do Desenvolvedor e os avisos que voltam para ela, prontos para a tela. Nada disto acorda o modelo
 // nem é escrito na conversa: sai do card e do diário de eventos dele, então um reinício não repete nem perde aviso.
-// Um aviso por fato: a tarefa criada, a dúvida, o plano para aprovar, a PR pronta, a que o dono mandou para a main e o que travou. Devolvida pela revisão não é aviso:
+// Um aviso por fato: a tarefa criada, a dúvida, o plano para aprovar, a PR pronta, a que entrou na main e o que travou. Devolvida pela revisão não é aviso:
 // aparece só na etapa da tarefa. Funções puras.
 import { emAndamento } from "./progresso.mjs";
 
@@ -30,6 +30,18 @@ export function acaoDe(card, { pergunta = null, parado = false, decidir = false,
   return null;
 }
 
+// O que faz a tarefa parar e esperar o dono, e o que a põe para andar de novo.
+const PARA = ["fato", "pergunta"], ANDA = ["resposta", "pergunta-expirou", "aprovado", "retomado", "volta", "etapa"];
+// Desde quando a tarefa está assim, para a conversa pôr na ordem do tempo o pedido dela e a linha do que anda: quando ela pediu o que
+// espera do dono (`acao`), ou quando voltou a andar. Trocar de etapa sozinha não muda a hora.
+export function desdeQuando(card, eventos, { acao = null, avisos = [] } = {}) {
+  const ultimo = (...tipos) => eventos.findLast((e) => tipos.includes(e.tipo))?.quando;
+  if (acao?.tipo === "responder") return avisos.findLast((a) => a.tipo === "duvida" && a.aberto)?.quando ?? card.atualizado ?? null;
+  if (acao) return (acao.tipo === "comentario" ? ultimo("comentario-terceiro") : acao.tipo === "conferir" ? ultimo("entrou", "main") : ultimo("fato")) ?? card.atualizado ?? null;
+  const parou = eventos.findLastIndex((e) => PARA.includes(e.tipo));
+  return (parou < 0 ? null : eventos.slice(parou + 1).find((e) => ANDA.includes(e.tipo))?.quando ?? card.atualizado) ?? card.criado ?? null;
+}
+
 const DO_FATO = { "spec-para-aprovar": "plano", "pr-pronta": "pr-pronta", travou: "travou" };
 const textoDasPerguntas = (e) => JSON.stringify((e.dados?.perguntas ?? []).map((p) => p?.question));
 
@@ -38,7 +50,7 @@ const textoDasPerguntas = (e) => JSON.stringify((e.dados?.perguntas ?? []).map((
 export function avisosDoCard(card, eventos, { pergunta = null, limpar = (t) => t } = {}) {
   const base = { numero: card.numero, titulo: card.titulo };
   const avisos = [{ ...base, id: `criada-${card.numero}`, tipo: "criada", quando: card.criado ?? null, aberto: false }];
-  let etapa = null;
+  let etapa = null, naMain = null;
   const ultimoFato = eventos.findLast((e) => e.tipo === "fato");
   const respostas = new Map(eventos.filter((e) => e.tipo === "resposta").map((e) => [e.dados?.id, { ...e.dados, quando: e.quando }]));
   for (const e of eventos) {
@@ -52,7 +64,13 @@ export function avisosDoCard(card, eventos, { pergunta = null, limpar = (t) => t
       else avisos.push({ ...base, id: `duvida-${e.dados.id}`, tipo: "duvida", quando: e.quando, papel: papel(etapa ?? "grill"), chave: textoDasPerguntas(e), ...dela });
     }
     if (e.tipo === "aprovado") { const plano = avisos.findLast((a) => a.tipo === "plano"); if (plano) Object.assign(plano, { aprovado: true, fechado: e.quando }); }
-    if (e.tipo === "main") avisos.push({ ...base, id: `main-${e.id}`, tipo: "na-main", quando: e.quando, aberto: false });
+    // Um por merge, venha do botão, da conversa ou do GitHub. O Mandar na main grava os dois eventos; a tarefa antiga só tem o `main`.
+    if ((e.tipo === "main" || e.tipo === "entrou") && !naMain) {
+      naMain = { ...base, id: `main-${e.id}`, tipo: "na-main", quando: e.quando, aberto: false, pr: avisos.findLast((a) => a.pr)?.pr ?? card.pr ?? null };
+      avisos.push(naMain);
+    }
+    if (e.tipo === "no-ar" && naMain) naMain.noAr = true;
+    if (e.tipo === "fato" && e.dados?.estado === "pr-pronta") naMain = null; // outra PR, outro merge
     const tipo = e.tipo === "fato" ? DO_FATO[e.dados?.estado] : null;
     if (tipo) {
       avisos.push({ ...base, id: `fato-${e.id}`, tipo, quando: e.quando, aberto: e === ultimoFato && card.estado === e.dados.estado,

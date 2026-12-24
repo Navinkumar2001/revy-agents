@@ -34,6 +34,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   `contagemDosCards`. `caminhoDoCard` tira as etapas do card do `seguinte`, em grupos (duas juntas são um grupo). Funções puras.
 - `tempo.mjs`: a faixa do que falta (`tempoDoCard`), o que um card terminado ensina (`perfilDoCard`) e os pesos da barra (`pesosDe`).
   `medir-tempo.mjs` compara previsto e real no banco (só lê): `BRAIN_WORKSPACE=<workspace> node ops/esteira/medir-tempo.mjs`.
+- `relato.mjs`: o que o chat conta de uma tarefa (`relatoDoCard`, no `tarefa_ver`): a situação e há quanto tempo, o trabalho de cada etapa, as devoluções e o modo. Função pura.
 - `cards.mjs`: cards e diário de eventos no Postgres (`esteira_cards`, `esteira_eventos`). Toda função recebe o `banco` primeiro.
 - `freios.mjs`: `avaliarVolta` decide se o card segue, passa ou trava (mesma falha, sem progresso, número de voltas).
 - `checagem.mjs`: roda o comando de checagem do repo depois de cada volta do Dev, com teto de tempo.
@@ -59,7 +60,8 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   versão que o popup mostrou à pessoa (evento `plano-visto`). O Aprovar guarda o texto das instruções do projeto no evento `aprovado`: no card do
   chat, o Dev, quem confere e a checagem leem essa cópia (`instrucoesDaEtapa`), e o que mudar depois só vale para a próxima tarefa.
 - `fala-do-dono.mjs`: o atalho, quando a mensagem inteira do dono é uma ordem curta (`ordemCurta`). Função pura.
-- `conversa-do-chat.mjs`: o que a conversa mostra de cada card: papel (`papeisDe`), ação aberta (`acaoDe`) e avisos (`avisosDoCard`). Funções puras.
+- `conversa-do-chat.mjs`: o que a conversa mostra de cada card: papel (`papeisDe`), ação aberta (`acaoDe`), desde quando (`desdeQuando`, que a
+  troca de etapa não muda) e avisos (`avisosDoCard`). Funções puras.
 - Rotas do painel: `site/servidor/esteira.mjs` (`/api/esteira/*`), só montam respostas; quem decide é `criarEsteira`.
 
 ## Invariantes

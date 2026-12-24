@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COLUNAS, agoraNaTrilha, colunaDaTarefa, decisoesEmLista, desdeQuando, faixaDeTempo, fraseDaTarefa, lugarNaFila, papeisDaTarefa, perguntaCurta, prDaTarefa, tamanhoDaTarefa, tokensDaTarefa, trilhaDaTarefa } from './tarefa-forma.mjs';
+import { COLUNAS, agoraNaTrilha, colunaDaTarefa, decisoesEmLista, desdeQuando, faixaDeTempo, fraseDaTarefa, lugarNaFila, papeisDaTarefa, perguntaCurta, prDaTarefa, quemEntregou, tamanhoDaTarefa, tokensDaTarefa, trilhaDaTarefa } from './tarefa-forma.mjs';
 
 const p = (...ids) => ids.map((id) => ({ id }));
 
@@ -19,6 +19,8 @@ test('com o dono, a tarefa mostra quem a entregou; na fila e pronta, ninguém', 
   assert.deepEqual(papeisDaTarefa({ estado: 'pr-pronta', entregou: 'review', papeis: [] }), ['reviewer']);
   assert.deepEqual(papeisDaTarefa({ estado: 'pr-pronta', entregou: 'qa', papeis: [] }), ['qa']);
   assert.deepEqual(papeisDaTarefa({ estado: 'pr-pronta', entregou: null, papeis: [] }), ['dev']);
+  // Terminada, o rosto dela: quem a entregou ou, cancelada antes disso, quem estava com ela.
+  assert.deepEqual([quemEntregou({ estado: 'feito', entregou: 'review', etapa: 'pr' }), quemEntregou({ estado: 'feito', entregou: null, etapa: 'pr' }), quemEntregou({ estado: 'cancelado', entregou: null, etapa: 'design' })], ['reviewer', 'dev', 'designer']);
   assert.deepEqual(papeisDaTarefa({ estado: 'fazendo', papeis: p('reviewer', 'seguranca', '__proto__') }), ['reviewer', 'seguranca']);
   assert.deepEqual(papeisDaTarefa({ estado: 'na-fila', papeis: p('dev') }), []);
 });
@@ -63,7 +65,8 @@ test('a trilha: esperando a aprovação o anel é do Plano e a Tela já está fe
 
 test('tokens, PR e decisões', () => {
   const g = (entrada, cacheLido = 0) => ({ entrada, cacheLido, cacheEscrito: 0, saida: 0 });
-  assert.deepEqual([g(999), g(12_400), g(1_000_000), g(120_000, 1_780_000), null, { entrada: 1 }].map(tokensDaTarefa), ['999', '12 mil', '1 mi', '1,9 mi', null, null]);
+  assert.deepEqual([g(999), g(12_400), g(1_000_000), g(120_000, 1_780_000), null, { entrada: 1 }].map((x) => tokensDaTarefa(x)?.novos), ['999', '12 mil', '1 mi', '120 mil', undefined, undefined]);
+  assert.deepEqual([g(40_000, 919_000), g(5)].map((x) => tokensDaTarefa(x).relidos), ['919 mil', null], 'o relido do cache não entra na soma');
   assert.deepEqual(prDaTarefa('https://github.com/a/b/pull/12'), { numero: 12, url: 'https://github.com/a/b/pull/12' });
   for (const u of [null, 'javascript:alert(1)', 'http://github.com/a/b/pull/1', 'https://github.com.x.io/a/b/pull/1', 'https://github.com/a/b/issues/1']) assert.equal(prDaTarefa(u), null);
   assert.deepEqual(decisoesEmLista('# Decisões\n- **Uma** `só`\n2. Outra\ntexto\n<!-- esteira {} -->'), ['Uma só', 'Outra']); assert.deepEqual(decisoesEmLista('só texto'), []);

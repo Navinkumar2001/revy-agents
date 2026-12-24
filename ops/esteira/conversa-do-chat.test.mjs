@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { acaoDe, avisosDoCard, papeisDe } from "./conversa-do-chat.mjs";
+import { acaoDe, avisosDoCard, desdeQuando, papeisDe } from "./conversa-do-chat.mjs";
 
 const card = (mais = {}) => ({ numero: 12, titulo: "Arruma o login", criado: "2026-12-23T10:00:00Z", estado: "fazendo", etapa: "dev", pr: null, ...mais });
 const ev = (id, tipo, dados = {}) => ({ id, tipo, dados, quando: `t${id}` });
@@ -57,8 +57,37 @@ test("avisos: travou leva o motivo limpo e quem estava com ela; destravada, fech
   assert.equal(avisosDoCard(card({ estado: "fazendo" }), eventos)[1].aberto, false);
 });
 
+test("avisos: cada merge é um aviso, pelo botão ou pelo GitHub, com a PR dele e se já está no ar", () => {
+  const url = (n) => `https://github.com/a/b/pull/${n}`, feito = card({ estado: "feito", pr: url(2) });
+  const naMain = (eventos) => avisosDoCard(feito, eventos).filter((a) => a.tipo === "na-main").map((a) => [a.quando, a.pr, a.noAr ?? false]);
+  const botao = [ev(1, "fato", { estado: "pr-pronta", pr: url(1) }), ev(2, "main", { commit: "abc" }), ev(3, "entrou", { commit: "abcdef", por: "main" })];
+  assert.deepEqual(naMain(botao), [["t2", url(1), false]], "os dois eventos do botão são um merge só");
+  assert.deepEqual(naMain([ev(1, "fato", { estado: "pr-pronta", pr: url(1) }), ev(2, "feito"), ev(3, "entrou", { por: "pr" })]), [["t3", url(1), false]]);
+  // O dono pediu um ajuste depois do merge: a PR nova é outro cartão.
+  const dois = [...botao, ev(4, "no-ar"), ev(5, "volta", { origem: "dono" }), ev(6, "fato", { estado: "pr-pronta", pr: url(2) }), ev(7, "entrou", { por: "pr" })];
+  assert.deepEqual(naMain(dois), [["t2", url(1), true], ["t7", url(2), false]]);
+  assert.deepEqual(naMain([ev(2, "main")]), [["t2", url(2), false]], "tarefa antiga, sem o fato");
+});
+
 test("avisos: mandada para a main pelo dono vira um aviso, na hora em que foi", () => {
   const l = avisosDoCard(card({ estado: "feito" }), [ev(1, "fato", { estado: "pr-pronta", pr: "u" }), ev(2, "main", { main: "main", commit: "abc" }), ev(3, "fato", { estado: "feito" })]);
   assert.deepEqual(tipos(l), ["criada", "pr-pronta", "na-main"]);
   assert.deepEqual([l[2].id, l[2].quando, l[2].aberto, l[2].numero], ["main-2", "t2", false, 12]);
+});
+
+test("desde quando: a hora em que pediu o dono ou voltou a andar; trocar de etapa sozinha não muda", () => {
+  const desde = (c, eventos, pergunta = null) => { const x = card(c); return desdeQuando(x, eventos, { acao: acaoDe(x, { pergunta }), avisos: avisosDoCard(x, eventos, { pergunta }) }); };
+  const andou = [ev(1, "etapa", { etapa: "grill" }), ev(2, "pergunta", Q("q1"))];
+  assert.equal(desde({ estado: "grill" }, [ev(1, "etapa", { etapa: "grill" })]), card().criado);
+  assert.equal(desde({ estado: "grill" }, andou, { id: "q1" }), "t2");
+  andou.push(ev(3, "resposta", { id: "q1", respostas: { "Qual cor?": "Azul" } }), ev(4, "etapa", { etapa: "produto" }));
+  assert.equal(desde({ estado: "grill", etapa: "produto" }, andou), "t3");
+  andou.push(ev(5, "fato", { estado: "spec-para-aprovar" }));
+  assert.equal(desde({ estado: "spec-para-aprovar" }, andou), "t5");
+  andou.push(ev(6, "aprovado"), ev(7, "etapa", { etapa: "dev" }), ev(8, "volta", { origem: "review" }), ev(9, "retomado"), ev(10, "etapa", { etapa: "qa" }));
+  assert.equal(desde({ etapa: "qa" }, andou), "t6");
+  andou.push(ev(11, "fato", { estado: "pr-pronta" }), ev(12, "comentario-terceiro", { id: "c" }));
+  assert.equal(desde({ estado: "pr-pronta" }, andou), "t11");
+  assert.equal(desde({}, [...andou, ev(13, "volta", { origem: "dono" }), ev(14, "etapa", { etapa: "dev" })]), "t13");
+  assert.equal(desde({ estado: "travou", atualizado: "u" }, []), "u", "tarefa de antes do fato gravado");
 });

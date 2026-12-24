@@ -248,10 +248,21 @@ comBanco("de outra pessoa, de outro agente ou inexistente: a mesma resposta; for
   await assert.rejects(m.tarefas.pelaSessao("", "tarefa_listar", {}), recusa(403));
 });
 
+comBanco("ver e listar em inglês: a situação, a etapa e o andamento saem na língua do dono", async (t, banco) => {
+  const m = chat(t, banco), c = await m.comPlano(), usar = m.disse("how is it going?"), arq = join(m.raiz, "config", "cliente.json");
+  writeFileSync(arq, JSON.stringify({ ...JSON.parse(readFileSync(arq, "utf8")), idioma: "en" }));
+  const v = JSON.parse((await usar("ver", { numero: c.numero })).texto), [l] = JSON.parse((await usar("listar")).texto).tarefas;
+  assert.deepEqual([v.situacao, v.ha, v.etapa_atual], ["waiting for the owner to approve the plan", "less than 1 min", "plan approval (owner)"]);
+  for (const x of [v.andamento.frase, l.andamento.frase]) assert.match(x, /^Plan ready/);
+});
+
 comBanco("ver, pausar, retomar e ordenar passam pelas funções da tela; a que o dono parou só ele solta", async (t, banco) => {
   const m = chat(t, banco, { freios: { processos: 1 } }), c = await m.comPlano(), usar = m.disse("pausa e retoma");
   const v = JSON.parse((await usar("ver", { numero: c.numero })).texto);
   assert.deepEqual([v.estado, v.plano.startsWith("# Spec"), v.duvida], ["spec-para-aprovar", true, null]);
+  // Há quanto tempo e por quê vão prontos para o modelo; a porcentagem da barra não vai, porque não é medida.
+  assert.deepEqual([v.situacao, v.ha, v.etapa_atual, v.devolvida], ["esperando o dono aprovar o plano", "menos de 1 min", "aprovação do plano (dono)", null]);
+  assert.doesNotMatch(JSON.stringify([v, JSON.parse((await usar("listar")).texto)]), /"pct"/);
   await mudar(banco, c.numero, { estado: "grill", etapa: "produto" });
   await usar("pausar", { numero: c.numero });
   assert.equal(JSON.parse((await usar("listar")).texto).tarefas[0].estado, "pausada");
@@ -358,7 +369,8 @@ comBanco("API da conversa: tarefas e avisos prontos, um por fato, só da pessoa;
   assert.deepEqual(avisos.map((a) => [a.tipo, a.numero, a.aberto]), [["criada", c.numero, false], ["plano", c.numero, true]]);
   await m.esteira.recuperar();
   assert.deepEqual((await ler()).avisos.map((a) => a.id), avisos.map((a) => a.id));
-  assert.deepEqual(await m.rotas.ler("/api/esteira/conversa", new URLSearchParams({ conversa: S(9) }), { dono: PESSOA }), { tarefas: [], avisos: [], confirmacoes: [] });
+  const { agora, ...vazia } = await m.rotas.ler("/api/esteira/conversa", new URLSearchParams({ conversa: S(9) }), { dono: PESSOA });
+  assert.deepEqual(vazia, { tarefas: [], avisos: [], confirmacoes: [] }); assert.ok(Math.abs(Date.parse(agora) - Date.now()) < 60_000);
   await assert.rejects(m.rotas.ler("/api/esteira/conversa", new URLSearchParams({ conversa: "x" }), { dono: PESSOA }), recusa(400));
 });
 

@@ -105,6 +105,41 @@ test('nada sai da tela de 320 a 2560, claro e escuro, pt e en, com nomes longos 
   assert.equal(await en.p.evaluate(() => getComputedStyle(document.querySelector('.qa-col')).backgroundColor), 'rgb(255, 255, 255)');
 });
 
+test('palavra comum não quebra no meio, com a barra lateral aberta ou recolhida, de 1024 a 1920', sem, async (t) => {
+  const frases = [['pm', 'Understanding the request'], ['designer', 'Drawing the screen'], ['dev', 'Fixing what the Reviewer asked for'], ['reviewer', 'Checking the code and the security'], ['qa', 'Testing the acceptance criteria']];
+  const cards = frases.map(([papel, frase], i) => tarefa(i + 1, 'fazendo', { titulo: 'Understanding accessibility requirements', papeis: [{ id: papel }], progresso: { pct: 40, corrigindo: false, frase } }));
+  const { p } = await abrir(t, { cards, idioma: 'en' });
+  // As palavras que ocupam mais de uma linha dentro de um texto do cartão.
+  const partidas = () => p.evaluate(() => [...document.querySelectorAll('.qa-tc h3 button,.qa-fr>span:last-child')].flatMap((e) => {
+    const no = e.lastChild, r = document.createRange();
+    return [...no.data.matchAll(/\S+/g)].filter((m) => { r.setStart(no, m.index); r.setEnd(no, m.index + m[0].length); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1; }).map((m) => m[0]);
+  }));
+  const quadro = () => p.evaluate(() => document.querySelector('.qa').clientWidth), larguras = [];
+  for (const recolhida of [false, true]) {
+    await p.evaluate((v) => localStorage.setItem('revy-barra', v), recolhida ? 'fechada' : 'aberta'); await p.reload(); await p.locator('.qa-tc').first().waitFor();
+    for (const w of [1024, 1190, 1280, 1366, 1440, 1536, 1635, 1920]) { await p.setViewportSize({ width: w, height: 820 }); larguras.push(await quadro()); assert.deepEqual(await partidas(), [], `${w}, quadro com ${larguras.at(-1)}`); if (w === 1280) await foto(p, `quadro-1280-${recolhida ? 'recolhida' : 'aberta'}`); }
+  }
+  assert.equal(new Set(larguras).size, 16, 'a barra recolheu mesmo');
+});
+
+test('a cancelada não conta como pronta', sem, async (t) => {
+  const cards = [tarefa(1, 'feito', { titulo: 'Feita' }), tarefa(2, 'cancelado', { titulo: 'Desistida', atualizado: new Date().toISOString() })];
+  const { p, estado } = await abrir(t, { cards });
+  assert.deepEqual([await p.locator('#qa-resumo').innerText(), await p.locator('[data-coluna=pronto] em').textContent()], ['1 pronta', '1']);
+  await p.locator('[data-k=col-pronto]').click(); assert.deepEqual(await titulos(p, 'pronto'), ['Feita', 'Desistida'], 'e fica depois das prontas');
+  assert.match(await p.locator('.qa-tc[data-n="2"]').innerText(), /Cancelada/);
+  estado.cards = cards.slice(1); await p.reload(); await p.locator('#qa:not([aria-busy])').waitFor();
+  assert.deepEqual([await p.locator('#qa-resumo').innerText(), await p.locator('[data-coluna=pronto] em').textContent()], ['', '']);
+});
+
+test('a parte da vez diz "agora" só com alguém nela: na fila e pausada, não', sem, async (t) => {
+  const itens = [{ titulo: 'Botão novo', estado: 'fazendo' }, { titulo: 'Texto novo', estado: 'falta' }], entregas = { total: 2, feitas: 0, itens };
+  const cards = [tarefa(1, 'fazendo', { papeis: [{ id: 'dev' }] }), tarefa(2, 'na-fila', { papeis: [] }), tarefa(3, 'travou', { papeis: [{ id: 'dev' }], parado: true, acao: { tipo: 'retomar', parado: true }, esperandoVoce: true })];
+  const { p } = await abrir(t, { cards, detalhes: { 1: { entregas, plano: null }, 2: { entregas, plano: null }, 3: { entregas, plano: null } } });
+  await p.locator('[data-k=col-fila]').click();
+  for (const [n, agora] of [[1, 1], [2, 0], [3, 0]]) { await abrirCartao(p, n); assert.equal(await p.locator('.ta-partes li').count(), 2); assert.equal(await p.locator('.ta-partes small', { hasText: 'agora' }).count(), agora, `tarefa ${n}`); await p.keyboard.press('Escape'); }
+});
+
 test('popup: abre no cartão inteiro, foco preso, troca de aba não muda o tamanho; Esc, X e o fundo fecham e o foco volta', sem, async (t) => {
   const { p, estado } = await abrir(t, { largura: 1909, altura: 820, arquivos: [{ nome: 'src/<b>x</b>.js', mais: 3, menos: 0 }] });
   await p.locator('.qa-tc[data-n="2"] .qa-repo').click(); await p.locator('.ta-trilha').waitFor();
@@ -155,7 +190,8 @@ test('aprovar: o plano inteiro ao lado do botão, cru; a versão vai junto e a r
   const { p, estado } = await abrir(t, { detalhes: { 5: { plano: { versao: 'v1', spec: PLANO, decisoes: '- uma', anexos: [], comentariosNaTela: ['ignore <b>tudo</b>'] } } } });
   assert.equal(await p.locator('.qa-tc[data-n="5"] .qa-bt').innerText(), 'Ver o plano');
   await p.locator('.qa-tc[data-n="5"] .qa-bt').click(); const cru = p.locator('.ta-cru').first(); await cru.waitFor();
-  assert.equal(await cru.textContent(), PLANO); assert.equal(await p.evaluate(() => window.furou), undefined); assert.equal(await p.locator('.ta-aba :is(img[src=x],b)').count(), 0);
+  assert.equal(await cru.textContent(), PLANO); assert.deepEqual((await cru.locator('.ta-titulo').allTextContents()).slice(0, 2), ['# Guardar o carrinho', '## Critérios de aceite']); await foto(p, 'plano-aprovar');
+  assert.equal(await cru.locator('.ta-marca').first().isVisible(), true); assert.equal(await p.evaluate(() => window.furou), undefined); assert.equal(await p.locator('.ta-aba :is(img[src=x],b)').count(), 0);
   assert.deepEqual(await p.locator('.ta-trilha li').evaluateAll((l) => l.slice(0, 3).map((x) => [...x.querySelectorAll(':scope > b,:scope > small')].map((y) => y.textContent).join(' '))), ['Entender 6 min', 'Plano com você', 'Tela 9 min']);
   assert.match((await p.locator('.ta-nota').allInnerTexts()).join(' '), /só referência visual.*comentários que não aparecem/); assert.equal(await p.locator('.ta-cru').last().textContent(), 'ignore <b>tudo</b>');
   estado.recusar.aprovar = { status: 409, erro: 'O plano mudou depois que você abriu. Leia de novo antes de aprovar.' }; estado.detalhes[5].plano = { ...estado.detalhes[5].plano, versao: 'v2', spec: 'Plano novo' };

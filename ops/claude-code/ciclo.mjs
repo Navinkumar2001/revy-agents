@@ -815,7 +815,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       }
       if (pr) {
         const f = await gh(["pr", "close", pr, "--repo", slug, "--comment", `Merged by push to ${e.padrao}.`], { cwd: e.principal, ambiente: GH });
-        if (f.status !== 0) return { ...r, aviso: `Enviei para a ${e.padrao}, mas não consegui fechar a PR: ${fim(f.stderr || f.stdout, 200)}` };
+        // Com os commits dela na main, o GitHub já a marcou como mergeada, e o close recusa. Só é falha se ela ficou aberta.
+        if (f.status !== 0 && !["mergeada", "fechada"].includes(await estadoDaPR(pr))) return { ...r, aviso: `Enviei para a ${e.padrao}, mas não consegui fechar a PR: ${fim(f.stderr || f.stdout, 200)}` };
       }
       return r;
     } catch (erro) { return { erro: String(erro?.message ?? erro) }; }

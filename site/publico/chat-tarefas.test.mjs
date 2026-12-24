@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PAPEIS } from '../../ops/esteira/conversa-do-chat.mjs';
-import { dicaDaLigada, emAndamento, lugarDoMarco, marcosDaConversa, pedidosAbertos, prDe, quemEsta } from './chat-tarefas.mjs';
+import { dicaDaLigada, emAndamento, lugarDoMarco, marcosDaConversa, pedidosAbertos, prDe, quemEsta, temAberta } from './chat-tarefas.mjs';
 import { criarFilas } from './fila-envio.mjs';
 import { corpoDoClaudeCode } from './claude-code.mjs';
 
@@ -17,6 +17,7 @@ test('quem está com a tarefa: o papel, os dois da revisão, ou a situação del
   // Com a PR aberta, quem entregou; o mesmo que o quadro e o popup mostram (tarefa-forma.mjs).
   assert.equal(quemEsta(t(1, { estado: 'pr-pronta', papeis: [], entregou: 'qa' })).nome, 'QA');
   assert.deepEqual(quemEsta(t(1, { papeis: [{ id: 'novo' }, { id: 'toString' }] })).ids, ['dev'], 'papel desconhecido não quebra');
+  assert.deepEqual(quemEsta(t(1, { estado: 'travou', acao: { tipo: 'retomar', parado: true } })), { ids: ['dev'], nome: 'Pausada' }, 'ninguém está nela, e o pedido não aparece: o cartão conta');
   assert.doesNotThrow(() => quemEsta({}));
 });
 
@@ -33,26 +34,34 @@ test('andando: o Dev primeiro; parada, na fila ou esperando o dono não entra', 
   assert.deepEqual(l.map((x) => x.numero), [2, 1, 5]);
 });
 
+test('reler: enquanto algo espera ou anda, e logo depois de fechar, que é quando o merge e a subida são gravados', () => {
+  const agora = Date.parse('2026-12-23T10:00:00Z'), aberta = (x) => temAberta({ tarefas: [t(1, x)] }, agora);
+  assert.deepEqual([aberta({ atualizado: '2026-12-23T01:00:00Z' }), aberta({ estado: 'feito', atualizado: '2026-12-23T09:58:00Z' }), aberta({ estado: 'feito', atualizado: '2026-12-23T09:00:00Z' }), temAberta({})], [true, true, false, false]);
+});
+
 test('marcos: a tarefa criada, a dúvida respondida e o plano aprovado, cada um na hora dele', () => {
   const a = (id, tipo, x = {}) => ({ id, tipo, numero: 1, titulo: 'x', ...x });
-  const l = marcosDaConversa([a('criada-1', 'criada', { quando: '2026-12-23T10:00:00Z' }), a('plano', 'plano', { quando: '2026-12-23T10:02:00Z', aprovado: true, fechado: '2026-12-23T10:09:00Z' }), a('q1', 'duvida', { respostas: { a: 'Azul', b: 'Grande' }, fechado: '2026-12-23T10:01:00Z' }), a('q2', 'duvida', { aberto: true })]);
-  assert.deepEqual(l.map((m) => [m.id, m.tipo, m.texto]), [['criada-1', 'criada', undefined], ['q1-fim', 'nota', 'você escolheu "Azul", "Grande"'], ['plano-fim', 'nota', 'plano aprovado']]);
+  const l = marcosDaConversa([a('criada-1', 'criada', { quando: '2026-12-23T10:00:00Z' }), a('plano', 'plano', { quando: '2026-12-23T10:02:00Z', aprovado: true, fechado: '2026-12-23T10:09:00Z' }), a('q1', 'duvida', { papel: { id: 'designer' }, respostas: { a: 'Azul', b: 'Grande' }, fechado: '2026-12-23T10:01:00Z' }), a('q2', 'duvida', { aberto: true })]);
+  assert.deepEqual(l.map((m) => [m.id, m.tipo, m.texto, m.papel]), [['criada-1', 'criada', undefined, undefined], ['q1-fim', 'nota', 'você escolheu "Azul", "Grande"', 'designer'], ['plano-fim', 'nota', 'plano aprovado', 'pm']]);
 });
 
-test('marcos: a que foi para a main deixa uma nota na hora em que foi', () => {
-  const [m] = marcosDaConversa([{ id: 'main-9', tipo: 'na-main', numero: 1, titulo: 'x', quando: '2026-12-23T10:00:00Z' }]);
-  assert.deepEqual(m, { id: 'main-9', numero: 1, titulo: 'x', tipo: 'nota', quando: Date.parse('2026-12-23T10:00:00Z'), texto: 'foi para a main' });
+test('marcos: a que entrou na main tem um cartão dela na hora em que entrou', () => {
+  const [m] = marcosDaConversa([{ id: 'main-9', tipo: 'na-main', numero: 1, titulo: 'x', quando: '2026-12-23T10:00:00Z', pr: 'https://github.com/a/b/pull/1', noAr: true }]);
+  assert.deepEqual(m, { id: 'main-9', numero: 1, titulo: 'x', tipo: 'na-main', quando: Date.parse('2026-12-23T10:00:00Z'), pr: 'https://github.com/a/b/pull/1', noAr: true });
 });
 
-test('lugar: a criada depois da resposta que a criou; a nota depois da última fala de antes', () => {
+test('lugar: depois da última fala de antes, e nunca entre a pergunta e a resposta dela', () => {
   const falas = [{ quando: 10, minha: true }, { quando: 20, minha: false }, { quando: 30, minha: true }, { quando: 40, minha: false }];
   const lugar = (tipo, quando, f = falas, o) => lugarDoMarco({ tipo, quando }, f, o);
-  assert.deepEqual([lugar('criada', 15), lugar('criada', 25), lugar('criada', 50)], [1, 3, -1]);
-  assert.deepEqual([lugar('nota', 25), lugar('nota', 99)], [1, 3]);
-  assert.equal(lugar('criada', 5, falas, { cortada: true }), null, 'a fala dela ficou fora da tela');
-  assert.equal(lugar('criada', 5), 1);
-  assert.equal(lugar('nota', 5), null);
-  assert.deepEqual([lugar('criada', 5, []), lugar('nota', 5, []), lugar('criada', NaN)], [-1, -1, -1]);
+  for (const tipo of ['criada', 'nota', 'ponta']) {
+    assert.deepEqual([15, 25, 35, 50].map((q) => lugar(tipo, q)), [1, 1, 3, 3], tipo);
+    // O turno que está rodando é uma fala dele também: o que acontece no meio vem embaixo do pensando, e o de antes fica em cima.
+    const rodando = [...falas, { quando: 60, minha: true }, { quando: 60, minha: false }];
+    assert.deepEqual([50, 61].map((q) => lugar(tipo, q, rodando)), [3, 5], tipo);
+    assert.equal(lugar(tipo, 5, falas, { cortada: true }), null, 'a fala dela ficou fora da tela');
+    assert.equal(lugar(tipo, 5, []), -1); assert.equal(lugar(tipo, NaN), -1);
+  }
+  assert.equal(lugar('criada', 5), 1); assert.equal(lugar('nota', 5), null);
 });
 
 test('o link da PR só vale para o GitHub; a dica do campo é a do que ela espera', () => {

@@ -26,8 +26,10 @@ export function colunaDaTarefa(c) {
 export function papeisDaTarefa(c) {
   if (['fila', 'pronto'].includes(colunaDaTarefa(c))) return [];
   const agora = doTime(c.papeis);
-  return agora.length ? agora : doTime([{ id: c.entregou === 'review' ? 'reviewer' : c.entregou ?? 'dev' }]);
+  return agora.length ? agora : [quemEntregou(c)];
 }
+/** De quem a tarefa veio: a última conferência que fechou ou, sem nenhuma, quem estava com a etapa. É o rosto da tarefa que já terminou. */
+export const quemEntregou = (c) => doTime([{ id: c.entregou === 'review' ? 'reviewer' : c.entregou }, { id: PAPEL_DA_ETAPA[c.etapa] }])[0] ?? 'dev';
 const listaEm = (nomes) => (nomes.length > 1 ? tx`${nomes.slice(0, -1).join(', ')} e ${nomes.at(-1)}` : nomes[0] ?? '');
 export const nomesDosPapeis = (papeis) => listaEm(papeis.map(nomeDoPapel));
 
@@ -105,11 +107,14 @@ export function agoraNaTrilha(c) {
 }
 export const nomeDoModo = (nivel) => NIVEIS_TELA.find((n) => n.valor === nivel)?.rotulo ?? '';
 
-// Todos os tokens da tarefa, curtos: "1,9 mi", "820 mil". null sem medida.
+// Os tokens da tarefa, curtos: "1,9 mi", "820 mil"; null sem medida. O relido do cache vai à parte: a cada passo o agente relê a conversa
+// inteira, e somado ele fazia uma tarefa de 2 minutos parecer ter gastado quase um milhão.
 export function tokensDaTarefa(g) {
   const campos = [g?.entrada, g?.cacheLido, g?.cacheEscrito, g?.saida];
   if (!campos.every((n) => Number.isFinite(n) && n >= 0)) return null;
-  const n = campos.reduce((a, b) => a + b, 0);
+  return { novos: curtos(g.entrada + g.cacheEscrito + g.saida), relidos: g.cacheLido > 0 ? curtos(g.cacheLido) : null };
+}
+function curtos(n) {
   if (n < 1000) return String(Math.round(n));
   return n < 999_500 ? tx`${Math.round(n / 1000)} mil` : tx`${(Math.round(n / 100_000) / 10).toLocaleString(locale)} mi`;
 }
