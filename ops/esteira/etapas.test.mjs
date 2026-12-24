@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { lerEntregas } from "./entregas.mjs";
 import { ABERTURA_DO_QA, precisa, relatorioDaFala, semRelatorio, cortarTitulo, reservaDoTitulo, semPrefixoDoRepo, tituloDaPr, tituloDoPedido, ETAPAS_NO_AR, EMBUTIDAS, areaDoLote, areaDoTicket, loteAtual, loteDoTicket, mecanicoDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte, falasDoDono, pedeDesfazer } from "./etapas.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: true };
@@ -911,4 +912,23 @@ test("dev e qa avisam que nada roda depois da etapa e como conferir o que demora
     assert.match(pedido, /Nada roda depois que você encerra/, `${etapa} ${nivel}`);
     assert.match(pedido, /relógio falso/, `${etapa} ${nivel}`);
   }
+});
+
+test("instalação em inglês: nenhuma etapa manda falar português, e as seções e marcas pedidas são lidas de volta", () => {
+  for (const etapa of ["grill", "produto", "design", "dev", "qa", "review", "seguranca"]) for (const nivel of ["rapida", "normal"]) {
+    const card = { titulo: "Remove item", pedido: "Button to remove an item from the cart", nivel, tela: true };
+    const texto = pedidoDaEtapa({ card, etapa, pasta: "/p", mensagens: ["Is it ready?"], idioma: "en" });
+    assert.doesNotMatch(texto, /portugu[êe]s|Critérios de aceite"|Como verificar|## Entregas|recomendado/i, `${etapa} ${nivel}`);
+    assert.match(pedidoDaEtapa({ card, etapa, pasta: "/p", mensagens: ["Já está pronto?"] }), /português simples/, etapa);
+  }
+  assert.match(pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", idioma: "en" }), /o nome do card na língua em que o dono escreveu o pedido \(na dúvida, em inglês\)/);
+  const volta = { origem: "dono", itens: ["Make it red"], de: "pr-pronta" };
+  assert.doesNotMatch(pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p", retorno: volta, idioma: "en" }), /português/);
+  assert.doesNotMatch(pedidoDeContinuacao({ card: {}, motivo: "ticket", ticket: "x", mensagens: ["Hi"], idioma: "en" }), /português/);
+  const spec = "# Cart\n\n## Acceptance criteria\n\n1. The button removes the item.\n   How to verify: click it.\n\n## Deliverables\n\n1. Button in the cart (Criteria: 1 and 2) (Area: cart) (Batch: 2)\n2. Rename files (Mechanical) (Batch: 2)\n";
+  const [um, dois] = lerTickets(spec);
+  assert.equal(criteriosDoSpec(spec).length, 1); assert.equal(areaDoTicket(um), "cart"); assert.equal(loteDoTicket(um), 2); assert.equal(mecanicoDoTicket(um), false); assert.equal(mecanicoDoTicket(dois), true);
+  assert.deepEqual(lerEntregas(spec), [{ numero: 1, titulo: "Button in the cart", criterios: [1, 2] }, { numero: 2, titulo: "Rename files", criterios: [] }]);
+  const p = pasta(); writeFileSync(join(p, "spec.md"), spec);
+  assert.deepEqual(pronta("produto", p), { ok: true });
 });

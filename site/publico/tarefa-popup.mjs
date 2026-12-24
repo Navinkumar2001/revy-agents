@@ -11,7 +11,7 @@
 //
 // O módulo põe o próprio CSS na página (a que já o cita não baixa de novo). Texto de card, arquivo ou modelo entra por textContent; a tela
 // do Designer fica num iframe isolado, como na conversa.
-import { locale, tx } from './idioma.mjs';
+import { comMarcas, locale, tx, txDado, txPergunta } from './idioma.mjs';
 import { fraseDosAchados, linhasDeAndamento, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, urlDoCommit } from './esteira-conversa.mjs';
 import { tempoEmPalavras } from './passos-trilho.mjs';
 import { tecnicoLigado } from './preferencias.mjs';
@@ -257,7 +257,7 @@ function abaDuvida(c) {
       const nova = new Set(varias ? marcadas : []); if (varias && marcadas.has(valor)) nova.delete(valor); else nova.add(valor);
       t.marcadas.set(chave, nova); t.rascunho.delete(chave); pintarAbas(t.c); pintarPe();
     };
-    return el('fieldset', { class: 'ta-pergunta' }, el('legend', {}, p.question), opcoesDaPergunta(p).map((o, k) => {
+    return el('fieldset', { class: 'ta-pergunta' }, el('legend', {}, txPergunta(p.question)), opcoesDaPergunta(p).map((o, k) => {
       const caixa = el('input', { type: varias ? 'checkbox' : 'radio', name: chave, 'data-k': `${chave}:${k}`, on: { change: () => marcar(o.valor) } });
       // A marca vai no atributo: é ele que a comparação da pintura enxerga.
       if (marcadas.has(o.valor)) { caixa.checked = true; caixa.setAttribute('checked', ''); }
@@ -281,7 +281,7 @@ const deQuem = (p) => (p.de === 'rotina' ? (p.rotina ? tx`Da rotina "${p.rotina}
 // Esperando o seu sim: tudo o que o Dev recebe, como está nos arquivos, com o Aprovar logo abaixo. O sim vale para a `versao` deste texto.
 function abaPlano(c) {
   if (c.plano) return [
-    c.plano.pedido && [el('h3', {}, tx('O pedido'), el('span', {}, deQuem(c.plano.pedido))), cru(c.plano.pedido.texto)],
+    c.plano.pedido && [el('h3', {}, tx('O pedido'), el('span', {}, deQuem(c.plano.pedido))), cru(comMarcas(c.plano.pedido.texto))],
     el('h3', {}, tx('O plano')), c.plano.spec ? cru(c.plano.spec) : vazio(tx('O plano ainda não está na pasta da tarefa.')),
     c.plano.decisoes && [el('h3', {}, tx('O que ficou decidido')), cru(c.plano.decisoes)],
     c.plano.anexos.length > 0 && [el('h3', {}, tx('Anexos que vão junto')), el('ul', { class: 'ta-caixa' }, c.plano.anexos.map((a) => el('li', {}, el('span', { class: 'ta-cresce' }, a.nome), el('small', {}, tamanhoEmKb(a.tamanho)))))],
@@ -345,7 +345,7 @@ function abaRevisao(c) {
   if (!discorda.length && !comentarios.length && !feitos.length && !linhas.length) return [vazio(tx('Começa quando o código ficar pronto.'))];
   return [discorda.length > 0 && el('h3', {}, tx('O Dev discorda destes pontos')), discorda, comentarios.length > 0 && el('h3', {}, tx('Comentários no GitHub')), comentarios,
     feitos.length > 0 && el('h3', {}, tx('Revisão'), c.volta > 0 && el('span', {}, tx`volta ${c.volta} de ${c.voltas}`)), feitos,
-    linhas.length > 0 && [el('h3', {}, tx('O que o painel fez')), el('ul', { class: 'ta-caixa ta-linhas' }, linhas.map((l) => el('li', {}, el('small', {}, l.hora), el('span', { class: 'ta-cresce' }, l.texto), l.link && link(l.link.texto, l.link.href))))]];
+    linhas.length > 0 && [el('h3', {}, tx('O que o painel fez')), el('ul', { class: 'ta-caixa ta-linhas' }, linhas.map((l) => el('li', {}, el('small', {}, l.hora), el('span', { class: 'ta-cresce' }, txDado(l.texto)), l.link && link(l.link.texto, l.link.href))))]];
 }
 
 async function lerArquivos() {

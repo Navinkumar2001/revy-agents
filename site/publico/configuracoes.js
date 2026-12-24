@@ -128,7 +128,7 @@ const CORPO = {
     }
     const contaAg = g.agentes?.conta ? esc(g.agentes.conta) : '';
     const agLinha = agentes === 'pronto' ? linha('ok', tx('Agentes (ler e comentar)'), contaAg ? tx`Conectado · ${contaAg}` : tx('Conectado'), '', '', 'gh-agentes')
-      : agentes === 'falta' ? linha('falta', tx('Agentes (ler e comentar)'), tx('Falta conectar. Lê issues e PRs e comenta, pela Composio.'), btn('gh-agentes', tx('Conectar'), 'acao pri', ' aria-label="Conectar o GitHub dos agentes"'), '', 'gh-agentes')
+      : agentes === 'falta' ? linha('falta', tx('Agentes (ler e comentar)'), tx('Falta conectar. Lê issues e PRs e comenta, pela Composio.'), btn('gh-agentes', tx('Conectar'), 'acao pri', ` aria-label="${tx('Conectar o GitHub dos agentes')}"`), '', 'gh-agentes')
         : linha('nada', tx('Agentes (ler e comentar)'), tx('Os agentes entram no GitHub pela Composio. Ligue a Composio antes.'), btn('ir:composio', tx('Ligar a Composio'), 'acao'), '', 'gh-agentes');
     const dica = dev === 'pronto' && agentes === 'pronto' ? ''
       : txHtml('<p class="cx-dica">São duas autorizações no GitHub porque cada acesso pode coisas diferentes. Entre com a mesma conta nas duas.</p>');

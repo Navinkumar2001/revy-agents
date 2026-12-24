@@ -2842,6 +2842,9 @@ export default {
   "no fim": "at the end",
   "Dúvida": "Question",
   "recomendado": "recommended",
+  "logada": "signed in",
+  "feito": "done",
+  "logado": "signed in",
   "Outra resposta": "Another answer",
   "O plano ainda não está na pasta da tarefa.": "The plan isn't in the task folder yet.",
   "O que ficou decidido": "What was decided",
@@ -2913,4 +2916,5 @@ export default {
   "Os testes falharam e não subiu. O que estava no ar continua.": "The tests failed and it didn't go live. The previous version is still running.",
   "Subiu, mas não ficou de pé. Voltei para a versão anterior.": "It went live but didn't stay up. I went back to the previous version.",
   "Os testes não rodaram e não subiu. O que estava no ar continua.": "The tests didn't run and it didn't go live. The previous version is still running.",
+  "Conectar o GitHub dos agentes": "Connect GitHub for the agents",
 };

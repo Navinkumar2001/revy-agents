@@ -3,7 +3,7 @@
 //
 // Tudo sai de `tarefas`, `avisos` e `confirmacoes` (GET /api/esteira/conversa, e já prontos em /api/conversas?id=). Reler é seguro: cada
 // parte guarda a assinatura do que mostra e só muda quando o dado muda. Texto de modelo, card, arquivo ou anexo entra por textContent.
-import { tx } from './idioma.mjs';
+import { comMarcas, tx, txPergunta } from './idioma.mjs';
 import { NIVEIS_TELA, respostasEmOrdem } from './esteira-conversa.mjs';
 import { ajustarAvatares, avatarHtml } from './personagens.mjs';
 import { FECHADAS, nomesDosPapeis, papeisDaTarefa } from './tarefa-forma.mjs';
@@ -46,7 +46,7 @@ export function marcosDaConversa(avisos = []) {
   const lista = [];
   for (const a of avisos) {
     if (a.tipo === 'criada') lista.push({ id: a.id, numero: a.numero, titulo: a.titulo, tipo: 'criada', quando: Date.parse(a.quando) });
-    if (a.tipo === 'duvida' && a.fechado) lista.push({ id: `${a.id}-fim`, numero: a.numero, titulo: a.titulo, tipo: 'nota', quando: Date.parse(a.fechado), texto: tx`você escolheu ${Object.values(a.respostas ?? {}).map((r) => `"${r}"`).join(', ')}` });
+    if (a.tipo === 'duvida' && a.fechado) lista.push({ id: `${a.id}-fim`, numero: a.numero, titulo: a.titulo, tipo: 'nota', quando: Date.parse(a.fechado), texto: tx`você escolheu ${Object.values(a.respostas ?? {}).map((r) => `"${txPergunta(r)}"`).join(', ')}` });
     if (a.tipo === 'plano' && a.aprovado) lista.push({ id: `${a.id}-fim`, numero: a.numero, titulo: a.titulo, tipo: 'nota', quando: Date.parse(a.fechado), texto: tx('plano aprovado') });
     if (a.tipo === 'na-main') lista.push({ id: a.id, numero: a.numero, titulo: a.titulo, tipo: 'nota', quando: Date.parse(a.quando), texto: tx('foi para a main') });
   }
@@ -136,10 +136,10 @@ export function criarChatDeTarefas(d) {
       c.parte === 'tela' ? tx('A mudança é na tela.') : c.parte === 'plano' ? tx('A mudança é no plano.') : '', c.retoma ? tx('A tarefa volta a andar.') : ''].filter(Boolean);
     return [
       el('h4', 'ch-cru', c.pergunta), ...(c.texto ? [el('div', 'ch-texto', c.texto)] : []),
-      ...(c.respostas?.length ? [el('dl', 'ch-respostas', ...c.respostas.flatMap((r) => [el('dt', '', r.pergunta), el('dd', '', r.resposta)]))] : []),
+      ...(c.respostas?.length ? [el('dl', 'ch-respostas', ...c.respostas.flatMap((r) => [el('dt', '', txPergunta(r.pergunta)), el('dd', '', txPergunta(r.resposta))]))] : []),
       ...(c.tarefas?.length ? [el('ul', 'ch-novas', ...c.tarefas.map((n, i) => el('li', '', el('b', '', n.titulo),
         el('small', '', [n.repo, NIVEIS_TELA.find((x) => x.valor === n.modo)?.rotulo].filter(Boolean).join(', ')),
-        ...(n.pedido && n.pedido.trim() !== n.titulo.trim() ? [mais(tx('Ver o pedido inteiro'), el('div', 'ch-texto', n.pedido), `pedido-${i}`)] : []))))] : []),
+        ...(n.pedido && n.pedido.trim() !== n.titulo.trim() ? [mais(tx('Ver o pedido inteiro'), el('div', 'ch-texto', comMarcas(n.pedido)), `pedido-${i}`)] : []))))] : []),
       ...(c.tipo === 'aprovar' ? partes(doPlano) : []),
       ...(diz.length ? [linha(diz.join(' '), 'ch-vale')] : []),
       acoes(...(c.tipo === 'aprovar' ? [botaoDeAprovar(doPlano), verOPlano(c.numero, c.sim)] : [botao(c.sim, 'sim', () => decidir(c, true), 'cheio')]), botao(c.nao, 'nao', () => decidir(c, false))),
@@ -150,14 +150,14 @@ export function criarChatDeTarefas(d) {
     const p = t.acao.pergunta, r = respostaDe(p), i = Math.min(r.textos.length, p.perguntas.length - 1), q = p.perguntas[i], varias = q.multiSelect === true;
     const escolhe = (valor) => { r.textos[i] = valor; r.marcadas.clear(); if (r.textos.length < p.perguntas.length) return pintarPedido(true); return mandar('/api/esteira/responder', { numero: t.numero, id: p.id, respostas: respostasEmOrdem(p.perguntas, r.textos) }, () => { r.textos.length = i; }); };
     const opcoes = (q.options ?? []).map((o, k) => {
-      const b = el('button', 'ch-opcao', el('b', '', o.label), ...(o.description ? [el('small', '', o.description)] : [])); b.type = 'button'; b.dataset.k = `op-${k}`;
+      const b = el('button', 'ch-opcao', el('b', '', txPergunta(o.label)), ...(o.description ? [el('small', '', txPergunta(o.description))] : [])); b.type = 'button'; b.dataset.k = `op-${k}`;
       if (varias) b.setAttribute('aria-pressed', String(r.marcadas.has(o.label)));
       b.addEventListener('click', () => { if (cedo()) return; if (!varias) return escolhe(o.label); if (!r.marcadas.delete(o.label)) r.marcadas.add(o.label); pintarPedido(true); });
       return b;
     });
     const enviar = varias ? botao(tx('Enviar'), 'enviar', () => escolhe((q.options ?? []).map((o) => o.label).filter((x) => r.marcadas.has(x)).join(', ')), 'cheio') : null;
     if (enviar) enviar.disabled = !r.marcadas.size;
-    return [...(p.perguntas.length > 1 ? [linha(tx`${i + 1} de ${p.perguntas.length}`, 'ch-passo')] : []), el('h4', 'ch-cru', q.question), el('div', 'ch-opcoes', ...opcoes),
+    return [...(p.perguntas.length > 1 ? [linha(tx`${i + 1} de ${p.perguntas.length}`, 'ch-passo')] : []), el('h4', 'ch-cru', txPergunta(q.question)), el('div', 'ch-opcoes', ...opcoes),
       acoes(enviar, botao(tx('Responder com texto'), 'liga', () => ligar(t.numero), opcoes.length ? 'quieto' : ''))];
   }
   const TAREFA = {

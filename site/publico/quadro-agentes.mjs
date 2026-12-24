@@ -1,7 +1,7 @@
 // O quadro por agente: as tarefas do Desenvolvedor com o chat ligado (esteira.chat), uma coluna por papel. Sem o chat, a página é quadro.html.
 // Clicar numa tarefa abre o popup dela (tarefa-popup.mjs); `?tarefa=N` abre a página já com ele. As colunas ficam no lugar e só o cartão que
 // mudou é trocado, então a releitura de 10 s não tira o foco nem a rolagem.
-import { tx } from './idioma.mjs';
+import { tx, txPergunta } from './idioma.mjs';
 import { ondeDoCard, respostasEmOrdem } from './esteira-conversa.mjs';
 import { pegarRapido } from './pegar-rapido.mjs';
 import { mostrarAviso } from './toast.mjs';
@@ -48,7 +48,7 @@ function dizer(c, coluna) {
   }
   if (coluna === 'pronto') { const pr = prDaTarefa(c.pr); return [c.estado === 'cancelado' && tx('Cancelada'), desdeQuando(c.atualizado), pr && `PR #${pr.numero}`].filter(Boolean).join(' · '); }
   const pergunta = c.acao?.tipo === 'responder' ? c.acao.pergunta?.perguntas?.[0]?.question : null;
-  return typeof pergunta === 'string' ? pergunta : fraseDaTarefa(c);
+  return typeof pergunta === 'string' ? txPergunta(pergunta) : fraseDaTarefa(c);
 }
 function barra(pct) {
   const cheios = pct / 10;

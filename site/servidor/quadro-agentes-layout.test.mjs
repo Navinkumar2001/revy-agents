@@ -190,6 +190,21 @@ test('aprovar: o plano que muda com o popup aberto avisa e não se repinta; o Ap
   assert.deepEqual(estado.posts.map(([r, c]) => [r, c.versao]), [['plano-visto', 'v1'], ['plano-visto', 'v3'], ['aprovar', 'v3']]);
 });
 
+test('em inglês, a pergunta do painel e as linhas dele saem traduzidas, e a resposta vai com o texto gravado', sem, async (t) => {
+  const pergunta = { id: 'repo-1', perguntas: [{ question: 'Em qual repo é este pedido?', options: [{ label: 'Criar o repo privado ana/loja', description: 'Ou escreva outro nome.' }, { label: 'ana/site' }] }] };
+  const { p, estado } = await abrir(t, { idioma: 'en', cards: [tarefa(70, 'grill', { etapa: 'grill', esperandoVoce: true, papeis: [], acao: { tipo: 'responder', pergunta } }), tarefa(71, 'fazendo', { etapa: 'dev', papeis: [{ id: 'dev' }] })],
+    detalhes: { 71: { andamento: [{ id: 'a', texto: 'Li. Começo assim que Troca de logo terminar.', quando: '2026-12-23T10:00:00Z' }] } } });
+  assert.match(await p.locator('.qa-tc[data-n="70"]').innerText(), /Which repo is this request for\?/);
+  await p.locator('.qa-tc[data-n="70"]').getByRole('button', { name: 'Answer' }).click(); await p.locator('.ta-pergunta').waitFor();
+  assert.match(await popup(p).innerText(), /Which repo is this request for\?[^]*Create the private repo ana\/loja[^]*Or type another name\./);
+  await p.locator('.ta-opcao').first().click(); await p.locator('.ta-pe').getByRole('button', { name: 'Answer' }).click(); await p.waitForFunction(() => !document.querySelector('.ta-pergunta'));
+  assert.deepEqual(estado.posts.at(-1)[1].respostas, { 'Em qual repo é este pedido?': 'Criar o repo privado ana/loja' });
+  await p.keyboard.press('Escape'); await abrirCartao(p, 71);
+  await popup(p).getByRole('tab', { name: 'Review' }).click();
+  assert.match(await popup(p).innerText(), /Got it\. I'll start as soon as Troca de logo finishes\./);
+  assert.deepEqual(estado.erros, []);
+});
+
 test('responder: a dúvida curta no cartão; a longa numa aba, e a releitura não apaga o que foi escrito', sem, async (t) => {
   const perguntas = [{ question: 'Onde guardar?', multiSelect: true, options: [{ label: 'No navegador (recomendado)', description: 'fica no aparelho' }, { label: 'Na conta', description: '' }] }, { question: 'Por quantos dias?', options: [{ label: '30' }, { label: '90' }] }];
   const { p, estado } = await abrir(t, { cards: [...TAREFAS(), tarefa(10, 'grill', { titulo: 'Duas dúvidas', papeis: [{ id: 'pm' }], esperandoVoce: true, acao: { tipo: 'responder', pergunta: { id: 'q10', perguntas } } })] });

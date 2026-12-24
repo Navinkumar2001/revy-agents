@@ -43,6 +43,9 @@ const LOGO_DEPOIS = 5000;
 const MAX_TEXTO = 6000;
 const MAX_MUDANCA = 4000;
 const FECHADOS = ["feito", "cancelado"];
+// As marcas do painel no pedido do card: gravadas em português; a tela as mostra na língua dela (comMarcas, site/publico/idioma.mjs).
+export const MARCA_DO_TITULO = (detalhe) => `[O título acima${detalhe ? " e este resumo são" : " é o resumo"} do chat, que os escreveu com as palavras dele. Se não baterem com a mensagem abaixo, vale a mensagem.]`;
+export const MARCA_DA_FALA = (rotina) => (rotina ? "[O pedido da rotina que abriu esta tarefa, como está gravado:]" : "[A mensagem do dono, como ele a escreveu:]");
 const SEM_DONO = "Só o dono, falando neste chat agora, pode mudar uma tarefa. Aqui eu só mostro.";
 const NA_ROTINA = "Numa rotina eu só consulto e crio tarefas. O resto o dono decide na conversa.";
 const NAO_ACHEI = "Tarefa não encontrada.";
@@ -218,8 +221,8 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
   function corpoDoPedido(t, pedido) {
     const [titulo, ...resto] = cortar(pedido, 10_000).split("\n");
     const detalhe = resto.join("\n").trim(), falas = cortar(soVisivel(t.falas().join("\n\n")), 8000); // o que o dono colou pode trazer texto escondido
-    return `${titulo.trim()}\n\n[O título acima${detalhe ? " e este resumo são" : " é o resumo"} do chat, que os escreveu com as palavras dele. Se não baterem com a mensagem abaixo, vale a mensagem.]${detalhe ? `\n${detalhe}` : ""}\n\n`
-      + `[${t.rotina ? "O pedido da rotina que abriu esta tarefa, como está gravado" : "A mensagem do dono, como ele a escreveu"}:]\n> ${falas.replace(/\n/g, "\n> ")}`;
+    return `${titulo.trim()}\n\n${MARCA_DO_TITULO(detalhe)}${detalhe ? `\n${detalhe}` : ""}\n\n`
+      + `${MARCA_DA_FALA(t.rotina)}\n> ${falas.replace(/\n/g, "\n> ")}`;
   }
 
   const acoes = {

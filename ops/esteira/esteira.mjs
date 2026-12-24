@@ -16,8 +16,10 @@ import { lerLimites, limiteDaConta } from "../claude-code/limites.mjs";
 import { esperarVaga } from "../claude-code/vagas.mjs";
 import { PASTA_SUPERPOWERS } from "../claude-code/superpowers.mjs";
 import { PASTA_SKILLS_DO_MOTOR, montarPluginDoMotor, temNoMotor } from "./skills-do-motor.mjs";
+import { idiomaDaPessoa } from "../agente/idioma.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
+import { fraseEm, motivoEm, perguntaEm, tx, txPergunta } from "../comum/texto.mjs";
 import { erro, ehObjeto as objeto, gravarAtomico } from "../comum/util.mjs";
 import { comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, lugarNaFila, mudarComAntes, nasceuNoChat, reposUsados } from "./cards.mjs";
 import { linkDoCard } from "./avisos.mjs";
@@ -31,12 +33,12 @@ import { fraseDoAviso, linhasDosTestes, naoServeAqui } from "./ferramentas.mjs";
 import { opcaoDoPedido, pedeRepoNovo, tratarRepoNovo } from "./repo-novo.mjs";
 import { ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, esforcosDoCard, nomeDoEsforco, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
-  COM_O_DONO, CONFERENCIAS, DA_REVISAO, EM_SEGUNDO_PLANO, EMBUTIDAS, NOME_DA_CONFERENCIA, SKILLS_DA_ETAPA, ehFecho, ligada, precisa, relatorioDaFala, semRelatorio, areaDoLote, blocoDeMensagens, desdeDaChecagem, lerCriterios, linhaDoEstado, loteAtual, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, mecanicoDoTicket, notaDeQuemNaoMuda, pedidoDaEtapa,
+  COM_O_DONO, CONFERENCIAS, DA_REVISAO, EM_SEGUNDO_PLANO, EMBUTIDAS, NOME_DA_CONFERENCIA, SKILLS_DA_ETAPA, ehFecho, ligada, precisa, relatorioDaFala, semRelatorio, areaDoLote, blocoDeMensagens, desdeDaChecagem, lerCriterios, linguaDe, linhaDoEstado, loteAtual, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, mecanicoDoTicket, notaDeQuemNaoMuda, pedidoDaEtapa,
   falasDoDono, pedeDesfazer, pendentes, pronta, respondidasEm, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, reservaDoTitulo, tituloDaPr, tituloDoPedido, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
 import { ESTADOS_COM_TROCA, NIVEIS, abaixo, assuntoDe, nivelDo, podeTrocarNivel, sensiveis } from "./nivel.mjs";
-import { anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, publicar } from "./pasta.mjs";
+import { anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, projetosComRepos, publicar } from "./pasta.mjs";
 import { limparPlano, versaoDoPlano } from "./plano.mjs";
 import { ABRA_O_PLANO, PLANO_MUDOU, instrucoesDaEtapa, planoDoDono, textoDaEtapa, versaoVista } from "./plano-do-dono.mjs";
 import { numeroDaPR } from "./vigia.mjs";
@@ -44,6 +46,7 @@ import { avaliarCI, separarComentarios } from "./vigia-regras.mjs";
 import { cabeMais, medirRecursos } from "./recursos.mjs";
 import { ENTRE_PARTIDAS, arquivoEmComum, arquivosDoPlano, cabeOutroCard, cardDaEspera, motivoDaEspera, tetoDeCards } from "./lugar.mjs";
 import { situacaoAgora } from "./situacao.mjs";
+import { repoUnico } from "./repo-unico.mjs";
 import { FASES, LI, LINHAS, comecoDaRapida } from "./voz.mjs";
 
 export const OUTRO_CARD = "Outro card está com você agora. Responda ou pare aquele primeiro.";
@@ -115,7 +118,7 @@ const CARD_LIMPO = "Este card terminou há mais de uma semana e o trabalho dele 
 // "Ver passos". Resposta ao dono e fala final não esperam.
 const ENTRE_FALAS = 2 * 60_000;
 const LIMITE_FALA = 400;
-const ESCREVEU_NO_MEIO = "[Painel: o dono escreveu enquanto você trabalha. Antes do próximo passo, responda a ele em texto, em português. Se ele fez uma pergunta, responda primeiro a ela, direto, com os números do estado abaixo quando servirem. Se é um pedido, diga em uma ou duas frases o que entendeu e o que vai fazer. Depois siga o trabalho já contando com isso.]";
+const ESCREVEU_NO_MEIO = (idioma) => `[Painel: o dono escreveu enquanto você trabalha. Antes do próximo passo, responda a ele em texto, ${linguaDe(idioma).direto}. Se ele fez uma pergunta, responda primeiro a ela, direto, com os números do estado abaixo quando servirem. Se é um pedido, diga em uma ou duas frases o que entendeu e o que vai fazer. Depois siga o trabalho já contando com isso.]`;
 const PAROU_PARA_OUVIR = "[Painel: o dono te interrompeu para ser ouvido. Largue o que estava fazendo. Antes de usar qualquer ferramenta, responda a ele em texto. Se ele fez uma pergunta, responda primeiro a ela, direto; se é um pedido, diga em uma ou duas frases o que entendeu e o que vai fazer. Depois faça o que ele pediu. Só volte ao trabalho de antes se o pedido dele não mudar isso; se ele pediu para parar, pare e espere.]";
 // Sessões com o contexto conhecido guardadas, no máximo: o número da última chamada de cada uma, para a linha do estado.
 const MAX_CONTEXTOS = 200;
@@ -597,6 +600,9 @@ export function criarEsteira({
   const nomesDe = (anexos) => (anexos?.length ? { anexos: anexos.map((a) => ({ nome: basename(a) })) } : {});
   // true se a fala entrou: só ela vale como resposta ao dono.
   // `extra`: marcas da mensagem que a tela lê (`andamento`: fala do meio do trabalho, que o chat põe dentro do bloco de trabalho).
+  // O que o painel mesmo escreve na conversa já entra na língua da pessoa. As marcas que a tela procura pelo texto ("_Parado a pedido._") não.
+  const idiomaDe = (card) => idiomaDaPessoa(raiz, card?.pessoa);
+  const painelDiz = (card, texto) => naConversa(card, "assistant", fraseEm(idiomaDe(card), texto));
   const naConversa = async (card, role, texto, anexos = [], extra = {}) => {
     try { await conversas.registrar(card.pessoa, { id: card.conversa, agente: card.agente, mensagens: [{ role, texto: mascarar(texto, segredos()), quando: agora(), ...nomesDe(anexos), ...extra }] }); return true; }
     catch (e) { console.error(`esteira: conversa do card ${card.numero} não gravou: ${e.message}`); return false; }
@@ -617,7 +623,7 @@ export function criarEsteira({
     if (jaNaHora) entrada.controle.interromper();
     const estado = estadoDa(entrada);
     // O id e o texto do dono vão junto: o rodarEtapa grava onde ele a leu e cobra a resposta dela (site/servidor/meio-do-turno.mjs).
-    if (entrada.controle.enviar(`${m.texto}\n\n${jaNaHora ? PAROU_PARA_OUVIR : ESCREVEU_NO_MEIO}${nota}${estado ? `\n${estado}` : ""}`, m.id, m.texto) !== true) return false;
+    if (entrada.controle.enviar(`${m.texto}\n\n${jaNaHora ? PAROU_PARA_OUVIR : ESCREVEU_NO_MEIO(idiomaDe(entrada))}${nota}${estado ? `\n${estado}` : ""}`, m.id, m.texto) !== true) return false;
     if (jaNaHora) entrada.interrompida = true;
     entrada.dadas.add(m.id); entrada.enviadas.push(m); entrada.aLer.push(m.id);
     return true;
@@ -801,8 +807,8 @@ export function criarEsteira({
 
   // A resposta que a esteira deu no lugar do dono: a pergunta e a escolha viram falas, como na resposta dele.
   async function contarQueSeguiu(card, respostas) {
-    for (const pergunta of Object.keys(respostas)) await naConversa(card, "assistant", pergunta);
-    await naConversa(card, "assistant", LINHAS.semResposta(Math.round(prazoDaPergunta / 60_000), Object.values(respostas).map(semRecomendada)));
+    for (const pergunta of Object.keys(respostas)) await naConversa(card, "assistant", perguntaEm(idiomaDe(card), pergunta));
+    await painelDiz(card, LINHAS.semResposta(Math.round(prazoDaPergunta / 60_000), Object.values(respostas).map(semRecomendada)));
   }
 
   // Com o card rodando sozinho, o dono não está olhando: a pergunta vai ao Telegram. Uma falha de envio vira evento, como nos outros avisos.
@@ -814,8 +820,8 @@ export function criarEsteira({
         (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
         (e) => anotar(numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
     } else if (emFundo && avisos?.dizer) {
-      const texto = lista.map((p) => p?.question).filter(Boolean).join(" ");
-      acompanhar(Promise.resolve().then(() => avisos.dizer(`Pergunta: ${card.titulo}: ${texto}`, card.conversa)).then(
+      const texto = lista.map((p) => txPergunta(p?.question)).filter(Boolean).join(" ");
+      acompanhar(Promise.resolve().then(() => avisos.dizer(tx`Pergunta: ${card.titulo}: ${texto}`, card.conversa)).then(
         (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
         (e) => anotar(numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
     }
@@ -1023,7 +1029,7 @@ export function criarEsteira({
       return null;
     }
     for (const outra of conferirVaga(numero, comDono, freiosDe(card.agente))) encerrar(outra, "preemptada");
-    const entrada = { numero, etapa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null, ...ouvidos() };
+    const entrada = { numero, etapa, pessoa: card.pessoa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null, ...ouvidos() };
     vivas.set(numero, entrada);
     let pego = null; // o despacho desta etapa, depois de gravado no card
     try {
@@ -1121,14 +1127,14 @@ export function criarEsteira({
         card: gravado, etapa, pasta, comandos: cmds?.checagem ? { checagem: cmds.checagem, preparo: cmds.preparo } : null, mensagens, retorno,
         padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior, anterior,
         instrucoes, anexos: anexosDoCard(raiz, numero), situacao: bloco,
-        ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos, testes, ate: lote.fim }), estado,
+        ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos, testes, ate: lote.fim }), estado, idioma: idiomaDe(gravado),
         falasDoDono: falasDoDono(lidos), naoRodou: oQueNaoRodouNaChecagem(lidos),
       });
       // Volta do Dev que retoma a sessão logo depois da checagem vermelha ou do ticket anterior da mesma área: só o que é novo.
       const continua = etapa === "dev" && retomar && card.sessao && !texto && !conflitos.length ? continuacaoDe(lidos, retorno) : null;
       let pedido = texto ?? (continua ? pedidoDeContinuacao({ card: gravado, motivo: continua, retorno, mensagens,
-        ticket: doLote[0], tickets: doLote, ate: lote.fim, testes, estado }) : inicial);
-      if (texto && mensagens.length) pedido += `\n\n${bloco}\n\n${blocoDeMensagens(etapa, mensagens, estado)}`;
+        ticket: doLote[0], tickets: doLote, ate: lote.fim, testes, estado, idioma: idiomaDe(gravado) }) : inicial);
+      if (texto && mensagens.length) pedido += `\n\n${bloco}\n\n${blocoDeMensagens(etapa, mensagens, estado, idiomaDe(card))}`;
       const comRecados = (x) => [x, recados, respondidas].filter(Boolean).join("\n\n");
       const recomeco = texto ? `${inicial}\n\n${texto}` : inicial;
       rodada(gravado, etapa, entrada, { texto: comRecados(pedido), sessao, primeira: !(retomar && card.sessao), pasta, recomeco: comRecados(recomeco) });
@@ -1220,7 +1226,7 @@ export function criarEsteira({
     if (atual.titulo !== gravado.antes.titulo) await renomearConversa(atual, gravado.antes.titulo);
     // Por que o Grill escolheu este nível: a linha do modo no card (modoDoCard, progresso.mjs). O nível que o dono já tinha escolhido fica.
     if (m?.porque && !gravado.antes.nivel) await anotar(numero, "nivel", { de: null, para: doGrill(gravado.antes), por: "grill", motivo: mascarar(m.porque, segredos()) });
-    if (prox === "dev") await naConversa(atual, "assistant", comecoDaRapida(atual.titulo));
+    if (prox === "dev") await painelDiz(atual, comecoDaRapida(atual.titulo));
     await publicarNoBrain(atual);
     await anotar(numero, "concluida", { etapa });
     if (prox === "dev") return atual;
@@ -1651,7 +1657,7 @@ export function criarEsteira({
     }
     for (const outra of conferirVaga(numero, false, freiosDe(card.agente))) encerrar(outra, "preemptada");
     const parar = new AbortController();
-    const lado = (etapa) => ({ numero, etapa, comDono: false, revisor: true, parar, controle: null, despacho: null, ...ouvidos() });
+    const lado = (etapa) => ({ numero, etapa, pessoa: card.pessoa, comDono: false, revisor: true, parar, controle: null, despacho: null, ...ouvidos() });
     const entrada = { ...lado(lados[0]), encerrada: null };
     entrada.par = lados[1] ? { ...lado(lados[1]), get encerrada() { return entrada.encerrada; } } : null;
     vivas.set(numero, entrada);
@@ -1776,7 +1782,7 @@ export function criarEsteira({
     const pedido = [pedidoDaEtapa({
       card, etapa, pasta, mensagens: daCabeca ? doDono.mensagens : [], descartados: descartadosDe(lidos), padrao: ciclo.estadoDe?.(card.conversa)?.padrao,
       anterior, diff: { completo, novo }, segurancaAParte: precisa(card, "seguranca", ligadas), codigoAParte: precisa(card, "review", ligadas),
-      instrucoes: instrucoesDaEtapa({ raiz, card, lidos, etapa }), anexos: anexosDoCard(raiz, numero), situacao: bloco, estado: estadoDa(lado), falasDoDono: falasDoDono(lidos), naoRodou: oQueNaoRodouNaChecagem(lidos),
+      instrucoes: instrucoesDaEtapa({ raiz, card, lidos, etapa }), anexos: anexosDoCard(raiz, numero), situacao: bloco, estado: estadoDa(lado), idioma: idiomaDe(card), falasDoDono: falasDoDono(lidos), naoRodou: oQueNaoRodouNaChecagem(lidos),
     }), daCabeca && doDono.respondidas].filter(Boolean).join("\n\n");
     const trocarSessao = async (nova) => {
       if (!(daCabeca ? await mudar(banco, numero, { sessao: nova }, { despacho }) : await aindaDono(numero, despacho))) return false;
@@ -1868,7 +1874,7 @@ export function criarEsteira({
     if (card.estado !== "travou" || seguiuDepois(lidos, i)) throw erro(409, "Essa pergunta já não vale: o card já seguiu.");
     if (!(await evento(banco, numero, "resposta", { id, respostas }))) throw erro(409, JA_RESPONDIDA);
     const escolha = semRecomendada(String(Object.values(respostas).find((v) => typeof v === "string" && v.trim()) ?? "")).trim();
-    if (/^manter\b/i.test(escolha)) {
+    if (/^(?:manter|mantenha|mant[ée]m|keep|leave)\b/i.test(escolha)) {
       const volta = lidos.findLast((e) => e.tipo === "volta" && e.dados?.origem === "qa")?.dados?.itens ?? [];
       const criterios = volta.map((c) => `C${c.numero}${c.titulo ? ` (${c.titulo})` : ""}`).join(", ");
       await anotar(numero, "volta", { origem: "decisao", contarProgresso: false, itens: [
@@ -1988,7 +1994,7 @@ export function criarEsteira({
         `Eventos recentes do card:\n${recentes}`,
         `A pasta do card (${pasta}) tem spec.md, decisoes.md e os relatórios; leia só o que precisar para responder.`,
         `O que o dono escreveu:\n${abertas.map((x) => `> ${x.texto}`).join("\n")}`,
-        "Responda em português, direto ao que ele escreveu, em texto simples e curto. Se ele perguntou o que aconteceu, explique o motivo sem jargão e diga o que dá para fazer. NÃO altere arquivos, NÃO faça commit, NÃO rode nada que mude o repo: este turno só responde.",
+        `Responda ${linguaDe(idiomaDe(card)).direto}, direto ao que ele escreveu, em texto simples e curto. Se ele perguntou o que aconteceu, explique o motivo sem jargão e diga o que dá para fazer. NÃO altere arquivos, NÃO faça commit, NÃO rode nada que mude o repo: este turno só responde.`,
         `Só se ele pediu claramente para continuar, tentar de novo ou retomar, termine a resposta com uma última linha contendo exatamente ${RETOMAR_NA_RESPOSTA}. Pergunta ou dúvida não retoma o card.`,
       ].join("\n\n");
       let fala = "", retomarAgora = false;
@@ -1998,7 +2004,7 @@ export function criarEsteira({
       if (texto === null) { await anotar(card.numero, "respondida", { ids, parado: true }); return; }
       if (texto.endsWith(RETOMAR_NA_RESPOSTA)) { retomarAgora = true; texto = texto.slice(0, -RETOMAR_NA_RESPOSTA.length).trim(); }
       fala = mascarar(texto, segredos());
-      if (!fala) fala = LI.travouComMotivo(card.motivo);
+      if (!fala) fala = fraseEm(idiomaDe(card), LI.travouComMotivo(motivoEm(idiomaDe(card), card.motivo)));
       if (await naConversa(card, "assistant", fala)) {
         await anotar(card.numero, "respondida", { ids });
         responderNoTelegram(card, fala);
@@ -2006,7 +2012,7 @@ export function criarEsteira({
       if (retomarAgora) {
         // O que ele escreveu vai junto (já está no chat): "pode continuar, mas troque X" leva o X para a etapa.
         try { await retomar({ numero: card.numero, texto: abertas.map((x) => x.texto).join("\n\n"), mostrar: false }); }
-        catch (e) { await naConversa(card, "assistant", `Não consegui retomar agora: ${e?.message ?? e}`); }
+        catch (e) { await painelDiz(card, `Não consegui retomar agora: ${motivoEm(idiomaDe(card), String(e?.message ?? e))}`); }
       }
     } finally { soltarAVaga(); respondendoParado.delete(card.numero); }
     // A mensagem que chegou durante o turno: outra resposta, só se o card segue parado e há mensagem que esta não viu.
@@ -2077,7 +2083,7 @@ export function criarEsteira({
             `Se ele pede uma mudança ou um trabalho (não só uma pergunta), diga que ela entra no card logo depois disto e termine a resposta com uma última linha contendo exatamente ${PEDIDO_NA_RESPOSTA}. Pergunta não leva a marca.`] : []),
           `A pasta do card (${pasta}) tem spec.md, decisoes.md e os relatórios; leia só o que precisar para responder.`,
           `O que o dono escreveu:\n> ${m.texto}`,
-          "Responda em português, direto ao que ele escreveu, em texto simples e curto. Se é uma pergunta, responda. Se é um pedido, diga que ele vai junto para a próxima etapa do card, que o faz. NÃO altere arquivos, NÃO faça commit, NÃO rode nada que mude o repo: este turno só responde.",
+          `Responda ${linguaDe(idiomaDe(atual)).direto}, direto ao que ele escreveu, em texto simples e curto. Se é uma pergunta, responda. Se é um pedido, diga que ele vai junto para a próxima etapa do card, que o faz. NÃO altere arquivos, NÃO faça commit, NÃO rode nada que mude o repo: este turno só responde.`,
         ].join("\n\n");
         let dita = await turnoDeResposta(atual, pedido, pasta);
         // Parado pelo dono: nem a resposta nem a linha de espera.
@@ -2555,7 +2561,7 @@ export function criarEsteira({
         // A main mudou no mesmo lugar: o agente arruma sozinho e o dono manda de novo quando o card ficar pronto.
         const c = await pedirAoDev(card, "dono", ["Ele tocou em Mandar na main, mas a main mudou no mesmo lugar e deu conflito. Resolva o conflito."]);
         if (!c) throw erro(409, MUDOU);
-        await naConversa(card, "assistant", CONFLITO_NA_MAIN);
+        await painelDiz(card, CONFLITO_NA_MAIN);
         return c;
       }
       if (!r || r.erro) throw erro(409, r?.erro ?? "Não consegui mandar na main.");
@@ -2586,7 +2592,7 @@ export function criarEsteira({
     if (barrado) await anotar(card.numero, "aviso", { texto: barrado });
   }
 
-  // O repo do card: o do corpo; senão, o único que o pedido nomeia; senão, nenhum, e o card nasce com a pergunta do repo
+  // O repo do card: o do corpo; senão, o único que o pedido nomeia ou o único que existe (repo-unico.mjs); senão, nenhum, e o card nasce com a pergunta do repo
   // no diário, sem vaga e sem grill. `conta`, `modelo` e `esforco` ficam no card até o fim; o DeepSeek não usa conta.
   // `origem`: a conversa do chat que pediu a tarefa (tarefas.mjs). Vários pedidos numa mensagem viram vários cards: sem a vaga com o dono,
   // o card nasce mesmo assim e o Grill dele começa quando ela liberar. `nivel`: o modo que o dono pediu; o Grill não o troca.
@@ -2600,7 +2606,7 @@ export function criarEsteira({
     if (nivel !== null && !NIVEIS.includes(nivel)) throw erro(400, "Nível inválido.");
     const escolha = escolhaDoCard({ modelo, esforco }, env);
     const semConta = ehClaudeCodeOpencode(escolha.modelo);
-    let slug = null, opcoes = [];
+    let slug = null, opcoes = [], sozinho = false;
     if (repo !== null && repo !== undefined && !(typeof repo === "string" && !repo.trim())) {
       slug = repoValido(repo);
       if (!slug) throw erro(400, REPO_INVALIDO);
@@ -2612,9 +2618,15 @@ export function criarEsteira({
       // Projeto novo: a primeira opção é criar o repo, com o nome à vista. "Projeto novo parecido com x/y" não vai parar no x/y.
       const criar = await opcaoDoPedido(pedido, ciclo);
       if (candidatos.length === 1 && !(criar.length && pedeRepoNovo(pedido))) slug = candidatos[0];
-      else opcoes = [...criar, ...usados, ...candidatos, ...(await reposRecentes()).slice(0, MAX_REPOS_NA_PERGUNTA)];
+      else {
+        const recentes = await reposRecentes();
+        opcoes = [...criar, ...usados, ...candidatos, ...recentes.slice(0, MAX_REPOS_NA_PERGUNTA)];
+        // Só um repo possível: começa nele e diz qual é. O gh que não o alcança volta à pergunta.
+        const unico = criar.length ? null : repoUnico({ pedido, usados, candidatos, recentes, projetos: projetosComRepos(raiz) });
+        if (unico) try { slug = await conferirRepo(unico); sozinho = true; } catch { /* a pergunta mostra as opções */ }
+      }
     }
-    if (slug) slug = await conferirRepo(slug);
+    if (slug && !sozinho) slug = await conferirRepo(slug);
     const { projeto, outros } = slug ? projetoDoRepo(raiz, slug) : { projeto: null, outros: [] };
     // Com repo, a vaga é conferida antes de criar e fica reservada até o grill ocupá-la: sem card nem conversa soltos no 409.
     let chave = slug ? Symbol("reserva") : null;
@@ -2636,6 +2648,7 @@ export function criarEsteira({
       card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa, ...(slug && { despacho: randomUUID() }), ...(origem && { origem: origem.toLowerCase() }), ...(nivel && { nivel }), ...(exigePlano === true && { exigePlano }), ...(marca && { marca }) });
       guardarAnexos(raiz, card.numero, anexos);
       if (escolhida.aviso) await anotar(card.numero, "aviso", { texto: escolhida.aviso });
+      if (sozinho) await dizer(card.numero, "unico-repo", LINHAS.unicoRepo(slug));
       if (slug) await avisosDoRepo(card, outros);
       else await evento(banco, card.numero, "pergunta", { id: `${PREFIXO_DO_REPO}${randomUUID()}`, painel: true, perguntas: [perguntaDoRepo(opcoes)] });
     } catch (e) {
@@ -2769,8 +2782,8 @@ export function criarEsteira({
     }
     const entradas = Object.entries(respostas).filter(([, v]) => typeof v === "string" && v.trim());
     for (const [i, [pergunta, resposta]] of entradas.entries()) {
-      await naConversa(card, "assistant", pergunta);
-      await naConversa(card, "user", semRecomendada(resposta), i === entradas.length - 1 ? anexos : []);
+      await naConversa(card, "assistant", perguntaEm(idiomaDe(card), pergunta));
+      await naConversa(card, "user", perguntaEm(idiomaDe(card), semRecomendada(resposta)), i === entradas.length - 1 ? anexos : []);
     }
     if (r?.guardada && card) await dizer(numero, `li-${id}`, await linhaDaEspera(numero));
     return r;
@@ -3208,7 +3221,7 @@ export function criarEsteira({
   async function pararNaMain(card) {
     for (let i = 0; i < 1200 && (mandando.has(card.numero) || fase(card.numero)?.nome === "main"); i++) await new Promise((ok) => setTimeout(ok, 100));
     const c = (await lerCard(banco, card.numero)) ?? card;
-    await naConversa(c, "assistant", PARADO_NA_MAIN);
+    await painelDiz(c, PARADO_NA_MAIN);
     return c;
   }
 

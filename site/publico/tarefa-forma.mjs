@@ -1,6 +1,6 @@
 // A tarefa do Desenvolvedor em palavras e números de tela, para o quadro por agente (quadro-agentes.mjs) e o popup (tarefa-popup.mjs).
 // Funções puras: recebem o que /api/esteira/cards e /api/esteira/card mandam. Nada aqui monta HTML.
-import { locale, tx } from './idioma.mjs';
+import { locale, tx, txPergunta } from './idioma.mjs';
 import { NIVEIS_TELA, esperaDoCard, opcoesDaPergunta } from './esteira-conversa.mjs';
 import { COLUNAS_DO_TIME, TIME } from './time-do-dev.mjs';
 
@@ -61,7 +61,7 @@ export function perguntaCurta(acao) {
   const perguntas = acao?.tipo === 'responder' ? acao.pergunta?.perguntas ?? [] : [];
   if (perguntas.length !== 1 || perguntas[0].multiSelect === true || typeof perguntas[0].question !== 'string') return null;
   const opcoes = opcoesDaPergunta(perguntas[0]);
-  return opcoes.length && opcoes.length <= 3 && opcoes.every((o) => o.rotulo.length <= 24 && !o.descricao) ? { pergunta: perguntas[0].question, opcoes } : null;
+  return opcoes.length && opcoes.length <= 3 && opcoes.every((o) => o.rotulo.length <= 24 && !o.descricao) ? { pergunta: txPergunta(perguntas[0].question), opcoes } : null;
 }
 
 // Para onde a tarefa vai na fila: o `lugar` que /api/esteira/ordem entende, ou null quando ela já está lá. `fila`: os números, em ordem.

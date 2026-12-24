@@ -28,7 +28,8 @@ import { configMcpMemoria } from '../../ops/claude-code/memoria-mcp.mjs';
 import { configMcpRotina } from '../../ops/claude-code/rotina-mcp.mjs';
 import { configMcpEquipe } from '../../ops/claude-code/equipe-mcp.mjs';
 import { configMcpPesquisa } from '../../ops/claude-code/pesquisa-mcp.mjs';
-import { regraDeIdioma } from '../../ops/agente/idioma.mjs';
+import { idiomaDaPessoa, regraDeIdioma } from '../../ops/agente/idioma.mjs';
+import { fraseEm, motivoEm } from '../../ops/comum/texto.mjs';
 import { notaDoNome } from '../../ops/agente/nome-do-agente.mjs';
 import { contextoParaClaudeCode, quemAprende } from '../../ops/empresa/preferencias.mjs';
 import { mcpDaEntrada } from '../../ops/claude-code/conexoes-mcp.mjs';
@@ -818,21 +819,21 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       if (ehProspeccao) mensagem = semAprovacaoNaFala(mensagem).texto;
       if (retomou) mensagem = `${AVISO_RETOMOU}\n\n${mensagem}`;
       else if (recomecou) mensagem = `_O Claude não achou a conversa anterior; comecei uma nova, sem o histórico dela._\n\n${mensagem}`;
-      if (semResposta.length) mensagem += `\n\n_O Claude parou antes de responder ${semResposta.length === 1 ? 'à sua última mensagem; ela não entrou' : `às suas ${semResposta.length} últimas mensagens; elas não entraram`} nesta resposta._`;
-      if (semNavegador) mensagem += `
-
-_O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._`;
-      if (avisoPR) mensagem += `\n\n_${avisoPR}_`;
-      if (semPull) mensagem += `\n\n_Não consegui atualizar o repo só leitura (${semPull}): li o que já estava no disco._`;
-      if (f.foraDoCommit?.length) mensagem += `\n\n_Imagens novas ficaram fora do commit (navegador ligado): ${f.foraDoCommit.slice(0, 5).join(', ')}${f.foraDoCommit.length > 5 ? ` e mais ${f.foraDoCommit.length - 5}` : ''}. Estão na worktree ${p.cwd}; peça para commitar se forem de propósito._`;
+      // As notas do painel no fim da resposta saem na língua da pessoa.
+      const lingua = idiomaDaPessoa(raiz, pessoa), notaNossa = (texto) => { mensagem += `\n\n${fraseEm(lingua, texto)}`; }, notaPronta = (texto) => { mensagem += `\n\n_${texto}_`; };
+      if (semResposta.length) notaNossa(`_O Claude parou antes de responder ${semResposta.length === 1 ? 'à sua última mensagem; ela não entrou' : `às suas ${semResposta.length} últimas mensagens; elas não entraram`} nesta resposta._`);
+      if (semNavegador) notaNossa(`_O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._`);
+      if (avisoPR) notaPronta(motivoEm(lingua, avisoPR));
+      if (semPull) notaNossa(`_Não consegui atualizar o repo só leitura (${semPull}): li o que já estava no disco._`);
+      if (f.foraDoCommit?.length) notaNossa(`_Imagens novas ficaram fora do commit (navegador ligado): ${f.foraDoCommit.slice(0, 5).join(', ')}${f.foraDoCommit.length > 5 ? (lingua === 'en' ? ` and ${f.foraDoCommit.length - 5} more` : ` e mais ${f.foraDoCommit.length - 5}`) : ''}. Estão na worktree ${p.cwd}; peça para commitar se forem de propósito._`);
       if (f.mudou) {
-        if (f.juntou && f.deploy) mensagem += `\n\n_Juntado em \`${f.em}\`: lint e testes passaram. Sobe na VPS em até 1 min._`;
-        else if (f.juntou) mensagem += `\n\n_Juntado em \`${f.em}\`: lint e testes passaram._`;
-        if (f.main) mensagem += `\n\n_Enviado para \`${f.main}\` (${f.commit})._`;
-        if (f.aviso) mensagem += `\n\n_${f.aviso}_`;
-        if (f.pr) mensagem += `\n\n_PR rascunho: ${f.pr}_`;
+        if (f.juntou && f.deploy) notaNossa(`_Juntado em \`${f.em}\`: lint e testes passaram. Sobe na VPS em até 1 min._`);
+        else if (f.juntou) notaNossa(`_Juntado em \`${f.em}\`: lint e testes passaram._`);
+        if (f.main) notaNossa(`_Enviado para \`${f.main}\` (${f.commit})._`);
+        if (f.aviso) notaPronta(motivoEm(lingua, f.aviso));
+        if (f.pr) notaNossa(`_PR rascunho: ${f.pr}_`);
         // Só o motivo, numa linha: o relatório do lint ou dos testes não é resposta ao que o dono pediu e fica no log do painel.
-        if (f.erro) mensagem += `\n\n_${f.erro}_`;
+        if (f.erro) notaPronta(motivoEm(lingua, f.erro));
         if (f.detalhe) console.error(`Painel: a conversa ${id} não entrou no brain: ${mascarar(f.detalhe, segredos())}`);
       }
       // A resposta final também passa pela máscara: nem o banco, nem a resposta, nem o push levam segredo.

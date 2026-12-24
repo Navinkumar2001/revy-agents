@@ -527,6 +527,20 @@ test('brain: Commit: numa fala anterior do turno vira o resumo; código juntado 
   assert.match(r.mensagem, /Juntado em `main`: lint e testes passaram\. Sobe na VPS em até 1 min\./);
 });
 
+test('instalação em inglês: as notas do painel no fim da resposta saem em inglês; a de parar fica como a tela a procura', async (t) => {
+  const raiz = pasta(t);
+  mkdirSync(join(raiz, 'config'), { recursive: true });
+  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ idioma: 'en' }));
+  const fala = async (fecho) => {
+    const ciclo = cicloFalso(); ciclo.fechar = async () => ({ mudou: true, em: 'main', ...fecho });
+    return (await criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: ok, ciclo }).enviar({ texto: 'change it', conversa: randomUUID(), pessoa: 'ana' })).mensagem;
+  };
+  assert.match(await fala({ juntou: true, deploy: true }), /_Merged into `main`: lint and tests passed\. It goes live on the server within 1 min\._/);
+  assert.match(await fala({ main: 'main', commit: 'abc1234', pr: 'https://github.com/a/b/pull/1' }), /_Pushed to `main` \(abc1234\)\._\n\n_Draft PR: https:\/\/github\.com\/a\/b\/pull\/1_/);
+  const comErro = await fala({ foraDoCommit: ['a.png', 'b.png', 'c.png', 'd.png', 'e.png', 'f.png'] });
+  assert.match(comErro, /New images were left out of the commit \(browser on\): a\.png, b\.png, c\.png, d\.png, e\.png and 1 more\. /);
+});
+
 test('parar: a resposta volta como parada e a próxima mensagem leva a nota do commit', async (t) => {
   const raiz = pasta(t); const textos = [];
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: (o) => { textos.push(o.texto); if (!o.texto.includes('longa')) return ok(o); return new Promise((res, rej) => { o.sinal.addEventListener('abort', () => rej(Object.assign(new Error('c'), { cancelado: true }))); }); } });

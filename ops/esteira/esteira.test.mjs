@@ -14,7 +14,7 @@ import { criarAvisos } from "./avisos.mjs";
 import { corpoDaPR, criarEsteira, DESFAZER, ehUmSim, PRAZO_DO_COMECO, faltaASkill, PARADO_PELO_DONO, JA_RESPONDIDA, MANTER, NADA_LIGADO, OUTRO_CARD, pendentes, PERGUNTA_DESFAZER, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, recomendadas, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
 import { PASTA_SKILLS_DO_MOTOR } from "./skills-do-motor.mjs";
 import { criarVagas } from "../claude-code/vagas.mjs";
-import { LI } from "./voz.mjs";
+import { LI, LINHAS } from "./voz.mjs";
 import { lerComandos, limpar, pastaDeTrabalho } from "./pasta.mjs";
 import { definirBrain, qaBarrado } from "./config.mjs";
 import { fileURLToPath } from "node:url";
@@ -1812,11 +1812,55 @@ test("versão da linguagem que não serve e submódulo que não veio: aviso, nã
   assert.match(m.entregas[0].corpo, /submodules could not be downloaded[\s\S]*the Go version on this machine does not fit this project/);
 });
 
+test("um repo só: o card começa nele sem perguntar e diz qual é; o gh que recusa volta à pergunta", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const permissao = { atual: "WRITE" };
+  const m = montar(t, banco, { rodar: { grill: nunca }, ciclo: { reposRecentes: async () => ["acme/loja-web"], alcancaRepo: async (slug) => ({ ...ALCANCA, slug, permissao: permissao.atual }) } });
+  projetoNoBrain(m, "store", "acme/loja-web");
+  const card = await m.esteira.criarCard({ ...PEDIDO, repo: null, pedido: "Button to remove an item from the cart in the store project" });
+  assert.deepEqual([card.repo, card.projeto], ["acme/loja-web", "store"]);
+  assert.equal(await perguntaDoRepo(banco, card.numero), undefined);
+  assert.deepEqual((await tipos(banco, card.numero, "andamento")).map((e) => e.dados.texto), [LINHAS.unicoRepo("acme/loja-web")]);
+  await ate(() => m.chamadas.length === 1);
+  await m.esteira.cancelar(card.numero); await m.esteira.ocioso();
+  permissao.atual = "READ";
+  const semPush = await m.esteira.criarCard({ ...PEDIDO, repo: null });
+  assert.equal(semPush.repo, null); assert.ok(await perguntaDoRepo(banco, semPush.numero));
+});
+
+test("instalação em inglês: o que a esteira escreve na conversa sai em inglês, e o banco guarda a pergunta como sempre", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { cliente: { idioma: "en" }, rodar: { grill: nunca }, ciclo: { reposRecentes: async () => ["acme/site", "acme/api"], alcancaRepo: async (slug) => ({ ...ALCANCA, slug }) } });
+  const card = await m.esteira.criarCard({ ...PEDIDO, repo: null, pedido: "Button to remove an item from the cart" });
+  const p = await perguntaDoRepo(banco, card.numero);
+  assert.equal(p.dados.perguntas[0].question, PERGUNTA_DO_REPO);
+  // A chave em inglês (a pergunta como a pessoa a leu) também responde.
+  await m.esteira.responder({ numero: card.numero, id: p.dados.id, respostas: { "Which repo is this request for?": "acme/site" } });
+  assert.equal((await lerCard(banco, card.numero)).repo, "acme/site");
+  await ate(() => m.chamadas.length === 1);
+  const falas = m.regs.flatMap(([, c]) => c.mensagens).map((x) => [x.role, x.texto]);
+  assert.deepEqual(falas.slice(1), [["assistant", "Which repo is this request for?"], ["user", "acme/site"]]);
+  assert.doesNotMatch(m.chamadas[0].texto, /português|Critérios de aceite"/);
+  assert.match(m.chamadas[0].texto, /## Acceptance criteria/);
+  await m.esteira.cancelar(card.numero); await m.esteira.ocioso();
+});
+
+test("a pergunta de desfazer em inglês: \"keep\" escrito à mão mantém, e não desfaz", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { cliente: { idioma: "en" }, rodar: { dev: nunca } });
+  const card = await cardEm(m, banco, { estado: "travou", sessao: randomUUID() });
+  const id = `desfazer-${randomUUID()}`;
+  await evento(banco, card.numero, "pergunta", { id, painel: true, perguntas: [{ question: PERGUNTA_DESFAZER, options: [{ label: MANTER }, { label: DESFAZER }] }] });
+  await m.esteira.responder({ numero: card.numero, id, respostas: { [PERGUNTA_DESFAZER]: "Keep it, please" } });
+  assert.match((await tipos(banco, card.numero, "volta")).at(-1).dados.itens[0], /o dono escolheu "Manter o que fiz"/);
+  await m.esteira.cancelar(card.numero); await m.esteira.ocioso();
+});
+
 // Projeto do zero: nada nasce no GitHub antes de o dono escolher a opção com o nome inteiro.
 function comGitHub(t, banco, jaTem = [], extra = {}) {
   const criados = [];
   const m = montar(t, banco, { rodar: { grill: nunca }, ...extra, ciclo: {
-    reposRecentes: async () => ["acme/motor"], alcancaRepo: async (slug) => ({ ...ALCANCA, slug }), contaDoGitHub: async () => "acme",
+    reposRecentes: async () => ["acme/motor", "acme/site"], alcancaRepo: async (slug) => ({ ...ALCANCA, slug }), contaDoGitHub: async () => "acme",
     criarRepo: async ({ nome, conta }) => { const slug = `${conta}/${nome}`; if (jaTem.includes(slug)) return { existe: slug }; criados.push(slug); return { ok: true, slug }; }, ...extra.ciclo } });
   return { m, criados };
 }

@@ -4,9 +4,9 @@
 // O que fica gravado para a tela desenhar (linha do card, passo do agente) não passa por aqui: segue em português.
 import { idiomaDaPessoa } from "../agente/idioma.mjs";
 import { criarTxDado, traduzirCom, LOCALES } from "../../site/publico/idioma.mjs";
-import textosDoAgente from "../../site/publico/idiomas/en-agente.mjs";
+import textosDoAgente, { partes, perguntas } from "../../site/publico/idiomas/en-agente.mjs";
 import textosEn from "../../site/servidor/idioma-en.mjs";
-import { traduzirFrase } from "../../site/servidor/idioma.mjs";
+import { traduzirFrase, traduzirMotivo } from "../../site/servidor/idioma.mjs";
 import { arquivoPessoas } from "./caminhos.mjs";
 import { raizDoWorkspace } from "./raizes.mjs";
 import { lerJson } from "./util.mjs";
@@ -28,7 +28,7 @@ export function idiomaDoDono() {
 export const esquecerIdioma = () => { lido = null; };
 export const tx = (partes, ...valores) => traduzirCom(idiomaDoDono() === "en" ? textosEn : null, partes, ...valores);
 /** Uma frase pronta, já com os valores dentro ("Mandar email para ana@x.com"): acha o padrão dela. Sem inglês, fica como está. */
-const doAgente = criarTxDado(textosDoAgente);
+const doAgente = criarTxDado(textosDoAgente, partes), doPainel = criarTxDado(perguntas);
 export const txFrase = (frase) => fraseEm(idiomaDoDono(), frase);
 /** A mesma coisa no idioma de outra pessoa (idiomaDaPessoa). */
 export const fraseEm = (idioma, frase) => {
@@ -36,4 +36,10 @@ export const fraseEm = (idioma, frase) => {
   const t = doAgente(frase);
   return t !== frase ? t : traduzirFrase("en", frase);
 };
+/** A pergunta que o painel faz no card, e as opções dela. A do agente passa como ele a escreveu. */
+export const perguntaEm = (idioma, frase) => (idioma === "en" ? doPainel(frase) : frase);
+export const txPergunta = (frase) => perguntaEm(idiomaDoDono(), frase);
+/** O motivo de um card travado: a frase do painel e o que faltou, dentro dela. */
+export const motivoEm = (idioma, motivo) => (idioma === "en" && typeof motivo === "string" ? traduzirMotivo("en", motivo) : motivo);
+export const txMotivo = (motivo) => motivoEm(idiomaDoDono(), motivo);
 export const locale = () => LOCALES[idiomaDoDono()];

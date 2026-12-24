@@ -2,8 +2,54 @@
 // procura a frase nele para saber o ícone, a cor e o que já terminou); a tradução é só na hora de desenhar (txDado, idioma.mjs).
 import pedidos from './en-pedidos.mjs';
 
+// As perguntas que o próprio painel faz no card, e as opções delas. À parte porque a pergunta de um agente passa como ele a escreveu:
+// ela não pode casar com os padrões de passo daqui de baixo. A pergunta e o rótulo são a chave da resposta gravada: nunca mudam no banco.
+export const perguntas = {
+  "Em qual repo é este pedido?": "Which repo is this request for?",
+  "Criar o repo privado {0}": "Create the private repo {0}",
+  "Ou escreva outro nome.": "Or type another name.",
+  "Posso criar o repo privado {0} no GitHub?": "May I create the private repo {0} on GitHub?",
+  "Já existe o repo {0}. Uso ele ou crio outro com outro nome?": "The repo {0} already exists. Should I use it or create another one with a different name?",
+  "O conferente quer desfazer o que você pediu, porque o plano antigo dizia outra coisa. O que eu faço?": "The reviewer wants to undo something you asked for, because the old plan said otherwise. What should I do?",
+  "Manter o que fiz": "Keep what I did",
+  "Fica o que você pediu; atualizo o plano para contar com isso.": "What you asked for stays; I update the plan to match.",
+  "Desfazer": "Undo it",
+  "Volto ao plano antigo e desfaço o trabalho.": "I go back to the old plan and undo the work.",
+};
+
+// As palavras do painel que entram no meio de uma linha do card, onde a tradução tem {0*}: a lista ("banco e login e senha") e o esforço.
+export const partes = {
+  "login e senha": "login and passwords", "permissões": "permissions", "banco": "the database", "uma parte sensível do projeto": "a sensitive part of the project",
+  "Sem raciocínio": "no reasoning", "Mínimo": "minimal", "Baixo": "low", "Médio": "medium", "Muito alto": "very high", "Alto": "high", "Máximo": "maximum",
+};
+
+// As marcas do painel dentro do pedido de um card (site/servidor/tarefas-do-chat.mjs), cada uma numa linha só dela.
+export const marcas = {
+  "[O título acima e este resumo são do chat, que os escreveu com as palavras dele. Se não baterem com a mensagem abaixo, vale a mensagem.]": "[The title above and this summary come from the chat, in its own words. If they don't match the message below, the message counts.]",
+  "[O título acima é o resumo do chat, que os escreveu com as palavras dele. Se não baterem com a mensagem abaixo, vale a mensagem.]": "[The title above is the chat's summary, in its own words. If it doesn't match the message below, the message counts.]",
+  "[A mensagem do dono, como ele a escreveu:]": "[The owner's message, as they wrote it:]",
+  "[O pedido da rotina que abriu esta tarefa, como está gravado:]": "[The request of the routine that opened this task, as saved:]",
+};
+
+// O que o painel escreve dentro de uma resposta, num parágrafo só dele. Fica em português na conversa: o código o procura pelo texto.
+export const notas = {
+  "_Parado a pedido._": "_Stopped at your request._",
+  "_Parado a pedido. O que já estava feito ficou salvo num commit na branch `{0}`; a próxima mensagem continua dali e junta tudo._": "_Stopped at your request. What was already done is saved in a commit on branch `{0}`; the next message continues from there and merges everything._",
+  "_Parado a pedido. Não consegui salvar o que já estava feito ({0}); os arquivos seguem na worktree {1}._": "_Stopped at your request. I couldn't save what was already done ({0}); the files are still in the worktree {1}._",
+  "_Parado a pedido nos testes do brain. O que já estava feito ficou salvo num commit na branch `{0}`; nada foi juntado na main. A próxima mensagem continua dali._": "_Stopped at your request during the brain's tests. What was already done is saved in a commit on branch `{0}`; nothing was merged into main. The next message continues from there._",
+  "_Retomei a conversa a partir do histórico salvo._": "_I picked the chat back up from the saved history._",
+  "_O Claude não achou a conversa anterior; comecei uma nova, sem o histórico dela._": "_Claude couldn't find the previous chat; I started a new one, without its history._",
+  "O painel reiniciou no meio desta resposta e não consegui continuar sozinho.": "The dashboard restarted in the middle of this answer and I couldn't continue on my own.",
+  "O painel reiniciou de novo enquanto eu retomava.": "The dashboard restarted again while I was resuming.",
+  "O painel ficou fora do ar por muito tempo.": "The dashboard was offline for too long.",
+};
+
 export default {
   ...pedidos,
+  ...perguntas,
+  "Publicando agora, pedido do dono.": "Publishing now, at the owner's request.",
+  "Esforço trocado para {0}; vale a partir da próxima etapa.": "Effort changed to {0*}; applies from the next stage.",
+  "Repo: {0}, o único que achei. Se o pedido é de outro, cancele este card e diga qual.": "Repo: {0}, the only one I found. If the request is for another one, cancel this card and tell me which.",
   "Olhando o seu WhatsApp": "Checking your WhatsApp",
   "Mandando a mensagem no WhatsApp": "Sending the WhatsApp message",
   "Perguntando a um agente": "Asking an agent",
@@ -98,7 +144,7 @@ export default {
   "Pronto. Não mudou nada no repo, então não abri PR: a entrega está na pasta do card ({0}).": "Done. Nothing changed in the repo, so I didn't open a PR: the result is in the card's folder ({0}).",
   "Não tive resposta em {0} minutos. Segui com: {1}.": "I had no answer in {0} minutes. I went ahead with: {1}.",
   "A main mudou no mesmo lugar. Estou juntando os dois lados.": "Main changed in the same place. I'm merging both sides.",
-  "Isto mexe em {0}. Vou conferir com mais cuidado.": "This touches {0}. I'll check it more carefully.",
+  "Isto mexe em {0}. Vou conferir com mais cuidado.": "This touches {0*}. I'll check it more carefully.",
   "Não consegui ver tudo o que mudou. Vou conferir com mais cuidado.": "I couldn't see everything that changed. I'll check it more carefully.",
   "É uma tarefa rápida. Já vou fazer: {0}. Se não for isso, me fala.": "This is a quick task. I'm starting now: {0}. If that's not it, tell me.",
   "Li. Estou {0} e já te respondo.": "Got it. I'm in the middle of a step and will answer you shortly.",

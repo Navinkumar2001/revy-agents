@@ -7,6 +7,7 @@ import { avisoDoPedido, perguntaDoTelegram, precisaDeSim, fraseDaTool, respostaD
 import { textoDaPergunta, textoDoAviso } from "../esteira/avisos.mjs";
 import { confirmaAbrir, ehConfirmacao } from "../canal/proposta-de-card.mjs";
 import { dataDoPedido } from "../../site/publico/idiomas/en-pedidos.mjs";
+import { respostasDoTexto } from "../../site/servidor/telegram-painel.mjs";
 import { idiomaDoDono, tx, txFrase } from "./texto.mjs";
 
 function casaEm(t, cliente, perfil) {
@@ -51,6 +52,16 @@ test("card pelo Telegram em inglês, e o dono pode responder em inglês", (t) =>
   assert.match(textoDaPergunta({ numero: 7, titulo: "Fix login" }, [{ question: "Which one?", options: [{ label: "A (Recommended)" }, { label: "B" }] }]), /1\. A \(recommended\)\n2\. B\n\nReply with the number/);
   assert.ok(confirmaAbrir("open the card")); assert.ok(ehConfirmacao("yes"));
   assert.equal(respostaDeTexto("yes"), "aceitar"); assert.equal(respostaDeTexto("no"), "recusar");
+});
+
+test("Telegram em inglês: a pergunta do painel, o motivo de quem travou e a resposta pelo rótulo em inglês", (t) => {
+  casaEm(t, { idioma: "en" });
+  const perguntas = [{ question: "Em qual repo é este pedido?", options: [{ label: "Criar o repo privado ana/loja", description: "Ou escreva outro nome." }, { label: "ana/site" }] }];
+  assert.match(textoDaPergunta({ numero: 7, titulo: "Cart" }, perguntas), /Which repo is this request for\?\n1\. Create the private repo ana\/loja\n2\. ana\/site/);
+  for (const escrito of ["1", "create the private repo ana/loja", "Criar o repo privado ana/loja"]) assert.deepEqual(respostasDoTexto(perguntas, escrito), { "Em qual repo é este pedido?": "Criar o repo privado ana/loja" }, escrito);
+  assert.equal(textoDoAviso({ estado: "travou", titulo: "Cart", repo: "ana/site", motivo: "A etapa qa não fechou duas vezes: falta o qa.md." }, { segredos: [] }), "Stuck: Cart (ana/site): The qa stage failed to finish twice: qa.md is missing.");
+  // A pergunta do agente vai como ele a escreveu.
+  assert.match(textoDaPergunta({ numero: 7, titulo: "Cart" }, [{ question: "Abrir a loja?", options: [] }]), /Abrir a loja\?/);
 });
 
 test("data do cartão em inglês; texto da pessoa parecido com data não muda", () => {

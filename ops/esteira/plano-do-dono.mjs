@@ -3,6 +3,7 @@
 // frase do servidor. O teste (plano-do-dono.test.mjs) quebra quando falta.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { idiomaDaPessoa } from "../agente/idioma.mjs";
 import { pastaEsteira } from "../comum/caminhos.mjs";
 import { soVisivel } from "../comum/invisivel.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
@@ -22,7 +23,7 @@ export const ONDE_FICA = Object.freeze({
   anterior: depois("o relatório da conferência de antes"), descartados: depois("os achados que o dono descartou"), diff: depois("o que o Dev mudou"),
   conflitos: depois("os arquivos em conflito com a branch padrão"), testes: depois("os arquivos de teste que a checagem roda"), naoRodou: depois("o que a checagem não rodou aqui"),
   designAnterior: servidor("o caminho da tela de antes, só na etapa do Designer"), situacao: servidor("a PR e o deploy"), estado: servidor("a entrega e o contexto"), padrao: servidor("a branch padrão do repo"),
-  etapa: servidor("a etapa"), motivo: servidor("por que a sessão continua"), ate: servidor("a última entrega do lote"), cardInteiro: servidor("o Dev olha o card todo"),
+  idioma: servidor("a língua em que o dono lê"), etapa: servidor("a etapa"), motivo: servidor("por que a sessão continua"), ate: servidor("a última entrega do lote"), cardInteiro: servidor("o Dev olha o card todo"),
   segurancaAParte: servidor("há Segurança"), codigoAParte: servidor("há Review"),
   "card.nivel": servidor("o modo"), "card.tela": servidor("tem tela"), "card.tamanho": servidor("o tamanho"), "card.tipo": servidor("o tipo"), "card.subcard": servidor("a entrega da vez"),
   "card.exigePlano": servidor("nasceu no chat"), "card.origem": servidor("nasceu no chat"),
@@ -55,7 +56,7 @@ export function planoDoDono({ raiz, card, lidos }) {
   const lido = comoSeLe(card);
   return {
     titulo: lido(card.titulo), pedido: { texto: lido(card.pedido ?? ""), ...origemDoPedido(card, lidos) }, ...lerPlano(join(pastaEsteira(raiz), String(card.numero))),
-    instrucoes: lido(ler(instrucoesDoProjeto(raiz, card.projeto))), falas: oQueODonoDisse(lidos).map(lido), voltas: lido(textoDaVolta(ultimoRetorno(lidos))),
+    instrucoes: lido(ler(instrucoesDoProjeto(raiz, card.projeto))), falas: oQueODonoDisse(lidos).map(lido), voltas: lido(textoDaVolta(ultimoRetorno(lidos), idiomaDaPessoa(raiz, card.pessoa))),
   };
 }
 

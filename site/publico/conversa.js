@@ -1,4 +1,4 @@
-import { locale, tx, txDado, txHtml, txData } from './idioma.mjs';
+import { comNotas, locale, tx, txDado, txHtml, txData, txPergunta } from './idioma.mjs';
 import { tecnicoLigado, definirTecnico, escolhaLembrada, ehNomeCru, fontesVisiveis, semCaminhoDoServidor } from './preferencias.mjs';
 import { lerTabela, extrairMedia, nomeNoPainel, pedacosInline, separarFontes } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, comDecisao, duracao, falhou as passoFalhou, juntar, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
@@ -1170,7 +1170,7 @@ function montarFala(role, texto, pendente = false, skill = null, anexos = [], cu
   }
   else {
     // Blocos de opções e de rotina, em todo agente (a Revy também): o bloco válido sai do texto e vira cartão.
-    const blocos = lerBlocos(texto);
+    const blocos = lerBlocos(comNotas(texto));
     const { texto: limpo, midias } = extrairMedia(blocos.texto);
     let p = blocos.opcoes.length ? null : lerPergunta(limpo);
     // No agente de Prospecção a proposta só se aprova no cartão dela: opção de "aprovar" vinda da fala sai.
@@ -1680,7 +1680,7 @@ function grupoDoBloco(g, i, t) {
   const conta = contaDoGrupo(g); if (conta) resumo.push(elemento('span', `· ${conta}`, 'bt-grupo-conta'));
   if (vivo) { const ponto = elemento('span', undefined, 'bt-grupo-vivo'); ponto.setAttribute('aria-label', tx('agora')); resumo.push(ponto); }
   if (g.resultado) { const selo = elemento('span', undefined, `bt-selo${g.resultadoBom ? '' : ' ruim'}`); selo.append(icone(g.resultadoBom ? 'check' : 'aviso', ''), g.resultado); resumo.push(selo); }
-  else if (!g.atual && g.passos && !g.falhas) { const ok = icone('check', 'bt-grupo-ok'); ok.setAttribute('aria-label', 'feito'); ok.removeAttribute('aria-hidden'); resumo.push(ok); }
+  else if (!g.atual && g.passos && !g.falhas) { const ok = icone('check', 'bt-grupo-ok'); ok.setAttribute('aria-label', tx('feito')); ok.removeAttribute('aria-hidden'); resumo.push(ok); }
   if (g.falhas) resumo.push(elemento('span', textoDasFalhas(g.falhas), 'bt-falhou'));
   const d = dobraLembrada(id, `bt-grupo${vivo ? ' atual' : ''}`, resumo, listaDePassos(g.itens, vivo, t.abertos, t.fechados), vivo, t.abertos, t.fechados);
   d.querySelector('summary').classList.add('bt-grupo-topo');
@@ -2936,7 +2936,7 @@ const temPerguntaAberta = (id) => id === conversa && Boolean(cardAtual?.pergunta
 const esperaResposta = (id) => temPerguntaAberta(id) && !(respondida?.numero === cardAtual.card.numero && respondida.aberta.id === cardAtual.perguntaAberta.id);
 // Chegaram as falas da pergunta respondida (`novas`, as mensagens que acabaram de entrar): o eco sai na mesma pintura, sem um
 // quadro com as duas nem sem nenhuma.
-const ecoChegou = (novas) => Boolean(respondida) && novas.some(m => m.role === 'user' && semMarca(m.texto).trim() === respondida.ultima);
+const ecoChegou = (novas) => Boolean(respondida) && novas.some(m => m.role === 'user' && [respondida.ultima, txPergunta(respondida.ultima)].includes(semMarca(m.texto).trim()));
 function consumirEco(novas) { if (ecoChegou(novas)) { respondida = null; pintarEsteira(); } }
 const chaveDaPergunta = (aberta = cardAtual.perguntaAberta) => `${cardAtual.card.numero}:${aberta.id}`;
 function respostasDaPergunta(aberta) {
@@ -2981,7 +2981,7 @@ function falaDeEspera({ tipo, texto }) {
 function falaDaFase({ texto, desde }) {
   const { fala, corpo } = falaDoAgente('');
   fala.classList.add('es-espera', 'fase-viva'); fala.setAttribute('role', 'status');
-  corpo.replaceChildren(blocoVivo(texto, { desde, classe: 'fase' }));
+  corpo.replaceChildren(blocoVivo(txDado(texto), { desde, classe: 'fase' }));
   return fala;
 }
 setInterval(() => {
@@ -3059,7 +3059,7 @@ function ecoDaPergunta(card, { aberta, r }, falasAntes) {
   const bloco = elemento('div', undefined, 'es-eco');
   r.textos.forEach((texto, i) => {
     const p = aberta.perguntas[i]; if (!p) return;
-    for (const [role, t, chave] of [['assistant', p.question, `${i}`], ['user', semMarca(texto).trim(), `${i}=${texto}`]]) {
+    for (const [role, t, chave] of [['assistant', txPergunta(p.question), `${i}`], ['user', txPergunta(semMarca(texto).trim()), `${i}=${texto}`]]) {
       const d = montarFala(role, t), k = `${card.numero}:${aberta.id}:${chave}`;
       falasNaPonta.add(k); if (falasAntes.has(k)) d.classList.add('sem-entrada');
       bloco.append(d);
@@ -3074,12 +3074,12 @@ function pintarPergunta(card, aberta, r, falasAntes) {
   const vista = (no, chave) => { chave = `${card.numero}:${aberta.id}:${chave}`; falasNaPonta.add(chave); if (falasAntes.has(chave)) no.classList.add('vista'); };
   const atual = Math.min(r.textos.length, aberta.perguntas.length - 1);
   aberta.perguntas.slice(0, atual + 1).forEach((p, i) => {
-    const { fala, corpo } = falaDoAgente(p.question); bloco.append(fala); vista(fala, i);
+    const { fala, corpo } = falaDoAgente(txPergunta(p.question)); bloco.append(fala); vista(fala, i);
     // Logo abaixo dos passos ao vivo, o rosto já está na linha de cima.
     if (i === 0 && emCurso.get(conversa)?.pendente?.isConnected) fala.classList.add('segue');
     if (i < r.textos.length) {
-      const dita = elemento('div', undefined, 'es-dita'); dita.append(elemento('div', semMarca(r.textos[i]), 'cv-corpo'));
-      if (!r.enviando) { const mudar = botaoDeAcao(tx('Mudar'), 'es-mudar', () => { r.textos.length = i; r.marcadas.clear(); pintarEsteira(); $('pedido').focus(); }); mudar.setAttribute('aria-label', tx`Mudar a resposta: ${semMarca(r.textos[i])}`); dita.prepend(mudar); }
+      const dita = elemento('div', undefined, 'es-dita'); dita.append(elemento('div', txPergunta(semMarca(r.textos[i])), 'cv-corpo'));
+      if (!r.enviando) { const mudar = botaoDeAcao(tx('Mudar'), 'es-mudar', () => { r.textos.length = i; r.marcadas.clear(); pintarEsteira(); $('pedido').focus(); }); mudar.setAttribute('aria-label', tx`Mudar a resposta: ${txPergunta(semMarca(r.textos[i]))}`); dita.prepend(mudar); }
       vista(dita, `${i}=${r.textos[i]}`); bloco.append(dita); return;
     }
     const opcoes = opcoesDaPergunta(p); if (!opcoes.length) return;
@@ -3096,7 +3096,7 @@ function pintarPergunta(card, aberta, r, falasAntes) {
       b.dataset.chave = `${aberta.id}:${i}:${o.valor}`;
       if (varias) b.setAttribute('aria-pressed', String(r.marcadas.has(o.valor)));
       const titulo = elemento('span', o.rotulo, 'es-opcao-rotulo');
-      if (o.recomendada) titulo.append(elemento('span', 'recomendado', 'es-recomendada'));
+      if (o.recomendada) titulo.append(elemento('span', tx('recomendado'), 'es-recomendada'));
       b.append(titulo); if (o.descricao) b.append(elemento('span', o.descricao, 'es-opcao-desc'));
       lista.append(b);
     }

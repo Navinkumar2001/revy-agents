@@ -8,7 +8,7 @@ import { esperarLoginDoClaude } from './claude-login-espera.mjs';
 
 const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };
 const botao = (texto, classe) => { const b = el('button', classe, texto); b.type = 'button'; return b; };
-const ESTADOS = { logado: 'logada', expirou: tx('login expirou'), ausente: tx('não instalado') };
+const ESTADOS = { logado: tx('logada'), expirou: tx('login expirou'), ausente: tx('não instalado') };
 
 // O que a linha da conta mostra, sem DOM (o teste confere o texto).
 export function resumoDaConta(conta, { padrao, agora = Date.now() } = {}) {
