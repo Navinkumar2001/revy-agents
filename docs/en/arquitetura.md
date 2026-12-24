@@ -50,7 +50,7 @@ Timer (routines)        ─► ops/operacao/timer.mjs ──► gateway      ▼
 
 ## Language
 
-The dashboard, the server's messages and the agents follow the person's choice in My profile, then `idioma` in
+The dashboard, the server's messages and the agents follow the person's choice in Settings, then `idioma` in
 `config/cliente.json`. The Portuguese sentence in the code is the key; the English is in `site/publico/idiomas/en.mjs` and
 `site/servidor/idioma-en.mjs`. A sentence without a translation shows in Portuguese.
 

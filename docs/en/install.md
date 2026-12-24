@@ -179,7 +179,7 @@ node ops/operacao/instalar.mjs
 - `--workspace <folder>`: where the data lives. Default: the last one used with this engine, otherwise `~/brain`.
 - `--dono <name>`: the dashboard's user. Default: the last one, otherwise git's name.
 - New workspaces are created in English. For Portuguese, set the `REVY_IDIOMA` variable to `pt` before the first run (`$env:REVY_IDIOMA="pt"` in PowerShell, `export REVY_IDIOMA=pt` in bash). Each
-  person can also pick their language in the dashboard, under My profile.
+  person can also pick their language in the dashboard, under Settings.
 - The folder must be empty, not exist yet, or already be this installation's workspace. With other things in it (a git
   repository, notes), the installer exits with `2` and "Nothing was changed"; the same goes for the
   engine, the home folder or a folder that contains one of them. Pick another folder with `--workspace`.

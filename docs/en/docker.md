@@ -30,9 +30,9 @@ To choose things beforehand, put them in a `.env` file next to `compose.yml`:
 | `REVY_SENHA` | dashboard password, 10 characters or more | Revy creates one |
 | `REVY_PORTA` | port on your computer | `8787` |
 | `REVY_NAVEGADOR` | `0` turns off Revy's browser, for machines short on memory | on |
-| `TZ` | time zone of the container; routines use the one in My profile | `America/Sao_Paulo` |
+| `TZ` | time zone of the container; routines use the one in Settings | `America/Sao_Paulo` |
 
-The first four only count on the first start. After that, each person changes the language in **My profile**.
+The first four only count on the first start. After that, each person changes the language in **Settings**.
 
 ## Revy's browser
 
