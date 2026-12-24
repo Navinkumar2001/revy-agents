@@ -9,6 +9,6 @@
   "assets": { "directory": "./publico" },
   // Nada do que passa por aqui vai para registro.
   "observability": { "enabled": false },
-  // PREENCHER: o número do cliente no Google, o mesmo de CLIENTE_PADRAO em site/servidor/google-login.mjs. Vazio, tudo responde 503.
-  "vars": { "CLIENTE": "" }
+  // O número do cliente no Google (não é segredo), o mesmo de CLIENTE_PADRAO em site/servidor/google-login.mjs. Vazio, tudo responde 503.
+  "vars": { "CLIENTE": "273522784057-133qt3js6oj4q0pa0sopn75m4i47mb78.apps.googleusercontent.com" }
 }

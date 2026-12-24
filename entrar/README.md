@@ -22,6 +22,8 @@ o painel. A única coisa que fica é um cookie no navegador dela, com um resumo 
 4. O painel confere a assinatura do Google, para quem o token foi feito, a hora, o `nonce` e o cookie
    (`site/servidor/id-token.mjs`, `site/servidor/google-login.mjs`). Este Worker não consegue forjar uma entrada.
 
+`/` e `/privacidade` levam ao site e à política de privacidade: são os links que o Google pede para mostrar na tela dele.
+
 ## Arquivos
 
 | Arquivo | O que é |

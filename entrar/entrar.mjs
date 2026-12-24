@@ -9,6 +9,9 @@ const GOOGLE = 'https://accounts.google.com/o/oauth2/v2/auth';
 const LOCAIS = ['localhost', '127.0.0.1', '[::1]'];
 const ALEATORIO = /^[\w-]{43}$/; // 32 bytes em base64url
 const MAX_VOLTA = 300, MAX_CORPO = 16_384, MAX_TOKEN = 8192;
+// Os dois links que o Google mostra na tela dele: o site e a política de privacidade.
+const SITE = 'https://revy-agents.g-cherubini.workers.dev', REPO = 'https://github.com/gacherubini/revy-agents/blob/main';
+const LINKS = { '/': { pt: `${SITE}/`, en: `${SITE}/en/` }, '/privacidade': { pt: `${REPO}/PRIVACY.pt.md`, en: `${REPO}/PRIVACY.md` } };
 const COOKIE = '__Host-paineis', MAX_PAINEIS = 20, UM_ANO_S = 365 * 86_400;
 
 const CABECALHOS = {
@@ -109,6 +112,7 @@ export function criarEntrar({ cliente, google = GOOGLE }) {
   return async function atender(pedido) {
     const aqui = new URL(pedido.url), rota = Object.hasOwn(ROTAS, aqui.pathname) ? ROTAS[aqui.pathname] : null;
     if (aqui.protocol !== 'https:' && !LOCAIS.includes(aqui.hostname)) return pagina(400, paginaDeErro(idiomaDe(null, pedido)));
+    if (Object.hasOwn(LINKS, aqui.pathname) && ['GET', 'HEAD'].includes(pedido.method)) return irPara(302, LINKS[aqui.pathname][idiomaDe(null, pedido)]);
     if (!rota) return pagina(404, paginaDeErro(idiomaDe(null, pedido)));
     // GET na volta também cai aqui, e nunca redireciona: o navegador levaria junto o que estivesse depois do #.
     if (!Object.hasOwn(rota, pedido.method)) return pagina(405, paginaDeErro(idiomaDe(null, pedido)), { Allow: Object.keys(rota).join(', ') });

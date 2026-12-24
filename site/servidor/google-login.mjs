@@ -11,8 +11,7 @@ import { criarConferente, igual } from './id-token.mjs';
 // REVY_GOOGLE_CLIENTE=desligado, ou qualquer coisa que não seja um cliente do Google, o botão não aparece.
 export const ENTRADA_PADRAO = 'https://entrar.revyapp.com.br';
 // O número do cliente "Revy Agents" no Google (não é segredo; vai no endereço de quem entra). O mesmo de entrar/wrangler.jsonc.
-// PREENCHER: vazio, o botão do Google não aparece em lugar nenhum.
-export const CLIENTE_PADRAO = '';
+export const CLIENTE_PADRAO = '273522784057-133qt3js6oj4q0pa0sopn75m4i47mb78.apps.googleusercontent.com';
 
 export const COOKIE_GOOGLE = 'painel_google', CAMINHO_GOOGLE = '/entrar/google', RETORNO_GOOGLE = `${CAMINHO_GOOGLE}/retorno`, PELO_APP = `${CAMINHO_GOOGLE}/app`;
 export const VALIDADE_MS = 10 * 60_000, PASSE_MS = 2 * 60_000;

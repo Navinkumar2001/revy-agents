@@ -102,7 +102,7 @@ test('o token de um painel não chega a outro, nem o de outra entrada, nem com o
 test('a volta por GET nunca redireciona: o que estivesse depois do # iria junto', async () => {
   const r = await atender(new Request(`${ENTRAR}/google/retorno?${new URLSearchParams({ error: 'access_denied', state: estadoDe() })}`));
   assert.equal(r.status, 405); assert.equal(r.headers.get('location'), null); assert.equal(r.headers.get('allow'), 'POST');
-  assert.equal((await atender(new Request(`${ENTRAR}/`))).status, 404); assert.equal((await atender(new Request(`${ENTRAR}/constructor`))).status, 404); assert.equal((await atender(new Request(`${ENTRAR}/google`, { method: 'DELETE' }))).status, 405);
+  assert.equal((await atender(new Request(`${ENTRAR}/constructor`))).status, 404); assert.equal((await atender(new Request(`${ENTRAR}/google`, { method: 'DELETE' }))).status, 405);
 });
 
 test('toda resposta leva os cabeçalhos duros, e nenhuma página tem script', async () => {
@@ -122,4 +122,11 @@ test('o que se publica: sem registro, sem rota, com a cara e o cliente do painel
   for (const a of ARQUIVOS) assert.ok(existsSync(join(DO_PAINEL, a)), a);
   const css = ler('../site/publico/entrar.css'); for (const [, a] of css.matchAll(/url\(\/([^)]+)\)/g)) assert.ok(ARQUIVOS.includes(a), `entrar.css usa ${a}`);
   assert.ok(ler('../site/publico/entrar.html').includes(MARCA), 'o logotipo é o da tela de entrar');
+});
+
+test('os links que o Google mostra: o site e a política de privacidade, na língua de quem chega', async () => {
+  const vai = async (caminho, lingua) => { const r = await atender(new Request(`${ENTRAR}${caminho}`, { headers: { 'accept-language': lingua } })); return `${r.status} ${r.headers.get('location')}`; };
+  assert.match(await vai('/', 'pt-BR'), /^302 https:\/\/.*\.dev\/$/); assert.match(await vai('/', 'en-US'), /^302 https:\/\/.*\.dev\/en\/$/);
+  assert.match(await vai('/privacidade', 'pt-BR'), /PRIVACY\.pt\.md$/); assert.match(await vai('/privacidade', 'en-US'), /PRIVACY\.md$/);
+  assert.equal((await atender(new Request(`${ENTRAR}/privacidade`, { method: 'POST' }))).status, 404);
 });
