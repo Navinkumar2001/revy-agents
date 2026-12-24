@@ -87,3 +87,10 @@ export const FABRICA = [
   { quem: 'prospeccao', papel: 'Reviewer', faz: 'Reviews it', titulo: 'A second pair of eyes on the code', texto: 'It looks for bugs and security holes. What it finds goes back to the Dev.', peca: `<ul class="p-lista ok"><li>Token wasn’t validated: fixed</li><li>No security holes</li></ul>` },
   { quem: 'revy', papel: 'PR', faz: 'Delivers', titulo: 'The PR arrives finished', texto: 'With what changed, screenshots and test results.', peca: `<div class=p-pr><b>Sign in with Google</b><span>PR 44, 6 files, 148 tests passed</span><u>Ready for review</u></div>` },
 ];
+// The factory's board: one task in each pair of hands, like the Developer's board.
+export const QUADRO = [
+  { quem: 'carreira', papel: 'PM', tarefa: 'Sign in with Google', onde: 'Reading the code', feito: 1 },
+  { quem: 'trabalho', papel: 'Dev', tarefa: 'Shipping by ZIP code', onde: 'Writing the code, part 3 of 4', feito: 4 },
+  { quem: 'prospeccao', papel: 'Reviewer', tarefa: 'Limit password attempts', onde: 'Reviewing code and security', feito: 7 },
+  { quem: 'revy', papel: 'With you', tarefa: 'Keep the cart', onde: 'Plan to approve', botao: 'See the plan' },
+];

@@ -89,3 +89,10 @@ export const FABRICA = [
   { quem: 'prospeccao', papel: 'Revisor', faz: 'Confere', titulo: 'Outro par de olhos no código', texto: 'Ele procura erro e falha de segurança. O que acha volta para o Dev.', peca: `<ul class="p-lista ok"><li>Faltava validar o token: corrigido</li><li>Nenhuma falha de segurança</li></ul>` },
   { quem: 'revy', papel: 'PR', faz: 'Entrega', titulo: 'A PR chega pronta', texto: 'Com o que mudou, as fotos da tela e os testes.', peca: `<div class=p-pr><b>Sign in with Google</b><span>PR 44, 6 arquivos, 148 testes passaram</span><u>Pronta para revisar</u></div>` },
 ];
+// O quadro da fábrica: uma tarefa em cada mão, como no quadro do Desenvolvedor.
+export const QUADRO = [
+  { quem: 'carreira', papel: 'PM', tarefa: 'Entrar com o Google', onde: 'Lendo o código', feito: 1 },
+  { quem: 'trabalho', papel: 'Dev', tarefa: 'Frete por CEP', onde: 'Escrevendo o código, parte 3 de 4', feito: 4 },
+  { quem: 'prospeccao', papel: 'Revisor', tarefa: 'Limitar tentativas de senha', onde: 'Revisando código e segurança', feito: 7 },
+  { quem: 'revy', papel: 'Com você', tarefa: 'Guardar o carrinho', onde: 'Plano para aprovar', botao: 'Ver o plano' },
+];
