@@ -492,19 +492,27 @@ test('aprovar o plano pelo cartão: a pergunta vale para uma versão só, e a re
   assert.deepEqual(aprovacoes(m), [{ numero: 3, versao: 'v2' }, { numero: 3, versao: 'v3' }]); assert.deepEqual(m.erros, []);
 });
 
-test('aprovar o plano pelo cartão: pedido noutra conversa, sem a tarefa na lista, tem o mesmo botão', sem, async (t) => {
-  const casa = await subir(t), pedida = (versao) => ({ tarefas: [], avisos: [], confirmacoes: [conf({ id: versao, plano: { ...PLANO, versao } })] });
+test('aprovar o plano pelo cartão: pedido noutra conversa, sem a tarefa na lista, tem o mesmo botão e fica se o plano mudar', sem, async (t) => {
+  const casa = await subir(t), pedida = (versao, partes = PLANO.partes) => ({ tarefas: [], avisos: [], confirmacoes: [conf({ plano: { partes, versao } })] }), NADA = { tarefas: [], avisos: [], confirmacoes: [] };
   const m = { dados: pedida('v1') }, p = await pagina(t, casa, m), b = p.locator('.ch-pede [data-k=aprovar]');
   await b.waitFor(); assert.deepEqual(await botoes(p), ['Aprovar', 'Ver o plano', 'Agora não']); assert.deepEqual(await p.locator('.ch-pede ol li').allTextContents(), PLANO.partes);
-  // O plano mudou entre os dois toques: o pedido cai, e a tela diz por quê.
-  await p.waitForTimeout(PASSOU); await b.click(); assert.equal(await b.textContent(), 'Confirmar: aprovar o plano?');
-  m.dados = { tarefas: [], avisos: [], confirmacoes: [] }; await reler(p); assert.equal(await p.locator('.ch-pede').count(), 0); assert.match(await p.locator('.ch-recado span').textContent(), /não vale mais/);
+  const armar = async () => { await p.waitForTimeout(PASSOU); await b.click(); assert.equal(await b.textContent(), 'Confirmar: aprovar o plano?'); };
+  // O plano mudou entre os dois toques, e a tela viu: o mesmo cartão, de volta ao primeiro toque.
+  await armar(); m.dados = pedida('v2'); await reler(p); assert.equal(await b.textContent(), 'Aprovar'); assert.deepEqual(aprovacoes(m), []);
+  // Mudou sem a tela ver: o servidor recusa, e o cartão fica com o motivo e as partes novas.
+  const MOTIVO = 'O plano mudou depois que você abriu. Leia de novo antes de aprovar.';
+  m.responder = async (rota) => { if (rota !== '/api/esteira/aprovar') return null; m.dados = pedida('v3', [...PLANO.partes, 'Mais uma']); return { status: 409, corpo: { erro: MOTIVO } }; };
+  await armar(); await p.waitForTimeout(PASSOU); await b.click(); await p.locator('.ch-pede li', { hasText: 'Mais uma' }).waitFor();
+  assert.equal(await p.locator('.ch-recado span').textContent(), MOTIVO); assert.deepEqual(await botoes(p), ['Aprovar', 'Ver o plano', 'Agora não']); await foto(p, 'aprovar-recusado-outra-conversa-1440');
+  // A tarefa saiu da espera no meio dos dois toques: aí o pedido cai, e a tela diz por quê.
+  await p.locator('.ch-recado .ch-x').click(); await armar();
+  m.dados = NADA; await reler(p); assert.equal(await p.locator('.ch-pede').count(), 0); assert.match(await p.locator('.ch-recado span').textContent(), /não vale mais/);
   // Pedido de novo: aprovado, o cartão sai. A nota fica na conversa da tarefa; aqui, só o aviso.
-  await p.locator('.ch-recado .ch-x').click(); m.dados = pedida('v2'); await reler(p); assert.equal(await b.textContent(), 'Aprovar');
-  m.responder = async (rota) => { if (rota !== '/api/esteira/aprovar') return null; m.dados = { tarefas: [], avisos: [], confirmacoes: [] }; return { corpo: { card: {} } }; };
+  await p.locator('.ch-recado .ch-x').click(); m.dados = pedida('v4'); m.dados.confirmacoes[0].id = 'nova'; await reler(p); assert.equal(await b.textContent(), 'Aprovar');
+  m.responder = async (rota) => { if (rota !== '/api/esteira/aprovar') return null; m.dados = NADA; return { corpo: { card: {} } }; };
   await p.waitForTimeout(PASSOU); await b.click(); await p.waitForTimeout(PASSOU); await b.click(); await p.getByText('Plano aprovado.', { exact: true }).waitFor();
   assert.equal(await p.locator('.ch-pede').count(), 0); assert.equal(await p.locator('.ch-recado').count(), 0);
-  assert.deepEqual(aprovacoes(m), [{ numero: 3, versao: 'v2' }]); assert.deepEqual(m.erros, []);
+  assert.deepEqual(aprovacoes(m), [{ numero: 3, versao: 'v2' }, { numero: 3, versao: 'v4' }]); assert.deepEqual(m.erros, []);
 });
 
 test('aprovar o plano pelo cartão: sem texto de plano não há botão, no pedido nem na confirmação', sem, async (t) => {

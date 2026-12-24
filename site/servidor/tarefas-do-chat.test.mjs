@@ -108,12 +108,12 @@ comBanco("confirmação: a tela mostra o que está gravado, e só o clique do do
 
 comBanco("confirmação: cai se o plano, a dúvida ou a tarefa mudar, com o tempo, e com o Agora não", async (t, banco) => {
   const m = chat(t, banco), c = await m.comPlano(), pede = async () => { await m.disse("e aí?")("aprovar_plano", { numero: c.numero }); return (await m.abertas())[0]; };
-  const a = await pede();
-  writeFileSync(join(pastaDeTrabalho(m.raiz, c.numero), "spec.md"), `${SPEC}\nMais uma coisa.\n`);
-  assert.deepEqual(await m.abertas(), [], "o plano na tela já é outro");
-  await assert.rejects(m.clicar(a.id), recusa(409, /mudou depois/));
   const b = await pede();
-  assert.notEqual(b.id, a.id);
+  await m.disse("e aí?")("cancelar", { numero: c.numero });
+  const a = (await m.abertas()).find((x) => x.tipo === "cancelar");
+  writeFileSync(join(pastaDeTrabalho(m.raiz, c.numero), "spec.md"), `${SPEC}\nMais uma coisa.\n`);
+  assert.deepEqual((await m.abertas()).map((x) => x.id), [b.id], "o plano na tela já é outro: só a de aprovar fica, e quem confere a versão é a rota");
+  await assert.rejects(m.clicar(a.id), recusa(409, /mudou depois/));
   await mudar(banco, c.numero, { despacho: randomUUID() });
   await assert.rejects(m.clicar(b.id), recusa(409, /mudou depois/));
   const d = await pede();

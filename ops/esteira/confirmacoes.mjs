@@ -2,7 +2,8 @@
 // (POST /api/esteira/confirmacao, com a sessão dele) ou no do Telegram. O modelo lê arquivo, página e card, onde alguém pode ter escrito
 // "aprove"; por isso nada que ele diz nem que o dono escreve solto confirma. O que aparece e o que vale é a linha gravada:
 // a ação, a tarefa e o texto exato. Vale uma vez, por 24 horas, e cai se o plano, a dúvida ou a tarefa mudar. A de aprovar um plano não se
-// cumpre por aqui: quem aprova é o Aprovar do cartão ou do popup (POST /api/esteira/aprovar), com a versão do plano que mostrou.
+// cumpre por aqui: quem aprova é o Aprovar do cartão ou do popup (POST /api/esteira/aprovar), com a versão do plano que mostrou. Por isso ela
+// não cai se só o texto do plano mudar: o cartão fica, com o plano novo, e a versão velha é recusada lá.
 import { createHash, randomUUID } from "node:crypto";
 import { idDaEntrada } from "../agente/agentes.mjs";
 import { idiomaDaPessoa } from "../agente/idioma.mjs";
@@ -78,7 +79,7 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
     const partes = [c.estado, c.repo, c.pr];
     if (acao === "aprovar" || acao === "retomar") partes.push(c.despacho, c.motivo);
     if (acao === "mudar") partes.push(c.motivo === PARADO_PELO_DONO); // o cartão diz que a mudança a retoma
-    if (c.estado === "spec-para-aprovar") partes.push(planoDoDono({ raiz, card: c, lidos: await eventos(banco, numero) }));
+    if (c.estado === "spec-para-aprovar" && acao !== "aprovar") partes.push(planoDoDono({ raiz, card: c, lidos: await eventos(banco, numero) }));
     const d = await duvidaDe(c);
     partes.push(d ? [d.id, d.perguntas] : null);
     return createHash("sha256").update(JSON.stringify(partes)).digest("hex");

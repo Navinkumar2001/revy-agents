@@ -70,7 +70,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   A ordem da fila é `coalesce(ordem, numero)`.
 - No chat, a ferramenta propõe, o servidor pergunta e só o dono confirma. Aprovar plano, cancelar, responder dúvida (criar repo e desfazer inclusive),
   pedir mudança, guardar preferência e retomar o que o dono parou viram uma confirmação gravada. A tela mostra a linha gravada, nunca o texto do
-  modelo. Ela vale uma vez, por 24 h, e cai se o plano, a dúvida ou o card mudar. Um "sim" escrito não confirma nada. Ação nova com efeito entra
+  modelo. Ela vale uma vez, por 24 h, e cai se o plano, a dúvida ou o card mudar (a de aprovar fica se só o texto do plano mudar: quem recusa a versão velha é a rota). Um "sim" escrito não confirma nada. Ação nova com efeito entra
   por `pedirConfirmacao`; não conserte com lista de palavras. O texto que a tela não mostra (tags, zero width, bidi, controle) é recusado no
   `propor` e no `nascer` (`ops/comum/invisivel.mjs`): campo novo em `dados` já passa por lá. O cartão diz também o que o texto não diz
   (`vale`, `parte`, `retoma`).
