@@ -85,7 +85,7 @@ export const FABRICA = [
 <em>+   return startSession(user);</em>
 <em>+ }</em>
 <q>- // TODO: social login</q></pre>` },
-  { quem: 'prospeccao', papel: 'Revisor', faz: 'Confere', titulo: 'Outro par de olhos no código', texto: 'Ele procura erro e falha de segurança. O que acha volta para o Dev.', peca: `<ul class="p-lista ok"><li>Faltava validar o token: corrigido</li><li>Nenhuma falha de segurança</li></ul>` },
+  { quem: 'prospeccao', papel: 'Reviewer', faz: 'Confere', titulo: 'Outro par de olhos no código', texto: 'Ele procura erro e falha de segurança. O que acha volta para o Dev.', peca: `<ul class="p-lista ok"><li>Faltava validar o token: corrigido</li><li>Nenhuma falha de segurança</li></ul>` },
   { quem: 'vendas', papel: 'QA', faz: 'Testa', titulo: 'Usa o que fez, como uma pessoa usaria', texto: 'Roda os testes e abre a tela no computador e no celular.', peca: `<ul class="p-lista ok"><li>148 testes passaram</li><li>Tela conferida em 1440 px</li><li>Tela conferida em 390 px</li></ul>` },
   { quem: 'revy', papel: 'PR', faz: 'Entrega', titulo: 'A PR chega pronta', texto: 'Com o que mudou, as fotos da tela e os testes.', peca: `<div class=p-pr><b>Sign in with Google</b><span>PR 44, 6 arquivos, 148 testes passaram</span><u>Pronta para revisar</u></div>` },
 ];
@@ -93,6 +93,6 @@ export const FABRICA = [
 export const QUADRO = [
   { quem: 'carreira', papel: 'PM', tarefa: 'Entrar com o Google', onde: 'Lendo o código', feito: 1 },
   { quem: 'trabalho', papel: 'Dev', tarefa: 'Frete por CEP', onde: 'Escrevendo o código, parte 3 de 4', feito: 4 },
-  { quem: 'prospeccao', papel: 'Revisor', tarefa: 'Limitar tentativas de senha', onde: 'Revisando código e segurança', feito: 7 },
+  { quem: 'prospeccao', papel: 'Reviewer', tarefa: 'Limitar tentativas de senha', onde: 'Revisando código e segurança', feito: 7 },
   { quem: 'revy', papel: 'Com você', tarefa: 'Guardar o carrinho', onde: 'Plano para aprovar', botao: 'Ver o plano' },
 ];
