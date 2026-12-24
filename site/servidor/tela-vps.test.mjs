@@ -2,9 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
+import { chromium } from 'playwright';
 import { criarTela } from './tela-vps.mjs';
+import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
 
-const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'";
+const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'; sandbox";
 
 // sockets de upgrade saem do http.Server; guarda todos para destruir no fim
 const socks = new WeakMap();
@@ -68,6 +70,24 @@ test('tela: GET /tela/vnc.html repassa status, tipo e corpo, com a CSP da tela',
   assert.equal(r.corpo, '<html>novnc</html>');
   assert.equal(r.headers['content-security-policy'], CSP);
   assert.deepEqual(alvo.vistos, ['/vnc.html']);
+});
+
+// Quem ouvir na porta do noVNC (a tela desligada e outro programa no lugar) não ganha uma página do painel, com a sessão do dono.
+test('tela: página servida por essa porta não roda script na origem do painel; o módulo do noVNC segue importável', { skip: !encontrarChrome(), timeout: 60000 }, async (t) => {
+  const alvo = http.createServer((q, s) => {
+    const js = q.url.endsWith('.js');
+    s.writeHead(200, { 'Content-Type': js ? 'text/javascript' : 'text/html' });
+    s.end(js ? 'document.title = "rodou"; export default 1;' : '<title>parada</title><script type="module" src="/tela/x.js"></script>');
+  });
+  const tela = criarTela({ porta: await ouvir(alvo) }); t.after(() => fechar(alvo));
+  const painel = http.createServer((q, s) => { if (q.url.startsWith('/tela/')) return tela.http(q, s, q.url); s.writeHead(200, { 'Content-Type': 'text/html' }); s.end('<title>painel</title>'); });
+  const url = `http://127.0.0.1:${await ouvir(painel)}`; t.after(() => fechar(painel));
+  const navegador = await chromium.launch({ executablePath: encontrarChrome(), headless: true }); t.after(() => navegador.close());
+  const p = await navegador.newPage();
+  await p.goto(`${url}/tela/x.html`, { waitUntil: 'networkidle' });
+  assert.equal(await p.title(), 'parada');
+  await p.goto(`${url}/vps`);
+  assert.equal(await p.evaluate(async () => (await import('/tela/x.js')).default), 1);
 });
 
 test('tela: caminho com .. , %2e%2e, // ou \ é 400 e não chega ao alvo', async (t) => {

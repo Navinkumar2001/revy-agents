@@ -56,6 +56,15 @@ test("avisar: o aparelho com o painel visível não recebe, os outros sim; apaga
   assert.deepEqual((await banco.consultar("select endpoint from push_inscricoes order by endpoint")).rows.map((r) => r.endpoint), ["https://push.exemplo.invalid/1", "https://push.exemplo.invalid/3", "https://push.exemplo.invalid/4"]);
 });
 
+test("esquecer: tira os aparelhos da pessoa, e só os dela", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const push = criarPush({ raiz: mkdtempSync(join(tmpdir(), "push-")), abrirBanco: async () => banco, env: {}, enviar: async () => {} });
+  await push.inscrever("ana", inscricao(1)); await push.inscrever("ana", inscricao(2)); await push.inscrever("bia", inscricao(3));
+  await push.esquecer("ana");
+  assert.equal(await push.avisar("ana", { titulo: "x" }), 0);
+  assert.equal(await push.avisar("bia", { titulo: "x" }), 1);
+});
+
 test("aviso de proposta: título curto, corpo que diz o que é, toque abre a fila", () => {
   const skill = avisoDaProposta({ id: "a", tipo: "skill", pessoa: "ana", nome: "relatorio-cliente", quando: "Toda sexta, relatório do cliente." });
   assert.deepEqual(skill, { titulo: "Skill nova: relatorio-cliente", corpo: "@ana · Toda sexta, relatório do cliente.", url: "/mapa?fila", tag: "proposta-a" });

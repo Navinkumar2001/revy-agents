@@ -1,6 +1,6 @@
 // Quantas vezes dá para errar a senha. Com o painel aberto na internet, dois cuidados puxam para lados opostos: quem tenta adivinhar
 // não pode ter muitas chances, e quem erra de propósito não pode deixar o dono do lado de fora.
-// - De um mesmo lugar: 5 erros por usuário e 20 no total, por minuto.
+// - De um mesmo lugar: 5 erros por usuário e 20 no total, por minuto. Em IPv6, também 60 por minuto do /48 inteiro.
 // - De todos os lugares somados: 30 erros por usuário a cada 10 minutos (rede de computadores tentando junto).
 // - O navegador em que a pessoa já entrou uma vez tem conta à parte: o erro dos outros não o bloqueia.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -12,12 +12,13 @@ import { gravarAtomico } from '../../ops/comum/util.mjs';
 const MINUTO = 60_000, MAIOR_JANELA = 10 * MINUTO, MUITAS_CHAVES = 5000;
 
 // Em IPv6 cada casa recebe um bloco /64 inteiro: contar por endereço daria tentativas sem fim a um computador só.
-export function lugarDe(ip) {
+// `bits`: 48 junta os 65 mil /64 que um provedor entrega a um cliente só; IPv4 não tem esse bloco (null).
+export function lugarDe(ip, bits = 64) {
   const s = String(ip ?? '');
-  if (!isIPv6(s) || /^::ffff:\d+\./i.test(s)) return s;
+  if (!isIPv6(s) || /^::ffff:\d+\./i.test(s)) return bits === 64 ? s : null;
   const [antes, depois] = s.toLowerCase().split('::'), a = antes ? antes.split(':') : [], b = depois ? depois.split(':') : [];
   const grupos = s.includes('::') ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a;
-  return `${grupos.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+  return `${grupos.slice(0, bits / 16).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/${bits}`;
 }
 
 export function criarLimites({ agora = () => Date.now() } = {}) {
@@ -26,7 +27,7 @@ export function criarLimites({ agora = () => Date.now() } = {}) {
   const regras = {
     entrar: (usuario, ip, conhecido) => (conhecido
       ? [[`a:${usuario}|${lugarDe(ip)}`, 5, MINUTO], [`a:${usuario}`, 30, MAIOR_JANELA]]
-      : [[`u:${usuario}|${lugarDe(ip)}`, 5, MINUTO], [`ip:${lugarDe(ip)}`, 20, MINUTO], [`u:${usuario}`, 30, MAIOR_JANELA]]),
+      : [[`u:${usuario}|${lugarDe(ip)}`, 5, MINUTO], [`ip:${lugarDe(ip)}`, 20, MINUTO], [`u:${usuario}`, 30, MAIOR_JANELA], ...(lugarDe(ip, 48) ? [[`ip:${lugarDe(ip, 48)}`, 60, MINUTO]] : [])]),
     // A senha pedida de novo a quem já está dentro: a conta é da pessoa, e quem está de fora não mexe nela.
     dentro: (pessoa) => [[`s:${pessoa}`, 5, MINUTO]],
   };

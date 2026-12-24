@@ -149,10 +149,11 @@ test('busca filtra o catálogo na hora; sem resultado, procura no catálogo comp
   await p.route('**/api/fontes/entrar', r => { entradas.push(JSON.parse(r.request().postData())); r.fulfill({ json: { url: 'about:blank' } }); });
   await p.locator('#filtro').fill('');
   await p.locator('#pilulas .pilula', { hasText: 'Populares' }).click();
-  await p.locator('.app', { hasText: 'Slack' }).getByRole('button', { name: 'Conectar Slack' }).click();
+  const [aba] = await Promise.all([p.context().waitForEvent('page'), p.locator('.app', { hasText: 'Slack' }).getByRole('button', { name: 'Conectar Slack' }).click()]);
   await p.locator('#ligar .ligar-cartao.espera').waitFor();
   assert.match(await p.locator('#ligar .ligar-cartao.espera strong').textContent(), /Entre no Slack/);
   assert.deepEqual(entradas, [{ id: 'slack', catalogo: true }]);
+  assert.equal(await aba.evaluate(() => window.opener === null), true, 'o site do login não alcança a aba do painel');
   await p.locator('#fechar-ligar').click();
   // "Adicionar personalizado": o endereço do servidor MCP.
   await p.locator('#personalizado').click();

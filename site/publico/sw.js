@@ -12,7 +12,10 @@ self.addEventListener('install', evento => {
   self.skipWaiting();
 });
 self.addEventListener('activate', evento => evento.waitUntil(self.painelCache.ativar(caches).then(() => self.clients.claim())));
+// Quem sai não segue recebendo avisos neste navegador. Ao entrar de novo, a página se inscreve outra vez (push.js).
+const semAvisos = async () => { try { await (await self.registration.pushManager.getSubscription())?.unsubscribe(); } catch { /* sem push aqui */ } };
 self.addEventListener('fetch', evento => {
+  if (evento.request.mode === 'navigate' && evento.request.method === 'POST' && new URL(evento.request.url).pathname === '/sair') evento.waitUntil(semAvisos());
   const resposta = self.painelCache.responder(evento.request, { caches, fetch, origem: self.location.origin, depois: p => evento.waitUntil(p) });
   if (resposta) evento.respondWith(resposta);
 });

@@ -272,3 +272,18 @@ test('buscar por trás com a sessão encerrada não guarda nada; aviso torto é 
   assert.deepEqual(caches.urls(pc.PAGINAS_CACHE), []);
   for (const torto of [null, { tipo: 'outro' }, { tipo: 'painel-versao', versao: '../x' }]) await avisar(cachesFalsos(), torto);
 });
+
+// O sw.js inteiro, com o push do navegador de mentira.
+test('sair tira a inscrição do push deste navegador; navegar e entrar não mexem nela', async () => {
+  const ouvintes = {}, esperas = []; let tirou = 0;
+  const caches = cachesFalsos();
+  const self = { location: { origin: ORIGEM }, addEventListener: (nome, f) => { ouvintes[nome] = f; }, registration: { pushManager: { getSubscription: async () => ({ unsubscribe: async () => { tirou++; return true; } }) } } };
+  const contexto = { self, URL, Response, setTimeout, caches, fetch: async () => resposta('ok') };
+  contexto.importScripts = () => { self.painelCache = pc; };
+  runInNewContext(readFileSync(new URL('./sw.js', import.meta.url), 'utf8'), contexto);
+  const ir = async (caminho, method) => { ouvintes.fetch({ request: pedido(caminho, { mode: 'navigate', method }), waitUntil: (x) => esperas.push(x), respondWith: (x) => esperas.push(x) }); await Promise.all(esperas); };
+  await ir('/mapa', 'GET'); await ir('/entrar', 'GET'); await ir('/entrar', 'POST');
+  assert.equal(tirou, 0);
+  await ir('/sair', 'POST');
+  assert.equal(tirou, 1);
+});

@@ -61,9 +61,11 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
   form.addEventListener('submit', (e) => { e.preventDefault(); procurar(); });
   campo.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (campo.value || palco.children.length)) { e.preventDefault(); limpar(); } });
 
-  // Abre a aba antes de esperar o servidor: depois do await o navegador bloqueia a janela nova.
+  // Abre a aba antes de esperar o servidor: depois do await o navegador bloqueia a janela nova. Sem `opener`: o site do login é de fora
+  // e não pode trocar a página do painel por outra.
   async function entrar(r, corpo) {
     const aba = window.open('', '_blank');
+    if (aba) aba.opener = null;
     try {
       const x = await api('/api/fontes/entrar', corpo);
       if (x.pedeToken) { aba?.close(); return token(r); }

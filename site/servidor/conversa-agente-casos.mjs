@@ -4517,6 +4517,8 @@ const rotasDeAprovacao = (lista, decididas) => async (p) => {
   await p.route('**/api/aprovacoes?conversa=**', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ aprovacoes: lista().map(publica) }) }));
   await p.route('**/api/aprovacoes/decidir', (rota) => { const c = rota.request().postDataJSON(); decididas.push(c); rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ aprovacao: publica(pedidoDoZap({ id: c.id, estado: c.decisao === 'aceitar' ? 'aceito' : 'recusado', decidido: Date.now() })) }) }); });
 };
+// O clique no Aceitar do sino ou da Equipe, que a aba anota antes de ir à conversa (decidir-aprovacao.mjs).
+const comClique = (preparar, decisao = 'aceitar') => async (p) => { await p.addInitScript(([id, d]) => sessionStorage.setItem('revy-decisao', `${id} ${d}`), [ZAP_ID, decisao]); await preparar(p); };
 const mensagensAoAgente = (r) => r.posts.filter((x) => ['/api/agente/mensagem', '/api/claude-code/mensagem'].includes(x.url)).map((x) => x.corpo.texto);
 const esperarQue = async (r, f) => { for (let i = 0; i < 80 && !f(); i++) await r.p.waitForTimeout(50); };
 
@@ -4562,13 +4564,26 @@ for (const [quem, caminho, extras] of [['Revy', '/conversa', {}], ['agente inven
 // O caso de produção: a fala gravada não traz o pedido (o passo se perdeu) e ele segue pendente no servidor.
 test('pedido pendente que a fala não traz: abrir a conversa desenha o cartão; o Aceitar do sino e da Equipe decide por ele', sem, async (t) => {
   const decididas = [];
-  const r = await abrir(t, `/conversa?abrir=${ID(1)}&aprov=${ZAP_ID}&decisao=aceitar`, { preparar: rotasDeAprovacao(() => [pedidoDoZap()], decididas) });
+  const r = await abrir(t, `/conversa?abrir=${ID(1)}&aprov=${ZAP_ID}&decisao=aceitar`, { preparar: comClique(rotasDeAprovacao(() => [pedidoDoZap()], decididas)) });
   const card = r.p.locator(`#conversa .cv-aprov[data-id="${ZAP_ID}"]`);
   await card.waitFor();
   await esperarQue(r, () => mensagensAoAgente(r).length >= 1);
   assert.deepEqual(decididas, [{ id: ZAP_ID, decisao: 'aceitar' }]);
   assert.deepEqual(mensagensAoAgente(r), ['Aprovado: Você quer mandar esta mensagem no WhatsApp?. Pode fazer.']);
   assert.equal(new URL(r.p.url()).search, '', 'o endereço fica limpo: F5 não decide de novo');
+  assert.deepEqual(r.erros, []);
+});
+
+test('o endereço do Aceitar sem o clique (um link que chegou por mensagem): a conversa abre com o cartão, e nada é decidido', sem, async (t) => {
+  const decididas = [];
+  const r = await abrir(t, `/conversa?abrir=${ID(1)}&aprov=${ZAP_ID}&decisao=aceitar`, { preparar: rotasDeAprovacao(() => [pedidoDoZap()], decididas) });
+  const card = r.p.locator(`#conversa .cv-aprov.pendente[data-id="${ZAP_ID}"]`);
+  await card.waitFor();
+  await r.p.waitForTimeout(500);
+  assert.deepEqual(decididas, []);
+  assert.deepEqual(mensagensAoAgente(r), []);
+  assert.equal(await card.locator('.cv-aprov-sim').isVisible(), true);
+  assert.equal(new URL(r.p.url()).search, '');
   assert.deepEqual(r.erros, []);
 });
 
@@ -4580,7 +4595,7 @@ test('Aceitar de fora que não dá: pedido vencido, já respondido ou sumido diz
     [[], 'Não achei o pedido nesta conversa.'],
   ]) {
     const decididas = [];
-    const r = await abrir(t, `/conversa?abrir=${ID(1)}&aprov=${ZAP_ID}&decisao=aceitar`, { preparar: rotasDeAprovacao(() => lista, decididas) });
+    const r = await abrir(t, `/conversa?abrir=${ID(1)}&aprov=${ZAP_ID}&decisao=aceitar`, { preparar: comClique(rotasDeAprovacao(() => lista, decididas)) });
     await r.p.waitForFunction((f) => document.querySelector('#chat-erro:not([hidden])')?.textContent === f, frase);
     assert.deepEqual(decididas, [], frase);
     assert.deepEqual(mensagensAoAgente(r), [], frase);

@@ -632,6 +632,8 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
     return pessoa === null ? (Object.keys(senhas).length || !senhaAntiga ? false : sha(`sessao\0${senhaAntiga.toString('hex')}`).slice(0, 16)) : sha(`sessao\0${senhas[pessoa] ?? ''}`).slice(0, 16);
   };
   const sessoes = criarSessoes(arquivoConexao(raiz, 'sessoes-painel'), agora, marcaDaSenha);
+  // Quem perdeu a sessão perde também os avisos. O banco fora não segura a troca da senha.
+  const semAvisosDe = async (pessoa) => { try { await push.esquecer(pessoa); } catch (e) { console.error(`Painel: não tirei os aparelhos inscritos no push: ${e?.message ?? e}`); } };
   const limites = criarLimites({ agora });
   function entrar(usuario, tentativa) {
     if (temSenhas()) return { pessoa: quemEntra(raiz, usuario, tentativa) };
@@ -1480,7 +1482,7 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
             if (!origem) throw erro(400, dominio ? `Abra o painel por ${dominio} ou por localhost.` : 'Abra o painel por localhost ou 127.0.0.1.');
             const chave = dados.chave === undefined ? null : lerChaveDoGoogle(dados.chave, origem + RETORNO_GOOGLE);
             if (!senhaConfere(eu, dados.senha)) throw erro(400,'A senha atual não confere.');
-            if (caminho === '/api/perfil/google-desligar') { desligarGoogle(raiz,eu); sessoes.derrubar(eu,token); return json(200,googleDoPerfil(eu,pedido)); }
+            if (caminho === '/api/perfil/google-desligar') { desligarGoogle(raiz,eu); sessoes.derrubar(eu,token); await semAvisosDe(eu); return json(200,googleDoPerfil(eu,pedido)); }
             if (chave) guardarApp(raiz,chave);
             const { app } = lerGoogle(raiz);
             if (!app) throw erro(400,'Escolha o arquivo da chave do Google.');
@@ -1492,6 +1494,7 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
           if (!senhaConfere(eu,String(dados.atual ?? ''))) throw erro(400,'A senha atual não confere.');
           try { definirSenha(raiz,eu,String(dados.nova ?? '')); } catch (e) { throw erro(400,e.message.replace(/^a senha/,'A senha nova')); }
           sessoes.renovar(token,eu);
+          await semAvisosDe(eu);
           return json(200,{ok:true,usuario:eu});
         }
         // Liberar mais no Consumo: só o dono. "hoje" vale até a meia-noite; "teto" muda o teto do dia de vez.

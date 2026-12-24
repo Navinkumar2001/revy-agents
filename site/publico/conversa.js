@@ -45,6 +45,7 @@ import { CIDADE } from './fuso.mjs';
 import { chatLigadoNa, criarChatDeTarefas } from './chat-tarefas.mjs';
 import { calarQuando, jaVisto, tocar } from './sons.mjs';
 import { resumoCurto } from './sino-dispensa.mjs';
+import { usarClique } from './decidir-aprovacao.mjs';
 
 const $ = id => document.getElementById(id);
 // A caixa da lista de conversas mora na barra lateral, e quem a muda de lugar é o trilho.js. Guardada aqui, a Conversa a
@@ -2410,7 +2411,7 @@ async function abrir() {
     // Vindo do sino (?abrir=<conversa>): abre a conversa do pedido de aprovação, se ela estiver no histórico.
     if (abrirId) {
       // O sino e a Equipe também mandam ?aprov=<id>&decisao=aceitar|recusar: depois de abrir a conversa, decide pelo cartão
-      // (uma vez só; decidirDeFora desenha o cartão que faltar ou diz por que não deu).
+      // (uma vez só, e só com o clique anotado na aba; decidirDeFora desenha o cartão que faltar ou diz por que não deu).
       const q = new URLSearchParams(location.search), aprov = q.get('aprov'), decisao = q.get('decisao');
       history.replaceState(null, '', enderecoLimpo()); tarefas.abrirCom(abrirId, Number(q.get('tarefa')));
       const achou = hist.itens.some(e => e.id === abrirId), popup = chatLigadoNa(agenteFixo) ? Number(q.get('popup')) : 0;
@@ -2418,7 +2419,7 @@ async function abrir() {
       if (popup > 0 && !achou) { location.replace(`/quadro?agente=${encodeURIComponent(agenteId)}&tarefa=${popup}`); return; }
       if (popup > 0) popupPedido = popup;
       if (abrirId !== conversa && achou) retomar(abrirId); inicio();
-      if (aprov && (decisao === 'aceitar' || decisao === 'recusar')) decidirDeFora(abrirId, aprov, decisao);
+      if (aprov && (decisao === 'aceitar' || decisao === 'recusar') && usarClique(aprov, decisao)) decidirDeFora(abrirId, aprov, decisao);
     }
     else if (tipo) { nova(); abrirCriacao(tipo); } else if (deTela && dados.tela) {
       // Veio de uma tela: conversa nova com o contexto dela e os pedidos de exemplo daquela tela.

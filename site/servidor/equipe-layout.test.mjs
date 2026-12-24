@@ -300,6 +300,7 @@ test('aside: pedido feito na conversa do painel leva à conversa em vez de decid
   assert.equal(await p.locator('#espera .aviso a.acao').getAttribute('href'), '/conversa?abrir=sess-9');
   await p.locator('#espera .aviso button[data-d=aceitar]').click();
   await p.waitForURL(u => u.pathname === '/conversa' && u.search === '?abrir=sess-9&aprov=ap3&decisao=aceitar');
+  assert.equal(await p.evaluate(() => sessionStorage.getItem('revy-decisao')), 'ap3 aceitar', 'o clique vai anotado: sem ele a conversa não decide');
   assert.equal(posts, 0);
 });
 

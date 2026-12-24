@@ -4,7 +4,9 @@ import { join } from 'node:path';
 
 // Proxy da tela da VPS: repassa o noVNC (HTTP) e o WebSocket para o websockify local.
 // Só valida caminho e repassa; auth e Origin ficam no server.mjs.
-const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'";
+// `sandbox`: o painel só importa os módulos daqui (vps.js). Uma página aberta direto não pode rodar na origem dele: com a tela
+// desligada, quem atende nesta porta pode ser outro programa.
+const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'; sandbox";
 // Credenciais do painel não vão para o websockify.
 const SEM_REPASSE = new Set(['cookie', 'authorization', 'origin']);
 const PERMITIDO = /^[A-Za-z0-9._/-]+$/;

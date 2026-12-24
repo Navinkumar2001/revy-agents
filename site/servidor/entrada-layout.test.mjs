@@ -62,6 +62,17 @@ test('entrar: senha errada avisa junto do campo; o olho mostra e esconde; entrar
   await p.waitForURL(`${url}/`);
 });
 
+test('a página de entrar apaga o que o navegador guardou de quem saiu; o tema e a fila de mensagens ficam', sem, async (t) => {
+  const { p, url } = await abrir(t);
+  await p.goto(`${url}/entrar/esqueci`);
+  await p.evaluate(() => {
+    for (const k of ['revy:conversa:abc', 'revy:trilho:abc', 'revy-tema', 'vb:fila:1']) localStorage.setItem(k, 'escuro');
+    sessionStorage.setItem('vps-ultimo-quadro', 'data:image/jpeg;base64,AAAA');
+  });
+  await p.goto(`${url}/entrar`);
+  assert.deepEqual(await p.evaluate(() => [Object.keys(localStorage).sort(), Object.keys(sessionStorage)]), [['revy-tema', 'vb:fila:1'], []]);
+});
+
 test('senha esquecida e a página em inglês', sem, async (t) => {
   for (const [largura, altura] of TELAS) {
     const { p, url } = await abrir(t, { largura, altura, idioma: 'en' });

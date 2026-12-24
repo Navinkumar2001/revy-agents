@@ -64,6 +64,8 @@ export function criarPush({ raiz, abrirBanco, env = process.env, enviar = (i, co
       await q("insert into push_inscricoes (endpoint, pessoa, chaves) values ($1, $2, $3) on conflict (endpoint) do update set pessoa = excluded.pessoa, chaves = excluded.chaves", [i.endpoint, pessoa, JSON.stringify(i.keys)]);
       return { inscrito: true };
     },
+    // A senha mudou: quem entrou com a antiga para de receber. O navegador da pessoa se inscreve de novo ao abrir o painel.
+    async esquecer(pessoa) { await q("delete from push_inscricoes where pessoa = $1", [pessoa]); },
     // O ping vem do painel visível naquele aparelho, com o endpoint da inscrição dele. Sem endpoint
     // (aparelho sem push) não há o que segurar. `vendo`: a conversa na tela (id), ou null. `fora`: a página saiu da
     // tela; a presença acaba na hora, em vez de segurar o push pelos 90 s seguintes.

@@ -7,6 +7,7 @@ import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
+import { criarLimites } from './limite-entrada.mjs';
 import { arquivoConexao, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 
@@ -177,4 +178,21 @@ test('senha errada de fora não tranca quem já entrou neste navegador, nem a co
   // Trocada a senha, o navegador deixa de ser conhecido; passados dez minutos a conta abre para todos.
   assert.equal((await p.comSenha('ana', 'outra-senha-da-ana', { ...de(99), cookie: aparelho })).status, 429);
   p.relogio.agora += 10 * 60_000; assert.equal((await p.comSenha('ana', 'outra-senha-da-ana', de(99))).status, 303);
+});
+
+// Cada tentativa custa ~100 ms de processador (scrypt), com o painel parado: quem tem muitos /64 não pode mandar quantas quiser.
+test('IPv6: trocar de /64 e de usuário a cada tentativa não foge do limite; outra rede e o navegador conhecido seguem entrando', () => {
+  const limites = criarLimites({ agora: () => 1_000_000 });
+  let passaram = 0;
+  for (let i = 0; i < 500; i++) {
+    const r = limites.entrar(`u${i}`, `2001:db8:aa:${i.toString(16)}::1`, false);
+    if (limites.cheio(r)) continue;
+    passaram++; limites.errou(r);
+  }
+  assert.equal(passaram, 60);
+  assert.equal(limites.cheio(limites.entrar('ana', '2001:db8:bb::1', false)), false);
+  assert.equal(limites.cheio(limites.entrar('ana', '2001:db8:aa::1', true)), false);
+  // Em IPv4 não há bloco a somar: vizinhos são outras pessoas.
+  for (let i = 0; i < 100; i++) limites.errou(limites.entrar(`v${i}`, `198.51.100.${i}`, false));
+  assert.equal(limites.cheio(limites.entrar('ana', '198.51.100.200', false)), false);
 });

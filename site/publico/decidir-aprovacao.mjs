@@ -17,13 +17,21 @@ export function urlDaDecisao(a, decisao) {
   return `/conversa?abrir=${encodeURIComponent(a.sessao ?? '')}&aprov=${encodeURIComponent(a.id)}&decisao=${decisao}`;
 }
 
+// O clique fica anotado na aba, uma vez só, e a conversa só decide com ele. O endereço sozinho (um link que chegou numa mensagem)
+// abre a conversa com o cartão, sem dar o "sim".
+const CLIQUE = 'revy-decisao';
+const anotarClique = (id, decisao) => { try { sessionStorage.setItem(CLIQUE, `${id} ${decisao}`); } catch { /* sem armazenamento: a pessoa decide no cartão */ } };
+export function usarClique(id, decisao) {
+  try { const v = sessionStorage.getItem(CLIQUE); sessionStorage.removeItem(CLIQUE); return v === `${id} ${decisao}`; } catch { return false; }
+}
+
 // Pedido de colaborador (aprovador) sempre vai por POST: o dono não abre a conversa dele.
 // Painel: navega e devolve { navegou: true }. Outros caminhos: POST e devolve { ok, erro }.
 // `evento`: só para review aceito (APPROVE ou REQUEST_CHANGES); sem ele o envio é comentário.
 // O painel reiniciou (deploy) e o csrf mudou: o 403 `codigo: 'csrf'` pega o novo (`pegarCsrf({ renovar: true })`) e
 // manda de novo, uma vez, como o `pedir` da conversa.
 export async function decidirPedido(a, decisao, pegarCsrf, evento) {
-  if (a.caminho === 'painel' && !a.aprovador) { location.href = urlDaDecisao(a, decisao); return { navegou: true }; }
+  if (a.caminho === 'painel' && !a.aprovador) { anotarClique(a.id, decisao); location.href = urlDaDecisao(a, decisao); return { navegou: true }; }
   const corpo = JSON.stringify({ id: a.id, decisao, ...(evento && a.tipo === 'review' && decisao === 'aceitar' ? { evento } : {}) });
   const mandar = async (csrf) => { const r = await fetch('/api/aprovacoes/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: corpo }); return { r, d: await r.json().catch(() => ({})) }; };
   let { r, d } = await mandar(await pegarCsrf());
