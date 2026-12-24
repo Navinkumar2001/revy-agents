@@ -36,6 +36,8 @@ import { ehOrdem, outroAgeSozinho, rotinaDeOutroLigado } from "../aprovacao/auto
 import { naTabela } from "../aprovacao/autonomia-banco.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { ajustarArgumentos } from "./argumentos.mjs";
+import { CAMPO, quemChamou } from "../agente/quem-chama.mjs";
+import { comAgente, haRegra, restritoNoPedido } from "./projetos-do-agente.mjs";
 
 const RAIZ = raizDoWorkspace();
 const PESSOA = process.env.BRAIN_PESSOA;
@@ -422,10 +424,18 @@ const TOOLS = [
       properties: { skill: texto("nome da skill, por exemplo fechamento-mes"), acao: texto("nome do script, por exemplo calcular"), entrada: { type: "object", description: "o JSON que o script recebe; veja o SKILL.md da skill" } },
       required: ["skill", "acao"],
     },
-    rodar: (a) => executar(RAIZ, { pessoa: PESSOA, skill: a.skill, acao: a.acao, entrada: a.entrada ?? {} }),
+    // O script lê o disco por conta própria, fora da regra dos projetos.
+    rodar: (a) => {
+      if (restritoNoPedido(RAIZ)) throw new Error("script de skill não roda para agente que não vê todos os projetos");
+      return executar(RAIZ, { pessoa: PESSOA, skill: a.skill, acao: a.acao, entrada: a.entrada ?? {} });
+    },
   },
-  // O chat do Desenvolvedor cuida das tarefas: quem confere e executa é o painel.
-  ...TOOLS_DE_TAREFA.map((t) => ({ ...t, rodar: (a) => chamarTarefa({ raiz: RAIZ, pessoa: PESSOA, nome: t.name, args: a }) })),
+  // O chat do Desenvolvedor cuida das tarefas: quem confere e executa é o painel. Elas são de todos os projetos: a pedido de um
+  // agente que não vê todos, nada sai.
+  ...TOOLS_DE_TAREFA.map((t) => ({ ...t, rodar: (a) => {
+    if (restritoNoPedido(RAIZ)) throw new Error("este pedido veio de um agente que não vê todos os projetos: aqui as tarefas não aparecem");
+    return chamarTarefa({ raiz: RAIZ, pessoa: PESSOA, nome: t.name, args: a });
+  } })),
 ];
 
 // BRAIN_MCP_SO: o Claude Code do painel enxerga só as tools da prospecção (prospeccao), só o `aprender` (aprender), só as rotinas (rotina: propor_cron e crons), só o perguntar_ao_agente (equipe) ou só as tarefas do Desenvolvedor (tarefas). Outro valor, ignora.
@@ -454,6 +464,11 @@ function descricaoDaEquipe() {
     + (lista ? ` Agentes: ${lista}.` : "");
 }
 
+// Que projetos esta chamada vê (projetos-do-agente.mjs). Quem pede vem do ambiente do processo, no Claude Code, ou do selo do
+// plugin, no gateway; nunca do que o modelo escreve. Sem ninguém com lista na instalação, não há o que conferir.
+const quemPediu = (selo, tool) => process.env.BRAIN_MCP_AGENTE || quemChamou(RAIZ, selo, { pessoa: PESSOA, tool });
+const comRegra = (selo, tool, fn) => (haRegra(RAIZ) ? comAgente(quemPediu(selo, tool), fn) : fn());
+
 function enviar(msg) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
 }
@@ -481,11 +496,12 @@ aCadaLinha(process.stdin, async (linha) => {
       if (!tool) throw new Error("tool desconhecida");
       // Argumento obrigatório ausente diz qual é e o que chegou: sem isso, `ler` sem `caminho` respondia
       // "fora do alcance" e o modelo achava que o arquivo era proibido. Apelido conhecido (path, consulta) vira o certo antes.
-      const args = ajustarArgumentos(msg.params.arguments, tool.inputSchema);
+      const { [CAMPO]: selo, ...recebidos } = msg.params.arguments ?? {};
+      const args = ajustarArgumentos(recebidos, tool.inputSchema);
       tool.antes?.(args);
       const falta = (tool.inputSchema?.required ?? []).filter((k) => args[k] === undefined);
       if (falta.length) throw new Error(`falta ${falta.map((k) => `"${k}"`).join(", ")}; recebi ${Object.keys(args).join(", ") || "nenhum argumento"}`);
-      saida = { content: [{ type: "text", text: await tool.rodar(args) }], isError: false };
+      saida = { content: [{ type: "text", text: await comRegra(selo, tool.name, () => tool.rodar(args)) }], isError: false };
     } catch (err) {
       registrarErro(RAIZ, { pessoa: PESSOA, origem: "tool", tipo: tool?.name ?? "desconhecida", frase: tool ? `falha na tool: ${err.message}` : "tool desconhecida" });
       // Banco fora (503): a proposta não foi guardada, e o agente precisa dizer isso, não "enviada".

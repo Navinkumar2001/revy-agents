@@ -83,9 +83,10 @@ export async function estadoProjetos(raiz, { memoria = false, hoje } = {}) {
   if (!memoria) return { projetos: listarProjetos(raiz).map(p => { const l = lerProjeto(raiz, p.slug); return { ...p, arquivos: l.arquivos.length, imagem: l.imagem }; }), pessoas: colaboradores };
   const fila = await filaDe(raiz);
   const contar = async slug => {
-    const c = { atrasados: 0, sim: 0 };
-    for (const x of (await memoriaDe(raiz, slug, hoje, fila)).pendencias) c[{ atrasado: 'atrasados', sim: 'sim' }[x.tipo]]++;
-    return { contagem: c };
+    const c = { atrasados: 0, sim: 0 }, m = await memoriaDe(raiz, slug, hoje, fila);
+    for (const x of m.pendencias) c[{ atrasado: 'atrasados', sim: 'sim' }[x.tipo]]++;
+    // `abertas`: prazos e pendências por resolver, o número do cartão.
+    return { contagem: c, abertas: m.fatos.filter(f => vivo(f) && !f.resolvido && COM_DATA.includes(f.tipo)).length };
   };
   const projetos = [{ slug: CASA, nome: lerCliente(raiz).nome, arquivos: 0, imagem: null, ...await contar(CASA) }];
   for (const p of listarProjetos(raiz)) { const l = lerProjeto(raiz, p.slug); projetos.push({ ...p, arquivos: l.arquivos.length, imagem: l.imagem, ...await contar(p.slug) }); }

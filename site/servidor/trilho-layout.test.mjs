@@ -34,14 +34,14 @@ async function subir(t, viewport = { width: 1280, height: 900 }) {
 
 test('dono: barra com três seções; o sol/lua no cartão dele e o menu curto, na ordem', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t);
-  assert.deepEqual(await p.locator('#trilho a').evaluateAll(a => a.map(x => x.dataset.s)), ['equipe', 'conexoes', 'mapa']);
+  assert.deepEqual(await p.locator('#trilho a').evaluateAll(a => a.map(x => x.dataset.s)), ['equipe', 'projetos', 'conexoes', 'mapa']);
   // O tema troca no botão do cartão, sem abrir o menu.
   const antes = await p.evaluate(() => document.documentElement.dataset.theme);
   await p.click('.sb-cartao [data-tema]');
   assert.notEqual(await p.evaluate(() => document.documentElement.dataset.theme), antes);
   assert.equal(await p.locator('#eu-menu').isVisible(), false);
   await p.click('#eu-botao');
-  assert.deepEqual(await p.locator('#eu-menu a:visible').evaluateAll(a => a.map(x => x.getAttribute('href'))), ['/perfil', '/pessoas', '/memoria', '/projetos', '/ajustes', '/configuracoes', '/vps']);
+  assert.deepEqual(await p.locator('#eu-menu a:visible').evaluateAll(a => a.map(x => x.getAttribute('href'))), ['/perfil', '/pessoas', '/memoria', '/ajustes', '/configuracoes', '/vps']);
   assert.equal(await p.locator('#eu-menu [data-tema]').count(), 0);
   assert.equal(await p.locator('#fab-conversa').count(), 0);
   const caixa = await p.locator('#eu-menu').boundingBox();
@@ -112,7 +112,7 @@ test('celular 390x844: a barra é gaveta, aberta pelo botão do canto e fechada 
   await p.click('#sb-abrir');
   await p.waitForTimeout(350);
   assert.equal(await p.locator('#sb').isVisible(), true);
-  assert.deepEqual(await p.locator('#trilho a').evaluateAll(a => a.map(x => x.dataset.s)), ['equipe', 'conexoes', 'mapa']);
+  assert.deepEqual(await p.locator('#trilho a').evaluateAll(a => a.map(x => x.dataset.s)), ['equipe', 'projetos', 'conexoes', 'mapa']);
   await p.click('#eu-botao');
   await p.locator('#eu-menu:not([hidden])').waitFor();
   const menu = await p.locator('#eu-menu').boundingBox();

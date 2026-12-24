@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { daPessoa, janelaDoZap, listar, MAX_MSGS, ocultar, previa, registrar, renomear, salvar, ultimasPorAgente, validar } from "./conversas.mjs";
+import { daPessoa, doProjeto, janelaDoZap, listar, MAX_MSGS, ocultar, previa, registrar, renomear, salvar, ultimasPorAgente, validar } from "./conversas.mjs";
 
 const msgs = [{ role: "user", texto: "oi", skill: "anotar" }, { role: "assistant", texto: "olá", passos: [{ rotulo: "Lendo", ms: 3, ok: true }] }];
 
@@ -261,3 +261,16 @@ test("renomear: o título do dono fica, e o salvar do painel (que manda o começ
   await renomear(banco, "gustavo", daRevy, "Da Revy");
   assert.equal((await listar(banco, "gustavo")).find((x) => x.id === daRevy).titulo, "Da Revy");
 });
+
+test("doProjeto: de qualquer agente, só as da pessoa e do projeto, sem as escondidas", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const [a, b, c, d] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  await salvar(banco, "gustavo", { id: a, titulo: "um", projeto: "obra", mensagens: msgs });
+  await salvar(banco, "gustavo", { id: b, titulo: "dois", projeto: "obra", agente: "zelador", mensagens: msgs });
+  await salvar(banco, "gustavo", { id: c, titulo: "outro", projeto: "loja", mensagens: msgs });
+  await salvar(banco, "bia", { id: d, titulo: "da bia", projeto: "obra", mensagens: msgs });
+  assert.deepEqual((await doProjeto(banco, "gustavo", "obra")).map((x) => [x.titulo, x.agente]), [["dois", "zelador"], ["um", null]]);
+  await ocultar(banco, "gustavo", [b]);
+  assert.deepEqual((await doProjeto(banco, "gustavo", "obra")).map((x) => x.id), [a]);
+});
+

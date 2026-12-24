@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ALIASES_ANTIGOS, ESCRITA, ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, TICKETS_JUNTOS, aliasAntigo, definirBrain, ehOBrain, escolhaDoCard, esforcoDaEtapa, modeloDaEtapa, modelosDaEsteira, nomeDoModeloDoCard, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido, slugDoRemote, validarEsteira } from "./config.mjs";
-import { mkdtempSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lerCliente } from "../comum/cliente.mjs";
@@ -74,6 +75,20 @@ test("slugDoRemote: https e ssh do github", () => {
   assert.equal(slugDoRemote("git@github.com:dono/brain.git"), "dono/brain");
   assert.equal(slugDoRemote("ssh://git@github.com/dono/brain"), "dono/brain");
   assert.equal(slugDoRemote("https://exemplo.com/x/y.git"), null);
+});
+test("slugDoRemote: apelido de host do ssh, porta 443 e credencial na URL; caminho no disco e outro site não são repo do GitHub", () => {
+  for (const url of ["git@github-x:Dono/Brain.git", "github-x:dono/brain", "ssh://git@github-x/dono/brain.git", "ssh://git@ssh.github.com:443/dono/brain.git", "ssh://git@github.com:22/dono/brain", "https://x-access-token:abc@github.com/dono/brain.git"]) assert.equal(slugDoRemote(url), "dono/brain", url);
+  for (const url of ["git@gitlab.com:dono/brain.git", "ssh://git@exemplo.com/dono/brain.git", "C:/dono/brain", "C:dono/brain", "/srv/dono/brain.git", "../dono/brain", "file:///dono/brain", "", null]) assert.equal(slugDoRemote(url), null, String(url));
+});
+test("ehOBrain: o remoto do workspace por apelido de ssh também é o brain", (t) => {
+  const raiz = mkdtempSync(join(tmpdir(), "brain-remoto-")), antes = process.env.BRAIN_RAIZ;
+  t.after(() => { if (antes === undefined) delete process.env.BRAIN_RAIZ; else process.env.BRAIN_RAIZ = antes; definirBrain(); rmSync(raiz, { recursive: true, force: true }); });
+  const git = (...a) => assert.equal(spawnSync("git", ["-C", raiz, ...a]).status, 0);
+  git("init", "-q"); git("remote", "add", "origin", "git@github-zq:zq-dono/zq-brain.git");
+  process.env.BRAIN_RAIZ = raiz;
+  definirBrain();
+  assert.equal(ehOBrain("ZQ-dono/zq-brain"), true);
+  assert.equal(ehOBrain("zq-dono/outro"), false);
 });
 test("repo repetido na lista antiga não dá erro: a lista é ignorada", () => {
   assert.deepEqual(validarEsteira({ repos: [{ repo: "a/b", projeto: "p" }, { repo: "A/B", projeto: "q" }] }), validarEsteira({}));

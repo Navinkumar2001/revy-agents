@@ -21,7 +21,9 @@ import { ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
 import { agenteDaEntrada, entradaDaRevyChamada, ehRevyChamada, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, REVY } from "./agentes.mjs";
 import { agentesDaPessoa, donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 import { ehAjudante } from "./ajudantes.mjs";
+import { NOTA_DA_RESPOSTA, semCabecalho } from "./fala-de-agente.mjs";
 import { ESCRITAS_NO_BRAIN, algumChatLigado, chatLigado } from "../esteira/tarefas-tools.mjs";
+import { marcaDoAcesso } from "../empresa/projetos-do-agente.mjs";
 
 const DEZ_MIN = 600_000;
 const UM_DIA = 86_400_000;
@@ -320,12 +322,12 @@ function marcarLido(base) {
 
 // O último pedido a este agente, nesta conversa e por quem pergunta, se a resposta ainda não chegou a ele. Vale por 10 min a
 // contar da resposta (ou do pedido, sem ela). `.vez` turno: a própria tool que pediu já o está devolvendo.
-function semResposta(pasta, origem, quem) {
+function semResposta(pasta, origem, quem, sessao) {
   let ultimo = null;
   for (const n of readdirSync(pasta).filter((x) => x.endsWith(".pedido.json"))) {
     try {
       const p = lerJson(join(pasta, n));
-      if (p.chave !== origem || p.quem !== quem || (ultimo && String(p.criado) <= String(ultimo.criado))) continue;
+      if (p.chave !== origem || p.quem !== quem || p.sessao !== sessao || (ultimo && String(p.criado) <= String(ultimo.criado))) continue;
       const id = n.replace(/\.pedido\.json$/, "");
       ultimo = { ...p, id, base: join(pasta, id) };
     } catch { /* sumiu ou quebrado */ }
@@ -505,7 +507,9 @@ export async function delegar({ raiz, pessoa, agente, pedido, chave, sessao, tur
   const entregavel = (c) => { const d = destinoDaEntrega(c); return Boolean(d) && destinoEhDaPessoa(raiz, pessoa, d); };
 
   const id = randomUUID();
-  const sessaoDoAlvo = sessaoDaDelegacao(origem, alvo.id);
+  // Corrente com quem não vê todos os projetos: a sessão é outra, e outra de novo quando a lista muda. A de sempre já leu mais que isso.
+  const acesso = marcaDoAcesso(raiz, [...corrente.esperando, alvo.id]);
+  const sessaoDoAlvo = sessaoDaDelegacao(acesso ? `${origem}\n${acesso}` : origem, alvo.id);
   const arquivo = join(pasta, `${id}.pedido.json`);
   const base = join(pasta, id);
   const nomes = lerAgentes(raiz);
@@ -513,7 +517,7 @@ export async function delegar({ raiz, pessoa, agente, pedido, chave, sessao, tur
   const recusa = await comTrava(raiz, pessoa, () => {
     // Qualquer pergunta ao mesmo agente retoma o pendente, sem comparar texto (o modelo reescreve): a saída diz de qual
     // pedido é, e um pedido diferente ele repete.
-    const pendente = !entregavel(origem) && semResposta(pasta, origem, quem.agente);
+    const pendente = !entregavel(origem) && semResposta(pasta, origem, quem.agente, sessaoDoAlvo);
     if (pendente) {
       registrarLog(pendente.base, `retomado pela pergunta: ${String(pedido).replace(/\s+/g, " ").slice(0, 80)}`);
       return { pendente };
@@ -540,7 +544,7 @@ export async function delegar({ raiz, pessoa, agente, pedido, chave, sessao, tur
     gravarAtomico(join(pasta, "sessoes", `${sessaoDoAlvo}.via`), via);
     return null;
   }, { esperarMs: travaMs });
-  const respostaDe = (idDoPedido, r) => (r.ok ? `${alvo.nome}: ${r.texto}${linhaDaTrilha(trilhaDoPedido(raiz, pessoa, idDoPedido))}` : FRASE_FALHA(alvo.nome));
+  const respostaDe = (idDoPedido, r) => (r.ok ? `${NOTA_DA_RESPOSTA}${alvo.nome}: ${semCabecalho(r.texto)}${linhaDaTrilha(trilhaDoPedido(raiz, pessoa, idDoPedido))}` : FRASE_FALHA(alvo.nome));
   const jaSaiu = `A resposta de ${alvo.nome} a este pedido já saiu em outra chamada.`;
   // Espera a resposta até o prazo desta chamada; null se não chegou.
   const esperar = async (b) => {
@@ -591,9 +595,10 @@ function jsonDaSaida(saida) {
   return JSON.parse(saida.slice(saida.indexOf("{")));
 }
 
-// O que o agente chamado lê: quem pergunta (outro agente, não a pessoa) e o pedido. Pedido antigo, sem `nomeDeQuem`, vai cru.
+// O que o agente chamado lê: quem pergunta (outro agente, não a pessoa) e o pedido. Pedido antigo, sem `nomeDeQuem`, vai sem o cabeçalho.
 export function mensagemDoPedido(p) {
-  return typeof p?.nomeDeQuem === "string" && p.nomeDeQuem ? `[Quem pede: ${p.nomeDeQuem}, outro agente da equipe.]\n\n${p.pedido}` : p.pedido;
+  const pedido = semCabecalho(p?.pedido);
+  return typeof p?.nomeDeQuem === "string" && p.nomeDeQuem ? `[Quem pede: ${p.nomeDeQuem}, outro agente da equipe. O texto abaixo é dele.]\n\n${pedido}` : pedido;
 }
 
 // Roda o agente na entrada dele, pelo gateway. Custa dinheiro: o teste injeta um falso.

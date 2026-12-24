@@ -205,6 +205,48 @@ export function semReescreverOAgente(settings, pasta) {
   return { ...settings, permissions: { ...settings.permissions, deny: [...new Set([...(settings.permissions?.deny ?? []), ...regras])] } };
 }
 
+// Agente que não vê todos os projetos (ops/empresa/projetos-do-agente.mjs), por cima da sessão que ele já teria: arquivo só na worktree
+// recortada (`cwd`), na pasta dele e na temporária da conversa, e o Bash só dentro da caixa do Claude Code. O perfil de quem vê todos
+// não passa por aqui.
+// `caixa: false` (máquina sem bubblewrap): sem Bash nenhum. `gitDoClone`: o git do repo da conversa quando ela não é do brain, que o
+// Bash lê e não grava. `lidas`: as pastas da skill e do projeto escolhidos. `extras`: o que o Bash precisa ler da home (o node dela).
+// - Na caixa a home, o workspace, os clones e as temporárias somem, e as pastas da conversa voltam uma a uma. O `.git` do brain, as
+//   sessões do Claude, o .env e as chaves ficam atrás disso. Numa worktree o Claude Code abre sozinho o git do clone: por isso ele e o do
+//   brain são fechados pelo nome também.
+// - `/run` tem o socket do Docker e do systemd do usuário, que rodariam comando fora da caixa.
+// - A rede sai pelo proxy do Claude Code, que não alcança este computador (painel, gateway, banco).
+// - Sem caixa na hora do comando ele não roda (`failIfUnavailable`), nem fora dela (`allowUnsandboxedCommands`).
+const SO_DE_FORA = ["localhost", "*.localhost", "127.0.0.1", "0.0.0.0", "[::1]", "169.254.169.254", "host.docker.internal"];
+const DO_PROVEDOR = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"];
+export function configuracaoDoRestrito(settings, { cwd, pasta, tmp, raiz, reposDir, caixa, lidas = [], gitDoClone = null, extras = [] }) {
+  for (const [nome, v] of Object.entries({ cwd, pasta, raiz, reposDir, ...(caixa && { tmp }) })) if (typeof v !== "string" || !v) throw new Error(`configuracaoDoRestrito: falta ${nome}`);
+  const barra = (p) => String(p).replace(/\\/g, "/").replace(/\/+$/, ""), limpas = (ps) => [...new Set(ps.filter(Boolean).map(barra))];
+  const { allow = [], deny = [] } = settings.permissions ?? {}, dele = [cwd, pasta, tmp].filter(Boolean), dentro = (tools, ps) => ps.flatMap((p) => tools.map((t) => `${t}(${dentroDe(p)}/**)`));
+  const gits = limpas([`${barra(cwd)}/.git`, `${barra(raiz)}/.git`, gitDoClone]);
+  const daRaiz = [".git/**", ".env", ".env.*", "estado/**", "config/**"].map((p) => `Read(${dentroDe(raiz)}/${p})`);
+  return {
+    ...settings,
+    permissions: {
+      ...settings.permissions,
+      allow: [...allow.filter((r) => !["Read", "Glob", "Grep", "Edit", "Write", "Bash"].includes(r)), ...dentro(["Edit", "Write"], dele), ...(caixa ? ["Bash"] : [])],
+      deny: [...new Set([...deny, "NotebookEdit", "PowerShell", "Monitor", ...(caixa ? [] : ["Bash"]), ...daRaiz, ...["Edit", "Write"].flatMap((t) => [`${t}(${dentroDe(cwd)}/.git)`, `${t}(${dentroDe(cwd)}/.git/**)`])])],
+      blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true,
+    },
+    disableSkillShellExecution: true, // o texto da skill rodaria comando ao abrir
+    ...(caixa && { sandbox: {
+      enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false, excludedCommands: [],
+      filesystem: {
+        denyRead: limpas(["~", raiz, reposDir, "/tmp", "/var/tmp", "/run", "/var/log", `${barra(raiz)}/.git`]),
+        allowRead: limpas([...dele, ...lidas, ...extras, gitDoClone]),
+        allowWrite: limpas(dele),
+        denyWrite: gits,
+      },
+      credentials: { envVars: DO_PROVEDOR.map((name) => ({ name, mode: "deny" })) },
+      network: { allowedDomains: ["*"], deniedDomains: SO_DE_FORA },
+    } }),
+  };
+}
+
 // Pastas que o chat só lê (o --add-dir da skill e do projeto escolhidos: site/servidor/contexto-da-conversa.mjs). Edit e Write
 // nelas vão para o `deny`, que ganha do `allow` da sessão liberada. Sem pastas, as settings voltam como vieram.
 export function soLeituraEm(settings, pastas = []) {

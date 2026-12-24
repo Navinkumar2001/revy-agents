@@ -7,6 +7,7 @@ import { arquivoAgentes, arquivoCrons, arquivoPessoas, relativo } from '../../op
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
 import { lerCrons } from '../../ops/aprovacao/crons.mjs';
 import { proporCron } from '../../ops/empresa/brain.mjs';
+import { ARQUIVO_PROJETOS_AGENTES, esquecerAgente } from '../../ops/empresa/projetos-do-agente.mjs';
 import { FAZ_REVY } from '../publico/personagens.mjs';
 import { caminhoDaMarca } from '../../ops/conexoes/composio.mjs';
 import { lerDonas, podeUsar } from '../../ops/conexoes/composio-donas.mjs';
@@ -50,7 +51,8 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   try { entrada = lerConexoes(raiz); } catch { /* fecha: sem contas */ }
   const contasDe = (a) => {
     if (!entrada) return [];
-    const e = conexoesDaEntrada({ ...entrada, p: pessoa, a });
+    // O GitHub fechado pela lista de projetos segue marcado aqui: a tela grava esta lista, e ele volta quando o agente volta a ver todos.
+    const e = conexoesDaEntrada({ ...entrada, fechaGithub: undefined, p: pessoa, a });
     return [...e.composio.map(conta), ...e.diretas.map(especial), ...['navegador', 'timesheet'].filter((c) => e[c]).map(especial), ...(e.whatsapp ? [doWhatsapp(raiz, pessoa)] : [])];
   };
   const pessoas = lerPessoas(raiz);
@@ -338,8 +340,10 @@ async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Da
     await regenerar().catch(() => {});
     throw erro(500, RECUSA[acao]);
   }
-  // O token do bot do agente apagado sai do .env só agora: com o gateway recusando, o agente e o token ficam.
+  // O token do bot do agente apagado sai do .env só agora: com o gateway recusando, o agente e o token ficam. O mesmo vale para
+  // os projetos que ele via: a entrada que ficar por erro no arquivo só fecha.
   if (acao === 'apagar') {
+    try { if (esquecerAgente(raiz, id)) mexidos.push(ARQUIVO_PROJETOS_AGENTES); } catch (e) { console.warn(`${ARQUIVO_PROJETOS_AGENTES}: não tirei ${id}: ${e.message}`); }
     try { const variavel = variavelDoBot(id); if (Object.hasOwn(lerVariaveis(raiz), variavel)) definirVariavel(raiz, variavel, null); }
     catch { /* o agente já saiu; a linha que sobrar não é lida por nenhuma conta */ }
   }

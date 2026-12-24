@@ -409,3 +409,14 @@ test('contaClaude: grava só quando vem, valida o nome e sai com null ou vazio',
   const sem = criarProjeto(r, { ...dados, nome: 'Casa C' }, hoje);
   assert.ok(!('contaClaude' in JSON.parse(readFileSync(join(r, 'Projects', sem.slug, 'projeto.json'), 'utf8'))));
 });
+
+test('o ícone aceita o nome de um desenho da tela e continua recusando texto qualquer', async () => {
+  const { DESENHOS, LOGOS } = await import('../../site/publico/projetos-comum.mjs').catch(() => ({ DESENHOS: null }));
+  const { raiz } = { raiz: mkdtempSync(join(tmpdir(), 'icone-')) };
+  mkdirSync(join(raiz, 'Projects')); mkdirSync(join(raiz, 'config'));
+  writeFileSync(join(raiz, 'Projects', '_indice.md'), '# Projetos\n\n## Ativos\n\n## Encerrados\n');
+  for (const nome of Object.keys(DESENHOS ? { ...DESENHOS, ...LOGOS } : { codigo: 1, lampada: 1, casa: 1, github: 1, revy: 1 })) criarProjeto(raiz, { nome: `p ${nome}`, descricao: '', icone: nome, cor: '#aabbcc', colaboradores: [] });
+  assert.throws(() => criarProjeto(raiz, { nome: 'x y', descricao: '', icone: 'abcde', cor: '#aabbcc', colaboradores: [] }), /icone/);
+  rmSync(raiz, { recursive: true, force: true });
+});
+

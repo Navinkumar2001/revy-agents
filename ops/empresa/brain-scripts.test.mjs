@@ -35,6 +35,12 @@ test("checagem que falha: erro diz a etapa e nada entra na fila", async () => {
   assert.equal((await pendentes(r)).length, 0);
 });
 
+test("script com nome ou texto que a tela não mostra é recusado", async () => {
+  const r = raiz();
+  await assert.rejects(() => propor(r, { codigo: CODIGO.replace("await entrada()", "await entrada(), \u3164 = 1") }), /não mostra/);
+  assert.deepEqual(await pendentes(r), []);
+});
+
 test("nível 1: o dono aprova e os arquivos e o frontmatter são gravados", async () => {
   const r = raiz();
   const p = await propor(r);

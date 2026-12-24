@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { acharSegredos, donoDoCaminho, sync } from "./git-sync.mjs";
+import { acharSegredos, brainNoGithub, donoDoCaminho, sync } from "./git-sync.mjs";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(AQUI, "git-sync.mjs");
@@ -441,4 +441,18 @@ test("com remoto: busca e empurra como antes", () => {
   escrever(pc, "privado/ana/MEMORY.md", "ana\n");
   assert.equal(sync({ raiz: pc }).status, "ok");
   assert.deepEqual(log(remoto, "main"), log(pc));
+});
+
+test("o brain tem cópia no GitHub? Na dúvida (apelido de ssh) vale que tem; pasta e outro servidor não", () => {
+  const raiz = mkdtempSync(join(tmpdir(), "remoto-"));
+  try {
+    assert.equal(brainNoGithub(raiz), false, "sem git");
+    git(raiz, "init", "-q");
+    assert.equal(brainNoGithub(raiz), false, "sem remoto");
+    for (const [url, tem] of [["https://github.com/a/b.git", true], ["https://x-access-token@github.com/a/b", true], ["git@github.com:a/b.git", true], ["ssh://git@github.com:22/a/b", true], ["git@pessoal:a/b.git", true], ["../outro.git", false], ["/srv/brain.git", false], ["C:/x/brain.git", false], ["https://gitlab.com/a/b.git", false], ["git@gitlab.com:github/b.git", false]]) {
+      git(raiz, "remote", "add", "origin", url);
+      assert.equal(brainNoGithub(raiz), tem, url);
+      git(raiz, "remote", "remove", "origin");
+    }
+  } finally { rmSync(raiz, { recursive: true, force: true }); }
 });

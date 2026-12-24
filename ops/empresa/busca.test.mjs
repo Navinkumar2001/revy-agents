@@ -7,6 +7,8 @@ import { strToU8, zipSync } from "fflate";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { SEM_BANCO, arquivosIndexaveis, atualizarIndice, buscar } from "./busca.mjs";
 import { relativo } from "../comum/caminhos.mjs";
+import { comAgente } from "./projetos-do-agente.mjs";
+import { anotarPerdas, turnoTerminou } from "./projeto-perdido.mjs";
 
 const ID1 = "11111111-1111-4111-8111-111111111111";
 const ID2 = "22222222-2222-4222-8222-222222222222";
@@ -150,4 +152,54 @@ test("arquivosIndexaveis: config/ e estado/ nunca entram no índice, nem com arq
   const achados = arquivosIndexaveis(r);
   assert.ok(achados.length > 0);
   assert.ok(!achados.some((c) => /^(config|estado|ops)\//.test(c)), achados.join());
+});
+
+// Quem pede é um agente com lista de projetos (projetos-do-agente.mjs): a pessoa é a dona e veria tudo.
+function comRestrito(r) {
+  const ficha = (nome) => ({ nome, personagem: "ideias", contas: [] });
+  writeFileSync(join(r, "config/agentes.json"), JSON.stringify({ agentes: { zelador: ficha("Zelador"), corredor: ficha("Corredor") } }));
+  writeFileSync(join(r, "config/projetos-agentes.json"), JSON.stringify({ zelador: ["alfa"] }));
+}
+
+test("buscar pelo agente restrito: centenas de resultados proibidos na frente não escondem o que ele vê, e nenhum sai", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), r = raiz();
+  comRestrito(r);
+  mkdirSync(join(r, "Projects/beta/arquivos"), { recursive: true });
+  writeFileSync(join(r, "Projects/beta/projeto.json"), JSON.stringify({ nome: "Beta", colaboradores: [] }));
+  // Os proibidos falam mais vezes da palavra: o Postgres os põe na frente. São mais que duas levas de candidatos.
+  for (let i = 0; i < 230; i++) writeFileSync(join(r, `Projects/beta/arquivos/n${i}.md`), "guindaste guindaste guindaste\n");
+  writeFileSync(join(r, "Projects/alfa/arquivos/obra.md"), "o prazo do guindaste, entre muitas outras palavras que não são ele\n");
+  await atualizarIndice({ raiz: r, banco, cabeca: "a" });
+  const achar = (quem) => comAgente(quem, () => buscar({ raiz: r, pessoa: "gustavo", abrirBanco: async () => banco, texto: "guindaste" }));
+  assert.match(await achar("zelador"), /^- Projects\/alfa\/arquivos\/obra\.md[^\n]*$/);
+  assert.match(await achar(["zelador", "revy"]), /^- Projects\/alfa\/arquivos\/obra\.md[^\n]*$/);
+  assert.match(await achar([]), /^Não achei/);
+  assert.match(await achar("corredor"), /beta/);
+});
+
+test("buscar pelo agente restrito: só acha conversa dele, e sem a de projeto que ele não vê", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), r = raiz();
+  comRestrito(r);
+  await atualizarIndice({ raiz: r, banco, cabeca: "a" });
+  const agora = Date.now(), perdeu = agora - 60_000; anotarPerdas(r, perdeu);
+  const casos = [["zelador", null, "Solta"], ["zelador", "alfa", "Do Alfa"], ["zelador", "beta", "Do Beta"], ["corredor", null, "De Outro"], [null, null, "Da Revy"], [null, "alfa", "Revy no Alfa"]];
+  for (const [i, [agente, projeto, titulo]] of casos.entries()) {
+    const id = `${i}1111111-1111-4111-8111-111111111111`;
+    await conversa(banco, id, "gustavo", titulo, "o guindaste chegou");
+    await banco.consultar("update conversas set agente = $2, projeto = $3, criada = to_timestamp($4::float8 / 1000) where id = $1", [id, agente, projeto, agora]);
+  }
+  // Conversa solta de antes de ele perder o Beta, e uma cujo turno estava no ar nessa hora: podem ter o que ele leu lá.
+  for (const [i, titulo, criada] of [[7, "Antiga", perdeu - 60_000], [8, "No Ar", agora]]) {
+    const id = `${i}1111111-1111-4111-8111-111111111111`;
+    await conversa(banco, id, "gustavo", titulo, "o guindaste chegou");
+    await banco.consultar("update conversas set agente = 'zelador', criada = to_timestamp($2::float8 / 1000) where id = $1", [id, criada]);
+    casos.push(titulo);
+  }
+  turnoTerminou(r, "zelador", "81111111-1111-4111-8111-111111111111", perdeu - 1000, agora);
+  const achar = async (quem) => [...(await comAgente(quem, () => buscar({ raiz: r, pessoa: "gustavo", abrirBanco: async () => banco, texto: "guindaste", onde: "conversas" }))).matchAll(/conversa "([^"]+)"/g)].map((m) => m[1]).sort();
+  assert.deepEqual(await achar("zelador"), ["Do Alfa", "Solta"]);
+  assert.deepEqual(await achar(["zelador", "revy"]), ["Do Alfa", "Solta"]); // a Revy a pedido dele não conta as dela
+  assert.deepEqual(await achar([]), []);
+  assert.equal((await achar("corredor")).length, casos.length); // em Todos: como sempre
+  assert.equal((await achar("revy")).length, casos.length);
 });

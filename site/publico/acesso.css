@@ -1,0 +1,44 @@
+/* O emblema do projeto e as duas janelas de acesso (projetos.js e agente.js, pelo acesso-projetos.mjs). */
+.emb{flex:none;display:grid;place-items:center;width:var(--t,48px);height:var(--t,48px);border-radius:30%;background:var(--p,#737373);color:var(--pt,#fff);overflow:hidden}
+.emb svg{width:54%;height:54%;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.emb svg.logo{stroke:none;fill:currentColor}.emb svg.logo path[stroke]{fill:none;stroke:currentColor}.emb svg.logo .cheia{fill:currentColor;stroke:none}.emb img{display:block;width:100%;height:100%;object-fit:cover}.emb b{font:700 calc(var(--t,48px) * .46)/1 Sora,sans-serif}
+.so-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.cf-dlg.acesso{width:min(600px,calc(100vw - 32px))}.cf-dlg.acesso *{box-sizing:border-box;min-width:0}
+.cf-dlg.acesso .cf-d-meio{padding-top:6px;scrollbar-width:thin}
+.cf-dlg.acesso .cf-d-pe{flex-wrap:wrap;justify-content:flex-end;padding-top:0}
+.cf-dlg.acesso .cf-d-pe .cf-bt{flex:none;min-width:112px}
+.cf-dlg.acesso .cf-d-pe :is(.falha,.aviso){flex:1 1 200px;margin:0;font-size:15px;font-weight:650;text-align:start}.cf-dlg.acesso .falha{color:var(--error)}
+.cf-dlg.acesso .cf-d-pe .cf-bt.cheio:disabled{background:var(--raised);color:var(--muted)}
+
+/* a turma em quadros: quem está dentro fica de pé na cor dele */
+.elenco{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:172px;gap:12px;padding-bottom:4px}
+.acesso .ag{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:10px 8px 12px;border:0;border-radius:20px;background:var(--tom);color:#0a0a0a;font-family:Sora,sans-serif;overflow:hidden;text-align:center;transition:background .25s,color .25s}
+.ag.tom-revy{--tom:#ffe28c}
+.ag img.b{display:block;flex:1 1 0;width:100%;height:0;min-height:0;object-fit:contain;transform-origin:50% 100%;transition:filter .25s,opacity .25s,transform .25s}.ag b{max-width:100%;margin-top:4px;font-size:16px;font-weight:650;line-height:1.3;letter-spacing:-.03em;overflow-wrap:anywhere}
+.ag .marca{position:absolute;top:10px;right:10px;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#0a0a0a;color:#fff}.ag .marca svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.ag .canal{position:absolute;top:10px;left:10px;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#fff}.cf-dlg.acesso .brand-chip{flex:none;display:grid;place-items:center;width:18px;height:18px;border:0;background:none;font-size:12px;font-weight:700}.cf-dlg.acesso .brand-chip.light{background:#fff;border-radius:5px}.cf-dlg.acesso .brand-chip :is(img,svg){display:block;width:100%;height:100%}.cf-dlg.acesso .ag .canal .brand-chip{width:16px;height:16px}
+.acesso .ag.fora{background:var(--raised);color:var(--muted)}.ag.fora img.b{filter:grayscale(1);opacity:.32;transform:scale(.92)}.ag.fora .marca{background:var(--hover);color:var(--ink)}.ag.fora .canal{opacity:.45;filter:grayscale(1)}
+button.ag:hover:not(:disabled) img.b{transform:translateY(-4px)}button.ag.fora:hover:not(:disabled) img.b{opacity:.55}
+
+/* o popup do agente: Todos ou os escolhidos, e os projetos em quadros */
+.qual{display:grid;grid-template-columns:1fr 1fr;gap:4px;min-height:48px;padding:4px;margin-bottom:12px;border-radius:14px;background:var(--raised)}
+.acesso .qual button{min-height:40px;border:0;border-radius:11px;background:none;color:var(--muted);font-weight:650;text-align:center}.acesso .qual button:hover{color:var(--ink)}.acesso .qual button[aria-checked=true]{background:var(--ink);color:var(--bg)}
+.pode{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.acesso .pj{position:relative;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:8px;min-height:88px;padding:10px;border:0;border-radius:14px;background:var(--raised);color:var(--ink);font-size:14px;font-weight:650;line-height:1.25;text-align:start;overflow-wrap:anywhere}
+.pj .emb{--t:30px}.pj>span:not(.emb,.marca){max-width:100%}
+.pj .marca{position:absolute;top:10px;right:10px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--bg)}.pj .marca svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.acesso button.pj.off{background:none;box-shadow:inset 0 0 0 1px var(--line);color:var(--muted)}.pj.off .emb{opacity:.35;filter:grayscale(1)}.pj.off .marca{background:none;box-shadow:inset 0 0 0 2px var(--line-forte);color:transparent}
+.acesso button.pj:hover:not(:disabled){background:var(--hover)}
+.onde{display:flex;align-items:center;gap:12px;margin:12px 0 0!important;padding:14px 16px;border-radius:14px;background:var(--raised);font-weight:650;line-height:1.35}.onde i{display:flex;flex:none;gap:6px}.onde i>svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.onde i>svg.logo{stroke:none;fill:currentColor}.onde.alerta{box-shadow:inset 0 0 0 1px var(--line-forte)}
+.acesso .nada{grid-column:1/-1;color:var(--muted)}
+.espera-ossos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:172px;gap:12px;animation:aparece 0s .15s both}.espera-ossos .osso{border-radius:20px}.espera-ossos.agente{grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:88px;gap:8px}.espera-ossos.agente .osso{border-radius:14px}
+@keyframes aparece{from{visibility:hidden}to{visibility:visible}}
+.deu-errado{display:grid;justify-items:center;gap:14px;padding:36px 8px;text-align:center;font-weight:650}
+.cf-bt .anel{width:18px;height:18px}.cf-bt.cheio .anel-arco{stroke:var(--bg)}.cf-bt.cheio .anel-ponto{fill:var(--bg)}
+.cf-bt[aria-busy=true]{opacity:1;cursor:progress}
+
+@media(max-width:760px){
+  .elenco,.espera-ossos{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:152px;gap:10px}
+  .pode,.espera-ossos.agente{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:auto}.espera-ossos.agente .osso{height:88px}
+}
+@media(max-width:350px){.ag b{font-size:13.5px}.cf-dlg.acesso .cf-d-meio{padding-left:14px;padding-right:14px}.elenco{gap:8px}.pode{grid-template-columns:repeat(2,minmax(0,1fr))}.cf-dlg.acesso .cf-d-pe .cf-bt{flex:1}}
+@media(max-width:420px){.acesso .pj{padding:8px;font-size:13px}.pj .marca{top:8px;right:8px}}

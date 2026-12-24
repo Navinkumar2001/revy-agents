@@ -252,38 +252,50 @@ export default {
     });
     // Nome do print/PDF do navegador sem pasta: devolve params que o OpenClaw junta aos da chamada.
     api.on("before_tool_call", async (ev) => { try { return (await passos).m.arquivoDoNavegador(ev ?? {}); } catch { return undefined; } });
+    // Toda tool do brain leva o selo de quem chamou (ops/agente/quem-chama.mjs): é ele que decide que projetos ela mostra. O OpenClaw
+    // fica com os params do último gancho, inteiros, então todo gancho daqui que devolve params de tool do brain passa por comSelo.
+    // Sem conseguir selar a chamada segue sem selo, e o MCP fecha o que depende dele.
+    const comSelo = (gancho) => async (ev, ctx) => {
+      const r = await gancho(ev, ctx);
+      if (!r?.params) return r;
+      try {
+        const q = await modulo("agente/quem-chama.mjs"), tool = q.toolDoBrain(ev?.toolName);
+        return tool ? { ...r, params: q.selar(WORKSPACE, r.params, { entrada: ctx?.agentId, sessao: sessao(ctx ?? {}), tool }) } : r;
+      } catch (erro) { api.logger?.warn?.(`brain-tetos: tool do brain sem selo de quem chamou: ${erro?.message}`); return r; }
+    };
+    api.on("before_tool_call", comSelo(async (ev) => (/^brain(_[a-z0-9-]+)?__/.test(String(ev?.toolName ?? "")) ? { params: ev.params ?? {} } : undefined)));
     // perguntar_ao_agente: a chave, a sessão e o turno reais entram nos params, por cima do que o modelo mandar (a tool só
     // entrega a agente da própria pessoa e lê a corrente dos arquivos). Params devolvidos juntam aos da chamada; os outros
     // ganchos devolvem só block ou undefined. Sem o gancho a tool é barrada: a chave nunca fica a do modelo.
-    api.on("before_tool_call", async (ev, ctx) => {
+    api.on("before_tool_call", comSelo(async (ev, ctx) => {
       try { return (await modulo("agente/delegacao.mjs")).paramsComChave(ev ?? {}, ctx ?? {}); } catch {
         return /^brain_[a-z0-9-]+__perguntar_ao_agente$/.test(String(ev?.toolName ?? "")) ? { block: true, blockReason: "Não consegui identificar esta conversa, então não passei o pedido." } : undefined;
       }
-    });
+    }));
     // tarefa_*: a conversa vem do contexto, nunca do modelo; o painel confere nela a fala do dono. Sem o gancho a tool é barrada.
-    api.on("before_tool_call", async (ev, ctx) => {
+    api.on("before_tool_call", comSelo(async (ev, ctx) => {
       if (!/^brain_[a-z0-9-]+__tarefa_/.test(String(ev?.toolName ?? ""))) return undefined;
       try { return (await modulo("esteira/tarefas-tools.mjs")).paramsDaTarefa(ev, ctx ?? {}) ?? { block: true, blockReason: "Ferramenta desconhecida." }; } catch {
         return { block: true, blockReason: "Não consegui identificar esta conversa, então não mexi na tarefa." };
       }
-    });
+    }));
     // aprender: a entrada (de que agente é a anotação) vem do contexto, nunca do modelo. Sem o gancho a tool é barrada, não adivinhada.
-    api.on("before_tool_call", async (ev, ctx) => {
+    api.on("before_tool_call", comSelo(async (ev, ctx) => {
       try { return (await modulo("empresa/preferencias.mjs")).paramsComEntrada(ev ?? {}, ctx ?? {}); } catch {
         return /^brain_[a-z0-9-]+__aprender$/.test(String(ev?.toolName ?? "")) ? { block: true, blockReason: "Não consegui identificar o agente desta conversa, então não anotei." } : undefined;
       }
-    });
+    }));
     // propor_cron: o agente em que a rotina roda (a entrada) vem do contexto, nunca do modelo. Sem o gancho a tool é barrada.
-    api.on("before_tool_call", async (ev, ctx) => {
+    api.on("before_tool_call", comSelo(async (ev, ctx) => {
       try { return (await modulo("rotinas/dono-da-rotina.mjs")).paramsComEntradaDaRotina(ev ?? {}, ctx ?? {}); } catch {
         return /^brain_[a-z0-9-]+__propor_cron$/.test(String(ev?.toolName ?? "")) ? { block: true, blockReason: "Não consegui identificar o agente desta conversa, então não criei a rotina." } : undefined;
       }
-    });
+    }));
     // propor_skill: a conversa de onde a proposta nasceu vem do contexto, nunca do modelo. Fora de conversa com a pessoa
     // (módulo desligado, rotina, delegação, job, outro canal) vai `conversa: null`, porque params omitidos não apagam os do modelo.
     // Na dúvida sobre rotina o contexto não liga (emDuvida: "ligar" trata como rotina).
     // Quem escreve (a entrada) vai junto: o OpenClaw fica com os params do último gancho, inteiros, e os do gancho de cima se perdem.
-    api.on("before_tool_call", async (ev, ctx) => {
+    api.on("before_tool_call", comSelo(async (ev, ctx) => {
       // Mesmo nome que PROPOR_SKILL_RE de skill-na-conversa.mjs (propor_skill e recusou_skill). Fica aqui, antes do import,
       // para que um import quebrado nunca ponha nulos nos params das outras tools.
       if (!/^brain_[a-z0-9-]+__(?:propor_skill|recusou_skill)$/.test(String(ev?.toolName ?? ""))) return undefined;
@@ -293,6 +305,15 @@ export default {
         const params = (await modulo("rotinas/dono-da-rotina.mjs")).paramsComEntradaDaRotina(ev, ctx ?? {})?.params ?? ev.params;
         return sk.paramsComConversa({ ...ev, params }, ctx ?? {}, { ligado: !!c, delegada: false, rotina: false });
       } catch { return { params: { ...(ev?.params ?? {}), entrada: null, conversa: null, sessao: null } }; }
+    }));
+    // GitHub num pedido passado adiante: a conexão é de quem foi chamado, mas quem espera a resposta pode não ver todos os projetos
+    // (semGithub, ops/conexoes/conexoes-da-entrada.mjs).
+    api.on("before_tool_call", async (ev = {}, ctx = {}) => {
+      if (!/^(composio[a-z0-9_-]*__github|github__)/i.test(String(ev?.toolName ?? ""))) return undefined;
+      try {
+        const m = await modulo("conexoes/conexoes-da-entrada.mjs"), entrada = String(ctx?.agentId ?? ""), esperando = (await modulo("agente/delegacao.mjs")).quemEspera(WORKSPACE, entrada, sessao(ctx ?? {}));
+        return m.semGithub(WORKSPACE, esperando ? [...esperando, (await modulo("agente/agentes.mjs")).agenteDaEntrada(entrada)] : []) ? { block: true, blockReason: m.SEM_GITHUB } : undefined;
+      } catch { return { block: true, blockReason: "Não consegui conferir quem pediu, então não usei o GitHub." }; }
     });
     api.on("after_tool_call", async (ev, ctx) => {
       try {

@@ -17,7 +17,7 @@ import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { EXT_PROJETO, MAX_REFERENCIA, adicionarArquivo, filtrarLinks, lerProjeto, podeVer } from "./projetos.mjs";
 import { exigirSemTelefone, lerCrons, validarAgenteDaRotina, validarHorario } from "../aprovacao/crons.mjs";
-import { INVISIVEL, temInvisivel } from "../comum/invisivel.mjs";
+import { INVISIVEL, soVisivel, temInvisivel } from "../comum/invisivel.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { lerAgentes, REVY, tipoDoAgente } from "../agente/agentes.mjs";
 import { moduloLigado } from "../comum/cliente.mjs";
@@ -35,6 +35,7 @@ import { ehDesenvolvedor } from "../pessoas/pessoa.mjs";
 import { comConf, ehMemoria, gravarFato, removerLinha, renovarLinha, vencidos } from "./memoria.mjs";
 import { TIPOS, UNICOS, escreverFato, lerFato } from "./fatos.mjs";
 import { memoriaProjetosLigada } from "./memoria-projetos.mjs";
+import { doAgenteNoPedido, restritoNoPedido, veNoPedido } from "./projetos-do-agente.mjs";
 import { PESSOA_COLETA } from "../pessoas/pessoa-base.mjs";
 import { NIVEIS, NOME_ACAO, NOME_SKILL, comScriptDeclarado, validarCasos, rodarCasos, registrarAprovacao } from "../skills/scripts.mjs";
 import { checarProposta, chamarRevisor } from "../skills/scripts-checagem.mjs";
@@ -105,7 +106,10 @@ function resolver(raiz, pessoa, caminho, { total = false, motor = false } = {}) 
   if (/^\/(?!\/)/.test(limpo) && memoriaProjetosLigada(raiz)) limpo = limpo.slice(1);
   if (!limpo || CONTROLE.test(limpo) || limpo.startsWith("/") || /^[A-Za-z]:/.test(limpo)) throw recusa();
   const rel = posix.normalize(limpo).replace(/\/$/, "");
-  if (rel.startsWith("..") || !relativoPermitido(rel, raiz) || (!total && !podeVer(raiz, pessoa, rel))) throw recusa();
+  if (rel.startsWith("..") || !relativoPermitido(rel, raiz)) throw recusa();
+  // Projeto que o agente não vê responde como o que não existe, e nem o nome vaza.
+  if (!total && !veNoPedido(raiz, rel)) throw new Error(`não existe: ${rel}`);
+  if (!total && !podeVer(raiz, pessoa, rel)) throw recusa();
   const doMotor = motor ? arquivoDoMotor(raiz, rel) : null;
   if (doMotor) return { rel, abs: doMotor, doMotor: true };
   const abs = join(raiz, rel);
@@ -116,6 +120,11 @@ function resolver(raiz, pessoa, caminho, { total = false, motor = false } = {}) 
   }
   return { rel, abs };
 }
+
+// Sem olhar a caixa: em disco que não a distingue (Windows, Mac), `_INDICE.md` abre o mesmo arquivo.
+const ehIndice = (rel) => /(^|\/)_indice\.md$/i.test(rel);
+// Quem lê o índice sem as linhas de alguns projetos não o escreve: gravaria o arquivo sem elas.
+const indicePartido = (raiz, rel) => ehIndice(rel) && restritoNoPedido(raiz);
 
 // Caminho absoluto de um arquivo da pasta do brain, com as mesmas regras do `ler`.
 export function caminhoDaEmpresa(raiz, pessoa, caminho) {
@@ -134,7 +143,7 @@ export function ler(raiz, pessoa, caminho) {
 // Texto de um arquivo da empresa; um _indice.md sai sem as linhas de projeto alheio.
 export function textoDe(raiz, pessoa, abs) {
   const texto = readFileSync(abs, "utf8");
-  if (posix.basename(abs.split(sep).join("/")) !== "_indice.md") return texto;
+  if (!ehIndice(abs.split(sep).join("/"))) return texto;
   const rel = relative(realpathSync(raiz), realpathSync(dirname(abs))).split(sep).join("/");
   return filtrarLinks(raiz, pessoa, rel, texto);
 }
@@ -277,11 +286,14 @@ export async function propor(raiz, { pessoa, caminho, texto, tipo, ate, fonte, l
   // Só a coleta alcança projeto fechado: de outra pessoa a flag é ignorada (a pessoa passa pelo podeVer de sempre).
   const total = alcanceTotal === true && pessoa === PESSOA_COLETA;
   const { rel, abs } = resolver(raiz, pessoa, caminho, { total, motor: true });
-  if (!rel.endsWith(".md") || (existsSync(abs) && !statSync(abs).isFile())) throw recusa();
+  if (!rel.endsWith(".md") || (existsSync(abs) && !statSync(abs).isFile()) || indicePartido(raiz, rel)) throw recusa();
   if (typeof texto !== "string" || !texto.trim()) throw new Error("texto vazio");
   // Antes de qualquer regex: a limpeza abaixo varre o texto inteiro, e um texto de centenas de KB travava o processo.
   if (texto.length > MAX_TEXTO * 4 && memoriaProjetosLigada(raiz)) throw new Error(`texto longo demais (máximo ${MAX_TEXTO} caracteres)`);
   exigirSemControle(texto.trim(), "a proposta");
+  // O fato, a skill e a edição saem sem o que a tela não mostra: o que se guarda é o que o dono lê.
+  texto = soVisivel(texto);
+  if (!texto.trim()) throw new Error("texto vazio");
   // O modelo às vezes manda a linha pronta ("- 2026-11-09 [decisão · x]: frase (via @ana)"); a tool já põe data,
   // etiqueta e autor, então tiro o que ele repetiu. Data solta no começo pode ser o próprio fato: só sai se veio
   // com etiqueta ou com "(via @...)". Só com a memória por projeto ligada.
@@ -309,7 +321,7 @@ export async function propor(raiz, { pessoa, caminho, texto, tipo, ate, fonte, l
   if (tipo !== undefined && !TIPOS.includes(tipo)) throw new Error(`tipo inválido: use ${TIPOS.join(", ")}`);
   if (ate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(ate)) throw new Error("ate no formato AAAA-MM-DD");
   if (fonte !== undefined && (typeof fonte !== "string" || fonte.length > 200)) throw new Error("fonte: texto curto (até 200 caracteres)");
-  if (fonte !== undefined) { exigirSemControle(String(fonte), "a fonte"); exigirSemSegredo(String(fonte)); if (/[\[\]]| · /.test(fonte)) throw new Error("fonte sem colchetes nem ·"); }
+  if (fonte !== undefined) { exigirSemControle(String(fonte), "a fonte"); fonte = soVisivel(fonte); exigirSemSegredo(fonte); if (/[\[\]]| · /.test(fonte)) throw new Error("fonte sem colchetes nem ·"); }
   if (link !== undefined && (typeof link !== "string" || link.length > 500 || !/^https:\/\/[^\s[\]]+$/.test(link))) throw new Error("link: endereço https sem espaços nem colchetes");
   if (substitui !== undefined) { if (typeof substitui !== "string" || !substitui.trim() || substitui.length > 800) throw new Error("substitui: a linha do fato substituído"); exigirSemControle(substitui, "substitui"); exigirSemSegredo(substitui); }
   const comProva = validarProva(prova);
@@ -355,12 +367,14 @@ export async function proporSkill(raiz, { pessoa, nome, quando, conteudo, casos,
   if (repetida && !anterior) throw new Error(`já há proposta pendente para a skill ${nome}`);
   if (typeof quando !== "string" || !quando.trim()) throw new Error("quando vazio");
   if (typeof conteudo === "string") conteudo = nomeComumDasTools(conteudo);
-  const q = nomeComumDasTools(quando.trim());
-  exigirSemControle(q, "quando");
+  exigirSemControle(quando.trim(), "quando");
+  const q = nomeComumDasTools(soVisivel(quando).trim());
+  if (!q) throw new Error("quando vazio");
   if (q.includes("|")) throw new Error("quando é uma linha só, sem |");
   if (q.length > MAX_QUANDO) throw new Error(`quando longo demais (máximo ${MAX_QUANDO} caracteres)`);
   if (typeof conteudo !== "string" || !conteudo.trim()) throw new Error("conteúdo vazio");
   exigirSemControle(conteudo, "conteúdo", { multilinha: true });
+  conteudo = soVisivel(conteudo);
   if (conteudo.length > MAX_CONTEUDO) throw new Error(`conteúdo longo demais (máximo ${MAX_CONTEUDO} caracteres)`);
   exigirSemSegredo(q, conteudo, JSON.stringify(casos ?? null));
   if (!Array.isArray(casos) || !casos.length) throw new Error("casos vazios: mande de 2 a 5 casos");
@@ -415,6 +429,7 @@ export async function proporScript(raiz, { pessoa, skill, acao, nivel, codigo, c
     if (typeof valor !== "string" || !valor.trim()) throw new Error(`${campo} vazio`);
     if (Buffer.byteLength(valor, "utf8") > MAX_SCRIPT) throw new Error(`${campo} longo demais (máximo ${MAX_SCRIPT} bytes)`);
     exigirSemControle(valor, campo, { multilinha: true });
+    if (temInvisivel(valor)) throw new Error(INVISIVEL);
   }
   casos = validarCasos(casosTexto);
   exigirSemSegredo(codigo, casosTexto);
@@ -457,11 +472,12 @@ const sha256 = (texto) => createHash("sha256").update(texto).digest("hex");
 export async function proporEdicao(raiz, { pessoa, caminho, conteudo, prova, agora = Date.now() }) {
   exigirPessoa(pessoa);
   const { rel, abs } = resolver(raiz, pessoa, caminho, { motor: true });
-  if (!rel.endsWith(".md") || !existsSync(abs) || !statSync(abs).isFile()) throw recusa();
+  if (!rel.endsWith(".md") || !existsSync(abs) || !statSync(abs).isFile() || indicePartido(raiz, rel)) throw recusa();
   if (typeof conteudo !== "string" || !conteudo.trim()) throw new Error("conteúdo vazio");
   conteudo = nomeComumDasTools(conteudo);
   if (Buffer.byteLength(conteudo, "utf8") > MAX_EDICAO) throw new Error(`conteúdo longo demais (máximo ${MAX_EDICAO} bytes)`);
   exigirSemControle(conteudo, "conteúdo", { multilinha: true });
+  conteudo = soVisivel(conteudo);
   exigirSemSegredo(conteudo);
   const atual = readFileSync(abs, "utf8");
   if (conteudo === atual) throw new Error("a edição não muda o arquivo");
@@ -575,7 +591,7 @@ export async function proporCron(raiz, opcoes = {}) {
   if (id !== undefined && id !== null && !cronsDe(raiz, pessoa).some((c) => c.id === id)) throw new Error("rotina a mudar não existe entre as suas: veja brain__crons");
   let doProjeto = null;
   if (projeto !== undefined && projeto !== null) {
-    if (typeof projeto !== "string" || !lerProjeto(raiz, projeto)) throw new Error("projeto não encontrado");
+    if (typeof projeto !== "string" || !lerProjeto(raiz, projeto) || !veNoPedido(raiz, `Projects/${projeto}`)) throw new Error("projeto não encontrado");
     if (!podeVer(raiz, pessoa, `Projects/${projeto}`)) throw recusa();
     doProjeto = projeto;
   }
@@ -588,8 +604,6 @@ export async function proporCron(raiz, opcoes = {}) {
   if (typeof pedido !== "string" || !pedido.trim()) throw new Error("pedido vazio");
   const p = pedido.trim();
   exigirSemControle(p, "o pedido");
-  // Quem escreve é o chat das tarefas, e o dono lê a rotina na tela: nada escondido.
-  if (chatLigado(raiz, doAgente) && [p, rotulo, ...(Array.isArray(enviaPara) ? enviaPara : [])].some(temInvisivel)) throw new Error(INVISIVEL);
   if (p.length > MAX_TEXTO) throw new Error(`pedido longo demais (máximo ${MAX_TEXTO} caracteres)`);
   if (!Array.isArray(enviaPara) || enviaPara.length > MAX_DESTINOS) throw new Error(`enviaPara é uma lista de até ${MAX_DESTINOS} itens`);
   const destinos = enviaPara.map((d) => (typeof d === "string" ? d.trim() : ""));
@@ -597,6 +611,8 @@ export async function proporCron(raiz, opcoes = {}) {
     throw new Error(`enviaPara: cada item é uma linha de até ${MAX_DESTINO} caracteres, sem vazio e sem caracteres de controle`);
   }
   for (const d of destinos) { exigirSemControle(d, "enviaPara"); exigirSemTelefone(d); }
+  // O dono aprova a rotina pelo que lê na tela, e ela roda sem ninguém olhando: nada escondido.
+  if ([p, rotulo, ...destinos].some(temInvisivel)) throw new Error(INVISIVEL);
   const comEfeito = validarAcoes(acoes);
   if (doEvento?.executor?.tipo === "claude-code" && comEfeito.length) throw new Error("acoes não valem com o executor Claude Code: o que ele pode fazer está no cartão");
   exigirSemSegredo(p, ...destinos, ...(rotulo ? [rotulo] : []), ...(doEvento ? [JSON.stringify(doEvento)] : []));
@@ -636,7 +652,7 @@ export async function proporArquivo(raiz, { pessoa, arquivo, projeto, agora = Da
   if (!RECEBIDO.test(nome)) throw new Error("arquivo: use arquivos/recebido-<nome>, um anexo que você recebeu");
   const origem = join(raiz, "privado", pessoa, "arquivos", nome);
   if (!existsSync(origem) || !statSync(origem).isFile()) throw new Error("arquivo não encontrado na sua pasta");
-  if (typeof projeto !== "string" || !lerProjeto(raiz, projeto)) throw new Error("projeto não encontrado");
+  if (typeof projeto !== "string" || !lerProjeto(raiz, projeto) || !veNoPedido(raiz, `Projects/${projeto}`)) throw new Error("projeto não encontrado");
   if (!podeVer(raiz, pessoa, `Projects/${projeto}`)) throw recusa();
   const ext = nome.slice(nome.lastIndexOf(".") + 1).toLowerCase();
   if (!EXT_PROJETO.includes(ext)) throw new Error(`tipo não aceito no projeto: use ${EXT_PROJETO.join(", ")}`);
@@ -951,9 +967,9 @@ function aplicarCron(raiz, proposta, { por, agora, direto = false }) {
   return [rel];
 }
 
-// Os crons aprovados desta pessoa.
+// Os crons aprovados desta pessoa. No pedido de um agente que não vê todos os projetos, só os dele: o pedido de outro conta o projeto.
 export function cronsDe(raiz, pessoa) {
-  return lerCrons(raiz).filter((c) => c.pessoa === pessoa);
+  return lerCrons(raiz).filter((c) => c.pessoa === pessoa && doAgenteNoPedido(raiz, c));
 }
 
 const APLICAR = { linha: aplicarLinha, skill: aplicarSkill, cron: aplicarCron, edicao: aplicarEdicao, script: aplicarScript, arquivo: aplicarArquivo, confirmacao: aplicarConfirmacao, arquivar: aplicarArquivar };

@@ -1,13 +1,15 @@
 // Cuida das conversas do Telegram (e do WhatsApp, com o canal ligado) sem esperar a próxima mensagem (passo do timer rápido):
-// limpa a parada há mais de 2 h (e avisa a pessoa) e compacta a que passou de 400 mil tokens.
+// limpa a parada há mais de 2 h (e avisa a pessoa), compacta a que passou de 400 mil tokens e recomeça a do agente que perdeu
+// um projeto (o que ele já leu está nela).
 // Lê o SQLite do OpenClaw só leitura; quem limpa e compacta é o gateway.
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { arquivoSessoesGuarda } from "../comum/caminhos.mjs";
 import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { vencerDaConversa } from "../aprovacao/aprovacao.mjs";
-import { entradasDasPessoas, pessoaDaEntrada } from "../agente/agentes.mjs";
+import { agenteDaEntrada, entradasDasPessoas, pessoaDaEntrada } from "../agente/agentes.mjs";
 import { JANELA_DE_COMPACTACAO } from "../agente/modelo.mjs";
+import { anotarPerdas } from "../empresa/projeto-perdido.mjs";
 import { deslocamento } from "../comum/fuso.mjs";
 import { noIdiomaDe, tx } from "../comum/texto.mjs";
 
@@ -21,7 +23,8 @@ const CHAVE_ZAP = /^agent:([a-z0-9_-]+):whatsapp:direct:(\+\d{10,15})$/;
 
 // Pura: o que fazer com cada conversa. Limpar ganha de compactar. A guarda impede repetir a ação
 // enquanto o lastInteractionAt for o mesmo (o totalTokens só muda na próxima chamada do modelo).
-export function decidir({ sessoes, guarda, agora }) {
+// `perdas`: { <agente>: quando perdeu um projeto }. A sessão que começou depois disso (o reset também a começa) segue.
+export function decidir({ sessoes, guarda, agora, perdas = {} }) {
   const saida = [];
   for (const s of sessoes) {
     const tg = CHAVE_TELEGRAM.exec(s.chave);
@@ -30,6 +33,11 @@ export function decidir({ sessoes, guarda, agora }) {
     const feito = guarda[s.chave] ?? {};
     const destino = tg ? { canal: "telegram", chat: m[2] } : { canal: "whatsapp", numero: m[2] };
     const base = { chave: s.chave, pessoa: m[1], ...destino, sessionId: s.sessionId, lastInteractionAt: s.lastInteractionAt };
+    const perdeu = perdas[agenteDaEntrada(m[1])];
+    if (perdeu && !(s.comecou > perdeu)) {
+      saida.push({ ...base, acao: "recomecar", avisar: false });
+      continue;
+    }
     if (agora - s.lastInteractionAt > PARADA_MS) {
       if (s.temMensagemDepoisDoReset && feito.limpaEm !== s.lastInteractionAt) {
         const hora = new Date(agora + deslocamento(agora)).getUTCHours();
@@ -66,7 +74,7 @@ export function lerSessoes(arquivoSqlite, { abrir, descomprimir, guarda = {}, ag
         if (e?.type === "reset") depois = false;
         else if (e?.type === "message" && e.message?.role === "user") depois = true;
       }
-      saida.push({ chave: n.session_key, sessionId, lastInteractionAt: ultima, totalTokens: Number(entry.totalTokens ?? 0), temMensagemDepoisDoReset: depois });
+      saida.push({ chave: n.session_key, sessionId, lastInteractionAt: ultima, totalTokens: Number(entry.totalTokens ?? 0), temMensagemDepoisDoReset: depois, ...(Number.isFinite(entry.sessionStartedAt) && { comecou: entry.sessionStartedAt }) });
     }
     return saida;
   } finally {
@@ -80,7 +88,8 @@ export function lerSessoes(arquivoSqlite, { abrir, descomprimir, guarda = {}, ag
 // (telegramMultipessoa, peça 4) o do Telegram leva `{ canal: "telegram", pessoa, chat, texto }`. A conversa com o bot de um agente
 // leva sempre `{ canal: "telegram", pessoa, entrada, chat, texto }`.
 // Limpeza: reset primeiro (se falhar, nada mais), depois vence os pedidos, avisa e grava a guarda.
-export async function cuidarDasSessoes({ raiz, agora = Date.now(), pessoas, estado, abrir, descomprimir, chamar, enviar, registro, lerSessoes: ler = lerSessoes, canais = ["telegram"], telegramPorPessoa = false }) {
+// `so`: só as decisões dessa ação (o painel recomeça as conversas na hora em que o dono tira um projeto).
+export async function cuidarDasSessoes({ raiz, agora = Date.now(), pessoas, estado, abrir, descomprimir, chamar, enviar, registro, lerSessoes: ler = lerSessoes, canais = ["telegram"], telegramPorPessoa = false, so = null }) {
   const arquivo = arquivoSessoesGuarda(raiz);
   const guarda = lerJson(arquivo, {}) ?? {};
   const limpas = [], compactadas = [], falhas = [];
@@ -90,8 +99,10 @@ export async function cuidarDasSessoes({ raiz, agora = Date.now(), pessoas, esta
     if (!existsSync(sqlite)) continue;
     try { sessoes.push(...ler(sqlite, { abrir, descomprimir, guarda, agora, canais })); } catch (err) { falhas.push({ pessoa, causa: err.message }); }
   }
+  let perdas = {};
+  try { perdas = anotarPerdas(raiz, agora); } catch (err) { falhas.push({ causa: `projetos dos agentes: ${err.message}` }); }
   // d.pessoa é a entrada do gateway (agentId das chamadas); aprovação e aviso são da pessoa.
-  for (const d of decidir({ sessoes: sessoes.filter((s) => pessoas.includes(pessoaDaEntrada(s.chave.split(":")[1]))), guarda, agora }).filter((x) => canais.includes(x.canal))) {
+  for (const d of decidir({ sessoes: sessoes.filter((s) => pessoas.includes(pessoaDaEntrada(s.chave.split(":")[1]))), guarda, agora, perdas }).filter((x) => canais.includes(x.canal) && (!so || x.acao === so))) {
     try {
       if (d.acao === "compactar") {
         await chamar("sessions.compact", { key: d.chave, agentId: d.pessoa });

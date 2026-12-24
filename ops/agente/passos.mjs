@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { nomeDoModelo } from "./ajudantes.mjs";
+import { semNotaDaResposta } from "./fala-de-agente.mjs";
 import { alvoDaAcao } from "../aprovacao/destinos-do-cartao.mjs";
 import { DO_WHATSAPP, ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { ROTULO_ENVIAR, ROTULO_LER } from "../conexoes/whatsapp-pessoal/rastro.mjs";
@@ -300,7 +301,7 @@ export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, pa
   const det = motivo || (!skill && rotulo === "Trabalhando" ? [nomeCurto(nome), util].filter(Boolean).join(" · ") : util);
   const base = { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo, ...(det ? { detalhe: det } : {}), ...(skill ? { skill } : {}) };
   if (fase === "inicio") return base;
-  const saida = saidaDe(result);
+  const saida = EH_DELEGACAO.test(nome) ? semNotaDaResposta(saidaDe(result)) : saidaDe(result);
   const anotei = !error ? anoteiDaSaida(nome, saida) : null;
   // O agente chamado perguntou a outros: o caminho vai no detalhe, depois do pedido ("pedido · Finanças perguntou ao Jurídico").
   const trilha = EH_DELEGACAO.test(nome) && !recusada ? trilhaDaSaida(saida) : "";

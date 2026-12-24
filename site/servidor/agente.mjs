@@ -28,6 +28,7 @@ import { TEMPO_MAX_DO_TURNO_MS } from '../../ops/claude-code/tempo-do-turno.mjs'
 import { partesDoTurno, semRespostaAoParar, semRespostaNoMeio } from '../publico/partes-do-turno.mjs';
 import { CONTINUE_O_TRABALHO, CUTUCADA, MAX_CONTINUACOES, OUVIU_NO_MEIO_GATEWAY, paraContinuar, PULOU_PARA_O_MEIO, RESPONDA_O_MEIO, soNadaAFazer } from './meio-do-turno.mjs';
 import { idiomaDaPessoa } from '../../ops/agente/idioma.mjs';
+import { exigirSemResumo } from '../../ops/empresa/projeto-perdido.mjs';
 import { cidadeDoFuso } from '../../ops/comum/fuso.mjs';
 // Sob demanda: o leitor da transcrição puxa o histórico do canal, que puxa o pg, e o painel sobe sem o banco.
 const gastoNoGateway = async (opcoes) => (await import('../../ops/agente/turno-no-gateway.mjs')).gastoNoGateway(opcoes);
@@ -661,6 +662,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
     if (navegador !== undefined && navegador !== null && !Object.hasOwn(NOTA_NAVEGADOR, navegador)) throw erro(400, 'Navegador inválido.');
     if (resumo !== undefined && resumo !== null) conferirResumo(resumo);
+    exigirSemResumo(raiz, agente, resumo);
     let pedido = texto;
     if (skill !== undefined && skill !== null) pedido = `${notaDaSkill(raiz, skill, { chamada, agente: agente || 'revy' })}\n\n${texto}`;
     if (tela !== undefined && tela !== null) {
@@ -670,7 +672,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     }
     if (criar !== undefined && criar !== null) pedido = `${recadoDeCriacao(raiz, criar, projeto)}\n\n${texto}`;
     if (resumo) pedido = `${notaDoResumo(resumo)}\n\n${pedido}`;
-    if (projeto !== undefined && projeto !== null) pedido = `${notaDoProjeto(projetoDaConversa(raiz, projeto, atual.dono))}\n\n${pedido}`;
+    if (projeto !== undefined && projeto !== null) pedido = `${notaDoProjeto(projetoDaConversa(raiz, projeto, atual.dono, agente))}\n\n${pedido}`;
     if (nomes.length) pedido = `${pedido.trim() ? pedido : '(sem texto)'}\n\n${notaDeAnexos(nomes)}`;
     if (typeof notaDeFora === 'string' && notaDeFora) pedido = `${notaDeFora}\n\n${pedido}`;
     if (paradas.delete(chave(atual.dono, conversa))) pedido = `${NOTA_PARADO}\n\n${pedido}`;

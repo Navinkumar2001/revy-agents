@@ -10,6 +10,7 @@ import { criarServidor } from './server.mjs';
 import { motorDoAgente } from './conversa-agente.mjs';
 import { arquivoPessoas, arquivoAgentes } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { criarProjeto } from '../../ops/empresa/projetos.mjs';
 
 const AGENTES = {
   financas: { nome: 'Finanças', personagem: 'financas', faz: '', instrucoes: '', contas: [] },
@@ -45,7 +46,7 @@ test('motorDoAgente: só a entrada pessoa--agente; o modelo gravado no agente n�
 
 async function subir(t) {
   const raiz = await preparar(t);
-  const enviados = [], resumos = [], registros = [], listagens = [];
+  const enviados = [], resumos = [], registros = [], listagens = [], salvas = [], parados = [], recomecos = [];
   const gravadas = {};
   const agente = {
     estado: () => ({ disponivel: true, dono: 'ana' }), andamento: () => [], falhas: () => [],
@@ -57,10 +58,11 @@ async function subir(t) {
     daPessoa: async (id, p) => (gravadas[id] && p === 'ana' ? gravadas[id] : null),
     registrar: async (p, e) => { registros.push([p, e]); return {}; },
     listar: async (p, o) => { listagens.push([p, o]); return []; },
-    salvar: async () => ({}),
+    salvar: async (_p, d) => { salvas.push(d); return {}; },
   };
   const push = { avisar: async () => ({}), chavePublica: () => 'k' };
-  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, conversas, push, agente, env: { OPENCODE_API_KEY: 'chave-falsa-teste' } });
+  const claudeCode = { estado: async () => ({ estado: 'ausente', dica: '' }), andamento: () => [], falhas: () => [], pararQuemPerdeu: (ids) => parados.push(ids) };
+  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, conversas, push, agente, claudeCode, recomecarSessoes: async () => { recomecos.push(1); }, env: { OPENCODE_API_KEY: 'chave-falsa-teste' } });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrar = async (usuario, senha) => {
@@ -73,7 +75,7 @@ async function subir(t) {
     };
   };
   const tirarDono = () => writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: {} }));
-  return { entrar, tirarDono, resumos, enviados, registros, listagens, gravadas };
+  return { raiz, agente, conversas, entrar, tirarDono, resumos, enviados, registros, listagens, gravadas, salvas, parados, recomecos };
 }
 
 test('mensagem para um agente chega com a entrada dele, usa o modelo da conversa e grava o agente e o modelo', async (t) => {
@@ -170,4 +172,60 @@ test('agente com esteira não roda no gateway: 409 e nada é enviado', async (t)
   assert.equal(r.status, 409);
   assert.equal((await r.json()).erro, 'Esse modelo não roda neste agente. Escolha outro no seletor.');
   assert.deepEqual(enviados, []);
+});
+
+// Quais projetos cada agente vê: `trabalho` é o agente inventado da ficha acima; a regra vale para qualquer um.
+async function comProjetos(t) {
+  const s = await subir(t);
+  for (const nome of ['Obra', 'Loja']) criarProjeto(s.raiz, { nome, descricao: '', icone: '', cor: '#112233', colaboradores: [], instrucoes: '' });
+  return { ...s, ana: await s.entrar('ana', 'senha-da-ana-123') };
+}
+
+test('agente que perdeu um projeto: a conversa de antes não continua, a nova sim, e as da Revy não mudam', async (t) => {
+  const { ana, enviados, gravadas, salvas } = await comProjetos(t);
+  const antiga = randomUUID(), daRevy = randomUUID(), doOutro = randomUUID(), criada = new Date(Date.now() - 60_000);
+  gravadas[antiga] = { agente: 'trabalho', projeto: 'loja', criada };
+  gravadas[daRevy] = { agente: null, projeto: 'loja', criada };
+  gravadas[doOutro] = { agente: 'financas', projeto: 'loja', criada };
+  const mandar = (conversa, agente, extra = {}) => ana.post('/api/agente/mensagem', { texto: 'oi', conversa, ...(agente && { agente }), ...extra });
+  assert.equal((await mandar(antiga, 'trabalho', { projeto: 'loja' })).status, 200);
+  assert.equal((await ana.post('/api/projetos/acesso', { agente: 'trabalho', projetos: ['obra'] })).status, 200);
+  const antes = enviados.length, r = await mandar(antiga, 'trabalho', { projeto: 'loja' });
+  assert.equal(r.status, 409);
+  assert.match((await r.json()).erro, /esta conversa não continua com ele/);
+  assert.equal((await mandar(antiga, 'trabalho')).status, 409, 'sem dizer o projeto também não');
+  assert.equal((await mandar(antiga, 'trabalho', { projeto: 'obra' })).status, 409, 'nem trocando o projeto');
+  assert.equal(enviados.length, antes);
+  assert.equal((await mandar(randomUUID(), 'trabalho')).status, 200);
+  assert.equal((await mandar(daRevy, null, { projeto: 'loja' })).status, 200);
+  assert.equal((await mandar(doOutro, 'financas', { projeto: 'loja' })).status, 200);
+  // Salvar: a conversa guardada segue no projeto dela, mas nenhuma outra passa para um projeto que ele não vê.
+  const outra = randomUUID(); gravadas[outra] = { agente: 'trabalho', projeto: null, criada: new Date() };
+  assert.equal((await ana.post('/api/conversas/salvar', { id: antiga, agente: 'trabalho', projeto: 'loja' })).status, 200);
+  assert.equal((await ana.post('/api/conversas/salvar', { id: outra, agente: 'trabalho', projeto: 'loja' })).status, 400);
+  assert.equal((await ana.post('/api/conversas/salvar', { id: outra, agente: 'trabalho', projeto: 'obra' })).status, 200);
+  assert.deepEqual(salvas.map((x) => x.projeto), ['loja', 'obra']);
+});
+
+test('banco fora: quem tem lista não continua conversa que não dá para conferir; quem vê todos segue', async (t) => {
+  const { ana, conversas } = await comProjetos(t);
+  await ana.post('/api/projetos/acesso', { agente: 'trabalho', projetos: ['obra'] });
+  conversas.daPessoa = async () => { throw new Error('banco fora'); };
+  assert.equal((await ana.post('/api/agente/mensagem', { texto: 'oi', conversa: randomUUID(), agente: 'trabalho' })).status, 409);
+  assert.equal((await ana.post('/api/agente/mensagem', { texto: 'oi', conversa: randomUUID(), agente: 'financas' })).status, 200);
+});
+
+test('perder um projeto com o turno no ar: ele fecha a conversa, para o Claude Code do agente e recomeça os canais uma vez', async (t) => {
+  const { ana, agente, parados, recomecos } = await comProjetos(t);
+  await ana.post('/api/projetos/acesso', { agente: 'trabalho', projetos: ['obra', 'loja'] });
+  assert.deepEqual([parados.length, recomecos.length], [1, 1], 'sair de Todos já é perder os que não entraram na lista');
+  let soltar; agente.enviar = () => new Promise((ok) => { soltar = () => ok({ mensagem: 'ok', custo: 0, modelo: 'm' }); });
+  const conversa = randomUUID(), turno = ana.post('/api/agente/mensagem', { texto: 'oi', conversa, agente: 'trabalho' });
+  while (!soltar) await new Promise((r) => setTimeout(r, 5));
+  assert.equal((await ana.post('/api/projetos/acesso/projeto', { projeto: 'loja', mudancas: [{ agente: 'trabalho', ve: false }] })).status, 200);
+  soltar(); assert.equal((await turno).status, 200);
+  assert.equal((await ana.post('/api/agente/mensagem', { texto: 'e aí?', conversa, agente: 'trabalho' })).status, 409);
+  await ana.post('/api/projetos/acesso/projeto', { projeto: 'loja', mudancas: [{ agente: 'trabalho', ve: true }] });
+  assert.deepEqual(parados, [['trabalho'], ['trabalho']], 'ganhar um projeto não para ninguém');
+  assert.equal(recomecos.length, 2);
 });

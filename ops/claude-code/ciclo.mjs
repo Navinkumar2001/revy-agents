@@ -8,11 +8,15 @@
 //    empurra (permissoes.mjs).
 //  - repo só leitura (`repos.soLeitura`, config/cliente.json): worktree como os outros; o servidor empurra só para a URL
 //    explícita do repo (o clone mantém pushurl inválido).
+//  - agente que não vê todos os projetos: a worktree do brain só tem os dele (recorte.mjs), o `.git` dela não aponta para o git do
+//    brain, e o servidor só commita o que ele pode gravar.
 //  - acesso completo sempre (decisão do dono, 19 dez 2026): toda conversa escreve e o servidor commita e empurra; não há
 //    mais modo só leitura nem o interruptor "Liberar escrita". Aprovação de sistemas externos segue nos hooks.
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, rmdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { TRAVAS_GIT, ambienteGit } from "./git-seguro.mjs";
+import { cabeNo, padroesDoRecorte, podeGravar, porGitVazio } from "./recorte.mjs";
+import { DA_CAIXA, tirarSobrasDaCaixa } from "./sandbox.mjs";
 import { ambienteDeAutor, identidadeDe } from "../comum/identidade.mjs";
 import { mensagemDeCommit } from "./commit.mjs";
 import { conferirPR as conferirPRPadrao } from "./pr-existente.mjs";
@@ -127,7 +131,8 @@ function testesDoPortao(cwd) {
   return ["ops", "site", "Skills", "mcps", "tarefas"].flatMap(achar);
 }
 // `sinal` (o Parar do dono no chat): mata o lint ou os testes em curso e volta `{ ok: false, parado: true }`; nada é juntado.
-export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar = executarPadrao, sinal, escopo = {} }) {
+// `soLint`: a conversa de quem não vê todos os projetos. O commit dela não leva código, e teste do workspace rodaria fora da caixa dela.
+export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar = executarPadrao, sinal, escopo = {}, soLint = false }) {
   // Ambiente por allowlist: o lint/teste pode ser código que o modelo escreveu; não vê .env nem GH_TOKEN.
   // Lint e skills são do motor (a worktree do workspace não tem ops/) e leem a worktree pelo BRAIN_WORKSPACE.
   const ambiente = () => ({ ...ambienteDoFilho(process.env), BRAIN_MOTOR: motor, BRAIN_WORKSPACE: cwd });
@@ -146,7 +151,7 @@ export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar 
   const link = join(cwd, "node_modules");
   let criouLink = false;
   try {
-    if (raiz && !existsSync(link) && existsSync(join(raiz, "node_modules"))) {
+    if (!soLint && raiz && !existsSync(link) && existsSync(join(raiz, "node_modules"))) {
       const lock = (d) => { try { return readFileSync(join(d, "package-lock.json"), "utf8"); } catch { return null; } };
       if (lock(cwd) !== null && lock(cwd) === lock(raiz)) {
         try { symlinkSync(join(raiz, "node_modules"), link, "junction"); criouLink = true; } catch (x) { return { ok: false, erro: `ligar node_modules falhou: ${x.message}` }; }
@@ -158,11 +163,11 @@ export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar 
 ${fim(r.stdout || r.stderr)}` };
       }
     }
-    const etapas = [
+    const todas = [
       ["lint", [join(motor, "ops", "skills", "lint.mjs")], 300_000],
       ["skills:teste", [join(motor, "ops", "skills", "skills-qualidade.mjs"), "--estatico"], 300_000],
       ["npm test", ["--test", ...testesDoPortao(cwd)], 600_000],
-    ];
+    ], etapas = soLint ? todas.slice(0, 1) : todas;
     for (const [nome, args, tempo] of etapas) {
       if (sinal?.aborted) return { ok: false, parado: true, erro: "parado pelo dono" };
       const r = await noEscopo(process.execPath, args, { tempo });
@@ -223,16 +228,83 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (!aponta || barra(resolve(aponta)) !== barra(resolve(join(wt, ".git")))) throw new Error(`a worktree ${wt} não é do clone ${principal}`);
     return barra(dir);
   }
+  const ponteiro = (e) => join(e.worktree, ".git");
+  // Conversa de agente restrito: o .git é o que o servidor pôs, e não o que o turno deixou (a caixa do Claude Code pode trocá-lo, e o
+  // turno pode ter sido cortado no meio). O que estiver no lugar sai sem ser lido.
+  function reporPonteiro(e, { recorte = e.recorte } = {}) {
+    if (recorte) return porGitVazio(ponteiro(e));
+    rmSync(ponteiro(e), { recursive: true, force: true });
+    writeFileSync(ponteiro(e), `gitdir: ${e.gitdir}\n`, { flag: "wx" });
+  }
   function conferirPonteiro(e) {
+    if (e.restrito) reporPonteiro(e);
+    if (e.recorte) return;
     let atual = "";
     // lstat antes: um FIFO travaria o painel inteiro no open, e um link para /dev/zero encheria a memória (revisão final, I7).
-    try { const f = join(e.worktree, ".git"), s = lstatSync(f); if (s.isFile() && s.size < 4096) atual = readFileSync(f, "utf8").trim(); } catch { /* sumiu */ }
+    try { const f = ponteiro(e), s = lstatSync(f); if (s.isFile() && s.size < 4096) atual = readFileSync(f, "utf8").trim(); } catch { /* sumiu */ }
     const m = /^gitdir:\s*(.+)$/.exec(atual);
     if (!m || barra(resolve(e.worktree, m[1])) !== barra(e.gitdir)) throw new Error("o .git da worktree foi alterado: nada foi commitado nem empurrado.");
   }
   const naWorktree = (e) => ({ GIT_DIR: e.gitdir, GIT_WORK_TREE: e.worktree });
-  const gitWt = (e, args, env = {}, opcoes) => git(e.worktree, args, { ...env, ...naWorktree(e) }, opcoes);
-  const exigirWt = (e, args, env = {}) => exigir(e.worktree, args, { ...env, ...naWorktree(e) });
+  // Conversa de agente restrito: o git do servidor não entra num repo que ele tenha criado na worktree (a config dele rodaria comando
+  // fora da caixa), e todo comando respeita o recorte.
+  const doRestrito = (e) => [...(e.restrito ? ["-c", "diff.ignoreSubmodules=all", "-c", "submodule.recurse=false"] : []), ...(e.recorte ? ["-c", "core.sparseCheckout=true", "-c", "core.sparseCheckoutCone=false"] : [])];
+  const gitWt = (e, args, env = {}, opcoes) => git(e.worktree, [...doRestrito(e), ...args], { ...env, ...naWorktree(e) }, opcoes);
+  async function exigirWt(e, args, env = {}, opcoes) {
+    const r = await gitWt(e, args, env, opcoes);
+    if (r.status !== 0) throw new Error(`git ${args[0]} falhou: ${fim(r.stderr || r.stdout, 400)}`);
+    return r.stdout.trim();
+  }
+
+  // Deixa na worktree só o que o recorte mostra. null: o agente voltou a ver todos, e ela volta a ser uma worktree comum.
+  async function recortar(e, recorte, { nova = false } = {}) {
+    const padroes = join(e.gitdir, "info", "sparse-checkout");
+    if (!recorte) {
+      if (!e.recorte) return;
+      writeFileSync(padroes, "/*\n");
+      await exigirWt(e, ["read-tree", "-mu", "HEAD"]);
+      rmSync(padroes, { force: true });
+      delete e.recorte;
+      reporPonteiro(e);
+      return;
+    }
+    // A conversa de antes da perda já é recusada na rota (projeto-perdido.mjs): aqui é a segunda trava.
+    if (!nova && !cabeNo(e.recorte, recorte)) throw new Error("esta conversa já teve projetos que o agente não vê mais; abra uma nova.");
+    e.recorte = recorte;
+    mkdirSync(dirname(padroes), { recursive: true });
+    writeFileSync(padroes, padroesDoRecorte(recorte));
+    reporPonteiro(e);
+    await exigirWt(e, ["read-tree", "-mu", "HEAD"]);
+  }
+  // O que a caixa do Claude Code deixou na raiz da worktree, neste turno ou num que foi cortado.
+  async function limparCaixa(e) {
+    tirarSobrasDaCaixa(e.worktree, (await exigirWt(e, ["ls-files", "-z", "--", ...DA_CAIXA])).split("\0"));
+  }
+  // O que mudou na worktree recortada: o que o servidor commita e o que o agente não pode gravar (fica nela, fora do commit).
+  // Link e repo dentro de pasta não entram.
+  async function mudancasDoRecorte(e) {
+    const st = await gitWt(e, ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]);
+    if (st.status !== 0) throw new Error(`git status falhou: ${fim(st.stderr || st.stdout, 400)}`);
+    const comum = (f) => { try { return lstatSync(join(e.worktree, f)).isFile(); } catch (x) { return x.code === "ENOENT"; } };
+    const podem = [], recusados = [];
+    for (const f of st.stdout.split("\0").filter((l) => l.length > 3).map((l) => l.slice(3))) (podeGravar(raiz, e.recorte, f) && comum(f) ? podem : recusados).push(f);
+    return { podem, recusados };
+  }
+  // Só os caminhos permitidos vão ao índice; o que está nele é conferido de novo antes do commit. O `--` depois do HEAD: sem ele, um
+  // arquivo chamado HEAD na worktree faz o git recusar o comando, e nada seria commitado.
+  async function commitarRecorte(e, mensagem) {
+    const { podem, recusados } = await mudancasDoRecorte(e);
+    if (podem.length) await exigirWt(e, ["--literal-pathspecs", "add", "-A", "--sparse", "--pathspec-from-file=-", "--pathspec-file-nul"], {}, { entrada: podem.join("\0") });
+    const partes = (await exigirWt(e, ["diff", "--cached", "--raw", "--no-renames", "--no-abbrev", "-z", "HEAD", "--"])).split("\0").filter(Boolean);
+    for (let i = 0; i < partes.length; i += 2) {
+      const modo = partes[i].split(" ")[1];
+      if (["100644", "100755", "000000"].includes(modo) && podeGravar(raiz, e.recorte, partes[i + 1])) continue;
+      await exigirWt(e, ["read-tree", "HEAD"]);
+      throw new Error(`o commit tinha um caminho que este agente não pode gravar (${partes[i + 1]}): nada foi commitado.`);
+    }
+    if (partes.length) await exigirWt(e, ["commit", "--no-verify", "-m", mensagem], ambienteDeAutor(identidadeDe(raiz, null)));
+    return { sujo: partes.length > 0, recusados };
+  }
 
   // Sem link para node_modules: o lint e o skills:teste só usam o node, e uma worktree que enxergasse o node_modules da raiz
   // deixaria o modelo gravar código que o painel e os timers carregam. (Worktrees antigas ainda têm o link: soltarLinks.)
@@ -260,7 +332,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // `card`: número do card da esteira (rodarEtapa). Fica gravado: a rota comum recusa a conversa dali em diante.
   // `etapa`: a do card que vai rodar; diz ao limparParadas o que fazer com o que ficar solto na worktree.
   // `slug`: o repo esperado quando `repo` é null (card do brain); o push do card confere o remoto contra ele.
-  async function preparar({ conversa, repo = null, titulo = "", pr = null, card = null, slug = null, etapa = null }) {
+  // `restrito`: o recorte de quem não vê todos os projetos (recorte.mjs), ou null. Só vale para a worktree do brain; a de outro repo é a comum.
+  async function preparar({ conversa, repo = null, titulo = "", pr = null, card = null, slug = null, etapa = null, restrito = null }) {
     const id = idCurto(conversa);
     let e = ler(conversa) ?? { conversa: String(conversa).toLowerCase(), sessao: String(conversa).toLowerCase(), iniciada: false, criada: agora(), titulo: String(titulo).replace(/\s+/g, " ").trim().slice(0, 70) };
     if (e.nome !== undefined && repo && e.nome !== repo.nome) repo = { nome: e.nome, repoTravado: e.repoTravado }; // o repo fica fixo na conversa
@@ -273,6 +346,9 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (!e.titulo) e.titulo = String(titulo).replace(/\s+/g, " ").trim().slice(0, 70);
     if (typeof e.pr === "string") { e.prAberta = e.pr; delete e.pr; } // estado antigo: e.pr era o link da PR rascunho
     e.ultima = agora();
+    const eraRestrito = e.restrito === true;
+    if (restrito) e.restrito = true; else delete e.restrito;
+    const recorte = repo ? null : restrito;
 
     // Toda conversa tem worktree, inclusive a do repo só leitura. Escrita sempre ligada; `modoVisto` antigo "leitura" faz a nota
     // voltar uma vez, para a sessão retomada saber que agora edita.
@@ -291,11 +367,16 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       if (repo) { if (!e.repoTravado) await git(principal, ["fetch", "origin"], {}, { rede: true }); e.padrao = await acharPadrao(git, principal, { rede: !e.repoTravado }); if (!e.repoTravado && await estaVazio(git, principal)) await comecarRepo(e, principal, branch); base = `origin/${e.padrao}`; const t = await git(principal, ["rev-parse", "--verify", base]); if (t.status !== 0) base = e.padrao; }
       else { const atual = await ramoAtualDaRaiz(); base = atual === "HEAD" ? await exigir(principal, ["rev-parse", "HEAD"]) : atual; e.padrao = atual; }
       const existe = (await git(principal, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])).status === 0;
-      await exigir(principal, existe ? ["worktree", "add", wt, branch] : ["worktree", "add", "-b", branch, wt, base], {}, { demora: true });
+      const semArquivos = recorte ? ["--no-checkout"] : []; // os arquivos entram já recortados
+      await exigir(principal, ["worktree", "add", ...semArquivos, ...(existe ? [wt, branch] : ["-b", branch, wt, base])], {}, { demora: true });
+      delete e.recorte;
       e.base = base;
     }
     e.cwd = wt; e.worktree = wt; e.branch = branch; e.principal = principal.replace(/\\/g, "/");
     e.gitdir = await gitdirDa(principal, wt);
+    if (!repo) await recortar(e, recorte, { nova });
+    else if (restrito || eraRestrito) reporPonteiro(e);
+    if (!nova && (restrito || eraRestrito)) await limparCaixa(e);
     if (pr && !e.pr) await fixarPR(e, pr);
     const avanco = nova || pr ? { avancou: null } : await avancar(e);
     if (repo && !e.repoTravado) {
@@ -337,7 +418,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const conta = async (faixa) => Number((await gitWt(e, ["rev-list", "--count", faixa])).stdout.trim()) || 0;
     if (!(await conta(`HEAD..${alvo}`))) return { avancou: false };
     const local = await conta(`${alvo}..HEAD`);
-    const sujo = (await exigirWt(e, ["status", "--porcelain"])).length > 0;
+    const sujo = e.recorte ? (await mudancasDoRecorte(e)).podem.length > 0 : (await exigirWt(e, ["status", "--porcelain"])).length > 0;
     // Com trabalho local a worktree não avança. O Claude não consegue integrar (o .git fica fora da caixa), então não se
     // pede rebase (revisão final, I3): na branch padrão nada a dizer (a da conversa empurra igual); na da PR, informar.
     if (local || sujo) return { avancou: false, aviso: e.branchRemota ? `${alvo} andou no GitHub e esta conversa tem trabalho local. Você não consegue integrar (o .git é do servidor): siga no pedido e avise o dono que a branch da PR andou.` : null };
@@ -355,7 +436,12 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   const slugDe = (e) => (e.repoTravado ? slugSoLeituraDe(e) : e.slug ?? null);
   async function commitar(e, resumo, reserva = "") {
     conferirPonteiro(e);
+    if (e.restrito) await limparCaixa(e);
     if (e.nome !== null && !e.repoTravado) await ignorarInstalacao(git, gitWt, e);
+    if (e.recorte) {
+      const r = await commitarRecorte(e, mensagemDeCommit(resumo, reserva));
+      return { ...r, adiante: Number((await gitWt(e, ["rev-list", "--count", `${e.base}..HEAD`])).stdout.trim()) > 0, foraDoCommit: [] };
+    }
     let sujo = (await exigirWt(e, ["status", "--porcelain"])).length > 0;
     let foraDoCommit = [];
     if (sujo) {
@@ -415,6 +501,14 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (m.status === 0) return { ok: true };
     await gitWt(e, ["merge", "--abort"]);
     return { ok: false, erro: `conflito com ${alvo}: ${fim(m.stderr || m.stdout, 400)}. O trabalho ficou na branch ${e.branch}.` };
+  }
+
+  // O lint olha o brain inteiro, e a worktree recortada não o tem: ele roda numa cópia da branch, que sai em seguida.
+  async function naWorktreeInteira(e, fn) {
+    const wt = join(raiz, ".claude", "worktrees", `portao-${idCurto(e.conversa)}`);
+    const tirar = async () => { await git(raiz, ["worktree", "remove", "--force", wt]); rmSync(wt, { recursive: true, force: true }); await git(raiz, ["worktree", "prune"]); };
+    await tirar();
+    try { await exigir(raiz, ["worktree", "add", "--detach", wt, e.branch], {}, { demora: true }); return await fn(wt); } finally { await tirar(); }
   }
 
   async function juntarNoBrain(e) {
@@ -904,15 +998,16 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const e = ler(conversa);
     if (!e || !e.worktree) return { mudou: false };
     try {
-      const { sujo, adiante, foraDoCommit } = await commitar(e, resumo);
-      // Avisa o dono: a imagem fica solta na worktree e some na limpeza de 7 dias.
-      const aviso = foraDoCommit.length ? { foraDoCommit } : {};
+      const { sujo, adiante, foraDoCommit, recusados = [] } = await commitar(e, resumo);
+      // Avisa o dono: a imagem fica solta na worktree e some na limpeza de 7 dias, como o que o agente não pode gravar.
+      const aviso = { ...(foraDoCommit.length && { foraDoCommit }), ...(recusados.length && { recusados }) };
       if (!sujo && !adiante) return { mudou: false, ...aviso };
       let r;
       if (e.nome === null) {
         // O portão olha o resultado da junção, não só a branch: traz o que entrou na branch da raiz para a worktree antes.
         const t = await trazerDaRaiz(e);
-        const p = t.ok ? await portao({ cwd: e.worktree, raiz, executar, ...(sinal && { sinal }) }) : t;
+        const conferir = (cwd, extra = {}) => portao({ cwd, raiz, executar, ...(sinal && { sinal }), ...extra });
+        const p = !t.ok ? t : e.recorte ? await naWorktreeInteira(e, (cwd) => conferir(cwd, { soLint: true })) : await conferir(e.worktree);
         if (p.parado) return { mudou: true, ...aviso, parado: true, branch: e.branch };
         r = p.ok ? await juntarNoBrain(e) : { juntou: false, erro: `Não juntei no brain: ${motivoCurto(p.erro)}. O trabalho está salvo na branch ${e.branch}.`, detalhe: String(p.erro ?? "") };
       } else {
@@ -929,8 +1024,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const e = ler(conversa);
     if (!e || !e.worktree) return { guardou: false };
     try {
-      const { sujo, foraDoCommit } = await commitar(e, PARADO);
-      return { guardou: sujo, branch: e.branch, foraDoCommit };
+      const { sujo, foraDoCommit, recusados = [] } = await commitar(e, PARADO);
+      return { guardou: sujo, branch: e.branch, foraDoCommit, ...(recusados.length && { recusados }) };
     } catch (erro) { return { guardou: false, erro: String(erro?.message ?? erro) }; }
   }
 
@@ -961,8 +1056,10 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
         soltarLinks(e.worktree);
         try { await guardarAntesDeTirar(e); }
         catch (x) { console.error(`Claude Code: a worktree ${e.worktree} fica, não guardei o que há nela: ${x?.message ?? x}`); continue; }
+        if (e.recorte) reporPonteiro(e, { recorte: null }); // sem ele o git não reconhece a worktree
         const r = await git(e.principal ?? raiz, ["worktree", "remove", "--force", e.worktree]);
-        if (r.status !== 0) continue;
+        if (r.status !== 0) { if (e.recorte) reporPonteiro(e); continue; }
+        delete e.recorte;
       }
       await git(e.principal ?? raiz, ["worktree", "prune"]);
       removidas.push(e.worktree);

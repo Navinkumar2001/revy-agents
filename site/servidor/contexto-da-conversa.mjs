@@ -7,6 +7,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { join, relative, isAbsolute, sep } from 'node:path';
 import { erro, validarTexto, listarSkill } from './skills.mjs';
 import { lerProjeto, podeVer } from '../../ops/empresa/projetos.mjs';
+import { agenteVe } from '../../ops/empresa/projetos-do-agente.mjs';
 
 // Nota do projeto: as fontes listadas cabem no trecho, com teto de itens e de tamanho.
 const MAX_FONTES_NOTA = 5;
@@ -28,10 +29,11 @@ export function notaDaSkill(raiz, skill, { chamada = false, base = null, agente 
     : `[Painel: o dono está com a skill \`${skill}\` aberta, arquivo ${arquivo}.]`;
 }
 
-// O projeto da conversa: que existe e que a pessoa vê (podeVer, a mesma regra do brain__ler). Fechado vale como inexistente.
-export function projetoDaConversa(raiz, projeto, pessoa) {
+// O projeto da conversa: que existe, que a pessoa vê (podeVer, a mesma regra do brain__ler) e que o agente vê. O que o agente
+// não vê responde igual ao que não existe.
+export function projetoDaConversa(raiz, projeto, pessoa, agente = null) {
   const p = lerProjeto(raiz, projeto);
-  if (!p) throw erro(400, 'Projeto inválido.');
+  if (!p || !agenteVe(raiz, agente || 'revy', `Projects/${p.slug}`)) throw erro(400, 'Projeto inválido.');
   if (!podeVer(raiz, pessoa, `Projects/${p.slug}`)) throw erro(403, 'Sem acesso a esse projeto.');
   return p;
 }

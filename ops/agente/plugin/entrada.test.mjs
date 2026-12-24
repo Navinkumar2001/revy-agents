@@ -51,7 +51,7 @@ test("permissões: o agente de uma pessoa sem liberação é barrado como a pess
   ]);
   assert.match(r[0]?.blockReason ?? "", /^@bia não tem liberação/);
   assert.match(r[1]?.blockReason ?? "", /^@bia não tem liberação/);
-  assert.equal(r[2], null);
+  assert.ok(!r[2]?.block);
 });
 
 test("Telegram: a entrada de um agente com esteira recebe a nota que aponta para o painel", (t) => {

@@ -17,12 +17,19 @@
 // - Registro de donas não migrado e vazio (instalação com modulos.pessoas desligado, ou ainda sem migrar e sem
 //   composio.contas): a Revy do dono continua com a Composio de hoje. `composio` fica vazio e `composioAoVivo` vai true;
 //   quem chama monta o adaptador e ele lista as contas ao vivo (ou usa a conta única), como antes.
+// - Agente que não vê todos os projetos: sem as contas do GitHub, se o brain tem remoto lá (o repositório tem todos).
 import { REVY, CONTAS_ESPECIAIS, SO_MARCADAS, lerAgentes } from '../agente/agentes.mjs';
 import { agentesDaPessoa, donoDe, lerPessoas } from '../pessoas/pessoa.mjs';
 import { contasDoColaborador, lerDonas, podeUsar } from './composio-donas.mjs';
 import { ehEscritaComposio, lerIntegracoesAtivas } from './integracoes.mjs';
+import { brainNoGithub } from '../empresa/git-sync.mjs';
+import { ehRestrito, haRegra } from '../empresa/projetos-do-agente.mjs';
 
 export const VAZIO = Object.freeze({ composio: Object.freeze([]), diretas: Object.freeze([]), navegador: false, timesheet: false, whatsapp: false, composioAoVivo: false });
+
+// `quem`: o agente, ou a corrente do pedido passado adiante (quem espera a resposta também conta).
+export const SEM_GITHUB = 'Quem pediu não vê todos os projetos, e o repositório do brain no GitHub tem todos: o GitHub fica desligado aqui.';
+export const semGithub = (raiz, quem) => haRegra(raiz) && ehRestrito(raiz, quem) && brainNoGithub(raiz);
 
 // O que a Composio já cobre: `diretas[nome]` são os ids do app de mesmo nome de cada login direto, só dos nomes que têm algum. Troca feita na leitura, sem mexer no arquivo.
 // A Composio só substitui um login direto quando a lista ativa dela tem ao menos uma tool de ESCRITA
@@ -44,8 +51,8 @@ const listaDoAgente = (todas, agente, donas, diretas, troca, dono, comEscrita) =
   : (Array.isArray(agente.contas) ? agente.contas : []).filter(c => typeof c === 'string');
 
 // `donas`: lerDonas(raiz).contas (id -> { toolkit, dona, apelido }). `diretas`: nomes das integrações login "oauth" ativas.
-// `migrado`: lerDonas(raiz).migrado; sem ele, o registro vale como migrado (vazio é nenhuma conta).
-export function conexoesDaEntrada({ pessoas, agentes, donas, diretas, migrado = true, comEscrita, p, a }) {
+// `fechaGithub(a)`: este agente fica sem o GitHub? `migrado`: lerDonas(raiz).migrado; sem ele, o registro vale como migrado (vazio é nenhuma conta).
+export function conexoesDaEntrada({ pessoas, agentes, donas, diretas, migrado = true, comEscrita, fechaGithub = () => false, p, a }) {
   const perfil = Object.hasOwn(pessoas, p) ? pessoas[p] : undefined;
   const agente = Object.hasOwn(agentes, a) ? agentes[a] : undefined;
   if (!perfil || !agente) return VAZIO;
@@ -59,7 +66,8 @@ export function conexoesDaEntrada({ pessoas, agentes, donas, diretas, migrado = 
   // A troca vem antes dos portões: quem tinha o login direto recebe os ids da Composio, que ainda passam por podeUsar e pela ficha.
   for (const [nome, ids] of Object.entries(troca.diretas)) if (lista.delete(nome)) ids.forEach(id => lista.add(id));
   const tem = nome => lista.has(nome);
-  const naLista = ids => ids.filter(tem).sort();
+  const fechado = donas => fechaGithub(a) ? id => donas[id]?.toolkit === 'github' || id === 'github' : () => false, github = fechado(donas);
+  const naLista = ids => ids.filter(id => tem(id) && !github(id)).sort();
   if (dono) return {
     composio: naLista(Object.keys(donas).filter(id => podeUsar(donas[id], p, true))),
     diretas: naLista(diretasVivas(diretas, donas, donoNome, comEscrita)),
@@ -81,5 +89,5 @@ export function lerConexoes(raiz) {
   const { migrado, contas: donas } = lerDonas(raiz);
   const ativas = lerIntegracoesAtivas(raiz); // com o catálogo: é a lista que o adaptador de fato serve
   const diretas = Object.entries(ativas).filter(([, i]) => i.login === 'oauth').map(([n]) => n);
-  return { pessoas: lerPessoas(raiz), agentes: lerAgentes(raiz), donas, diretas, migrado, comEscrita: toolkitsComEscrita(ativas) };
+  return { pessoas: lerPessoas(raiz), agentes: lerAgentes(raiz), donas, diretas, migrado, comEscrita: toolkitsComEscrita(ativas), fechaGithub: a => semGithub(raiz, a) };
 }

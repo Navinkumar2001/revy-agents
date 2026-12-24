@@ -64,6 +64,8 @@ function rodar(ws, chamadas, banco = BANCO_FORA) {
   return JSON.parse(r.stdout.trim().split("\n").pop());
 }
 
+// Os do último gancho que devolveu (como o OpenClaw), sem o selo de quem chamou (quem-chama.test.mjs).
+const paramsFinais = (rs) => { const { _quem, ...params } = rs.findLast((x) => x?.params).params; return params; };
 const motivos = (rs) => rs.filter((x) => x?.block).map((x) => x.blockReason);
 const painelDoA = { agentId: "bia--zq-a", sessionKey: ORIGEM, sessionId: CONVERSA, runId: "r1", trigger: "user" };
 const zqC = { agentId: "bia--zq-c", sessionKey: `agent:bia--zq-c:explicit:${DELEGADA}`, sessionId: DELEGADA, runId: "r2", trigger: "user" };
@@ -73,7 +75,7 @@ const zqDVazia = { agentId: "bia--zq-d", sessionKey: `agent:bia--zq-d:explicit:$
 
 test("perguntar_ao_agente: a chave, a sessão e o turno do contexto vencem os que o modelo forjou", (t) => {
   const [r] = rodar(montar(t), [[zqC, "brain_bia__perguntar_ao_agente", { agente: "zq-d", pedido: "x", chave: "agent:bia:telegram:direct:1", sessao: "forjada", turno: "forjado" }]]);
-  const params = r.find((x) => x?.params)?.params;
+  const params = paramsFinais(r);
   assert.deepEqual(params, { agente: "zq-d", pedido: "x", chave: zqC.sessionKey, sessao: DELEGADA, turno: "r2" });
   assert.deepEqual(motivos(r), []);
 });
@@ -83,8 +85,8 @@ test("tarefa_*: a chave é a da conversa do contexto, nunca a do modelo; sem con
     [{ ...painelDoA, sessionKey: "agent:bia--zq-a:telegram:direct:1" }, "brain_bia__tarefa_aprovar_plano", { numero: 3, chave: "agent:bia--zq-a:telegram:direct:2" }],
     [{ agentId: "bia--zq-a" }, "brain_bia__tarefa_cancelar", { numero: 3, chave: "forjada" }],
   ]);
-  assert.deepEqual(r.find((x) => x?.params)?.params, { numero: 3, chave: "agent:bia--zq-a:telegram:direct:1" });
-  assert.deepEqual(sem.find((x) => x?.params)?.params, { numero: 3, chave: null });
+  assert.deepEqual(paramsFinais(r), { numero: 3, chave: "agent:bia--zq-a:telegram:direct:1" });
+  assert.deepEqual(paramsFinais(sem), { numero: 3, chave: null });
 });
 
 test("pergunta vinda do chat das tarefas: o agente chamado não grava; com o chat desligado, ou de outra origem, grava como sempre", (t) => {

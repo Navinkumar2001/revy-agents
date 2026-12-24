@@ -3,6 +3,7 @@ import { join, posix } from 'node:path';
 import { erro, gravarAtomico, lerJson } from '../comum/util.mjs';
 import { PERFIL_REFLEXAO } from '../pessoas/pessoa-base.mjs';
 import { arquivoPessoas } from "../comum/caminhos.mjs";
+import { esquecerProjeto, restritoNoPedido, veNoPedido } from './projetos-do-agente.mjs';
 
 // Upload de arquivo do projeto (o painel manda base64): teto, conferência do conteúdo e nome limpo.
 export const MAX_REFERENCIA = 20 * 1024 * 1024;
@@ -37,6 +38,10 @@ const MAX_URL_FONTE = 300;
 const MAX_NOME_FONTE = 80;
 const CONTROLES = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const INDICE = 'Projects/_indice.md';
+// Endereços do painel em /api/projetos/: projeto com esse nome ganha o sufixo -2.
+const RESERVADOS = ['acesso', 'colheita'];
+// Nomes de desenho da tela (projetos-comum.mjs) com mais de 4 letras; os curtos já passam no limite.
+const DESENHOS_LONGOS = ['codigo', 'maleta', 'capelo', 'coracao', 'lampada', 'globo', 'grafico', 'livro', 'foguete', 'caixa', 'pasta', 'github'];
 const ehObjeto = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const gravarJson = (a, v) => gravarAtomico(a, JSON.stringify(v, null, 2) + '\n');
 const pessoasDe = raiz => lerJson(arquivoPessoas(raiz), {});
@@ -93,7 +98,8 @@ function validar(d, pessoas) {
   if (/[[\]]/.test(nome)) throw erro(400, 'nome: sem colchetes.');
   const descricao = texto(d.descricao ?? '', 'descricao', 0, 300);
   const icone = texto(d.icone ?? '', 'icone', 0, 16);
-  if ([...icone].length > 4) throw erro(400, 'icone: até 4 caracteres.');
+  // Um emoji ou letra, ou o nome de um desenho da tela (projetos-comum.mjs).
+  if ([...icone].length > 4 && !DESENHOS_LONGOS.includes(icone)) throw erro(400, 'icone: até 4 caracteres.');
   if (typeof d.cor !== 'string' || !COR.test(d.cor)) throw erro(400, 'cor: use #RRGGBB.');
   if (!Array.isArray(d.colaboradores ?? [])) throw erro(400, 'colaboradores: lista de perfis.');
   const colaboradores = [...new Set(d.colaboradores ?? [])];
@@ -196,7 +202,8 @@ export function criarProjeto(raiz, dados, hoje = new Date()) {
   const base = slugDe(p.nome);
   if (!SLUG.test(base)) throw erro(400, 'nome: precisa gerar um identificador de 2 a 41 letras ou números.');
   let slug = base;
-  for (let n = 2; existsSync(pastaDe(raiz, slug)) || existsSync(join(raiz, 'Archives', 'projetos', slug)); n++) slug = `${base.slice(0, 41 - String(n).length - 1).replace(/-+$/, '')}-${n}`;
+  for (let n = 2; RESERVADOS.includes(slug) || existsSync(pastaDe(raiz, slug)) || existsSync(join(raiz, 'Archives', 'projetos', slug)); n++) slug = `${base.slice(0, 41 - String(n).length - 1).replace(/-+$/, '')}-${n}`;
+  const acesso = esquecerProjeto(raiz, slug);
   const pasta = pastaDe(raiz, slug);
   mkdirSync(join(pasta, 'arquivos'), { recursive: true });
   gravarJson(join(pasta, 'projeto.json'), { ...p, criado: hoje.toISOString().slice(0, 10) });
@@ -205,7 +212,7 @@ export function criarProjeto(raiz, dados, hoje = new Date()) {
   writeFileSync(join(pasta, '_indice.md'), indiceDoProjeto(p));
   writeFileSync(join(pasta, 'arquivos', '_indice.md'), INDICE_ARQUIVOS);
   gravarIndice(raiz, inserirNaSecao(lerIndice(raiz).split('\n'), '## Ativos', linhaDe(p, slug)));
-  return { slug, mexidos: [`Projects/${slug}/`, `Projects/${slug}/_indice.md`, `Projects/${slug}/arquivos/_indice.md`, INDICE] };
+  return { slug, mexidos: [`Projects/${slug}/`, `Projects/${slug}/_indice.md`, `Projects/${slug}/arquivos/_indice.md`, INDICE, ...(acesso ? [acesso] : [])] };
 }
 
 export function salvarProjeto(raiz, slug, dados) {
@@ -383,7 +390,9 @@ export function importarDoClaude(raiz, nome) {
 // O caminho é normalizado aqui também: quem chama pode mandar `..`, barras duplas, barra inicial ou
 // maiúsculas (o disco pode não diferenciar), mas um `..` que sobe acima da raiz é recusado. A mesma
 // slug vale nos dois lugares: um projeto arquivado continua fechado pelo caminho antigo.
+// Dentro do pedido de um agente (comAgente, projetos-do-agente.mjs) a regra dele vale junto: uma nunca afrouxa a outra.
 export function podeVer(raiz, pessoa, relativo) {
+  if (!veNoPedido(raiz, relativo)) return false;
   const bruto = String(relativo).replaceAll('\\', '/').split('/').filter(Boolean);
   if (bruto.includes('..')) return false;
   const segs = posix.normalize(bruto.join('/')).split('/').filter(Boolean);
@@ -419,12 +428,16 @@ function normalizarCaminho(caminho) {
 }
 export function filtrarLinks(raiz, pessoa, rel, texto) {
   const base = (rel || '').replace(/\/+$/, '');
-  return texto.split('\n').filter(l =>
-    [...l.matchAll(/\]\(([^)\s]+)\)/g)].every(m => {
+  // No índice dos projetos, linha solta pode falar de um que o agente não vê: para ele ficam os títulos e as linhas com link.
+  const soComLink = restritoNoPedido(raiz) && /^(projects|archives\/projetos)$/i.test(base);
+  return texto.split('\n').filter(l => {
+    const links = [...l.matchAll(/\]\(([^)\s]+)\)/g)];
+    if (!links.length) return !soComLink || !l.trim() || l.startsWith('#');
+    return links.every(m => {
       const alvo = normalizarCaminho(`${base}/${m[1]}`);
       return alvo !== null && podeVer(raiz, pessoa, alvo);
-    })
-  ).join('\n');
+    });
+  }).join('\n');
 }
 
 // O _indice.md de Projects/ e o de Archives/projetos/; mora aqui para haver uma fonte só da regra.
