@@ -11,14 +11,23 @@ Na pasta do motor:
 
 ```sh
 docker compose up -d           # a primeira vez monta a imagem: uns 5 minutos
-docker compose logs -f revy    # endereço, usuário e a primeira senha
+docker compose logs -f revy    # o endereço que abre o painel
 ```
 
-Abra http://localhost:8787, entre e conecte um modelo em **Configurações**. A sua conta do Claude basta para o chat e o
+Abra o endereço da linha `para entrar, abra:` e conecte um modelo em **Configurações**. A sua conta do Claude basta para o chat e o
 Desenvolvedor; o Telegram e as rotinas precisam de uma chave do OpenCode Go, que também serve para o chat. O programa do Claude é baixado na primeira subida, em segundo plano; o painel funciona enquanto isso.
 Se a internet cair no meio, ela tenta de novo sozinha.
 
-A primeira senha fica guardada nesse registro do Docker. Entre e troque: `docker compose exec revy revy senha`.
+Neste computador não há senha. Aquele endereço abre o painel uma vez, até 15 minutos depois de subir. Para entrar de novo, em
+outro navegador ou mais tarde, este comando dá outro, que vale 60 segundos:
+
+```sh
+docker compose exec -u root revy revy entrar
+```
+
+O `-u root` é a prova de que é você: só quem manda no Docker entra no container como root, e os agentes rodam como outro
+usuário. Quem quiser uma senha a cria em **Meu perfil**. O painel também pede uma quando você liga o Google ou o "Age sozinho", e
+não abre por um endereço na internet antes de ter dono.
 
 Para escolher antes, ponha num arquivo `.env` ao lado do `compose.yml`:
 
@@ -27,7 +36,7 @@ Para escolher antes, ponha num arquivo `.env` ao lado do `compose.yml`:
 | `REVY_DONO` | seu nome; vira o usuário do painel | `owner`, ou `dono` com `REVY_IDIOMA=pt` |
 | `REVY_IDIOMA` | idioma do painel e dos agentes: `en` ou `pt` | `en` |
 | `REVY_EMAIL` | assina o histórico do workspace | `<usuário>@revy.local` |
-| `REVY_SENHA` | senha do painel, 10 caracteres ou mais | o Revy Agents gera uma |
+| `REVY_SENHA` | senha do painel, 10 caracteres ou mais | nenhuma: entra-se com o endereço acima |
 | `REVY_PORTA` | porta no seu computador | `8787` |
 | `REVY_NAVEGADOR` | `0` desliga o navegador da Revy, para máquina com pouca memória | ligado |
 | `TZ` | fuso do container; as rotinas usam o de Ajustes | `America/Sao_Paulo` |
@@ -58,8 +67,9 @@ No Docker o terminal dos agentes nasce **ligado**. Quem tem terminal roda comand
 "sim"**. O "sim" vale para as ferramentas dos aplicativos conectados (mandar e-mail, criar evento); um comando que faça a mesma
 coisa por outro caminho não passa por ele.
 
-Agente com terminal alcança tudo o que o servidor alcança. Por isso o "Age sozinho" e o "sim" não são barreira contra ele:
-evitam engano, não seguram quem roda comandos. Se isso preocupa, desligue o terminal (abaixo).
+Agente com terminal alcança tudo o que o servidor alcança. Por isso o "Age sozinho", o "sim" e a entrada do painel não são barreira
+contra ele: evitam engano, não seguram quem roda comandos. Ele não consegue pedir um endereço de entrada, mas pode mudar os
+arquivos do painel, que são do mesmo usuário. Se isso preocupa, desligue o terminal (abaixo).
 
 | Quem | Terminal |
 | --- | --- |
@@ -108,6 +118,9 @@ docker compose -p revy-demo logs -f revy
 
 ## Numa VPS
 
+Num servidor novo, uma linha instala tudo, já com HTTPS e a tela de criar conta: [instalar.md](instalar.md). O resto desta seção é
+para quem prefere fazer à mão.
+
 O painel só atende o próprio computador. Do seu, abra um túnel e use http://localhost:8787:
 
 ```sh
@@ -142,7 +155,7 @@ Um token, uma instalação: com o mesmo token em duas, a Cloudflare divide as vi
 ### Direto na VPS
 
 O Revy Agents tira e renova o certificado sozinho. **A senha do painel é a única tranca entre a internet e tudo o que está
-nele**: use a que o Revy Agents gerou, ou outra longa que só exista aqui. Senha errada demais bloqueia quem tentou, e o
+nele**: use uma longa que só exista aqui. Senha errada demais bloqueia quem tentou, e o
 navegador em que você já entrou continua entrando.
 
 1. No seu domínio, crie um registro `A` de `painel.exemplo.com.br` para o IP da VPS, sem o `AAAA`: por IPv6 o Docker
@@ -154,6 +167,10 @@ navegador em que você já entrou continua entrando.
 REVY_DOMINIO=painel.exemplo.com.br
 COMPOSE_FILE=compose.yml:compose.dominio.yml
 ```
+
+Uma instalação ainda sem senha mostra nesse endereço só a tela **Criar conta**, que pede o código de instalação. Ele está em
+`docker compose logs revy`, vale 24 horas e morre quando a conta nasce. Para outro:
+`docker compose exec -u root revy revy entrar --codigo`.
 
 Se não abrir em dois minutos, o motivo está no registro:
 `docker compose exec revy revy registro dominio` (no túnel, `tunel`).

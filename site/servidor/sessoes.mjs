@@ -3,6 +3,7 @@
 // Arquivo quebrado ou ausente vira lista vazia: no pior caso todo mundo entra de novo, como antes.
 // `marcaDe(pessoa)`: o que identifica a senha de agora. A sessão guarda a marca de quando entrou; trocada a senha (no painel ou no
 // terminal), ela não vale mais. `null` é "não sei" (arquivo ilegível): a sessão segue. `false` é "não entra mais". A gravada antes disso ganha a de agora.
+// Quem entrou com bilhete (bilhete.mjs) leva a hora em `bilhete`.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { gravarAtomico } from '../../ops/comum/util.mjs';
@@ -18,7 +19,7 @@ export function criarSessoes(arquivo, agora = () => Date.now(), marcaDe = () => 
     for (const [chave, s] of Object.entries(JSON.parse(readFileSync(arquivo, 'utf8')))) {
       if (/^[0-9a-f]{64}$/.test(chave) && Number.isFinite(s?.validade) && s.validade > agora() && (s.pessoa === null || typeof s.pessoa === 'string')) {
         semMarca ||= (s.marca ?? null) === null;
-        sessoes.set(chave, { pessoa: s.pessoa, validade: s.validade, marca: s.marca ?? (marca(s.pessoa) || null) });
+        sessoes.set(chave, { pessoa: s.pessoa, validade: s.validade, marca: s.marca ?? (marca(s.pessoa) || null), ...(Number.isFinite(s.bilhete) && { bilhete: s.bilhete }) });
       }
     }
   } catch { /* sem arquivo ou ilegível */ }

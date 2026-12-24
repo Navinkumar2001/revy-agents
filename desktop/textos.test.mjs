@@ -38,6 +38,6 @@ test("frases com valor: o valor volta igual, e a causa também é traduzida", ()
   assert.equal(traduzir("Reiniciar para atualizar (1.2.3)"), "Restart to update (1.2.3)");
   assert.equal(traduzir("Não deu para entrar: o login do GitHub não terminou"), "Couldn't sign in: the GitHub sign-in didn't finish");
   assert.equal(traduzir("Não deu para entrar: ECONNRESET"), "Couldn't sign in: ECONNRESET");
-  for (const frase of Object.values(conferirPrimeiraAbertura({ senha: "x", confirmacao: "y" }).erros)) assert.notEqual(traduzir(frase), frase, frase);
+  for (const frase of Object.values(conferirPrimeiraAbertura().erros)) assert.notEqual(traduzir(frase), frase, frase);
   usar("pt");
 });

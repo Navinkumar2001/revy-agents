@@ -9,6 +9,7 @@ import { definirTecnico } from '/preferencias.mjs';
 import { PERSONAGENS, mostrarPersonagem } from '/personagens.mjs';
 import { enquadrar } from '/enquadrar.mjs';
 import { montarGoogle } from '/perfil-google.mjs';
+import { comEntradaNova } from '/criar-senha.mjs';
 const $ = id => document.getElementById(id);
 let perfil = null;
 
@@ -17,10 +18,10 @@ async function pedir(rota, corpo) {
   const r = await fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': await csrfDaRede() }, body: JSON.stringify(corpo) });
   if (r.status === 401) { location.href = '/entrar'; throw new Error(tx('Entre novamente.')); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.erro || tx('Não foi possível salvar. Tente de novo.'));
+  if (!r.ok) throw Object.assign(new Error(d.erro || tx('Não foi possível salvar. Tente de novo.')), { codigo: d.codigo });
   return d;
 }
-const google = montarGoogle({ pedir, avisar: mostrarAviso });
+const google = montarGoogle({ pedir, avisar: mostrarAviso, semSenha: () => perfil.semSenha });
 function msg(id, texto, erro) { $(id).textContent = texto; $(id).classList.toggle('erro', !!erro); }
 
 function pintar(versao) {
@@ -29,6 +30,10 @@ function pintar(versao) {
   $('p-papel').textContent = perfil.papel === 'dono' ? tx('Dono') : tx('Colaborador');
   $('tirar-foto').hidden = !perfil.foto;
   $('ajustar-foto').hidden = !perfil.foto;
+  const criar = Boolean(perfil.semSenha); // a primeira senha: não há atual a pedir
+  $('senha-titulo').textContent = criar ? tx('Criar senha') : tx('Trocar senha');
+  $('senha-nome').textContent = criar ? tx('Criar senha') : tx('Senha');
+  $('s-atual').hidden = $('s-atual').previousElementSibling.hidden = criar;
   $('senha-minimo').textContent = tx`Pelo menos ${perfil.minSenha} letras ou números.`;
   pintarCompanhia();
   pintarTelegram();
@@ -158,7 +163,7 @@ $('senha-abrir').addEventListener('click', () => {
   // A página de trás para de rolar; onde há barra de rolagem, o lugar dela fica guardado, para nada andar.
   raiz.classList.toggle('com-barra', innerWidth > raiz.clientWidth);
   raiz.classList.add('janela-aberta');
-  janela.showModal(); $('s-atual').focus();
+  janela.showModal(); $(perfil.semSenha ? 's-nova' : 's-atual').focus();
 });
 $('senha-cancelar').addEventListener('click', () => fecharSenha());
 function fecharSenha() { if (!salvandoSenha) janela.close(); }
@@ -184,19 +189,20 @@ $('senha-form').addEventListener('submit', async e => {
   // Campo vazio: o erro fica no formulário, em português, e não no balão do navegador (que vem na língua dele).
   const campos = [['s-atual', tx('Preencha a senha atual.')], ['s-nova', tx('Preencha a senha nova.')], ['s-conf', tx('Repita a senha nova.')]];
   for (const [id] of campos) $(id).removeAttribute('aria-invalid');
-  const vazio = campos.find(([id]) => !$(id).value);
+  const vazio = campos.find(([id]) => !$(id).hidden && !$(id).value);
   if (vazio) return erroNoCampo(...vazio);
   const nova = $('s-nova').value;
   if ([...nova].length < perfil.minSenha) return erroNoCampo('s-nova', tx`A senha nova precisa de pelo menos ${perfil.minSenha} letras ou números.`);
   if (nova !== $('s-conf').value) return erroNoCampo('s-conf', tx('As duas senhas novas não são iguais.'));
   // Até o servidor responder a janela não fecha, para a resposta não se perder.
-  salvandoSenha = true;
+  salvandoSenha = $('senha-salvar').disabled = true;
   try {
-    const r = await pedir('/api/perfil/senha', { atual: $('s-atual').value, nova });
+    const criou = perfil.semSenha, r = await comEntradaNova(() => pedir('/api/perfil/senha', criou ? { nova } : { atual: $('s-atual').value, nova }));
     janela.close();
-    perfil.temSenha = true; mostrarAviso(tx`Senha trocada. Os outros aparelhos saíram da conta. Para entrar, use o usuário ${r.usuario}.`, { ms: 6000 });
+    perfil.temSenha = true; delete perfil.semSenha; pintar();
+    mostrarAviso(criou ? tx`Senha criada. Para entrar, use o usuário ${r.usuario}.` : tx`Senha trocada. Os outros aparelhos saíram da conta. Para entrar, use o usuário ${r.usuario}.`, { ms: 6000 });
   } catch (err) { $('s-conf').after($('senha-msg')); msg('senha-msg', err.message, true); }
-  finally { salvandoSenha = false; }
+  finally { salvandoSenha = $('senha-salvar').disabled = false; }
 });
 
 // O perfil abre do guardado (pegar-rapido.mjs). O nome e a foto novos da rede repintam o cartão, menos com o nome em

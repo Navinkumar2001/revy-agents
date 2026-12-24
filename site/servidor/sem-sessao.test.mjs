@@ -9,14 +9,15 @@ import { criarServidor } from './server.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 
-const PORTA = ['/entrar', '/entrar/esqueci', '/entrar/google', '/entrar/google/retorno', '/saude'];
+const PORTA = ['/entrar', '/entrar/esqueci', '/entrar/bilhete', '/entrar/criar', '/entrar/google', '/entrar/google/retorno', '/saude'];
 const AQUI = import.meta.dirname, PUBLICA = join(AQUI, '..', 'publico');
 
-test('sem entrar, nenhuma rota do painel responde com dados', async (t) => {
+// Com senha, e as duas que sobem sem nenhuma: o app e o Docker.
+for (const [nome, env, comSenha] of [['com senha', {}, true], ['sem senha no app', { BRAIN_SUPERVISOR: 'desktop' }], ['sem senha no Docker', { BRAIN_SUPERVISOR: 'docker' }]]) test(`sem entrar, nenhuma rota do painel responde com dados: ${nome}`, async (t) => {
   const raiz = await mkdtemp(join(tmpdir(), 'sem-sessao-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
-  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } })); definirSenha(raiz, 'ana', 'senha-da-ana-123');
-  const s = criarServidor({ raiz, senha: 'x', env: { PAINEL_DOMINIO: 'painel.exemplo.com.br' }, sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } })); if (comSenha) definirSenha(raiz, 'ana', 'senha-da-ana-123');
+  const s = criarServidor({ raiz, senha: comSenha && 'x', env: { PAINEL_DOMINIO: 'painel.exemplo.com.br', ...env }, sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => { s.closeAllConnections(); return new Promise((r) => s.close(r)); });
   const url = `http://127.0.0.1:${s.address().port}`;
 
@@ -40,11 +41,11 @@ test('sem entrar, nenhuma rota do painel responde com dados', async (t) => {
   assert.deepEqual(abertas.sort(), []);
 });
 
-test('o que é público não traz nada da instalação', async (t) => {
+for (const comSenha of [true, false]) test(`o que é público não traz nada da instalação${comSenha ? '' : ' sem senha'}`, async (t) => {
   const raiz = await mkdtemp(join(tmpdir(), 'sem-sessao-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
-  await writeFile(arquivoPessoas(raiz), JSON.stringify({ zulmira: { dono: true } })); definirSenha(raiz, 'zulmira', 'senha-da-zulmira');
-  const s = criarServidor({ raiz, senha: 'x', env: {}, sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ zulmira: { dono: true } })); if (comSenha) definirSenha(raiz, 'zulmira', 'senha-da-zulmira');
+  const s = criarServidor({ raiz, senha: comSenha && 'x', env: { BRAIN_SUPERVISOR: 'docker' }, sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => { s.closeAllConnections(); return new Promise((r) => s.close(r)); });
   for (const rota of PORTA) {
     const r = await fetch(`http://127.0.0.1:${s.address().port}${rota}`, { redirect: 'manual' }), texto = (await r.text()) + JSON.stringify([...r.headers]);

@@ -47,6 +47,8 @@ if (location.protocol !== "file:") {
     },
     // As Configurações do painel no modo local: abre a tela do app que baixa o GitHub CLI e o navegador dos testes.
     prepararDesenvolvedor: () => ipcRenderer.invoke("revy:painel-desenvolvedor"),
+    // Entra de novo como a pessoa, sem senha (site/publico/entrar.js e criar-senha.mjs). true = a janela já tem a sessão nova.
+    entrar: () => ipcRenderer.invoke("revy:entrar"),
     // A linha "Abrir quando o computador ligar" dos Ajustes: sem argumento lê, com true/false grava.
     abrirComOComputador: (ligar) => ipcRenderer.invoke("revy:abrir-com-o-computador", ligar),
   });

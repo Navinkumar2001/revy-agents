@@ -2,7 +2,8 @@
 // Grava na hora; o Salvar da página não toca nisto. Ligado, a tela avisa sem gritar: só o ícone, a linha e a chave levam a cor.
 import { tx, txDado, txHtml } from './idioma.mjs';
 import { escapar } from './personagens.mjs';
-import { enviar } from './agente-api.mjs';
+import { enviar, pegar } from './agente-api.mjs';
+import { campoDeSenha, comEntradaNova } from './criar-senha.mjs';
 import { mostrarAviso } from './toast.mjs';
 import { criarJanela, ICONE } from './agente-janelas.mjs';
 import { partesDaFrase, servicoDaAcao } from './agente-pecas.mjs';
@@ -13,13 +14,14 @@ let janelaUnica = null;
 export function janelaDeCerteza() {
   if (janelaUnica) return janelaUnica;
   let confirmar = null;
-  const certeza = criarJanela({ id: 'dlg-certeza', classe: 'certeza', titulo: tx('Tem certeza?'), aoFechar: () => { senha.value = ''; } });
+  const certeza = criarJanela({ id: 'dlg-certeza', classe: 'certeza', titulo: tx('Tem certeza?'), aoFechar: () => campo.limpar() });
   certeza.el.setAttribute('aria-describedby', 'dlg-certeza-p');
   certeza.titulo.insertAdjacentHTML('beforebegin', ICONE.alerta);
   certeza.meio.innerHTML = txHtml`<div id="dlg-certeza-p"></div><form id="f-certeza"><label class="cf-rot" for="cf-senha">Sua senha do painel</label><input type="password" id="cf-senha" autocomplete="current-password" required><p class="cf-erro" role="alert" hidden></p></form>`;
   certeza.pe.innerHTML = txHtml`<button type="submit" form="f-certeza" class="cf-bt risco" data-sim>Deixar agir sozinho</button><button type="button" class="cf-bt cheio" data-nao data-fechar>Cancelar</button>`;
   certeza.pe.hidden = false;
   const senha = certeza.meio.querySelector('input'), erro = certeza.meio.querySelector('.cf-erro'), sim = certeza.pe.querySelector('[data-sim]'), nao = certeza.pe.querySelector('[data-nao]');
+  const campo = campoDeSenha(senha);
   const travar = (t) => { sim.disabled = nao.disabled = senha.readOnly = t; certeza.el.toggleAttribute('data-travado', t); };
 
   function perguntar({ nome, terminal }, aoConfirmar) {
@@ -27,15 +29,19 @@ export function janelaDeCerteza() {
     certeza.meio.querySelector('#dlg-certeza-p').innerHTML = `<p>${escapar(tx`${nome} vai mandar mensagens, publicar e mexer nas suas contas sem perguntar. Um e-mail ou site mal-intencionado pode enganar ele. Só pergunta antes de gastar dinheiro, apagar de vez ou mudar senha e acesso.`)}</p>${terminal ? txHtml`<p class="cf-terminal">Este agente tem terminal. Pelo terminal ele pode tudo na máquina onde o Revy Agents roda, sem exceção e sem perguntar: gastar, apagar, trocar senhas e mudar esta própria escolha.</p>` : ''}`;
     travar(false); erro.hidden = true;
     certeza.abrir(nao);
+    // Sem senha na instalação, é aqui que ela nasce. Até saber, o botão espera.
+    sim.disabled = true;
+    pegar('/api/perfil').then((p) => campo.pintar(p.semSenha), () => {}).finally(() => { sim.disabled = false; });
   }
   certeza.meio.querySelector('form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (sim.disabled) return;
+    if (campo.falta()) { erro.textContent = campo.falta(); erro.hidden = false; return; }
     travar(true); erro.hidden = true;
-    try { await confirmar(senha.value); senha.value = ''; certeza.fechar(); } catch (e) { erro.textContent = e.message; erro.hidden = false; senha.select(); }
+    try { await comEntradaNova(() => confirmar(senha.value)); campo.limpar(); certeza.fechar(); } catch (e) { erro.textContent = e.message; erro.hidden = false; senha.select(); }
     travar(false);
   });
-  janelaUnica = { perguntar, ocupada: () => sim.disabled };
+  janelaUnica = { perguntar, ocupada: () => certeza.el.hasAttribute('data-travado') };
   return janelaUnica;
 }
 

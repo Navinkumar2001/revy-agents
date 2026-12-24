@@ -76,8 +76,8 @@ test("ponto da busca de avisos só anda com número do servidor", () => {
 });
 
 test("abrir no navegador: só o painel local, com a porta, sem nada além da origem", () => {
-  assert.equal(enderecoNoNavegador("http://127.0.0.1:8787"), "http://127.0.0.1:8787/conversa");
-  assert.equal(enderecoNoNavegador("http://127.0.0.1:41234"), "http://127.0.0.1:41234/conversa");
+  assert.equal(enderecoNoNavegador("http://127.0.0.1:8787", "b1"), "http://127.0.0.1:8787/entrar/bilhete#b1");
+  assert.equal(enderecoNoNavegador("http://127.0.0.1:41234", "b2"), "http://127.0.0.1:41234/entrar/bilhete#b2");
   assert.equal(enderecoNoNavegador("http://127.0.0.1"), null);
   assert.equal(enderecoNoNavegador("http://127.0.0.1:0"), null);
   assert.equal(enderecoNoNavegador("http://127.0.0.1:70000"), null);

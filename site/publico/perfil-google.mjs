@@ -1,6 +1,7 @@
 // "Entrar com Google" no Meu perfil: a janela que guarda a chave do Google Cloud, liga a conta e desliga. A ida ao Google sai
 // daqui com a senha conferida; a volta cai em /perfil?google=..., que vira um aviso.
 import { tx } from './idioma.mjs';
+import { campoDeSenha, comEntradaNova } from './criar-senha.mjs';
 
 const $ = (id) => document.getElementById(id);
 const AVISOS = {
@@ -9,7 +10,8 @@ const AVISOS = {
   ocupada: tx('Essa conta do Google já abre o perfil de outra pessoa.'),
 };
 
-export function montarGoogle({ pedir, avisar }) {
+export function montarGoogle({ pedir: pedirUma, avisar, semSenha }) {
+  const pedir = (rota, corpo) => comEntradaNova(() => pedirUma(rota, corpo)), campo = campoDeSenha($('g-senha'));
   const janela = $('google-janela'), form = $('google-form'), arquivo = $('g-chave'), raiz = document.documentElement;
   let estado = null, trocando = false, ocupado = false, desceuFora = false;
   const dizer = (texto) => { $('google-msg').textContent = texto; $('google-msg').classList.toggle('erro', Boolean(texto)); };
@@ -24,7 +26,7 @@ export function montarGoogle({ pedir, avisar }) {
   function fechar() { if (!ocupado) janela.close(); }
 
   $('google-abrir').addEventListener('click', () => {
-    trocando = false; desenhar();
+    trocando = false; desenhar(); campo.pintar(semSenha());
     raiz.classList.toggle('com-barra', innerWidth > raiz.clientWidth); raiz.classList.add('janela-aberta');
     janela.showModal(); if ($('google-passos').hidden) $('g-senha').focus();
   });
@@ -48,7 +50,8 @@ export function montarGoogle({ pedir, avisar }) {
     const comChave = !$('google-passos').hidden;
     if (comChave && !arquivo.files[0]) return dizer(tx('Escolha o arquivo da chave do Google.'));
     if (!$('g-senha').value) { dizer(tx('Preencha a sua senha.')); return $('g-senha').focus(); }
-    ocupado = true; dizer('');
+    if (campo.falta()) return dizer(campo.falta());
+    ocupado = $('google-ir').disabled = true; dizer('');
     try {
       const senha = $('g-senha').value;
       if (estado.email) {
@@ -58,7 +61,7 @@ export function montarGoogle({ pedir, avisar }) {
         const r = await pedir('/api/perfil/google', { senha, ...(comChave && { chave: (await arquivo.files[0].text()).slice(0, 8000) }) });
         location.assign(r.url);
       }
-    } catch (err) { dizer(err.message); } finally { ocupado = false; }
+    } catch (err) { dizer(err.message); } finally { ocupado = $('google-ir').disabled = false; }
   });
 
   function pintar(novo) {

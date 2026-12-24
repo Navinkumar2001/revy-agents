@@ -11,14 +11,23 @@ In the engine's folder:
 
 ```sh
 docker compose up -d           # the first time builds the image: about 5 minutes
-docker compose logs -f revy    # address, username and the first password
+docker compose logs -f revy    # the address that opens the dashboard
 ```
 
-Open http://localhost:8787, sign in and connect a model in **Settings**. Your Claude account is enough for the chat and the
+Open the address in the line `to sign in, open:` and connect a model in **Settings**. Your Claude account is enough for the chat and the
 Developer; Telegram and routines need an OpenCode Go key, which also runs the chat. The Claude program is downloaded in the
 background on the first start, and the dashboard works meanwhile. If the connection drops halfway, it tries again by itself.
 
-The first password stays in that Docker log. Sign in and change it: `docker compose exec revy revy senha`.
+There is no password on this computer. That address opens the dashboard once, up to 15 minutes after the start. To sign in
+again, in another browser or later, this command gives you a new one, good for 60 seconds:
+
+```sh
+docker compose exec -u root revy revy entrar
+```
+
+`-u root` is the proof that it's you: only whoever controls Docker can enter the container as root, and the agents run as
+another user. If you want a password, create it in **My profile**. The dashboard also asks for one when you turn on Google or
+"Acts on its own", and it doesn't open on an internet address until it has an owner.
 
 To choose things beforehand, put them in a `.env` file next to `compose.yml`:
 
@@ -27,7 +36,7 @@ To choose things beforehand, put them in a `.env` file next to `compose.yml`:
 | `REVY_DONO` | your name; becomes the dashboard username | `owner`, or `dono` with `REVY_IDIOMA=pt` |
 | `REVY_IDIOMA` | language of the dashboard and the agents: `en` or `pt` | `en` |
 | `REVY_EMAIL` | signs the workspace history | `<username>@revy.local` |
-| `REVY_SENHA` | dashboard password, 10 characters or more | Revy creates one |
+| `REVY_SENHA` | dashboard password, 10 characters or more | none: you sign in with the address above |
 | `REVY_PORTA` | port on your computer | `8787` |
 | `REVY_NAVEGADOR` | `0` turns off Revy's browser, for machines short on memory | on |
 | `TZ` | time zone of the container; routines use the one in Settings | `America/Sao_Paulo` |
@@ -58,8 +67,9 @@ On Docker the agents' shell starts **on**. Whoever has it runs commands inside t
 "yes"**. The "yes" covers the tools of your connected apps (sending an email, creating an event); a command that does the same
 thing another way doesn't go through it.
 
-An agent with a shell reaches everything the server reaches. So "Acts on its own" and the "yes" are no barrier against it:
-they prevent mistakes, they don't hold back something that runs commands. If that worries you, turn the shell off (below).
+An agent with a shell reaches everything the server reaches. So "Acts on its own", the "yes" and the dashboard sign-in are no
+barrier against it: they prevent mistakes, they don't hold back something that runs commands. It can't ask for a sign-in
+address, but it can change the dashboard's files, which belong to the same user. If that worries you, turn the shell off (below).
 
 | Who | Shell |
 | --- | --- |
@@ -108,6 +118,9 @@ This is a separate installation, at http://localhost:8788, with the story in [`d
 
 ## On a VPS
 
+On a new server, one line installs everything, with HTTPS and the screen where you create your account:
+[instalar.md](instalar.md). The rest of this section is for doing it by hand.
+
 The dashboard only answers its own machine. From yours, open a tunnel and use http://localhost:8787:
 
 ```sh
@@ -142,7 +155,7 @@ already has a `TUNNEL_TOKEN` in its environment, that one wins over the one in `
 ### Directly on the VPS
 
 Revy gets and renews the certificate by itself. **The dashboard password is the only lock between the internet and everything
-in it**: use the one Revy created, or another long one that you use nowhere else. Too many wrong passwords block whoever
+in it**: use a long one that you use nowhere else. Too many wrong passwords block whoever
 tried them, and the browser you already signed in with keeps getting in.
 
 1. On your domain, create an `A` record from `panel.example.com` to the VPS's IP, without the `AAAA`: over IPv6 Docker usually
@@ -154,6 +167,10 @@ tried them, and the browser you already signed in with keeps getting in.
 REVY_DOMINIO=panel.example.com
 COMPOSE_FILE=compose.yml:compose.dominio.yml
 ```
+
+An installation that still has no password shows only the **Create account** screen at that address, and it asks for the
+installation code. The code is in `docker compose logs revy`, lasts 24 hours and dies when the account is created. For another
+one: `docker compose exec -u root revy revy entrar --codigo`.
 
 If it doesn't open within two minutes, the reason is in the log:
 `docker compose exec revy revy registro dominio` (for the tunnel, `tunel`).

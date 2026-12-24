@@ -128,6 +128,13 @@ export function criarSupervisor({ servicos = SERVICOS_DO_APP, iniciar, matar, re
       if (!e.processo) { relogio.clearTimeout(e.relogio); e.quedas = 0; abrir(e); }
       return true;
     },
+    // Uma linha na entrada padrão de um serviço de pé. Os agentes não alcançam esse cano. false = não havia quem ouvisse.
+    enviar(nome, linha) {
+      const entrada = estado[nome]?.processo?.stdin;
+      if (!entrada?.writable) return false;
+      entrada.write(`${linha}\n`);
+      return true;
+    },
     estado() {
       return Object.fromEntries(Object.entries(estado).map(([nome, e]) => [nome, { rodando: Boolean(e.processo), pid: e.processo?.pid ?? null, quedas: e.quedas }]));
     },

@@ -97,7 +97,7 @@
 /* Tem certeza? */
 .cf-dlg.certeza{width:min(560px,calc(100vw - 32px));border-color:var(--perigo-linha)}.certeza .cf-d-topo>.cf-i{width:28px;height:28px;color:var(--perigo-txt)}
 #dlg-certeza-p{display:grid;gap:12px;text-wrap:pretty;overflow-wrap:anywhere}.cf-terminal{font-weight:700;color:var(--perigo-txt)}
-#f-certeza{margin-top:18px}#f-certeza .cf-erro{margin-top:8px}.certeza .cf-d-pe{padding-top:0}.certeza .cf-d-pe .cf-bt{min-height:50px;height:auto;padding-block:8px;white-space:normal}
+#f-certeza{margin-top:18px}#f-certeza input+label{display:block;margin-top:14px}#f-certeza .cf-erro{margin-top:8px}.certeza .cf-d-pe{padding-top:0}.certeza .cf-d-pe .cf-bt{min-height:50px;height:auto;padding-block:8px;white-space:normal}
 /* Como ele trabalha e Prospecção */
 #esteira .linha{padding:12px 0;gap:14px}#esteira .linha strong{font-size:16px}#esteira .linha small{font-size:14.5px;white-space:normal}#esteira .es-nota{font-size:15px}
 .cf-dlg.grande{width:min(1040px,calc(100vw - 32px));max-height:calc(100dvh - 32px)}.grande .cf-d-meio{padding-top:0}.grande .pc-tela{padding:0;border:0;border-radius:0;background:none;backdrop-filter:none}.grande .cf-d-pe{justify-content:flex-end;padding-block:14px;border-top:1px solid var(--line)}.grande .cf-d-pe .cf-bt{flex:none;min-width:160px}

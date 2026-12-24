@@ -3,15 +3,13 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { ambienteDosServicos, atalhosDoNpm, comandoDoServico, conferirPrimeiraAbertura, donoDaPorta, pastaPadrao, portasParaSubir, processosDoApp, trocarDeModo, trocarPortaDaUrl, voltaAoLocal } from "./logica-local.mjs";
 
-const BOA = { nome: "Ana Souza", email: "ana@exemplo.com", senha: "uma-senha-boa", confirmacao: "uma-senha-boa", pasta: "C:\\Users\\ana\\Documents\\Revy" };
+const BOA = { nome: "Ana Souza", email: "ana@exemplo.com", pasta: "C:\\Users\\ana\\Documents\\Revy" };
 
 test("primeira abertura: tudo certo passa, e cada campo ruim diz o que fazer", () => {
   assert.deepEqual(conferirPrimeiraAbertura(BOA), { ok: true, erros: {} });
-  const r = conferirPrimeiraAbertura({ nome: "  ", email: "ana@", senha: "curta", confirmacao: "outra", pasta: "relativa\\x" });
+  const r = conferirPrimeiraAbertura({ nome: "  ", email: "ana@", pasta: "relativa\\x" });
   assert.equal(r.ok, false);
-  assert.deepEqual(Object.keys(r.erros).sort(), ["email", "nome", "pasta", "senha"]);
-  assert.match(r.erros.senha, /10/);
-  assert.equal(conferirPrimeiraAbertura({ ...BOA, confirmacao: "uma-senha-bo" }).erros.confirmacao, "As duas senhas não batem.");
+  assert.deepEqual(Object.keys(r.erros).sort(), ["email", "nome", "pasta"]);
 });
 
 test("a pasta padrão do workspace é Documentos\\Revy", () => {

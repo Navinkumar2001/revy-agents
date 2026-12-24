@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const campos = ["nome", "email", "senha", "confirmacao", "pasta"];
+const campos = ["nome", "email", "pasta"];
 
 window.revy.pastaPadrao().then((p) => { if (!$("pasta").value) $("pasta").value = p; });
 $("escolher").addEventListener("click", async () => {

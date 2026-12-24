@@ -17,7 +17,8 @@ import { executorDe } from '../../ops/rotinas/evento.mjs';
 import { filaDe, pendentes, aprovar, recusar, mensagemDaProposta, linhasDoEvento, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
 import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/aprovacao/rotinas.mjs';
 import { descreverHorario, HORARIO_PERSONALIZADO, lerCrons, pastaDeEstado, removerCron } from '../../ops/aprovacao/crons.mjs';
-import { agentesDaPessoa, lerPessoas } from '../../ops/pessoas/pessoa.mjs';
+import { agentesDaPessoa, donoDe, lerPessoas } from '../../ops/pessoas/pessoa.mjs';
+import { aCadaLinha } from '../../ops/comum/linhas.mjs';
 import { agentesDoRegistro, dadosDosAjustes, gravarLimite, gravarQuemUsa, limitesDosAgentes } from './ajustes.mjs';
 import { definirQuemUsa, lerQuemUsa } from '../../ops/skills/quem-usa.mjs';
 import { gravarSilencio } from '../../ops/operacao/silencio.mjs';
@@ -59,7 +60,7 @@ import { criarTarefasDoChat } from './tarefas-do-chat.mjs';
 import { tx } from '../../ops/comum/texto.mjs';
 import { LIMITE_TAREFAS, ROTA_TAREFAS, chatLigado } from '../../ops/esteira/tarefas-tools.mjs';
 import { criarBuscas } from '../../ops/prospeccao/busca.mjs';
-import { ehLoopbackDireto } from './loopback.mjs';
+import { chegouPorIp, ehDesteComputador, ehLoopbackDireto, ehNomeDaInstalacao } from './loopback.mjs';
 import { LIMITE_TOOL, ROTA_TOOL, bancoDaProspeccao, criarRotasProspeccao, ehRotaPostProspeccao } from './prospeccao.mjs';
 import { retomarNoCanal } from './retomar.mjs';
 import { retomarPedido } from '../../ops/aprovacao/retomar-pedido.mjs';
@@ -134,6 +135,9 @@ import { arquivoConexao, relativo } from "../../ops/comum/caminhos.mjs";
 import { reiniciar as reiniciarServicos } from '../../ops/operacao/servico.mjs';
 import { criarSessoes } from './sessoes.mjs';
 import { comecarALigar, criarEntrada } from './entrada.mjs';
+import { criarBilhetes, criarCodigos, lerInicial, RECENTE_MS } from './bilhete.mjs';
+import { COMANDO as COMANDO_ENTRAR, PASTA_DO_ROOT } from '../../ops/docker/entrar.mjs';
+import { criarSenha, semConta as instalacaoSemConta, usuarioDaPessoa } from '../../ops/pessoas/conta.mjs';
 import { criarGoogleLogin, RETORNO_GOOGLE } from './google-login.mjs';
 import { criarAparelhos, criarLimites } from './limite-entrada.mjs';
 import { senhaDaTela } from './tela-vps.mjs';
@@ -340,7 +344,8 @@ export function origemDoPainel({ host, dominio, doTunel }) {
   return null;
 }
 
-export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a), autonomia: autonomiaDada = null, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, validador = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env, agora }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
+// `doRoot`: onde o terminal do dono deixa o bilhete e o código no container, e de quem tem de ser o arquivo (bilhete.mjs).
+export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, uid: 0 }, buscarGoogle = (...a) => fetch(...a), autonomia: autonomiaDada = null, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, validador = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env, agora }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
   conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), deploy = criarLeitorDoDeploy({ motor: raizDoMotor() }), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, preferenciasDeAviso: preferenciasInjetadas = null, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados, turnosDoChat = criarTurnosEmCurso({ pasta: PASTA_DOS_TURNOS(raiz) }), lerGateway = null, pararUnidade = pararScopeDoChat, abortarNoGateway = (t) => abortarTurnoNoGateway({ raiz, entrada: t.entrada ?? t.dono, conversa: t.conversa.toLowerCase(), env: env ?? process.env }), matarOrfao = (t) => matarClaudeOrfao({ pid: t.processo.pid, marca: t.conversa }), esperasDaRetomada = {} }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
@@ -552,7 +557,11 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
   // vale o PAINEL_SENHA antigo com o usuário `dono`, que entra no perfil do único dono (ou PAINEL_DONO).
   const senhaAntiga = typeof senha === 'string' && senha.trim() ? digest('dono:' + senha) : null;
   const temSenhas = () => Object.keys(lerSenhas(raiz)).length > 0;
-  if (!senhaAntiga && !temSenhas()) throw new Error('painel: senha obrigatória');
+  // No app e no Docker a instalação pode não ter senha: entra-se com bilhete (bilhete.mjs). Arquivo de senhas ilegível não é "sem senha".
+  const supervisor = (env ?? process.env).BRAIN_SUPERVISOR, noDocker = supervisor === 'docker';
+  const semSenha = () => !senhaAntiga && !temSenhas();
+  const semConta = () => { try { return !senhaAntiga && instalacaoSemConta(raiz); } catch { return false; } };
+  if (!['desktop', 'docker'].includes(supervisor) && semSenha()) throw new Error('painel: senha obrigatória');
   const csrf = randomBytes(32).toString('base64url');
   // Painel publicado pelo Cloudflare Tunnel (Resources/painel-publico.md). O cloudflared roda nesta máquina e
   // fala com o painel por 127.0.0.1; só então o IP de quem acessa vem de CF-Connecting-IP. Sem PAINEL_DOMINIO
@@ -561,6 +570,13 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
   const doTunel = pedido => Boolean(dominio) && ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(pedido.socket.remoteAddress) && typeof pedido.headers['cf-connecting-ip'] === 'string';
   const ipDe = pedido => doTunel(pedido) ? pedido.headers['cf-connecting-ip'].trim().slice(0, 64) : pedido.socket.remoteAddress ?? '';
   const permitida = pedido => origemPermitida(pedido, dominio);
+  // Sem senha nem Google, o painel só abre neste computador: de fora (domínio, túnel, IP da rede) nenhuma sessão vale, e sobra a porta.
+  const deFora = pedido => !ehDesteComputador(pedido, { docker: noDocker });
+  const trancado = pedido => deFora(pedido) && semConta();
+  // O bilhete e a criação da conta só existem nos nomes da instalação (loopback.mjs). Sem conta, o painel inteiro: ali não há senha
+  // que segure um site de fora. Com conta, não: o nome do Tailscale ou de um proxy da pessoa não está em configuração nenhuma.
+  const SO_NOS_NOSSOS = ['/entrar/bilhete', '/entrar/criar'];
+  const hostEstranho = (pedido, caminho) => !ehNomeDaInstalacao(pedido, dominio) && (SO_NOS_NOSSOS.includes(caminho) || (!chegouPorIp(pedido) && semConta()));
   // Sinais de aprendizado (ops/empresa/sinais.mjs): gravar nunca atrapalha a resposta.
   const sinalizar = sinal => { sinais.registrar(sinal).catch(() => {}); };
   const reformulou = detectorDeReformulacao();
@@ -631,7 +647,12 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
     // Login antigo (sem pessoa): vale para o PAINEL_SENHA de agora, e acaba quando a primeira senha por pessoa é criada.
     return pessoa === null ? (Object.keys(senhas).length || !senhaAntiga ? false : sha(`sessao\0${senhaAntiga.toString('hex')}`).slice(0, 16)) : sha(`sessao\0${senhas[pessoa] ?? ''}`).slice(0, 16);
   };
-  const sessoes = criarSessoes(arquivoConexao(raiz, 'sessoes-painel'), agora, marcaDaSenha);
+  const arquivoDasSessoes = arquivoConexao(raiz, 'sessoes-painel');
+  const sessoes = criarSessoes(arquivoDasSessoes, agora, marcaDaSenha);
+  const donoDaInstalacao = () => { try { return donoDe(lerPessoas(raiz)) ?? null; } catch { return null; } };
+  const inicialDe = nome => lerInicial((env ?? process.env)[nome]);
+  const bilhetes = criarBilhetes({ agora, dono: donoDaInstalacao, ninguemEntrou: () => !existsSync(arquivoDasSessoes), ...(noDocker && { ...doRoot, inicial: inicialDe('REVY_BILHETE_INICIAL') }) });
+  const codigos = noDocker ? criarCodigos({ agora, ...doRoot, inicial: inicialDe('REVY_CODIGO_INICIAL') }) : null;
   // Quem perdeu a sessão perde também os avisos. O banco fora não segura a troca da senha.
   const semAvisosDe = async (pessoa) => { try { await push.esquecer(pessoa); } catch (e) { console.error(`Painel: não tirei os aparelhos inscritos no push: ${e?.message ?? e}`); } };
   const limites = criarLimites({ agora });
@@ -652,13 +673,23 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
     (certa ? limites.acertou : limites.errou)(regra);
     return certa;
   };
+  // O que pede a senha a quem já está dentro. Na instalação sem senha, a que vier aqui passa a ser a dela, mas só logo depois de um
+  // bilhete: quem copiou o cookie de uma sessão velha não vira dono da senha.
+  const provar = (sessao, token, pessoa, tentativa) => {
+    if (!semSenha()) return senhaConfere(pessoa, tentativa);
+    if (!(sessao.bilhete > agora() - RECENTE_MS)) throw Object.assign(erro(403, supervisor === 'desktop' ? 'Para criar a senha, entre de novo: clique no ícone do Revy Agents perto do relógio e em Abrir no navegador.' : `Para criar a senha, entre de novo. No terminal: ${COMANDO_ENTRAR}`), { codigo: 'entre-de-novo' });
+    criarSenha(raiz, pessoa, tentativa);
+    sessoes.renovar(token, pessoa);
+    void semAvisosDe(pessoa);
+    return true;
+  };
   const google = criarGoogleLogin({ agora, buscar: buscarGoogle });
   const entrada = criarEntrada({
-    raiz, publica: PUBLICA, env: env ?? process.env, google, limites, entrar, versao: VERSAO,
+    raiz, publica: PUBLICA, env: env ?? process.env, google, limites, entrar, versao: VERSAO, semConta, bilhetes, codigos, dono: donoDaInstalacao,
     aparelhos: criarAparelhos({ arquivo: arquivoConexao(raiz, 'aparelhos'), marcaDe: marcaDaSenha }),
     // Pela internet o cookie só anda em https e nunca vai junto de pedido vindo de outro site.
-    abrirSessao: (nova, pessoa, seguro) => {
-      sessoes.set(nova, { pessoa, validade: agora() + SESSAO_MS });
+    abrirSessao: (nova, pessoa, seguro, { comBilhete = false } = {}) => {
+      sessoes.set(nova, { pessoa, validade: agora() + SESSAO_MS, ...(comBilhete && { bilhete: agora() }) });
       const fim = `Path=/; Max-Age=${SESSAO_MS / 1000}${seguro ? '; Secure' : ''}`;
       return [`${COOKIE}=${nova}; HttpOnly; SameSite=Lax; ${fim}`, `${COOKIE_VISTA}=${vistaDe(nova)}; SameSite=Lax; ${fim}`];
     },
@@ -672,6 +703,7 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
   // Streams da tela abertos: token da sessão -> sockets. Caem no /sair, na expiração e se a sessão deixa de ser do dono.
   const telasAbertas = new Map();
   const fecharTelas = token => { for (const s of telasAbertas.get(token) ?? []) s.destroy(); telasAbertas.delete(token); };
+  const sairDaSessao = token => { sessoes.delete(token); canalWhatsapp.encerrarSessao(token); fecharTelas(token); };
   const varrerTelas = setInterval(() => {
     for (const token of [...telasAbertas.keys()]) { const sessao = sessoes.get(token); if (!(sessao?.validade > agora()) || !donoDaSessao(sessao)) fecharTelas(token); }
   }, periodoVarredura);
@@ -692,6 +724,7 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
     } catch {
       return terminar(400, 'Caminho inválido.');
     }
+    if (hostEstranho(pedido, caminho)) return terminar(421, '');
 
     // Um arquivo do painel. Pedido com a versão de agora: fica guardado no navegador e sai comprimido (compressao.mjs).
     const terminarArquivo = async (conteudo, tipo) => {
@@ -709,7 +742,7 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
     const leitura = ['GET','HEAD'].includes(pedido.method);
     const token = cookieSessao(pedido.headers.cookie);
     const sessaoAtual = sessoes.get(token);
-    const aberta = sessaoAtual?.validade > agora();
+    const aberta = sessaoAtual?.validade > agora() && !trancado(pedido);
     const publico = () => doTunel(pedido) || pedido.headers['x-forwarded-proto'] === 'https';
     const idioma = () => {
       let pessoa = null; try { pessoa = aberta ? idiomaEscolhido(raiz, sessaoAtual.pessoa ?? Object.entries(lerPessoas(raiz)).find(([, p]) => p?.dono === true)?.[0]) : null; } catch { /* sem pessoas.json: vale o cookie */ }
@@ -720,7 +753,8 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
         const respondeu = await entrada({
           pedido, resposta, caminho, consulta, leitura, aberta, terminar, ir, publico, idioma, permitida: () => permitida(pedido), ip: () => ipDe(pedido), corpo: limite => corpo(pedido, limite),
           cookie: nome => cookieSessao(pedido.headers.cookie, nome), origem: () => origemDoPainel({ host: pedido.headers.host, dominio, doTunel: doTunel(pedido) }),
-          pessoaDaSessao: () => sessaoAtual.pessoa ?? agente.estado(undefined).dono,
+          pessoaDaSessao: () => sessaoAtual.pessoa ?? agente.estado(undefined).dono, deFora: deFora(pedido), nomeNosso: ehNomeDaInstalacao(pedido, dominio),
+          fecharSessao: () => { if (sessaoAtual) sairDaSessao(token); },
         });
         if (respondeu) return;
       }
@@ -782,9 +816,7 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
       if (caminho === '/sair') {
         if (pedido.method !== 'POST') { resposta.setHeader('Allow','POST'); return terminar(405, 'Método não permitido.'); }
         if (!permitida(pedido)) return terminar(403, 'Origem não permitida.');
-        sessoes.delete(token);
-        canalWhatsapp.encerrarSessao(token);
-        fecharTelas(token);
+        sairDaSessao(token);
         resposta.setHeader('Set-Cookie', [`${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`, `${COOKIE_VISTA}=; SameSite=Lax; Path=/; Max-Age=0`]);
         // O que o navegador guardou desta pessoa (páginas e dados) vai embora com ela.
         resposta.setHeader('Clear-Site-Data', '"cache"');
@@ -1033,7 +1065,7 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
             if (!eu) throw erro(503,'Nenhum dono cadastrado em config/pessoas.json.');
             const registro = lerPessoas(raiz)[eu] ?? {};
             resposta.setHeader('Cache-Control','no-store');
-            return json(200,{...lerPerfil(raiz,eu),...preferenciasDe(raiz,eu),idioma:idioma(),...(ehDono() && {fuso:fusoDe(raiz)}),papel:registro.dono === true ? 'dono' : 'colaborador',...perfilExtra(eu,registro),temSenha:Object.hasOwn(lerSenhas(raiz),eu),...(ehDono() && googleDoPerfil(eu,pedido)),minSenha:MIN_SENHA,...(contasClaudeLigado() && ehDono() && {contasClaude:{padrao:lerContas(raiz).padrao,contas:await claudeCode.contas()}}),...(vozLigada() && ehDono() && {voz:{ajustes:lerVozDoCliente(raiz) ?? normalizarVoz(AJUSTES_PADRAO),opcoes:opcoesDaVoz()}}),csrf});
+            return json(200,{...lerPerfil(raiz,eu),...preferenciasDe(raiz,eu),idioma:idioma(),...(ehDono() && {fuso:fusoDe(raiz)}),papel:registro.dono === true ? 'dono' : 'colaborador',...perfilExtra(eu,registro),temSenha:Object.hasOwn(lerSenhas(raiz),eu),...(semSenha() && {semSenha:true}),...(ehDono() && googleDoPerfil(eu,pedido)),minSenha:MIN_SENHA,...(contasClaudeLigado() && ehDono() && {contasClaude:{padrao:lerContas(raiz).padrao,contas:await claudeCode.contas()}}),...(vozLigada() && ehDono() && {voz:{ajustes:lerVozDoCliente(raiz) ?? normalizarVoz(AJUSTES_PADRAO),opcoes:opcoesDaVoz()}}),csrf});
           }
           // "Sua semana": só as conversas de quem está na sessão, e só dos agentes que a pessoa ainda usa.
           if (caminho === '/api/perfil/semana') {
@@ -1481,7 +1513,7 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
             const origem = origemDoPainel({ host: pedido.headers.host, dominio, doTunel: doTunel(pedido) });
             if (!origem) throw erro(400, dominio ? `Abra o painel por ${dominio} ou por localhost.` : 'Abra o painel por localhost ou 127.0.0.1.');
             const chave = dados.chave === undefined ? null : lerChaveDoGoogle(dados.chave, origem + RETORNO_GOOGLE);
-            if (!senhaConfere(eu, dados.senha)) throw erro(400,'A senha atual não confere.');
+            if (!provar(sessaoAtual, token, eu, dados.senha)) throw erro(400,'A senha atual não confere.');
             if (caminho === '/api/perfil/google-desligar') { desligarGoogle(raiz,eu); sessoes.derrubar(eu,token); await semAvisosDe(eu); return json(200,googleDoPerfil(eu,pedido)); }
             if (chave) guardarApp(raiz,chave);
             const { app } = lerGoogle(raiz);
@@ -1490,12 +1522,14 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
             resposta.setHeader('Set-Cookie', ida.cookie);
             return json(200,{url:ida.url});
           }
-          // Trocar a senha pede a atual. No login antigo, depois da troca o usuário passa a ser o da pessoa.
+          // Trocar a senha pede a atual; a primeira de uma instalação sem senha não tem atual. No login antigo, depois da troca o usuário
+          // passa a ser o da pessoa.
+          if (semSenha()) { provar(sessaoAtual,token,eu,dados.nova); return json(200,{ok:true,usuario:usuarioDaPessoa(raiz,eu)}); }
           if (!senhaConfere(eu,String(dados.atual ?? ''))) throw erro(400,'A senha atual não confere.');
           try { definirSenha(raiz,eu,String(dados.nova ?? '')); } catch (e) { throw erro(400,e.message.replace(/^a senha/,'A senha nova')); }
           sessoes.renovar(token,eu);
           await semAvisosDe(eu);
-          return json(200,{ok:true,usuario:eu});
+          return json(200,{ok:true,usuario:usuarioDaPessoa(raiz,eu)});
         }
         // Liberar mais no Consumo: só o dono. "hoje" vale até a meia-noite; "teto" muda o teto do dia de vez.
         // Quem usa cada skill: só o dono (vale nos dois motores, ops/skills/quem-usa.mjs).
@@ -1567,7 +1601,7 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
         if (caminho === '/api/agentes/autonomia') {
           if (!ehDono()) throw erro(403,'Só o dono.');
           const quem = { raiz, banco: autonomia, por: eu(), id: dados.id };
-          const conferirSenha = () => senhaConfere(eu(),dados.senha);
+          const conferirSenha = () => provar(sessaoAtual,token,eu(),dados.senha);
           return json(200,{ ...(dados.tirar !== undefined ? await tirarSempre({...quem,nome:dados.tirar}) : await mudarAutonomia({...quem,autonomia:dados.autonomia,conferirSenha})), commit: false });
         }
         // "Melhorar com IA" do "Quem ele é": devolve a sugestão e não grava nada.
@@ -2085,7 +2119,7 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
     const recusar = linha => { socket.on('error', () => {}); /* cliente que não lê não segura o socket aberto */ socket.setTimeout(2000, () => socket.destroy()); socket.end(`HTTP/1.1 ${linha}\r\nConnection: close\r\n\r\n`, () => socket.destroy()); };
     const token = cookieSessao(pedido.headers.cookie);
     const sessao = sessoes.get(token);
-    if (!(sessao?.validade > agora())) return recusar('401 Unauthorized');
+    if (!(sessao?.validade > agora()) || trancado(pedido)) return recusar('401 Unauthorized');
     if (!permitida(pedido) || !donoDaSessao(sessao)) return recusar('403 Forbidden');
     telaVps.upgrade(pedido, socket, cabeca);
     if (socket.destroyed) return;
@@ -2100,6 +2134,7 @@ export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a
   servidor.tarefasDaRotina = ({ pedido, rotina, nomeDaRotina, ...t }) => (lerPessoas(raiz)[t.pessoa]?.dono === true ? comTarefas({ ...t, desde: agora(), rotina: { id: rotina, nome: nomeDaRotina, pedido } }) : {});
   // O gancho do gateway acha a porta e o token da ponte do Telegram aqui (estado/canal-interno.json, 0600).
   servidor.on('listening', () => { try { const { port, address } = servidor.address(); abrirCanalInterno(raiz, port, tokenDoCanal, address); } catch (e) { console.error(`Painel: a ponte do Telegram não abriu: ${e?.message ?? e}`); } });
+  servidor.guardarBilhete = bilhetes.guardar;
   servidor.buscasDaProspeccao = buscasDaProspeccao;
   // O aviso de agente deste processo: as rotinas no chat avisam pela mesma janela de agrupar que o chat e o card.
   servidor.avisarAgente = avisoDeAgente.avisar;
@@ -2263,6 +2298,9 @@ function iniciar() {
     process.on('unhandledRejection', (e) => console.error(`Painel: promessa sem tratamento: ${e?.stack ?? e}`));
     process.once('SIGTERM', encerrar);
     process.once('SIGINT', encerrar);
+    // O app de desktop manda pela entrada padrão o hash de cada bilhete que vai usar (desktop/local/supervisor.mjs, `enviar`). Só no app: no
+    // Linux outro processo do mesmo usuário escreveria nela por /proc.
+    if (process.env.BRAIN_SUPERVISOR === 'desktop') aCadaLinha(process.stdin, (linha) => { try { servidor.guardarBilhete(JSON.parse(linha).bilhete); } catch { /* não é nosso */ } }).catch(() => {});
     const host = hospedeDoPainel();
     servidor.listen(porta, host, () => console.log(`Painel local em http://${host}:${porta}`));
   } catch {

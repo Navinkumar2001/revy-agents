@@ -7,8 +7,8 @@ import { parseEnv } from "node:util";
 import { ehCredencialDeModelo } from "../agente/modelo.mjs";
 
 const deFora = (nome) => nome.startsWith("OPENCLAW_") || nome.startsWith("COMPOSE_") || ehCredencialDeModelo(nome);
-// O serviço põe estes dois por conta própria; o .env só os dá quando faltam.
-const DO_SERVICO = ["PATH", "TZ"];
+// O serviço põe estes por conta própria; o .env só os dá quando faltam.
+const DO_SERVICO = ["PATH", "TZ", "BRAIN_SUPERVISOR", "REVY_BILHETE_INICIAL", "REVY_CODIGO_INICIAL"];
 
 // Lido como o `node --env-file` lê (aspas, comentário no fim da linha), para o valor ser o mesmo em todo serviço.
 function valoresDoEnv(workspace) {

@@ -82,13 +82,13 @@ git clone https://github.com/gacherubini/revy.git revy
 cd revy
 echo "REVY_IDIOMA=pt" >> .env  # painel em português
 docker compose up -d           # a primeira vez monta a imagem: uns 5 minutos
-docker compose logs -f revy    # endereço, usuário e a senha inicial. Ctrl+C sai do log
+docker compose logs -f revy    # o endereço que abre o painel. Ctrl+C sai do log
 ```
 
 No PowerShell do Windows, troque a linha do `echo` por `Set-Content .env "REVY_IDIOMA=pt"`: o `>>` dele grava o arquivo num
 formato que o Docker não lê.
 
-Abra http://localhost:8787, entre e conecte o modelo em **Configurações**.
+Abra o endereço da linha `para entrar, abra:` e conecte o modelo em **Configurações**. No seu computador não há senha.
 
 ### Experimentar com dados inventados
 
@@ -118,7 +118,10 @@ então o sistema avisa na primeira vez.
 
 Para instalar direto no computador, sem Docker, aponte o seu agente de código para o [INSTALAR.md](INSTALAR.md).
 
-Atualizar, backup, VPS e endereço próprio com HTTPS estão em [docs/docker.md](docs/docker.md). O funcionamento está em
+Para ficar ligado o tempo todo, uma linha instala num servidor Ubuntu novo, com HTTPS: os três jeitos de rodar, com preço, estão em
+[docs/instalar.md](docs/instalar.md).
+
+Atualizar, backup, VPS à mão e endereço próprio com HTTPS estão em [docs/docker.md](docs/docker.md). O funcionamento está em
 [docs/arquitetura.md](docs/arquitetura.md), e o vocabulário do código em [docs/glossario.md](docs/glossario.md).
 
 ## Segurança

@@ -1,2 +1,4 @@
 #!/bin/sh
+# `entrar` é do root, e o root não roda nada de /app, que os agentes podem mudar.
+if [ "$1" = entrar ]; then shift; exec node /var/lib/revy/entrar.mjs "$@"; fi
 exec node /app/ops/docker/entrada.mjs "$@"
