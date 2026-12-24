@@ -4,7 +4,8 @@
 // - do terminal de quem manda no Docker, num arquivo do root do container (ops/docker/entrar.mjs);
 // - da primeira subida do Docker, pelo ambiente do painel, enquanto ninguém entrou.
 // E há o bilhete da volta do Google pelo app (desktop/google.mjs): nasce aqui, passa pelo navegador do computador e só abre junto do
-// segredo que nunca saiu do app. Quem mandar a alguém um endereço de entrar não recebe nada de volta.
+// segredo que nunca saiu do app. Quem mandar de longe um endereço de entrar não recebe nada de volta; um programa nesta máquina poderia se
+// passar pelo app, e por isso o navegador dos agentes não abre o endereço do Google (ops/claude-code/navegadores.mjs).
 import { lstatSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { BILHETE_MS, CODIGO_MS, hashDaProva, normalizarCodigo, novoBilhete } from '../../ops/docker/entrar.mjs';

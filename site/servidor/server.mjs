@@ -344,9 +344,10 @@ export function enderecoDeRetorno(pedido) {
   const origem = origemDoPainel(pedido);
   return origem && `${origem}/api/fontes/retorno`;
 }
-export function origemDoPainel({ host, dominio, doTunel }) {
-  const h = String(host ?? '').trim().toLowerCase();
-  if (/^(localhost|127\.0\.0\.1):\d+$/.test(h)) return `http://${h}`;
+// `portas`: só estas valem no próprio host. Sem elas um programa desta máquina pediria a volta para a porta dele.
+export function origemDoPainel({ host, dominio, doTunel, portas = null }) {
+  const h = String(host ?? '').trim().toLowerCase(), local = /^(?:localhost|127\.0\.0\.1):(\d+)$/.exec(h);
+  if (local) return !portas || portas.includes(Number(local[1])) ? `http://${h}` : null;
   if (dominio && doTunel && h === dominio) return `https://${dominio}`;
   return null;
 }
@@ -563,9 +564,11 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
   // Contas do Claude Code: lido a cada pedido. Desligado, a rota dos limites não existe.
   // O que o Meu perfil mostra além do nome e da foto. `telegram` só quando o canal vale para quem olha (o dono, ou o
   // colaborador com várias pessoas no Telegram); o id nunca sai.
+  // De onde este pedido veio, para o Google voltar para lá. A porta é a do painel ou, no Docker, a de fora (REVY_PORTA).
+  const origemDoGoogle = (pedido) => origemDoPainel({ host: pedido.headers.host, dominio, doTunel: doTunel(pedido), portas: [pedido.socket.localPort, Number((env ?? process.env).REVY_PORTA)] });
   // A conta do Google ligada, ou null para ligar. Sem conta e sem ter como ligar daqui, nada: o atalho não aparece.
   const googleDoPerfil = (eu, pedido) => {
-    const email = emailDoGoogle(raiz, eu), pode = origemDoPainel({ host: pedido.headers.host, dominio, doTunel: doTunel(pedido) }) && google.config();
+    const email = emailDoGoogle(raiz, eu), pode = origemDoGoogle(pedido) && google.config();
     return email || pode ? { google: { email } } : {};
   };
   const perfilExtra = (eu, registro) => ({
@@ -706,7 +709,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
   // Sem senha para pedir, vale ter acabado de entrar, com bilhete ou com o Google: quem copiou o cookie de uma sessão velha não passa.
   const exigirRecente = (sessao, pessoa) => {
     if (sessao.bilhete > agora() - RECENTE_MS) return;
-    throw Object.assign(erro(403, emailDoGoogle(raiz, pessoa) ? 'Por segurança, saia e entre de novo com o Google.' : supervisor === 'desktop' ? 'Por segurança, entre de novo: clique no ícone do Revy Agents perto do relógio e em Abrir no navegador.' : `Por segurança, entre de novo. No terminal: ${COMANDO_ENTRAR}`), { codigo: 'entre-de-novo' });
+    throw Object.assign(erro(403, emailDoGoogle(raiz, pessoa) && google.config() ? 'Por segurança, saia e entre de novo com o Google.' : supervisor === 'desktop' ? 'Por segurança, entre de novo: clique no ícone do Revy Agents perto do relógio e em Abrir no navegador.' : `Por segurança, entre de novo. No terminal: ${COMANDO_ENTRAR}`), { codigo: 'entre-de-novo' });
   };
   // O que pede a senha a quem já está dentro. De quem não tem senha, a que vier aqui passa a ser a dele.
   const provar = (sessao, token, pessoa, tentativa) => {
@@ -720,6 +723,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
   const google = criarGoogleLogin({ agora, buscar: buscarGoogle, config: () => configDoGoogle(env ?? process.env) });
   const entrada = criarEntrada({
     raiz, publica: PUBLICA, env: env ?? process.env, google, limites, entrar, versao: VERSAO, semConta, bilhetes, codigos, dono: donoDaInstalacao, primeiraVez, noComputador, exigirRecente, paginas: PAGINAS,
+    marcaDe: marcaDaSenha, derrubar: pessoa => { sessoes.derrubar(pessoa); void semAvisosDe(pessoa); },
     aparelhos: criarAparelhos({ arquivo: arquivoConexao(raiz, 'aparelhos'), marcaDe: marcaDaSenha }),
     // Pela internet o cookie só anda em https e nunca vai junto de pedido vindo de outro site.
     abrirSessao: (nova, pessoa, seguro, { provou = false } = {}) => {
@@ -790,7 +794,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
       if (caminho === '/entrar' || caminho.startsWith('/entrar/')) {
         const respondeu = await entrada({
           pedido, resposta, caminho, consulta, leitura, aberta, terminar, ir, publico, idioma, permitida: () => permitida(pedido), ip: () => ipDe(pedido), corpo: limite => corpo(pedido, limite),
-          json, sessao: sessaoAtual, cookie: nome => cookieSessao(pedido.headers.cookie, nome), origem: () => origemDoPainel({ host: pedido.headers.host, dominio, doTunel: doTunel(pedido) }),
+          json, sessao: sessaoAtual, cookie: nome => cookieSessao(pedido.headers.cookie, nome), origem: () => origemDoGoogle(pedido),
           pessoaDaSessao: () => sessaoAtual.pessoa ?? agente.estado(undefined).dono, deFora: deFora(pedido), nomeNosso: ehNomeDaInstalacao(pedido, dominio),
           fecharSessao: () => { if (sessaoAtual) sairDaSessao(token); },
         });
@@ -1573,12 +1577,12 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
               tirarGoogle(raiz,eu); sessoes.derrubar(eu,token); await semAvisosDe(eu);
               return json(200,{google:null,...googleDoPerfil(eu,pedido),usuario:usuarioDaPessoa(raiz,eu)});
             }
-            const origem = origemDoPainel({ host: pedido.headers.host, dominio, doTunel: doTunel(pedido) });
+            const origem = origemDoGoogle(pedido);
             if (!origem) throw erro(400, dominio ? `Abra o painel por ${dominio} ou por localhost.` : 'Abra o painel por localhost ou 127.0.0.1.');
             if (!google.config()) throw erro(400,'O login com Google não está ligado neste painel.');
             if (semSenhaDe(eu)) exigirRecente(sessaoAtual,eu);
             else if (!senhaConfere(eu,dados.senha)) throw erro(400,'A senha atual não confere.');
-            const { cookie, ...ida } = comecarALigar({ google, origem, pessoa: eu, publico: publico(), idioma: idioma(), app: pedidoDoApp({ porta: dados.app_porta, prova: dados.app_prova }) });
+            const { cookie, ...ida } = comecarALigar({ google, origem, pessoa: eu, marca: marcaDaSenha(eu), publico: publico(), idioma: idioma(), app: pedidoDoApp({ porta: dados.app_porta, prova: dados.app_prova }) });
             if (cookie) resposta.setHeader('Set-Cookie', cookie);
             return json(200,ida);
           }

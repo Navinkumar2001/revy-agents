@@ -44,7 +44,10 @@ if (trazido) {
 }
 const codigo = id('codigo');
 if (codigo) {
-  if (chegou) { limpar(); codigo.value = chegou; id('usuario').focus(); }
+  // Quem vai ao Google e volta sem conta (desistiu, código errado) encontra o código como deixou.
+  const guardado = (v) => { try { return v === undefined ? sessionStorage.getItem('codigo') : sessionStorage.setItem('codigo', v); } catch { return null; } };
+  if (chegou) { limpar(); codigo.value = chegou; id('usuario').focus(); } else if (!codigo.value) codigo.value = guardado() ?? '';
+  addEventListener('pagehide', () => guardado(codigo.value));
   // Trocar de idioma não perde o código.
   for (const a of document.querySelectorAll('.idiomas a')) a.addEventListener('click', () => { a.hash = codigo.value; });
 }
@@ -72,6 +75,8 @@ const dizer = (texto) => {
   const aviso = document.querySelector('.erro') ?? Object.assign(document.createElement('p'), { className: 'erro', role: 'alert' });
   aviso.textContent = texto; aviso.hidden = !texto; if (!aviso.isConnected) acao.before(aviso);
 };
+// O app antigo abre o Google na própria janela, e o Google recusa: melhor não oferecer.
+if (google && window.revyApp && !window.revyApp.google) { google.remove(); document.querySelector('.ou')?.remove(); }
 if (google && window.revyApp?.google) {
   const [dizia, noNavegador] = google.querySelectorAll('span'), esperando = (sim) => { dizia.hidden = sim; noNavegador.hidden = !sim; };
   const pedir = async (doApp) => {

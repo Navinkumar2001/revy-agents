@@ -57,7 +57,7 @@ test('painel na internet: a primeira vez mostra o endereço e pede um clique; de
   assert.match(await (await ir({ volta: PAINEL, idioma: 'en' })).text(), /Sign in to <span class="painel">painel\.exemplo\.com/);
   const sim = await postar('/google', ida({ volta: PAINEL }), { origin: ENTRAR }), indo = await sim.text(); assert.equal(sim.status, 200);
   const alvo = /http-equiv="refresh" content="0;url=([^"]+)"/.exec(indo)[1].replace(/&#38;/g, '&'); assert.equal(new URL(alvo).searchParams.get('nonce'), nonce(PAINEL));
-  assert.match(sim.headers.get('set-cookie'), /^__Host-paineis=[\w-]{16}; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=\d+$/); assert.doesNotMatch(sim.headers.get('set-cookie'), /Domain/);
+  assert.match(sim.headers.get('set-cookie'), /^__Host-paineis=[\w-]{16}; HttpOnly; Secure; SameSite=None; Path=\/; Max-Age=\d+$/); assert.doesNotMatch(sim.headers.get('set-cookie'), /Domain/);
   const cookie = sim.headers.get('set-cookie').split(';')[0];
   assert.equal((await ir({ volta: PAINEL }, { cookie })).status, 302);
   // Só aquele: outro nome, outra porta ou um cookie inventado perguntam de novo.
@@ -77,16 +77,30 @@ test('o sim só vale vindo da nossa página, e o cookie não cresce sem fim', as
   assert.equal(cookie.split('.').length, 20); assert.equal((await ir({ volta: `https://p24.com${FIM}` }, { cookie })).status, 302); assert.equal((await ir({ volta: `https://p0.com${FIM}` }, { cookie })).status, 200);
 });
 
+// O navegador que já disse sim ao painel: a volta só vale nele.
+const marcaPara = async (volta) => (await postar('/google', ida({ volta }), { origin: ENTRAR })).headers.get('set-cookie').split(';')[0];
+const VISTO = await marcaPara(PAINEL), devolver = (campos, cabecalhos = {}) => postar('/google/retorno', campos, { origin: 'https://accounts.google.com', cookie: VISTO, ...cabecalhos });
 const estadoDe = (mais = {}) => b64({ volta: PAINEL, estado: ESTADO, desafio: DESAFIO, ...mais });
 test('a volta entrega o token ao painel dele, depois do #', async () => {
-  const id_token = token({ nonce: nonce(PAINEL), email: 'ana@exemplo.com' }), r = await postar('/google/retorno', new URLSearchParams({ id_token, state: estadoDe() }), { origin: 'https://accounts.google.com' });
+  const id_token = token({ nonce: nonce(PAINEL), email: 'ana@exemplo.com' }), r = await devolver(new URLSearchParams({ id_token, state: estadoDe() }));
   assert.equal(r.status, 303); const url = new URL(r.headers.get('location')); assert.equal(url.origin + url.pathname + url.search, PAINEL);
   assert.deepEqual(Object.fromEntries(new URLSearchParams(url.hash.slice(1))), { id_token, estado: ESTADO });
-  for (const [error, erro] of [['access_denied', 'cancelou'], ['server_error', 'falhou'], ['<script>', 'falhou']]) assert.equal((await postar('/google/retorno', new URLSearchParams({ error, state: estadoDe() }))).headers.get('location'), `${PAINEL}#erro=${erro}&estado=${ESTADO}`);
+  for (const [error, erro] of [['access_denied', 'cancelou'], ['server_error', 'falhou'], ['<script>', 'falhou']]) assert.equal((await devolver(new URLSearchParams({ error, state: estadoDe() }))).headers.get('location'), `${PAINEL}#erro=${erro}&estado=${ESTADO}`);
+  // No próprio computador não há o que confirmar.
+  const local = await devolver(new URLSearchParams({ id_token: token({ nonce: nonce(LOCAL) }), state: estadoDe({ volta: LOCAL }) }), { cookie: '' }); assert.equal(local.status, 303); assert.ok(local.headers.get('location').startsWith(`${LOCAL}#`));
+});
+
+// O link do Google qualquer um sabe montar: quem chega à volta sem ter confirmado o painel aqui não entrega o email a ninguém.
+test('a volta para um painel que este navegador não confirmou não entrega nada', async () => {
+  const id_token = token({ nonce: nonce(PAINEL), email: 'ana@exemplo.com' }), outro = await marcaPara(`https://outro.com${FIM}`);
+  for (const cookie of ['', '__Host-paineis=inventado', outro, `outro${VISTO}`]) for (const campos of [{ id_token }, { error: 'access_denied' }]) {
+    const r = await devolver(new URLSearchParams({ ...campos, state: estadoDe() }), { cookie }); assert.equal(r.status, 400, cookie); assert.equal(r.headers.get('location'), null); assert.doesNotMatch(await r.text(), /painel\.exemplo\.com/);
+  }
+  assert.equal((await devolver(new URLSearchParams({ id_token, state: estadoDe() }), { cookie: `x=1; ${VISTO}` })).status, 303);
 });
 
 test('o token de um painel não chega a outro, nem o de outra entrada, nem com o state mexido', async () => {
-  const recusada = async (campos, nome) => { const r = await postar('/google/retorno', new URLSearchParams(campos)); assert.equal(r.status, 400, nome); assert.equal(r.headers.get('location'), null, nome); };
+  const recusada = async (campos, nome) => { const r = await devolver(new URLSearchParams(campos)); assert.equal(r.status, 400, nome); assert.equal(r.headers.get('location'), null, nome); };
   await recusada({ id_token: token({ nonce: nonce(`https://vitima.com${FIM}`) }), state: estadoDe() }, 'pedido direto ao Google para o painel B, entregue no A');
   await recusada({ id_token: token({ nonce: nonce(PAINEL, 'x'.repeat(43)) }), state: estadoDe() }, 'outro desafio');
   for (const dados of [{}, { nonce: null }, { nonce: [nonce(PAINEL)] }]) await recusada({ id_token: token(dados), state: estadoDe() }, JSON.stringify(dados));
@@ -95,8 +109,8 @@ test('o token de um painel não chega a outro, nem o de outra entrada, nem com o
   const bom = token({ nonce: nonce(PAINEL) });
   for (const volta of RUINS) { await recusada({ id_token: token({ nonce: nonce(volta) }), state: estadoDe({ volta }) }, volta); await recusada({ error: 'access_denied', state: estadoDe({ volta }) }, volta); }
   for (const state of ['', 'x', '%%%', b64('não é json'), b64('null'), b64('[]'), b64('"x"'), estadoDe({ estado: 'curto' }), estadoDe({ desafio: 1 }), estadoDe({ mais: 1 }), b64({ volta: PAINEL, estado: ESTADO }), 'A'.repeat(2000)]) await recusada({ id_token: bom, state }, state.slice(0, 40));
-  assert.equal((await postar('/google/retorno', JSON.stringify({ id_token: bom, state: estadoDe() }), { 'content-type': 'application/json' })).status, 400);
-  assert.equal((await postar('/google/retorno', `${new URLSearchParams({ id_token: bom, state: estadoDe() })}&x=${'a'.repeat(20_000)}`)).status, 400);
+  assert.equal((await devolver(JSON.stringify({ id_token: bom, state: estadoDe() }), { 'content-type': 'application/json' })).status, 400);
+  assert.equal((await devolver(`${new URLSearchParams({ id_token: bom, state: estadoDe() })}&x=${'a'.repeat(20_000)}`)).status, 400);
 });
 
 test('a volta por GET nunca redireciona: o que estivesse depois do # iria junto', async () => {
@@ -106,7 +120,7 @@ test('a volta por GET nunca redireciona: o que estivesse depois do # iria junto'
 });
 
 test('toda resposta leva os cabeçalhos duros, e nenhuma página tem script', async () => {
-  const respostas = [await ir(), await ir({ volta: PAINEL }), await ir({ volta: 'x' }), await postar('/google', ida({ volta: PAINEL }), { origin: ENTRAR }), await postar('/google/retorno', new URLSearchParams({ error: 'x', state: estadoDe() })), await atender(new Request(`${ENTRAR}/nada`))];
+  const respostas = [await ir(), await ir({ volta: PAINEL }), await ir({ volta: 'x' }), await postar('/google', ida({ volta: PAINEL }), { origin: ENTRAR }), await devolver(new URLSearchParams({ error: 'x', state: estadoDe() })), await postar('/google/retorno', new URLSearchParams({ error: 'x', state: estadoDe() })), await atender(new Request(`${ENTRAR}/nada`))];
   for (const r of respostas) {
     assert.match(r.headers.get('content-security-policy'), /default-src 'none'.*form-action 'self'.*frame-ancestors 'none'/); assert.equal(r.headers.get('cache-control'), 'no-store'); assert.equal(r.headers.get('referrer-policy'), 'no-referrer'); assert.equal(r.headers.get('x-frame-options'), 'DENY'); assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
     assert.doesNotMatch(await r.text(), /<script|javascript:|\son\w+=/i);

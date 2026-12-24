@@ -79,12 +79,13 @@ export function criarEntrar({ cliente, google = GOOGLE }) {
     return url.href;
   }
 
-  // A ida. Um painel na internet que este navegador ainda não viu diz antes quem é: senão uma página qualquer usaria o nosso nome no
-  // Google para saber o email de quem passa.
+  // Um painel na internet que este navegador ainda não viu diz antes quem é: senão uma página qualquer usaria o nosso nome no Google
+  // para saber o email de quem passa. Vale na ida e de novo na volta, porque o link do Google qualquer um sabe montar.
+  const visto = async (pedido, url) => LOCAIS.includes(url.hostname) || paineis(pedido).includes(await marcaDe(url));
   async function ir(pedido, aqui) {
     const campos = aqui.searchParams, idioma = idiomaDe(campos.get('idioma'), pedido), ida = lerIda(Object.fromEntries(campos));
     if (!ida) return pagina(400, paginaDeErro(idioma));
-    if (!LOCAIS.includes(ida.url.hostname) && !paineis(pedido).includes(await marcaDe(ida.url))) return pagina(200, paginaDoPainel(idioma, ida));
+    if (!await visto(pedido, ida.url)) return pagina(200, paginaDoPainel(idioma, ida));
     return irPara(302, await enderecoDoGoogle(aqui, ida));
   }
   // O sim da pessoa. Só vale vindo do botão da nossa página: outro site não consegue mandar este POST por ela.
@@ -93,14 +94,15 @@ export function criarEntrar({ cliente, google = GOOGLE }) {
     const campos = nossa ? await lerFormulario(pedido) : null, idioma = idiomaDe(campos?.get('idioma'), pedido), ida = campos && lerIda(Object.fromEntries(campos));
     if (!ida) return pagina(nossa ? 400 : 403, paginaDeErro(idioma));
     const marca = await marcaDe(ida.url), vistos = [marca, ...paineis(pedido).filter((m) => m !== marca)].slice(0, MAX_PAINEIS);
+    // SameSite=None: a volta do Google é um POST de outro site, e o Lax ficaria de fora dela.
     // A CSP do formulário vale também para onde ele redireciona: quem leva ao Google é a página.
-    return pagina(200, paginaDeIda(idioma, await enderecoDoGoogle(aqui, ida)), { 'Set-Cookie': `${COOKIE}=${vistos.join('.')}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${UM_ANO_S}` });
+    return pagina(200, paginaDeIda(idioma, await enderecoDoGoogle(aqui, ida)), { 'Set-Cookie': `${COOKIE}=${vistos.join('.')}; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=${UM_ANO_S}` });
   }
   // A volta. O token só segue para o painel para o qual foi pedido: o nonce, assinado pelo Google, é a conta do endereço dele. Vai depois
   // do #, que não chega a registro nem a Referer.
   async function voltar(pedido) {
     const campos = await lerFormulario(pedido), ida = campos && lerState(campos.get('state')), idioma = idiomaDe(null, pedido);
-    if (!ida) return pagina(400, paginaDeErro(idioma));
+    if (!ida || !await visto(pedido, ida.url)) return pagina(400, paginaDeErro(idioma));
     const entregar = (dados) => irPara(303, `${ida.volta}#${new URLSearchParams({ ...dados, estado: ida.estado })}`);
     if (campos.has('error')) return entregar({ erro: campos.get('error') === 'access_denied' ? 'cancelou' : 'falhou' });
     const token = campos.get('id_token') ?? '';

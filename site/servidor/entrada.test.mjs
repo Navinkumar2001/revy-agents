@@ -52,7 +52,7 @@ async function subir(t, env = {}) {
     const { pathname, search, searchParams } = new URL(ida), host = `127.0.0.1:${entrar}`, pagina = await pedir(entrar, pathname + search); assert.equal(pagina.status, 200, 'pergunta se é este painel');
     const sim = await pedir(entrar, '/google', { metodo: 'POST', cabecalhos: { 'content-type': FORM, origin: `http://${host}` }, corpo: searchParams.toString() });
     const noGoogle = new URL(doHtml(sim.texto)); assert.equal(noGoogle.origin, 'https://accounts.google.com');
-    const volta = await pedir(entrar, '/google/retorno', { metodo: 'POST', cabecalhos: { 'content-type': FORM, origin: 'https://accounts.google.com' }, corpo: new URLSearchParams(google.responder(noGoogle.searchParams)).toString() });
+    const volta = await pedir(entrar, '/google/retorno', { metodo: 'POST', cabecalhos: { 'content-type': FORM, origin: 'https://accounts.google.com', cookie: pote(sim.cookies, '__Host-paineis') }, corpo: new URLSearchParams(google.responder(noGoogle.searchParams)).toString() });
     if (volta.status !== 303) return volta;
     const url = new URL(volta.vai); assert.equal(url.origin + url.pathname, RETORNO); assert.equal(url.search, '');
     return Object.fromEntries(new URLSearchParams(url.hash.slice(1)));
@@ -145,7 +145,7 @@ test('token falso não faz o painel conferir assinatura sem parar', async (t) =>
 test('ligar pede a senha e a mesma pessoa na volta', async (t) => {
   const p = await subir(t), ana = await p.dentro(), bia = await p.dentro('bia', 'senha-da-bia-123');
   for (const senha of ['errada', undefined]) { const r = await ana.post('/api/perfil/google', { senha }); assert.equal(r.status, 400); assert.match(JSON.parse(r.texto).erro, /senha atual não confere/); assert.equal(r.cookies.length, 0); }
-  // A ida da Ana, com a sessão da Bia (ou sem sessão) na volta, não liga nada.
+  // A ida da Ana, com a sessão da Bia (ou sem sessão) na volta, não liga nada. Vencida, quem segue dentro volta ao perfil.
   for (const sessao of [bia.cookie, '']) { const r = await ana.post('/api/perfil/google', { senha: SENHA }); assert.equal((await p.voltar(JSON.parse(r.texto).url, r.cookies, {}, sessao)).vai, '/perfil?google=falhou'); }
   assert.equal((await ana.perfil()).email, null);
   // A mesma conta Google não abre dois perfis.

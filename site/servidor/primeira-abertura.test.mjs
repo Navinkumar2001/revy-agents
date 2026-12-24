@@ -20,7 +20,7 @@ const COMECAR = '/entrar/comecar', SENHA = 'senha-da-ana-123';
 const semSessao = (r, status) => { assert.equal(r.status, status, r.texto.slice(0, 160)); assert.ok(!pote(r.cookies, 'painel_sessao'), 'sem sessão'); };
 const doHtml = (html) => /http-equiv="refresh" content="0;url=([^"]+)"/.exec(html)?.[1].replace(/&#38;|&amp;/g, '&');
 const cru = (porta, caminho, { metodo = 'GET', cabecalhos = {}, corpo } = {}) => new Promise((ok, falha) => {
-  const r = request({ host: '127.0.0.1', port: porta, path: caminho, method: metodo, headers: cabecalhos }, (res) => { let texto = ''; res.on('data', (d) => { texto += d; }); res.on('end', () => ok({ status: res.statusCode, vai: res.headers.location, texto })); }); r.on('error', falha); r.end(corpo);
+  const r = request({ host: '127.0.0.1', port: porta, path: caminho, method: metodo, headers: cabecalhos }, (res) => { let texto = ''; res.on('data', (d) => { texto += d; }); res.on('end', () => ok({ status: res.statusCode, vai: res.headers.location, cookies: res.headers['set-cookie'] ?? [], texto })); }); r.on('error', falha); r.end(corpo);
 });
 
 async function subir(t, { env = {}, google = true, ...o } = {}) {
@@ -31,8 +31,8 @@ async function subir(t, { env = {}, google = true, ...o } = {}) {
   // Do endereço do meio até o que volta depois do #. De fora, a página que confirma o painel vem antes.
   p.passear = async (ida) => {
     const u = new URL(ida), r = await cru(meio, u.pathname + u.search), form = { 'content-type': 'application/x-www-form-urlencoded' };
-    const noGoogle = new URL(r.vai ?? doHtml((await cru(meio, '/google', { metodo: 'POST', cabecalhos: { ...form, origin: `http://127.0.0.1:${meio}` }, corpo: u.searchParams.toString() })).texto));
-    const volta = await cru(meio, '/google/retorno', { metodo: 'POST', cabecalhos: form, corpo: new URLSearchParams(g.responder(noGoogle.searchParams)).toString() }); assert.equal(volta.status, 303);
+    const sim = r.vai ? null : await cru(meio, '/google', { metodo: 'POST', cabecalhos: { ...form, origin: `http://127.0.0.1:${meio}` }, corpo: u.searchParams.toString() }), noGoogle = new URL(r.vai ?? doHtml(sim.texto));
+    const volta = await cru(meio, '/google/retorno', { metodo: 'POST', cabecalhos: { ...form, cookie: sim ? pote(sim.cookies, '__Host-paineis') : '' }, corpo: new URLSearchParams(g.responder(noGoogle.searchParams)).toString() }); assert.equal(volta.status, 303);
     return Object.fromEntries(new URLSearchParams(new URL(volta.vai).hash.slice(1)));
   };
   p.voltar = (campos, ida, cookie = '', por = p.pedir) => p.formulario(por, '/entrar/google/retorno', campos, { cookie: [pote(ida.cookies, 'painel_google'), cookie].filter(Boolean).join('; ') });
@@ -112,6 +112,52 @@ test('criar conta no servidor com o Google: o código é conferido na saída e n
   assert.deepEqual(rs.map((r) => r.status).sort(), [303, 409]); assert.match(rs.find((r) => r.status === 409).texto, /já tem conta/); assert.equal(Object.keys(lerGoogle(p.raiz).contas).length, 1);
   assert.equal(rs.find((r) => r.status === 303).vai, '/'); assert.equal((await p.fora('/', { cabecalhos: { cookie: pote(rs.find((r) => r.status === 303).cookies, 'painel_sessao') } })).status, 200);
   assert.equal((await p.fora('/entrar/criar')).status, 404); assert.equal((await p.ir(null, { codigo }, p.fora)).cookies.some((c) => /criar/.test(Buffer.from(c.split('=')[1], 'base64url').toString())), false, 'com conta o código não vale mais nada');
+});
+
+// Quem demora no Google, ou pega o painel reiniciando, volta para a tela de onde saiu, com o botão.
+test('a ida que venceu devolve cada um à sua tela', async (t) => {
+  const venceu = (r) => { semSessao(r, 400); assert.match(r.texto, /Essa entrada venceu/); assert.match(r.texto, /Continuar com Google/); };
+  for (const supervisor of ['desktop', 'docker']) {
+    const p = await subir(t, { supervisor }), cookie = supervisor === 'desktop' ? await p.sessao() : pote((await p.trocar(await p.doRoot('bilhete', randomBytes(32).toString('base64url')))).cookies, 'painel_sessao');
+    const ida = await p.ir(cookie), trazido = await p.passear(doHtml(ida.texto)); p.relogio.agora += 11 * MINUTO;
+    const r = await p.voltar(trazido, ida, cookie); venceu(r); assert.match(r.texto, /id="agora-nao"/, supervisor); assert.ok(semConta(p.raiz));
+  }
+  const s = await subir(t, { supervisor: 'docker', env: { PAINEL_DOMINIO: DOMINIO } }), ida = await s.ir(null, { codigo: await s.codigo() }, s.fora), trazido = await s.passear(doHtml(ida.texto)); s.relogio.agora += 11 * MINUTO;
+  const r = await s.voltar(trazido, ida, '', s.fora); venceu(r); assert.match(r.texto, /id="codigo"/);
+  const q = await subir(t, { senha: SENHA }), dentro = pote((await q.formulario(q.pedir, '/entrar', { usuario: 'ana', senha: SENHA })).cookies, 'painel_sessao'), ana = await q.dentro(dentro);
+  const l = await ana.post('/api/perfil/google', { senha: SENHA }), dele = await q.passear(l.d.url); q.relogio.agora += 11 * MINUTO;
+  assert.equal((await q.voltar(dele, l, dentro)).vai, '/perfil?google=falhou'); assert.deepEqual(lerGoogle(q.raiz).contas, {});
+});
+
+test('a conta criada com o Google derruba as sessões de antes dela', async (t) => {
+  const p = await subir(t), velha = await p.sessao(), cookie = await p.sessao(), r = await p.contaDoGoogle(cookie); assert.equal(r.status, 303);
+  for (const c of [velha, cookie]) assert.equal((await p.pedir('/api/perfil', { cabecalhos: { cookie: c } })).status, 401);
+  assert.equal((await p.pedir('/api/perfil', { cabecalhos: { cookie: pote(r.cookies, 'painel_sessao') } })).status, 200);
+});
+
+test('ligar pelo app não vale mais se a senha mudou no meio', async (t) => {
+  for (const mudar of [false, true]) {
+    const p = await subir(t, { senha: SENHA }), ana = await p.dentro(pote((await p.formulario(p.pedir, '/entrar', { usuario: 'ana', senha: SENHA })).cookies, 'painel_sessao'));
+    const l = await ana.post('/api/perfil/google', { senha: SENHA, app_porta: '45678', app_prova: 'a'.repeat(64) }), u = new URL(l.d.ir);
+    const ida = await p.formulario(p.pedir, u.pathname, Object.fromEntries(new URLSearchParams(u.hash.slice(1)))), trazido = await p.passear(doHtml(ida.texto));
+    if (mudar) definirSenha(p.raiz, 'ana', 'senha-trocada-456');
+    await p.voltar(trazido, ida); assert.deepEqual(Object.keys(lerGoogle(p.raiz).contas), mudar ? [] : ['ana']);
+  }
+});
+
+// O endereço de volta é o do painel: um programa desta máquina não consegue pedir a volta para a porta dele.
+test('o Google só volta para a porta do painel, ou para a de fora do Docker', async (t) => {
+  const p = await subir(t, { env: { REVY_PORTA: '9000' } }), porta = p.s.address().port; ligarGoogle(p.raiz, 'ana', CONTA);
+  const volta = async (host) => { const { vai } = await p.pedir('/entrar/google', { host }); return vai && URL.canParse(vai) ? new URL(new URL(vai).searchParams.get('volta')).host : null; };
+  for (const host of [`localhost:${porta}`, `127.0.0.1:${porta}`, 'localhost:9000']) assert.equal(await volta(host), host);
+  for (const host of ['localhost:9999', '127.0.0.1:1', 'localhost']) assert.equal(await volta(host), null, host);
+});
+
+test('com o Google desligado depois de a conta nascer nele, ninguém manda entrar com o Google', async (t) => {
+  const p = await subir(t, { google: false }); ligarGoogle(p.raiz, 'ana', CONTA);
+  const ana = await p.entrar(); p.relogio.agora += 6 * MINUTO; const r = await ana.post('/api/perfil/senha', { nova: SENHA });
+  assert.equal(r.status, 403); assert.doesNotMatch(r.d.erro, /Google/); assert.match(r.d.erro, /perto do relógio/);
+  assert.equal((await (await p.entrar()).post('/api/perfil/senha', { nova: SENHA })).status, 200);
 });
 
 test('uma conta com senha criada no meio da ida ao Google ganha', async (t) => {

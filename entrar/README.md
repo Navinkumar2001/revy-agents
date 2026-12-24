@@ -17,10 +17,15 @@ o painel. A única coisa que fica é um cookie no navegador dela, com um resumo 
 2. O Worker confere o endereço de volta: `https`, ou `http` só em `localhost`, `127.0.0.1` e `[::1]`, com esse caminho exato. Se o painel
    está na internet e este navegador ainda não o viu, mostra **Entrar em painel.exemplo.com** e espera um clique. Depois manda ao
    Google, com `nonce = sha256(volta + "\n" + desafio)`.
-3. O Google devolve o token por POST em `/google/retorno`. O Worker confere tudo de novo e só entrega se o `nonce` do token é o daquele
+3. O Google devolve o token por POST em `/google/retorno`. O Worker confere tudo de novo, inclusive se este navegador já confirmou o
+   painel, e só entrega se o `nonce` do token é o daquele
    painel. A entrega vai depois do `#`, que não chega a registro nem a `Referer`.
 4. O painel confere a assinatura do Google, para quem o token foi feito, a hora, o `nonce` e o cookie
-   (`site/servidor/id-token.mjs`, `site/servidor/google-login.mjs`). Este Worker não consegue forjar uma entrada.
+   (`site/servidor/id-token.mjs`, `site/servidor/google-login.mjs`). O Worker não consegue assinar um token.
+
+Ainda assim, quem tomar este endereço fica no meio do caminho: pode trocar o pedido de uma pessoa que está entrando pelo dele, e abrir o
+painel dela. A conta da Cloudflare, o DNS do domínio e o cliente no Google guardam a porta de todas as instalações que usam o endereço:
+ligue a verificação em duas etapas nos três.
 
 `/` e `/privacidade` levam ao site e à política de privacidade: são os links que o Google pede para mostrar na tela dele.
 

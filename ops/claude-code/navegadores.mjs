@@ -7,6 +7,7 @@ import { portaDoGateway } from "../comum/portas.mjs";
 import { perfilNavegador } from "../conexoes/navegador-mcp.mjs";
 import { noApp } from "../conexoes/navegador-local.mjs";
 import { VARIAVEL_LIMPO } from "../conexoes/navegador-trava.mjs";
+import { configDoGoogle } from "../../site/servidor/google-login.mjs";
 
 export const NAVEGADORES = Object.freeze([
   Object.freeze({ id: "nenhum", nome: "nenhum" }),
@@ -50,13 +51,14 @@ export const portaDoPc = (env = process.env) => lerPorta(env.NAVEGADOR_PC_PORTA,
 export const portaCdpVps = (env = process.env) => lerPorta(env.NAVEGADOR_VPS_CDP_PORTA, PORTA_CDP_PADRAO);
 
 // O Chromium do MCP roda fora do sandbox do Claude Code: bloqueia painel (nesta máquina e no domínio público), gateway e noVNC.
+// E o endereço do "Continuar com Google": com a conta da pessoa aberta nele, seria um jeito de entrar no painel por ela.
 // O Playwright casa origem exata (esquema + host + porta) e não olha redirecionamento: a trava completa é a
 // ops/conexoes/navegador-trava.mjs, que lê esta mesma lista e entra em todo navegador por argsDaTrava.
 export function origensBloqueadas(env = process.env) {
   const painel = Number(env.PAINEL_PORT) || PORTA_PAINEL_PADRAO;
   return [...new Set([painel, portaDoGateway(env), 6080])]
     .flatMap(p => [`http://127.0.0.1:${p}`, `http://localhost:${p}`, `http://[::1]:${p}`, `http://0.0.0.0:${p}`])
-    .concat(dominioDoPainel(env)).join(";");
+    .concat(dominioDoPainel(env), configDoGoogle(env)?.entrada ?? []).join(";");
 }
 function dominioDoPainel(env) {
   const d = String(env.PAINEL_DOMINIO ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");

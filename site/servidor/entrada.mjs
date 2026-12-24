@@ -38,7 +38,7 @@ const caixaDoComando = (comando) => `<div class="codigo"><code>${comando}</code>
 // `semConta()`: a instalação não tem senha nem Google. `bilhetes` e `codigos`: bilhete.mjs (sem `codigos`, não se cria conta com
 // código). `primeiraVez()`: a instalação é no computador da pessoa, não tem conta, e ela ainda não disse se quer uma.
 // `exigirRecente(sessao, pessoa)`: lança se a sessão não entrou há pouco. `paginas`: as telas para onde se pode ir depois.
-export function criarEntrada({ raiz, publica, env, google, limites, aparelhos, entrar, abrirSessao, versao, semConta, bilhetes, codigos = null, dono, primeiraVez = () => false, noComputador = false, exigirRecente = () => {}, paginas = {} }) {
+export function criarEntrada({ raiz, publica, env, google, limites, aparelhos, entrar, abrirSessao, versao, semConta, bilhetes, codigos = null, dono, marcaDe = () => null, derrubar = () => {}, primeiraVez = () => false, noComputador = false, exigirRecente = () => {}, paginas = {} }) {
   const noApp = env.BRAIN_SUPERVISOR === 'desktop';
   const contasLigadas = () => { try { return lerGoogle(raiz).contas; } catch (e) { console.error(`Painel: ${e.message}`); return {}; } };
   // O botão só aparece se ele leva a algum lugar. Para criar a conta basta o Google e um endereço para onde ele volte; para entrar,
@@ -184,7 +184,7 @@ export function criarEntrada({ raiz, publica, env, google, limites, aparelhos, e
     } else if (c.aberta && podeGoogle(c.origem()) && noComputador && semConta()) {
       const pessoa = c.pessoaDaSessao();
       try { exigirRecente(c.sessao, pessoa); } catch (e) { if (!e.status) throw e; return recusar(e, 'entrar-comecar.html'); }
-      ida = { intencao: 'comecar', pessoa, para: destino(c) };
+      ida = { intencao: 'comecar', pessoa, marca: marcaDe(pessoa), para: destino(c) };
     } else if (temGoogle(c.origem())) ida = { intencao: 'entrar' };
     else return app ? c.json(400, { erro: SEM_GOOGLE }) : c.ir(303, '/entrar');
     if (app) return c.json(200, { ir: enderecoDoPasse(google, c.origem(), { ...ida, app }) });
@@ -206,8 +206,9 @@ export function criarEntrada({ raiz, publica, env, google, limites, aparelhos, e
     c.resposta.setHeader('Set-Cookie', limpar);
     if (!daNossaPagina(c)) return c.terminar(403, 'Origem não permitida.');
     const campos = new URLSearchParams(await c.corpo(16384)), regra = limites.google(c.ip());
-    // `de`: a ida, quando se sabe qual era.
-    const recusar = (status, texto, de = {}) => {
+    // `ida`: quando se sabe qual era. Vencida, ou de antes de o painel reiniciar, vale o que a pessoa tem aberto: a tela de onde ela saiu.
+    const recusar = (status, texto, ida = {}) => {
+      const de = { ...ida, intencao: ida.intencao ?? (c.aberta ? (semConta() ? 'comecar' : 'ligar') : podeCriar() ? 'criar' : 'entrar') };
       const [arquivo, caminho] = de.app ? ['entrar-pronto.html', '/entrar'] : (de.intencao === 'criar' && !podeCriar()) || (de.intencao === 'comecar' && !(c.aberta && semConta())) ? TELA_DE.entrar : TELA_DE[de.intencao] ?? TELA_DE.entrar;
       if (de.intencao === 'ligar' && !de.app) return c.ir(303, `/perfil?google=${status === 409 ? 'ocupada' : de.relogio ? 'relogio' : 'falhou'}`);
       return mostrar({ ...c, caminho, consulta: '' }, arquivo === 'entrar.html' ? porta() : arquivo, status, texto);
@@ -227,12 +228,15 @@ export function criarEntrada({ raiz, publica, env, google, limites, aparelhos, e
     let pessoa, para = '/';
     // Da conferência até o disco nada espera: de duas voltas juntas, só uma cria a conta.
     try {
-      if (['ligar', 'comecar'].includes(intencao) && !app && (!c.aberta || c.pessoaDaSessao() !== r.pessoa)) throw erro(403, 'Entre de novo e tente outra vez.');
+      // Pelo app não há sessão aqui para conferir: a marca diz se a senha segue a mesma de quando a pessoa pediu.
+      if (['ligar', 'comecar'].includes(intencao) && (app ? r.marca !== marcaDe(r.pessoa) : !c.aberta || c.pessoaDaSessao() !== r.pessoa)) throw erro(403, 'Entre de novo e tente outra vez.');
       if (intencao === 'ligar') { pessoa = r.pessoa; ligarGoogle(raiz, pessoa, conta); para = '/perfil?google=ligado'; }
       else if (intencao === 'comecar') { pessoa = r.pessoa; criarContaComGoogle(raiz, pessoa, conta); para = r.para; }
       else if (intencao === 'criar') { pessoa = dono(); if (!pessoa) throw erro(503, SEM_DONO); criarContaComGoogle(raiz, pessoa, conta); }
       else { pessoa = quemEntraComGoogle(raiz, conta.sub); if (!pessoa) throw erro(403, 'Essa conta do Google não abre este painel.'); }
     } catch (e) { if (!e.status) throw e; return recusar(e.status, e.message, r); }
+    // Como na conta com senha: o que estava aberto antes de haver conta não segue valendo.
+    if (['criar', 'comecar'].includes(intencao)) derrubar(pessoa);
     if (app) return noApp({ bilhete: bilhetes.novoDoApp({ pessoa, prova: app.prova, para }) });
     if (intencao === 'ligar') return c.ir(303, para);
     c.fecharSessao();
@@ -288,8 +292,8 @@ export function criarEntrada({ raiz, publica, env, google, limites, aparelhos, e
 // O endereço que o app abre no navegador do computador. O passe vai depois do #: não chega a registro nenhum.
 const enderecoDoPasse = (google, origem, ida) => `${origem}${PELO_APP}#passe=${google.passe(ida)}`;
 // Começar a ligar a conta, de dentro do painel (Meu perfil): o endereço do Google e o cookie da volta. Pelo app, o endereço do passe.
-export function comecarALigar({ google, origem, pessoa, publico, idioma, app = null }) {
-  if (app) return { ir: enderecoDoPasse(google, origem, { intencao: 'ligar', pessoa, app }) };
+export function comecarALigar({ google, origem, pessoa, marca, publico, idioma, app = null }) {
+  if (app) return { ir: enderecoDoPasse(google, origem, { intencao: 'ligar', pessoa, marca, app }) };
   const { url, cookie } = google.comecar({ volta: origem + RETORNO_GOOGLE, idioma, intencao: 'ligar', pessoa });
   return { url, cookie: `${COOKIE_GOOGLE}=${cookie}; HttpOnly; SameSite=Lax; Path=${CAMINHO_GOOGLE}; Max-Age=${VALIDADE_MS / 1000}${publico ? '; Secure' : ''}` };
 }

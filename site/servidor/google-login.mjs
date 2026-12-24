@@ -1,6 +1,6 @@
 // A ida e a volta do "Continuar com Google". Ninguém cria nada no Google Cloud: o cliente é um só, nosso, e a volta dele passa por um
 // endereço nosso (o Worker da pasta entrar/), que a entrega ao painel certo sem guardar nada. Quem confere se é verdade é este painel,
-// pela assinatura do Google (id-token.mjs): nem o Worker consegue forjar uma entrada.
+// pela assinatura do Google (id-token.mjs). O Worker não assina nada, mas está no meio: quem o tomar pode trocar uma entrada por outra.
 // O que se espera na volta viaja num cookie assinado, só do navegador que começou: nada fica na memória do servidor, então pedido de
 // estranho não a enche. A chave da assinatura nasce com o processo; se o painel reiniciar no meio, é só clicar de novo.
 import { createHash, createHmac, randomBytes } from 'node:crypto';
@@ -48,20 +48,20 @@ export function criarGoogleLogin({ config = () => configDoGoogle(), agora = () =
     return true;
   }
 
-  // `ida`: { intencao, pessoa, para, app }. intencao: 'entrar', 'ligar' (Meu perfil, com a pessoa da sessão), 'comecar' (a primeira conta,
+  // `ida`: { intencao, pessoa, marca, para, app }. intencao: 'entrar', 'ligar' (Meu perfil, com a pessoa da sessão), 'comecar' (a primeira conta,
   // no computador da pessoa, também com sessão) ou 'criar' (a primeira conta num servidor, com o código já conferido).
   // Devolve o endereço para onde o navegador vai e o valor do cookie.
-  function comecar({ volta, idioma = 'pt', intencao, pessoa = null, para = null, app = null }) {
+  function comecar({ volta, idioma = 'pt', intencao, pessoa = null, marca = null, para = null, app = null }) {
     const estado = novo(), desafio = novo(), url = new URL('/google', config().entrada);
     for (const [k, v] of Object.entries({ volta, estado, desafio, idioma })) url.searchParams.set(k, v);
-    return { url: url.href, cookie: selar('ida', { estado, desafio, volta, intencao, pessoa, para, app, validade: agora() + VALIDADE_MS }) };
+    return { url: url.href, cookie: selar('ida', { estado, desafio, volta, intencao, pessoa, marca, para, app, validade: agora() + VALIDADE_MS }) };
   }
 
   // A volta. `conta` é null quando a pessoa desistiu na tela do Google. O erro leva junto a ida, para a tela saber de onde ela veio.
   async function terminar({ volta, cookie, estado, idToken, falha }) {
     const ida = abrir('ida', cookie);
     if (!ida || !igual(estado, ida.estado) || ida.volta !== volta) throw erro(400, 'Essa entrada venceu. Clique no botão do Google de novo.');
-    const de = { intencao: ida.intencao, pessoa: ida.pessoa, para: ida.para, app: ida.app };
+    const de = { intencao: ida.intencao, pessoa: ida.pessoa, marca: ida.marca, para: ida.para, app: ida.app };
     if (falha === 'cancelou') return { ...de, conta: null };
     const falhou = (texto, motivo, relogio = false) => Object.assign(erro(502, texto), { ...de, motivo, relogio });
     if (falha) throw falhou('O Google não confirmou a sua conta. Tente de novo.', 'o Google recusou o pedido');

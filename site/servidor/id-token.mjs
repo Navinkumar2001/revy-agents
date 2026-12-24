@@ -37,7 +37,7 @@ function criarChaves({ agora, buscar }) {
   const renovar = () => (lendo ??= ler().finally(() => { lendo = null; }));
   return async (kid) => {
     if (agora() >= vence) await renovar();
-    if (!chaves.has(kid) && agora() - lidas >= MINUTO) await renovar();
+    if (!chaves.has(kid) && Math.abs(agora() - lidas) >= MINUTO) await renovar();
     return chaves.get(kid) ?? null;
   };
 }

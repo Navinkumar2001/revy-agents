@@ -85,6 +85,7 @@ test("conta criada com o Google: a linha não fala de senha, que não existe", a
   const ws = join(pasta(t), "brain"), dono = await prepararWorkspace(ws, { env: {}, senhaDoBanco: "x" });
   criarContaComGoogle(ws, dono, { sub: "1234567890", email: "ana@exemplo.com" });
   assert.deepEqual(primeiraEntrada(ws, { dono, porta: "9000" }), { linhas: ["para entrar, use o Continuar com Google em http://localhost:9000   (sem ele: docker compose exec -u root revy revy entrar)"], provas: {} });
+  assert.deepEqual(primeiraEntrada(ws, { dono, google: false }).linhas, ["para entrar: docker compose exec -u root revy revy entrar"], "com o Google desligado depois");
   const [linha] = primeiraEntrada(ws, { dono, dominio: "painel.exemplo.com" }).linhas; assert.match(linha, / em https:\/\/painel\.exemplo\.com   \(/);
   assert.match(noIdioma("en", linha), /^to sign in, use Continue with Google at https:\/\/painel\.exemplo\.com   \(without it: /);
 });
