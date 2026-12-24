@@ -51,8 +51,8 @@ function cenario(t, { imagem = PUBLICADA, baixada = "nova", parada = "", falha =
 }
 
 test("sem REVY_IDIOMA no .env o script fala inglês", (t) => {
-  assert.match(cenario(t, { idioma: null }).rodar().saida, /Revy updated/);
-  assert.match(cenario(t, { idioma: null, parada: "1" }).rodar().saida, /Revy is stopped; nothing was changed/);
+  assert.match(cenario(t, { idioma: null }).rodar().saida, /Revy Agents updated/);
+  assert.match(cenario(t, { idioma: null, parada: "1" }).rodar().saida, /Revy Agents is stopped; nothing was changed/);
 });
 
 const SOBE = "compose up -d --wait --wait-timeout 600", BACKUP = "compose exec -T revy revy backup";
@@ -62,7 +62,7 @@ test("versão nova: traz o código e a imagem, guarda um backup, sobe e só ent�
   assert.equal(r.status, 0, r.saida);
   assert.equal(c.compose(), "versao 2");
   assert.deepEqual(r.mudou, ["compose pull -q", BACKUP, SOBE, "image rm sha256:velha"]);
-  assert.match(r.saida, /atualizada/);
+  assert.match(r.saida, /atualizado/);
 });
 
 test("sem imagem nova: aplica o compose.yml, sem backup", (t) => {
@@ -88,7 +88,7 @@ test("a Revy parada por quem manda nela continua parada", (t) => {
   assert.equal(r.status, 0, r.saida);
   assert.deepEqual(r.mudou, []);
   assert.equal(c.compose(), "versao 1");
-  assert.match(r.saida, /parada/);
+  assert.match(r.saida, /parado/);
 });
 
 test("sem backup não atualiza", (t) => {

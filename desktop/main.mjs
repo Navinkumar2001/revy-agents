@@ -1,4 +1,4 @@
-// App de desktop da Revy, com dois modos.
+// App de desktop do Revy Agents, com dois modos.
 // A: uma janela para o painel que roda no servidor (VPS). As telas vêm do servidor.
 // B: tudo neste computador. O app cria o workspace, sobe o Postgres embutido e os serviços do motor como filhos e
 //    abre o painel local. Fechar a janela esconde; Sair desliga os serviços e, por último, o banco (local/modo-local.mjs).
@@ -109,7 +109,7 @@ function ligarAtualizacao() {
       const corpo = atualizacao.acao === "baixar"
         ? `Saiu a versão ${versao}. Baixe pelo botão no pé da barra.`
         : `A versão ${versao} está pronta. Reinicie pelo botão no pé da barra.`;
-      const n = new Notification({ title: "Revy", body: tx(corpo), icon: icone() });
+      const n = new Notification({ title: "Revy Agents", body: tx(corpo), icon: icone() });
       n.on("click", () => mostrar());
       n.show();
     },
@@ -119,9 +119,9 @@ function ligarAtualizacao() {
 // "Procurar atualização" da bandeja: confere na hora e diz o que achou (achando, baixa e avisa como sempre).
 async function procurarAtualizacao() {
   const achou = await atualizacao.conferir();
-  const corpo = { ultima: `A Revy já está na versão mais nova (${app.getVersion()}).`, erro: "Não consegui procurar atualização agora. Confira a internet e tente de novo.", nova: atualizacao.pronta ? null : `Achei a versão ${atualizacao.baixando}. Baixando; aviso quando estiver pronta.` }[achou];
+  const corpo = { ultima: `O Revy Agents já está na versão mais nova (${app.getVersion()}).`, erro: "Não consegui procurar atualização agora. Confira a internet e tente de novo.", nova: atualizacao.pronta ? null : `Achei a versão ${atualizacao.baixando}. Baixando; aviso quando estiver pronta.` }[achou];
   if (!corpo || !Notification.isSupported()) return;
-  const n = new Notification({ title: "Revy", body: tx(corpo), icon: icone() });
+  const n = new Notification({ title: "Revy Agents", body: tx(corpo), icon: icone() });
   n.on("click", () => mostrar());
   n.show();
 }
@@ -157,7 +157,7 @@ async function instalarAtualizacao() {
   } catch (e) { // só no Mac: a troca do Revy.app falhou e ele voltou ao que era
     saindo = false;
     registrar(`atualização: ${e.message}`);
-    dialog.showErrorBox(tx("Atualização"), tx(`Não deu para trocar a versão da Revy: ${e.message}\n\nEla segue na versão atual. A versão nova está em ${PAGINA_DO_RELEASE}`));
+    dialog.showErrorBox(tx("Atualização"), tx(`Não deu para trocar a versão do Revy Agents: ${e.message}\n\nEle segue na versão atual. A versão nova está em ${PAGINA_DO_RELEASE}`));
   }
 }
 
@@ -203,7 +203,7 @@ async function conversaNaTela() {
 
 function mostrarAviso(origem, aviso) {
   if (!Notification.isSupported()) return;
-  const n = new Notification({ title: String(aviso.titulo ?? "Revy").slice(0, 80), body: String(aviso.corpo ?? "").slice(0, 300), icon: icone(), silent: false });
+  const n = new Notification({ title: String(aviso.titulo ?? "Revy Agents").slice(0, 80), body: String(aviso.corpo ?? "").slice(0, 300), icon: icone(), silent: false });
   n.on("click", () => { mostrar(); janela.loadURL(enderecoDoAviso(origem, aviso.url)); });
   n.show();
 }
@@ -218,7 +218,7 @@ function criarJanela() {
     minWidth: 380,
     minHeight: 500,
     show: false,
-    title: "Revy",
+    title: "Revy Agents",
     icon: icone(),
     autoHideMenuBar: true,
     backgroundColor: "#111111",
@@ -242,7 +242,7 @@ function criarJanela() {
     e.preventDefault();
     janela.hide();
     if (process.platform === "win32" && !lerConfig().avisouBandeja) {
-      bandeja?.displayBalloon({ iconType: "info", title: tx("A Revy continua aberta"), content: tx("Ela fica aqui perto do relógio. Ctrl+Alt+R abre de volta.") });
+      bandeja?.displayBalloon({ iconType: "info", title: tx("O Revy Agents continua aberto"), content: tx("Ele fica aqui perto do relógio. Ctrl+Alt+R abre de volta.") });
       gravarConfig({ avisouBandeja: true });
     }
   });
@@ -416,7 +416,7 @@ ipcMain.handle("revy:comecar-local", async (_e, dados) => {
   }
   return { ok: true };
 });
-// "Abrir a Revy" da tela do Desenvolvedor: volta ao passo do GitHub quando ela veio das Configurações.
+// "Abrir o Revy Agents" da tela do Desenvolvedor: volta ao passo do GitHub quando ela veio das Configurações.
 let voltarAoPasso = null;
 ipcMain.handle("revy:abrir-painel", () => {
   gravarConfig({ conectarVisto: true });
@@ -510,14 +510,14 @@ function abreNoLogin() {
 
 function criarBandeja() {
   bandeja = new Tray(icone(process.platform === "darwin" ? 18 : 32));
-  bandeja.setToolTip("Revy");
+  bandeja.setToolTip("Revy Agents");
   bandeja.on("click", mostrar);
   montarMenu();
 }
 
 function montarMenu() {
   bandeja.setContextMenu(Menu.buildFromTemplate(menuEm([
-    { label: "Abrir a Revy", accelerator: ATALHO, click: mostrar },
+    { label: "Abrir o Revy Agents", accelerator: ATALHO, click: mostrar },
     { label: "Recarregar", click: () => { mostrar(); janela.webContents.reloadIgnoringCache(); } },
     ...(lerConfig().modo === "local" && temModoLocal(process.platform)
       ? [

@@ -40,7 +40,7 @@ const leituras = {
 const csrf = csrfDaRede, emLista = (l) => new Intl.ListFormat(locale).format(l);
 
 function naoExiste(texto) {
-  document.title = tx('Configurar agente · Revy');
+  document.title = tx('Configurar agente · Revy Agents');
   raiz.innerHTML = txHtml`<div class="nao-existe"><p>${escapar(texto)}</p><a class="cf-bt" href="/">Voltar para a Equipe</a></div>`;
 }
 const confere = (agentes, opcoes) => {
@@ -259,7 +259,7 @@ function receberTexto(a) {
   pintarBarra();
 }
 function pintarNome() {
-  document.title = tx`Configurar ${agente.nome} · Revy`;
+  document.title = tx`Configurar ${agente.nome} · Revy Agents`;
   $('t-config').textContent = tx`Configurar ${agente.nome}`; $('t-config').classList.toggle('longo', agente.nome.length > 18);
   const b = $('apagar-abrir'); if (b) { b.setAttribute('aria-label', tx`Apagar ${agente.nome}`); b.title = tx`Apagar ${agente.nome}`; }
 }

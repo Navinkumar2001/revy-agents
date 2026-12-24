@@ -8,6 +8,7 @@ import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
 import { definirTecnico } from '/preferencias.mjs';
 import { PERSONAGENS, mostrarPersonagem } from '/personagens.mjs';
 import { enquadrar } from '/enquadrar.mjs';
+import { montarGoogle } from '/perfil-google.mjs';
 const $ = id => document.getElementById(id);
 let perfil = null;
 
@@ -19,6 +20,7 @@ async function pedir(rota, corpo) {
   if (!r.ok) throw new Error(d.erro || tx('Não foi possível salvar. Tente de novo.'));
   return d;
 }
+const google = montarGoogle({ pedir, avisar: mostrarAviso });
 function msg(id, texto, erro) { $(id).textContent = texto; $(id).classList.toggle('erro', !!erro); }
 
 function pintar(versao) {
@@ -30,6 +32,7 @@ function pintar(versao) {
   $('senha-minimo').textContent = tx`Pelo menos ${perfil.minSenha} letras ou números.`;
   pintarCompanhia();
   pintarTelegram();
+  google.pintar(perfil.google);
   $('sobre-abrir').hidden = perfil.papel !== 'dono';
 }
 

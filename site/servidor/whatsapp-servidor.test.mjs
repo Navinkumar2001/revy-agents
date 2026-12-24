@@ -88,7 +88,7 @@ test('o menu não tem o item da Prospecção; a página /whatsapp continua abert
   assert.equal(pg.status, 200);
   const html = await pg.text();
   // A página tem o nome que o item tinha: Prospecção, não "WhatsApp" (que é o canal da Revy).
-  assert.match(html, /<title>Prospecção · Revy<\/title>/); assert.match(html, /<h1>Prospecção<\/h1>/);
+  assert.match(html, /<title>Prospecção · Revy Agents<\/title>/); assert.match(html, /<h1>Prospecção<\/h1>/);
   await gravar(relativo.pessoas, { ana: {} });
   const colab = await (await fetch(url + '/projetos', { headers: { cookie } })).text();
   assert.ok(!colab.includes('href="/whatsapp"')); assert.ok(!colab.includes('href="/vps"'));

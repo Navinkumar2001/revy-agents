@@ -90,7 +90,7 @@ test('memória: a estante tem o caderno da pessoa, o da Revy e só o de quem est
   assert.equal(new URL(r.p.url()).search, '?agente=financas');
   assert.equal(await r.p.locator('#cad-titulo').innerText(), 'Finanças');
   assert.equal(await r.p.locator('.capa[aria-current=page] strong').innerText(), 'Finanças');
-  assert.equal(await r.p.title(), 'Finanças · Memória · Revy');
+  assert.equal(await r.p.title(), 'Finanças · Memória · Revy Agents');
   assert.deepEqual(await r.p.locator('.caderno .mem-texto').allTextContents(), ['mostra a tabela antes do resumo', 'fecha o mês no dia 28, não no dia 30']);
   await r.p.waitForFunction(() => { const i = document.querySelector('.cad-bicho'); return i?.complete && i.naturalWidth > 0; }, null, { timeout: 5000 });
   await foto(r.p, 'caderno-financas-1440-claro.png');

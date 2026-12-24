@@ -164,7 +164,7 @@ export function despejarBanco({ container = containerDoBanco(lerCliente()), tmp 
   return guardarDump(rodar(["exec", container, "pg_dump", "-U", "brain", "-d", "brain", ...OPCOES_DO_DUMP]), tmp);
 }
 
-const LEIA_ME = `Backups da Revy: um por dia, com o banco, as conversas, os arquivos e as chaves dela.
+const LEIA_ME = `Backups do Revy Agents: um por dia, com o banco, as conversas, os arquivos e as chaves dele.
 
 Eles ficam neste computador: se o disco quebrar, vão junto. Copie os arquivos .gbb de vez em quando para um pendrive ou
 para a sua nuvem. Eles são cifrados e só abrem com a chave BACKUP_CHAVE, que está no arquivo .env da pasta da Revy.
@@ -172,7 +172,7 @@ Guarde essa chave em outro lugar (um gerenciador de senhas serve). Sem ela, o ba
 
 --
 
-Revy backups: one a day, with her database, conversations, files and keys.
+Revy Agents backups: one a day, with its database, conversations, files and keys.
 
 They live on this computer: if the disk fails, they go with it. Now and then, copy the .gbb files to a USB drive or to your
 cloud. They are encrypted and open only with the BACKUP_CHAVE key, which is in the .env file of Revy's folder. Keep that

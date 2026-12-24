@@ -10,12 +10,12 @@ async function pintar() {
   $("baixar-navegador").hidden = e.navegador;
   if (e.navegador) msg("msg-navegador", "Pronto. O QA usa este navegador.", "ok");
   $("estado-node").textContent = RevyTextos.traduzir("pronto");
-  $("texto-node").textContent = RevyTextos.traduzir(`A Revy já traz Node ${e.node.versao}, npm ${e.node.npm} e git ${e.node.git} para rodar os testes dos seus projetos.`);
+  $("texto-node").textContent = RevyTextos.traduzir(`O Revy Agents já traz Node ${e.node.versao}, npm ${e.node.npm} e git ${e.node.git} para rodar os testes dos seus projetos.`);
 }
 
 $("entrar-github").addEventListener("click", async () => {
   $("entrar-github").disabled = true;
-  msg("msg-github", "Preparando (na primeira vez a Revy baixa o GitHub CLI, uns 15 MB)…");
+  msg("msg-github", "Preparando (na primeira vez o Revy Agents baixa o GitHub CLI, uns 15 MB)…");
   const r = await window.revy.devGithub();
   $("entrar-github").disabled = false;
   $("caixa-codigo").hidden = true;

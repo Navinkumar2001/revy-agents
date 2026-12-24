@@ -261,7 +261,7 @@ test('colaborador com "agir sem aprovação": a ficha lista, só para ler, o que
   assert.deepEqual(await linhas.locator('.res').allTextContents(), ['Esperando a pessoa', 'Confirmou']);
   assert.match(await linhas.first().textContent(), /pela Revy/);
   assert.equal(await p.locator('#sozinha button:not(#sozinha-atualizar)').count(), 0, 'só leitura: sem Aceitar nem Recusar');
-  assert.match(await p.locator('#agir-explica').textContent(), /scripts que rodam um programa no computador onde a Revy está/);
+  assert.match(await p.locator('#agir-explica').textContent(), /scripts que rodam um programa no computador onde o Revy Agents está/);
   const dono = await subir(t, { pessoa: 'chefe', aba: 'atividade', aprovacoes, pessoas });
   assert.equal(await dono.locator('#sozinha').isVisible(), false);
 });

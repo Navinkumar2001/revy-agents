@@ -1,4 +1,4 @@
-# A Revy num container. Guia: docs/docker.md
+# O Revy Agents num container. Guia: docs/docker.md
 # O binário da imagem oficial traz uma permissão de arquivo (abrir porta baixa) que um container sem privilégio se recusa a
 # executar, e de que o Docker não precisa. Copiar a tira.
 FROM caddy:2.11.9-alpine AS caddy
@@ -16,7 +16,7 @@ RUN apt-get update \
  && curl -fsSL -o /usr/share/keyrings/github-cli.gpg https://cli.github.com/packages/githubcli-archive-keyring.gpg \
  && echo "deb [signed-by=/usr/share/keyrings/github-cli.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
  && apt-get update \
- && apt-get install -y --no-install-recommends gh git jq novnc postgresql-client-16 procps python3 ripgrep tzdata websockify x11vnc xvfb \
+ && apt-get install -y --no-install-recommends gh git jq novnc postgresql-client-16 procps python3 python3-venv ripgrep tzdata websockify x11vnc xvfb \
  && mkdir -p -m 1777 /tmp/.X11-unix \
  && rm -rf /var/lib/apt/lists/*
 

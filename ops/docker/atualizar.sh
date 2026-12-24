@@ -18,18 +18,18 @@ dizer() { fala "$1" "$2"; }
 atualizar() {
   container=$(docker compose ps -q revy) || parar "o Docker não respondeu; nada mudou" \
       "Docker did not answer; nothing changed"
-  if [ -z "$container" ]; then dizer "a Revy está parada; não mexi em nada" \
-      "Revy is stopped; nothing was changed"; exit 0; fi
+  if [ -z "$container" ]; then dizer "o Revy Agents está parado; não mexi em nada" \
+      "Revy Agents is stopped; nothing was changed"; exit 0; fi
   antes=$(docker inspect -f '{{.Image}}' "$container")
 
   git pull -q --ff-only || parar "não consegui trazer o código novo; nada mudou. Se você editou arquivos do motor, veja com git status" \
       "couldn't bring the new code; nothing changed. If you edited files in the engine, check with git status"
 
   imagem=$(docker compose config --images preparar)
-  if [ "$imagem" = revy:local ]; then docker compose build -q || parar "a imagem nova não montou; a Revy segue na versão de antes" \
-      "the new image did not build; Revy stays on the previous version"
-  else docker compose pull -q || parar "não baixei a imagem nova; a Revy segue na versão de antes" \
-      "couldn't download the new image; Revy stays on the previous version"; fi
+  if [ "$imagem" = revy:local ]; then docker compose build -q || parar "a imagem nova não montou; o Revy Agents segue na versão de antes" \
+      "the new image did not build; Revy Agents stays on the previous version"
+  else docker compose pull -q || parar "não baixei a imagem nova; o Revy Agents segue na versão de antes" \
+      "couldn't download the new image; Revy Agents stays on the previous version"; fi
   depois=$(docker image inspect -f '{{.Id}}' "$imagem")
 
   # As migrações do banco só andam para a frente: a volta é este backup.
@@ -38,16 +38,16 @@ atualizar() {
     dizer "a versão de agora não está respondendo: sigo sem backup novo, e o último continua guardado" \
       "the current version is not answering: continuing without a new backup; the last one is still kept"
   elif [ "$antes" != "$depois" ]; then
-    docker compose exec -T revy revy backup || parar "o backup falhou, então não atualizei; a Revy segue na versão de antes" \
-      "the backup failed, so nothing was updated; Revy stays on the previous version"
+    docker compose exec -T revy revy backup || parar "o backup falhou, então não atualizei; o Revy Agents segue na versão de antes" \
+      "the backup failed, so nothing was updated; Revy Agents stays on the previous version"
   fi
-  docker compose up -d --wait --wait-timeout 600 || parar "a Revy não ficou de pé depois da atualização; veja: docker compose logs revy" \
-      "Revy did not come up after the update; see: docker compose logs revy"
+  docker compose up -d --wait --wait-timeout 600 || parar "o Revy Agents não ficou de pé depois da atualização; veja: docker compose logs revy" \
+      "Revy Agents did not come up after the update; see: docker compose logs revy"
   if [ "$antes" = "$depois" ]; then dizer "já estava na última versão" \
       "already on the latest version"; exit 0; fi
   docker image rm "$antes" > /dev/null 2>&1 || true # outra instalação nesta máquina pode estar usando
-  dizer "Revy atualizada" \
-      "Revy updated"
+  dizer "Revy Agents atualizado" \
+      "Revy Agents updated"
   exit 0
 }
 atualizar

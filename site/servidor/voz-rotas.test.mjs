@@ -361,7 +361,7 @@ test('fixa: perfil/voz desligada: a rota é o 404 de rota desconhecida e o GET d
   assert.deepEqual(await cru(await ana.post('/api/perfil/voz', AJUSTE)), inexistente);
   const perfil = await (await ana.get('/api/perfil')).json();
   // `ajustes` só aparece quando a página Ajustes existe.
-  assert.deepEqual(Object.keys(perfil).filter((k) => k !== 'ajustes').sort(), ['csrf', 'escolhas', 'foto', 'fuso', 'id', 'idioma', 'minSenha', 'nome', 'papel', 'tecnico', 'telegram', 'temSenha']);
+  assert.deepEqual(Object.keys(perfil).filter((k) => k !== 'ajustes').sort(), ['csrf', 'escolhas', 'foto', 'fuso', 'google', 'id', 'idioma', 'minSenha', 'nome', 'papel', 'tecnico', 'telegram', 'temSenha']);
   assert.ok(!('voz' in JSON.parse(await readFile(join(raiz, 'config', 'cliente.json'), 'utf8'))));
 });
 

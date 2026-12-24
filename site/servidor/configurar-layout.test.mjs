@@ -184,7 +184,7 @@ test('fechar a aba com texto por salvar: o navegador pergunta; sem mudança, nã
   assert.equal(perguntas, 1);
 });
 
-const TERMINAL = 'Este agente tem terminal. Pelo terminal ele pode tudo na máquina onde a Revy roda, sem exceção e sem perguntar: gastar, apagar, trocar senhas e mudar esta própria escolha.';
+const TERMINAL = 'Este agente tem terminal. Pelo terminal ele pode tudo na máquina onde o Revy Agents roda, sem exceção e sem perguntar: gastar, apagar, trocar senhas e mudar esta própria escolha.';
 test('Age sozinho: a dica diz o perigo e a pergunta usa o nome do agente; o parágrafo do terminal só em quem tem', com, async (t) => {
   const { p, abrir } = await montarTela(t);
   for (const [id, nome, terminal] of [['revy', 'Revy', false], ['financas', 'Finanças', false], ['desenvolvedor', 'Desenvolvedor', true]]) {

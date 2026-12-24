@@ -49,7 +49,7 @@ test('saúde: tudo funcionando', async t => {
 test('saúde: agente fora do ar deixa o Telegram sem informação', async t => {
   const s = await saude(t, { buscar: caido });
   assert.deepEqual(resumoDe(s).slice(0, 2), [
-    ['agente', 'problema', 'Fora do ar. Se não voltar em alguns minutos, reinicie a Revy.'],
+    ['agente', 'problema', 'Fora do ar. Se não voltar em alguns minutos, reinicie o Revy Agents.'],
     ['telegram', 'sem-informacao', 'Sem informação'],
   ]);
   assert.equal(s.estado, 'problema');
@@ -70,7 +70,7 @@ test('saúde: agente iniciando ou com outra parte falhando fica em atenção', a
   for (const buscar of [falhando(), falhando('startup-sidecars')]) {
     const s = await saude(t, { buscar });
     assert.deepEqual(resumoDe(s).slice(0, 2), [
-      ['agente', 'atencao', 'Iniciando ou instável. Se continuar assim, reinicie a Revy.'],
+      ['agente', 'atencao', 'Iniciando ou instável. Se continuar assim, reinicie o Revy Agents.'],
       ['telegram', 'sem-informacao', 'Sem informação'],
     ]);
     assert.equal(s.estado, 'atencao');
@@ -85,7 +85,7 @@ test('saúde: agente iniciando ou com outra parte falhando fica em atenção', a
 
 test('saúde: rotinas paradas mostram desde quando, no horário de São Paulo', async t => {
   const s = await saude(t, { haMin: 45 });
-  assert.deepEqual(resumoDe(s)[2], ['rotinas', 'problema', 'Paradas desde 10/10, 11:15. Reinicie a Revy.']);
+  assert.deepEqual(resumoDe(s)[2], ['rotinas', 'problema', 'Paradas desde 10/10, 11:15. Reinicie o Revy Agents.']);
   assert.equal(s.resumo, 'Atenção: 1 problema');
 });
 

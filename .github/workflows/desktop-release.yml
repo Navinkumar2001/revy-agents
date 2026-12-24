@@ -141,13 +141,13 @@ jobs:
           cat > notas.md <<EOF
           **Windows:** baixe \`Revy-${V}-instalador.exe\`. Na primeira vez o Windows mostra "O Windows protegeu o computador": clique em "Mais informações" e "Executar assim mesmo".
 
-          **Mac:** baixe \`Revy-${V}-arm64-mac.dmg\` (Mac com chip Apple, M1 em diante) ou \`Revy-${V}-x64-mac.dmg\` (Mac com Intel), abra e arraste a Revy para Aplicativos. O app não é assinado pela Apple, então na primeira abertura:
-          - macOS 14 ou anterior: clique com o botão direito na Revy, em Aplicativos, e escolha "Abrir", depois "Abrir" de novo.
+          **Mac:** baixe \`Revy-${V}-arm64-mac.dmg\` (Mac com chip Apple, M1 em diante) ou \`Revy-${V}-x64-mac.dmg\` (Mac com Intel), abra e arraste o app Revy para Aplicativos. O app não é assinado pela Apple, então na primeira abertura:
+          - macOS 14 ou anterior: clique com o botão direito no app Revy, em Aplicativos, e escolha "Abrir", depois "Abrir" de novo.
           - macOS 15 ou mais novo: abra uma vez (ele recusa), vá em Ajustes do Sistema > Privacidade e Segurança e clique em "Abrir Mesmo Assim".
 
           Depois disso o app se atualiza sozinho nos dois.
 
-          O arquivo \`Revy-${V}-codigo-fonte-de-terceiros.tar\` é o código-fonte do Git, do bash e dos outros programas livres que vão no instalador do Windows. Você não precisa dele para usar a Revy.
+          O arquivo \`Revy-${V}-codigo-fonte-de-terceiros.tar\` é o código-fonte do Git, do bash e dos outros programas livres que vão no instalador do Windows. Você não precisa dele para usar o Revy Agents.
 
           ---
 
@@ -155,5 +155,5 @@ jobs:
 
           [Code signing policy](https://github.com/gacherubini/revy#code-signing-policy) · [Privacy policy](https://github.com/gacherubini/revy/blob/main/PRIVACY.md) · [Source code](https://github.com/gacherubini/revy)
           EOF
-          gh release create "v${V}" saida/* --repo "${REPO_DOS_INSTALADORES}" --draft --title "Revy ${V}" --notes-file notas.md
+          gh release create "v${V}" saida/* --repo "${REPO_DOS_INSTALADORES}" --draft --title "Revy Agents ${V}" --notes-file notas.md
           gh release edit "v${V}" --repo "${REPO_DOS_INSTALADORES}" --draft=false --latest

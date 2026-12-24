@@ -1050,7 +1050,9 @@ test("Dev discorda de R2: trava sem checagem; decidirAchado descartar grava em d
   assert.equal(voltaDecisao.contarProgresso, false);
 
   await rodada(m);
-  assert.deepEqual(etapasDe(m), ["dev", "review", "dev", "dev", "review", "qa"]);
+  assert.deepEqual(etapasDe(m), ["dev", "review", "dev", "dev", "review"]);
+  await rodada(m); // o R3, que é leve, ainda vai ao Dev uma vez
+  assert.deepEqual(etapasDe(m).slice(5), ["dev", "review", "qa"]);
   assert.match(m.chamadas[3].texto, /O dono decidiu sobre os achados:\n- R2 \(src\/a\.mjs:12 — falta tratar o arquivo vazio\): descartado; não corrija\. já coberto pelo teste x$/);
   assert.match(m.chamadas[4].texto, /não repita: R2 \[blocking\] src\/a\.mjs:12 — falta tratar o arquivo vazio\./);
   const fim = await lerCard(banco, card.numero);

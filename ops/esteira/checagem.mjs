@@ -1,6 +1,7 @@
 // Roda o comando de checagem do repo depois de cada volta do Dev. Teto de tempo: passou, mata a árvore e conta como falha.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { ambienteDoFilho } from "../claude-code/ambiente.mjs";
 import { portaoPadrao } from "../claude-code/ciclo.mjs";
 import { FALTOU_MEMORIA, comandoNoEscopo } from "../claude-code/escopos.mjs";
@@ -105,6 +106,14 @@ function rodarComando(comando, { cwd, env, limiteMs, sinal, coletor = null, marc
   });
 }
 
+// O `python3 -m venv .venv` que falhou por falta do ensurepip: o mesmo preparo, com o ambiente feito pelo venv-sem-pip.py. Senão, null.
+const VENV_SEM_PIP = fileURLToPath(new URL("./venv-sem-pip.py", import.meta.url));
+export function preparoSemEnsurepip(preparo, saida) {
+  if (!/ensurepip is not\s+available/i.test(saida ?? "")) return null;
+  const outro = String(preparo).replace(/^(python3?) -m venv (?=(?:--system-site-packages )?\.venv && )/, (_, py) => `${py} '${VENV_SEM_PIP.replaceAll("'", "'\\''")}' `);
+  return outro === preparo ? null : outro;
+}
+
 // `banco` (bancoDaChecagem): vai só ao comando dos testes, nunca ao preparo, que roda script de pacote de fora.
 export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_000, ambiente = {}, banco = null, sinal, marca = null, aoProcesso = null, escopo = {} }) {
   const env = { ...ambienteDoFilho(process.env), ...ambienteDasFerramentas(), ...ambiente };
@@ -118,7 +127,14 @@ export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_
     // `fase` diz onde quebrou: a falha do preparo (npm ci) nunca é comparada com a base.
     const fase = comando === preparo && comando !== checagem ? "preparo" : "checagem";
     const coletor = fase === "checagem" ? coletorDeFalhas() : null;
-    const r = await rodarComando(comando, { cwd, env: fase === "checagem" && banco ? { ...env, [VARIAVEL]: banco } : env, limiteMs: fimEm - Date.now(), sinal, coletor, marca, aoProcesso, escopo });
+    const rodar = (c) => rodarComando(c, { cwd, env: fase === "checagem" && banco ? { ...env, [VARIAVEL]: banco } : env, limiteMs: fimEm - Date.now(), sinal, coletor, marca, aoProcesso, escopo });
+    let r = await rodar(comando);
+    const semPip = fase === "preparo" && r.codigo !== 0 && !r.abortado && !r.passou && preparoSemEnsurepip(comando, r.saida);
+    if (semPip) {
+      // Também não deu (sem internet, Python antigo): vale a primeira falha, que diz ao dono o que instalar.
+      const outra = await rodar(semPip);
+      if (outra.codigo === 0 || outra.abortado || outra.passou || outra.semMemoria) r = outra;
+    }
     r.saida = semSenha(r.saida);
     if (r.abortado) return { ok: false, saida: INTERROMPIDA, assinatura: INTERROMPIDA, interrompida: true };
     if (r.passou) return { ok: false, saida: `${acumulado}${r.saida}\n${TEMPO_ESGOTADO}`.trim().slice(-MAX_SAIDA), assinatura: TEMPO_ESGOTADO, fase };

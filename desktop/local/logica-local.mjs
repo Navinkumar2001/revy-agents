@@ -8,7 +8,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // O formulário da primeira abertura. Devolve { ok, erros: { campo: frase } }.
 export function conferirPrimeiraAbertura({ nome, email, senha, confirmacao, pasta } = {}) {
   const erros = {};
-  if (!String(nome ?? "").trim()) erros.nome = "Diga seu nome: ele vai nos registros da Revy.";
+  if (!String(nome ?? "").trim()) erros.nome = "Diga seu nome: ele vai nos registros do Revy Agents.";
   if (!EMAIL.test(String(email ?? "").trim())) erros.email = "Confira o e-mail.";
   if (String(senha ?? "").length < MIN_SENHA) erros.senha = `A senha precisa de pelo menos ${MIN_SENHA} caracteres.`;
   else if (senha !== confirmacao) erros.confirmacao = "As duas senhas não batem.";

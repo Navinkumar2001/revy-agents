@@ -1,6 +1,6 @@
 ---
 name: revy-painel
-description: Painel da Revy, monocromático, temas escuro e claro.
+description: Painel do Revy Agents, monocromático, temas escuro e claro.
 colors:
   # Fonte da verdade: site/publico/revy-tokens.css (cópia da marca). Valores do tema escuro; claro em [data-theme=light].
   bg: "#0A0A0A"
@@ -62,7 +62,7 @@ components:
     rounded: "{rounded.universe}"
 ---
 
-# Design System: painel da Revy
+# Design System: painel do Revy Agents
 
 ## Overview
 
@@ -135,6 +135,10 @@ A barra lateral é um arquivo só (`trilho.html`), encaixado pelo servidor em to
 ### Buttons
 
 Controles escuros, borda fina e foco gelo externo (2px). Ação principal na cor de ação com texto branco. Seletores (vistas do mapa, Markdown / Alterações / Editar) são segmentos em monoespaçada maiúscula, com o ativo na cor de ação. Texto e `aria-pressed` ou `aria-current` acompanham a seleção.
+
+### Entrar (24 dez 2026)
+
+A porta do painel tem duas metades: a cena amarela (`#ffe28c`, o personagem da lâmpada sobre um círculo `#ffd44f`, uma frase curta) e o formulário, sempre escuro, em qualquer tema. No celular a cena vira uma faixa em cima. Só há um botão branco: "Entrar com Google" quando ele existe, e "Entrar" quando não existe. Google e senha têm a mesma largura e a mesma altura, com "ou" no meio. O olho mostra a senha; "Esqueci minha senha" fica na linha do rótulo e leva ao comando da instalação, porque não há email de recuperação. O erro aparece em cima do formulário e não diz se o usuário existe.
 
 ### Perfil e linha de ajuste (23 dez 2026)
 

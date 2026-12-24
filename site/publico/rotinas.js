@@ -230,7 +230,7 @@ function mostrar() {
   $('lista').hidden = Boolean(aberta); $('rotina').hidden = !aberta;
   detalhe = null; rascunho = null; $('erro').hidden = true;
   if (!aberta) {
-    document.title = tx('Rotinas · Revy');
+    document.title = tx('Rotinas · Revy Agents');
     desenharLista();
     (foco && document.querySelector(`[data-foco="${foco}"]`))?.focus({ preventScroll: true });
     return;
@@ -262,7 +262,7 @@ const mudou = (r) => Boolean(rascunho && r.editavel && (rascunho.hora !== r.edit
 
 function desenharRotina() {
   const r = rotinaDe(aberta), a = agenteDe(r), evento = Boolean(eventoDe(r.id));
-  document.title = `${r.nome} · Revy`;
+  document.title = `${r.nome} · Revy Agents`;
   $('nome').textContent = r.nome;
   $('cena').className = `rt-cena cor-${a.personagem}`; $('cena').toggleAttribute('data-desligada', !r.ligada);
   mostrarPersonagem($('boneco'), a.personagem);

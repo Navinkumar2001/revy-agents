@@ -947,3 +947,9 @@ test("instalação em inglês: nenhuma etapa manda falar português, e as seçõ
   const p = pasta(); writeFileSync(join(p, "spec.md"), spec);
   assert.deepEqual(pronta("produto", p), { ok: true });
 });
+
+test("QA: critério que só vale em parte é fail, e a dúvida do próprio teste tem limite", () => {
+  const pedido = pedidoDaEtapa({ card: { numero: 1, titulo: "T", pedido: "x", nivel: "normal", tela: true }, etapa: "qa", pasta: "/tmp/p", comandos: {} });
+  assert.match(pedido, /só vale em parte é `\[fail\]`/);
+  assert.match(pedido, /se a falha é da app ou do seu próprio teste/);
+});

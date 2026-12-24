@@ -21,7 +21,7 @@ const FOTOS = process.env.VOZ_FOTOS;
 const T = Date.parse('2026-11-11T15:00:00Z'); // a hora do servidor de teste
 const GOOGLE = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 // A linha que o dono lê; o técnico (variável, .env, gateway) vai no "Detalhes" fechado, para quem instalou.
-const NAO_PRONTA = 'A voz ainda não está pronta. Avise quem instalou a Revy.';
+const NAO_PRONTA = 'A voz ainda não está pronta. Avise quem instalou o Revy Agents.';
 const FALTA_CHAVE = 'Falta a chave do Gemini (GEMINI_API_KEY) no .env do servidor. Depois de colocar, reinicie o gateway e o painel.';
 const ID_PEDIDO = 'a1b2c3d4e5f60718';
 const TITULO = 'Responder o e-mail “Cronograma do Projeto Alfa”';

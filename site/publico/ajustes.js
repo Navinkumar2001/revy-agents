@@ -50,7 +50,7 @@ async function geral(lugar) {
     + linha(selo('letra', 'roxo'), tx('Tamanho do texto'), tx('Do chat e do menu, neste navegador.'), passoDoTexto(), { classe: 'larga' })
     + (p.voz ? '<div id="aj-voz-lugar"></div>' : '')
     + linha(selo('codigo', 'ciano'), tx('Detalhes técnicos'), tx('Mostra as ferramentas, os tokens e o custo por trás de cada resposta e de cada card.'), chave('tecnico', p.tecnico === true, tx('Detalhes técnicos')))
-    + (typeof noLogin === 'boolean' ? linha(selo('pc', 'verde'), tx('Abrir quando o computador ligar'), tx('A Revy começa em segundo plano quando você liga o computador.'), chave('login', noLogin, tx('Abrir quando o computador ligar'))) : ''), { classe: 'aj-geral' });
+    + (typeof noLogin === 'boolean' ? linha(selo('pc', 'verde'), tx('Abrir quando o computador ligar'), tx('O Revy Agents começa em segundo plano quando você liga o computador.'), chave('login', noLogin, tx('Abrir quando o computador ligar'))) : ''), { classe: 'aj-geral' });
   if (p.voz) {
     const { montarVoz } = await import('/voz-perfil.js');
     const marcador = $('aj-voz-lugar');
@@ -149,7 +149,7 @@ async function skills(lugar) {
 
 // ---- Atualizações ----
 function atualizacoes(lugar) {
-  lugar.innerHTML = cartao(linha(selo('volta', 'amarelo'), tx('Versão do painel'), tx`Você está usando a ${S.dados.versao}. Quando sai uma nova, a Revy avisa.`, botao('versao', tx('Procurar versão nova'))));
+  lugar.innerHTML = cartao(linha(selo('volta', 'amarelo'), tx('Versão do painel'), tx`Você está usando a ${S.dados.versao}. Quando sai uma nova, o Revy Agents avisa.`, botao('versao', tx('Procurar versão nova'))));
 }
 
 async function monitor(lugar) {

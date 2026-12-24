@@ -69,15 +69,15 @@ function desenhar(estado) {
     msg.textContent = 'Só o dono do painel vê o WhatsApp da prospecção.'; dica(null);
   } else if (estado?.erro === 'sem-token') {
     estadoDaPilula('Não configurada', 'fora');
-    msg.textContent = 'O painel ainda não foi ligado à prospecção. Avise quem instalou a Revy.';
-    dica(['Defina ', { codigo: 'PROSPECCAO_TOKEN' }, ' nos dois arquivos .env (o da Revy e o do serviço) e reinicie o painel.']);
+    msg.textContent = 'O painel ainda não foi ligado à prospecção. Avise quem instalou o Revy Agents.';
+    dica(['Defina ', { codigo: 'PROSPECCAO_TOKEN' }, ' nos dois arquivos .env (o do Revy Agents e o do serviço) e reinicie o painel.']);
   } else if (estado?.erro === 'token-invalido') {
     estadoDaPilula('Acesso recusado', 'fora');
-    msg.textContent = 'A prospecção recusou o acesso do painel. Avise quem instalou a Revy.';
+    msg.textContent = 'A prospecção recusou o acesso do painel. Avise quem instalou o Revy Agents.';
     dica(['Confira se ', { codigo: 'PROSPECCAO_TOKEN' }, ' é o mesmo nos dois arquivos .env.']);
   } else {
     estadoDaPilula('Fora do ar', 'fora');
-    msg.textContent = 'A prospecção não respondeu. Avise quem instalou a Revy.';
+    msg.textContent = 'A prospecção não respondeu. Avise quem instalou o Revy Agents.';
     dica(['No servidor: ', { codigo: 'systemctl --user list-units "*prospeccao*"' }]);
   }
   if (parear) { rodada += 1; qr.src = `/api/whatsapp/qr?${rodada}`; qr.hidden = false; }

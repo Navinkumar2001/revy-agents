@@ -41,7 +41,7 @@
 .sb-topo{display:flex;align-items:center;padding:0 0 .55em}
 .sb-marca{flex:none;display:grid;place-items:center;width:var(--sb-cel);height:var(--sb-cel)}
 .sb-marca svg{display:block;width:1.45em;height:1.45em;color:var(--brand);stroke:none}
-.sb-topo b{font:650 1.12em/1 Sora,Manrope,sans-serif;letter-spacing:-.02em}
+.sb-topo b{font:650 1.12em/1 Sora,Manrope,sans-serif;letter-spacing:-.02em;white-space:nowrap}
 .sb .sb-ico{display:grid;place-items:center;width:var(--sb-cel);height:var(--sb-cel);margin-left:auto;border-radius:.65em;color:var(--muted)}
 .sb .sb-ico:hover{background:var(--hover);color:var(--ink)}
 .sb .sb-fechar{display:none}

@@ -28,7 +28,7 @@ import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase
 import { FALTOU_MEMORIA } from "../claude-code/escopos.mjs";
 import { bancoDaChecagem, checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
-import { marcaDoSpec, oQueFalta, faltaAlgo, ultimoFecho } from "./conferencia.mjs";
+import { marcaDoSpec, oQueFalta, faltaAlgo, jaFoiPorLeves, levesDoCommit, ultimoFecho } from "./conferencia.mjs";
 import { fraseDoAviso, linhasDosTestes, naoServeAqui } from "./ferramentas.mjs";
 import { opcaoDoPedido, pedeRepoNovo, tratarRepoNovo } from "./repo-novo.mjs";
 import { ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, esforcosDoCard, nomeDoEsforco, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
@@ -283,7 +283,7 @@ function primeiroParagrafo(texto) {
 // não rodou. `seguranca`: o do seguranca.md, ou null; a PR diz só quantos achados ficaram, sem o texto deles: uma PR pública não
 // pode ensinar onde o código é fraco. `decisoes`: os achados que o dono descartou ({ achado, texto }). `link`: o do card (sem ele, montado do domínio).
 const daSeguranca = (x) => /^S\d/i.test(String(x?.achado ?? ""));
-export function corpoDaPR(card, { spec = "", qa = null, review = null, seguranca = null, decisoes = [], checagem = null, link = "", dominio = "" } = {}) {
+export function corpoDaPR(card, { spec = "", qa = null, review = null, seguranca = null, decisoes = [], checagem = null, link = "", dominio = "", privado = false } = {}) {
   const d = String(dominio ?? "").trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
   const lidoQa = typeof qa === "string" ? lerQa(qa) : null;
   const resumo = lidoQa?.resumo.trim() || primeiroParagrafo(spec) || String(card?.pedido ?? card?.titulo ?? "").trim();
@@ -308,8 +308,10 @@ export function corpoDaPR(card, { spec = "", qa = null, review = null, seguranca
     partes.push(...(leves.length || descartados.length ? [...leves, ...descartados] : ["No findings."]));
   }
   if (typeof seguranca === "string") {
-    const n = lerReview(seguranca, "seguranca").achados.length;
-    partes.push("", "## Security review", "", n ? `No open blocking findings. ${n === 1 ? "1 finding is" : `${n} findings are`} recorded on the card.` : "No findings.");
+    // O texto da falha só vai a repo privado do dono: em repo público ele ensinaria o caminho a qualquer um.
+    const achados = lerReview(seguranca, "seguranca").achados, n = achados.length;
+    if (n && privado) partes.push("", "## Security review", "", "No open blocking findings.", "", ...achados.filter((a) => !a.bloqueante).map((a) => `- ${a.id} ${a.local} — ${a.texto}`));
+    else partes.push("", "## Security review", "", n ? `No open blocking findings. ${n === 1 ? "1 finding is" : `${n} findings are`} recorded on the card.` : "No findings.");
   }
   partes.push("", "## Checks", "", ...linhasDosTestes(checagem));
   const prints = [...new Set((lidoQa?.criterios ?? []).flatMap((c) => c.prints).filter((p) => PRINT.test(p)))];
@@ -435,7 +437,8 @@ function discordanciasDe(resultado, retorno) {
   const casadas = [];
   for (const d of lerDiscordancias(final)) {
     const item = itens.find((i) => String(i?.id ?? "").toUpperCase() === d.achado);
-    if (!item || vistos.has(d.achado)) continue;
+    // Um leve que o Dev deixou de lado não para o card.
+    if (!item || item.bloqueante === false || vistos.has(d.achado)) continue;
     vistos.add(d.achado);
     casadas.push({ achado: d.achado, motivo: d.motivo, local: item.local ?? "", texto: item.texto ?? "" });
   }
@@ -1541,10 +1544,13 @@ export function criarEsteira({
   // fila nessa etapa. `retomar`: os lados que pararam no meio voltam na sessão deles. `daFila`: quem chamou é o despachante.
   async function seguir(card, despacho, entrada, { retomar = false, daFila = false } = {}) {
     if (entrada?.encerrada) return null;
-    const f = await oQueConferir(card, await eventos(banco, card.numero));
+    const lidos = await eventos(banco, card.numero);
+    const f = await oQueConferir(card, lidos);
     if (f.semCommit) return travar(card.numero, "Não consegui ler o commit do worktree do card para conferir o código.", despacho);
     if (f.revisao.length) return abrirOuEsperar(card, f.revisao[0], despacho, entrada, { daFila, retomar, abrir: (o) => iniciarRevisao(card, { ...o, lados: f.revisao, retomar }) });
-    if (f.reprovados.length) return devolverRevisao(card, f.reprovados, despacho);
+    const leves = levesPendentes(card, lidos, f.cabeca);
+    if (f.reprovados.length) return devolverRevisao(card, f.reprovados, leves, despacho);
+    if (leves.length && !jaFoiPorLeves(lidos)) return devolverLeves(card, leves, despacho);
     if (f.qa) return abrirOuEsperar(card, "qa", despacho, entrada, { daFila });
     return abrirPR(card, despacho, entrada);
   }
@@ -1601,6 +1607,7 @@ export function criarEsteira({
       decisoes: decisoesDe(lidos).filter((x) => x.decisao === "descartar"),
       checagem: checagemVerde,
       dominio: painel ? env?.PAINEL_DOMINIO : "",
+      privado: painel === true,
       link: painel ? (linkDoCard(card.conversa, env) ?? "") : "",
     }), segredosPadrao());
     const e = await ciclo.entregarCard({ conversa: card.conversa, titulo: mensagemDeCommit(tituloDaPr(ler("spec.md") ?? "", reservaDoTitulo(card), card.repo)), corpo, ...(cabeca && { cabeca }) });
@@ -1871,11 +1878,33 @@ export function criarEsteira({
     return seguir(dono, despacho, entrada);
   }
 
-  // Uma volta ao Dev com os bloqueantes de todos que reprovaram este commit: conta uma vez nos freios.
-  function devolverRevisao(card, reprovados, despacho) {
+  // Os não bloqueantes deste commit que o dono não descartou.
+  function levesPendentes(card, lidos, cabeca) {
+    const fora = descartadosDe(lidos);
+    return levesDoCommit({ card, lidos, ligadas: ligadasDe(card.agente), cabeca })
+      .map((l) => ({ ...l, itens: semDescartados(l.itens, fora) })).filter((l) => l.itens.length);
+  }
+
+  // A revisão passou, mas deixou leves: o Dev os corrige antes do QA e da PR, uma vez só por entrega. Não conta nos freios (um leve
+  // nunca trava o card), e se o Dev não mudar nada o card segue.
+  async function devolverLeves(card, leves, despacho) {
+    const itens = leves.flatMap((l) => l.itens), conferentes = leves.map((l) => l.etapa);
+    const c = await mudar(banco, card.numero, { etapa: "dev", retomar: false, estado: "na-fila", motivo: null }, { despacho });
+    if (!c) return null;
+    await anotar(card.numero, "volta", { origem: "review", itens, conferentes, soLeves: true, contarProgresso: false });
+    const quem = conferentes.join() === "seguranca" ? "seguranca" : "review";
+    await dizer(card.numero, `${quem}-devolveu`, (quem === "seguranca" ? LINHAS.segurancaDevolveu : LINHAS.reviewDevolveu)(itens.length, true));
+    return c;
+  }
+
+  // Uma volta ao Dev com os bloqueantes de todos que reprovaram este commit: conta uma vez nos freios. Os `leves` vão junto, porque
+  // o Dev já está com o código aberto, mas não pesam no motivo nem nos freios.
+  function devolverRevisao(card, reprovados, leves, despacho) {
     const itens = reprovados.flatMap((r) => r.itens), ids = itens.map((a) => a.id), conferentes = reprovados.map((r) => r.etapa);
     const motivo = `${emLista(conferentes.map((e) => NOME_DA_CONFERENCIA[e]))}: ${ids.length > 1 ? `achados ${emLista(ids)} bloqueantes` : `achado ${ids[0]} bloqueante`}`;
-    return devolver(card, "review", itens, motivo, { despacho }, reprovados.map((r) => assinaturaDaEtapa(r.etapa, r.itens)), { conferentes });
+    const todos = [...itens, ...leves.flatMap((l) => l.itens)];
+    const quem = DA_REVISAO.filter((e) => conferentes.includes(e) || leves.some((l) => l.etapa === e));
+    return devolver(card, "review", todos, motivo, { despacho }, reprovados.map((r) => assinaturaDaEtapa(r.etapa, r.itens)), { conferentes: quem });
   }
 
   // A rede do QA que quer desfazer: o card trava na etapa dev com a volta do QA gravada (o Retomar a leva ao Dev, como

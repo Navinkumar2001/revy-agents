@@ -94,7 +94,7 @@ test('Configurar: Salvar manda só o texto que mudou; a conta que sumiu aparece 
   assert.equal(await p.locator('#salvar').textContent(), 'Salvar');
   await p.locator('#salvar').click();
   await p.waitForFunction(() => document.querySelector('h1')?.textContent === 'Configurar Caixa');
-  assert.equal(await p.title(), 'Configurar Caixa · Revy');
+  assert.equal(await p.title(), 'Configurar Caixa · Revy Agents');
   assert.equal(await p.getByRole('button', { name: 'Apagar Caixa' }).count(), 1);
   assert.deepEqual(partes(posts), [{ conta: 'navegador', ligada: false }, { nome: 'Caixa', faz: 'Cuida do dinheiro e das faturas.' }]);
   assert.ok(posts.every((x) => x.rota !== 'parte' || (x.csrf && x.corpo.id === 'financas')));

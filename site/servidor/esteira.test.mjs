@@ -603,6 +603,23 @@ test('página de prints: sem sessão vai para a entrada, colaborador leva 403 e 
   assert.equal((await fetch(s2.url + '/card/7/prints', { headers: await s2.entrar('gustavo', 'senha-do-gustavo-1') })).status, 404);
 });
 
+test('card: o aviso de testes que não rodaram some quando o QA passa depois; o de uma checagem mais nova fica', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gustavocardoso/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'pr-pronta', etapa: 'qa', volta: 0, conversa: UUID };
+  const falta = (lingua, ferramenta) => ({ lingua, ferramenta });
+  const texto = (l, f) => `Não consegui rodar os testes de ${l}: ${f} não está instalado aqui.`;
+  let lista = [['aviso', { texto: texto('Python', 'python3-venv') }], ['checagem', { ok: true, avisos: [falta('Python', 'python3-venv')] }], ['aviso', { texto: 'outro aviso' }]];
+  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? lista.map(([tipo, dados], i) => ({ id: i + 1, card: 7, quando: `q${i}`, tipo, dados })) : [linha] }) };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const textos = async () => (await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json()).avisos.map((a) => a.texto);
+  assert.deepEqual(await textos(), ['outro aviso', texto('Python', 'python3-venv')]);
+  lista = [...lista, ['qa', { criterios: [] }]];
+  assert.deepEqual(await textos(), ['outro aviso']);
+  lista = [...lista, ['aviso', { texto: texto('Go', 'Go') }], ['checagem', { ok: true, avisos: [falta('Go', 'Go')] }]];
+  assert.deepEqual(await textos(), [texto('Go', 'Go'), 'outro aviso']);
+});
+
 test('card: o texto dos avisos passa pela máscara de segredos', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'fazendo', etapa: 'dev', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };

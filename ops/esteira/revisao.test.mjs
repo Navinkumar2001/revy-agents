@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { evento } from "./cards.mjs";
+import { corpoDaPR } from "./esteira.mjs";
 import { pastaDeTrabalho } from "./pasta.mjs";
 import { criarVagas } from "../claude-code/vagas.mjs";
 import { GB, NADA, S, achado, ate, comBanco, fala, montar, nunca, portao } from "../testes/esteira-de-teste.mjs";
@@ -10,7 +11,7 @@ import { GB, NADA, S, achado, ate, comBanco, fala, montar, nunca, portao } from 
 comBanco("padrão de agente novo: Dev, depois Review e Segurança ao mesmo tempo no mesmo commit, depois QA e PR; o servidor grava os relatórios", async (t, banco) => {
   const p = portao(), abertas = new Set();
   const espera = (txt) => async (o) => { abertas.add(o.etapa); if (abertas.size === 2) p.abrir(); await p.p; return fala(txt); };
-  const m = montar(t, banco, { rodar: { review: espera(`Pronto.\n\n${NADA}`), seguranca: espera("## Findings\n- S1 [non-blocking] src/a.mjs:3 — reforço\n") } });
+  const m = montar(t, banco, { rodar: { review: espera(`Pronto.\n\n${NADA}`), seguranca: espera(NADA) } });
   const c = await m.card();
   await m.rodada();
   assert.equal((await m.ler(c)).estado, "pr-pronta");
@@ -20,12 +21,11 @@ comBanco("padrão de agente novo: Dev, depois Review e Segurança ao mesmo tempo
   assert.notEqual(rev.sessao, seg.sessao);
   assert.match(rev.texto, /A segurança é conferida à parte/);
   assert.match(m.arquivo(c, "review.md"), /^## Findings\nNone\.\n$/);
-  assert.match(m.arquivo(c, "seguranca.md"), /S1 \[non-blocking\]/);
+  assert.match(m.arquivo(c, "seguranca.md"), /^## Findings\nNone\.\n$/);
   assert.deepEqual((await m.tipos(c, "etapa")).slice(1, 3).map((e) => e.commit), ["a000001", "a000001"]);
   assert.equal((await m.tipos(c, "seguranca"))[0].commit, "a000001");
   assert.equal(m.entregas[0].cabeca, "a000001");
-  assert.match(m.entregas[0].corpo, /## Security review\n\nNo open blocking findings\. 1 finding is recorded on the card\.\n/);
-  assert.doesNotMatch(m.entregas[0].corpo, /reforço/, "o texto do achado não vai para a PR");
+  assert.match(m.entregas[0].corpo, /## Security review\n\nNo findings\.\n/);
   assert.ok(!m.conversa.some((x) => /## Findings/.test(x.texto)), "o relatório não vira fala");
   assert.ok(m.conversa.some((x) => x.texto === "Pronto."));
 });
@@ -45,6 +45,61 @@ comBanco("os dois reprovam: esperam um ao outro e o Dev recebe uma volta só, co
   assert.equal((await m.ler(c)).estado, "pr-pronta");
   assert.deepEqual(m.diffs.filter((d) => d.desde).map((d) => [basename(d.arquivo), d.desde]).sort(), [["diff-novo-review.patch", "a000001"], ["diff-novo-seguranca.patch", "a000001"]]);
   assert.equal(m.etapas().filter((e) => e === "qa").length, 1);
+});
+
+const LEVE = (id, local = "src/c.mjs:7", texto = "busca não acha com hífen") => `- ${id} [non-blocking] ${local} — ${texto}`;
+const doDev = (m) => m.chamadas.filter((x) => x.etapa === "dev").map((x) => x.texto);
+
+comBanco("um grave volta ao Dev com os leves dos dois lados; os leves não pesam no motivo nem nos freios", async (t, banco) => {
+  const m = montar(t, banco, { rodar: {
+    review: (o, n) => fala(n === 1 ? `${achado("R1")}\n${LEVE("R2")}` : NADA),
+    seguranca: (o, n) => fala(n === 1 ? `## Findings\n${LEVE("S1", "src/d.mjs:3", "sessão antiga volta a valer")}` : NADA),
+  } });
+  const c = await m.card();
+  await m.rodada();
+  const v = await m.ler(c);
+  assert.deepEqual([v.estado, v.etapa, v.volta, v.motivo], ["na-fila", "dev", 1, "Review: achado R1 bloqueante"]);
+  assert.equal(Object.keys(v.falhas).length, 1);
+  await m.rodada();
+  assert.match(doDev(m)[1], /acharam estes bloqueantes[^\n]*:\n- R1 [^\n]*\n\nNa mesma volta, estes pontos menores\.[^\n]*:\n- R2 \[non-blocking\] src\/c\.mjs:7 — busca não acha com hífen\n- S1 \[non-blocking\]/);
+  assert.equal((await m.ler(c)).estado, "pr-pronta");
+});
+
+comBanco("só leves: uma rodada de correção antes do QA e da PR, e só uma, mesmo que a revisão ache outro depois", async (t, banco) => {
+  const m = montar(t, banco, { rodar: { review: (o, n) => fala(`## Findings\n${LEVE(`R${n}`, `src/c.mjs:${n}`, `ponto ${n}`)}`) } });
+  const c = await m.card();
+  await m.rodada();
+  const v = await m.ler(c);
+  assert.deepEqual([v.estado, v.etapa, v.volta], ["na-fila", "dev", 0]);
+  assert.ok(!m.etapas().includes("qa"), "o QA vê o código já corrigido");
+  await m.rodada();
+  assert.match(doDev(m)[1], /O Review achou estes pontos menores, que não impedem a entrega\.[^\n]*:\n- R1 \[non-blocking\]/);
+  assert.doesNotMatch(doDev(m)[1], /bloqueantes/);
+  assert.equal((await m.ler(c)).estado, "pr-pronta");
+  assert.equal(doDev(m).length, 2);
+  assert.match(m.entregas[0].corpo, /## Review\n\n- R2 src\/c\.mjs:2 — ponto 2\n/, "o que sobrou aparece na PR");
+});
+
+comBanco("o que a Segurança deixou: em repo público a PR diz só quantos são; no repo privado do dono, quais", async (t, banco) => {
+  const m = montar(t, banco, { rodar: { seguranca: () => fala(`## Findings\n${LEVE("S1", "src/d.mjs:3", "sessão antiga volta a valer")}`) } });
+  await m.card();
+  await m.rodada();
+  await m.rodada();
+  assert.match(m.entregas[0].corpo, /## Security review\n\nNo open blocking findings\. 1 finding is recorded on the card\.\n/);
+  assert.doesNotMatch(m.entregas[0].corpo, /sessão antiga/);
+  const seguranca = `## Findings\n${LEVE("S1", "src/d.mjs:3", "sessão antiga volta a valer")}\n`;
+  assert.match(corpoDaPR({}, { seguranca, privado: true }), /No open blocking findings\.\n\n- S1 src\/d\.mjs:3 — sessão antiga volta a valer\n/);
+});
+
+comBanco("só leves e o Dev não muda nada, discordando: o card segue até a PR, sem travar", async (t, banco) => {
+  let n = 0;
+  const m = montar(t, banco, { rodar: { dev: () => { if (++n === 2) { m.git.mudou = false; return fala("Deixei como está.\nDiscordo de R1: é gosto"); } return fala("feito"); }, review: () => fala(`## Findings\n${LEVE("R1")}`) } });
+  const c = await m.card();
+  await m.rodada();
+  await m.rodada();
+  assert.equal((await m.ler(c)).estado, "pr-pronta");
+  assert.equal((await m.tipos(c, "discordancia")).length, 0);
+  assert.equal((await m.ler(c)).semProgresso ?? 0, 0);
 });
 
 comBanco("só a Segurança reprova e o conserto é só de estilo: ela e o Review conferem; com o Review ligado o commit novo sempre é visto", async (t, banco) => {

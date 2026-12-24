@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assinaturaDaFalha, bancoDaChecagem, checagemDoBrain, coletorDeFalhas, comandoComMarca, rodarChecagem, testesPulados } from "./checagem.mjs";
+import { assinaturaDaFalha, bancoDaChecagem, checagemDoBrain, coletorDeFalhas, comandoComMarca, preparoSemEnsurepip, rodarChecagem, testesPulados } from "./checagem.mjs";
 import { reiniciarSondaSystemd } from "../claude-code/execucao.mjs";
 
 // Pasta vazia, não a do repositório: com preparo, rodarChecagem tira o atalho de node_modules da pasta (o de uma worktree
@@ -26,6 +26,22 @@ test("preparo que falha impede a checagem", async () => {
   const r = await rodarChecagem({ cwd, preparo: 'node -e "console.log(\'preparo\');process.exit(2)"', checagem: 'node -e "console.log(\'checou\')"' });
   assert.equal(r.ok, false);
   assert.doesNotMatch(r.saida, /checou/);
+});
+test("Python sem o ensurepip (Ubuntu e Debian sem python3-venv): o ambiente sai pelo venv-sem-pip.py; outra falha não muda o preparo", () => {
+  const falta = "The virtual environment was not created successfully because ensurepip is not\navailable.";
+  assert.match(preparoSemEnsurepip("python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt", falta), /^python3 '[^']*venv-sem-pip\.py' \.venv && \.venv\/bin\/python -m pip install -r requirements\.txt$/);
+  assert.match(preparoSemEnsurepip("python3 -m venv --system-site-packages .venv && .venv/bin/python -m pip install pytest", falta), /venv-sem-pip\.py' --system-site-packages \.venv && /);
+  assert.equal(preparoSemEnsurepip("python3 -m venv .venv && x", "No matching distribution found"), null);
+  assert.equal(preparoSemEnsurepip("uv sync", falta), null);
+});
+test("Python sem o ensurepip: o preparo de novo que também falha devolve a primeira saída, que diz o que instalar", { skip: process.platform === "win32" }, async () => {
+  const bin = mkdtempSync(join(tmpdir(), "bin-"));
+  writeFileSync(join(bin, "python3"), '#!/bin/sh\ncase "$1" in -m) echo "ensurepip is not available"; exit 1;; *) echo "sem internet"; exit 1;; esac\n', { mode: 0o755 });
+  const r = await rodarChecagem({ cwd, preparo: "python3 -m venv .venv && true", checagem: "true", ambiente: { PATH: `${bin}:${process.env.PATH}` } });
+  rmSync(bin, { recursive: true, force: true });
+  assert.equal(r.ok, false);
+  assert.match(r.saida, /ensurepip is not available/);
+  assert.doesNotMatch(r.saida, /sem internet/);
 });
 test("comando que trava: mata a árvore e dá tempo esgotado", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "chec-"));

@@ -18,8 +18,8 @@ const CACHE_DE_PAGINAS = 'painel-v1-paginas';
 // O que a pílula mostra agora, ou null. `app`: a versão pronta do app (ou null); `appAcao`: "reiniciar" ou "baixar";
 // `base`: a versão com que a página saiu; `atual`: a do servidor na última conferência; `digitando`: o campo do chat tem texto.
 export function oQueMostrar({ app = null, appAcao = 'reiniciar', base = '', atual = '', digitando = false } = {}) {
-  if (app && appAcao === 'baixar') return { tipo: 'app', texto: tx('Nova versão'), botao: tx('Baixar'), dica: tx`Saiu a versão ${app} da Revy. Baixar a versão nova` };
-  if (app) return { tipo: 'app', texto: tx('Atualização pronta'), botao: tx('Reiniciar'), dica: tx`A versão ${app} da Revy está pronta. Reiniciar para atualizar` };
+  if (app && appAcao === 'baixar') return { tipo: 'app', texto: tx('Nova versão'), botao: tx('Baixar'), dica: tx`Saiu a versão ${app} do Revy Agents. Baixar a versão nova` };
+  if (app) return { tipo: 'app', texto: tx('Atualização pronta'), botao: tx('Reiniciar'), dica: tx`A versão ${app} do Revy Agents está pronta. Reiniciar para atualizar` };
   if (base && atual && base !== atual && !digitando) return { tipo: 'painel', texto: tx('Nova versão'), botao: tx('Recarregar'), dica: tx('Saiu uma versão nova do painel. Recarregar a página') };
   return null;
 }
