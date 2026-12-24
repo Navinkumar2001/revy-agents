@@ -50,6 +50,8 @@ services:
       REVY_PORTA: ${REVY_PORTA:-8787}
       REVY_DOMINIO: ${REVY_DOMINIO:-} # endereço na internet, com o túnel abaixo ou com o compose.dominio.yml
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:-} # token do Cloudflare Tunnel
+      REVY_GOOGLE_ENTRADA: ${REVY_GOOGLE_ENTRADA:-} # só para quem roda o próprio endereço do Google (entrar/README.md)
+      REVY_GOOGLE_CLIENTE: ${REVY_GOOGLE_CLIENTE:-}
       TZ: ${TZ:-America/Sao_Paulo}
     ports:
       - "127.0.0.1:${REVY_PORTA:-8787}:8787" # só este computador; nunca tire o 127.0.0.1 sem HTTPS na frente

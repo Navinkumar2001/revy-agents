@@ -2,8 +2,9 @@
 
 Last updated: December 24, 2026. [Em português](PRIVACY.pt.md).
 
-Revy Agents is free software that runs on your computer or your server. The Revy Agents project has no server that receives your data: there is
-no account with us, no telemetry, no analytics and no ads. We can't see your conversations, files or keys.
+Revy Agents is free software that runs on your computer or your server. There is no account with us, no telemetry, no
+analytics and no ads. We can't see your conversations, files or keys. The only address of ours it uses is the one that completes
+"Continue with Google", described below, and only if you choose to sign in that way.
 
 ## What stays with you
 
@@ -23,8 +24,14 @@ the feature that needs them is used:
 | Web search (Parallel by default, or Brave with your key) and the pages it opens | The search terms, and the address of the page | When an agent searches or opens a page |
 | Groq, with your key | The audio you record or receive | When audio is turned into text |
 | Google Gemini, with your key | The audio and text of the call | When you use voice conversation |
+| Google and `entrar.revyapp.com.br`, our address | Your Google account's email and ID, and the address of your dashboard | When you use "Continue with Google" |
 | Your browser's push service | The notification, encrypted | When you turn notifications on |
 | GitHub | Your IP address and the app's version | The desktop app looks for updates 30 seconds after it opens and every 4 hours; installing and updating also download files |
+
+Google only returns people to an address registered in advance, so "Continue with Google" passes through `entrar.revyapp.com.br`, which
+hands the answer to your dashboard. That address stores nothing and keeps no logs. It leaves one cookie in your browser, with a
+summary of the dashboards you already confirmed. It runs on Cloudflare. You can sign in with a password instead, or
+[run your own address](entrar/README.md).
 
 Some optional parts reach other public services only when you use them: the sales agent looks for photos on Unsplash and Pexels,
 and the connections screen searches the public MCP registry and loads logos of apps. Installing also downloads packages from npm

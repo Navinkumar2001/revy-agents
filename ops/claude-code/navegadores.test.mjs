@@ -74,7 +74,7 @@ test('configMcp: nenhum é null; vps conecta no CDP do Chromium externo; pc apon
         '--cdp-endpoint', 'http://127.0.0.1:9222',
         '--output-dir', join('/home/g', '.cache', 'brain', 'navegador-claude-code'),
         '--init-page', join('/srv/brain', 'ops', 'conexoes', 'navegador-trava.mjs'),
-        '--blocked-origins', 'http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080'],
+        '--blocked-origins', 'http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080;https://entrar.revyapp.com.br'],
     } },
   });
   assert.deepEqual(configMcp('pc-playwright', { motor: '/srv/brain', env: { NAVEGADOR_PC_PORTA: '9000' } }), {
@@ -122,9 +122,10 @@ test('configMcp vps: PAINEL_PORT entra nas origens bloqueadas', () => {
 });
 
 test('origensBloqueadas: painel, gateway e noVNC nos quatro hosts de loopback; o configMcp vps usa a mesma lista', () => {
-  assert.equal(origensBloqueadas({}), 'http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080');
+  assert.equal(origensBloqueadas({}), 'http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080;https://entrar.revyapp.com.br');
   assert.ok(origensBloqueadas({ PAINEL_PORT: '9999' }).startsWith('http://127.0.0.1:9999;http://localhost:9999'));
-  assert.ok(origensBloqueadas({ PAINEL_DOMINIO: ' Https://Painel.Exemplo.com/ ' }).endsWith(';https://painel.exemplo.com'), 'o endereço público também');
+  assert.ok(origensBloqueadas({ PAINEL_DOMINIO: ' Https://Painel.Exemplo.com/ ' }).includes(';https://painel.exemplo.com;'), 'o endereço público também');
+  assert.ok(!origensBloqueadas({ REVY_GOOGLE_CLIENTE: 'desligado' }).includes('entrar.revyapp'));
   const env = { PAINEL_PORT: '9100' };
   const args = configMcp('vps-playwright', { motor: '/m', env, home: '/h', node: '/n' }).mcpServers.navegador.args;
   assert.equal(args[args.indexOf('--blocked-origins') + 1], origensBloqueadas(env));

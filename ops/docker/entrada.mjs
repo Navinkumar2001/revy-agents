@@ -38,6 +38,7 @@ import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 import { semConta, usuarioDaPessoa } from "../pessoas/conta.mjs";
 import { definirSenha, lerSenhas, MIN_SENHA, pedirSenhaNova } from "../pessoas/senha.mjs";
 import { CODIGO_MS, COMANDO, enderecoDoBilhete, enderecoDoCodigo, hashDaProva, limparDominio, normalizarCodigo, novoBilhete, novoCodigo } from "./entrar.mjs";
+import { configDoGoogle } from "../../site/servidor/google-login.mjs";
 import { noIdioma } from "./idioma.mjs";
 import { abrirGrupo, matarGrupo } from "./processos.mjs";
 
@@ -146,7 +147,9 @@ export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco })
 // Como a pessoa entra depois desta subida: a linha do registro e, só para o painel, o hash do que ela leva. Neste computador, um
 // endereço que abre o painel, enquanto ninguém entrou; com endereço na internet, o código para criar a conta.
 const PRIMEIRO_BILHETE_MS = 15 * 60_000;
-export function primeiraEntrada(ws, { dono, dominio = null, porta = PORTA_DO_PAINEL, agora = Date.now() }) {
+export function primeiraEntrada(ws, { dono, dominio = null, porta = PORTA_DO_PAINEL, agora = Date.now(), google = Boolean(configDoGoogle()) }) {
+  // Conta criada com o Google: não há senha a lembrar. Com o Google desligado depois disso, entra-se pelo terminal.
+  if (!semConta(ws) && !Object.hasOwn(lerSenhas(ws), dono)) return { linhas: [!google ? `para entrar: ${COMANDO}` : `para entrar, use o Continuar com Google em ${dominio ? `https://${dominio}` : `http://localhost:${porta}`}   (sem ele: ${COMANDO})`], provas: {} };
   if (!semConta(ws)) return { linhas: [`usuário: ${usuarioDaPessoa(ws, dono)}`, "senha: a que você já tem (para trocar: docker compose exec revy revy senha)"], provas: {} };
   if (dominio) {
     const codigo = novoCodigo();

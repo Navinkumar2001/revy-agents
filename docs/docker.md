@@ -18,16 +18,17 @@ Abra o endereço da linha `para entrar, abra:` e conecte um modelo em **Configur
 Desenvolvedor; o Telegram e as rotinas precisam de uma chave do OpenCode Go, que também serve para o chat. O programa do Claude é baixado na primeira subida, em segundo plano; o painel funciona enquanto isso.
 Se a internet cair no meio, ela tenta de novo sozinha.
 
-Neste computador não há senha. Aquele endereço abre o painel uma vez, até 15 minutos depois de subir. Para entrar de novo, em
-outro navegador ou mais tarde, este comando dá outro, que vale 60 segundos:
+Aquele endereço abre o painel uma vez, até 15 minutos depois de subir. A primeira tela pergunta como você quer entrar: **Continuar
+com Google**, **Criar conta** com email e senha, ou **Agora não**, que segue sem conta neste computador. Para entrar de novo, em
+outro navegador ou mais tarde, este comando dá outro endereço, que vale 60 segundos:
 
 ```sh
 docker compose exec -u root revy revy entrar
 ```
 
 O `-u root` é a prova de que é você: só quem manda no Docker entra no container como root, e os agentes rodam como outro
-usuário. Quem quiser uma senha a cria em **Meu perfil**. O painel também pede uma quando você liga o Google ou o "Age sozinho", e
-não abre por um endereço na internet antes de ter dono.
+usuário. Quem disse "Agora não" cria a senha ou liga o Google quando quiser, em **Meu perfil**. O painel também pede uma senha
+quando você liga o "Age sozinho", e não abre por um endereço na internet antes de ter dono.
 
 Para escolher antes, ponha num arquivo `.env` ao lado do `compose.yml`:
 
@@ -180,16 +181,13 @@ Nos dois jeitos, http://localhost:8787 continua valendo na própria máquina. Pa
 
 ### Entrar com Google (opcional)
 
-A senha continua valendo; o Google é um segundo jeito de abrir a mesma conta. Cada instalação usa a própria chave, de graça:
+Clique em **Continuar com Google** ao criar a conta, ou ligue depois em **Meu perfil, Google**. Não há nada a configurar. Quem abre
+o painel é a conta que você ligou, e nenhuma outra. Com uma senha criada, os dois jeitos valem.
 
-1. No [Google Cloud](https://console.cloud.google.com/auth/clients), crie um projeto e um cliente do tipo **Aplicativo da
-   Web**. Em "URIs de redirecionamento autorizados", cole o endereço que aparece no painel em **Meu perfil, Google**
-   (`https://painel.exemplo.com.br/entrar/google/retorno`).
-2. Baixe o JSON do cliente e escolha o arquivo nessa mesma janela do painel, com a sua senha.
-3. Entre no Google com a conta que vai abrir o painel.
-
-Enquanto o app estiver "Em teste" no Google, só passa quem está na lista de usuários de teste dele. Quem abre o painel é a
-conta que você ligou, e nenhuma outra, mesmo que o app esteja publicado.
+O Google só devolve a pessoa para um endereço cadastrado, então a ida e a volta passam por `entrar.revyapp.com.br`, um endereço
+nosso que entrega o resultado ao seu painel e não guarda nada ([o código](../entrar/README.md)). Na primeira vez num painel com
+domínio, ele mostra o endereço para onde você vai. Quem confere se o login é verdadeiro é o seu painel, pela assinatura do Google.
+Para usar o seu próprio endereço, preencha `REVY_GOOGLE_ENTRADA` e `REVY_GOOGLE_CLIENTE` no `.env`.
 
 ## Dia a dia
 

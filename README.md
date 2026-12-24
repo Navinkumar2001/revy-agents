@@ -153,8 +153,8 @@ and `docker compose restart revy`; what changes is in
 
 ## Privacy
 
-Revy Agents has no telemetry and no server of ours that receives your data. What the agents send to the model and to the apps you connect
-is in the [privacy policy](PRIVACY.md).
+Revy Agents has no telemetry. "Continue with Google" is optional and passes through an address of ours that stores nothing. That, and what
+the agents send to the model and to the apps you connect, is in the [privacy policy](PRIVACY.md).
 
 ## Installer warnings
 

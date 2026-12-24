@@ -626,7 +626,7 @@
               "--init-page",
               "<motor>/ops/conexoes/navegador-trava.mjs",
               "--blocked-origins",
-              "http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080"
+              "http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080;https://entrar.revyapp.com.br"
             ]
           },
           "equipe": {
@@ -987,7 +987,7 @@
               "--init-page",
               "<motor>/ops/conexoes/navegador-trava.mjs",
               "--blocked-origins",
-              "http://127.0.0.1:8790;http://localhost:8790;http://[::1]:8790;http://0.0.0.0:8790;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080"
+              "http://127.0.0.1:8790;http://localhost:8790;http://[::1]:8790;http://0.0.0.0:8790;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080;https://entrar.revyapp.com.br"
             ],
             "env": {
               "BRAIN_NAVEGADOR_PERFIL": "<tmp>/cc-paridade-dados/navegador-perfil",
@@ -4426,7 +4426,7 @@
               "--init-page",
               "<motor>/ops/conexoes/navegador-trava.mjs",
               "--blocked-origins",
-              "http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080"
+              "http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080;https://entrar.revyapp.com.br"
             ],
             "env": {
               "BRAIN_NAVEGADOR_LIMPO": "1"
@@ -4586,7 +4586,7 @@
               "--init-page",
               "<motor>/ops/conexoes/navegador-trava.mjs",
               "--blocked-origins",
-              "http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080"
+              "http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080;https://entrar.revyapp.com.br"
             ],
             "env": {
               "BRAIN_NAVEGADOR_LIMPO": "1"
@@ -4755,7 +4755,7 @@
               "--init-page",
               "<motor>/ops/conexoes/navegador-trava.mjs",
               "--blocked-origins",
-              "http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080"
+              "http://127.0.0.1:8787;http://localhost:8787;http://[::1]:8787;http://0.0.0.0:8787;http://127.0.0.1:18789;http://localhost:18789;http://[::1]:18789;http://0.0.0.0:18789;http://127.0.0.1:6080;http://localhost:6080;http://[::1]:6080;http://0.0.0.0:6080;https://entrar.revyapp.com.br"
             ]
           }
         }

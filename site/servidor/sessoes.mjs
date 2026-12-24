@@ -3,7 +3,7 @@
 // Arquivo quebrado ou ausente vira lista vazia: no pior caso todo mundo entra de novo, como antes.
 // `marcaDe(pessoa)`: o que identifica a senha de agora. A sessão guarda a marca de quando entrou; trocada a senha (no painel ou no
 // terminal), ela não vale mais. `null` é "não sei" (arquivo ilegível): a sessão segue. `false` é "não entra mais". A gravada antes disso ganha a de agora.
-// Quem entrou com bilhete (bilhete.mjs) leva a hora em `bilhete`.
+// Quem entrou com bilhete (bilhete.mjs) ou com o Google leva a hora em `bilhete`: por uns minutos ela vale no lugar da senha.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { gravarAtomico } from '../../ops/comum/util.mjs';

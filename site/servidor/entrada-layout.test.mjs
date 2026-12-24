@@ -9,7 +9,8 @@ import { chromium } from 'playwright';
 import { criarServidor } from './server.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
-import { desligarGoogle, guardarApp, ligarGoogle } from '../../ops/pessoas/google.mjs';
+import { desligarGoogle, ligarGoogle } from '../../ops/pessoas/google.mjs';
+import { CLIENTE } from './teste/google-de-mentira.mjs';
 import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
 
 const CHROME = encontrarChrome(), sem = { skip: !CHROME, timeout: 60000 };
@@ -22,8 +23,8 @@ async function abrir(t, { largura = 1440, altura = 800, idioma = 'pt', google = 
   const raiz = await mkdtemp(join(tmpdir(), 'entrada-tela-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } })); definirSenha(raiz, 'ana', 'senha-da-ana-123');
-  if (google) { guardarApp(raiz, { id: '123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com', segredo: 'GOCSPX-segredo-de-teste-01' }); ligarGoogle(raiz, 'ana', { sub: '1098765432101', email: 'ana@gmail.com' }); }
-  const s = criarServidor({ raiz, senha: 'x', env: {}, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, conversas: { listar: async () => [], ultima: async () => null, semana: async () => [] } });
+  if (google) ligarGoogle(raiz, 'ana', { sub: '1098765432101', email: 'ana@gmail.com' });
+  const s = criarServidor({ raiz, senha: 'x', env: { REVY_GOOGLE_CLIENTE: CLIENTE }, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, conversas: { listar: async () => [], ultima: async () => null, semana: async () => [] } });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => { s.closeAllConnections(); return new Promise((r) => s.close(r)); });
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const url = `http://127.0.0.1:${s.address().port}`, ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce' }); t.after(() => ctx.close());
@@ -85,25 +86,26 @@ test('senha esquecida e a página em inglês', sem, async (t) => {
   }
 });
 
-test('Meu perfil: a janela do Google, sem chave, com chave e ligada', sem, async (t) => {
+test('Meu perfil: a janela do Google, desligada e ligada', sem, async (t) => {
   for (const [largura, altura, tema] of [[1440, 800, 'dark'], [1440, 800, 'light'], [390, 844, 'dark']]) {
     const { p, url, raiz } = await abrir(t, { largura, altura, tema, google: false });
     await p.goto(`${url}/entrar`); await p.locator('#usuario').fill('ana'); await p.locator('#senha').fill('senha-da-ana-123'); await p.keyboard.press('Enter'); await p.waitForURL(`${url}/`);
-    const janela = p.getByRole('dialog', { name: 'Entrar com Google' }), abrirJanela = async () => { await p.goto(`${url}/perfil`); await p.locator('main:not([aria-busy=true])').waitFor(); await p.locator('#google-abrir').click(); await janela.waitFor(); };
-    await abrirJanela(); await p.evaluate(() => document.fonts.ready);
+    const abrirJanela = async (name) => { await p.goto(`${url}/perfil`); await p.locator('main:not([aria-busy=true])').waitFor(); await p.locator('#google-abrir').click(); const janela = p.getByRole('dialog', { name, exact: true }); await janela.waitFor(); return janela; };
+    let janela = await abrirJanela('Ligar o Google'); await p.evaluate(() => document.fonts.ready);
     assert.ok((await medir(p, [])).fora <= 0);
     const alturas = await p.locator('.cartoes .atalho:visible').evaluateAll((es) => es.map((e) => Math.round(e.getBoundingClientRect().height))); assert.equal(new Set(alturas).size, 1, alturas.join());
     const tortos = await p.locator('.cartoes .atalho:visible').evaluateAll((es) => es.filter((e) => { const n = e.querySelector('.atalho-nome'), s = e.querySelector('.atalho-estado'); if (!s) return false; const r = document.createRange(); r.selectNodeContents(n); const a = r.getBoundingClientRect(), b = s.getBoundingClientRect(); return a.right > b.left && b.right > a.left && a.bottom > b.top + 1 && b.bottom > a.top + 1; }).map((e) => e.id));
     assert.deepEqual(tortos, [], 'o estado não passa por cima do nome');
-    assert.equal(await p.locator('#google-retorno').textContent(), `${url}/entrar/google/retorno`);
-    await foto(p, `perfil-google-${largura}-${tema}`);
-    await p.getByRole('button', { name: 'Continuar com Google' }).click(); await janela.getByText('Escolha o arquivo da chave do Google.').waitFor();
-    await p.getByRole('button', { name: 'Cancelar' }).last().click(); await foto(p, `perfil-${largura}-${tema}`);
-    guardarApp(raiz, { id: '123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com', segredo: 'GOCSPX-segredo-de-teste-01' });
-    await abrirJanela(); assert.equal(await p.locator('#google-passos').isVisible(), false); await p.getByRole('button', { name: 'Trocar a chave' }).click(); assert.equal(await p.locator('#google-passos').isVisible(), true);
+    // Só a senha e o botão: ninguém cria nada no Google Cloud.
+    assert.equal(await janela.locator('input:visible').count(), 1); assert.equal(await janela.locator('a, code, ol, input[type=file]').count(), 0); assert.equal(await p.evaluate(() => document.activeElement.id), 'g-senha'); await foto(p, `perfil-google-${largura}-${tema}`);
+    await janela.getByRole('button', { name: 'Continuar com Google' }).click(); await janela.getByText('Preencha a sua senha.').waitFor();
+    await janela.getByLabel('Sua senha').fill('errada'); await janela.getByRole('button', { name: 'Continuar com Google' }).click(); await janela.getByText('A senha atual não confere.').waitFor();
+    // Com a senha certa sai para o endereço do meio, com a volta deste painel.
+    const ida = p.waitForRequest((r) => r.url().startsWith('https://entrar.revyapp.com.br/')); await p.route('https://entrar.revyapp.com.br/**', (r) => r.fulfill({ contentType: 'text/html', body: '<title>meio</title>' }));
+    await janela.getByLabel('Sua senha').fill('senha-da-ana-123'); await p.keyboard.press('Enter'); assert.equal(new URL((await ida).url()).searchParams.get('volta'), `${url}/entrar/google/retorno`); await p.waitForURL('https://entrar.revyapp.com.br/**');
     ligarGoogle(raiz, 'ana', { sub: '1098765432101', email: 'ana@gmail.com' });
-    await abrirJanela(); await janela.getByText('ana@gmail.com').waitFor(); await foto(p, `perfil-ligado-${largura}-${tema}`);
-    await p.locator('#g-senha').fill('senha-da-ana-123'); await p.getByRole('button', { name: 'Desligar' }).click(); await p.getByText('Google desligado.').waitFor();
+    janela = await abrirJanela('Desligar o Google'); await janela.getByText('ana@gmail.com').waitFor(); await foto(p, `perfil-ligado-${largura}-${tema}`);
+    await p.locator('#g-senha').fill('senha-da-ana-123'); await p.getByRole('button', { name: 'Desligar', exact: true }).click(); await p.getByText('Google desligado.').waitFor();
     assert.equal(await p.locator('#google-estado').textContent(), 'Ligar'); desligarGoogle(raiz, 'ana');
   }
 });

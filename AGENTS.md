@@ -30,6 +30,7 @@ The engine finds the workspace through `BRAIN_WORKSPACE`. Machine names and enab
 | `ops/comum/` | shared base: roots, database, paths |
 | `site/servidor/` | the dashboard server, one module per screen |
 | `site/publico/` | the dashboard's plain HTML, CSS and JS; design rules in `site/DESIGN.md` |
+| `entrar/` | the Cloudflare Worker that "Continue with Google" passes through; it doesn't run in the installation ([entrar/README.md](entrar/README.md)) |
 | `modelos/` | the templates for a new workspace and for the demo |
 | `vendor/` | copies of third-party skills, with their licenses and origins |
 
