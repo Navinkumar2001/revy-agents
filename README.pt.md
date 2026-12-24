@@ -4,8 +4,8 @@
 </h1>
 
 <p align="center">
-  <strong>Um time de agentes de IA para a sua empresa e o seu dia a dia, no seu computador.</strong><br>
-  Dê um trabalho a cada um, conecte os seus apps, e eles tocam o serviço enquanto você está fora.
+  <strong>Um assistente para o seu dia, um time de agentes para a sua empresa e uma software factory.</strong><br>
+  Código aberto, no seu computador, e simples de usar sem manual.
 </p>
 
 <p align="center">
@@ -30,11 +30,10 @@
 
 ## O que já funciona
 
+- **Simples de usar.** É só conversar. Criar um agente é escolher um modelo ou descrever o trabalho, e as telas mostram uma coisa
+  por vez.
 - **Agentes com um trabalho.** Crie um para as finanças, um para o atendimento, um para a sua dieta. Cada um tem as suas
   contas, a sua memória e o seu personagem, e um pode pedir ajuda ao outro.
-- **Um Desenvolvedor que trabalha como um time pequeno.** Peça no chat. Ele planeja a tarefa, você aprova o plano, e ele
-  escreve, testa, revisa e confere a segurança. Um quadro mostra com qual agente está cada tarefa. Ele abre a PR; juntar é com
-  você.
 - **Rotinas.** “Todo dia às 8, resuma o meu email.” “Quando abrirem uma PR neste repo, revise.” Um calendário mostra o que
   rodou, o que falhou e o que vem depois.
 - **Memória que dá para ler.** O que ele aprende sobre você fica em arquivos Markdown, numa pasta que é sua.
@@ -49,9 +48,24 @@
 
 O painel e os agentes falam português e inglês.
 
+## A sua software factory
+
+Uma fábrica de software feita de agentes. Peça uma mudança como pediria a uma pessoa, e o time leva do pedido até a pull request no
+seu repositório:
+
+1. O **PM** entende o pedido, pergunta o que falta e escreve um plano. Você aprova.
+2. O **Designer** desenha a tela, quando tem uma, e o **Dev** escreve o código e os testes.
+3. O **Reviewer** lê a mudança e confere a segurança. O **QA** usa como uma pessoa usaria. O que falha volta para o Dev.
+4. A PR espera você. Quem decide o que vai para a main é você.
+
 <p align="center">
-  <img src="docs/midia/board.png" alt="O quadro do Desenvolvedor: uma coluna por agente, com as tarefas de cada um e o que espera você" width="900">
+  <img src="docs/midia/software-factory.gif" alt="Quatro pedidos no chat, o plano para aprovar, o quadro com uma coluna por agente e a pull request pronta" width="900"><br>
+  <sub>Uma rodada de verdade, numa loja de exemplo. As esperas estão aceleradas.</sub>
 </p>
+
+Mande quantas tarefas quiser: elas entram na fila, e o quadro mostra com quem está cada uma. Pergunte no chat por que uma está
+demorando, e o Desenvolvedor consulta e responde. Funciona em qualquer repositório que você conectar, com o plano do Claude que
+você já paga.
 
 ## Instalar
 

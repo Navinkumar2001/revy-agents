@@ -4,8 +4,8 @@
 </h1>
 
 <p align="center">
-  <strong>A team of AI agents for your company and your day, on your own computer.</strong><br>
-  Give each one a job, connect your apps, and they get on with it while you are away.
+  <strong>An assistant for your day, a team of agents for your company and a software factory.</strong><br>
+  Open source, on your own computer, and simple enough to use without a manual.
 </p>
 
 <p align="center">
@@ -30,10 +30,10 @@
 
 ## What works
 
+- **Simple to use.** You talk to it. Creating an agent is choosing a template or describing the job, and the screens show one
+  thing at a time.
 - **Agents with a job.** Create one for finance, one for support, one for your diet. Each has its own accounts, memory and
   character, and they can ask each other for help.
-- **A Developer that works like a small team.** Ask in the chat. It plans the task, you approve the plan, and it writes, tests,
-  reviews and checks security. A board shows which agent has each task. It opens the PR; merging is up to you.
 - **Routines.** “Every day at 8, summarize my email.” “When someone opens a PR in this repo, review it.” A calendar shows
   what ran, what failed and what comes next.
 - **Memory you can read.** What it learns about you is kept in Markdown files, in a folder that is yours.
@@ -48,9 +48,22 @@
 
 The dashboard and the agents speak English and Portuguese.
 
+## Your software factory
+
+Ask for a feature the way you would ask a person. A team of agents takes it from the request to a pull request in your repository:
+
+1. The **PM** understands the request, asks what is missing and writes a plan. You approve it.
+2. The **Designer** draws the screen, when there is one, and the **Dev** writes the code and the tests.
+3. The **Reviewer** reads the change and checks its security. The **QA** uses it like a person would. What fails goes back to the Dev.
+4. The PR waits for you. You decide what goes to main.
+
 <p align="center">
-  <img src="docs/midia/board.png" alt="The Developer board: one column per agent, with the tasks each one has and what is waiting for you" width="900">
+  <img src="docs/midia/software-factory.gif" alt="Four requests in the chat, the plan to approve, the board with one column per agent and the finished pull request" width="900"><br>
+  <sub>A real run in a sample shop. The waits are sped up.</sub>
 </p>
+
+Send as many tasks as you like: they line up, and the board shows who has each one. Ask in the chat why one is taking long, and
+the Developer looks it up and answers. It works in any repository you connect, and on the Claude plan you already pay for.
 
 ## Install
 
