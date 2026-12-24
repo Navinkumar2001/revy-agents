@@ -160,7 +160,7 @@ jobs:
 
           **In English:** on Windows, download \`Revy-${V}-instalador.exe\`; the first time, click "More info" and "Run anyway". On Mac, download the \`arm64\` (Apple chip) or \`x64\` (Intel) \`.dmg\` and drag Revy to Applications; on macOS 15 or later, open it once and then allow it in System Settings, Privacy & Security, "Open Anyway". After that, the app updates itself.
 
-          [Code signing policy](https://github.com/gacherubini/revy-agents#code-signing-policy) · [Privacy policy](https://github.com/gacherubini/revy-agents/blob/main/PRIVACY.md) · [Source code](https://github.com/gacherubini/revy-agents)
+          [Privacy policy](https://github.com/gacherubini/revy-agents/blob/main/PRIVACY.md) · [Source code](https://github.com/gacherubini/revy-agents)
           EOF
           gh release create "v${V}" saida/* --repo "${REPO_DOS_INSTALADORES}" --draft --title "Revy Agents ${V}" --notes-file notas.md
           gh release edit "v${V}" --repo "${REPO_DOS_INSTALADORES}" --draft=false --latest
