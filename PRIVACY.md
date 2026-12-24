@@ -59,6 +59,6 @@ the downloads by GitHub; both process your IP address to deliver the page or the
 
 ## Changes and questions
 
-Changes to this page are in its [history](https://github.com/gacherubini/revy/commits/main/PRIVACY.md). Ask in
-[Discussions](https://github.com/gacherubini/revy/discussions). For something private or a vulnerability, follow
+Changes to this page are in its [history](https://github.com/gacherubini/revy-agents/commits/main/PRIVACY.md). Ask in
+[Discussions](https://github.com/gacherubini/revy-agents/discussions). For something private or a vulnerability, follow
 [SECURITY.md](SECURITY.md).

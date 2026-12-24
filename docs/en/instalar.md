@@ -26,7 +26,7 @@ Use a new server, just for this. When creating it, choose **Ubuntu 24.04**. Then
 browser) and paste:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/gacherubini/revy/main/ops/instalar-vps.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/gacherubini/revy-agents/main/ops/instalar-vps.sh | sudo bash
 ```
 
 About 10 minutes later it shows the address where you create your account.
@@ -38,7 +38,7 @@ No terminal needed to install. On DigitalOcean, in **Create Droplet**, choose Ub
 
 ```sh
 #!/bin/bash
-curl -fsSL https://raw.githubusercontent.com/gacherubini/revy/main/ops/instalar-vps.sh | bash
+curl -fsSL https://raw.githubusercontent.com/gacherubini/revy-agents/main/ops/instalar-vps.sh | bash
 ```
 
 About 10 minutes after the server starts, click **Console** on its page: the address where you create your account is on the first

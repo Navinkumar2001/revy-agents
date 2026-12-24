@@ -15,7 +15,7 @@
   &nbsp; · &nbsp;
   <a href="https://revy-agents.g-cherubini.workers.dev">Website</a>
   &nbsp; · &nbsp;
-  <a href="https://github.com/gacherubini/revy/discussions">Discussions</a>
+  <a href="https://github.com/gacherubini/revy-agents/discussions">Discussions</a>
   &nbsp; · &nbsp;
   <a href="README.pt.md">Português</a>
 </p>
@@ -76,8 +76,8 @@ a model:
 Either one gets you started. Composio and GitHub, the other two steps in Settings, can wait.
 
 ```sh
-git clone https://github.com/gacherubini/revy.git revy
-cd revy
+git clone https://github.com/gacherubini/revy-agents.git
+cd revy-agents
 docker compose up -d           # the first time builds the image: about 5 minutes
 docker compose logs -f revy    # the address that opens the dashboard. Ctrl+C leaves the log
 ```
@@ -167,7 +167,7 @@ it is approved, this applies to every signed version:
   request and are reviewed before they are merged.
 - **Approver:** [@gacherubini](https://github.com/gacherubini), who approves the signing of each release by hand.
 - **What is signed:** only what is built from this repository by
-  [GitHub Actions](https://github.com/gacherubini/revy/blob/main/.github/workflows/desktop-release.yml). Programs from others that
+  [GitHub Actions](https://github.com/gacherubini/revy-agents/blob/main/.github/workflows/desktop-release.yml). Programs from others that
   come in the installer keep the signature of who makes them.
 - **Privacy:** [privacy policy](PRIVACY.md).
 

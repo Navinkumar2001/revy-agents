@@ -59,6 +59,6 @@ downloads no GitHub; os dois processam o seu endereço IP para entregar a págin
 
 ## Mudanças e dúvidas
 
-As mudanças desta página ficam no [histórico](https://github.com/gacherubini/revy/commits/main/PRIVACY.pt.md). Pergunte nas
-[Discussões](https://github.com/gacherubini/revy/discussions). Para assunto privado ou vulnerabilidade, siga o
+As mudanças desta página ficam no [histórico](https://github.com/gacherubini/revy-agents/commits/main/PRIVACY.pt.md). Pergunte nas
+[Discussões](https://github.com/gacherubini/revy-agents/discussions). Para assunto privado ou vulnerabilidade, siga o
 [SECURITY.md](SECURITY.md).

@@ -1,7 +1,7 @@
 #!/bin/bash
 # O Revy Agents num servidor novo, com HTTPS. Ubuntu 24.04, 4 GB de memória. Guia: docs/instalar.md.
 #
-#   curl -fsSL https://raw.githubusercontent.com/gacherubini/revy/main/ops/instalar-vps.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/gacherubini/revy-agents/main/ops/instalar-vps.sh | sudo bash
 #
 # Serve no terminal e colado no campo de cloud-init do provedor. Opções, depois de `bash -s --`:
 #   --dominio painel.exemplo.com   o seu endereço; sem ele, <ip>.sslip.io
@@ -13,7 +13,7 @@
 set -Eeuo pipefail
 umask 022 # os arquivos do clone vão para a imagem, onde outro usuário os lê
 
-REPO=https://github.com/gacherubini/revy.git
+REPO=https://github.com/gacherubini/revy-agents.git
 PASTA=/opt/revy
 LOG=/var/log/revy-instalar.log
 ENTRADA=/root/revy-entrada.txt # só do root: o que a tela do servidor mostra enquanto não há conta

@@ -153,8 +153,8 @@ Clone numa pasta fora do OneDrive, do Dropbox e do iCloud (a sincronização seg
 OpenClaw). A pasta pessoal serve.
 
 ```bash
-gh repo clone gacherubini/revy
-cd revy
+gh repo clone gacherubini/revy-agents
+cd revy-agents
 git checkout --detach estavel
 npm ci
 ```
