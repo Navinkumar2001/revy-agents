@@ -199,6 +199,9 @@ and write" (Metadata read-only vem junto).
 
 - **O gateway fica 5 minutos sem subir, calado, depois de uma queda no meio da primeira subida.** O OpenClaw 2026.9.6 não anota quem
   tomou a trava de plugins e espera o prazo dela; o `gateway.sh` a solta antes de subir (`ops/agente/trava-dos-plugins.mjs`).
+- **O gateway não sobe nunca mais, com "attempt to write a readonly database".** A queda foi enquanto o OpenClaw criava o banco de
+  estado, que ficou com uma gravação pela metade. O mesmo `trava-dos-plugins.mjs` faz o SQLite desfazê-la. Prova só disso:
+  `gh workflow run windows-atualizacao-teste.yml --ref <ramo> -f so_o_banco=true`.
 - **Painel local não sobe no app instalado** ("o painel não respondeu em 90 s"). O motor empacotado não tem `.git`;
   qualquer código que rode `git` na pasta do motor ao subir o painel quebra só no app instalado, nunca nas builds de teste
   que rodam de dentro do repositório. Teste o motor de `resources/motor` de um app instalado, não só o `npm start`.

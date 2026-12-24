@@ -13,6 +13,10 @@ on:
         description: Também corta a primeira subida do gateway em vários instantes
         type: boolean
         default: false
+      so_o_banco:
+        description: Só a prova do banco cortado na criação (Windows) e os testes dela no Mac e na imagem do Docker
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -42,7 +46,7 @@ jobs:
 
   windows:
     needs: instalador
-    if: ${{ !cancelled() && (inputs.rodada || needs.instalador.result == 'success') }}
+    if: ${{ !cancelled() && !inputs.so_o_banco && (inputs.rodada || needs.instalador.result == 'success') }}
     # A segunda máquina tem as ferramentas do Git no PATH, de outra versão das que vão no app.
     strategy:
       fail-fast: false
@@ -84,7 +88,7 @@ jobs:
   # O PC desligado, ou o app caído, no meio da primeira subida do gateway: ele tem de voltar sozinho (desktop/windows-gateway-interrompido.mjs).
   interrompido:
     needs: instalador
-    if: ${{ !cancelled() && inputs.interromper && (inputs.rodada || needs.instalador.result == 'success') }}
+    if: ${{ !cancelled() && inputs.interromper && !inputs.so_o_banco && (inputs.rodada || needs.instalador.result == 'success') }}
     strategy:
       fail-fast: false
       matrix:
@@ -107,3 +111,46 @@ jobs:
           github-token: ${{ github.token }}
       - run: npm install --prefix libs --no-audit --no-fund playwright-core
       - run: node desktop/windows-gateway-interrompido.mjs "$(dirname "$(find nova -name latest.yml)")" libs ${{ matrix.atraso }}
+  # O gateway morto enquanto cria o banco de estado: monta esse estado de propósito, confere que derruba, e que com o conserto volta.
+  banco:
+    needs: instalador
+    if: ${{ !cancelled() && (inputs.interromper || inputs.so_o_banco) && (inputs.rodada || needs.instalador.result == 'success') }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: nova
+          run-id: ${{ inputs.rodada || github.run_id }}
+          github-token: ${{ github.token }}
+      - run: npm install --prefix libs --no-audit --no-fund playwright-core
+      - run: node desktop/windows-gateway-interrompido.mjs "$(dirname "$(find nova -name latest.yml)")" libs diario
+  banco-mac:
+    if: ${{ inputs.interromper || inputs.so_o_banco }}
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - run: node --test --test-name-pattern="^gateway.sh:|^trava dos plugins|^gravação pela metade" ops/agente/trava-dos-plugins.test.mjs ops/agente/gateway.test.mjs
+  banco-docker:
+    if: ${{ inputs.interromper || inputs.so_o_banco }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: docker build -t revy:local .
+      # Os .test.mjs não entram na imagem: este vai montado, e usa o Node, o ps e o motor dela.
+      - run: docker run --rm --entrypoint node -v "$PWD/ops/agente/trava-dos-plugins.test.mjs:/app/ops/agente/trava-dos-plugins.test.mjs:ro" revy:local --test ops/agente/trava-dos-plugins.test.mjs

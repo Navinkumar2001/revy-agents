@@ -255,3 +255,11 @@ test("gateway.sh: a subida solta a trava de plugins de um gateway que morreu, an
   const db = new DatabaseSync(banco(r.casa), { readOnly: true });
   try { assert.equal(db.prepare("select count(*) as n from state_leases").get().n, 0); } finally { db.close(); }
 });
+
+test("gateway.sh: com o banco de estado ilegível, avisa e chama o openclaw assim mesmo", { skip: PULAR }, (t) => {
+  const naCasa = (casa) => { mkdirSync(join(casa, ".openclaw-teste-x", "state"), { recursive: true }); writeFileSync(join(casa, ".openclaw-teste-x", "state", "openclaw.sqlite"), "isto não é um banco".repeat(400)); };
+  const r = rodarGateway(t, { cliente: { perfil: "teste-x" }, openclawFalso: true, naCasa });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /aviso: não conferi o banco de estado/);
+  assert.match(r.stdout, /OPENCLAW-FALSO --profile teste-x gateway/);
+});

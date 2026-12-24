@@ -142,7 +142,8 @@ if [ $# -eq 0 ]; then
     command -v cygpath >/dev/null 2>&1 && PASTA_BIN="$(cygpath -m "$PASTA_BIN")"
     node "$MOTOR/ops/agente/openclaw-remendo.mjs" "$PASTA_BIN" || true
   fi
-  # Um gateway morto no meio da subida deixa a trava de plugins presa, e este esperaria 5 minutos calado por ela.
+  # Um gateway morto no meio da subida deixa a trava de plugins presa (este esperaria 5 minutos calado por ela) ou o banco de
+  # estado com uma gravação pela metade (este não subiria nunca).
   node "$MOTOR/ops/agente/trava-dos-plugins.mjs" "$ESTADO" || true
   exec openclaw ${PERFIL_ARGS[@]+"${PERFIL_ARGS[@]}"} gateway
 fi

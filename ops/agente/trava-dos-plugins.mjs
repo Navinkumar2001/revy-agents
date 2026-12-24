@@ -3,12 +3,17 @@
 // o gateway seguinte espera calado os 5 minutos do prazo dela, sem escutar a porta (2026.9.6, medido em 24 dez 2026 num
 // Windows limpo: desktop/windows-gateway-interrompido.mjs). A das migrações, ao lado, traz o dono e o OpenClaw a solta sozinho.
 //
-// O gateway.sh chama isto antes de subir. Só apaga se nenhum OpenClaw de pé é mais velho que a trava: quem nasceu depois
-// dela não pode ser o dono. Na dúvida (não deu para listar os processos) não mexe, e o gateway espera como antes.
+// Morto enquanto o OpenClaw grava no banco (o caso visto foi na criação dele), deixa a gravação pela metade num diário,
+// openclaw.sqlite-journal. O OpenClaw abre o banco só para leitura ao subir; assim o SQLite não pode desfazê-la, e ele sai com
+// "attempt to write a readonly database" toda vez. Abrir para gravação basta: o próprio SQLite desfaz, e o que já estava
+// gravado fica. Aqui ninguém apaga diário nem banco.
+//
+// O gateway.sh chama isto antes de subir. Só mexe se nenhum OpenClaw de pé é mais velho que a trava, ou que a última gravação:
+// quem nasceu depois não pode ser o dono. Na dúvida (não deu para listar os processos) não mexe, e o gateway sobe como antes.
 //
 //   node ops/agente/trava-dos-plugins.mjs <pasta de estado do OpenClaw>      (perfil em BRAIN_PERFIL)
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -31,33 +36,55 @@ function processos(plataforma, executar) {
   return lista.length ? lista : null;
 }
 
-// Um OpenClaw que pode ter tomado a trava. Outro perfil tem outro banco. O validador do painel (validador-config.mjs) traz o
-// caminho do openclaw na linha, fica aberto e não toma trava nenhuma.
-function podeSerDono({ desde, linha }, { criada, perfil, folga }) {
-  if (desde > criada + folga || !OPENCLAW.test(linha) || /validador-config\.mjs/.test(linha)) return false;
+// Um OpenClaw que pode ter tomado a trava, ou começado a gravação. Outro perfil tem outro banco. O validador do painel
+// (validador-config.mjs) traz o caminho do openclaw na linha, fica aberto e não toma trava nenhuma.
+function podeSerDono({ desde, linha }, { instante, perfil, folga }) {
+  if (desde > instante + folga || !OPENCLAW.test(linha) || /validador-config\.mjs/.test(linha)) return false;
   const outro = /--profile[\s=]+"?([^\s"]+)/.exec(linha)?.[1];
   return !outro || outro === perfil;
 }
 
-// true se soltou. Lança se o banco não abre ou mudou de esquema: quem chama segue sem isso.
-export function soltarTravaDosPlugins({ estado, perfil = "", plataforma = process.platform, agora = Date.now(), executar = executarDeVerdade }) {
-  const arquivo = join(estado, "state", "openclaw.sqlite");
-  if (!existsSync(arquivo)) return false;
-  const abrir = (readOnly) => new DatabaseSync(arquivo, { readOnly, timeout: 5000 });
-  let db = abrir(true), trava;
-  try { trava = db.prepare(`select owner, created_at as criada, payload_json as dono from state_leases where ${TRAVA} and expires_at > ?`).get(agora); } finally { db.close(); }
-  if (!trava || trava.dono) return false;
+// true só com a certeza de que quem escreveu até `instante` já morreu.
+function donoMorreu(instante, { perfil, plataforma, executar }) {
   const vivos = processos(plataforma, executar);
   // O ps corta a hora no segundo e, no Linux, a conta dele pode errar mais um.
-  if (!vivos || vivos.some((p) => podeSerDono(p, { criada: trava.criada, perfil, folga: plataforma === "win32" ? 0 : 2000 }))) return false;
-  db = abrir(false);
-  try { return db.prepare(`delete from state_leases where ${TRAVA} and owner = ?`).run(trava.owner).changes === 1; } finally { db.close(); }
+  return !!vivos && !vivos.some((p) => podeSerDono(p, { instante, perfil, folga: plataforma === "win32" ? 0 : 2000 }));
+}
+
+const bancoDe = (estado) => join(estado, "state", "openclaw.sqlite");
+function noBanco(arquivo, readOnly, usar) {
+  const db = new DatabaseSync(arquivo, { readOnly, timeout: 5000 });
+  try { return usar(db); } finally { db.close(); }
+}
+const lerVersao = (db) => db.prepare("pragma user_version").get();
+
+// true se havia uma gravação pela metade e o SQLite a desfez. Banco são, ou em WAL (que a leitura recupera sozinha), nem é aberto
+// para gravação. Lança se não mexeu porque o dono pode estar vivo, ou se o banco não abre por outro motivo.
+export function desfazerGravacaoPelaMetade({ estado, perfil = "", plataforma = process.platform, executar = executarDeVerdade }) {
+  const arquivo = bancoDe(estado);
+  if (!existsSync(arquivo)) return false;
+  try { noBanco(arquivo, true, lerVersao); return false; } catch (e) { if ((e.errcode & 0xff) !== 8) throw e; } // 8 = SQLITE_READONLY; a do diário é a 776
+  const ultima = Math.max(...["", "-journal", "-wal"].map((s) => statSync(arquivo + s, { throwIfNoEntry: false })?.mtimeMs ?? 0));
+  if (!donoMorreu(ultima, { perfil, plataforma, executar })) throw new Error("há uma gravação pela metade, e quem a começou pode estar de pé");
+  noBanco(arquivo, false, lerVersao);
+  return true;
+}
+
+// true se soltou. Lança se o banco não abre ou mudou de esquema: quem chama segue sem isso.
+export function soltarTravaDosPlugins({ estado, perfil = "", plataforma = process.platform, agora = Date.now(), executar = executarDeVerdade }) {
+  const arquivo = bancoDe(estado);
+  if (!existsSync(arquivo)) return false;
+  const trava = noBanco(arquivo, true, (db) => db.prepare(`select owner, created_at as criada, payload_json as dono from state_leases where ${TRAVA} and expires_at > ?`).get(agora));
+  if (!trava || trava.dono || !donoMorreu(trava.criada, { perfil, plataforma, executar })) return false;
+  return noBanco(arquivo, false, (db) => db.prepare(`delete from state_leases where ${TRAVA} and owner = ?`).run(trava.owner).changes === 1);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const opcoes = { estado: process.argv[2], perfil: process.env.BRAIN_PERFIL };
   try {
-    if (soltarTravaDosPlugins({ estado: process.argv[2], perfil: process.env.BRAIN_PERFIL })) console.error("a trava de plugins de um gateway que morreu na subida foi solta");
+    if (desfazerGravacaoPelaMetade(opcoes)) console.error("o SQLite desfez a gravação pela metade de um gateway que morreu no banco de estado");
+    if (soltarTravaDosPlugins(opcoes)) console.error("a trava de plugins de um gateway que morreu na subida foi solta");
   } catch (e) {
-    console.error(`aviso: não conferi a trava de plugins do OpenClaw: ${e.message}`);
+    console.error(`aviso: não conferi o banco de estado do OpenClaw: ${e.message}`);
   }
 }
