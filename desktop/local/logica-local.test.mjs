@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { ambienteDosServicos, atalhosDoNpm, comandoDoServico, conferirPrimeiraAbertura, donoDaPorta, pastaPadrao, portasParaSubir, processosDoApp, trocarDeModo, trocarPortaDaUrl, voltaAoLocal } from "./logica-local.mjs";
+import { ambienteDosServicos, atalhosDoNpm, comandoDoServico, conferirPrimeiraAbertura, donoDaPorta, pastaPadrao, portasParaSubir, processosDoApp, semOutroUnix, trocarDeModo, trocarPortaDaUrl, voltaAoLocal } from "./logica-local.mjs";
 
 const BOA = { nome: "Ana Souza", email: "ana@exemplo.com", pasta: "C:\\Users\\ana\\Documents\\Revy" };
 
@@ -56,6 +56,12 @@ test("ambiente dos serviços: o app vira o node, o bash e o git são os do MinGi
   assert.equal(e.CLAUDE_BIN, "C:\\D\\claude-code\\claude.exe");
   assert.equal(e.Path, ["C:\\Revy", "C:\\D\\bin", "C:\\D\\gh\\bin", join("C:\\G", "cmd"), join("C:\\G", "usr", "bin"), "C:\\Windows"].join(";"));
   assert.equal(Object.keys(e).filter((k) => k.toUpperCase() === "PATH").length, 1);
+});
+
+test("o PATH dos serviços perde as ferramentas de outro Git, MSYS2 ou Cygwin, e só elas", () => {
+  const dlls = new Set(["C:\\Program Files\\Git\\usr\\bin\\msys-2.0.dll", "C:\\cygwin64\\bin\\cygwin1.dll"]);
+  const antes = 'C:\\Windows;"C:\\Program Files\\Git\\usr\\bin";C:\\Program Files\\Git\\cmd;C:\\cygwin64\\bin\\;C:\\Python';
+  assert.equal(semOutroUnix(antes, (a) => dlls.has(a)), "C:\\Windows;C:\\Program Files\\Git\\cmd;C:\\Python");
 });
 
 test("varredura do Sair: o node.exe do app, o MinGit e a pasta de dados; nunca o Postgres, o próprio app nem o node do sistema", () => {
