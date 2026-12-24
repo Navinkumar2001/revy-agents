@@ -20,7 +20,7 @@ const sem = { skip: !CHROME, timeout: 90_000 };
 const VOZ = { nome: 'Jarvis', modo: 'debochado', voz: 'Charon', paciencia: 'normal', sensibilidade: 'normal', respostas: 'curtas', camadas: { agenda: true, email: true, projetos: true } };
 
 async function subir(t, { modulos = { voz: true }, voz } = {}) {
-  const raiz = await mkdtemp(join(tmpdir(), 'voz-perfil-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'voz-perfil-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos, ...(voz && { voz }) }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: { dono: true } }));

@@ -13,7 +13,7 @@ const ENV_ANTES = '# chaves\nOUTRA=1\n';
 const MODELO_ANTES = JSON.stringify({ primary: 'opencode-go/deepseek-v4.1-flash', fallbacks: ['deepseek/deepseek-flash'] }, null, 2) + '\n';
 
 async function fixture(t, { modelo = null } = {}) {
-  const raiz = await mkdtemp(join(tmpdir(), 'chave-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'chave-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(join(raiz, '.env'), ENV_ANTES);
   if (modelo !== null) await writeFile(arquivoModelo(raiz), modelo);

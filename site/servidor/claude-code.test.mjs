@@ -224,7 +224,7 @@ test('entrada ruim: texto vazio, conversa torta, esforço inexistente', async (t
 
 // ---------- rotas ----------
 async function subir(t, pessoas, claudeCode, quem = Object.keys(pessoas)[0]) {
-  const raiz = await mkdtemp(join(tmpdir(), 'cc-rota-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'cc-rota-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify(pessoas)); await writeFile(join(raiz, 'MEMORY.md'), '# F\n'); usarFila(raiz, filaEmMemoria());
   const { definirSenha } = await import('../../ops/pessoas/senha.mjs'); for (const p of Object.keys(pessoas)) definirSenha(raiz, p, `senha-de-${p}-123`);

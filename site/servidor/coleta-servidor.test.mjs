@@ -17,7 +17,7 @@ const TODOS = { pessoas: true, memoriaProjetos: true, coletaFontes: true };
 const CONTAS = [{ id: 'c1', toolkit: 'gmail', dona: 'empresa', conta: 'a@exemplo.test' }, { id: 'c2', toolkit: 'gmail', dona: 'dono', conta: 'b@exemplo.test' }, { id: 'c3', toolkit: 'googledrive', dona: 'empresa', conta: 'c@exemplo.test' }];
 
 async function subir(t, { modulos = TODOS, chave } = {}) {
-  const raiz = await mkdtemp(join(tmpdir(), 'coleta-painel-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'coleta-painel-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado', 'conexoes'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'Teste', modulos }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ dono: { dono: true }, bia: {} }));

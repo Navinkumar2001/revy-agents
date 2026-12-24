@@ -15,7 +15,7 @@ const CHROME = encontrarChrome();
 const AGORA = Date.parse('2026-11-11T15:00:00Z');
 
 async function subir(t, { ligado = true } = {}) {
-  const raiz = await mkdtemp(join(tmpdir(), 'pessoas-telegram-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'pessoas-telegram-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   if (ligado) await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { telegramMultipessoa: true } }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({

@@ -9,7 +9,7 @@ import { arquivoCrons, arquivoPessoas, relativo } from '../../ops/comum/caminhos
 
 const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(64)]);
 async function fixture(t) {
- const raiz = await mkdtemp(join(tmpdir(), 'projetos-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+ const raiz = await mkdtemp(join(tmpdir(), 'projetos-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await mkdir(join(raiz, 'Projects'));
  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: {}, caio: {} }));
  await writeFile(join(raiz, 'Projects/_indice.md'), '# Projetos\n\n## Ativos\n\n## Encerrados\n');

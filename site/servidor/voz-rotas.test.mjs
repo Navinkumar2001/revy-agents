@@ -55,7 +55,7 @@ function vozQueConta() {
 }
 
 async function subir(t, { modulos = { voz: true }, voz, dona = {}, registros = [], avisos = [], env, aprovacoes } = {}) {
-  const raiz = await mkdtemp(join(tmpdir(), 'voz-rotas-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'voz-rotas-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   if (modulos) await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: { dono: true } }));

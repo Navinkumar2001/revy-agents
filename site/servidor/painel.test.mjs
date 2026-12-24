@@ -10,7 +10,7 @@ const agora = Date.parse('2026-10-09T10:00:00Z');
 // O bloco de saúde consulta o agente local; aqui a resposta é fixa para o teste não tocar a rede.
 const buscar = async () => ({ json: async () => ({ ready: true, failing: [] }) });
 async function fixture(t) {
- const raiz = await mkdtemp(join(tmpdir(), 'painel-')); t.after(() => rm(raiz,{recursive:true,force:true})); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+ const raiz = await mkdtemp(join(tmpdir(), 'painel-')); t.after(() => rm(raiz,{recursive:true,force: true, maxRetries: 9, retryDelay: 50 })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
  const gravar = (p,v) => writeFile(join(raiz,p),typeof v==='string'?v:JSON.stringify(v));
  await gravar(relativo.pessoas,{ana:{numero:'+5511999999999',telegram:{id:700700700},github:{usuario:'SECRETO_EMAIL',tokenId:'SECRETO_TOKEN'}}});
  await writeFile(arquivoAgentes(raiz),JSON.stringify({agentes:{financas:{nome:'Finanças',personagem:'financas',faz:'Cuida do dinheiro.',instrucoes:'SEGREDO_INSTR',modelo:'claude',contas:[],criadoEm:'2026-12-01T00:00:00.000Z'}}}));

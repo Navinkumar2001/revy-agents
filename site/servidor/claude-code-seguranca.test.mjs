@@ -73,7 +73,7 @@ test('estado rápido devolve o último valor na hora e renova em segundo plano',
 
 // ---------- rotas: duas pessoas ----------
 async function subir(t, claudeCode) {
-  const raiz = await mkdtemp(join(tmpdir(), 'cc-rota2-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'cc-rota2-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: { dono: true } })); await writeFile(join(raiz, 'MEMORY.md'), '# F\n'); usarFila(raiz, filaEmMemoria());
   const { definirSenha } = await import('../../ops/pessoas/senha.mjs'); for (const p of ['ana', 'bia']) definirSenha(raiz, p, `senha-de-${p}-123`);

@@ -21,7 +21,7 @@ const HOJE = ['equipe', 'conexoes', 'mapa'];
 const comPropostas = (html) => /<a href="\/mapa\?fila" data-s="fila" data-fila>/.test(html);
 
 async function subir(t, { pessoas, modulos }) {
-  const raiz = await mkdtemp(join(tmpdir(), 'fila-painel-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'fila-painel-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify(Object.fromEntries(pessoas.map((p, i) => [p, i === 0 ? { dono: true } : {}]))));

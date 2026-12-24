@@ -14,7 +14,7 @@ const secoes = (html) => [...(barra(html).match(/<nav class="sb-secoes[\s\S]*?<\
 const menu = (html) => [...(html.match(/<div class="eu-menu[\s\S]*?<\/form>/)?.[0] ?? '').matchAll(/<a [^>]*data-s="([a-z]+)"/g)].map((m) => m[1]);
 
 async function subir(t, { modulos = {}, ocultar } = {}) {
-  const raiz = await mkdtemp(join(tmpdir(), 'barra-painel-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'barra-painel-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos, ...(ocultar ? { ocultar } : {}) }));
   // Colaborador não tem senha: como em acesso-papel.test.mjs, a Ana entra como dona e perde o papel com a sessão aberta.
