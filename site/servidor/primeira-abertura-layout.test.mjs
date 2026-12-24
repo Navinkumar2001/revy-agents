@@ -19,7 +19,7 @@ let navegador; test.after(async () => { await navegador?.close(); });
 
 async function abrir(t, { largura = 1280, altura = 720, idioma = 'pt', google = true, supervisor = 'desktop' } = {}) {
   let p; const g = criarGoogle({ agora: () => p.relogio.agora }), tela = await ouvir(t, g.servidor()), meio = await ouvir(t, servirEntrar({ cliente: CLIENTE, google: `http://127.0.0.1:${tela}/auth` }));
-  p = await subir(t, { supervisor, buscarGoogle: g.buscar, env: google ? { REVY_GOOGLE_CLIENTE: CLIENTE, REVY_GOOGLE_ENTRADA: `http://127.0.0.1:${meio}` } : {} }); p.relogio.agora = Date.now();
+  p = await subir(t, { supervisor, buscarGoogle: g.buscar, env: google ? { REVY_GOOGLE_CLIENTE: CLIENTE, REVY_GOOGLE_ENTRADA: `http://127.0.0.1:${meio}` } : { REVY_GOOGLE_CLIENTE: 'desligado' } }); p.relogio.agora = Date.now();
   const url = `http://localhost:${p.s.address().port}`; navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const nova = async () => {
     const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce', serviceWorkers: 'block' }); t.after(() => ctx.close());

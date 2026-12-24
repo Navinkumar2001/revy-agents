@@ -25,7 +25,7 @@ async function abrir(t, { supervisor = 'desktop', largura = 1440, altura = 800, 
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } })); if (senha) definirSenha(raiz, 'ana', senha);
   const relogio = { mais: 0 }, agora = () => Date.now() + relogio.mais;
-  const s = criarServidor({ raiz, env: { BRAIN_SUPERVISOR: supervisor }, agora, autonomia: emMemoria(), doRoot: { pasta: doRoot, uid: UID }, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, conversas: { listar: async () => [], ultima: async () => null, semana: async () => [] } });
+  const s = criarServidor({ raiz, env: { BRAIN_SUPERVISOR: supervisor, REVY_GOOGLE_CLIENTE: 'desligado' }, agora, autonomia: emMemoria(), doRoot: { pasta: doRoot, uid: UID }, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, conversas: { listar: async () => [], ultima: async () => null, semana: async () => [] } });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => { s.closeAllConnections(); return new Promise((r) => s.close(r)); });
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const url = `http://127.0.0.1:${s.address().port}`, ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce' }); t.after(() => ctx.close());
@@ -95,7 +95,7 @@ const entrar = async ({ p, url, raiz, bilhete }) => { deixarParaDepois(raiz); aw
 for (const [largura, altura, tema] of [[1440, 900, 'claro'], [1440, 900, 'escuro'], [390, 844, 'claro'], [390, 844, 'escuro']]) test(`Meu perfil a ${largura}, ${tema}: sem senha, "Criar senha" não pede a atual`, sem, async (t) => {
   const c = await abrir(t, { largura, altura, tema }), { p, url, raiz, foto } = c; await entrar(c);
   await p.goto(`${url}/perfil`); await p.getByText('Criar senha', { exact: true }).first().waitFor();
-  assert.equal(await p.locator('#google-abrir').isVisible(), false, 'sem Google configurado não há atalho');
+  assert.equal(await p.locator('#google-abrir').isVisible(), false, 'com o Google desligado não há atalho');
   await p.locator('#senha-abrir').click(); assert.equal(await p.locator('#s-atual').isVisible(), false); assert.equal(await p.evaluate(() => document.activeElement.id), 's-nova'); await foto(`criar-senha-${largura}-${tema}`);
   await p.locator('#s-nova').fill('senha-da-ana-123'); await p.locator('#s-conf').fill('senha-da-ana-124'); await p.keyboard.press('Enter'); await p.getByText('não são iguais').waitFor();
   await p.locator('#s-conf').fill('senha-da-ana-123'); await p.keyboard.press('Enter'); await p.getByText('Senha criada. Para entrar, use o usuário ana.').waitFor();

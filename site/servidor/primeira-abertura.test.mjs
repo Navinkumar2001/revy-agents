@@ -25,7 +25,7 @@ const cru = (porta, caminho, { metodo = 'GET', cabecalhos = {}, corpo } = {}) =>
 
 async function subir(t, { env = {}, google = true, ...o } = {}) {
   let p; const g = criarGoogle({ agora: () => p.relogio.agora }), meio = await ouvir(t, servirEntrar({ cliente: CLIENTE }));
-  p = await subirPainel(t, { ...o, buscarGoogle: g.buscar, env: { ...(google && { REVY_GOOGLE_CLIENTE: CLIENTE, REVY_GOOGLE_ENTRADA: `http://127.0.0.1:${meio}` }), ...env } });
+  p = await subirPainel(t, { ...o, buscarGoogle: g.buscar, env: { REVY_GOOGLE_CLIENTE: google ? CLIENTE : 'desligado', REVY_GOOGLE_ENTRADA: `http://127.0.0.1:${meio}`, ...env } });
   p.google = g;
   p.codigo = () => { const c = novoCodigo(); return p.doRoot('codigo', normalizarCodigo(c)).then(() => c); };
   // Do endereço do meio até o que volta depois do #. De fora, a página que confirma o painel vem antes.

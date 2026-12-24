@@ -7,7 +7,8 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { erro } from '../../ops/comum/util.mjs';
 import { criarConferente, igual } from './id-token.mjs';
 
-// Quem roda o próprio Worker (entrar/README.md) troca os dois pelo ambiente: REVY_GOOGLE_ENTRADA e REVY_GOOGLE_CLIENTE.
+// Quem roda o próprio Worker (entrar/README.md) troca os dois pelo ambiente: REVY_GOOGLE_ENTRADA e REVY_GOOGLE_CLIENTE. Com
+// REVY_GOOGLE_CLIENTE=desligado, ou qualquer coisa que não seja um cliente do Google, o botão não aparece.
 export const ENTRADA_PADRAO = 'https://entrar.revyapp.com.br';
 // O número do cliente "Revy Agents" no Google (não é segredo; vai no endereço de quem entra). O mesmo de entrar/wrangler.jsonc.
 // PREENCHER: vazio, o botão do Google não aparece em lugar nenhum.

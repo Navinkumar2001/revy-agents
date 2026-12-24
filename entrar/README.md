@@ -44,5 +44,7 @@ o painel. A única coisa que fica é um cookie no navegador dela, com um resumo 
    Routes, Custom domain). O endereço `workers.dev` fica desligado de propósito.
 4. Em cada painel, no `.env`: `REVY_GOOGLE_ENTRADA=https://<seu endereço>` e `REVY_GOOGLE_CLIENTE=<o número do cliente>`.
 
+Quem não quer o Google no painel põe `REVY_GOOGLE_CLIENTE=desligado`.
+
 No nosso, os dois valores estão em `site/servidor/google-login.mjs` (`ENTRADA_PADRAO` e `CLIENTE_PADRAO`). Com `CLIENTE_PADRAO` vazio, o botão do
 Google não aparece em lugar nenhum. Um teste confere que o cliente é o mesmo aqui e lá.
