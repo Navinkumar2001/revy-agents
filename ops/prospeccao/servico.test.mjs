@@ -192,6 +192,7 @@ test("chegou mensagem de lead: guarda, confere, avisa o dono e o texto dela não
   await c.ligar();
   c.sockets.at(-1).ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: JID, id: "L1", fromMe: false }, messageTimestamp: Math.floor(DIA / 1000), message: { conversation: "SENTINELA-TEXTO-DELA quero saber o preço" }, pushName: "Loja Exemplo" }] });
   await ate(async () => (await listarAvisos(c.banco, { agente: "vendas" })).some((a) => a.tipo === "respondeu" && a.lead === lead));
+  await ate(() => c.telegrams.length > 0); // o Telegram sai logo depois de o aviso entrar no banco
   assert.equal(c.telegrams.length, 1);
   assert.equal(c.telegrams[0].texto, "Loja Exemplo respondeu.");
   assert.match(c.telegrams[0].link, new RegExp(`lead=${lead}$`));
