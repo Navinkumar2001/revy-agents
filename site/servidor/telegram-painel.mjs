@@ -231,7 +231,7 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
   const paraOTelegram = (fala, link) => {
     const { texto, opcoes, rotinas } = lerBlocos(fala);
     const partes = [texto];
-    for (const o of opcoes) partes.push(`${o.pergunta}\n${o.opcoes.map((x, i) => `${i + 1}. ${x}`).join("\n")}`);
+    for (const o of opcoes) partes.push([o.pergunta, ...o.opcoes.map((x, i) => `${i + 1}. ${x}`)].filter(Boolean).join("\n"));
     if (rotinas.length) partes.push(`${tx(rotinas.length === 1 ? "Deixei a rotina para você aprovar no painel" : "Deixei as rotinas para você aprovar no painel")}${link ? `: ${link}` : "."}`);
     return partes.filter(Boolean).join("\n\n") || tx("(sem texto)");
   };

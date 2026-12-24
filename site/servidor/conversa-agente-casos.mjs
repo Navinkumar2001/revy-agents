@@ -5606,3 +5606,300 @@ test('ordem na hora (Claude Code, agente inventado): a "Lida no próximo passo",
   assert.equal(o.parou, 0);
   assert.deepEqual(r.erros, []);
 });
+
+// ---- perguntas com opções que ficam abertas até a resposta delas (24 dez 2026) ----
+// O dono recebeu duas perguntas na mesma fala, mandou uma mensagem sem relação e as duas travaram. Agora cada uma só fecha com a
+// resposta dela, também com o agente trabalhando, nos dois motores. A conversa gravada é a que a página salvou: recarregar a relê.
+const PERGUNTADOR = { 'zq-perguntas-9': { personagem: 'ideias', instrucoes: '', contas: [], nome: 'Redator', faz: 'Escreve os textos', criadoEm: '2026-12-06T00:00:00Z' } };
+const MOTORES_DAS_PERGUNTAS = [['Claude Code', 'claude-code', '/api/claude-code'], ['gateway', 'opencode-go/deepseek-v4.1-flash', '/api/agente']];
+const emOpcoes = (pergunta, opcoes, varias) => `\`\`\`opcoes\n${JSON.stringify({ pergunta, opcoes, ...(varias && { varias }) })}\n\`\`\``;
+const P_POST = 'O que mudar no post do fórum?', P_TROCO = 'No comentário 5, troco para "a gente"?';
+const DUAS = `Os sete textos estão prontos. Só faltam duas escolhas suas.\n\n${emOpcoes(P_POST, ['Reescrever tudo', 'Só o título', 'Cortar pela metade', 'Nada, pode ir assim'])}\n\n${emOpcoes(P_TROCO, ['Sim, troca', 'Não, deixa'])}`;
+const comPerguntas = (modelo, falas) => ({ id: ID(95), titulo: 'Textos do lançamento', agente: 'zq-perguntas-9', modelo, esforco: 'high', mensagens: [{ role: 'user', texto: 'Revise os textos', quando: T - 90_000 }, ...falas.map((texto, i) => ({ role: i % 2 ? 'user' : 'assistant', texto, quando: T - 80_000 + i * 1000 }))] });
+async function abrirPerguntas(t, modelo, falas = [DUAS], o = {}) {
+  const gravada = comPerguntas(modelo, falas);
+  const r = await abrir(t, `/conversa?agente=zq-perguntas-9&abrir=${ID(95)}`, { maisAgentes: PERGUNTADOR, extras: [gravada], ...o });
+  await r.p.locator('#conversa .cv-perg').first().waitFor();
+  const salva = () => r.posts.filter((x) => x.url === '/api/conversas/salvar' && x.corpo.id === ID(95)).at(-1);
+  return { ...r, gravada,
+    card: (pergunta) => r.p.locator('#conversa .cv-perg', { hasText: pergunta }).last(),
+    opcao: (texto) => r.p.locator('#conversa .cv-perg-opcao', { hasText: texto }).last(),
+    mandar: async (texto) => { await r.p.locator('#pedido').fill(texto); await r.p.keyboard.press('Enter'); },
+    textos: (url) => r.posts.filter((x) => x.url === url).map((x) => x.corpo.texto),
+    // Recarregar com o que a página gravou, como o banco devolveria.
+    recarregar: async () => { gravada.mensagens = salva()?.corpo.mensagens ?? gravada.mensagens; await r.p.reload(); await r.p.locator('#workspace:not(.carregando)').waitFor(); await r.p.locator('#conversa .cv-perg').first().waitFor(); } };
+}
+// Cada pergunta da tela numa linha: aberta, quieta, ou o que foi respondido.
+const perguntasNaTela = (p) => p.locator('#conversa .cv-perg').evaluateAll((l) => l.map((c) => {
+  const escolhidas = [...c.querySelectorAll('.escolhida .cv-perg-txt')].map((n) => n.textContent), dita = c.querySelector('.cv-perg-dita');
+  const travada = [...c.querySelectorAll('.cv-perg-opcao')].every((b) => b.disabled) && c.querySelector('.cv-perg-livre').hidden;
+  return `${travada ? 'fechada' : c.classList.contains('antiga') ? 'quieta' : 'aberta'}${escolhidas.length ? `: ${escolhidas.join(' + ')}` : dita && !dita.hidden ? `: "${dita.textContent}"` : ''}`;
+}));
+const esperarPerguntas = async (p, certo, porque) => { for (let i = 0; i < 80 && JSON.stringify(await perguntasNaTela(p)) !== JSON.stringify(certo); i++) await p.waitForTimeout(50); assert.deepEqual(await perguntasNaTela(p), certo, porque); };
+// As bolhas do dono, com a pergunta citada: "[pergunta] resposta".
+const bolhasDoDono = (p) => p.locator('#conversa .cv-msg.user .cv-corpo, #fila-envio .cv-fila-item').evaluateAll((l) => l.map((c) => { const n = c.cloneNode(true); n.querySelectorAll('.cv-fila-linha, .cv-fila-dica, .cv-fila-acoes').forEach((x) => x.remove()); const q = n.querySelector('.cv-citada'); q?.remove(); return `${q ? `[${q.textContent}] ` : ''}${n.textContent.trim()}`; }));
+
+for (const [motor, modelo, api] of MOTORES_DAS_PERGUNTAS) {
+  test(`perguntas abertas (${motor}, agente inventado): a mensagem sem relação não fecha nenhuma; o clique leva a pergunta e fecha só a dela, também depois de recarregar`, { ...sem, timeout: 90_000 }, async (t) => {
+    const r = await abrirPerguntas(t, modelo);
+    await r.mandar('tem como postar aqui?');
+    await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'feito' }).waitFor();
+    await esperarPerguntas(r.p, ['aberta', 'aberta'], 'a mensagem sem relação não fecha nada');
+    await r.opcao('Só o título').click();
+    await esperarPerguntas(r.p, ['fechada: Só o título', 'aberta']);
+    await r.p.waitForFunction(() => document.querySelectorAll('#conversa > .cv-msg.assistant:not(.digitando)').length === 3);
+    assert.deepEqual(r.textos(`${api}/mensagem`), ['tem como postar aqui?', `> ${P_POST}\n\nSó o título`], 'o agente sabe a qual pergunta é a resposta');
+    const bolhas = ['Revise os textos', 'tem como postar aqui?', `[${P_POST}] Só o título`];
+    assert.deepEqual(await bolhasDoDono(r.p), bolhas, 'a pergunta em cima da resposta, sem o ">"');
+    await r.recarregar();
+    await esperarPerguntas(r.p, ['fechada: Só o título', 'aberta'], 'depois de recarregar');
+    assert.deepEqual(await bolhasDoDono(r.p), bolhas);
+    // O campo do cartão também leva a pergunta, e o que foi escrito aparece nele.
+    await r.card(P_TROCO).locator('input').fill('troca só na primeira frase');
+    await r.p.keyboard.press('Enter');
+    await esperarPerguntas(r.p, ['fechada: Só o título', 'fechada: "troca só na primeira frase"']);
+    await r.p.waitForFunction(() => document.querySelectorAll('#conversa > .cv-msg.assistant:not(.digitando)').length === 4);
+    await r.recarregar();
+    await esperarPerguntas(r.p, ['fechada: Só o título', 'fechada: "troca só na primeira frase"']);
+    // Respondida no outro aparelho: esta aba, ao voltar, mostra a mesma resposta.
+    r.gravada.mensagens = [...r.gravada.mensagens, { role: 'assistant', texto: emOpcoes('Publico agora?', ['Agora', 'Amanhã']), quando: T }];
+    const voltar = () => r.p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await voltar();
+    await esperarPerguntas(r.p, ['fechada: Só o título', 'fechada: "troca só na primeira frase"', 'aberta']);
+    r.gravada.mensagens = [...r.gravada.mensagens, { role: 'user', texto: '> Publico agora?\n\nAmanhã', quando: T + 1000 }, { role: 'assistant', texto: 'Fica para amanhã.', quando: T + 2000 }];
+    await voltar();
+    await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'Fica para amanhã.' }).waitFor();
+    await esperarPerguntas(r.p, ['fechada: Só o título', 'fechada: "troca só na primeira frase"', 'fechada: Amanhã']);
+    assert.deepEqual(r.erros, []);
+  });
+
+  test(`perguntas abertas (${motor}, agente inventado): dois cliques com o agente trabalhando empilham duas respostas; o clique repetido não manda de novo`, { ...sem, timeout: 90_000 }, async (t) => {
+    // O servidor demora a dizer que recebeu: a marca no cartão não espera por ele.
+    const r = await abrirPerguntas(t, modelo, [DUAS], { preparar: (p) => p.route(`**${api}/no-meio`, async (x) => { await new Promise((ok) => setTimeout(ok, 400)); await x.fallback(); }) });
+    let soltar; const preso = () => new Promise((ok) => { soltar = ok; }); r.travar(preso); r.travarClaude(preso);
+    r.responderMeio(() => ({ entregue: true, id: `m${r.meio.length}` }));
+    await r.mandar('tem como postar aqui?');
+    await r.p.locator('.cv-msg.digitando').waitFor();
+    // O rascunho e o anexo do campo não são da pergunta: ficam onde estão.
+    await r.p.locator('#arquivo').setInputFiles(await pngDaFila(r.p));
+    await r.p.locator('#anexos .cv-anexo.ok').waitFor();
+    await r.p.locator('#pedido').fill('meu rascunho');
+    await r.opcao('Sim, troca').dblclick();
+    assert.deepEqual(await perguntasNaTela(r.p), ['aberta', 'fechada: Sim, troca'], 'marcada na hora, antes de o servidor responder');
+    await r.opcao('Cortar pela metade').click();
+    await esperarPerguntas(r.p, ['fechada: Cortar pela metade', 'fechada: Sim, troca']);
+    await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.user.na-fila').length === 2);
+    assert.deepEqual(r.textos(`${api}/no-meio`), [`> ${P_TROCO}\n\nSim, troca`, `> ${P_POST}\n\nCortar pela metade`], 'uma mensagem por pergunta');
+    assert.deepEqual((await bolhasDoDono(r.p)).slice(-2).sort(), [`[${P_TROCO}] Sim, troca`, `[${P_POST}] Cortar pela metade`].sort());
+    assert.equal(await r.p.locator('#pedido').inputValue(), 'meu rascunho');
+    assert.equal(await r.p.locator('#anexos .cv-anexo.ok').count(), 1);
+    // Tirar uma das que esperam: o cartão dela abre de novo, e só o dela.
+    r.responderMeio(() => ({ entregue: true, id: 'aviso' }));
+    const tirar = r.p.locator('#conversa .cv-msg.user.na-fila', { hasText: 'Sim, troca' });
+    await tirar.locator('.cv-fila-card').click(); await tirar.locator('.cv-fila-tirar').click();
+    await esperarPerguntas(r.p, ['fechada: Cortar pela metade', 'aberta'], 'tirada, a pergunta abre de novo');
+    assert.match(r.textos(`${api}/no-meio`).at(-1), /troco para "a gente"\? Sim, troca/, 'o aviso não leva a citação crua');
+    // O turno acaba tendo lido tudo: a conversa gravada conta a mesma história.
+    r.travar(null); r.travarClaude(null);
+    soltar({ mensagem: 'Cortei o post.', noMeio: r.meio.map((m, i) => ({ id: i === 2 ? 'aviso' : `m${i + 1}`, texto: m.texto, quando: T })) });
+    await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'Cortei o post.' }).waitFor();
+    await esperarPerguntas(r.p, ['fechada: Cortar pela metade', 'aberta']);
+    await r.recarregar();
+    await esperarPerguntas(r.p, ['fechada: Cortar pela metade', 'aberta'], 'depois de recarregar');
+    assert.deepEqual(r.erros, []);
+  });
+
+  test(`perguntas abertas (${motor}, agente inventado): quando ele não ouve no meio, a resposta espera na fila; tirar da fila abre o cartão, e a que fica roda sozinha`, { ...sem, timeout: 90_000 }, async (t) => {
+    const r = await abrirPerguntas(t, modelo);
+    let soltar; const preso = () => new Promise((ok) => { soltar = ok; }); r.travar(preso); r.travarClaude(preso);
+    await r.mandar('tem como postar aqui?');
+    await r.p.locator('.cv-msg.digitando').waitFor();
+    await r.opcao('Reescrever tudo').click();
+    await r.opcao('Não, deixa').click();
+    const itens = r.p.locator('#fila-envio .cv-fila-item');
+    await r.p.waitForFunction(() => document.querySelectorAll('#fila-envio .cv-fila-item').length === 2);
+    await esperarPerguntas(r.p, ['fechada: Reescrever tudo', 'fechada: Não, deixa']);
+    assert.deepEqual((await bolhasDoDono(r.p)).slice(-2), [`[${P_POST}] Reescrever tudo`, `[${P_TROCO}] Não, deixa`]);
+    await itens.first().locator('.cv-fila-bolha').click(); await itens.first().locator('.cv-fila-tirar').click();
+    await esperarPerguntas(r.p, ['aberta', 'fechada: Não, deixa'], 'tirada da fila, a pergunta abre de novo');
+    r.travar(null); r.travarClaude(null); soltar();
+    await r.p.waitForFunction(() => document.querySelectorAll('#conversa > .cv-msg.assistant:not(.digitando)').length === 3);
+    assert.deepEqual(r.textos(`${api}/mensagem`), ['tem como postar aqui?', `> ${P_TROCO}\n\nNão, deixa`]);
+    await esperarPerguntas(r.p, ['aberta', 'fechada: Não, deixa']);
+    assert.deepEqual(r.erros, []);
+  });
+}
+
+test('perguntas abertas: o envio que falha abre o cartão de novo, sem mexer no rascunho; "Tentar de novo" manda a mesma resposta', { ...sem, timeout: 90_000 }, async (t) => {
+  let falhar = true;
+  const r = await abrirPerguntas(t, 'claude-code', [DUAS], { preparar: (p) => p.route('**/api/claude-code/mensagem', (x) => (falhar ? x.fulfill({ status: 503, json: { erro: 'O agente está fora do ar.' } }) : x.fallback())) });
+  await r.p.locator('#pedido').fill('meu rascunho');
+  await r.opcao('Só o título').click();
+  await r.p.locator('#conversa .cv-mandar', { hasText: 'O agente está fora do ar.' }).waitFor();
+  await esperarPerguntas(r.p, ['aberta', 'aberta'], 'não chegou ao agente: segue sem resposta');
+  assert.equal(await r.p.locator('#pedido').inputValue(), 'meu rascunho');
+  falhar = false;
+  await r.p.locator('#conversa .cv-mandar button').click();
+  await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'feito' }).waitFor();
+  await esperarPerguntas(r.p, ['fechada: Só o título', 'aberta']);
+  assert.deepEqual(r.textos('/api/claude-code/mensagem'), [`> ${P_POST}\n\nSó o título`, `> ${P_POST}\n\nSó o título`]);
+  assert.deepEqual(r.erros, []);
+});
+
+test('perguntas abertas: a recusada no meio do turno não vai para o campo; o cartão abre de novo com o motivo e o que estava escrito nele', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrirPerguntas(t, 'claude-code', [DUAS], { preparar: (p) => p.route('**/api/claude-code/no-meio', (x) => x.fulfill({ status: 400, json: { erro: 'Mensagem recusada.' } })) });
+  r.travarClaude(() => new Promise(() => {}));
+  await r.mandar('tem como postar aqui?');
+  await r.p.locator('.cv-msg.digitando').waitFor();
+  await r.p.locator('#pedido').fill('meu rascunho');
+  await r.card(P_TROCO).locator('input').fill('só na primeira');
+  await r.p.keyboard.press('Enter');
+  await r.p.locator('#chat-erro', { hasText: 'Mensagem recusada.' }).waitFor();
+  await esperarPerguntas(r.p, ['aberta', 'aberta']);
+  assert.equal(await r.p.locator('#pedido').inputValue(), 'meu rascunho');
+  assert.equal(await r.card(P_TROCO).locator('input').inputValue(), 'só na primeira');
+  assert.deepEqual(r.erros, []);
+});
+
+test('perguntas abertas, só no teclado: o foco fica no cartão respondido, o Tab chega na próxima e o fim do turno não o tira de lá', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrirPerguntas(t, 'claude-code');
+  const onde = () => r.p.evaluate(() => { const a = document.activeElement; return a === document.body ? 'body' : a.id || (a.classList.contains('cv-perg') ? `cartão: ${a.getAttribute('aria-label')}` : a.textContent.replace(/^\d/, '')); });
+  await r.opcao('Só o título').focus();
+  await r.p.keyboard.press('Enter');
+  await esperarPerguntas(r.p, ['fechada: Só o título', 'aberta']);
+  assert.equal(await onde(), `cartão: ${P_POST} Respondida: Só o título`, 'o leitor de tela ouve a pergunta e a resposta');
+  await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'feito' }).waitFor();
+  await r.p.waitForTimeout(300);
+  assert.match(await onde(), /^cartão: /, 'o fim do turno não leva o foco com pergunta aberta logo abaixo');
+  await r.p.keyboard.press('Tab');
+  assert.equal(await onde(), 'Sim, troca');
+  await r.p.keyboard.press('Enter');
+  await r.p.waitForFunction(() => document.querySelectorAll('#conversa > .cv-msg.assistant:not(.digitando)').length === 3);
+  await r.p.waitForFunction(() => document.activeElement?.id === 'pedido', null, { timeout: 5000 });
+  assert.deepEqual(r.erros, []);
+});
+
+test('perguntas abertas: conversa antiga não vira pilha de pendências, e quem escreve num cartão não perde o texto quando chega fala nova', { ...sem, timeout: 90_000 }, async (t) => {
+  const cor = emOpcoes('Qual cor?', ['Azul', 'Verde']), dia = emOpcoes('Que dia?', ['Hoje', 'Amanhã']);
+  // A mesma pergunta feita duas vezes, a respondida com o texto puro da opção (como se gravava antes) e a que ficou para trás.
+  const falas = [cor, 'Verde', dia, 'depois eu vejo', `De novo.\n\n${dia}`, 'espera', emOpcoes('Qual formato?', ['Texto', 'Vídeo']), 'mudei de assunto', DUAS];
+  const r = await abrirPerguntas(t, 'claude-code', falas);
+  await esperarPerguntas(r.p, ['fechada: Verde', 'fechada', 'quieta', 'quieta', 'aberta', 'aberta']);
+  // A quieta ainda responde, e diz de qual pergunta é.
+  const campo = r.card(P_TROCO).locator('input');
+  await campo.fill('pela metade');
+  let soltar; r.travarClaude(() => new Promise((ok) => { soltar = ok; }));
+  await r.p.locator('#conversa .cv-perg-opcao', { hasText: 'Vídeo' }).click();
+  await campo.focus();
+  await esperarPerguntas(r.p, ['fechada: Verde', 'fechada', 'quieta', 'fechada: Vídeo', 'aberta', 'aberta']);
+  assert.deepEqual(r.textos('/api/claude-code/mensagem'), ['> Qual formato?\n\nVídeo']);
+  soltar({ mensagem: 'Vídeo, então.' });
+  await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'Vídeo, então.' }).waitFor();
+  await r.p.waitForTimeout(300);
+  assert.equal(await campo.inputValue(), 'pela metade');
+  assert.equal(await campo.evaluate((n) => n === document.activeElement), true, 'o foco segue no campo do cartão');
+  assert.deepEqual(r.erros, []);
+});
+
+test('várias escolhas com vírgula na opção: vira cartão, volta uma por linha e fica marcada depois de recarregar', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrirPerguntas(t, 'opencode-go/deepseek-v4.1-flash', [emOpcoes('Quais textos estão aprovados?', ['Todos os 7', '1, 2 e 3', '4 e 5', '6 e 7', 'Quero mudar algum, vou dizer qual'], true)]);
+  assert.doesNotMatch(await r.p.locator('#conversa').innerText(), /"opcoes"/);
+  await r.opcao('1, 2 e 3').click(); await r.opcao('6 e 7').click();
+  await r.p.locator('.cv-perg-enviar').click();
+  await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'feito' }).waitFor();
+  assert.deepEqual(r.textos('/api/agente/mensagem'), ['1, 2 e 3\n6 e 7'], 'uma pergunta só na última fala: vai só a resposta');
+  await r.recarregar();
+  await esperarPerguntas(r.p, ['fechada: 1, 2 e 3 + 6 e 7']);
+  assert.deepEqual(r.erros, []);
+});
+
+test('opção "Sim" de uma pergunta não aprova o pedido que espera na conversa: vai como mensagem', { ...sem, timeout: 60_000 }, async (t) => {
+  const decididas = [];
+  const r = await abrirPerguntas(t, 'opencode-go/deepseek-v4.1-flash', [emOpcoes('Coloco o Fulano em cópia?', ['Sim', 'Não'])], { preparar: rotasDeAprovacao(() => [pedidoDoZap({ sessao: ID(95) })], decididas) });
+  await r.p.locator('#conversa .cv-aprov .cv-aprov-sim').waitFor();
+  await r.opcao('Sim').click();
+  await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'feito' }).waitFor();
+  assert.deepEqual(r.posts.filter((x) => x.url === '/api/agente/mensagem').map((x) => x.corpo.texto), ['Sim']);
+  assert.deepEqual(decididas, [], 'o cartão da aprovação segue esperando');
+  assert.deepEqual(r.erros, []);
+});
+
+// Com os cartões longe um do outro, se cada clique levasse ao fim, o dono teria de voltar tudo para achar o próximo.
+test('perguntas abertas: com outra aberta na mesma fala, responder não rola a conversa nem a resposta ao vivo a puxa; respondida a última, vai ao fim', { ...sem, timeout: 120_000 }, async (t) => {
+  const linhas = (n, nome) => Array.from({ length: n }, (_, i) => `${nome} ${i + 1}, com o motivo de cada escolha.`).join('\n\n');
+  const comprida = `${linhas(4, 'Texto')}\n\n${emOpcoes(P_POST, ['Reescrever tudo', 'Só o título'])}\n\n`;
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const passos = passosDoMeio();
+    // Os cartões ficam no fim da fala: o que afasta o primeiro do último é o do meio, comprido.
+    const r = await abrirPerguntas(t, 'claude-code', [comprida + emOpcoes('Qual destes ganchos?', Array.from({ length: 9 }, (_, i) => `Gancho ${i + 1}: ${'uma frase comprida de verdade '.repeat(4)}`)) + '\n\n' + emOpcoes(P_TROCO, ['Sim, troca', 'Não, deixa'])], { largura, altura, preparar: (p) => p.route('**/api/agente/passos**', passos.rota) });
+    let soltar; r.travarClaude(() => new Promise((ok) => { soltar = ok; }));
+    r.responderMeio(() => ({ entregue: true, id: `m${r.meio.length}` }));
+    const onde = (texto) => r.opcao(texto).evaluate((b) => Math.round(b.getBoundingClientRect().top));
+    const medida = () => r.p.evaluate(() => { const c = document.getElementById('conversa'); return { topo: Math.round(c.scrollTop), longe: Math.round(c.scrollHeight - c.scrollTop - c.clientHeight), botao: !document.getElementById('rolar-fim').hidden }; });
+    await r.opcao('Só o título').evaluate((b) => b.scrollIntoView({ block: 'center' }));
+    await r.p.waitForTimeout(200);
+    const antes = await onde('Só o título');
+    await r.opcao('Só o título').click();
+    await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+    passos.lote.push({ tipo: 'inicio', t: Date.now() }, { tipo: 'parcial', texto: linhas(10, 'Resposta') });
+    await r.p.locator('.cv-msg.digitando', { hasText: 'Resposta 10' }).waitFor();
+    await r.p.waitForTimeout(400);
+    assert.equal(await onde('Só o título'), antes, `${largura}: a opção clicada não saiu do lugar`);
+    assert.ok((await medida()).botao, `${largura}: o botão do fim diz que há coisa nova embaixo`);
+    // A segunda, com o turno rodando, no fim da fala: perto do fim da conversa também não puxa.
+    await r.opcao('Gancho 9').evaluate((b) => b.scrollIntoView({ block: 'center' }));
+    await r.p.waitForTimeout(200);
+    const segunda = await onde('Gancho 9');
+    await r.opcao('Gancho 9').click();
+    await r.p.locator('#conversa .cv-msg.user.na-fila').waitFor();
+    passos.lote.push({ tipo: 'parcial', texto: linhas(18, 'Resposta') });
+    await r.p.locator('.cv-msg.digitando', { hasText: 'Resposta 18' }).waitFor();
+    await r.p.waitForTimeout(400);
+    assert.equal(await onde('Gancho 9'), segunda, `${largura}: a segunda também fica no lugar`);
+    // A última: a conversa volta a seguir o fim, também com o que chega depois.
+    await r.opcao('Não, deixa').evaluate((b) => b.scrollIntoView({ block: 'center' }));
+    await r.opcao('Não, deixa').click();
+    await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.user.na-fila').length === 2);
+    await r.p.waitForTimeout(500);
+    let m = await medida();
+    assert.ok(m.longe < 2 && !m.botao, `${largura}: no fim depois da última (${JSON.stringify(m)})`);
+    soltar({ mensagem: linhas(40, 'Final'), noMeio: r.meio.map((x, i) => ({ id: `m${i + 1}`, texto: x.texto, quando: T })) });
+    await r.p.locator('#conversa > .cv-msg.assistant:not(.digitando)', { hasText: 'Final 40' }).waitFor();
+    await r.p.waitForTimeout(500);
+    m = await medida();
+    assert.ok(m.longe < 2, `${largura}: segue o fim (${JSON.stringify(m)})`);
+    assert.deepEqual(r.erros, []);
+  }
+});
+
+// Fotos da entrega (PERGUNTAS_FOTOS=<pasta>): no escuro, 1440 e 390.
+const PERGUNTAS_FOTOS = process.env.PERGUNTAS_FOTOS;
+test('fotos: perguntas abertas depois de outra mensagem, uma respondida com ele trabalhando, duas empilhadas, depois de recarregar', { ...sem, skip: !CHROME || !PERGUNTAS_FOTOS, timeout: 180_000 }, async (t) => {
+  mkdirSync(PERGUNTAS_FOTOS, { recursive: true });
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const passos = passosDoMeio();
+    const r = await abrirPerguntas(t, 'claude-code', [DUAS, 'tem como postar aqui?', 'Daqui eu não publico no fórum. Deixo o texto pronto e você cola lá.'], { largura, altura, preparar: async (p) => { await p.addInitScript(() => localStorage.setItem('revy-tema', 'dark')); await p.route('**/api/agente/passos**', passos.rota); } });
+    const tirar = async (nome, onde) => { await r.p.waitForTimeout(350); if (onde != null) await r.p.locator('#conversa').evaluate((c, y) => { c.scrollTop = y === 'fim' ? c.scrollHeight : y; }, onde); await r.p.mouse.move(2, 2); await r.p.waitForTimeout(250); await r.p.screenshot({ path: join(PERGUNTAS_FOTOS, `${nome}-${largura}.png`) }); };
+    await tirar('1-duas-abertas-depois-de-outra-mensagem', largura > 400 ? 0 : 150);
+    let soltar; r.travarClaude(() => new Promise((ok) => { soltar = ok; }));
+    r.responderMeio(() => ({ entregue: true, id: `m${r.meio.length}` }));
+    await r.opcao('Só o título').click();
+    await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+    await tirar('2-uma-respondida-com-ele-trabalhando');
+    await r.opcao('Sim, troca').click();
+    await r.p.locator('#conversa .cv-msg.user.na-fila').waitFor();
+    await tirar('3-duas-respostas-empilhadas', 'fim');
+    soltar({ mensagem: 'Feito: título novo no post e "a gente" no comentário 5.', noMeio: [{ id: 'm1', texto: r.meio[0].texto, quando: T }] });
+    await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'Feito: título novo' }).waitFor();
+    await r.recarregar();
+    await tirar('4-depois-de-recarregar', 'fim');
+    if (largura < 400) await tirar('4b-depois-de-recarregar-cartoes', 150);
+    const antiga = await abrirPerguntas(t, 'opencode-go/deepseek-v4.1-flash', [emOpcoes('Qual formato?', ['Texto', 'Vídeo']), 'mudei de assunto', emOpcoes('Quais textos estão aprovados?', ['Todos os 7', '1, 2 e 3', '4 e 5', 'Quero mudar algum, vou dizer qual'], true)], { largura, altura, preparar: (p) => p.addInitScript(() => localStorage.setItem('revy-tema', 'dark')) });
+    antiga.travar(() => new Promise(() => {}));
+    await antiga.p.waitForTimeout(350); await antiga.p.locator('#conversa').evaluate((c) => { c.scrollTop = 0; }); await antiga.p.waitForTimeout(250); await antiga.p.screenshot({ path: join(PERGUNTAS_FOTOS, `5-pergunta-antiga-quieta-e-virgula-${largura}.png`) });
+    await antiga.mandar('espera'); await antiga.p.locator('.cv-msg.digitando').waitFor();
+    await antiga.opcao('1, 2 e 3').click(); await antiga.opcao('4 e 5').click(); await antiga.p.locator('.cv-perg-enviar').last().click();
+    await antiga.p.locator('#fila-envio .cv-fila-item').waitFor(); await antiga.p.waitForTimeout(350);
+    await antiga.p.screenshot({ path: join(PERGUNTAS_FOTOS, `6-na-fila-quando-ele-nao-ouve-${largura}.png`) });
+  }
+});

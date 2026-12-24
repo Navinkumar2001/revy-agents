@@ -42,12 +42,14 @@ export function linhaDeAnexos(doc, anexos) {
 //   espera (conversa.css); lida, a mensagem volta a mostrar as miniaturas de sempre.
 // - `acoes`: { agora, editar, tirar }, funções. A que falta não aparece; sem nenhuma, a dica fica parada.
 // - `aberto` e `aoAlternar`: quem chama decide se as ações aparecem.
-export function itemDaFila(alvo, { texto, anexos = [], dica, aberto = false, acoes = {}, aoAlternar } = {}) {
+// - `citada`: a pergunta que o `texto` responde (cartão de pergunta), pequena em cima dele.
+export function itemDaFila(alvo, { texto, citada, anexos = [], dica, aberto = false, acoes = {}, aoAlternar } = {}) {
   const doc = alvo.ownerDocument;
   const temAcoes = ACOES_DA_FILA.some(([chave]) => typeof acoes[chave] === 'function');
   let gatilho;
   if (texto != null) {
     gatilho = criar(doc, 'button', null, 'cv-fila-bolha');
+    if (citada) gatilho.append(criar(doc, 'span', citada, 'cv-citada'));
     if (texto) gatilho.append(criar(doc, 'span', texto, 'cv-fila-texto'));
     if (anexos.length) gatilho.append(linhaDeAnexos(doc, anexos));
     gatilho.append(criar(doc, 'small', dica, 'cv-fila-dica'));
