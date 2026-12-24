@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { preferenciasDe, salvarPreferencias, salvarNome, nomeDe } from './perfil.mjs';
@@ -18,4 +18,13 @@ test('preferências da pessoa: detalhes técnicos desligados por padrão e escol
   assert.deepEqual(preferenciasDe(raiz, 'bia'), { tecnico: false, escolhas: {} }, 'por pessoa');
   assert.throws(() => salvarPreferencias(raiz, 'ana', { tecnico: 'sim' }), /ligado ou desligado/);
   assert.throws(() => salvarPreferencias(raiz, 'ana', { escolha: { agente: '../x', modelo: 'm' } }), /inválida/);
+});
+
+test('sem nome no perfil, vale o digitado na instalação, com acento e "da" minúsculo; de outro slug, não', async (t) => {
+  const raiz = await mkdtemp(join(tmpdir(), 'perfil-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  assert.equal(nomeDe(raiz, 'joao-da-silva'), 'Joao Da Silva');
+  await mkdir(join(raiz, 'config'), { recursive: true });
+  await writeFile(join(raiz, 'config', 'pessoas.json'), JSON.stringify({ 'joao-da-silva': { nome: ' João da Silva ' }, ana: { nome: 'Ana Souza' } }));
+  assert.equal(nomeDe(raiz, 'joao-da-silva'), 'João da Silva');
+  assert.equal(nomeDe(raiz, 'ana'), 'Ana');
 });
