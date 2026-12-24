@@ -156,13 +156,13 @@ test('aviso: a segunda aba enxerga tarde o que a primeira gravou, e mesmo assim 
   assert.deepEqual(r.erros, []);
 });
 
-test('Meu perfil: "Sons" vem ligado; desligado, nada toca; ligar toca o exemplo', sem, async (t) => {
+test('Ajustes: "Sons" vem ligado; desligado, nada toca; ligar toca o exemplo', sem, async (t) => {
   const r = await abrir(t);
-  const perfil = await r.pagina('/perfil');
-  const chave = perfil.locator('#sons-troca');
-  await perfil.locator('main.perfil:not([aria-busy="true"])').waitFor();
+  const perfil = await r.pagina('/ajustes#notificacoes');
+  const chave = perfil.locator('[data-a="sons"]');
+  await chave.waitFor();
   assert.equal(await chave.getAttribute('aria-checked'), 'true');
-  if (FOTOS) { mkdirSync(FOTOS, { recursive: true }); await perfil.screenshot({ path: join(FOTOS, 'perfil-sons-1280.png') }); }
+  if (FOTOS) { mkdirSync(FOTOS, { recursive: true }); await perfil.screenshot({ path: join(FOTOS, 'ajustes-sons-1280.png') }); }
   await chave.click();
   assert.equal(await chave.getAttribute('aria-checked'), 'false');
   const p = await r.pagina(CONVERSA);

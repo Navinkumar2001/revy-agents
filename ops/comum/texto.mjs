@@ -1,4 +1,4 @@
-// Os textos que o motor manda para fora do painel (Telegram, push, sino) no idioma do dono: a escolha dele em Meu perfil ou o
+// Os textos que o motor manda para fora do painel (Telegram, push, sino) no idioma do dono: a escolha dele em Ajustes ou o
 // idioma da instalação. Como no painel, a frase em português é a chave: tx`Abri o card #${n}.` procura "Abri o card #{0}." no
 // inglês do servidor (site/servidor/idioma-en.mjs). Relido no máximo a cada 2 s, para valer sem reiniciar nada.
 // O que fica gravado para a tela desenhar (linha do card, passo do agente) não passa por aqui: segue em português.

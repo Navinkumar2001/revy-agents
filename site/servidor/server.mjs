@@ -528,11 +528,9 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
   const terminalLigado = () => claudeNoChat(lerCliente(raiz));
   // Contas do Claude Code: lido a cada pedido. Desligado, a rota dos limites não existe.
   // O que o Meu perfil mostra além do nome e da foto. `telegram` só quando o canal vale para quem olha (o dono, ou o
-  // colaborador com várias pessoas no Telegram); o id nunca sai. `ajustes`: com a página Ajustes publicada, as
-  // preferências saem do perfil e ficam só lá.
+  // colaborador com várias pessoas no Telegram); o id nunca sai.
   const perfilExtra = (eu, registro) => ({
     ...(!lerCliente(raiz).ocultar.includes('telegram') && (registro.dono === true || telegramMultipessoaLigado(raiz)) && { telegram: Number.isSafeInteger(registro.telegram?.id) && registro.telegram.id > 0 }),
-    ...(existsSync(resolve(PUBLICA, 'ajustes.html')) && { ajustes: true }),
   });
   const contasClaudeLigado = () => moduloLigado('contasClaude', raiz);
   const contasComposio = criarContasComposio({ raiz, env: env ?? process.env, buscar: buscarContas, buscarMarcas, ligado: pessoasLigado });
@@ -1715,7 +1713,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
           return json(200,await claudeCode.escolherNavegador({conversa:dados.conversa,id:dados.navegador}));
         }
         // Uso das janelas de 5 horas e 7 dias de uma conta: só dono e só com o módulo das contas ligado.
-        // Cartão de limite: relê de verdade o uso de uma conta do Claude (a mesma leitura do Meu perfil, um prompt mínimo
+        // Cartão de limite: relê de verdade o uso de uma conta do Claude (a mesma leitura de Ajustes, um prompt mínimo
         // no haiku, uma por conta de cada vez) e devolve os limites já com ela. O navegador pede conta por conta.
         // Qual conta do Claude o item do trilho mostra (vale em todo aparelho); a escolha fica fora do git.
         if (caminho === '/api/limites/menu') {
@@ -1738,7 +1736,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
           resposta.setHeader('Cache-Control','no-store');
           return json(200,{janelas:await claudeCode.atualizarLimites(dados.conta)});
         }
-        // Contas do Meu perfil. Adicionar serve também para "Entrar de novo": registra se for nova e abre o login, que
+        // Contas de Ajustes, Modelos. Adicionar serve também para "Entrar de novo": registra se for nova e abre o login, que
         // devolve o link; o código colado vai para o mesmo processo. Adicionar, renomear e remover viram commit do dono.
         // Esperar: no PC da pessoa o login termina sozinho, sem código; a tela pergunta de novo enquanto vier { fim: false }.
         if (/^\/api\/claude-contas\/(adicionar|codigo|esperar|renomear|remover)$/.test(caminho)) {

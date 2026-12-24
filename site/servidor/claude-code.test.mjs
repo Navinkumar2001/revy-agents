@@ -70,7 +70,7 @@ const ok = async (o) => ({ texto: 'feito', erro: null, sessao: o.sessao, custo: 
 
 test('login expirado ou binário ausente: 503 com a dica, e nada roda', async (t) => {
   const raiz = pasta(t); let rodou = 0;
-  for (const [estado, dica, re] of [['expirou', 'Login expirou: rode /login na VPS.', /^O login do Claude expirou\. Entre de novo em Meu perfil, Contas do Claude\.$/], ['ausente', 'O binário claude não está instalado na VPS.', /instalado/]]) {
+  for (const [estado, dica, re] of [['expirou', 'Login expirou: rode /login na VPS.', /^O login do Claude expirou\. Entre de novo em Ajustes, Modelos\.$/], ['ausente', 'O binário claude não está instalado na VPS.', /instalado/]]) {
     const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: async () => ({ estado, dica }), rodar: async () => { rodou++; }, ciclo: cicloFalso() });
     await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && re.test(e.message));
   }
@@ -172,7 +172,7 @@ test('falha ao clonar vira 400 sem rodar; erro do Claude vira 502; erro de login
   const mk = (extra) => criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: ok, ...extra });
   await assert.rejects(mk({ clonar: async () => { throw new Error('nada'); } }).enviar({ texto: 'no crm, muda', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 400);
   await assert.rejects(mk({ rodar: async () => { throw new Error('boom'); } }).enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 502);
-  await assert.rejects(mk({ rodar: async (o) => ({ ...(await ok(o)), erro: 'Invalid API key · Please run /login' }) }).enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && /Meu perfil, Contas do Claude/.test(e.message) && !/\/login|VPS/.test(e.message));
+  await assert.rejects(mk({ rodar: async (o) => ({ ...(await ok(o)), erro: 'Invalid API key · Please run /login' }) }).enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && /Ajustes, Modelos/.test(e.message) && !/\/login|VPS/.test(e.message));
 });
 
 test('andamento leva modelo, esforço e conta do turno, para a página recarregada reabrir como estava', async (t) => {
@@ -785,13 +785,13 @@ test('--resume que falha por outro motivo não vira conversa nova', async (t) =>
   assert.equal(vezes, 2);
 });
 
-test('login expirado de outra conta manda entrar de novo pelo Meu perfil, não rodar /login na VPS', async (t) => {
+test('login expirado de outra conta manda entrar de novo por Ajustes, não rodar /login na VPS', async (t) => {
   const raiz = contaRaiz(t);
   const expirado = async () => ({ estado: 'expirou', dica: 'Login expirou: rode /login na VPS.' });
   const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: expirado, ciclo: cicloFalso(), rodar: ok });
-  assert.match((await cc.estado({ conta: 'trabalho' })).dica, /Entre de novo na conta trabalho em Meu perfil/);
+  assert.match((await cc.estado({ conta: 'trabalho' })).dica, /Entre de novo na conta trabalho em Ajustes › Modelos/);
   assert.match((await cc.estado({ conta: 'pessoal' })).dica, /rode \/login na VPS/);
-  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', conta: 'trabalho' }), (e) => e.status === 503 && /Meu perfil/.test(e.message) && !/\/login/.test(e.message));
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', conta: 'trabalho' }), (e) => e.status === 503 && /Ajustes › Modelos/.test(e.message) && !/\/login/.test(e.message));
 });
 
 test('com o módulo desligado o uso não vira arquivo; ligado vira', async (t) => {
@@ -2102,15 +2102,15 @@ function etapaQueFalha(t, { falha, lancar = false, contas = false, login = { est
 
 test('rodarEtapa: login expirado no resultado vira a frase do chat, pronta para o motivo do card', async (t) => {
   const r = await etapaQueFalha(t, { falha: { erro: 'Invalid API key · Please run /login', sessao: CONVERSA } })();
-  assert.deepEqual([r.erro, r.fraseDoPainel], ['O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.', true]);
+  assert.deepEqual([r.erro, r.fraseDoPainel], ['O login do Claude expirou. Entre de novo em Ajustes, Modelos.', true]);
   assert.equal(r.semLogin, true, 'a esteira segura os outros cards da conta');
   const daConta = await etapaQueFalha(t, { contas: true, falha: { erro: 'OAuth token has expired', sessao: CONVERSA } })({ conta: 'trabalho' });
-  assert.equal(daConta.erro, 'O login da conta trabalho expirou. Entre de novo na conta trabalho em Meu perfil › Contas do Claude.');
+  assert.equal(daConta.erro, 'O login da conta trabalho expirou. Entre de novo na conta trabalho em Ajustes › Modelos.');
 });
 
 test('rodarEtapa: login pedido num erro lançado vira a frase do login vencido, como no chat', async (t) => {
   const e = Object.assign(new Error('OAuth token has expired. Please run /login'), { gasto: { custo: 1 } });
-  await assert.rejects(etapaQueFalha(t, { falha: e, lancar: true })(), (x) => x === e && x.message === 'O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.' && x.gasto.custo === 1 && x.semLogin === true);
+  await assert.rejects(etapaQueFalha(t, { falha: e, lancar: true })(), (x) => x === e && x.message === 'O login do Claude expirou. Entre de novo em Ajustes, Modelos.' && x.gasto.custo === 1 && x.semLogin === true);
 });
 
 test('rodarEtapa no DeepSeek: chave recusada (no resultado ou lançada) vira a frase do OpenCode', async (t) => {
@@ -2162,7 +2162,7 @@ test('rodarEtapa: silêncio, outro erro, limite, cancelamento e sessão sumida s
   await assert.rejects(etapaQueFalha(t, { env, lancar: true, falha: new Error(sumiu) })({ modelo: 'claude-code-deepseek' }), (x) => x.message === sumiu);
 });
 
-test('erros do Claude na tela: login vencido manda ao Meu perfil, erro cru vira frase e o detalhe fica no log', async (t) => {
+test('erros do Claude na tela: login vencido manda a Ajustes, erro cru vira frase e o detalhe fica no log', async (t) => {
   const r = await etapaQueFalha(t, { falha: { erro: 'Invalid API key · Please run /login', sessao: CONVERSA } })();
   assert.doesNotMatch(r.erro, /VPS|\/login/);
   const raiz = pasta(t), erros = [];
@@ -2171,7 +2171,7 @@ test('erros do Claude na tela: login vencido manda ao Meu perfil, erro cru vira 
   await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 502 && e.message === 'O Claude não conseguiu terminar. Tente de novo.');
   assert.ok(erros.some((m) => m.includes('Tool crashed: ENOSPC')), 'o detalhe vai ao log');
   const expirado = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: async () => ({ estado: 'expirou', dica: 'Login expirou: rode /login na VPS.' }), ciclo: cicloFalso(), rodar: ok });
-  await assert.rejects(expirado.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && e.message === 'O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.');
+  await assert.rejects(expirado.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && e.message === 'O login do Claude expirou. Entre de novo em Ajustes, Modelos.');
 });
 
 // ---------- versão do Claude escolhida na conversa ----------

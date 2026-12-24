@@ -138,11 +138,11 @@ Controles escuros, borda fina e foco gelo externo (2px). Ação principal na cor
 
 ### Perfil e linha de ajuste (23 dez 2026)
 
-Meu perfil é a pessoa: uma cena na cor do personagem que ela escolheu (foto, nome editável, botões da foto, o personagem com uma fala), "Quem fica com você" com os dez personagens, os cartões Senha, Telegram e Sobre você (só o dono), e a semana por agente, cada um na cor dele. As Preferências ficam no fim da página só enquanto não existe a página Ajustes. A foto passa sempre por um popup de enquadrar (arrastar, controle, roda, pinça, teclado) e sobe recortada em 512x512.
+Meu perfil é a pessoa: uma cena na cor do personagem que ela escolheu (foto, nome editável, botões da foto, o personagem com uma fala), "Quem fica com você" com os dez personagens, os cartões Senha, Telegram e Sobre você (só o dono), e a semana por agente, cada um na cor dele. Preferências, voz e contas do Claude ficam em Ajustes, não aqui. A foto passa sempre por um popup de enquadrar (arrastar, controle, roda, pinça, teclado) e sobe recortada em 512x512.
 
 Todo ajuste é a mesma linha (`.bloco > .linha`): ícone de traço de 22px, nome (15px) com uma frase embaixo (13px) que diz o estado ou para que serve, e um só controle na ponta (lista, botão ou interruptor), com 44px de alvo. Linha fina entre ajustes, espaço entre grupos. O formulário que um botão abre fica embaixo da própria linha, alinhado ao texto dela, e só ele tem a ação principal cheia; o erro de um campo aparece logo embaixo do campo. A linha com controle largo leva `.larga`: até 560px o controle desce para baixo do texto. A lista de escolha usa `.escolha` (180px), para duas seguidas alinharem.
 
-**Sons (23 dez 2026).** Três toques curtos, sintetizados no navegador (`sons.mjs`, os mesmos do site): enviar, resposta que terminou e aviso (notificação nova ou pedido de aprovação). Valem para todo agente. Abrir, recarregar ou trocar de conversa não soa; um fato só soa uma vez, em qualquer aba; e nada toca durante o ditado ou a conversa por voz. Ligam e desligam na linha "Sons" do Meu perfil, por navegador, ligados por padrão.
+**Sons (23 dez 2026).** Três toques curtos, sintetizados no navegador (`sons.mjs`, os mesmos do site): enviar, resposta que terminou e aviso (notificação nova ou pedido de aprovação). Valem para todo agente. Abrir, recarregar ou trocar de conversa não soa; um fato só soa uma vez, em qualquer aba; e nada toca durante o ditado ou a conversa por voz. Ligam e desligam na linha "Sons" de Ajustes, Notificações, por navegador, ligados por padrão.
 
 ### Map and Node Card
 

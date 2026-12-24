@@ -98,7 +98,7 @@ const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 export const DO_CARD = 'Essa conversa é de um card da esteira; fale pelo card.';
 // Login vencido, na frase do seletor do painel (site/publico/claude-code.mjs): quem lê está no painel, não no terminal.
 const SEM_LOGIN = 'O Claude ainda não está ligado. Entre na sua conta em Configurações, passo Claude.';
-const LOGIN_EXPIROU = 'O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.';
+const LOGIN_EXPIROU = 'O login do Claude expirou. Entre de novo em Ajustes, Modelos.';
 const CHAVE_RECUSADA = 'O OpenCode recusou a chave (OPENCODE_API_KEY). Confira a assinatura do OpenCode Go e a chave no .env da VPS.';
 // Erro com frase de produto (falhaDoClaude, a falta da chave, o login): `paraODono` diz que a frase pode ir ao aviso mesmo
 // sendo 5xx; o 503 dela (`fixo`) não passa sozinho (sem chave, sem login, login expirado, chave recusada). A retomada do chat
@@ -242,7 +242,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   const pastaDeConfig = (envConta) => envConta?.CLAUDE_CONFIG_DIR || env.CLAUDE_CONFIG_DIR || join(home, '.claude');
   // A dica de login de uma conta que não é a pessoal: rodar /login na VPS relogaria o ~/.claude, a conta errada.
   const comDica = (conta, valor) => (ligado() && conta !== 'pessoal' && valor?.estado === 'expirou'
-    ? { ...valor, dica: `Entre de novo na conta ${conta} em Meu perfil › Contas do Claude.` } : valor);
+    ? { ...valor, dica: `Entre de novo na conta ${conta} em Ajustes › Modelos.` } : valor);
 
   // `rapido`: quem só pinta a bolinha (abrir o Chat) recebe o último valor na hora, mesmo velho, e a renovação corre em segundo plano.
   async function estado({ forcar = false, rapido = false, conta = 'pessoal' } = {}) {

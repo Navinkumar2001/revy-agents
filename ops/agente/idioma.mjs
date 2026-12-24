@@ -1,4 +1,4 @@
-// Em que idioma o agente responde. A escolha da pessoa (Meu perfil, config/perfis/<pessoa>.json) vence o idioma da
+// Em que idioma o agente responde. A escolha da pessoa (Ajustes, config/perfis/<pessoa>.json) vence o idioma da
 // instalação (config/cliente.json > idioma). Em português não há regra: as instruções já são em português.
 // Um texto só para os dois motores: o plugin do OpenClaw e o painel no Claude Code põem o mesmo no prompt.
 import { join } from "node:path";

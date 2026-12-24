@@ -695,7 +695,7 @@ async function atualizarEstadoClaudeCode() {
 function avisoDoModelo(m) {
   if (m?.disponivel === false) return m.aviso || tx('Não está disponível agora.');
   if (!usaConta(m?.ref) || !estadoClaudeCode) return null;
-  if (contasLigadas()) return estadoClaudeCode.contas.some(c => c.estado === 'logado') ? null : tx('Nenhuma conta do Claude está logada. Entre de novo em Meu perfil, Contas do Claude.');
+  if (contasLigadas()) return estadoClaudeCode.contas.some(c => c.estado === 'logado') ? null : tx('Nenhuma conta do Claude está logada. Entre de novo em Ajustes, Modelos.');
   const b = bolinha(estadoClaudeCode);
   return b.chave === 'logado' ? null : b.dica;
 }

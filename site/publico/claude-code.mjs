@@ -24,7 +24,7 @@ export const corpoDoClaudeCode = ({ texto, conversa, esforco, conta, anexos, mod
 
 const ROTULOS = {
   logado: [tx('logado'), tx('Claude conectado.')],
-  expirou: [tx('login expirou'), tx('O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.')],
+  expirou: [tx('login expirou'), tx('O login do Claude expirou. Entre de novo em Ajustes, Modelos.')],
   ausente: [tx('não instalado'), tx('O Claude não está instalado. Avise quem instalou a Revy.')],
 };
 const SEM_LOGIN = [tx('ainda não entrou'), tx('Entre na sua conta do Claude em Configurações.')];

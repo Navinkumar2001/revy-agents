@@ -1,14 +1,11 @@
 // Meu perfil: quem é a pessoa (nome e foto, em config/perfis/) numa cena com o personagem que ela escolheu; embaixo a
-// senha, o Telegram, o que os agentes sabem dela e a semana. As preferências ficam aqui só enquanto não há a página Ajustes.
-import { idioma, recarregarNoIdioma, tx } from './idioma.mjs';
-import { cidadeDe, fusoDoAparelho, listaDeFusos } from './fuso.mjs';
+// senha, o Telegram, o que os agentes sabem dela e a semana. As preferências, a voz e as contas do Claude ficam em Ajustes.
+import { tx } from './idioma.mjs';
 import { pintarAvatar } from '/trilho.js';
 import { mostrarAviso } from '/toast.mjs';
 import { esperarTela } from '/espera.mjs';
-import { inscreverPush, pushPossivel } from '/push.js';
 import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
 import { definirTecnico } from '/preferencias.mjs';
-import { definirSons, exemplo, sonsLigados } from '/sons.mjs';
 import { PERSONAGENS } from '/personagens.mjs';
 import { enquadrar } from '/enquadrar.mjs';
 const $ = id => document.getElementById(id);
@@ -33,7 +30,6 @@ function pintar(versao) {
   $('senha-minimo').textContent = tx`Pelo menos ${perfil.minSenha} letras ou números.`;
   pintarCompanhia();
   pintarTelegram();
-  if (perfil.ajustes) $('grupos').hidden = true;
 }
 
 // ---- quem fica com a pessoa: o personagem dá o tom da cena, da foto e do nome dela no painel ----
@@ -162,23 +158,6 @@ $('tirar-foto').addEventListener('click', async () => {
   catch (e) { msg('cracha-msg', e.message, true); }
 });
 
-// ---- avisos no celular ----
-// `falhou`: a permissão pode ter saído e a inscrição não; aí não dá para dizer que está ligado.
-function estadoPush(falhou = false) {
-  const est = $('push-estado'), botao = $('push-ligar');
-  botao.hidden = true; est.classList.remove('ok', 'erro');
-  if (!pushPossivel()) { est.textContent = tx('Este navegador não recebe avisos por aqui. No celular, abra o painel pela tela de início.'); return; }
-  if (falhou && Notification.permission !== 'denied') { est.textContent = tx('Não consegui ativar agora. Tente de novo.'); est.classList.add('erro'); botao.hidden = false; return; }
-  if (Notification.permission === 'granted') { est.textContent = tx('Ligados neste aparelho.'); est.classList.add('ok'); return; }
-  if (Notification.permission === 'denied') { est.textContent = tx('Bloqueados neste navegador. Libere as notificações nas configurações do site.'); return; }
-  est.textContent = tx('Desligados neste aparelho. Ative para saber quando um agente precisar de você.'); botao.hidden = false;
-}
-$('push-ligar').addEventListener('click', async () => {
-  $('push-ligar').disabled = true;
-  const ligou = await inscreverPush({ csrf: csrfDaRede, pedirPermissao: true }).catch(() => false);
-  $('push-ligar').disabled = false; estadoPush(!ligou);
-});
-
 // ---- senha ----
 function abrirSenha(aberto) {
   $('senha-form').hidden = !aberto; $('senha-abrir').setAttribute('aria-expanded', String(aberto)); $('senha-abrir').hidden = aberto;
@@ -209,78 +188,24 @@ $('senha-form').addEventListener('submit', async e => {
   } catch (err) { $('s-conf').after($('senha-msg')); msg('senha-msg', err.message, true); }
 });
 
-// ---- fuso: um só, da casa toda; só o dono vê. A lista é a do navegador, por região, com o do aparelho no topo ----
-function montarFuso(atual) {
-  const campo = $('fuso'), aparelho = fusoDoAparelho(), regioes = new Map();
-  const opcao = (f, texto) => { const o = document.createElement('option'); o.value = f; o.textContent = texto; return o; };
-  for (const f of listaDeFusos(atual)) {
-    const [regiao, ...resto] = f.split('/'), nome = resto.length ? regiao : tx('Outros');
-    if (!regioes.has(nome)) regioes.set(nome, []);
-    regioes.get(nome).push(opcao(f, resto.length > 1 ? resto.join(', ').replace(/_/g, ' ') : cidadeDe(f)));
-  }
-  if (aparelho && aparelho !== atual) { const g = document.createElement('optgroup'); g.label = tx('Deste aparelho'); g.append(opcao(aparelho, cidadeDe(aparelho))); campo.append(g); }
-  for (const [nome, opcoes] of regioes) { const g = document.createElement('optgroup'); g.label = nome; g.append(...opcoes); campo.append(g); }
-  campo.value = atual;
-  campo.addEventListener('change', async () => {
-    campo.disabled = true; msg('fuso-msg', '');
-    try { await pedir('/api/perfil/fuso', { fuso: campo.value }); await recarregarNoIdioma(); }
-    catch (e) { campo.value = atual; msg('fuso-msg', e.message, true); }
-    finally { campo.disabled = false; }
-  });
-  $('fuso-bloco').hidden = false;
-}
-
-// ---- idioma: por pessoa; a página recarrega inteira no idioma novo ----
-$('idioma').value = idioma;
-$('idioma').addEventListener('change', async () => {
-  const campo = $('idioma'); campo.disabled = true; msg('idioma-msg', '');
-  try { await pedir('/api/perfil/preferencias', { idioma: campo.value }); await recarregarNoIdioma(); }
-  catch (e) { campo.value = idioma; msg('idioma-msg', e.message, true); }
-  finally { campo.disabled = false; }
-});
-
-// ---- sons: deste navegador; ligar toca um exemplo ----
-$('sons-troca').setAttribute('aria-checked', String(sonsLigados()));
-$('sons-troca').addEventListener('click', () => {
-  const quer = !sonsLigados();
-  definirSons(quer); $('sons-troca').setAttribute('aria-checked', String(sonsLigados()));
-  if (quer) exemplo();
-});
-
-// ---- detalhes técnicos: por pessoa, padrão desligado ----
-function pintarTecnico(ligado) { $('tec-troca').setAttribute('aria-checked', String(ligado)); definirTecnico(ligado); }
-$('tec-troca').addEventListener('click', async () => {
-  const botao = $('tec-troca'), quer = botao.getAttribute('aria-checked') !== 'true';
-  botao.disabled = true; msg('tec-msg', '');
-  try { const r = await pedir('/api/perfil/preferencias', { tecnico: quer }); perfil.tecnico = r.tecnico; pintarTecnico(r.tecnico); }
-  catch (e) { msg('tec-msg', e.message, true); }
-  finally { botao.disabled = false; }
-});
-
 // O perfil abre do guardado (pegar-rapido.mjs). O nome e a foto novos da rede repintam o cartão, menos com o nome em
-// edição. As seções Voz e Contas do Claude mostram estado vivo (limites, conexão): montam com o perfil da rede.
+// edição. "Sobre você" e a semana montam com o perfil da rede.
 const lerPerfil = async (r) => {
   if (r.status === 401) location.href = '/entrar';
   const p = await r.json();
   if (!r.ok) throw new Error(p.erro);
   return p;
 };
-function montarSecoes(p) {
-  // A linha Voz (nas preferências) só existe para o dono com o módulo ligado (o servidor manda `voz`); sem ela a página é a de sempre.
-  // As contas do Claude, um grupo antes de Segurança, idem: só o dono com o módulo contasClaude ligado (o servidor manda `contasClaude`).
-  if (p.fuso) montarFuso(p.fuso);
+function montarSecoes() {
   montarSobre().catch(() => {});
   montarSemana().catch(() => {});
-  if (p.ajustes) return;
-  if (p.contasClaude) import('/claude-contas.js').then(m => m.montarContas({ dados: p.contasClaude, pedir, antes: $('contas-aqui'), avisar: mostrarAviso })).catch(() => {});
-  if (p.voz) import('/voz-perfil.js').then(m => m.montarVoz({ dados: p.voz, pedir, antes: $('tec-bloco'), avisar: mostrarAviso })).catch(() => {});
 }
 await esperarTela(async () => { try {
   const r = await pegarRapido('/api/perfil', async (novo) => {
-    try { const p = await lerPerfil(novo); const editando = document.activeElement === $('p-nome'); perfil = editando ? { ...p, nome: perfil.nome } : p; if (!editando) pintar(); pintarTecnico(perfil.tecnico === true); } catch { /* fica o que está na tela */ }
+    try { const p = await lerPerfil(novo); const editando = document.activeElement === $('p-nome'); perfil = editando ? { ...p, nome: perfil.nome } : p; if (!editando) pintar(); definirTecnico(perfil.tecnico === true); } catch { /* fica o que está na tela */ }
   });
   perfil = await lerPerfil(r);
-  pintar(); pintarTecnico(perfil.tecnico === true); estadoPush();
-  if (!r.guardada) montarSecoes(perfil);
+  pintar(); definirTecnico(perfil.tecnico === true);
+  if (!r.guardada) montarSecoes();
   else r.rede.then(n => (n?.ok ? lerPerfil(n).then(montarSecoes) : null)).catch(() => {});
 } catch (e) { $('erro').textContent = e.message || tx('Não foi possível abrir o perfil.'); $('erro').hidden = false; } });

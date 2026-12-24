@@ -1,4 +1,4 @@
-// A linha "Conversa por voz" do Meu perfil (só o dono, só com o módulo voz ligado): nome, modo de conversa e ajustes das chamadas.
+// A linha "Conversa por voz" de Ajustes, Geral (só o dono, só com o módulo voz ligado): nome, modo de conversa e ajustes das chamadas.
 // Mostra uma linha de resumo e, em Editar, o formulário; Salvar grava e vale a partir da próxima chamada.
 // As listas (modos, vozes, tempos) vêm do servidor: a tela não repete o que o motor já decide.
 

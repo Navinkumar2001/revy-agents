@@ -1,4 +1,4 @@
-// A seção "Contas do Claude" do Meu perfil (só o dono, só com o módulo contasClaude ligado): cada conta com o login,
+// A seção "Contas do Claude" de Ajustes, Modelos (só o dono, só com o módulo contasClaude ligado): cada conta com o login,
 // o uso de 5 h e 7 dias, e os botões Entrar de novo, Renomear e Remover. Adicionar abre o login da conta nova:
 // o painel mostra o link e o dono entra na conta certa no navegador. No PC dele o login termina sozinho e a linha
 // segue; na VPS ele cola o código que o Claude mostrar.

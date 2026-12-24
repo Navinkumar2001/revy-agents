@@ -1,6 +1,6 @@
 /* Meu perfil: a cena no tom do personagem escolhido (foto, nome e o personagem, juntos), depois quem fica com a pessoa, os
-   cartões (senha, Telegram, o que sabem dela), a semana e, enquanto não há Ajustes, as preferências. Todo ajuste é a mesma
-   linha: ícone, nome com uma frase, e o controle na ponta. O que abre (voz, senha) abre embaixo da própria linha. */
+   cartões (senha, Telegram, o que sabem dela) e a semana. Cada linha é ícone, nome com uma frase e o controle na ponta; a
+   senha abre embaixo da própria linha. */
 .perfil{box-sizing:border-box;flex:1;min-height:0;width:100%;overflow:auto;padding:28px max(24px,calc((100% - 1120px)/2)) 24px;display:flex;flex-direction:column;gap:14px}
 .perfil *{box-sizing:border-box;min-width:0}
 .perfil>*{flex:none}
@@ -70,32 +70,23 @@
 #semana-lista .vazio{grid-column:1/-1;font-size:13px;color:var(--muted)}
 
 /* Linhas */
-.grupos{display:grid;gap:14px}
-.grupo{padding:14px 20px 4px}
-section.grupo:not(.cartao){background:var(--surface);border:1px solid var(--line);border-radius:20px}
 .perfil h2{font-size:17px;font-weight:650;letter-spacing:-.025em;margin:0}
-.cartao .linha h2,.perfil h3{font-size:15px;font-weight:650;letter-spacing:-.01em;line-height:1.4;margin:0}
+.cartao .linha h2{font-size:15px;font-weight:650;letter-spacing:-.01em;line-height:1.4;margin:0}
 .bloco{padding:14px 0;border-bottom:1px solid var(--line)}
 .bloco:last-child{border-bottom:0}
 .linha{display:flex;align-items:center;gap:16px;min-height:44px}
 .linha-ic{flex:none;width:22px;height:22px;color:var(--muted);fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .linha-texto{flex:1;min-width:0}
-.linha>:is(button,select,a){flex:none}
+.linha>:is(button,a){flex:none}
 .estado{margin:2px 0 0;font-size:13px;line-height:1.55;color:var(--muted);text-wrap:pretty;max-width:52ch}
 .estado.ok{color:var(--green)}
-.estado.erro{color:var(--red)}
-.escolha{width:180px;min-height:44px;padding:8px 12px;border:1px solid var(--line-forte);border-radius:8px;background:var(--raised);color:var(--ink);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
-.escolha:hover{border-color:var(--muted)}
-.escolha:disabled{cursor:wait;opacity:.55}
 .msg{margin:0;font-size:13px;color:var(--green)}
 .msg:empty{display:none}
 .msg.erro{color:var(--red)}
-.bloco>.msg{margin:8px 0 0 38px}
 .dica{margin:0;font-size:13px;color:var(--muted)}
 
 /* Formulários que abrem embaixo da linha, alinhados com o texto dela. */
-.senha,.voz-form{margin:18px 0 6px 38px;max-width:420px}
-.senha{display:grid;gap:6px}
+.senha{display:grid;gap:6px;margin:18px 0 6px 38px;max-width:420px}
 .senha label{font-size:13px;font-weight:650;margin-top:10px}
 .senha label:first-child{margin-top:0}
 .senha input{min-height:44px;border:1px solid var(--line-forte);border-radius:8px;padding:8px 12px;background:var(--raised);color:var(--ink);font:inherit;font-size:15px;min-width:0}
@@ -104,49 +95,6 @@ section.grupo:not(.cartao){background:var(--surface);border:1px solid var(--line
 .botoes{display:flex;gap:8px;margin-top:10px}
 .primary-button{background:var(--acao)!important;border-color:var(--acao)!important;color:var(--on-accent)!important}
 .primary-button:hover{background:var(--accent)!important;border-color:var(--accent)!important}
-.voz-form{display:grid;gap:18px}
-.voz-form fieldset{border:0;margin:0;padding:0;display:grid;gap:8px;min-width:0}
-.voz-form legend,.voz-campo label{font-size:13px;font-weight:650;padding:0;margin-bottom:2px}
-.voz-campo{display:grid;gap:6px}
-.voz-form input:not([type=radio]):not([type=checkbox]),.voz-form select{min-height:44px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--raised);color:var(--ink);font:inherit;font-size:15px;width:100%;min-width:0}
-.voz-modo,.voz-marca{display:flex;align-items:flex-start;gap:10px;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--poco);cursor:pointer}
-.voz-modo:has(input:checked){border-color:var(--claro)}
-.voz-modo input,.voz-marca input{margin:3px 0 0;flex-shrink:0}
-.voz-form :is([type=radio],[type=checkbox]){width:16px;height:16px;accent-color:var(--acao)}
-.voz-marca{align-items:center}.voz-marca input{margin:0}
-.voz-modo-texto{display:grid;gap:2px;font-size:14px}
-.voz-modo-texto span{color:var(--muted);font-size:13px}
-/* Contas do Claude: uma linha por conta (nome, login, botões) e, embaixo, o uso de 5 h e 7 dias. */
-.cc-contas{list-style:none;margin:6px 0 14px;padding:0}
-.cc-conta{padding:14px 0;border-bottom:1px solid var(--line);display:grid;gap:8px;min-width:0}
-.cc-topo{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
-.cc-nome{font-weight:650;font-size:15px}
-.cc-estado{font-size:13px;color:var(--red)}
-.cc-estado.ok{color:var(--green)}
-.cc-padrao{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 8px}
-.cc-botoes{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
-.cc-botoes button,.cc-atualizar{padding:6px 12px;font-size:13px}
-.cc-remover[data-confirmar=sim]{color:var(--red);border-color:var(--red)}
-.cc-uso{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
-.cc-atualizar{margin-left:auto}
-.cc-login,.cc-nova{display:grid;gap:6px;max-width:420px}
-.cc-nova{margin-top:12px}
-.cc-login label,.cc-nova label{font-size:13px;font-weight:650}
-.cc-login input,.cc-nova input{min-height:44px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--raised);color:var(--ink);font:inherit;font-size:15px}
-.cc-login .estado{margin:0}
-.cc-login .primary-button,.cc-nova .primary-button{justify-self:start}
-@media (max-width:600px){.cc-botoes,.cc-atualizar{margin-left:0}}
-.cc-login a{color:var(--gelo);text-decoration:underline;text-underline-offset:2px}
-
-/* Interruptor: o nome está na linha, ao lado; o alvo de toque tem 44px. */
-.linha .interruptor{display:inline-flex;align-items:center;justify-content:flex-end;min-width:52px;min-height:44px;padding:0;border:0;background:transparent}
-.interruptor-trilho{position:relative;flex:none;width:44px;height:26px;border-radius:13px;background:var(--revy-cinza);transition:background .2s}
-.interruptor-trilho::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--bg);transition:transform .2s}
-.interruptor[aria-checked=true] .interruptor-trilho{background:var(--acao)}
-.interruptor[aria-checked=true] .interruptor-trilho::after{transform:translateX(18px)}
-@media(prefers-reduced-motion:reduce){.interruptor-trilho,.interruptor-trilho::after{transition:none}}
-
-
 @media(max-width:1300px){.perfil h1{padding-right:52px}}
 @media(max-width:1060px){
   .cena{height:auto;grid-template-columns:minmax(0,1fr) 220px}
@@ -165,10 +113,9 @@ section.grupo:not(.cartao){background:var(--surface);border:1px solid var(--line
   /* Controle largo desce para baixo do texto, na mesma margem. */
   .linha.larga{flex-wrap:wrap;gap:10px 14px}
   .linha.larga .linha-texto{flex-basis:calc(100% - 36px)}
-  .linha.larga>:is(button,select){flex:1;margin-left:36px}
+  .linha.larga>button{flex:1;margin-left:36px}
   .cartao .linha.larga .linha-texto{flex-basis:calc(100% - 50px)}
-  .bloco>.msg{margin-left:36px}
-  .senha,.voz-form{margin-left:0}
+  .senha{margin-left:0}
   #sobre-lista{padding-left:0}
 }
 @media(prefers-reduced-motion:reduce){.pula{animation:none}.cena,.rostos button{transition:none}}

@@ -481,7 +481,7 @@ export default {
   "Atenção: 1 problema": "Warning: 1 problem",
   "Atenção: {0} problemas": "Warning: {0} problems",
   "Seu agente do dia a dia: lembretes, anotações e qualquer pedido.": "Your everyday agent: reminders, notes and any request.",
-  "Entre de novo na conta {0} em Meu perfil › Contas do Claude.": "Sign in again to the account {0} under My profile › Claude accounts.",
+  "Entre de novo na conta {0} em Ajustes › Modelos.": "Sign in again to the account {0} under Settings › Models.",
   "O {0} não conseguiu responder. Tente novamente.": "{0} couldn't reply. Try again.",
   "O {0} não conseguiu terminar. Tente de novo.": "{0} couldn't finish. Try again.",
   "Ironia leve e uma piada curta quando cabe.": "Light irony and a short joke when it fits.",

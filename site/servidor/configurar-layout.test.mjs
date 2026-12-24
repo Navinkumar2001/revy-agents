@@ -2,6 +2,7 @@
 // servidor falha. A medida fina (texto cortado, botão em cima de botão) é da varredura (agente-varredura.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { PERSONAGENS } from '../publico/personagens.mjs';
 import { CHROME, fecharNavegador, montarTela, SENHA } from './agente-tela-teste.mjs';
 
 const com = { skip: !CHROME, timeout: 60_000 };
@@ -124,7 +125,7 @@ test('personagem e modelo gravam na hora; as setas do teclado escolhem', com, as
   const { p, abrir, posts } = await montarTela(t);
   await abrir('revy');
   await p.locator('#trocar-p').focus(); await p.keyboard.press('Enter');
-  assert.equal(await p.locator('#dlg-personagem [role=radio]').count(), 10);
+  assert.equal(await p.locator('#dlg-personagem [role=radio]').count(), PERSONAGENS.length);
   assert.equal(await p.evaluate(() => document.activeElement?.getAttribute('aria-checked')), 'true', 'o foco começa no atual');
   await p.keyboard.press('ArrowRight');
   await aviso(p, 'Salvo');
