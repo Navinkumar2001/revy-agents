@@ -30,6 +30,9 @@ Palavras em português que o código e os commits usam. Uma linha cada; o detalh
 | **volta** | Um ciclo Dev + checagem (ou QA, review) dentro do card. | `ops/esteira/freios.mjs` |
 | **freios** | Limites que travam o card: voltas, sem progresso, mesma falha. | `ops/esteira/freios.mjs` |
 | **tique** | O despachante periódico da esteira. | `ops/esteira/esteira.mjs` |
+| **abrir o app** | Ligar o que entrou na main e mostrá-lo no navegador, pelo cartão verde do chat. Um por instalação. | `ops/esteira/abrir-app.mjs` |
+| **receita do app** | Como o app se prepara e liga (`app.json`): o QA escreve, o merge guarda por repo. | `ops/esteira/app-receita.mjs` |
+| **porta dos apps** | O endereço separado do painel em que o app abre; só entra quem o abriu pelo painel. | `site/servidor/porta-dos-apps.mjs` |
 | **delegação** | A Revy passa um pedido a outro agente da mesma pessoa. | `ops/agente/delegacao.mjs` |
 | **ajudante** (subagente) | Cópia do mesmo agente que ele abre no meio do turno para fazer uma parte do pedido, com as permissões dele; só no painel, até 4 por conversa, não abre outro (módulo `subagentes`). | `ops/agente/ajudantes.mjs` |
 | **bot do agente** | Bot próprio de um agente no Telegram, ligado pelo token no Configurar (módulo `telegramAgentes`); a Revy segue no bot principal. | `ops/agente/agentes.mjs` |

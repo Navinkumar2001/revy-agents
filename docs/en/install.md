@@ -6,7 +6,7 @@ This file is for a code agent (Claude Code, Codex or similar) to follow on someo
 Follow the sections in order. Each step says what to run, what the output means and where to stop so the person can act.
 The easiest way to try Revy is Docker: see [docker.md](docker.md). This guide installs it straight on the machine.
 
-In the commands, `<motor>` is the folder of the clone (`revy`) and `<workspace>` is the data folder (`~/brain`, if
+In the commands, `<motor>` is the folder of the clone (`revy-agents`) and `<workspace>` is the data folder (`~/brain`, if
 nobody chose another). Run everything from inside `<motor>`. The installer prints in the installation's
 language, English unless `REVY_IDIOMA=pt`; the messages quoted here are the English ones. Commands and options keep their
 Portuguese names (`senha` is password, `atualizar` is update), and so does the output of `diagnostico.mjs`.
@@ -80,6 +80,7 @@ Revy is an AI agent that knows its owner, reads their systems and asks for a yes
 | Services `revy-gateway`, `revy-painel`, `revy-timer`, `revy-timer-lento`, `revy-vigia` | Task Scheduler on Windows, launchd on macOS, the user's systemd on Linux |
 | Service `revy-whatsapp-pessoal`, registered but stopped | Only starts when the person connects their own WhatsApp in Connections ([whatsapp-pessoal.md](whatsapp-pessoal.md)) |
 | The dashboard | `http://127.0.0.1:<port>` (8787 or the next free one), on this machine only |
+| The apps the Developer builds, when you press **Open the app** | the dashboard's port + 1, on this machine only; if it is taken, `PAINEL_APPS_PORT` in the workspace's `.env` |
 
 The gateway uses port 18800 or the next free one. On Windows the services run while the person is signed in.
 

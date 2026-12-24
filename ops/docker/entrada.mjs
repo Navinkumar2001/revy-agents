@@ -16,6 +16,7 @@
 // Subir de novo completa o que falta e não regenera nada. REVY_DONO e REVY_SENHA só valem na primeira vez.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { lookup } from "node:dns/promises";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -43,7 +44,7 @@ import { noIdioma } from "./idioma.mjs";
 import { abrirGrupo, matarGrupo } from "./processos.mjs";
 
 const SEGREDOS = "/segredos", BACKUPS = "/backups";
-const PORTA_DO_PAINEL = 8787; // dentro do container; a de fora é a REVY_PORTA do compose
+const PORTA_DO_PAINEL = 8787, PORTA_DOS_APPS = 8788; // dentro do container; as de fora são a REVY_PORTA e a REVY_PORTA_APPS do compose
 const HORA_MS = 3_600_000;
 const temWorkspace = (ws) => existsSync(join(ws, "config", "cliente.json"));
 
@@ -99,20 +100,44 @@ function quemEhODono(env, idioma) {
   return { nome, dono, email: env.REVY_EMAIL?.trim() || `${dono}@revy.local` };
 }
 
+const NOME_DE_DOMINIO = /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/;
+
 // { dominio, servico }: o endereço na internet e quem o atende aqui dentro, "tunel" (Cloudflare) ou "dominio" (o Caddy, com
 // compose.dominio.yml). Domínio sem nenhum dos dois é de quem tem o próprio proxy na máquina.
 export function enderecoPublico(env = process.env) {
   const dominio = limparDominio(env.REVY_DOMINIO);
   const tunel = Boolean(env.TUNNEL_TOKEN?.trim()), caddy = env.REVY_CADDY === "1";
-  if (dominio && !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/.test(dominio)) throw new Error("REVY_DOMINIO é só o nome, sem porta nem caminho, como painel.exemplo.com.br. Mude no .env e suba de novo.");
+  if (dominio && !NOME_DE_DOMINIO.test(dominio)) throw new Error("REVY_DOMINIO é só o nome, sem porta nem caminho, como painel.exemplo.com.br. Mude no .env e suba de novo.");
   if ((tunel || caddy) && !dominio) throw new Error("falta o REVY_DOMINIO, o endereço do painel na internet, como painel.exemplo.com.br. Ponha no .env e suba de novo.");
   if (tunel && caddy) throw new Error("TUNNEL_TOKEN e compose.dominio.yml ao mesmo tempo: escolha um dos dois. Com os dois, daria para entrar por fora da proteção do túnel.");
   return { dominio: dominio || null, servico: tunel ? "tunel" : caddy ? "dominio" : null };
 }
 
+// O nome próprio dos apps que o Desenvolvedor faz: o código deles nunca roda no endereço do painel. Vale o REVY_DOMINIO_APPS; com o
+// Caddy daqui e sem ele, app.<domínio>, só quando esse nome já chega a esta máquina (o sslip.io chega sempre; num domínio da pessoa,
+// quando responde o mesmo IP do painel): um nome sem DNS faria o Caddy pedir certificado à toa. null: o botão diz o que falta.
+export async function dominioDosApps(env = process.env, { resolver = (nome) => lookup(nome, { all: true }), prazoMs = 5_000 } = {}) {
+  const { dominio, servico } = enderecoPublico(env), pedido = limparDominio(env.REVY_DOMINIO_APPS);
+  if (pedido) {
+    if (!NOME_DE_DOMINIO.test(pedido)) throw new Error("REVY_DOMINIO_APPS é só o nome, sem porta nem caminho, como app.painel.exemplo.com.br. Mude no .env e suba de novo.");
+    if (pedido === dominio) throw new Error("REVY_DOMINIO_APPS precisa ser outro endereço, diferente do REVY_DOMINIO. Mude no .env e suba de novo.");
+    return pedido;
+  }
+  if (servico !== "dominio") return null;
+  const nome = `app.${dominio}`;
+  if (dominio.endsWith(".sslip.io")) return nome;
+  const ips = async (n) => (await resolver(n)).map((x) => x.address);
+  let relogio;
+  const prazo = new Promise((_, nao) => { relogio = setTimeout(() => nao(new Error("sem resposta do DNS")), prazoMs); });
+  try {
+    const [painel, apps] = await Promise.race([Promise.all([ips(dominio), ips(nome)]), prazo]);
+    return apps.length && apps.every((ip) => painel.includes(ip)) ? nome : null;
+  } catch { return null; } finally { clearTimeout(relogio); }
+}
+
 // Sem REVY_SENHA a instalação nasce sem senha nenhuma (primeiraEntrada). Devolve o dono.
-export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco }) {
-  const { dominio } = enderecoPublico(env);
+export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco, resolver }) {
+  const { dominio } = enderecoPublico(env), dosApps = await dominioDosApps(env, { resolver });
   const existente = temWorkspace(ws) ? donoDe(lerPessoas(ws)) : null;
   const faltaSenha = !existente || !Object.hasOwn(lerSenhas(ws), existente);
   const escolhida = env.REVY_SENHA || "";
@@ -134,6 +159,8 @@ export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco })
   definirVariavel(ws, "BRAIN_DB_PORTA", "5432");
   definirVariavel(ws, "PAINEL_PORT", String(PORTA_DO_PAINEL));
   definirVariavel(ws, "PAINEL_DOMINIO", dominio);
+  definirVariavel(ws, "PAINEL_APPS_PORT", String(PORTA_DOS_APPS));
+  definirVariavel(ws, "PAINEL_APPS_DOMINIO", dosApps);
   definirVariavel(ws, "BRAIN_NAVEGADOR", comNavegador(env) ? "servico" : null);
   definirVariavel(ws, "BACKUP_DESTINO", BACKUPS);
   if (!lerVariaveis(ws).BACKUP_CHAVE) definirVariavel(ws, "BACKUP_CHAVE", randomBytes(32).toString("base64"));

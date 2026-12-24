@@ -5,7 +5,7 @@
 Este arquivo é para um agente de código (Claude Code, Codex ou parecido) seguir no computador de outra pessoa.
 Siga as seções na ordem. Cada passo diz o que rodar, o que a saída quer dizer e onde parar para a pessoa agir.
 
-Nos comandos, `<motor>` é a pasta do clone (`revy`) e `<workspace>` é a pasta dos dados (`~/brain`, se ninguém
+Nos comandos, `<motor>` é a pasta do clone (`revy-agents`) e `<workspace>` é a pasta dos dados (`~/brain`, se ninguém
 escolheu outra). Rode tudo de dentro de `<motor>`.
 
 ## Antes de começar: regras
@@ -77,6 +77,7 @@ O brain é um agente de IA que conhece o dono, lê os sistemas dele e pede um "s
 | Serviços `revy-gateway`, `revy-painel`, `revy-timer`, `revy-timer-lento`, `revy-vigia` | Agendador de Tarefas no Windows, launchd no macOS, systemd do usuário no Linux |
 | Serviço `revy-whatsapp-pessoal`, registrado mas parado | Só sobe quando a pessoa conecta o próprio WhatsApp em Conexões (docs/whatsapp-pessoal.md) |
 | O painel | `http://127.0.0.1:<porta>` (8787 ou a próxima livre), só nesta máquina |
+| Os apps que o Desenvolvedor faz, quando você toca em **Abrir o app** | a porta do painel + 1, só nesta máquina; se estiver ocupada, `PAINEL_APPS_PORT` no `.env` do workspace |
 
 O gateway usa a porta 18800 ou a próxima livre. No Windows os serviços rodam com a pessoa logada.
 

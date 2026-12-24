@@ -55,6 +55,7 @@ import { caminhoDaTarefa } from '../../ops/esteira/caminho.mjs';
 import { criarLeitorDoDeploy } from '../../ops/operacao/estado-do-deploy.mjs';
 import { criarLeitorGitHub } from '../../ops/esteira/vigia.mjs';
 import { enviosDoMotor } from '../../ops/aprovacao/envios-do-motor.mjs';
+import { ligarApps } from './apps-da-esteira.mjs';
 import { criarRotasEsteira, ligarEsteira, ROTAS_POST_ESTEIRA } from './esteira.mjs';
 import { CSP_DA_TELA } from '../../ops/esteira/ver-tela.mjs';
 import { criarTarefasDoChat } from './tarefas-do-chat.mjs';
@@ -272,7 +273,9 @@ const CSP_VPS = CSP.replace("img-src 'self' blob:", "img-src 'self' blob: data:"
 const CSP_VOZ = CSP.replace("connect-src 'self'", "connect-src 'self' wss://generativelanguage.googleapis.com");
 const ROTA_VOZ_PERFIL = '/api/perfil/voz';
 const ROTAS_VOZ = ['/api/agente/voz/iniciar', '/api/agente/voz/contexto', '/api/agente/voz/ferramenta', '/api/agente/voz/fala', '/api/agente/voz/encerrar'];
-const COOKIE = 'painel_sessao';
+// Por https a sessão anda no nome __Host-, que o navegador só aceita do próprio host: um app aberto num subdomínio (porta-dos-apps.mjs)
+// punha outro painel_sessao por cima e derrubava o login. Em http, onde esse nome não existe, é o de sempre.
+const COOKIE = 'painel_sessao', COOKIE_HTTPS = `__Host-${COOKIE}`;
 const SESSAO_MS = 90 * 24 * 3600000;
 // Quanto uma chamada de /api/claude-contas/esperar segura o pedido: abaixo do minuto de proxies e navegadores.
 const ESPERA_DO_LOGIN_MS = 50_000;
@@ -293,6 +296,10 @@ function cookieSessao(cabecalho, procurado = COOKIE) {
   }
   return '';
 }
+// Quem entrou antes do nome novo ainda traz o antigo: ele vale até a pessoa entrar de novo ou sair. Em http o novo é ignorado: ali
+// quem o tivesse posto seria outro programa em localhost.
+const tokenDaSessao = (cabecalho, https) => (https && cookieSessao(cabecalho, COOKIE_HTTPS)) || cookieSessao(cabecalho);
+const semSessao = (nome, https) => `${nome}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${https ? '; Secure' : ''}`;
 // Marca da sessão que o JS da página lê (pegar-rapido.mjs): os dados que o navegador guarda ficam num cache com ela no
 // nome, então outra sessão (outra pessoa no mesmo navegador) nunca abre o guardado da anterior. Não dá acesso a nada:
 // o servidor não a lê, e ela é um hash do token, não o token.
@@ -496,7 +503,9 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
         registrarPasso: (conversa, evento) => gravarPasso(estadoOpenClaw ?? estadoDoOpenClaw(), conversa, evento, { agora: agora(), segredos: segredosPadrao() }),
       }))
     : null;
-  const rotasEsteira = esteira ? criarRotasEsteira({ raiz, banco: bancoEsteira, esteira, claudeCode, deploy, env: env ?? process.env }) : null;
+  // O "Abrir o app" do card na main: roda o app e o mostra por outra porta, com outra origem (porta-dos-apps.mjs).
+  const appsDoPainel = esteira ? ligarApps({ raiz, banco: bancoEsteira, env: env ?? process.env, agora, estadoDe: (c) => claudeCode.ciclo?.estadoDe?.(c), portaDoPainel: () => servidor.address()?.port }) : null;
+  const rotasEsteira = esteira ? criarRotasEsteira({ raiz, banco: bancoEsteira, esteira, claudeCode, deploy, env: env ?? process.env, apps: appsDoPainel.apps }) : null;
   const esteiraLigada = () => rotasEsteira !== null && moduloLigado('desenvolvedor', raiz);
   // O chat do Desenvolvedor que cria e acompanha as tarefas (esteira.chat na config do agente, desligado por padrão).
   const tarefasDoChat = rotasEsteira ? criarTarefasDoChat({
@@ -594,6 +603,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
   // o cabeçalho é ignorado: qualquer um poderia mandá-lo para fugir do bloqueio por IP.
   const dominio = String((env ?? process.env).PAINEL_DOMINIO ?? '').trim().toLowerCase() || null;
   const doTunel = pedido => Boolean(dominio) && ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(pedido.socket.remoteAddress) && typeof pedido.headers['cf-connecting-ip'] === 'string';
+  const porHttps = pedido => doTunel(pedido) || pedido.headers['x-forwarded-proto'] === 'https';
   const ipDe = pedido => doTunel(pedido) ? pedido.headers['cf-connecting-ip'].trim().slice(0, 64) : pedido.socket.remoteAddress ?? '';
   const permitida = pedido => origemPermitida(pedido, dominio);
   // Sem senha nem Google, o painel só abre neste computador: de fora (domínio, túnel, IP da rede) nenhuma sessão vale, e sobra a porta.
@@ -729,7 +739,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
     abrirSessao: (nova, pessoa, seguro, { provou = false } = {}) => {
       sessoes.set(nova, { pessoa, validade: agora() + SESSAO_MS, ...(provou && { bilhete: agora() }) });
       const fim = `Path=/; Max-Age=${SESSAO_MS / 1000}${seguro ? '; Secure' : ''}`;
-      return [`${COOKIE}=${nova}; HttpOnly; SameSite=Lax; ${fim}`, `${COOKIE_VISTA}=${vistaDe(nova)}; SameSite=Lax; ${fim}`];
+      return [`${seguro ? COOKIE_HTTPS : COOKIE}=${nova}; HttpOnly; SameSite=Lax; ${fim}`, `${COOKIE_VISTA}=${vistaDe(nova)}; SameSite=Lax; ${fim}`, ...(seguro ? [semSessao(COOKIE, true)] : [])];
     },
   });
 
@@ -782,10 +792,10 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
     const json = (status, valor) => { resposta.setHeader('Content-Type', 'application/json; charset=utf-8'); return terminar(status, JSON.stringify(traduzirResposta(idioma(), caminho, valor))); };
     const ir = (status, destino) => { resposta.setHeader('Location', destino); return terminar(status, ''); };
     const leitura = ['GET','HEAD'].includes(pedido.method);
-    const token = cookieSessao(pedido.headers.cookie);
+    const token = tokenDaSessao(pedido.headers.cookie, porHttps(pedido));
     const sessaoAtual = sessoes.get(token);
     const aberta = sessaoAtual?.validade > agora() && !trancado(pedido);
-    const publico = () => doTunel(pedido) || pedido.headers['x-forwarded-proto'] === 'https';
+    const publico = () => porHttps(pedido);
     const idioma = () => {
       let pessoa = null; try { pessoa = aberta ? idiomaEscolhido(raiz, sessaoAtual.pessoa ?? Object.entries(lerPessoas(raiz)).find(([, p]) => p?.dono === true)?.[0]) : null; } catch { /* sem pessoas.json: vale o cookie */ }
       return idiomaDoPedido({ cookie: pedido.headers.cookie, pessoa, instalacao: lerCliente(raiz).idioma });
@@ -860,7 +870,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
         if (pedido.method !== 'POST') { resposta.setHeader('Allow','POST'); return terminar(405, 'Método não permitido.'); }
         if (!permitida(pedido)) return terminar(403, 'Origem não permitida.');
         sairDaSessao(token);
-        resposta.setHeader('Set-Cookie', [`${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`, `${COOKIE_VISTA}=; SameSite=Lax; Path=/; Max-Age=0`]);
+        resposta.setHeader('Set-Cookie', [...(publico() ? [semSessao(COOKIE_HTTPS, true)] : []), semSessao(COOKIE, publico()), `${COOKIE_VISTA}=; SameSite=Lax; Path=/; Max-Age=0`]);
         // O que o navegador guardou desta pessoa (páginas e dados) vai embora com ela.
         resposta.setHeader('Clear-Site-Data', '"cache"');
         return ir(303, '/entrar');
@@ -1623,10 +1633,10 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
         }
         if (caminho.startsWith('/api/esteira/')) {
           if (!ehDono()) throw erro(403,'Só o dono.'); dono();
-          const r = await rotasEsteira.escrever(caminho,dados,{dono:dono()});
+          const r = await rotasEsteira.escrever(caminho,dados,{dono:dono(),pedinte:{host:pedido.headers.host,local:!deFora(pedido),vale:() => { const s = sessoes.get(token); return s?.validade > agora() && donoDaSessao(s); }}});
           // O dono escreveu ao card pelo painel: as respostas dele ficam no painel, não vão mais ao Telegram.
           if (r === undefined) return json(404,{erro:'Página não encontrada.'});
-          const tocado = caminho === '/api/esteira/confirmacao' ? (r.sim ? r.numero : null) : dados?.numero;
+          const tocado = caminho === '/api/esteira/confirmacao' ? (r.sim ? r.numero : null) : caminho.startsWith('/api/esteira/app/') ? null : dados?.numero;
           if (Number.isSafeInteger(tocado)) { try { desligarCard(raiz, tocado); } catch { /* sem a marca, nada muda */ } }
           return json(200,r);
         }
@@ -2149,8 +2159,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
         resposta.setHeader('Speculation-Rules', '"/especulacao.json"');
         // Sessão aberta antes desta marca existir (ou com a marca apagada): a página a recebe aqui.
         if (cookieSessao(pedido.headers.cookie, COOKIE_VISTA) !== vistaDe(token)) {
-          const publico = doTunel(pedido) || pedido.headers['x-forwarded-proto'] === 'https';
-          resposta.setHeader('Set-Cookie', `${COOKIE_VISTA}=${vistaDe(token)}; SameSite=Lax; Path=/; Max-Age=${Math.max(0, Math.floor((sessaoAtual.validade - agora()) / 1000))}${publico ? '; Secure' : ''}`);
+          resposta.setHeader('Set-Cookie', `${COOKIE_VISTA}=${vistaDe(token)}; SameSite=Lax; Path=/; Max-Age=${Math.max(0, Math.floor((sessaoAtual.validade - agora()) / 1000))}${publico() ? '; Secure' : ''}`);
         }
         if (caminho === '/vps') resposta.setHeader('Content-Security-Policy', CSP_VPS);
         // Voz ligada e dono: a conversa pode abrir o WebSocket do Google. Desligado, a CSP é a de sempre.
@@ -2184,7 +2193,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
 
   servidor.on('upgrade', (pedido, socket, cabeca) => {
     const recusar = linha => { socket.on('error', () => {}); /* cliente que não lê não segura o socket aberto */ socket.setTimeout(2000, () => socket.destroy()); socket.end(`HTTP/1.1 ${linha}\r\nConnection: close\r\n\r\n`, () => socket.destroy()); };
-    const token = cookieSessao(pedido.headers.cookie);
+    const token = tokenDaSessao(pedido.headers.cookie, porHttps(pedido));
     const sessao = sessoes.get(token);
     if (!(sessao?.validade > agora()) || trancado(pedido)) return recusar('401 Unauthorized');
     if (!permitida(pedido) || !donoDaSessao(sessao)) return recusar('403 Forbidden');
@@ -2195,6 +2204,8 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
     socket.once('close', () => { const set = telasAbertas.get(token); set?.delete(socket); if (set?.size === 0) telasAbertas.delete(token); });
   });
   servidor.on('close', () => clearInterval(varrerTelas));
+  servidor.apps = appsDoPainel;
+  servidor.on('close', () => appsDoPainel?.encerrar());
   servidor.esteira = esteira;
   servidor.telegramNoPainel = telegramNoPainel;
   // A rotina do chat das tarefas consulta e cria; o resto espera o dono na conversa. Só a do dono, como o chat.
@@ -2349,6 +2360,7 @@ function iniciar() {
       if (parados > 0) console.log(`Painel: ${parados} scope(s) de claude órfão(s) parado(s).`);
       try { ocupacao?.limpar(); } catch { /* sem apagar a sobra o deploy só espera à toa */ }
       soltarFundo = comecarFundo();
+      servidor.apps?.iniciar();
     });
     servidor.on('error', (e) => {
       if (servidor.listening) return console.error(`Painel: erro no servidor: ${e?.message ?? e}`);
@@ -2359,7 +2371,7 @@ function iniciar() {
     const encerrar = () => {
       servidor.encerrarVoz?.();
       // Corta a rodada de respostas em andamento (vira `interrompida`) antes de sair.
-      Promise.resolve(pararRespostas?.()).finally(() => servidor.close(() => process.exit(0)));
+      Promise.allSettled([pararRespostas?.(), servidor.apps?.encerrar()]).finally(() => servidor.close(() => process.exit(0)));
       setTimeout(() => process.exit(0), 10_000).unref();
     };
     // Promessa sem `catch` em qualquer canto derrubaria o painel com todas as conversas junto: fica no log.

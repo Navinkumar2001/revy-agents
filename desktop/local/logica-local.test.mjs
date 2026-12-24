@@ -28,6 +28,11 @@ test("portas: as do .env ficam se estão livres; a ocupada pula para a próxima 
   const r = await portasParaSubir(env, { livre: async (p) => !ocupadas.has(p) });
   assert.deepEqual(r.portas, { painel: 8789, gateway: 18800, banco: 5435 });
   assert.deepEqual(r.mudancas, { PAINEL_PORT: "8789", BRAIN_DB_PORTA: "5435", BRAIN_DB_URL: "postgres://brain:x@127.0.0.1:5435/brain" });
+  // A porta dos apps só é gravada quando a do painel + 1 já tem dono, inclusive um serviço nosso.
+  const so = (...p) => async (x) => !p.includes(x);
+  assert.deepEqual((await portasParaSubir(env, { livre: so(8788, 8789) })).mudancas, { PAINEL_APPS_PORT: "8790" });
+  assert.deepEqual((await portasParaSubir({ ...env, BRAIN_GATEWAY_PORTA: "8788" }, { livre: tudoLivre })).mudancas, { PAINEL_APPS_PORT: "8789" });
+  assert.deepEqual((await portasParaSubir({ ...env, PAINEL_APPS_PORT: "9000" }, { livre: so(9000) })).mudancas, { PAINEL_APPS_PORT: "9001" });
 });
 
 test("o comando de cada serviço é o mesmo da tarefa agendada: servico.mjs rodar <nome> --raiz <workspace>", () => {

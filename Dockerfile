@@ -58,6 +58,6 @@ ENV NODE_ENV=production \
     CHROME_PATH=/usr/local/bin/chromium-revy \
     PAINEL_HOST=0.0.0.0 \
     TZ=America/Sao_Paulo
-EXPOSE 8787
+EXPOSE 8787 8788
 ENTRYPOINT ["revy"]
 CMD ["subir"]

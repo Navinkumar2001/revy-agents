@@ -28,6 +28,9 @@ The code and the commits use Portuguese words for the product's concepts. One li
 | **volta** | loop | One Dev + check cycle (or QA, review) inside the card. | `ops/esteira/freios.mjs` |
 | **freios** | brakes | Limits that stop the card: loops, no progress, same failure. | `ops/esteira/freios.mjs` |
 | **tique** | tick | The pipeline's periodic dispatcher. | `ops/esteira/esteira.mjs` |
+| **abrir o app** | open the app | Start what reached main and show it in the browser, from the chat's green card. One per installation. | `ops/esteira/abrir-app.mjs` |
+| **receita do app** | app recipe | How the app is prepared and started (`app.json`): QA writes it, the merge keeps it per repo. | `ops/esteira/app-receita.mjs` |
+| **porta dos apps** | apps port | The address, separate from the dashboard, where the app opens; only whoever opened it from the dashboard gets in. | `site/servidor/porta-dos-apps.mjs` |
 | **delegação** | delegation | Revy hands a request to another agent of the same person. | `ops/agente/delegacao.mjs` |
 | **ajudante** | helper (subagent) | A copy of the same agent, opened mid-turn to do part of the request with the same permissions; dashboard only, up to 4 per chat, and it can't open another (`subagentes` module). | `ops/agente/ajudantes.mjs` |
 | **bot do agente** | agent's bot | An agent's own Telegram bot, connected with its token in the agent's settings (`telegramAgentes` module); Revy stays on the main bot. | `ops/agente/agentes.mjs` |

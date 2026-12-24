@@ -36,6 +36,11 @@ export async function portasParaSubir(env, { livre }) {
     return porta;
   };
   const portas = { painel: await escolher("PAINEL_PORT", 8787), gateway: await escolher("BRAIN_GATEWAY_PORTA", 18800), banco: await escolher("BRAIN_DB_PORTA", 5434) };
+  // A porta dos apps (site/servidor/porta-dos-apps.mjs) é a do painel + 1 e só vai ao .env quando essa já tem dono.
+  const apps = Number(env.PAINEL_APPS_PORT) || portas.painel + 1;
+  let livreParaApps = apps;
+  while (usadas.includes(livreParaApps) || !(await livre(livreParaApps))) livreParaApps++;
+  if (livreParaApps !== apps) mudancas.PAINEL_APPS_PORT = String(livreParaApps);
   if (mudancas.BRAIN_DB_PORTA && env.BRAIN_DB_URL) mudancas.BRAIN_DB_URL = trocarPortaDaUrl(env.BRAIN_DB_URL, portas.banco);
   return { portas, mudancas };
 }

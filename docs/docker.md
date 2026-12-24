@@ -39,6 +39,7 @@ Para escolher antes, ponha num arquivo `.env` ao lado do `compose.yml`:
 | `REVY_EMAIL` | assina o histórico do workspace | `<usuário>@revy.local` |
 | `REVY_SENHA` | senha do painel, 10 caracteres ou mais | nenhuma: entra-se com o endereço acima |
 | `REVY_PORTA` | porta no seu computador | `8787` |
+| `REVY_PORTA_APPS` | porta dos apps que o Desenvolvedor faz | `8788` |
 | `REVY_NAVEGADOR` | `0` desliga o navegador da Revy, para máquina com pouca memória | ligado |
 | `TZ` | fuso do container; as rotinas usam o de Ajustes | `America/Sao_Paulo` |
 
@@ -61,6 +62,39 @@ conectado, o Desenvolvedor baixa um repositório, trabalha numa cópia separada 
 
 O código dele roda dentro do container, com o alcance descrito logo abaixo. A imagem traz Node 24, Python 3 e git. Um projeto em outra linguagem ele lê e edita, mas só testa se você a
 puser na imagem.
+
+### Abrir os apps que o Desenvolvedor faz
+
+Quando a tarefa entra na main, o cartão verde do chat ganha o botão **Abrir o app**. O Revy Agents liga o app e o abre numa aba, com
+o login de exemplo quando há um. Fica um aberto por vez, e ele fecha sozinho depois de 30 minutos sem uso. O que você gravar nele
+continua lá na próxima vez.
+
+O app abre num endereço separado do painel, e o painel não passa o seu login a ele:
+
+| Onde o Revy Agents está | O que fazer |
+| --- | --- |
+| Neste computador | nada: abre na porta 8788. Se outro programa já a usa, ponha `REVY_PORTA_APPS=8790` no `.env` e rode `docker compose up -d` |
+| Num servidor com endereço `.sslip.io` | nada: abre em `app.<endereço>` |
+| Num servidor com domínio seu e o certificado do próprio Revy Agents | crie um registro `A` de `app.painel.exemplo.com.br` para o mesmo IP e rode `docker compose restart revy` |
+| Atrás do Cloudflare Tunnel | os três passos abaixo |
+| Num servidor que você abre por SSH | leve também a porta 8788 no túnel: `ssh -L 8787:127.0.0.1:8787 -L 8788:127.0.0.1:8788 usuario@sua-vps` |
+
+No Cloudflare Tunnel:
+
+1. No mesmo túnel do painel, crie outro endereço público, como `painel-app.exemplo.com.br`, para `http://localhost:8788`. Prefira um
+   nome de um nível só: o certificado gratuito da Cloudflare não cobre `app.painel.exemplo.com.br`.
+2. Se o painel tem uma aplicação do Access, ponha esse nome na mesma aplicação.
+3. No `.env`, `REVY_DOMINIO_APPS=painel-app.exemplo.com.br`, e depois `docker compose up -d`. Numa instalação sem Docker, a linha é
+   `PAINEL_APPS_DOMINIO=painel-app.exemplo.com.br`, no `.env` do workspace, e quem reinicia é o serviço do painel.
+
+Só abre o app quem o abriu pelo painel: o endereço sozinho mostra um aviso. Quem tem conta no painel mas não é o dono não vê o botão.
+O app roda com o mesmo alcance do Desenvolvedor, descrito logo abaixo.
+
+Neste computador, o endereço separado protege de engano, não de um app feito para roubar. O navegador manda os cookies de `localhost`
+a qualquer porta dele, e um app assim pode levar a aba até a própria porta e receber o login do painel. Não abra aqui um app em que
+você não confia. Num servidor com endereço próprio para os apps, a página do app não alcança o login.
+
+A aba que ficou aberta de um app anterior consegue ler o app que você abrir depois. Feche-a antes, se um não deve ver o outro.
 
 ## O que os agentes alcançam
 
@@ -102,19 +136,19 @@ Claude sai do chat e o Desenvolvedor não roda. Precisa então da chave do OpenC
 ## Ver com dados fictícios
 
 ```sh
-REVY_DEMO=1 REVY_PORTA=8788 docker compose -p revy-demo up -d
+REVY_DEMO=1 REVY_PORTA=8797 REVY_PORTA_APPS=8798 docker compose -p revy-demo up -d
 docker compose -p revy-demo logs -f revy
 ```
 
 No PowerShell do Windows:
 
 ```powershell
-$env:REVY_DEMO="1"; $env:REVY_PORTA="8788"; docker compose -p revy-demo up -d
-Remove-Item Env:REVY_DEMO, Env:REVY_PORTA    # senão a sua Revy subiria como demo neste terminal
+$env:REVY_DEMO="1"; $env:REVY_PORTA="8797"; $env:REVY_PORTA_APPS="8798"; docker compose -p revy-demo up -d
+Remove-Item Env:REVY_DEMO, Env:REVY_PORTA, Env:REVY_PORTA_APPS    # senão a sua Revy subiria como demo neste terminal
 docker compose -p revy-demo logs -f revy
 ```
 
-É uma instalação à parte, em http://localhost:8788, com a história de [`demo.md`](demo.md). Para apagar só ela:
+É uma instalação à parte, em http://localhost:8797, com a história de [`demo.md`](demo.md). Para apagar só ela:
 `docker compose -p revy-demo down -v`.
 
 ## Numa VPS

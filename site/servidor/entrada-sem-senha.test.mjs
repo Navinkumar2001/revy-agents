@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { connect } from 'node:net';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
 import { DOMINIO, MINUTO, pote, subir } from './teste/sem-senha.mjs';
@@ -200,7 +201,7 @@ test('criar conta no servidor: com o código, uma vez, e depois a rota não exis
   const dois = await Promise.all([criar(), criar({ usuario: 'intruso', senha: 'senha-do-intruso' })]);
   assert.deepEqual(dois.map((r) => r.status).sort(), [303, 404]);
   const [nome, senha] = dois[0].status === 303 ? ['ana@exemplo.com', 'senha-da-ana-123'] : ['intruso', 'senha-do-intruso'];
-  const ok = dois.find((r) => r.status === 303); assert.equal(ok.vai, '/'); assert.match(ok.cookies.find((c) => c.startsWith('painel_sessao')), /Secure/);
+  const ok = dois.find((r) => r.status === 303); assert.equal(ok.vai, '/'); assert.match(ok.cookies.find((c) => c.startsWith('__Host-painel_sessao')), /Secure/);
   assert.equal(await (await p.dentro(pote(ok.cookies, 'painel_sessao'), p.fora)).status(), 200);
   for (const metodo of ['GET', 'POST']) assert.equal((await p.fora('/entrar/criar', { metodo, cabecalhos: { origin: `https://${DOMINIO}` } })).status, 404);
   semSessao(await criar(), 404); assert.equal((await p.pedir('/entrar/criar')).status, 404);
@@ -264,4 +265,26 @@ test('em inglês nada da porta fica em português', async (t) => {
     const textos = [await p.pedir(caminho, { cabecalhos }), await p.trocar('x', p.pedir, cabecalhos), await p.formulario(p.pedir, '/entrar/criar', { codigo: 'x' }, cabecalhos)].map(visto);
     for (const x of textos) assert.doesNotMatch(x, /\b(Entrar|Entrando|Criar|conta|senha|código|endereço|Para|Peça|navegador|Rode)\b/, `${supervisor} ${caminho}`);
   }
+});
+
+// 24 dez 2026: um app aberto em app.<domínio> põe `painel_sessao` no domínio do painel, com um Path mais comprido, e ele passava na frente.
+test('por https a sessão anda no nome __Host-: o cookie que outro pôs no domínio não derruba ninguém, e quem já estava dentro continua', async (t) => {
+  const SENHA = 'senha-da-ana-123', p = await subir(t, { supervisor: undefined, senha: SENHA, env: { PAINEL_DOMINIO: DOMINIO } });
+  const entrar = async (por) => { const r = await p.formulario(por, '/entrar', { usuario: 'ana', senha: SENHA }); assert.equal(r.status, 303); return r.cookies; };
+  const perfil = async (por, cookie) => (await por('/api/perfil', { cabecalhos: { cookie } })).status, soPar = (c) => c.split(';')[0];
+  const deFora = await entrar(p.fora), novo = deFora[0];
+  assert.match(novo, /^__Host-painel_sessao=[\w-]{20,}; HttpOnly; SameSite=Lax; Path=\/; Max-Age=\d+; Secure$/); assert.ok(deFora.includes('painel_sessao=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0; Secure'), 'o de antes sai');
+  for (const cookie of [soPar(novo), `painel_sessao=mau; ${soPar(novo)}`, `${soPar(novo)}; painel_sessao=mau`]) assert.equal(await perfil(p.fora, cookie), 200, cookie.slice(0, 30));
+  // Aqui dentro, por http, o nome é o de sempre, e o novo não conta: ali quem o tivesse posto seria outro programa em localhost.
+  const daqui = await entrar(p.pedir), velho = soPar(daqui[0]); assert.match(daqui[0], /^painel_sessao=/); assert.ok(!daqui.some((c) => c.startsWith('__Host-') || /Secure/.test(c)));
+  assert.equal(await perfil(p.pedir, `__Host-painel_sessao=mau; ${velho}`), 200);
+  // Quem entrou por https antes do nome novo só tem o antigo: segue dentro.
+  assert.equal(await perfil(p.fora, velho), 200);
+  // O WebSocket lê a sessão do mesmo jeito. O caminho não existe: com sessão a conexão só fecha, sem ela vem o 401.
+  const ws = (cookie) => new Promise((ok, falha) => { const s = connect(p.s.address().port, '127.0.0.1'); let x = ''; s.setEncoding('latin1'); s.on('data', (d) => { x += d; }); s.on('close', () => ok(x)); s.on('error', falha); s.write(`GET /nada HTTP/1.1\r\nHost: ${DOMINIO}\r\nOrigin: https://${DOMINIO}\r\nCF-Connecting-IP: 203.0.113.9\r\nCookie: ${cookie}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`); });
+  assert.equal(await ws(`painel_sessao=mau; ${soPar(novo)}`), ''); assert.equal(await ws(velho), ''); assert.match(await ws('painel_sessao=mau'), /^HTTP\/1\.1 401 /);
+  // Sair apaga os dois.
+  const saiu = await p.fora('/sair', { metodo: 'POST', cabecalhos: { origin: `https://${DOMINIO}`, cookie: soPar(novo) } }); assert.equal(saiu.status, 303);
+  for (const nome of ['__Host-painel_sessao', 'painel_sessao']) assert.ok(saiu.cookies.includes(`${nome}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0; Secure`), nome);
+  assert.equal(await perfil(p.fora, soPar(novo)), 401); assert.equal(await perfil(p.fora, velho), 200, 'a outra sessão é outra');
 });

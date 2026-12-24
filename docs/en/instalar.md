@@ -57,7 +57,8 @@ If you created the account with a password, you can turn on Google later, in **M
 
 Without a domain, the address is the server's IP ending in `.sslip.io`, a free service run by someone else. For everyday use, prefer
 your own: create an `A` record pointing to the server's IP, with no `AAAA`, and add `-s -- --dominio panel.example.com` after `bash`. You can do it
-later; running it again only changes the address.
+later; running it again only changes the address. For the Developer's **Open the app** button to work there, also create the `A` record
+`app.panel.example.com` ([docker.md](docker.md#open-the-apps-the-developer-builds)); `.sslip.io` needs nothing.
 
 ## What the installer does
 

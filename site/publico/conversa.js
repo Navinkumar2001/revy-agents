@@ -3360,6 +3360,8 @@ const tarefas = criarChatDeTarefas({
   $, pedir, lendoNoLugar, tocar, jaVisto, avisar: mostrarAviso,
   agente: () => agenteFixo, conversa: () => conversa, turno: () => emCurso.get(conversa) ?? null, vivo: () => emCurso.get(conversa)?.pendente ?? null,
   cortada: () => atuais.length >= MAX_MSGS, focar: focarSemTeclado, aoLigar: () => controles(),
+  // O que ele está escrevendo no campo fica: a mensagem do botão entra na fila, como qualquer outra.
+  mandar(texto, tarefa) { const id = conversa; soltarFila(id); filas.por(id, { texto, skill: null, tarefa, anexos: [] }); somDeEnvio(); pintarFila(); controles(); rolar(true); seguirFila(id); },
   // A lista e o número do Quadro mudam na hora, e o sino relê (é ele que soa): sem esperar a volta do relógio de 10 s.
   aoLer(lista, abriu) {
     let mudou = false; const id = conversa, espera = lista.some(t => bolinhaDoCard(t) === 'voce');

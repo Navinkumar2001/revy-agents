@@ -39,6 +39,7 @@ import {
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
 import { ESTADOS_COM_TROCA, NIVEIS, abaixo, assuntoDe, nivelDo, podeTrocarNivel, sensiveis } from "./nivel.mjs";
 import { anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, projetosComRepos, publicar } from "./pasta.mjs";
+import { guardarReceita, pedidoDoRepo } from "./app-receita.mjs";
 import { caminhosDoPlano, limparPlano, versaoDoPlano } from "./plano.mjs";
 import { copiarFontes, verTela } from "./ver-tela.mjs";
 import { ABRA_O_PLANO, PLANO_MUDOU, instrucoesDaEtapa, planoDoDono, textoDaEtapa, versaoVista } from "./plano-do-dono.mjs";
@@ -1171,6 +1172,7 @@ export function criarEsteira({
         instrucoes, anexos: anexosDoCard(raiz, numero), situacao: bloco,
         ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos, testes, ate: lote.fim }), estado, idioma: idiomaDe(gravado),
         falasDoDono: falasDoDono(lidos), naoRodou: oQueNaoRodouNaChecagem(lidos), passaram: etapa === "qa" ? passouNaChecagem(lidos, visto?.commit) : null,
+        abrirApp: etapa === "qa" && pedidoDoRepo(raiz, gravado.repo) !== null,
         ligadas: ligadasDe(gravado.agente),
       });
       // Volta do Dev que retoma a sessão logo depois da checagem vermelha ou do ticket anterior da mesma área: só o que é novo.
@@ -2377,6 +2379,13 @@ export function criarEsteira({
     return pendentes.length ? { estado: "conferir", motivo: `Falta conferir no ar: ${pendentes.join(", ")}.` } : { estado: "feito", motivo };
   }
 
+  // O código do card está na main. A receita do "Abrir o app" (app-receita.mjs) fica guardada para o repo antes de a pasta do card ser limpa.
+  async function entrou(card, dados) {
+    try { guardarReceita({ raiz, card, codigo: ciclo.estadoDe?.(card.conversa)?.worktree ?? null }); }
+    catch (e) { console.error(`esteira: não guardei como abrir o app do card ${card.numero}: ${e?.message ?? e}`); }
+    return anotar(card.numero, "entrou", { commit: dados.commit, repo: card.repo, por: dados.por });
+  }
+
   // PR fechada sem merge cancela o card, menos quando quem a fechou foi o Mandar na main: durante o envio (`mandando`) o card é dele, e
   // depois de uma queda o código na main diz que ele foi. Sem conseguir conferir, o card fica como está.
   async function fecharPelaPR(card, estado, t) {
@@ -2392,10 +2401,10 @@ export function criarEsteira({
       vigiados.delete(card.numero);
       await anotar(card.numero, fim.estado, { motivo: fim.motivo, pr: card.pr });
       // gh fora: o commit fica nulo e o card não espera deploy.
-      if (enviado) await anotar(card.numero, "entrou", { commit: enviado.commit ?? null, repo: card.repo, por: "main" });
+      if (enviado) await entrou(card, { commit: enviado.commit ?? null, por: "main" });
       if (estado === "mergeada") {
         const merge = await (async () => ciclo.mergeDaPR(card.pr))().catch(() => null);
-        await anotar(card.numero, "entrou", { commit: merge?.commit ?? null, repo: card.repo, por: "pr" });
+        await entrou(card, { commit: merge?.commit ?? null, por: "pr" });
         if (!merge?.commit) await anotar(card.numero, "andamento", { chave: "entrou:sem-commit", texto: "Entrou na main." });
       }
     }
@@ -2703,7 +2712,7 @@ export function criarEsteira({
       const c = await mudar(banco, card.numero, await feitoOuConferir(card.numero, `enviado na ${r.main ?? "main"}`), { despacho: card.despacho ?? undefined, de: ["pr-pronta"] });
       if (c) {
         await anotar(card.numero, "main", { main: r.main ?? null, commit: r.commit ?? null, ...(r.aviso && { aviso: r.aviso }) });
-        await anotar(card.numero, "entrou", { commit: r.commitInteiro ?? null, repo: card.repo, por: "main" });
+        await entrou(card, { commit: r.commitInteiro ?? null, por: "main" });
       }
       return c ?? (await lerCard(banco, card.numero));
     } finally { mandando.delete(card.numero); }

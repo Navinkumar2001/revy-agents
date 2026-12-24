@@ -12,7 +12,8 @@ import { definirSenha } from '../../../ops/pessoas/senha.mjs';
 
 export const DOMINIO = 'painel.exemplo.com.br', MINUTO = 60_000;
 const UID = process.getuid?.() ?? 0;
-export const pote = (cookies, nome) => cookies.map((c) => c.split(';')[0]).find((c) => c.startsWith(`${nome}=`) && !c.endsWith('='));
+// O cookie, no nome de sempre ou no de https (__Host-): quem confere "sem sessão" confere os dois.
+export const pote = (cookies, nome) => cookies.map((c) => c.split(';')[0]).find((c) => [`${nome}=`, `__Host-${nome}=`].some((n) => c.startsWith(n)) && !c.endsWith('='));
 
 // `supervisor`: quem roda o painel, "desktop" (o app) ou "docker". `senhaAntiga`: o PAINEL_SENHA. `buscarGoogle`: google-de-mentira.mjs.
 export async function subir(t, { supervisor = 'desktop', env = {}, senha, senhaAntiga, antes, buscarGoogle } = {}) {

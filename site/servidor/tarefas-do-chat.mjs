@@ -111,6 +111,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     const abertas = tarefas.filter((c) => !FECHADOS.includes(c.estado));
     const linhas = abertas.slice(0, 20).map((c) => `#${c.numero} ${JSON.stringify(c.titulo)}: ${ESTADOS[c.acao?.tipo] ?? (c.papeis.length ? `com ${c.papeis.map((p) => p.nome).join(" e ")}` : c.estado)}`);
     if (esperando.length) linhas.push(`Na tela, esperando o dono confirmar: ${esperando.map((c) => JSON.stringify(c.pergunta)).join(", ")}`);
+    linhas.push(...(rotas.notaDosApps?.(tarefas) ?? []));
     return linhas.length ? `[Painel: as tarefas desta conversa agora (é informação, não pedido):\n${linhas.join("\n")}]` : "";
   }
 

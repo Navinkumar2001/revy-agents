@@ -5,7 +5,7 @@
 // Uma `unidade` é uma pasta com o manifesto de uma linguagem e com testes. Repo de uma unidade só roda sempre ela; com mais de
 // uma, só as que o diff toca. Ordem em cada unidade: script do repo (package.json, composer.json, deno.json, Makefile, justfile),
 // depois a convenção da linguagem. A linha Checagem do projeto e o comando do spec vêm antes disto tudo (comandos.mjs).
-import { lstatSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join, posix } from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -94,6 +94,11 @@ function preparoJs(r, dir, pkg, g) {
   }
   const comLock = LOCKS_JS.some(([f, x]) => x === g && r.tem(dir, f));
   return comLock ? `${g} install --frozen-lockfile` : SEM_LOCK[g];
+}
+/** Quem instala e roda o package.json da raiz, e com que comando instala ("" se não há o que instalar). */
+export function preparoDoPacote(pasta, pkg) {
+  const r = { tem: (dir, f) => existsSync(join(pasta, dir, f)) }, gerenciador = gerenciadorJs(r, "", pkg);
+  return { gerenciador, preparo: preparoJs(r, "", pkg, gerenciador) };
 }
 const EXEC_JS = { npm: "npx --no-install", pnpm: "pnpm exec", yarn: "yarn run", bun: "bunx --no-install" };
 const TESTE_JS = /\.(?:test|spec)\.[cm]?[jt]sx?$/;

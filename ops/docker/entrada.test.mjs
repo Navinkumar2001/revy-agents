@@ -14,7 +14,7 @@ import { noIdioma } from "./idioma.mjs";
 import { definirSenha, lerSenhas, quemEntra } from "../pessoas/senha.mjs";
 import { hashDaProva, normalizarCodigo } from "./entrar.mjs";
 import { PEDIDOS_DO_APP } from "../operacao/servico.mjs";
-import { idiomaDaInstalacao, ambienteDosServicos, atenderPedidos, criarSegredos, destinoDoBackup, enderecoPublico, ESPERAS_DO_CLAUDE_MS, instalarClaude, lerRegistro, ligarGitAoGithub, mudarTerminal, podarExtras, prepararWorkspace, primeiraEntrada, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
+import { idiomaDaInstalacao, ambienteDosServicos, atenderPedidos, criarSegredos, destinoDoBackup, dominioDosApps, enderecoPublico, ESPERAS_DO_CLAUDE_MS, instalarClaude, lerRegistro, ligarGitAoGithub, mudarTerminal, podarExtras, prepararWorkspace, primeiraEntrada, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
 
 function pasta(t) {
   const base = mkdtempSync(join(tmpdir(), "docker-"));
@@ -194,6 +194,24 @@ test("o domínio vai para o painel a cada subida, e sai quando a pessoa o tira",
   assert.ok(!readFileSync(join(ws, ".env"), "utf8").includes("segredo-do-tunel"));
   await subir({});
   assert.ok(!lerVariaveis(ws).PAINEL_DOMINIO);
+});
+
+test("o endereço dos apps: o que a pessoa escolheu, ou app.<domínio> quando ele já chega aqui", async (t) => {
+  const dns = (tabela) => async (nome) => { if (!tabela[nome]) throw new Error("ENOTFOUND"); return tabela[nome].map((address) => ({ address })); };
+  const caddy = { REVY_DOMINIO: "painel.exemplo.com", REVY_CADDY: "1" }, ver = (env, tabela = {}) => dominioDosApps(env, { resolver: dns(tabela), prazoMs: 200 });
+  assert.equal(await ver({}), null); assert.equal(await ver({ REVY_DOMINIO: "painel.exemplo.com", TUNNEL_TOKEN: "t" }), null, "no túnel, quem aponta o nome é a pessoa");
+  assert.equal(await ver({ REVY_DOMINIO: "1-2-3-4.sslip.io", REVY_CADDY: "1" }), "app.1-2-3-4.sslip.io");
+  assert.equal(await ver(caddy), null, "sem o registro");
+  assert.equal(await ver(caddy, { "painel.exemplo.com": ["203.0.113.7"], "app.painel.exemplo.com": ["203.0.113.7"] }), "app.painel.exemplo.com");
+  assert.equal(await ver(caddy, { "painel.exemplo.com": ["203.0.113.7"], "app.painel.exemplo.com": ["198.51.100.1"] }), null, "aponta para outra máquina");
+  assert.equal(await dominioDosApps(caddy, { resolver: () => new Promise(() => {}), prazoMs: 20 }), null, "um DNS mudo não segura a subida");
+  assert.equal(await ver({ REVY_DOMINIO: "painel.exemplo.com", TUNNEL_TOKEN: "t", REVY_DOMINIO_APPS: " https://Painel-App.exemplo.com/ " }), "painel-app.exemplo.com");
+  await assert.rejects(ver({ ...caddy, REVY_DOMINIO_APPS: "painel.exemplo.com" }), /outro endereço/); await assert.rejects(ver({ ...caddy, REVY_DOMINIO_APPS: "app:80" }), /REVY_DOMINIO_APPS é só o nome/);
+
+  const ws = join(pasta(t), "brain"), subir = (env) => prepararWorkspace(ws, { env, senhaDoBanco: "x", resolver: dns({}) }), cru = () => readFileSync(join(ws, ".env"), "utf8");
+  await subir({ REVY_DOMINIO: "1-2-3-4.sslip.io", REVY_CADDY: "1" }); assert.equal(lerVariaveis(ws).PAINEL_APPS_DOMINIO, "app.1-2-3-4.sslip.io"); assert.equal(lerVariaveis(ws).PAINEL_APPS_PORT, "8788");
+  // Ausente, e não vazia: o padrão do Caddyfile só vale assim.
+  await subir(caddy); assert.doesNotMatch(cru(), /PAINEL_APPS_DOMINIO/);
 });
 
 test("só o serviço do endereço público sobe, e só o túnel recebe o token dele", () => {
