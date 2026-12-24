@@ -213,9 +213,13 @@ async function quemMuda(t, banco) {
   assert.ok(avisos.every((a) => a.texto.includes("Quem mudou: ana") && a.agente === id));
   assert.deepEqual((await banco.historico(id)).map((h) => [h.mudanca, h.por]).reverse(), [["ligou", "ana"], ["sempre", "ana"], ["voltou-a-perguntar", "ana"], ["desligou", "ana"]]);
   for (const ruim of ["__proto__", "sumiu", ["a", "b"], "todos"]) await assert.rejects(mudarAutonomia({ raiz, banco, por, id: ruim, autonomia: "sozinho", conferirSenha }));
-  // Apagado e criado de novo com o mesmo id: não herda, mesmo que o banco não tenha sido limpo.
+  // Apagado e criado de novo com o mesmo nome: o id é outro. Posto de volta à mão no arquivo com o id antigo, também não herda, mesmo
+  // que o banco não tenha sido limpo.
   await m({ autonomia: "sozinho" }); apagarAgente(raiz, id);
-  assert.equal(criarAgente(raiz, FICHA, 2).id, id); assert.equal((await tela()).autonomia, "pergunta", "não herda do antigo");
+  const { id: outro } = criarAgente(raiz, FICHA, 2); assert.equal(outro, `${id}-2`); assert.equal((await tela(outro)).autonomia, "pergunta");
+  const { agentes: { [outro]: ficha, ...agentes }, ...resto } = JSON.parse(antes());
+  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ ...resto, agentes: { ...agentes, [id]: ficha } }));
+  assert.equal((await tela()).autonomia, "pergunta", "não herda do antigo");
   return { raiz, id, m, tela };
 }
 test("quem muda: confirmação, sino, histórico, e o agente recriado não herda (memória)", (t) => quemMuda(t, emMemoria()));
