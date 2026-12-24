@@ -1,6 +1,7 @@
 // Meu perfil: quem é a pessoa (nome e foto, em config/perfis/) numa cena com o personagem que ela escolheu; embaixo os
 // atalhos (senha, Telegram, o que os agentes sabem dela) e a semana. As preferências, a voz e as contas do Claude ficam em Ajustes.
 import { tx } from './idioma.mjs';
+import { lerJson } from './resposta.mjs';
 import { pintarAvatar } from '/trilho.js';
 import { mostrarAviso } from '/toast.mjs';
 import { esperarTela } from '/espera.mjs';
@@ -17,7 +18,7 @@ let perfil = null;
 async function pedir(rota, corpo) {
   const r = await fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': await csrfDaRede() }, body: JSON.stringify(corpo) });
   if (r.status === 401) { location.href = '/entrar'; throw new Error(tx('Entre novamente.')); }
-  const d = await r.json().catch(() => ({}));
+  const d = await lerJson(r);
   if (!r.ok) throw Object.assign(new Error(d.erro || tx('Não foi possível salvar. Tente de novo.')), { codigo: d.codigo });
   return d;
 }

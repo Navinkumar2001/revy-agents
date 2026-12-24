@@ -75,11 +75,24 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
     } catch (e) { aba?.close(); throw e; }
   }
 
+  // O app que a Composio só liga com um app de desenvolvedor da própria pessoa: diz antes do clique o que falta e onde se faz.
+  // Quem já cadastrou o seu no painel dela entra por "Tentar mesmo assim".
+  function semLogin(r) {
+    const c = el('div', 'ligar-cartao'), guia = el('a', 'primary-button ligar-guia', tx('Ver como na Composio')), tentar = botao('text-button', tx('Tentar mesmo assim'));
+    guia.href = `https://docs.composio.dev/toolkits/${encodeURIComponent(r.id)}`; guia.target = '_blank'; guia.rel = 'noopener noreferrer';
+    tentar.addEventListener('click', seguro(tentar, () => entrar(r, pedido(r))));
+    const acoes = el('div', 'ligar-acoes'); acoes.append(guia, tentar);
+    c.append(marca(r.nome, r.marca), el('p', 'ligar-falta', tx`${r.nome} só conecta com um app de desenvolvedor seu, criado no site dele e cadastrado no painel da Composio.`), acoes);
+    mostrar(c); guia.focus();
+  }
+  const pedido = (r) => ({ id: r.id, ...(r.catalogo && { catalogo: true }) });
+
   function cartao(r) {
+    if (r.semLogin) return semLogin(r);
     const c = el('div', 'ligar-cartao'), txt = el('div', 'ligar-txt');
     txt.append(el('strong', null, r.nome), el('span', `ligar-selo${r.selo === 'oficial' ? ' oficial' : ''}`, r.selo === 'oficial' ? tx('Servidor oficial do app') : tx('Pela Composio')));
     const ir = botao('primary-button ligar-entrar', tx`Entrar com ${r.nome}`), outro = botao('text-button', OUTRO);
-    ir.addEventListener('click', seguro(ir, () => entrar(r, { id: r.id, ...(r.catalogo && { catalogo: true }) })));
+    ir.addEventListener('click', seguro(ir, () => entrar(r, pedido(r))));
     outro.addEventListener('click', limpar);
     const acoes = el('div', 'ligar-acoes'); acoes.append(ir, outro);
     c.append(marca(r.nome, r.marca), txt, acoes, el('p', 'ligar-nota', tx('Você entra com a conta do escritório numa aba nova. O agente só usa o que você liberar para cada pessoa.')));
@@ -159,10 +172,12 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
 
   // Catálogo da tela: "Conectar" vai direto ao login, sem a busca por nome. Chamado no clique (a aba nova abre antes do await).
   raiz.ligar = (app) => {
-    const r = { id: app.id, nome: app.nome, marca: app.marca, tipo: 'composio', catalogo: true };
-    esperando = null; dizer(''); mostrar(); aguardando(r);
+    const r = { id: app.id, nome: app.nome, marca: app.marca, tipo: 'composio', catalogo: true, semLogin: app.semLogin === true };
+    esperando = null; dizer(''); mostrar();
+    if (r.semLogin) return semLogin(r);
+    aguardando(r);
     // Falhou: o cartão do app, com "Entrar com" para tentar de novo, e o erro embaixo.
-    entrar(r, { id: app.id, catalogo: true }).catch((e) => { cartao({ ...r, selo: tx('via Composio') }); dizer(e.message || tx('Não foi possível abrir o login.'), true); });
+    entrar(r, pedido(r)).catch((e) => { cartao({ ...r, selo: tx('via Composio') }); dizer(e.message || tx('Não foi possível abrir o login.'), true); });
   };
   // "Adicionar personalizado": o endereço de um servidor MCP próprio.
   raiz.manual = () => {

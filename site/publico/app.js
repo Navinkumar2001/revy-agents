@@ -1,4 +1,5 @@
 import { locale, tx } from './idioma.mjs';
+import { lerJson } from './resposta.mjs';
 import { atividadePara, errosPara, rotinasDoAgente } from './vista.mjs';
 import { iconeFonte, marcaFonte } from './galaxia.mjs';
 import { criarMapa, VISTAS } from './mapa.mjs';
@@ -135,7 +136,7 @@ function oQueFaz(item) {
   const caixa=elemento('div',undefined,'rotina-faz');caixa.append(elemento('p',tx('Carregando o que esta rotina faz…')));
   fetch('/api/rotinas/'+encodeURIComponent(item.id),{cache:'no-store'}).then(async r=>{
     if(r.status===401){location.href='/entrar';return;}
-    const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.erro);
+    const j=await lerJson(r);if(!r.ok)throw new Error(j.erro);
     const partes=[elemento('h4',tx('O que faz')),elemento('p',j.pedido,'pedido'),
       elemento('h4',tx('Quem recebe')),elemento('p',j.enviaPara.length?j.enviaPara.join(', '):tx('Só ')+nomePessoa(item.pessoa)+tx(', que pediu.'))];
     if(j.projeto)partes.push(elemento('h4',tx('Projeto')),elemento('p',j.projeto));
@@ -342,7 +343,7 @@ async function api(rota,corpo) {
   const token=(await (await fetch('/api/agente',{cache:'no-store'})).json()).csrf;
   const r=await fetch(rota,{method:'POST',headers:{'Content-Type':'application/json','X-Painel-CSRF':token},body:JSON.stringify(corpo||{})});
   if(r.status===401){location.href='/entrar';throw new Error(tx('Sessão encerrada.'));}
-  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.erro);return j;
+  const j=await lerJson(r);if(!r.ok)throw new Error(j.erro);return j;
 }
 async function atualizarComposio() {await api('/api/composio/atualizar');await atualizar();}
 function botaoComposio() {

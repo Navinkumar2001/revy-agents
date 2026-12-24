@@ -282,7 +282,7 @@ function fichaComAParte({ raiz, id, dados, env, pessoa }) {
 // Apagar pede a config ANTES de sincronizar: o sincronizar apaga a pasta de trabalho do agente, e isso não volta.
 const NAO_SUBIU = 'Apagado, mas o gateway não subiu de novo. Confira o painel de serviços.';
 const RECUSA = { criar: 'O gateway recusou o agente novo; nada foi salvo.', salvar: 'O gateway recusou a mudança; nada foi salvo.', aprende: 'O gateway recusou a mudança; nada foi salvo.', parte: 'O gateway recusou a mudança; nada foi salvo.', apagar: 'O gateway recusou apagar o agente; nada foi apagado.' };
-async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Date.now(), env = process.env, pessoa, trabalho = async () => null, etapa }) {
+async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Date.now(), env = process.env, pessoa, trabalho = async () => null, usados = async () => [], etapa }) {
   if (acao !== 'criar' && !idValido(id)) throw erro(400, 'Agente inválido.');
   if (acao === 'apagar' && id === REVY) throw erro(400, 'A Revy não se apaga.');
   // Com número ligado, o chip ficaria conectado a uma conta que some da config: desconecta pelo painel antes.
@@ -310,8 +310,15 @@ async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Da
   const quemArq = arquivoPessoas(raiz), pessoasAntes = acao === 'apagar' ? lerTexto(quemArq) : null;
   const mexidos = [relativo.agentes];
   let resposta, movidas = new Map(), pessoasDepois = null;
-  // Na criação, nome repetido é recusado (sem o sufixo -2 da entrega 1). O id vem do nome; um agente renomeado pode ter ficado com ele.
-  if (acao === 'criar' && typeof dados?.nome === 'string') { const novoId = slugDoNome(dados.nome, []); if (Object.hasOwn(lerAgentes(raiz), novoId)) throw erro(409, `Já existe um agente com esse endereço (${novoId}).`); }
+  // Na criação, nome repetido é recusado. O id vem do nome; um agente renomeado pode ter ficado com ele, e o que nasceu depois de
+  // outro apagado com o mesmo nome tem o sufixo.
+  let jaForam = [];
+  if (acao === 'criar' && typeof dados?.nome === 'string') {
+    const novoId = slugDoNome(dados.nome), igual = Object.entries(lerAgentes(raiz)).find(([x, a]) => x === novoId || (/-\d+$/.test(x) && slugDoNome(a.nome) === novoId));
+    if (igual) throw erro(409, `Já existe um agente com esse endereço (${igual[0]}).`);
+    // Banco fora: sobram os apagados que o registro anotou e as pastas (criarAgente).
+    try { jaForam = await usados() ?? []; } catch (e) { console.warn(`agente novo: não consegui ver os ids com conversa: ${e.message}`); }
+  }
   try {
     if (acao === 'apagar') {
       // As rotinas dele passam para a Revy desligadas (decisão do dono, 22 dez 2026): só a pessoa religa. `veioDe` diz de quem eram.
@@ -321,7 +328,7 @@ async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Da
       if (tirarDasPessoas(raiz, id)) { mexidos.push(relativo.pessoas); pessoasDepois = lerTexto(quemArq); }
       if (movidas.size) { gravarAtomico(crons, JSON.stringify(lista, null, 2) + '\n'); mexidos.push(relativo.crons); }
     } else {
-      const r = acao === 'criar' ? criarAgente(raiz, dados, agora) : acao === 'aprende' ? definirAprende(raiz, id, dados?.aprende) : salvarAgente(raiz, id, dados);
+      const r = acao === 'criar' ? criarAgente(raiz, dados, agora, jaForam) : acao === 'aprende' ? definirAprende(raiz, id, dados?.aprende) : salvarAgente(raiz, id, dados);
       resposta = { id: r.id, agente: r.agente };
     }
   } catch (e) { devolver(arquivo, antes); if (pessoasAntes !== null) devolverNasPessoas(raiz, quemArq, pessoasAntes, id, pessoasDepois); throw e; }

@@ -18,7 +18,7 @@ const resp = o => ({ ok: true, status: 200, headers: new Headers({ 'content-type
 
 // `gh`: o que o `gh` do Desenvolvedor diria (falso: o teste nunca pergunta ao gh desta máquina). `githubAgentes`: a Composio
 // tem uma conta GitHub ligada (o acesso dos agentes).
-async function subir(t, { largura = 1280, altura = 900, linear = false, env = {}, contasFin = ['gmail_a'], gh = { gh: true, logado: false, conta: null }, githubAgentes = false } = {}) {
+async function subir(t, { largura = 1280, altura = 900, linear = false, env = {}, contasFin = ['gmail_a'], gh = { gh: true, logado: false, conta: null }, githubAgentes = false, buscarApps = async () => { throw new Error('sem rede no teste'); }, ingles = false } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'conexoes-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));
@@ -34,7 +34,7 @@ async function subir(t, { largura = 1280, altura = 900, linear = false, env = {}
       ? { data: { results: { gmail: { status: 'active', accounts: [{ id: 'gmail_a', alias: 'pessoal', status: 'active', user_info: { email: 'a@x.com' } }, { id: 'gmail_b', alias: 'trabalho', status: 'active', user_info: { email: 'b@x.com' } }, { id: 'gmail_c', alias: '', status: 'active', user_info: { email: 'a@x.com' } }, { id: 'gmail_d', alias: '', status: 'active', user_info: { email: 'b@x.com' } }] }, ...(githubAgentes && { github: { status: 'active', accounts: [{ id: 'github_a', alias: '', status: 'active', user_info: { login: 'bruno-dev' } }] } }) } } } : { data: {} };
     return resp({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify(r) }] } });
   };
-  const s = criarServidor({ raiz, senha: 'x', agora: () => Date.now(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, loginGithub: { estado: async () => gh, entrar: async () => ({}), esperar: async () => ({}) }, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), buscarApps: async () => { throw new Error('sem rede no teste'); }, env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't', ...env } });
+  const s = criarServidor({ raiz, senha: 'x', agora: () => Date.now(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, loginGithub: { estado: async () => gh, entrar: async () => ({}), esperar: async () => ({}) }, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), buscarApps, env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't', ...env } });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
@@ -43,7 +43,7 @@ async function subir(t, { largura = 1280, altura = 900, linear = false, env = {}
   await fetch(url + '/api/composio/atualizar', { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: '{}' });
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce' }); t.after(async () => { await ctx.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
-  await ctx.addCookies([{ name: nome, value: valor, url }]);
+  await ctx.addCookies([{ name: nome, value: valor, url }, ...(ingles ? [{ name: 'painel_idioma', value: 'en', url }] : [])]);
   const p = await ctx.newPage(); p.erros = [];
   // As consultas /api/* do trilho e da página dão 403/503 para quem não é dono: esperado. Arquivo estático falho ou erro de script conta.
   p.on('response', r => r.status() >= 400 && !new URL(r.url()).pathname.startsWith('/api/') && p.erros.push(r.status() + ' ' + r.url()));
@@ -157,6 +157,64 @@ test('busca filtra o catálogo na hora; sem resultado, procura no catálogo comp
   // "Adicionar personalizado": o endereço do servidor MCP.
   await p.locator('#personalizado').click();
   assert.equal(await p.locator('#ligar input[type=url]').evaluate(e => e === document.activeElement), true);
+});
+
+// A página pública da Composio, de onde sai o catálogo: `apps` é [slug, nome, categoria, descrição, com login pronto?].
+const paginaDaComposio = apps => async () => ({ ok: true, text: async () => `<script>self.__next_f.push([1,${JSON.stringify(JSON.stringify(apps.map(([slug, name, cat, short_description = '', pronto = true], id) => ({ id, documentId: slug, name, slug, short_description, categories: [cat], is_live: true, is_composio_managed: pronto, authentication_methods: [{ id: 1, method_type: 'oauth2' }] }))))}])</script>` });
+const REDES = [['twitter', 'Twitter', 'social media', 'Twitter is a social platform.', false], ['linkedin', 'LinkedIn', 'social media'], ['instagram', 'Instagram', 'social media'], ['reddit', 'Reddit', 'social media'],
+  ...Array.from({ length: 20 }, (_, i) => [`novo_${String.fromCharCode(97 + i)}`, `Novo ${i}`, 'crm', 'Novo is a sales tool. More.'])];
+
+for (const ingles of [false, true]) test(`app sem login pronto na Composio (${ingles ? 'inglês' : 'português'}): a caixa diz antes o que falta, sem abrir aba; "Tentar mesmo assim" entra`, { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { buscarApps: paginaDaComposio(REDES), ingles }), entradas = []; let recusa = true, abas = 0;
+  p.context().on('page', () => { abas++; });
+  await p.route('**/api/fontes/entrar', r => { entradas.push(JSON.parse(r.request().postData())); recusa ? r.fulfill({ status: 409, json: { erro: 'A Composio não tem o app.' } }) : r.fulfill({ json: { url: 'about:blank' } }); });
+  await p.locator('#filtro').fill('twitter');
+  const conectar = p.getByRole('button', { name: `${ingles ? 'Connect' : 'Conectar'} X (Twitter)` }), caixa = p.locator('#ligar .ligar-cartao');
+  await conectar.click();
+  assert.equal(await caixa.locator('.ligar-falta').textContent(), ingles
+    ? "X (Twitter) only connects through a developer app of your own, created on its site and added in Composio's dashboard."
+    : 'X (Twitter) só conecta com um app de desenvolvedor seu, criado no site dele e cadastrado no painel da Composio.');
+  const guia = caixa.getByRole('link', { name: ingles ? 'See how on Composio' : 'Ver como na Composio' });
+  assert.deepEqual(await guia.evaluate(a => [a.href, a.target, a.rel]), ['https://docs.composio.dev/toolkits/twitter', '_blank', 'noopener noreferrer']);
+  assert.equal(await guia.evaluate(a => a === document.activeElement), true);
+  assert.notEqual(...await guia.evaluate(a => { const e = getComputedStyle(a); return [e.color, e.backgroundColor]; }), 'o texto do link se lê sobre o botão');
+  assert.deepEqual([entradas.length, abas], [0, 0], 'nada antes da escolha');
+  await foto(p, `x-${ingles ? 'en' : 'pt'}`);
+  // Recusado: a mesma caixa, com o motivo embaixo.
+  const tentar = caixa.getByRole('button', { name: ingles ? 'Try anyway' : 'Tentar mesmo assim' });
+  await tentar.click();
+  await p.locator('#ligar .ligar-msg.erro', { hasText: 'A Composio não tem o app.' }).waitFor();
+  assert.equal(await guia.count(), 1);
+  // Quem já cadastrou o próprio app entra como nos outros.
+  recusa = false; await tentar.click();
+  await p.locator('#ligar .ligar-cartao.espera').waitFor();
+  assert.deepEqual(entradas, [{ id: 'twitter', catalogo: true }, { id: 'twitter', catalogo: true }]);
+  // Achado só na busca do catálogo completo: a mesma caixa, e o login segue sem a marca de catálogo.
+  await p.route('**/api/fontes/buscar', r => r.fulfill({ json: { achado: true, tipo: 'composio', id: 'strava', nome: 'Strava', selo: 'via Composio', semLogin: true } }));
+  await p.locator('#fechar-ligar').click(); await p.locator('#filtro').fill('strava'); await p.locator('.catalogo-vazio button').click();
+  await caixa.locator('.ligar-falta', { hasText: 'Strava' }).waitFor();
+  await tentar.click(); await p.locator('#ligar .ligar-cartao.espera').waitFor();
+  assert.deepEqual(entradas.at(-1), { id: 'strava' });
+  assert.deepEqual(p.erros.filter(e => !/\/marcas\/composio\//.test(e)), [], 'sem rede, a logo não vem e vira a inicial');
+});
+
+test('painel em inglês: categorias, linhas e nomes em inglês, e a busca acha pelo que está na tela', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { ingles: true, largura: 1440 });
+  await p.locator('.catalogo .app').first().waitFor();
+  const pilulas = await p.locator('#pilulas .pilula').allTextContents();
+  assert.deepEqual(pilulas.slice(0, 5), ['Popular', 'Communication', 'Productivity', 'Documents', 'Scheduling']);
+  assert.equal(pilulas.at(-1), 'Other');
+  assert.equal(await p.locator('.app', { hasText: 'Notion' }).locator('.app-desc').textContent(), 'Team notes, documents and databases');
+  await p.locator('#pilulas .pilula', { hasText: /^Social media$/ }).click();
+  assert.equal(await p.locator('.catalogo ul').getAttribute('aria-label'), 'Social media apps');
+  const achar = async termo => { await p.locator('#filtro').fill(termo); return p.locator('.catalogo .app strong').allTextContents(); };
+  assert.ok((await achar('mentions')).includes('X (Twitter)'));
+  assert.ok((await achar('scheduling')).includes('Calendly'));
+  assert.deepEqual(await achar('google photos'), ['Google Photos']);
+  assert.equal(await p.locator('.catalogo h3').textContent(), 'Documents 1');
+  // Nada em português na lista inteira.
+  const { apps } = await p.evaluate(() => fetch('/api/composio/apps').then(r => r.json()));
+  assert.deepEqual(apps.filter(a => /[^\x20-\x7e]/.test(a.nome + a.categoria + a.descricao)), []);
 });
 
 test('catálogo: o campo de busca é uma pílula só, sem borda nem contorno no input de dentro', { skip: !CHROME, timeout: 60000 }, async t => {

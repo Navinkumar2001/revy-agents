@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { lint } from './lint.mjs';
+import { errosDo, errosNovos, lint } from './lint.mjs';
 import { raizDoMotor } from '../comum/raizes.mjs';
 import { cenario } from './skills-do-motor.test.mjs';
 
@@ -43,6 +43,15 @@ test('memória: linha tipada vale como fato com data; linha sem data ou com text
     'fato sem data (formato: `- AAAA-MM-DD: fato` ou `- AAAA-MM-DD [tipo · ...]: fato`)',
     'fato sem data (formato: `- AAAA-MM-DD: fato` ou `- AAAA-MM-DD [tipo · ...]: fato`)',
   ]);
+});
+
+test('errosNovos: linha que desceu e entrada que cresceu não são erro novo; o segundo igual no mesmo arquivo é', (t) => {
+  const nota = (n, texto) => ({ 'AGENTS.md': '# A\n1. `MEMORY.md`\n', 'MEMORY.md': 'x'.repeat(n), 'nota.md': texto });
+  const antes = errosDo(lint(workspaceTempSemOps(t, nota(9000, 'Ver `docs/a.md`.\n')))), depois = errosDo(lint(workspaceTempSemOps(t, nota(9900, 'um\ndois\nVer `docs/a.md`.\n'))));
+  assert.ok(antes.some((e) => e.regra === 'entrada' && /limite/.test(e.mensagem)));
+  assert.deepEqual(errosNovos(depois, antes), []);
+  const dobrado = errosDo(lint(workspaceTempSemOps(t, nota(9000, 'Ver `docs/a.md`.\nE `docs/a.md`, `docs/b.md`.\n'))));
+  assert.deepEqual(errosNovos(dobrado, antes).map((e) => [e.linha, e.mensagem]), [[2, '`docs/a.md` não existe'], [2, '`docs/b.md` não existe']]);
 });
 
 const achadosDeSkills = (r) => r.categorias.find((c) => c.id === 'skills').achados.map((a) => a.mensagem);

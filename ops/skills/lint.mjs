@@ -16,19 +16,17 @@ import { moduloLigado } from "../comum/cliente.mjs";
 import { moduloDesligado, nomeDeSkillDoMotor, origemDaSkill, pastaSoComLog, SO_DO_WORKSPACE } from "./skills-do-motor.mjs";
 import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerFato } from "../empresa/fatos.mjs";
+import { COM_INDICE, DATADO, citadosNoIndice, itensDoIndice } from "../empresa/indices.mjs";
 import { pathToFileURL } from "node:url";
 
 const RAIZ = raizDoWorkspace();
 const IGNORAR = new Set([".git", "node_modules", ".superpowers", ".claude", "site", "privado", "fila"]);
-// Pastas que exigem `_indice.md`. Skills/ fica de fora: o índice dela é o SKILLS.md.
-const COM_INDICE = ["Spaces", "Projects", "Resources", "Archives"];
 const PASTAS = [...COM_INDICE, "Skills"];
 // AGENTS.md mais o que ele manda ler. O esqueleto fica perto de 6 KB; o resto é folga
 // para o MEMORY.md crescer antes de o lint pedir que fato vire regra ou vá para o cliente.
 // 8,5 KB desde 2026-12-02: em 8 KB a entrada chegou a 8185 bytes e a tool da prospecção não cabia na TOOLS.md.
 export const LIMITE_ENTRADA = 8.5 * 1024;
 
-const DATADO = /^\d{4}-\d{2}-\d{2}/;
 const FATO_COM_DATA = /^- \d{4}-\d{2}-\d{2}: \S/;
 
 function ler(caminho) {
@@ -85,7 +83,7 @@ export function lint(raiz = RAIZ, { motor = raizDoMotor() } = {}) {
   const cat = (id, titulo, nivel = "erro") => {
     const c = { id, titulo, nivel, achados: [] };
     categorias.push(c);
-    return (mensagem, arquivo = null, linha = null) => c.achados.push({ arquivo, linha, mensagem });
+    return (mensagem, arquivo = null, linha = null, mais = {}) => c.achados.push({ arquivo, linha, mensagem, ...mais });
   };
 
   // 1. Caminhos citados entre crases que não existem
@@ -144,7 +142,8 @@ export function lint(raiz = RAIZ, { motor = raizDoMotor() } = {}) {
     }
   }
 
-  // 2. Índices: toda pasta tem `_indice.md`, uma linha por item
+  // 2. Índices: toda pasta tem `_indice.md`, uma linha por item. `semIndice` e `foraDoIndice` dizem o caminho do que o servidor sabe pôr no
+  // índice sozinho (ops/empresa/indices.mjs).
   const indice = cat("indices", "Índices desatualizados");
   for (const topo of COM_INDICE) {
     if (!ehPasta(join(raiz, topo))) {
@@ -154,20 +153,12 @@ export function lint(raiz = RAIZ, { motor = raizDoMotor() } = {}) {
     for (const pasta of subpastas(join(raiz, topo))) {
       const arq = join(pasta, "_indice.md");
       if (!existsSync(arq)) {
-        indice("pasta sem `_indice.md`", rel(pasta));
+        indice("pasta sem `_indice.md`", rel(pasta), null, { semIndice: rel(pasta) });
         continue;
       }
-      const citados = new Map();
-      ler(arq).split(/\r?\n/).forEach((linha, i) => {
-        const m = linha.match(/^\s*-\s*`([^`]+)`/);
-        if (m) citados.set(m[1].replace(/\/$/, ""), i + 1);
-        // Índice de projeto cita a pasta pelo link (`- [Nome](slug/INSTRUCOES.md)`).
-        const link = linha.match(/^\s*-\s*\[[^\]]+\]\(([^)/]+)\/INSTRUCOES\.md\)/);
-        if (link) citados.set(link[1], i + 1);
-      });
-      const itens = readdirSync(pasta).filter((n) => !/^[._]/.test(n) && !DATADO.test(n));
-      for (const nome of itens.sort()) {
-        if (!citados.has(nome)) indice(`\`${nome}\` existe mas não está no índice`, rel(arq));
+      const citados = citadosNoIndice(ler(arq));
+      for (const nome of itensDoIndice(pasta)) {
+        if (!citados.has(nome)) indice(`\`${nome}\` existe mas não está no índice`, rel(arq), null, { foraDoIndice: `${rel(pasta)}/${nome}` });
       }
       for (const [nome, linha] of citados) {
         if (!existsSync(join(pasta, nome))) indice(`\`${nome}\` citado no índice mas não existe`, rel(arq), linha);
@@ -319,6 +310,18 @@ export function lint(raiz = RAIZ, { motor = raizDoMotor() } = {}) {
   return { raiz, categorias, entradaBytes, contagem: { erros: soma(true), infos: soma(false) } };
 }
 
+// Os erros, sem os avisos, numa lista. A `chave` acha o mesmo erro noutra rodada: sem o número da linha, que muda quando alguém escreve
+// acima dela, e sem o tamanho da entrada, que muda a cada fato.
+export const errosDo = (r) => r.categorias.filter((c) => c.nivel === "erro").flatMap((c) => c.achados.map((a) => ({
+  ...a, regra: c.id, chave: `${c.id}|${a.arquivo ?? ""}|${c.id === "entrada" ? a.mensagem.replace(/\d+(?:\.\d+)?/g, "#") : a.mensagem}`,
+})));
+/** Os erros de `depois` que não estavam em `antes`. O mesmo erro duas vezes no arquivo, onde antes havia um, conta um novo. */
+export function errosNovos(depois, antes) {
+  const havia = new Map();
+  for (const { chave } of antes) havia.set(chave, (havia.get(chave) ?? 0) + 1);
+  return depois.filter(({ chave }) => { const n = havia.get(chave) ?? 0; if (n) havia.set(chave, n - 1); return !n; });
+}
+
 function imprimir(r) {
   console.log("=== lint do brain ===");
   for (const c of r.categorias) {
@@ -338,5 +341,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const r = lint();
   if (process.argv.includes("--json")) console.log(JSON.stringify(r, null, 2));
   else imprimir(r);
-  process.exit(r.contagem.erros ? 1 : 0);
+  process.exitCode = r.contagem.erros ? 1 : 0; // sem process.exit: ele corta a saída que ainda está indo pelo pipe
 }

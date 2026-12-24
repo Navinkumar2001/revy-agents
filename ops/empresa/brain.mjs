@@ -12,7 +12,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { diferenca } from "../comum/diff.mjs";
 import { linhasDoCaso, linhasDosCasos } from "../comum/fila-modelo.mjs";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { EXT_PROJETO, MAX_REFERENCIA, adicionarArquivo, filtrarLinks, lerProjeto, podeVer } from "./projetos.mjs";
@@ -42,6 +42,7 @@ import { checarProposta, chamarRevisor } from "../skills/scripts-checagem.mjs";
 import { MARCADOR_VAZIO, revisarSkill, problemasDaSkill, temSecao, validarCasoRegressao } from "../skills/skills.mjs";
 import { arquivoDoMotor, indiceDeSkills, itensDoMotor, origemDaSkill, pastaSoComLog, skillsDoMotor, SO_DO_WORKSPACE, trazerDoMotor } from "../skills/skills-do-motor.mjs";
 import { paradas, repetidas } from "./limpeza.mjs";
+import { indexar } from "./indices.mjs";
 import { relativo, arquivoCrons, arquivoPessoas, PASTAS_INTERNAS } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { fuso } from "../comum/fuso.mjs";
@@ -772,12 +773,7 @@ function aplicarLinha(raiz, proposta) {
   if (novo === null) {
     mkdirSync(dirname(abs), { recursive: true });
     gravarAtomico(abs, `${proposta.linha}\n`);
-    const indice = join(dirname(abs), "_indice.md");
-    if (existsSync(indice)) {
-      const atual = readFileSync(indice, "utf8");
-      appendFileSync(indice, `${atual.endsWith("\n") ? "" : "\n"}- \`${posix.basename(rel)}\` — criado por proposta de @${proposta.pessoa}\n`);
-      mexidos.push(posix.join(posix.dirname(rel), "_indice.md"));
-    }
+    mexidos.push(...indexar(raiz, [rel], { nota: `criado por proposta de @${proposta.pessoa}` }));
   } else {
     gravarAtomico(abs, comQuebraFinal(novo));
   }

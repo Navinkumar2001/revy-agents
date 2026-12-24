@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { daPessoa, doProjeto, janelaDoZap, listar, MAX_MSGS, ocultar, previa, registrar, renomear, salvar, ultimasPorAgente, validar } from "./conversas.mjs";
+import { agentes, daPessoa, doProjeto, janelaDoZap, listar, MAX_MSGS, ocultar, previa, registrar, renomear, salvar, ultimasPorAgente, validar } from "./conversas.mjs";
 
 const msgs = [{ role: "user", texto: "oi", skill: "anotar" }, { role: "assistant", texto: "olá", passos: [{ rotulo: "Lendo", ms: 3, ok: true }] }];
 
@@ -188,6 +188,15 @@ test("previa: tira o markdown simples, colapsa espaços e corta em 140", () => {
   assert.equal(longa.length, 140);
   assert.ok(longa.endsWith("…"));
   assert.equal(previa("<img src=x onerror=alert(1)>"), "<img src=x onerror=alert(1)>"); // o escape é da tela
+});
+
+test("agentes: todo agente que já teve conversa, de qualquer pessoa, ocultas também; a Revy (null) não", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), oculta = randomUUID();
+  await registrar(banco, "gustavo", { id: oculta, agente: "divulgacao", mensagens: msgs }); await ocultar(banco, "gustavo", [oculta]);
+  await registrar(banco, "ana", { id: randomUUID(), agente: "vendas", mensagens: msgs });
+  await registrar(banco, "ana", { id: randomUUID(), agente: "vendas", mensagens: msgs });
+  await registrar(banco, "ana", { id: randomUUID(), mensagens: msgs });
+  assert.deepEqual((await agentes(banco)).sort(), ["divulgacao", "vendas"]);
 });
 
 test("ultimasPorAgente: a última mensagem de cada agente da pessoa, Revy como null, sem oculta nem de outra pessoa", { skip: semBanco }, async (t) => {

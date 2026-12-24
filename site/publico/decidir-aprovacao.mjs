@@ -1,6 +1,7 @@
 // Decidir um pedido de aprovação, do sino e da tela Equipe. O caminho do pedido manda: no painel quem decide é a conversa
 // (o navegador manda "Aprovado: …" ao agente), então vai até ela; no Telegram e no WhatsApp o servidor decide e retoma o agente.
 import { tx } from './idioma.mjs';
+import { semJson } from './resposta.mjs';
 export const urlDaConversa = (a) => a.sessao ? `/conversa?abrir=${encodeURIComponent(a.sessao)}` : '/conversa';
 
 export const maiuscula = (t) => { const x = String(t ?? ''); return x.charAt(0).toUpperCase() + x.slice(1); };
@@ -33,7 +34,7 @@ export function usarClique(id, decisao) {
 export async function decidirPedido(a, decisao, pegarCsrf, evento) {
   if (a.caminho === 'painel' && !a.aprovador) { anotarClique(a.id, decisao); location.href = urlDaDecisao(a, decisao); return { navegou: true }; }
   const corpo = JSON.stringify({ id: a.id, decisao, ...(evento && a.tipo === 'review' && decisao === 'aceitar' ? { evento } : {}) });
-  const mandar = async (csrf) => { const r = await fetch('/api/aprovacoes/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: corpo }); return { r, d: await r.json().catch(() => ({})) }; };
+  const mandar = async (csrf) => { const r = await fetch('/api/aprovacoes/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: corpo }); return { r, d: await r.json().catch(() => ({ erro: semJson(r.status) })) }; };
   let { r, d } = await mandar(await pegarCsrf());
   if (r.status === 403 && d.codigo === 'csrf') ({ r, d } = await mandar(await pegarCsrf({ renovar: true })));
   return { ok: r.ok, erro: d.erro };

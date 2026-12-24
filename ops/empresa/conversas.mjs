@@ -89,6 +89,12 @@ export async function ultimasPorAgente(banco, pessoa) {
   return Object.fromEntries(rows.map((r) => [r.agente, { quando: r.atualizada.toISOString(), texto: previa(r.texto), minha: r.papel === "user" }]));
 }
 
+// Todo agente que já teve conversa, de qualquer pessoa, as ocultas também: o id deles não pode ir para um agente novo.
+export async function agentes(banco) {
+  const { rows } = await banco.consultar("select distinct agente from conversas where agente is not null");
+  return rows.map((r) => r.agente);
+}
+
 // Confere o que veio do navegador: o banco só guarda o que o painel sabe desenhar.
 export function validar(entrada) {
   if (!entrada || typeof entrada !== "object") throw falha(400, "Conversa inválida.");
@@ -284,6 +290,7 @@ export function criarConversas(abrirBanco) {
     salvar: async (pessoa, entrada) => salvar(await abrirBanco(), pessoa, entrada),
     registrar: async (pessoa, entrada, opcoes) => registrar(await abrirBanco(), pessoa, entrada, opcoes),
     ultimasPorAgente: async (pessoa) => ultimasPorAgente(await abrirBanco(), pessoa),
+    agentes: async () => agentes(await abrirBanco()),
     semana: async (pessoa, desde) => semana(await abrirBanco(), pessoa, desde),
     ocultar: async (pessoa, ids) => ocultar(await abrirBanco(), pessoa, ids),
     renomear: async (pessoa, id, titulo, opcoes) => renomear(await abrirBanco(), pessoa, id, titulo, opcoes),

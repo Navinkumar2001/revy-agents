@@ -2,6 +2,7 @@
 // e o Resumo em lista depois. Cada passo usa a rota que já existe para aquilo; o que está ligado vem de
 // GET /api/configuracoes. Abre pelo menu da pessoa; `#<passo>` abre direto num passo e `#resumo` na lista.
 import { tx, txHtml } from './idioma.mjs';
+import { lerJson } from './resposta.mjs';
 import { logoDe } from '/marcas.mjs';
 import { LINKS, PASSOS, OBRIGATORIOS, OPCIONAIS, SUGESTOES, pronto as prontoDe, placar, contaNoPlacar, estadoTxt, usadoDe, botSugerido, partesDoGithub } from '/configuracoes-modelo.mjs';
 import { ENDERECO_COMPOSIO } from '/composio-passo.mjs';
@@ -21,14 +22,14 @@ const sair = () => { location.href = '/entrar'; return new Error(tx('Sessão enc
 async function api(rota, corpo) {
   const r = await fetch(rota, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: JSON.stringify(corpo || {}) });
   if (r.status === 401) throw sair();
-  const j = await r.json().catch(() => ({}));
+  const j = await lerJson(r);
   if (!r.ok) throw Object.assign(new Error(j.erro || tx('Não deu certo agora. Tente de novo.')), { status: r.status });
   return j;
 }
 async function ler(rota) {
   const r = await fetch(rota, { cache: 'no-store' });
   if (r.status === 401) throw sair();
-  const j = await r.json().catch(() => ({}));
+  const j = await lerJson(r);
   if (!r.ok) throw Object.assign(new Error(j.erro || ''), { status: r.status });
   return j;
 }

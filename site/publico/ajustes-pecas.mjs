@@ -1,6 +1,7 @@
 // As peças da tela Ajustes: ícones, cartão, linha, chave, escolha, rosto e o pedido ao servidor. Todo texto que vem de
 // fora passa por `esc`; o rosto e as cores vão pelo CSSOM (a CSP não deixa atributo style).
 import { tx } from './idioma.mjs';
+import { lerJson } from './resposta.mjs';
 import { csrfDaRede } from '/pegar-rapido.mjs';
 import { PERSONAGENS } from '/personagens.mjs';
 
@@ -43,14 +44,14 @@ const sair = () => { location.href = '/entrar'; return new Error(tx('Entre novam
 export async function ler(rota) {
   const r = await fetch(rota, { cache: 'no-store' });
   if (r.status === 401) throw sair();
-  const j = await r.json().catch(() => ({}));
+  const j = await lerJson(r);
   if (!r.ok) throw Object.assign(new Error(j.erro || tx('Não consegui ler agora. Atualize a página.')), { status: r.status });
   return j;
 }
 export async function pedir(rota, corpo = {}) {
   const r = await fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': await csrfDaRede() }, body: JSON.stringify(corpo) });
   if (r.status === 401) throw sair();
-  const j = await r.json().catch(() => ({}));
+  const j = await lerJson(r);
   if (!r.ok) throw Object.assign(new Error(j.erro || tx('Não foi possível salvar. Tente de novo.')), { status: r.status, codigo: j.codigo });
   return j;
 }
