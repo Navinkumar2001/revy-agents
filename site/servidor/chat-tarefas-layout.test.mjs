@@ -18,7 +18,7 @@ const CHAT = '11111111-1111-4111-8111-111111111111', OUTRA = '22222222-2222-4222
 const PAPEL = { pm: 'PM', designer: 'Designer', dev: 'Dev', reviewer: 'Reviewer', seguranca: 'Segurança', qa: 'QA' };
 const T = (numero, titulo, x = {}) => ({ numero, titulo, repo: 'acme/loja', conversa: `44444444-4444-4444-8444-${String(numero).padStart(12, '0')}`, estado: 'fazendo', etapa: 'dev', atualizado: em(numero - 30), acao: null, motivo: null, pr: null, progresso: { frase: 'Escrevendo o código, parte 3 de 4' }, esperandoVoce: Boolean(x.acao), ...x, papeis: (x.papeis ?? ['dev']).map((id) => ({ id, nome: PAPEL[id] })) });
 const criada = (t, min) => ({ id: `criada-${t.numero}`, numero: t.numero, titulo: t.titulo, tipo: 'criada', quando: em(min), aberto: false });
-const PLANO = { partes: ['Guardar no navegador', 'Juntar com a conta ao entrar', 'Aviso de carrinho salvo'] };
+const PLANO = { versao: 'v1', partes: ['Guardar no navegador', 'Juntar com a conta ao entrar', 'Aviso de carrinho salvo'] };
 const PERGUNTA = (id, ...qs) => ({ id, perguntas: qs });
 const FRETE = { header: 'Frete', question: 'Qual frete usar no Norte?', options: [{ label: 'Tabela fixa', description: 'Um valor por estado, você edita quando quiser' }, { label: 'Direto dos Correios', description: 'Preço exato, depende do serviço deles no ar' }] };
 const conf = (x) => ({ id: '55555555-5555-4555-8555-555555555555', tipo: 'aprovar', numero: 3, titulo: 'Guardar o carrinho de quem não entrou', pergunta: 'Aprovar o plano da tarefa #3?', texto: null, vale: null, parte: null, retoma: false, respostas: [], tarefas: [], sim: 'Ver o plano', nao: 'Agora não', quando: em(-1), vence: em(1439), ...x });
@@ -234,15 +234,15 @@ const { plano: _, ...TRES } = tarefas[2]; // o cartão do chat leva `plano` com 
 const daTres = (x = {}) => ({ card: { ...TRES, origem: CHAT, noChat: true, agente: 'dev' }, etapas: [], respostas: 0, tickets: [], eventos: [], comentarios: [], discordancias: [], andamento: [], prints: [], achados: [], achadosSeguranca: [], arquivos: { decisoes: HOSTIL, spec: PLANO.partes.join('\n'), design: true, designVersao: 1 }, criterios: [], perguntas: null,
   plano: { versao: 'v1', pedido: { texto: PEDIDO, de: 'chat' }, spec: `# Guardar o carrinho\n\n${PLANO.partes.map((x, i) => `${i + 1}. ${x}`).join('\n')}`, decisoes: HOSTIL, anexos: [{ nome: 'print <b>1</b>.png', tamanho: 84_000 }], comentariosNaTela: [], instrucoes: 'Repo: acme/loja', falas: [], voltas: '' }, ...x });
 
-test('o plano só se aprova no popup: o cartão e a confirmação o abrem, e aprovar lá encerra os dois sem aviso', sem, async (t) => {
+test('o plano pelo popup: o cartão e a confirmação o abrem, e aprovar lá encerra os dois sem aviso', sem, async (t) => {
   const casa = await subir(t), m = { dados: { ...structuredClone(DADOS), confirmacoes: [conf({})] }, card: daTres() }, p = await pagina(t, casa, m, { largura: 1909, altura: 1000 });
   const s = p.locator('.ch-pede'), postou = (rota) => m.posts.filter(([r]) => r === rota).map(([, c]) => c);
   assert.equal(await s.count(), 1); assert.equal(await s.locator('h4').textContent(), 'Aprovar o plano da tarefa #3?');
   assert.deepEqual(await s.locator('ol li').allTextContents(), PLANO.partes);
-  assert.deepEqual(await s.locator('.ch-bt').allTextContents(), ['Ver o plano', 'Agora não']);
+  assert.deepEqual(await s.locator('.ch-bt').allTextContents(), ['Aprovar', 'Ver o plano', 'Agora não']);
   assert.equal(await p.locator('.ch-outro').innerText(), 'Mais 1 esperando você', 'o pedido da própria tarefa 3 não aparece junto');
   await p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; }); await p.waitForTimeout(150); await foto(p, 'plano-para-confirmar-1909');
-  await s.locator('.ch-bt').first().click(); await p.locator('dialog[open] .ta-cru').first().waitFor();
+  await s.locator('[data-k=plano]').click(); await p.locator('dialog[open] .ta-cru').first().waitFor();
   assert.equal(await p.locator('dialog[open] .ta-cru').first().textContent(), PEDIDO); assert.match(await p.locator('dialog[open] .ta-aba h3').first().innerText(), /O pedido\s*De você, no chat/);
   assert.equal(await p.evaluate(() => window.furou), undefined); await p.waitForTimeout(150); await foto(p, 'popup-com-o-pedido-1909');
   assert.deepEqual([postou('/api/esteira/confirmacao'), postou('/api/esteira/aprovar'), postou('/api/esteira/plano-visto')], [[], [], [{ numero: 3, versao: 'v1' }]]);
@@ -253,9 +253,9 @@ test('o plano só se aprova no popup: o cartão e a confirmação o abrem, e apr
   assert.deepEqual(m.erros, []);
 });
 
-test('o cartão do plano sem a confirmação: Ver o plano e Mudar, e nenhum Aprovar', sem, async (t) => {
+test('o cartão do plano sem a confirmação: Aprovar, Ver o plano e Mudar; ver o plano não aprova', sem, async (t) => {
   const casa = await subir(t), m = { card: daTres() }, p = await pagina(t, casa, m), s = p.locator('.ch-pede');
-  assert.deepEqual(await s.locator('.ch-bt').allTextContents(), ['Ver o plano', 'Mudar']); await foto(p, 'cartao-do-plano-1440');
+  assert.deepEqual(await s.locator('.ch-bt').allTextContents(), ['Aprovar', 'Ver o plano', 'Mudar']); await foto(p, 'cartao-do-plano-1440');
   await s.locator('[data-k=plano]').click(); await p.locator('dialog[open] .ta-cru').first().waitFor();
   assert.equal(await p.locator('dialog[open] [role=tab][aria-selected=true]').innerText().then((x) => x.split('\n')[0]), 'Plano'); assert.ok(!m.posts.some(([r]) => r === '/api/esteira/aprovar'));
   await p.keyboard.press('Escape'); assert.equal(await p.evaluate(() => document.activeElement.dataset.k), 'plano', 'o foco volta ao botão');
@@ -384,6 +384,10 @@ const naMain = (m) => m.posts.filter(([r]) => r === '/api/esteira/main').map(([,
 const botoes = (p) => p.locator('.ch-pede .ch-bt').allTextContents();
 const PASSOU = 500; // o toque logo depois de o cartão ou o botão trocar não vale (TROCOU_SOZINHO)
 
+// O botão verde: a cor do painel, e o texto sobre o fundo, pela conta da WCAG.
+const verdeDoPainel = (b) => b.evaluate((n) => { const x = document.createElement('i'); x.style.color = 'var(--ok)'; n.append(x); const igual = getComputedStyle(x).color === getComputedStyle(n).backgroundColor; x.remove(); return igual; });
+const contraste = (b) => b.evaluate((n) => { const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), luz = (cor) => { c.fillStyle = cor; c.fillRect(0, 0, 1, 1); const [r, g, a] = [...c.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * a; }; const s = getComputedStyle(n), [x, y] = [luz(s.color), luz(s.backgroundColor)].sort((i, j) => j - i); return (x + 0.05) / (y + 0.05); });
+
 test('mandar na main pelo cartão: dois toques, um envio, e a nota de que foi', sem, async (t) => {
   const casa = await subir(t), m = { dados: soPronta() }, p = await pagina(t, casa, m, { abrir: false });
   await p.clock.install(); await m.ir(); await p.waitForSelector('.ch-pede');
@@ -433,16 +437,74 @@ test('mandar na main pelo cartão: falhou, mostra o motivo e deixa tentar; confl
 
 for (const idioma of ['pt', 'en']) for (const tema of ['dark', 'light']) test(`mandar na main pelo cartão: verde que se lê e cabe no celular (${idioma}, ${tema})`, sem, async (t) => {
   const casa = await subir(t), m = { dados: soPronta() }, p = await pagina(t, casa, m, { tema, idioma, largura: 360, altura: 780 }), b = p.locator('.ch-pede [data-k=main]');
-  // Texto sobre o fundo, pela conta da WCAG; parado e com o mouse em cima.
-  const contraste = () => b.evaluate((n) => { const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), luz = (cor) => { c.fillStyle = cor; c.fillRect(0, 0, 1, 1); const [r, g, a] = [...c.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * a; }; const s = getComputedStyle(n), [x, y] = [luz(s.color), luz(s.backgroundColor)].sort((i, j) => j - i); return (x + 0.05) / (y + 0.05); });
-  assert.equal(await b.evaluate((n) => { const x = document.createElement('i'); x.style.color = 'var(--ok)'; n.append(x); const igual = getComputedStyle(x).color === getComputedStyle(n).backgroundColor; x.remove(); return igual; }), true, 'o verde do painel');
-  assert.ok(await contraste() >= 4.5); await foto(p, `main-${idioma}-${tema}-360`);
+  assert.equal(await verdeDoPainel(b), true, 'o verde do painel');
+  assert.ok(await contraste(b) >= 4.5); await foto(p, `main-${idioma}-${tema}-360`);
   await p.waitForTimeout(PASSOU); await b.click(); await p.waitForTimeout(100);
-  assert.equal(await b.textContent(), idioma === 'en' ? 'Confirm: send to main?' : 'Confirmar: mandar na main?'); assert.ok(await contraste() >= 4.5); await foto(p, `main-confirmar-${idioma}-${tema}-360`);
+  assert.equal(await b.textContent(), idioma === 'en' ? 'Confirm: send to main?' : 'Confirmar: mandar na main?'); assert.ok(await contraste(b) >= 4.5); await foto(p, `main-confirmar-${idioma}-${tema}-360`);
   for (const largura of [320, 360, 1440]) { await p.setViewportSize({ width: largura, height: 780 }); await p.waitForTimeout(60); assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }, String(largura)); }
   await foto(p, `main-confirmar-${idioma}-${tema}-1440`);
   if (idioma === 'en') { m.dados.tarefas[0].indoParaMain = true; await reler(p); assert.equal(await p.locator('.ch-pede h4').textContent(), 'Sending to main'); m.dados.tarefas[0] = { ...m.dados.tarefas[0], estado: 'feito', acao: null }; m.dados.avisos.push({ id: 'main-9', numero: 5, titulo: 'x', tipo: 'na-main', quando: em(0) }); await reler(p); assert.equal(await p.locator('.ch-nota span').innerText(), 'went to main'); }
   assert.deepEqual(m.erros, []);
+});
+
+// Aprovar o plano pelo cartão, sem o popup.
+const aprovacoes = (m) => m.posts.filter(([r]) => r === '/api/esteira/aprovar').map(([, c]) => c);
+const soPlano = (confirmacoes = [], plano = PLANO) => ({ tarefas: [{ ...structuredClone(tarefas[2]), plano }], avisos: [criada(tarefas[2], -29.5)], confirmacoes });
+// O que o servidor passa a responder depois do sim.
+const aprovado = (m) => { m.dados.confirmacoes = []; Object.assign(m.dados.tarefas[0], { esperandoVoce: false, estado: 'fazendo', acao: null, plano: undefined, papeis: [{ id: 'dev', nome: 'Dev' }] }); m.dados.avisos.push({ id: 'fato-9', numero: 3, titulo: tarefas[2].titulo, tipo: 'plano', quando: em(-20), aprovado: true, fechado: em(0) }); return { corpo: { card: { numero: 3 } } }; };
+
+for (const [nome, confirmacoes, resto] of [['o da tarefa', [], 'Mudar'], ['o da confirmação', [conf({})], 'Agora não']]) test(`aprovar o plano pelo cartão (${nome}): dois toques, um envio com a versão, e a nota de aprovado`, sem, async (t) => {
+  const casa = await subir(t), m = { dados: soPlano(confirmacoes) }, p = await pagina(t, casa, m, { abrir: false });
+  await p.clock.install(); await m.ir(); await p.waitForSelector('.ch-pede');
+  const b = p.locator('.ch-pede [data-k=aprovar]'), PERGUNTA_DO_SIM = 'Confirmar: aprovar o plano?';
+  assert.equal(await p.locator('.ch-pede').count(), 1); assert.deepEqual(await botoes(p), ['Aprovar', 'Ver o plano', resto]);
+  await b.click(); assert.equal(await b.textContent(), PERGUNTA_DO_SIM); assert.deepEqual(aprovacoes(m), []);
+  await p.clock.runFor(5100); assert.equal(await b.textContent(), 'Aprovar', 'sem o segundo toque, volta sozinho'); assert.deepEqual(aprovacoes(m), []);
+  await b.dblclick(); assert.equal(await b.textContent(), PERGUNTA_DO_SIM, 'dois cliques seguidos não aprovam'); assert.deepEqual(aprovacoes(m), []);
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.k), 'aprovar', 'o foco fica no botão');
+  // A releitura que muda o cartão no meio, com o mesmo plano, não desfaz a pergunta.
+  m.dados.tarefas[0].titulo = 'Guardar o carrinho por 30 dias'; await reler(p); await p.locator('.ch-pede .ch-alvo', { hasText: '30 dias' }).waitFor();
+  assert.equal(await b.textContent(), PERGUNTA_DO_SIM);
+  // Os títulos que o cartão mostrou do envio em diante: aprovado pela confirmação, o pedido da tarefa não pisca no lugar dela.
+  await p.evaluate(() => { window.titulos = []; new MutationObserver(() => { const h = document.querySelector('.ch-pede h4'); if (h) window.titulos.push(h.textContent); }).observe(document.querySelector('#tarefas-ponta'), { childList: true, subtree: true }); });
+  m.responder = async (rota) => (rota === '/api/esteira/aprovar' ? aprovado(m) : null);
+  await p.waitForTimeout(PASSOU); await b.click(); await p.waitForFunction(() => !document.querySelector('.ch-pede'));
+  assert.deepEqual(aprovacoes(m), [{ numero: 3, versao: 'v1' }]); assert.deepEqual(await p.evaluate(() => window.titulos), []);
+  assert.equal(await p.locator('.ch-nota span').innerText(), 'plano aprovado'); assert.equal(await p.locator('.ch-recado').count(), 0);
+  assert.ok(!m.posts.some(([r]) => r === '/api/esteira/plano-visto' || r === '/api/esteira/confirmacao'), 'nem abriu o plano, nem respondeu a confirmação por fora');
+  assert.deepEqual(m.erros, []);
+});
+
+test('aprovar o plano pelo cartão: a pergunta vale para uma versão só, e a recusa mostra o motivo e recomeça', sem, async (t) => {
+  const casa = await subir(t), m = { dados: soPlano() }, p = await pagina(t, casa, m), b = p.locator('.ch-pede [data-k=aprovar]'), PERGUNTA_DO_SIM = 'Confirmar: aprovar o plano?';
+  await p.waitForTimeout(PASSOU); await b.click(); assert.equal(await b.textContent(), PERGUNTA_DO_SIM);
+  // O plano mudou entre os dois toques, e a tela viu: volta ao primeiro.
+  m.dados.tarefas[0].plano = { ...PLANO, versao: 'v2' }; await reler(p); assert.equal(await b.textContent(), 'Aprovar');
+  await p.waitForTimeout(PASSOU); await b.click(); assert.equal(await b.textContent(), PERGUNTA_DO_SIM); assert.deepEqual(aprovacoes(m), []);
+  // Mudou sem a tela ver: quem recusa é o servidor.
+  const MOTIVO = 'O plano mudou depois que você abriu. Leia de novo antes de aprovar.';
+  m.responder = async (rota) => { if (rota !== '/api/esteira/aprovar') return null; m.dados.tarefas[0].plano = { versao: 'v3', partes: [...PLANO.partes, 'Mais uma'] }; return { status: 409, corpo: { erro: MOTIVO } }; };
+  await p.waitForTimeout(PASSOU); await b.click(); await p.locator('.ch-pede li', { hasText: 'Mais uma' }).waitFor();
+  assert.equal(await p.locator('.ch-recado span').textContent(), MOTIVO); assert.equal(await b.textContent(), 'Aprovar'); await foto(p, 'aprovar-recusado-1440');
+  // De novo, com o plano que está na tela.
+  m.responder = async (rota) => (rota === '/api/esteira/aprovar' ? aprovado(m) : null);
+  await p.waitForTimeout(PASSOU); await b.click(); await p.waitForTimeout(PASSOU); await b.click(); await p.waitForFunction(() => !document.querySelector('.ch-pede'));
+  assert.deepEqual(aprovacoes(m), [{ numero: 3, versao: 'v2' }, { numero: 3, versao: 'v3' }]); assert.deepEqual(m.erros, []);
+});
+
+test('aprovar o plano pelo cartão: sem texto de plano não há botão, no pedido nem na confirmação', sem, async (t) => {
+  const casa = await subir(t), m = { dados: soPlano([], { partes: [] }) }, p = await pagina(t, casa, m);
+  assert.deepEqual(await botoes(p), ['Ver o plano', 'Mudar']);
+  m.dados.confirmacoes = [conf({})]; await reler(p); assert.deepEqual(await botoes(p), ['Ver o plano', 'Agora não']); assert.deepEqual(m.erros, []);
+});
+
+for (const idioma of ['pt', 'en']) for (const tema of ['dark', 'light']) test(`aprovar o plano pelo cartão: verde que se lê e cabe no celular (${idioma}, ${tema})`, sem, async (t) => {
+  const casa = await subir(t), m = { dados: soPlano() }, p = await pagina(t, casa, m, { tema, idioma, largura: 360, altura: 780 }), b = p.locator('.ch-pede [data-k=aprovar]');
+  assert.equal(await verdeDoPainel(b), true); assert.ok(await contraste(b) >= 4.5); assert.equal(await b.textContent(), idioma === 'en' ? 'Approve' : 'Aprovar'); await foto(p, `aprovar-${idioma}-${tema}-360`);
+  await p.waitForTimeout(PASSOU); await b.click(); await p.waitForTimeout(100);
+  assert.equal(await b.textContent(), idioma === 'en' ? 'Confirm: approve the plan?' : 'Confirmar: aprovar o plano?'); assert.ok(await contraste(b) >= 4.5); await foto(p, `aprovar-confirmar-${idioma}-${tema}-360`);
+  for (const largura of [320, 360, 1440]) { await p.setViewportSize({ width: largura, height: 780 }); await p.waitForTimeout(60); assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }, String(largura)); }
+  await foto(p, `aprovar-confirmar-${idioma}-${tema}-1440`); assert.deepEqual(m.erros, []);
 });
 
 const naLista = (p) => p.evaluate(() => [...document.querySelectorAll('#historico .hist-item')].map((n) => [n.dataset.id.slice(0, 4), n.querySelector('.hist-abrir')?.getAttribute('aria-current') ?? '']));

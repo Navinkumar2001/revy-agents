@@ -1216,6 +1216,7 @@ export default {
   "Pedir mudança": "Request change",
   "Mandar na main": "Send to main",
   "Confirmar: mandar na main?": "Confirm: send to main?",
+  "Confirmar: aprovar o plano?": "Confirm: approve the plan?",
   "Conferido": "Checked",
   "Ver mais {0}": "See {0} more",
   "Publicando…": "Publishing…",

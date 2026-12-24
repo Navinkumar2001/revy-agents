@@ -5,7 +5,8 @@
 // - só há escrita com um turno do dono em curso, e o turno é o que o painel abriu (`abrirTurno`, ou `falou` no Telegram); a rotina só
 //   consulta e cria, e sessão de outro agente só lê;
 // - aprovar plano, cancelar, responder dúvida, pedir mudança, guardar preferência e retomar o que o dono parou não acontecem aqui: viram uma
-//   confirmação gravada, que só o dono cumpre, na tela ou no botão do Telegram (ops/esteira/confirmacoes.mjs); a do plano só abre o popup;
+//   confirmação gravada, que só o dono cumpre, na tela ou no botão do Telegram (ops/esteira/confirmacoes.mjs); a do plano se
+//   cumpre no Aprovar da tela, com a versão que ela mostra;
 // - o atalho: a mensagem inteira do dono é uma ordem curta com o número da tarefa ("aprova a #12"). Sem o número, sempre a confirmação:
 //   "aprova" pode ser a resposta a outro assunto. O plano, só na versão que o popup mostrou por último a ele;
 // - criar, listar, ver, pausar e mudar a ordem seguem direto, com teto por turno. O card leva a mensagem do dono como ele a escreveu e só
@@ -206,7 +207,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       const foi = await mandarNoTelegram(t.pessoa, t.agente, partes, abre ? null : codigo, abre ? [...(url ? [{ texto: tela.sim, url }] : []), naoVale] : [{ texto: tela.sim, dado: `rvc:${codigo}:sim` }, naoVale]).catch(() => false);
       if (!foi) { await confirmacoes.descartar(id); throw erro(503, "Não consegui mandar a confirmação ao dono. Diga a ele para fazer isso no painel."); }
     }
-    if (acao === "aprovar") return { texto: `Ainda não fiz: o dono aprova no próprio plano, depois de ler. ${t.telegram ? "Já mandei a ele como chegar lá" : "O botão que o abre já está na tela dele"}. Diga em uma linha que falta ele abrir o plano da tarefa #${card.numero} e aprovar lá, sem dizer que está feito.` };
+    if (acao === "aprovar") return { texto: `Ainda não fiz: só o dono aprova o plano, tocando no botão. ${t.telegram ? "Já mandei a ele como abrir o plano" : "O cartão já está na tela dele, com o botão de aprovar e o de abrir o plano"}. Diga em uma linha que falta ele ${t.telegram ? "abrir e " : ""}aprovar o plano da tarefa #${card.numero}, sem dizer que está feito.` };
     return { texto: `Ainda não fiz: isso é o dono quem confirma. ${t.telegram ? "Já mandei a ele a pergunta, com os botões" : "A pergunta já está na tela dele, com o botão"}: ${JSON.stringify(tela.pergunta)} Diga em uma linha que falta ele confirmar, sem repetir a pergunta e sem dizer que está feito.` };
   }
 

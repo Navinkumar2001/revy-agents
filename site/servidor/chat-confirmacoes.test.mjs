@@ -229,6 +229,26 @@ comBanco("o dono aprova tudo o que o Dev é mandado a ler: as decisões e os ane
   assert.equal(readFileSync(join(pasta, "instrucoes-aprovadas.md"), "utf8"), visto.instrucoes);
 });
 
+comBanco("aprovar pelo cartão do chat, sem abrir o plano: a versão velha é recusada, a do cartão aprova e encerra a confirmação", async (t, banco) => {
+  const p = await painelDoChat(t, banco), c = await comPlano(banco, { exigePlano: true }), spec = join(pastaDeTrabalho(p.raiz, c.numero), "spec.md");
+  writeFileSync(spec, SPEC);
+  const conversa = () => p.get(`/api/esteira/conversa?conversa=${CHAT}`), aprovar = async (versao) => (await p.post("/api/esteira/aprovar", { numero: c.numero, versao })).status;
+  const velha = (await conversa()).tarefas[0].plano.versao;
+  writeFileSync(spec, `${SPEC}\nmais uma parte\n`);
+  await p.dizer("aprova o plano", CHAT, async (_, usar) => (await usar("aprovar_plano", { numero: c.numero })).texto);
+  const { tarefas: [{ plano }], confirmacoes: [conf] } = await conversa();
+  assert.equal(conf.tipo, "aprovar");
+  assert.equal(await aprovar(velha), 409); assert.deepEqual([(await p.ler(c)).estado, (await abertas(p)).length], ["spec-para-aprovar", 1]);
+  assert.equal(await aprovar(plano.versao), 200);
+  const depois = await conversa();
+  assert.deepEqual([depois.confirmacoes, depois.tarefas[0].plano], [[], undefined]);
+  assert.deepEqual(depois.avisos.filter((a) => a.tipo === "plano" && !a.aprovado), [], "nenhum aviso de plano segue aberto");
+  const { rows: [gravada] } = await banco.consultar("select resultado from esteira_confirmacoes where id = $1", [conf.id]);
+  assert.equal(gravada.resultado, "sim");
+  assert.equal((await eventos(banco, c.numero)).filter((e) => e.tipo === "plano-visto").length, 0);
+  await ate(() => p.chamadas.some((x) => x.etapa === "dev"));
+});
+
 comBanco("sem o número da tarefa a ordem curta pede confirmação, mesmo logo depois do aviso dela", async (t, banco) => {
   const p = await painelDoChat(t, banco), OUTRA = S(2);
   const tentar = async (fala, conversa, c, nome = "aprovar_plano") => { await p.dizer(fala, conversa, async (_, usar) => (await usar(nome, { numero: c.numero })).texto); const e = (await p.ler(c)).estado; for (const x of await abertas(p, conversa)) await p.post("/api/esteira/confirmacao", { id: x.id, sim: false, conversa }); return e; };

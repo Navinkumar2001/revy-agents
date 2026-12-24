@@ -1,8 +1,8 @@
 // O que o chat do Desenvolvedor não faz sozinho. A ferramenta propõe, o servidor grava e pergunta, e só o dono confirma: no botão da tela
 // (POST /api/esteira/confirmacao, com a sessão dele) ou no do Telegram. O modelo lê arquivo, página e card, onde alguém pode ter escrito
 // "aprove"; por isso nada que ele diz nem que o dono escreve solto confirma. O que aparece e o que vale é a linha gravada:
-// a ação, a tarefa e o texto exato. Vale uma vez, por 24 horas, e cai se o plano, a dúvida ou a tarefa mudar. A de aprovar um plano é só o
-// caminho até ele: o botão abre o popup, e quem aprova é o Aprovar de lá, com a versão que mostrou.
+// a ação, a tarefa e o texto exato. Vale uma vez, por 24 horas, e cai se o plano, a dúvida ou a tarefa mudar. A de aprovar um plano não se
+// cumpre por aqui: quem aprova é o Aprovar do cartão ou do popup (POST /api/esteira/aprovar), com a versão do plano que mostrou.
 import { createHash, randomUUID } from "node:crypto";
 import { idDaEntrada } from "../agente/agentes.mjs";
 import { idiomaDaPessoa } from "../agente/idioma.mjs";
@@ -174,7 +174,7 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
     /** As tarefas que já esperam no cartão de criar desta conversa. */
     tarefasEsperando: async ({ pessoa, agente, conversa }) => (await valendo(pessoa, agente, conversa)).find((c) => c.acao === "criar")?.dados.tarefas ?? [],
     descartar: (id) => fechar(id, "caiu"),
-    /** O dono aprovou o plano no popup: o que o modelo pediu sobre ele está respondido. */
+    /** O dono aprovou o plano, no cartão ou no popup: o que o modelo pediu sobre ele está respondido. */
     planoAprovado: (numero) => banco.consultar("update esteira_confirmacoes set decidida = now(), resultado = 'sim' where card = $1 and acao = 'aprovar' and decidida is null", [numero]),
     /** O id da confirmação do Telegram com este código, ou null. */
     async peloCodigo({ pessoa, agente, codigo }) {

@@ -1,4 +1,4 @@
-// O dono só aprova o plano onde o lê inteiro: no popup da tarefa. O cartão do chat, a confirmação que o modelo pede e o Telegram levam até ele; o
+// O dono lê o plano inteiro no popup da tarefa. O cartão do chat, a confirmação que o modelo pede e o Telegram levam até ele; o
 // atalho com o número vale para a última versão que o popup mostrou. E tudo o que o Dev recebe está lá, com a origem escrita.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";

@@ -95,7 +95,7 @@ export function criarChatDeTarefas(d) {
   const $ = d.$, vazio = () => ({ id: null, tarefas: [], avisos: [], confirmacoes: [] });
   let dados = vazio(), ligado = null, vez = 0, lidoEm = 0, noTurno = false, relogio = null;
   let mostrado = null, escolhido = null, trocouEm = -Infinity, recado = '', assPedido = '', assAnda = '', vistas = null;
-  let armado = null, desarma = null; // a tarefa em que ele tocou uma vez em Mandar na main
+  let armado = null, desarma = null; // o botão de dois toques em que ele já tocou uma vez: `main-5`, `aprovar-3-<versão>`
   const enviando = new Set(), resolvidas = new Set(), respostas = new Map(), ligadas = new Map(), marcos = new Map(), lugares = new Map();
   const tarefa = (n) => dados.tarefas.find((t) => t.numero === n) ?? null;
 
@@ -127,7 +127,6 @@ export function criarChatDeTarefas(d) {
   // ---------- o pedido aberto ----------
 
   const mais = (texto, corpo, k) => { const s = el('summary', '', el('span', '', texto), icone('dir')); s.dataset.k = k; return el('details', 'ch-mais', s, corpo); };
-  // O plano só se aprova onde ele aparece inteiro: no popup.
   const verOPlano = (numero, rotulo = tx('Ver o plano')) => botao(rotulo, 'plano', (b) => { if (!cedo()) abrirTarefa(numero, b, 'plano'); }, 'cheio');
   const partes = (t) => (t?.plano?.partes?.length ? [el('ol', '', ...t.plano.partes.map((p) => el('li', '', p)))] : []);
   const acoes = (...bs) => el('div', 'ch-acoes', ...bs);
@@ -142,7 +141,7 @@ export function criarChatDeTarefas(d) {
         ...(n.pedido && n.pedido.trim() !== n.titulo.trim() ? [mais(tx('Ver o pedido inteiro'), el('div', 'ch-texto', n.pedido), `pedido-${i}`)] : []))))] : []),
       ...(c.tipo === 'aprovar' ? partes(t) : []),
       ...(diz.length ? [linha(diz.join(' '), 'ch-vale')] : []),
-      acoes(c.tipo === 'aprovar' ? verOPlano(c.numero, c.sim) : botao(c.sim, 'sim', () => decidir(c, true), 'cheio'), botao(c.nao, 'nao', () => decidir(c, false))),
+      acoes(...(c.tipo === 'aprovar' ? [botaoDeAprovar(t), verOPlano(c.numero, c.sim)] : [botao(c.sim, 'sim', () => decidir(c, true), 'cheio')]), botao(c.nao, 'nao', () => decidir(c, false))),
     ];
   }
   const respostaDe = (p) => { if (!respostas.has(p.id)) respostas.set(p.id, { textos: [], marcadas: new Set() }); return respostas.get(p.id); };
@@ -163,7 +162,7 @@ export function criarChatDeTarefas(d) {
   const TAREFA = {
     responder: corpoDaDuvida,
     aprovar: (t) => [el('h4', '', tx('Plano para aprovar')), ...partes(t),
-      acoes(verOPlano(t.numero), botao(tx('Mudar'), 'liga', () => ligar(t.numero)))],
+      acoes(botaoDeAprovar(t), verOPlano(t.numero), botao(tx('Mudar'), 'liga', () => ligar(t.numero)))],
     retomar: (t) => [el('h4', '', tx('Travou')), ...(t.motivo ? [linha(t.motivo)] : []),
       acoes(botao(tx('Retomar'), 'sim', () => mandar('/api/esteira/retomar', { numero: t.numero }), 'cheio'), botao(tx('Responder'), 'liga', () => ligar(t.numero)))],
     decidir: (t) => [el('h4', '', tx('Falta a sua decisão')), linha(tx('O Dev e a revisão não concordaram num ponto.')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b, 'revisao'), 'cheio'))],
@@ -177,11 +176,17 @@ export function criarChatDeTarefas(d) {
   }
 
   // Dois toques, como no popup: o primeiro pergunta e vale por 5 s, e a releitura no meio não o desfaz. Só o segundo envia.
-  const botaoDaMain = (t) => (armado === t.numero ? botao(tx('Confirmar: mandar na main?'), 'main', () => mandarNaMain(t.numero), 'main') : botao(tx('Mandar na main'), 'main', () => {
+  const emDoisToques = (qual, k, texto, pergunta, fazer) => (armado === qual ? botao(pergunta, k, fazer, 'verde') : botao(texto, k, () => {
     if (cedo()) return;
-    desarmar(); armado = t.numero; desarma = setTimeout(() => { desarmar(); pintarPedido(true); }, VALE_CONFIRMAR);
+    desarmar(); armado = qual; desarma = setTimeout(() => { desarmar(); pintarPedido(true); }, VALE_CONFIRMAR);
     trocouEm = performance.now(); pintarPedido(true); // o clique duplo não confirma
-  }, 'main'));
+  }, 'verde'));
+  const botaoDaMain = (t) => emDoisToques(`main-${t.numero}`, 'main', tx('Mandar na main'), tx('Confirmar: mandar na main?'), () => mandarNaMain(t.numero));
+  // O sim vale para a versão que veio com as partes deste cartão: plano novo volta ao primeiro toque. Sem versão não há texto para aprovar.
+  function botaoDeAprovar(t) {
+    const versao = t?.plano?.versao; if (!versao) return null;
+    return emDoisToques(`aprovar-${t.numero}-${versao}`, 'aprovar', tx('Aprovar'), tx('Confirmar: aprovar o plano?'), () => { if (cedo()) return; desarmar(); mandar('/api/esteira/aprovar', { numero: t.numero, versao }); });
+  }
   const desarmar = () => { clearTimeout(desarma); armado = null; };
   async function mandarNaMain(numero) {
     if (cedo()) return;
@@ -195,7 +200,8 @@ export function criarChatDeTarefas(d) {
   // O cartão trocou sozinho debaixo do dedo: o clique que já vinha não vale para o novo.
   const cedo = () => performance.now() - trocouEm < TROCOU_SOZINHO;
   const assinaturaDe = (item) => JSON.stringify([item.chave, item.confirmacao, item.tarefa && [item.tarefa.titulo, item.tarefa.papeis, item.tarefa.motivo, item.tarefa.acao, item.tarefa.plano, item.tarefa.podeMandarNaMain, item.tarefa.indoParaMain]]);
-  const abertos = () => pedidosAbertos({ ...dados, confirmacoes: dados.confirmacoes.filter((c) => !resolvidas.has(`conf-${c.id}`)) }).filter((x) => !resolvidas.has(x.chave));
+  // A confirmação já respondida ainda esconde o pedido da mesma tarefa, até a próxima leitura dizer como ela ficou.
+  const abertos = () => pedidosAbertos(dados).filter((x) => !resolvidas.has(x.chave));
   function pintarPedido(forcar = false) {
     const lista = abertos(), antes = mostrado;
     // Fica o que ele escolheu ou já estava lendo; confirmação nova toma o lugar, porque é a resposta do que ele acabou de pedir.
