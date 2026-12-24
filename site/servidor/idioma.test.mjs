@@ -140,6 +140,19 @@ test('toda recusa, trava e aviso da esteira que chega à tela tem inglês', () =
   assert.deepEqual([...new Set(falta)], []);
 });
 
+test('recusa de projeto, agente e login, e o aviso de modelo que falta, têm inglês', () => {
+  const falta = [], raiz = join(PUBLICA, '../..'), TEXTO = '("(?:[^"\\\\\\n]|\\\\.)+"|\'(?:[^\'\\\\\\n]|\\\\.)+\'|`[^`]+`)';
+  const conferir = (f, re) => {
+    for (const [, cru] of readFileSync(join(raiz, f), 'utf8').matchAll(new RegExp(re, 'g'))) {
+      const frase = cru.slice(1, -1).replace('${campo}', 'nome').replace(/\$\{[^}]*\}/g, 'x').replace(/\\(.)/g, '$1');
+      if (/\p{L}{3} /u.test(frase) && traduzirFrase('en', frase) === frase) falta.push(`${f}: ${frase}`);
+    }
+  };
+  for (const f of ['ops/empresa/projetos.mjs', 'site/servidor/projetos.mjs', 'site/servidor/agentes.mjs', 'ops/pessoas/google.mjs']) conferir(f, `erro\\(\\d{3}, ${TEXTO}`);
+  for (const f of ['ops/agente/modelo.mjs', 'site/servidor/voz.mjs']) conferir(f, `export const [A-Z_]+ = ${TEXTO};`);
+  assert.deepEqual([...new Set(falta)], []);
+});
+
 test('a fala do agente volta como foi escrita, nos dois motores, mesmo igual a uma frase do painel', () => {
   // O salvar da conversa acha a mensagem no banco pelo texto: traduzida no caminho, ela entraria repetida.
   const frase = Object.keys(EN_SERVIDOR).find((f) => !f.includes('{'));
