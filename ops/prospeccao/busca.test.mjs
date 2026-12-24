@@ -432,8 +432,9 @@ test("os leads de cada cidade entram na Fila assim que ela termina, e o andament
   const exec = falso({ antes: (n) => (n === 2 ? porta : undefined) });
   const { b, buscas } = await preparar(t, { exec, nicho: { ...MARMORARIA, cidades: [POA, CANOAS] } });
   const { id } = await buscas.iniciar({ agente: "vendas", nicho: "marmoraria" });
-  for (let i = 0; i < 200 && (await verBusca(b, "vendas"))?.cidadesFeitas !== 1; i++) await new Promise((r) => setTimeout(r, 25));
-  const meio = await verBusca(b, "vendas");
+  // A cidade feita e a seguinte são gravadas uma depois da outra: espera as duas.
+  let meio;
+  for (let i = 0; i < 200; i++) { meio = await verBusca(b, "vendas"); if (meio?.cidadesFeitas === 1 && meio.cidadeAtual === "Canoas") break; await new Promise((r) => setTimeout(r, 25)); }
   assert.deepEqual({ ...meio, inicio: !!meio.inicio }, {
     busca: id, estado: "rodando", nicho: "marmoraria", cidadeAtual: "Canoas", cidadesFeitas: 1, cidadesTotal: 2, leadsEntraram: 3, erro: null, inicio: true, fim: null,
   });
