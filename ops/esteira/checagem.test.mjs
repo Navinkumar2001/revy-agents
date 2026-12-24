@@ -38,7 +38,7 @@ test("Python sem o ensurepip: o preparo de novo que também falha devolve a prim
   const bin = mkdtempSync(join(tmpdir(), "bin-"));
   writeFileSync(join(bin, "python3"), '#!/bin/sh\ncase "$1" in -m) echo "ensurepip is not available"; exit 1;; *) echo "sem internet"; exit 1;; esac\n', { mode: 0o755 });
   const r = await rodarChecagem({ cwd, preparo: "python3 -m venv .venv && true", checagem: "true", ambiente: { PATH: `${bin}:${process.env.PATH}` } });
-  rmSync(bin, { recursive: true, force: true });
+  rmSync(bin, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
   assert.equal(r.ok, false);
   assert.match(r.saida, /ensurepip is not available/);
   assert.doesNotMatch(r.saida, /sem internet/);

@@ -8,7 +8,7 @@ import { quantosJuntos } from "./rodar.mjs";
 
 function montar(t, arquivos) {
   const raiz = mkdtempSync(join(tmpdir(), "afetados-"));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const [rel, texto] of Object.entries(arquivos)) { mkdirSync(dirname(join(raiz, rel)), { recursive: true }); writeFileSync(join(raiz, rel), texto); }
   return raiz;
 }
