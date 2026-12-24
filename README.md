@@ -135,6 +135,26 @@ your computer. It can't reach your computer's folders. Turn it off with `docker 
 and `docker compose restart revy`; what changes is in
 [What the agents can reach](docs/en/docker.md#what-the-agents-can-reach).
 
+## Privacy
+
+Revy has no telemetry and no server of ours that receives your data. What the agents send to the model and to the apps you connect
+is in the [privacy policy](PRIVACY.md).
+
+## Code signing policy
+
+The installers aren't signed yet. We asked the SignPath Foundation to sign the Windows one, and the request is under review. Once
+it is approved, this applies to every signed version:
+
+> Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- **Committers and reviewers:** [@gacherubini](https://github.com/gacherubini). Changes from anyone else come in as a pull
+  request and are reviewed before they are merged.
+- **Approver:** [@gacherubini](https://github.com/gacherubini), who approves the signing of each release by hand.
+- **What is signed:** only what is built from this repository by
+  [GitHub Actions](https://github.com/gacherubini/revy/blob/main/.github/workflows/desktop-release.yml). Programs from others that
+  come in the installer keep the signature of who makes them.
+- **Privacy:** [privacy policy](PRIVACY.md).
+
 ## Contributing
 
 Start with [CONTRIBUTING.md](CONTRIBUTING.md).

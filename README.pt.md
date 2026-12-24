@@ -117,6 +117,26 @@ computador. As pastas do seu computador, não. Para desligar: `docker compose ex
 
 Achou uma falha? Siga o [SECURITY.md](SECURITY.md) e não abra issue pública.
 
+## Privacidade
+
+A Revy não tem telemetria nem servidor nosso que receba os seus dados. O que os agentes mandam para o modelo e para os apps que você
+conecta está na [política de privacidade](PRIVACY.pt.md).
+
+## Política de assinatura de código
+
+Os instaladores ainda não são assinados. Pedimos à SignPath Foundation que assine o do Windows, e o pedido está em análise. Quando
+for aprovado, isto vale para toda versão assinada:
+
+> Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- **Quem escreve e revisa:** [@gacherubini](https://github.com/gacherubini). Mudança de qualquer outra pessoa entra por pull request
+  e é revisada antes.
+- **Quem aprova:** [@gacherubini](https://github.com/gacherubini), que aprova à mão a assinatura de cada versão.
+- **O que é assinado:** só o que o
+  [GitHub Actions](https://github.com/gacherubini/revy/blob/main/.github/workflows/desktop-release.yml) monta a partir deste repo.
+  Os programas de outros que vão no instalador ficam com a assinatura de quem os faz.
+- **Privacidade:** [política de privacidade](PRIVACY.pt.md).
+
 ## Licença
 
 [MIT](LICENSE). O que vem de outros projetos, e com que licença, está em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). O nome "Revy" não faz parte da licença: forks usam outro nome.
