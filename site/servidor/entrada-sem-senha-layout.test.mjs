@@ -78,7 +78,7 @@ for (const [largura, altura] of TELAS) test(`criar conta a ${largura}: o código
     assert.equal(await p.evaluate(() => document.activeElement.id), 'usuario'); assert.ok(await sobra(p) <= 0);
     const caixas = await p.evaluate(() => ['#codigo', '#usuario', '#senha', '.acao'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width), r.height >= 44].join(); }));
     assert.equal(new Set(caixas).size, 1, caixas.join(' ')); await foto(`criar-${largura}-${idioma}`);
-    if (idioma === 'en') { await p.locator('.idiomas a').last().click(); await p.getByRole('heading', { name: 'Criar conta' }).waitFor(); assert.equal(await p.locator('#codigo').inputValue(), c, 'trocar de idioma não perde o código'); continue; }
+    if (idioma === 'en') { await p.locator('.idiomas a').last().click(); await p.getByRole('heading', { name: 'Criar conta' }).waitFor(); await p.waitForFunction((v) => document.querySelector('#codigo').value === v, c); /* trocar de idioma não perde o código */ continue; }
     await p.locator('#codigo').fill('AAAA-AAAA-AAAA'); await p.locator('#usuario').fill('ana@exemplo.com'); await p.locator('#senha').fill('senha-da-ana-123'); await p.keyboard.press('Enter');
     await p.getByRole('alert').getByText('Este código não vale.').waitFor(); assert.equal(await p.locator('#usuario').inputValue(), 'ana@exemplo.com'); assert.equal(await p.locator('#senha').inputValue(), ''); await foto(`criar-erro-${largura}`);
     // Enquanto a resposta não vem, o botão trava e diz o que está acontecendo (aqui ela não vem: o envio para na página).
