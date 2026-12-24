@@ -37,11 +37,16 @@ const INTERROMPIDA = "checagem interrompida";
 // dois, não vai: esses testes criam e apagam esquema.
 const VARIAVEL = "BRAIN_DB_URL_TESTE";
 const endereco = (url) => { const u = new URL(url); return `${u.hostname.replace(/^(?:localhost|\[::1\])$/i, "127.0.0.1").toLowerCase()}:${u.port || 5432}${u.pathname}`; };
+// No mesmo servidor, o usuário do banco de verdade (ou o administrador) abre os dois: bastaria o teste, escrito pelo modelo, trocar o nome.
+const alcancaOReal = (teste, real) => {
+  const [t, r] = [new URL(teste), new URL(real)], servidor = (u) => endereco(u.href).split("/")[0];
+  return servidor(t) === servidor(r) && (!t.username || t.username === r.username || t.username === "postgres");
+};
 const usaOBanco = (cwd) => spawnSync("git", ["grep", "-qF", VARIAVEL], { cwd, stdio: "ignore", timeout: 20_000, windowsHide: true }).status === 0;
 export function bancoDaChecagem(cwd, { env = process.env, usa = usaOBanco } = {}) {
   const teste = String(env[VARIAVEL] ?? "").trim(), real = String(env.BRAIN_DB_URL ?? "").trim();
   if (!teste || !usa(cwd)) return null;
-  if (real) try { if (endereco(teste) === endereco(real)) return null; } catch { return null; }
+  if (real) try { if (endereco(teste) === endereco(real) || alcancaOReal(teste, real)) return null; } catch { return null; }
   return teste;
 }
 

@@ -135,6 +135,9 @@ test("bancoDaChecagem: só com o código do card falando da variável; apontando
   assert.equal(da({ BRAIN_DB_URL_TESTE: url, BRAIN_DB_URL: "postgres://a:b@127.0.0.1:5432/brain" }), url);
   assert.equal(da({ BRAIN_DB_URL_TESTE: url }), url);
   for (const real of [url, "postgres://outro:senha@localhost/brain_teste", "postgresql://a@[::1]:5432/brain_teste?sslmode=disable", "host=127.0.0.1 dbname=x"]) assert.equal(da({ BRAIN_DB_URL_TESTE: url, BRAIN_DB_URL: real }), null, real);
+  // Outro banco, mas com um usuário que abre o de verdade: não vai. Em outro servidor, vai.
+  for (const teste of ["postgres://a:b@localhost:5432/brain_teste", "postgres://postgres:x@127.0.0.1:5432/brain_teste", "postgres://127.0.0.1/brain_teste"]) assert.equal(da({ BRAIN_DB_URL_TESTE: teste, BRAIN_DB_URL: "postgres://a:b@127.0.0.1:5432/brain" }), null, teste);
+  assert.equal(da({ BRAIN_DB_URL_TESTE: "postgres://postgres:x@127.0.0.1:55499/brain_teste", BRAIN_DB_URL: "postgres://a:b@127.0.0.1:5432/brain" }), "postgres://postgres:x@127.0.0.1:55499/brain_teste");
   assert.equal(da({ BRAIN_DB_URL: url }), null); assert.equal(da({ BRAIN_DB_URL_TESTE: " " }), null);
   git("init", "-q"); writeFileSync(join(dir, "a.mjs"), "// nada\n"); git("add", "-A");
   assert.equal(bancoDaChecagem(dir, { env: { BRAIN_DB_URL_TESTE: url } }), null, "projeto que não usa");
