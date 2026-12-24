@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { soltarTravaDosPlugins } from "./trava-dos-plugins.mjs";
+import { desfazerGravacaoPelaMetade, soltarTravaDosPlugins } from "./trava-dos-plugins.mjs";
 
 const CRIADA = Date.parse("2026-12-24T22:27:19.696Z"), AGORA = CRIADA + 20_000, ANTES = CRIADA - 4000, DEPOIS = CRIADA + 15_000;
 const NODE = "C:\\Revy\\node.exe", CLI = "C:/Users/a/AppData/Roaming/Revy/openclaw/node_modules/.bin/../openclaw/openclaw.mjs";
@@ -85,4 +85,69 @@ test("trava dos plugins: sem banco não faz nada; esquema novo lança, e o gatew
 test("trava dos plugins: a lista de processos desta máquina é lida de verdade", (t) => {
   // Nenhum processo é mais velho que uma trava de 1970: ela só fica se a leitura da lista falhou.
   assert.equal(soltarTravaDosPlugins({ estado: estado(t, { criada: 1000 }), perfil: "revy", agora: AGORA }), true);
+});
+
+// O banco com uma linha gravada de verdade e uma transação grande que não terminou, copiado no meio dela: é o que fica no disco
+// de um processo morto. Em WAL, a linha só está no -wal.
+function bancoCortado(t, { wal = false } = {}) {
+  const pasta = mkdtempSync(join(tmpdir(), "cortado-")), vivo = join(pasta, "vivo.sqlite"), arquivo = join(pasta, "state", "openclaw.sqlite");
+  t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
+  mkdirSync(join(pasta, "state"));
+  const db = new DatabaseSync(vivo);
+  if (wal) db.exec("pragma journal_mode = wal; pragma wal_autocheckpoint = 0");
+  db.exec("create table certo (a); insert into certo values (7)");
+  if (!wal) {
+    db.exec("pragma cache_size = 1; begin immediate; create table metade (x)");
+    const por = db.prepare("insert into metade values (zeroblob(3000))");
+    for (let i = 0; i < 40; i++) por.run();
+  }
+  for (const s of ["", wal ? "-wal" : "-journal"]) copyFileSync(vivo + s, arquivo + s);
+  if (!wal) db.exec("rollback");
+  db.close();
+  return { pasta, arquivo };
+}
+// Como o OpenClaw abre ao subir.
+const soLeitura = (arquivo, sql) => { const db = new DatabaseSync(arquivo, { readOnly: true }); try { return db.prepare(sql).all().map((l) => Object.values(l)[0]); } finally { db.close(); } };
+const TABELAS = "select name from sqlite_schema order by name";
+const desfazer = (pasta, executar, extra = {}) => desfazerGravacaoPelaMetade({ estado: pasta, perfil: "revy", plataforma: "win32", executar, ...extra });
+const gatewayDe = (ms) => noWindows([Date.now() + ms, `${NODE} ${CLI} --profile revy gateway`]);
+
+test("gravação pela metade: a leitura do OpenClaw falha com 776; depois de desfeita abre, e o que estava gravado fica", (t) => {
+  const { pasta, arquivo } = bancoCortado(t);
+  assert.throws(() => soLeitura(arquivo, TABELAS), { errcode: 776 });
+  assert.equal(desfazer(pasta, gatewayDe(60_000)), true, "quem nasceu depois da última gravação não a começou");
+  assert.deepEqual(soLeitura(arquivo, TABELAS), ["certo"]);
+  assert.deepEqual(soLeitura(arquivo, "select a from certo"), [7]);
+  assert.equal(desfazer(pasta, () => assert.fail("banco são não lista processos")), false);
+});
+
+test("gravação pela metade: com um OpenClaw de pé desde antes, ou sem a lista de processos, nem o banco nem o diário mudam", (t) => {
+  const { pasta, arquivo } = bancoCortado(t), bytes = () => ["", "-journal"].map((s) => readFileSync(arquivo + s));
+  const antes = bytes();
+  for (const lista of [gatewayDe(-60_000), () => ({ status: 1, stdout: "" })]) assert.throws(() => desfazer(pasta, lista), /pode estar de pé/);
+  assert.deepEqual(bytes(), antes);
+});
+
+test("gravação pela metade: banco em WAL a leitura recupera sozinha; ele não é aberto para gravação", (t) => {
+  const { pasta, arquivo } = bancoCortado(t, { wal: true }), wal = readFileSync(`${arquivo}-wal`);
+  assert.equal(desfazer(pasta, () => assert.fail("não devia listar")), false);
+  assert.deepEqual(readFileSync(`${arquivo}-wal`), wal);
+  assert.deepEqual(soLeitura(arquivo, "select a from certo"), [7]);
+});
+
+test("gravação pela metade: banco que não abre por outro motivo lança e fica como estava; sem banco, nada", (t) => {
+  const { pasta, arquivo } = bancoCortado(t, { wal: true });
+  rmSync(`${arquivo}-wal`);
+  writeFileSync(arquivo, "isto não é um banco".repeat(400));
+  const antes = readFileSync(arquivo);
+  assert.throws(() => desfazer(pasta, () => assert.fail("não devia listar")), /not a database/);
+  assert.deepEqual(readFileSync(arquivo), antes);
+  assert.equal(desfazer(join(pasta, "outra"), () => assert.fail("não devia listar")), false);
+  assert.equal(existsSync(join(pasta, "outra")), false);
+});
+
+test("gravação pela metade: com a lista de processos desta máquina", (t) => {
+  const { pasta, arquivo } = bancoCortado(t);
+  assert.equal(desfazerGravacaoPelaMetade({ estado: pasta, perfil: "perfil-que-ninguem-usa" }), true);
+  assert.deepEqual(soLeitura(arquivo, "select a from certo"), [7]);
 });
