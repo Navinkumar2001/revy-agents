@@ -1,6 +1,6 @@
 // Regras do modo B que não dependem do Electron, para testar com node --test.
 import { existsSync } from "node:fs";
-import { dirname, isAbsolute, join, win32 } from "node:path";
+import { dirname, isAbsolute, join, posix, win32 } from "node:path";
 import { bashDoMinGit } from "./caminhos.mjs";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -15,7 +15,9 @@ export function conferirPrimeiraAbertura({ nome, email, pasta } = {}) {
   return { ok: Object.keys(erros).length === 0, erros };
 }
 
-export const pastaPadrao = (documentos) => join(documentos, "Revy");
+// `base`: Documentos no Windows. No Mac, a pasta da pessoa: Documentos pede permissão do macOS (que volta a cada versão, sem
+// assinatura paga) e costuma ir para o iCloud, que não combina com um repositório git em uso.
+export const pastaPadrao = (base) => join(base, "Revy");
 
 export function trocarPortaDaUrl(url, porta) {
   const u = new URL(url);
@@ -60,14 +62,22 @@ export const semOutroUnix = (path, existe = existsSync) => path.split(";").filte
 // `gh`, `ghConfig`, `navegadores` (Desenvolvedor): o gh que o app baixa, o login dele e o Chromium do QA, na pasta de dados.
 // `pgDump`: o pg_dump do instalador, para o backup do dia (ops/operacao/backup.mjs).
 // `perfilNavegador`: o perfil do Chromium que os agentes abrem na tela da pessoa (ops/conexoes/navegador-local.mjs), também lá.
-export function ambienteDosServicos(base, { node, motor, workspace, mingit, runtime, claude, bin, gh, ghConfig, navegadores, perfilNavegador, pgDump }) {
+// No Mac o bash é o do sistema, e o app aberto pelo Finder só herda o PATH mínimo: as pastas do Homebrew entram no fim.
+export function ambienteDosServicos(base, { node, motor, workspace, mingit, runtime, claude, bin, gh, ghConfig, navegadores, perfilNavegador, pgDump }, plataforma = process.platform) {
+  const mac = plataforma === "darwin";
   const env = Object.fromEntries(Object.entries(base).filter(([k]) => !["BRAIN_RAIZ", "BRAIN_PERFIL", "BRAIN_CONFIG", "BRAIN_CONFIG_GERAR", "ELECTRON_NO_ATTACH_CONSOLE"].includes(k)));
   const chaves = Object.keys(env).filter((k) => k.toUpperCase() === "PATH");
   const atual = chaves.map((k) => env[k]).find(Boolean) ?? "";
   for (const k of chaves) delete env[k];
-  const bash = bashDoMinGit(mingit);
+  if (mac) {
+    const pastas = [posix.dirname(node), bin, gh, posix.join(mingit, "bin"), ...(atual || "/usr/bin:/bin:/usr/sbin:/sbin").split(":"), "/opt/homebrew/bin", "/usr/local/bin"];
+    env.PATH = [...new Set(pastas.filter(Boolean))].join(":");
+    env.LANG ||= "en_US.UTF-8"; // sem ela os programas de terminal tratam acento como lixo
+    env.OPENCLAW_DISABLE_BONJOUR = "1"; // anunciar o gateway na rede faria o macOS pedir acesso à rede local; aqui tudo é 127.0.0.1
+  }
+  const bash = mac ? null : bashDoMinGit(mingit);
   // O Path é do Windows (";"): a pasta do node.exe pelo dirname do Windows, que também entende "/".
-  env.Path = [win32.dirname(node), bin, gh, join(mingit, "cmd"), join(mingit, "usr", "bin"), semOutroUnix(atual)].filter(Boolean).join(";");
+  if (!mac) env.Path = [win32.dirname(node), bin, gh, join(mingit, "cmd"), join(mingit, "usr", "bin"), semOutroUnix(atual)].filter(Boolean).join(";");
   return {
     ...env,
     ELECTRON_RUN_AS_NODE: "1",
@@ -75,8 +85,7 @@ export function ambienteDosServicos(base, { node, motor, workspace, mingit, runt
     BRAIN_MOTOR: motor,
     BRAIN_WORKSPACE: workspace,
     BRAIN_RUNTIME: runtime,
-    BRAIN_BASH: bash,
-    CLAUDE_CODE_GIT_BASH_PATH: bash,
+    ...(bash && { BRAIN_BASH: bash, CLAUDE_CODE_GIT_BASH_PATH: bash }),
     CLAUDE_BIN: claude,
     ...(ghConfig && { GH_CONFIG_DIR: ghConfig }),
     ...(navegadores && { PLAYWRIGHT_BROWSERS_PATH: navegadores }),
@@ -85,7 +94,7 @@ export function ambienteDosServicos(base, { node, motor, workspace, mingit, runt
   };
 }
 
-// Os processos que o app abriu, pela lista do Win32_Process ({ ProcessId, ExecutablePath, CommandLine }): o node.exe dele,
+// Os processos que o app abriu, pela lista do Win32_Process ou do Mac (processos-mac.mjs), nos mesmos campos ({ ProcessId, ExecutablePath, CommandLine }): o node.exe dele,
 // o bash e o git do MinGit dele, o que roda da pasta de dados (Claude Code, OpenClaw) e o que roda um script do motor do
 // app com `--raiz <workspace>` do app (o `servico.mjs rodar`, mesmo se o node.exe mudou de lugar numa atualização). A
 // varredura pega o que o taskkill /T perde e o que sobrou de um modo local que não desligou. O Postgres fica de fora
@@ -102,7 +111,7 @@ export function processosDoApp(lista, { node, mingit, dados, motor, workspace })
   };
   return lista.filter((p) => {
     const exe = norm(p.ExecutablePath);
-    if (/\\(postgres|pg_ctl)\.exe$/.test(exe)) return false;
+    if (/\\(postgres|pg_ctl)(\.exe)?$/.test(exe)) return false;
     if (exe && ((node && exe === norm(node)) || dentro(exe, mingit) || dentro(exe, dados))) return true;
     return doMotorDoApp(norm(p.CommandLine));
   }).map((p) => p.ProcessId);
@@ -117,7 +126,12 @@ export function donoDaPorta(dono, identidade) {
 
 // npm e npx para quem os chama pelo nome (o gateway do OpenClaw instala plugins com `npm.cmd`; o bash, com `npm`): o
 // node do app rodando o npm que vem dentro dele. Devolve { arquivo: conteúdo } para a pasta bin/ dos dados.
-export function atalhosDoNpm({ node, npm }) {
+export function atalhosDoNpm({ node, npm }, plataforma = process.platform) {
+  if (plataforma === "darwin") {
+    const aspas = (p) => `'${p.replaceAll("'", "'\\''")}'`;
+    const texto = (cli) => `#!/bin/sh\nexport ELECTRON_RUN_AS_NODE=1\nexec ${aspas(node)} ${aspas(cli)} "$@"\n`;
+    return { npm: texto(npm), npx: texto(posix.join(posix.dirname(npm), "npx-cli.js")) };
+  }
   const npx = join(dirname(npm), "npx-cli.js");
   const barra = (p) => p.replaceAll("\\", "/");
   return {

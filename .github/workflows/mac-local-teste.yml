@@ -1,0 +1,57 @@
+# O modo local do Mac de ponta a ponta: monta o dmg, copia o app para uma pasta com espaço, cria a conta pela tela, grava um
+# agente e uma conversa, fecha, abre de novo e confere os dados e que nenhum processo sobrou (desktop/mac-de-ponta-a-ponta.mjs).
+# À mão, antes de lançar uma versão que mexe no modo local; o minuto de macOS custa dez vezes o de Linux. Não publica nada.
+name: mac-local-teste
+on:
+  workflow_dispatch:
+  push:
+    branches: [mac-local]
+permissions:
+  contents: read
+# Os dois tipos de Mac: o macos-15-intel é o último com Intel no GitHub.
+concurrency:
+  group: mac-local-teste-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, maquina: macos-latest }
+          - { arch: x64, maquina: macos-15-intel }
+    runs-on: ${{ matrix.maquina }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Dependências (sem o Postgres do Windows)
+        run: |
+          npm pkg delete "devDependencies.@embedded-postgres/windows-x64"
+          npm install --no-audit --no-fund
+      - run: npm run recursos
+      - run: npm run mac -- --publish never # o recursos/ pronto só refaz o motor
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - run: ls -l dist/*.dmg dist/*.zip && cat dist/latest-mac.yml && du -sm recursos/* dist/mac*/Revy.app
+      - run: node mac-de-ponta-a-ponta.mjs dist/Revy-*-${{ matrix.arch }}-mac.dmg
+      # Só depois da prova de ponta a ponta: o dmg fica na rodada, para baixar e testar num Mac de verdade. Não é release.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Revy-mac-${{ matrix.arch }}
+          path: desktop/dist/Revy-*-${{ matrix.arch }}-mac.dmg
+          retention-days: 14
+      - run: npm test
+        if: ${{ !cancelled() }} # por último: uma falha aqui não esconde a do app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-local-${{ matrix.arch }}
+          path: desktop/dist/teste-mac
+          if-no-files-found: ignore
+          retention-days: 3

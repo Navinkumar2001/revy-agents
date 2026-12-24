@@ -63,21 +63,22 @@ The database runs in a separate image, `pgvector/pgvector:pg16`, which Docker do
 
 ## Desktop installer
 
-The Windows installer ships everything below. The Mac app ships only Electron, electron-updater and js-yaml.
+The Windows installer and the Mac app ship what is below; a row that belongs to only one of them says so.
 
 | What | License | Source |
 | --- | --- | --- |
 | Electron, with Chromium and Node.js | MIT; Chromium's in `LICENSES.chromium.html`, beside the program | [electron/electron](https://github.com/electron/electron) |
 | electron-updater, js-yaml | MIT | [electron-builder](https://github.com/electron-userland/electron-builder), [js-yaml](https://github.com/nodeca/js-yaml) |
-| MinGit 2.56.1.windows.2 (Git for Windows) | GPL 2.0, `LICENSE.txt` in `resources/mingit`; bash GPL 3.0 or later; the other pieces in `usr/share/licenses` and `ucrt64/share/licenses` there | [Git for Windows v2.56.1.windows.2](https://github.com/git-for-windows/git/tree/v2.56.1.windows.2), [MSYS2 packages](https://github.com/git-for-windows/MSYS2-packages) |
-| PostgreSQL 16.16, from [embedded-postgres](https://github.com/leinelissen/embedded-postgres) (MIT) | PostgreSQL License, [below](#postgresql-license) | [postgresql.org](https://www.postgresql.org/ftp/source/v16.16/) |
+| Windows: MinGit 2.56.1.windows.2 (Git for Windows) | GPL 2.0, `LICENSE.txt` in `resources/mingit`; bash GPL 3.0 or later; the other pieces in `usr/share/licenses` and `ucrt64/share/licenses` there | [Git for Windows v2.56.1.windows.2](https://github.com/git-for-windows/git/tree/v2.56.1.windows.2), [MSYS2 packages](https://github.com/git-for-windows/MSYS2-packages) |
+| Mac: Git 2.56.1, from [dugite-native](https://github.com/desktop/dugite-native) | GPL 2.0 | [git v2.56.1](https://github.com/git/git/tree/v2.56.1), [dugite-native v2.56.1-1](https://github.com/desktop/dugite-native/tree/v2.56.1-1) |
+| PostgreSQL 16.16; on Windows from [embedded-postgres](https://github.com/leinelissen/embedded-postgres) (MIT), on the Mac from the [EDB binaries](https://www.enterprisedb.com/download-postgresql-binaries) | PostgreSQL License, [below](#postgresql-license) | [postgresql.org](https://www.postgresql.org/ftp/source/v16.16/) |
 | Libraries that come with PostgreSQL | ICU: Unicode License; OpenSSL 3: Apache 2.0; curl: curl license; libxml2 and libxslt: MIT; zlib: zlib; LZ4 and Zstandard: BSD; libiconv and libintl: LGPL 2.1 or later | the site of each project |
 | npm | Artistic License 2.0, `LICENSE` in `resources/npm` | [npm/cli](https://github.com/npm/cli) |
 | OpenClaw and Revy's dependencies | MIT; dependencies as in [npm packages](#npm-packages) | npm |
 
 `bash.exe` in `resources/mingit/usr/bin` is an unchanged copy of MinGit's `sh.exe`. The source code of Git, bash and the other GPL,
-LGPL and MPL programs in the installer, in the versions shipped, is in `Revy-<version>-codigo-fonte-de-terceiros.tar`, next to the
-installer on the [releases page](https://github.com/gacherubini/revy-releases/releases). `pg_dump.exe` and `pg_restore.exe` come from
+LGPL and MPL programs in the installer, in the versions shipped, is in `Revy-<version>-codigo-fonte-de-terceiros.tar` (Windows) and
+`Revy-<version>-codigo-fonte-de-terceiros-mac.tar` (Mac), next to the installers on the [releases page](https://github.com/gacherubini/revy-releases/releases). `pg_dump.exe` and `pg_restore.exe` come from
 the official PostgreSQL 16.16 build.
 
 ## Names, logos and drawings

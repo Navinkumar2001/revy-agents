@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { MINGIT, enderecosDosFontes } from "./de-fora.mjs";
+import { MINGIT, ROTEIRO_DO_GIT, enderecosDosFontes, ficaNoGitDoMac } from "./de-fora.mjs";
 
 const MINGW = "mingw-w64-ucrt-x86_64-";
 const PACOTES = [...["bash 5.3.020-1", "coreutils 9.0-1", "diffutils 3.12-1", "findutils 4.11.0-2", "gawk 5.4.2-1", "grep 1~3.12-1", "sed 4.10-1", "gmp 6.3.0-2", "mpfr 4.2.2-1", "rebase 4.6.6-1", "libiconv 1.19.1-1", "libintl 0.22.5-1", "libreadline 8.3.006-2", "gcc-libs 16.2.0-1"],
@@ -24,4 +24,11 @@ test("a versão do MinGit é a mesma no endereço, nos avisos de licença e no w
   const workflow = readFileSync(join(raiz, ".github", "workflows", "desktop-release.yml"), "utf8");
   assert.match(workflow, /node fontes\.mjs/);
   assert.match(workflow, /test -f "saida\/Revy-\$\{V\}-codigo-fonte-de-terceiros\.tar"/);
+});
+
+test("git do Mac: ficam o git e os comandos dele; saem o gerenciador de senhas em .NET e o LFS; o roteiro acha a pasta sozinho", () => {
+  const nomes = ["git", "git-remote-https", "git-submodule", "mergetools", "git-credential-osxkeychain", "git-credential-manager", "git-credential-manager.deps.json", "git-lfs", "System.IO.dll", "libcoreclr.dylib", "createdump", "uninstall.sh", "pt-BR"];
+  assert.deepEqual(nomes.filter(ficaNoGitDoMac), ["git", "git-remote-https", "git-submodule", "mergetools", "git-credential-osxkeychain"]);
+  assert.match(ROTEIRO_DO_GIT, /^#!\/bin\/sh\nraiz="\$\{0%\/\*\}\/\.\."\n/);
+  assert.match(ROTEIRO_DO_GIT, /exec "\$raiz\/libexec\/git-core\/git" "\$@"/);
 });

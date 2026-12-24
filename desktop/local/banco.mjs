@@ -6,8 +6,12 @@
 // ("could not send stop signal" ou "server does not shut down"). Com o `pg_ctl start -l <log>` o servidor não depende do
 // app: sobrevive a uma queda dele, e o `pg_ctl stop` acha o postmaster pelo pid certo e desliga com checkpoint.
 //
+// No Mac vale o mesmo caminho (o pg_ctl põe o postmaster na sessão dele). Lá o banco também não abre o socket Unix: o painel
+// fala por TCP, e o caminho do socket tem limite de 104 letras. E LC_ALL=C: app aberto pelo Finder não tem LANG, e sem ela o
+// macOS cria threads ao descobrir o idioma e o postmaster se recusa a subir ("became multithreaded during startup").
+//
 // A saída do pg_ctl vai para arquivo, nunca para pipe: o postmaster herda os handles e o node esperaria o pipe fechar.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -21,8 +25,8 @@ export function argumentosDoInitdb({ dados, usuario, arquivoSenha }) {
   return ["-D", dados, "-U", usuario, `--pwfile=${arquivoSenha}`, "-A", "scram-sha-256", "-E", "UTF8", "--locale-provider=icu", "--icu-locale=pt-BR", "--locale=C"];
 }
 
-export function argumentosDeSubir({ dados, porta, log }) {
-  return ["start", "-D", dados, "-l", log, "-o", `-p ${porta} -c listen_addresses=127.0.0.1`, "-w", "-t", "60"];
+export function argumentosDeSubir({ dados, porta, log, plataforma = process.platform }) {
+  return ["start", "-D", dados, "-l", log, "-o", `-p ${porta} -c listen_addresses=127.0.0.1${plataforma === "darwin" ? " -c unix_socket_directories=" : ""}`, "-w", "-t", "60"];
 }
 
 // Roda e espera, com a saída num arquivo. Devolve { status, saida }.
@@ -38,7 +42,7 @@ function rodar(comando, args, { saida, env = process.env }) {
       ok({ status, saida: texto.trim() });
     };
     try {
-      filho = spawn(comando, args, { stdio: ["ignore", fd, fd], windowsHide: true, env: { ...env, LC_MESSAGES: "C" } });
+      filho = spawn(comando, args, { stdio: ["ignore", fd, fd], windowsHide: true, env: { ...env, LC_MESSAGES: "C", ...(process.platform === "darwin" && { LC_ALL: "C" }) } });
     } catch (e) {
       return fim(e.code ?? 1);
     }
@@ -49,14 +53,27 @@ function rodar(comando, args, { saida, env = process.env }) {
 
 const PARADO = 3; // pg_ctl status: "no server running"
 
-export function bancoEmbutido({ bin = pastaDosBinarios(), dados, porta, usuario = "brain", senha, log = () => {} }) {
-  const exe = (nome) => join(bin, `${nome}.exe`);
+// O pid é de um Postgres? Depois de uma queda de energia o postmaster.pid fica, e o número pode ser agora de outro programa
+// da pessoa: no Mac o `pg_ctl stop` mandaria o sinal para ele (no Windows vai por um pipe que só o Postgres tem).
+const ehPostgresNoMac = (pid, dados) => {
+  const linha = spawnSync("/bin/ps", ["-ww", "-p", String(pid), "-o", "command="], { encoding: "utf8" }).stdout ?? "";
+  return linha.includes("postgres") && linha.includes(dados);
+};
+
+export function bancoEmbutido({ bin = pastaDosBinarios(), dados, porta, usuario = "brain", senha, log = () => {}, plataforma = process.platform, ehPostgres = ehPostgresNoMac }) {
+  const mac = plataforma === "darwin";
+  const exe = (nome) => join(bin, mac ? nome : `${nome}.exe`);
   const arquivoDeLog = join(dirname(dados), "postgres.log");
   const saidaDoPgCtl = join(dirname(dados), "pg_ctl.saida");
   const pgCtl = (args) => rodar(exe("pg_ctl"), args, { saida: saidaDoPgCtl });
 
   async function rodando() {
     if (!existsSync(join(dados, "PG_VERSION"))) return false;
+    if (mac) {
+      const pid = pidDoPostmaster();
+      if (!pid) return false;
+      if (!ehPostgres(pid, dados)) { rmSync(join(dados, "postmaster.pid"), { force: true }); return false; }
+    }
     return (await pgCtl(["status", "-D", dados])).status !== PARADO;
   }
 
@@ -90,7 +107,7 @@ export function bancoEmbutido({ bin = pastaDosBinarios(), dados, porta, usuario 
         log("banco: havia um de pé de antes; desligando");
         await this.parar();
       }
-      const r = await pgCtl(argumentosDeSubir({ dados, porta, log: arquivoDeLog }));
+      const r = await pgCtl(argumentosDeSubir({ dados, porta, log: arquivoDeLog, plataforma }));
       if (r.status !== 0) throw new Error(`o banco não subiu (pg_ctl ${r.status}); veja ${arquivoDeLog}`);
       log(`banco: de pé na porta ${porta}`);
     },
@@ -107,7 +124,8 @@ export function bancoEmbutido({ bin = pastaDosBinarios(), dados, porta, usuario 
         log(`banco: o stop ${modo} não bastou: ${r.saida.split(/\r?\n/).pop()}`);
       }
       const pid = pidDoPostmaster();
-      if (pid) await rodar("taskkill", ["/PID", String(pid), "/T", "/F"], { saida: saidaDoPgCtl });
+      if (pid && mac) { try { process.kill(pid, "SIGKILL"); } catch { /* já saiu */ } }
+      else if (pid) await rodar("taskkill", ["/PID", String(pid), "/T", "/F"], { saida: saidaDoPgCtl });
       rmSync(join(dados, "postmaster.pid"), { force: true });
       log("banco: morto à força");
       return { modo: "morto" };

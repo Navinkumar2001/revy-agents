@@ -1,4 +1,4 @@
-// O OpenClaw que vem pronto no instalador do Windows, em resources/openclaw/ (montado pelo recursos.mjs):
+// O OpenClaw que vem pronto no app, em resources/openclaw/ (montado pelo recursos.mjs):
 //   openclaw-<versão>.tgz    o node_modules que o npm instalaria na primeira abertura, num arquivo só
 //   openclaw-<versão>.json   { versao, entradas }: quantas entradas o tgz tem, para a barra andar de verdade
 // Extrair 30 mil arquivos de um tgz leva uns segundos; o npm leva minutos (baixa ~330 pacotes e grava cada um).
@@ -24,11 +24,13 @@ export function pacoteDaVersao(pasta, versao, { existe = existsSync, ler = (a) =
 
 // O tar do Windows (bsdtar, em System32 desde o Windows 10 1803). O do Git Bash, se viesse antes no PATH, não serve.
 export const tarDoWindows = (env = process.env) => join(env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
+// No Mac o tar também é o bsdtar, sempre em /usr/bin (um GNU tar do Homebrew não escreveria as linhas "x " no stderr).
+export const tarDoSistema = (plataforma = process.platform) => (plataforma === "darwin" ? "/usr/bin/tar" : tarDoWindows());
 
 // Um `extrair(arquivo, destino)` para o instalarDoPacote do motor. Com -v o bsdtar escreve uma linha "x <caminho>" por
 // entrada no stderr: contadas contra `entradas`, dão a fração para `aoAndar`. Devolve promessa de { status, stderr }
 // (stderr sem as linhas "x ", até 4000 caracteres).
-export function extrairComTar({ tar = tarDoWindows(), entradas = 0, aoAndar = () => {}, gerar = spawn } = {}) {
+export function extrairComTar({ tar = tarDoSistema(), entradas = 0, aoAndar = () => {}, gerar = spawn } = {}) {
   return (arquivo, destino) => new Promise((ok) => {
     let filho;
     try {

@@ -1,5 +1,6 @@
 // O modo B inteiro no processo principal: prepara na primeira vez, sobe banco e serviços, desliga limpo.
 // Não depende do Electron: recebe os caminhos e o executável que roda como Node, para dar para testar com o node comum.
+// Windows e Mac seguem os mesmos passos; muda como se listam e matam processos (no Mac, processos-mac.mjs).
 //
 // Ordem de subida: varrer sobras de uma queda → baixar (OpenClaw e Claude Code, só se faltam) → portas livres → banco →
 // migrações → serviços. Ordem de descida: serviços (e os soltos da árvore) → banco, sempre por último: os serviços escrevem
@@ -7,7 +8,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bancoEmbutido } from "./banco.mjs";
 import { pastasDeDados, recursos as recursosPadrao } from "./caminhos.mjs";
@@ -15,14 +16,26 @@ import { ambienteDosServicos, atalhosDoNpm, comandoDoServico, donoDaPorta, porta
 import { criarSupervisor } from "./supervisor.mjs";
 import { baixarGh, baixarNavegador, entrarNoGithub, estadoDoGithub, ghDaPasta, navegadorPronto } from "./desenvolvedor.mjs";
 import { gitDoMinGit } from "./caminhos.mjs";
+import { listarProcessosDoMac, matarArvoreNoMac, quemEscutaNoMac } from "./processos-mac.mjs";
 
+const MAC = process.platform === "darwin";
 const TAREFA = join(dirname(fileURLToPath(import.meta.url)), "tarefa.mjs");
 
 // O app chamado de node.exe, ao lado dele (a pasta tem as DLLs e os .pak de que ele precisa). Link físico: não ocupa
 // espaço; se o disco não deixa, cópia. Depois de instalar uma versão nova por cima, o node.exe pode ser ainda o
 // executável velho: tamanho ou data diferentes, ele é refeito. O node comum (testes) já se chama node.exe.
-export function garantirNode(exe) {
+// No Mac o `node` já vem ao lado do app (depois-de-empacotar.cjs): criar um aqui quebraria a assinatura. Só no
+// desenvolvimento, com o Electron do node_modules, ele é copiado.
+export function garantirNode(exe, plataforma = process.platform) {
   if (/^node(\.exe)?$/i.test(basename(exe))) return exe;
+  if (plataforma === "darwin") {
+    const node = join(dirname(exe), "node");
+    if (!existsSync(node)) {
+      if (basename(exe) !== "Electron") throw new Error("a Revy está incompleta; baixe e instale de novo");
+      copyFileSync(exe, node);
+    }
+    return node;
+  }
   const node = join(dirname(exe), "node.exe");
   if (existsSync(node)) {
     const [a, b] = [statSync(exe), statSync(node)];
@@ -64,7 +77,8 @@ const doMotor = (motor, rel) => import(pathToFileURL(join(motor, ...rel.split("/
 // Mata a árvore do processo (bash → openclaw → filhos): no Windows só o taskkill /T pega os netos.
 export function matarArvore(p) {
   return new Promise((ok) => {
-    if (p.exitCode !== null) return ok();
+    if (p.exitCode !== null || p.signalCode) return ok();
+    if (MAC) return matarArvoreNoMac(p.pid).then(ok, ok);
     const t = spawn("taskkill", ["/PID", String(p.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
     t.on("exit", () => ok());
     t.on("error", () => { try { p.kill(); } catch { /* já saiu */ } ok(); });
@@ -84,10 +98,11 @@ export function novoBilhete(supervisor) {
   return bilhete;
 }
 
-const taskkill = (pid) => new Promise((r) => spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("exit", r).on("error", r));
+const taskkill = (pid) => MAC ? matarArvoreNoMac(pid) : new Promise((r) => spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("exit", r).on("error", r));
 
 // A lista do Win32_Process (pid, executável, linha de comando), pelo PowerShell. `filtro`: o -Filter do CIM.
 function listarProcessos(filtro = "") {
+  if (MAC) return listarProcessosDoMac();
   if (process.platform !== "win32") return Promise.resolve([]);
   return new Promise((ok) => {
     const onde = filtro ? ` -Filter "${filtro}"` : "";
@@ -102,7 +117,7 @@ function listarProcessos(filtro = "") {
 }
 
 // Mata tudo o que é do app (processosDoApp: node.exe dele, MinGit, pasta de dados, scripts do motor com a raiz dele),
-// menos o Postgres e o próprio app. Só no Windows.
+// menos o Postgres e o próprio app.
 async function varrer({ log, ...identidade }) {
   const pids = processosDoApp(await listarProcessos(), identidade).filter((pid) => pid !== process.pid);
   for (const pid of pids) await taskkill(pid);
@@ -110,8 +125,9 @@ async function varrer({ log, ...identidade }) {
   return pids;
 }
 
-// Quem escuta na porta (Get-NetTCPConnection), com executável e linha de comando; null se ninguém ou fora do Windows.
+// Quem escuta na porta (Get-NetTCPConnection; lsof no Mac), com executável e linha de comando; null se ninguém.
 async function quemEscuta(porta) {
+  if (MAC) return quemEscutaNoMac(porta);
   if (process.platform !== "win32") return null;
   const pid = await new Promise((ok) => {
     const ps = spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command", `(Get-NetTCPConnection -LocalPort ${Number(porta)} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1).OwningProcess`], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
@@ -143,8 +159,9 @@ async function liberarPorta(porta, { livre, log, ...identidade }) {
 // Sobras do modo local com o app em outro modo (troca que não desligou, queda): serviços e, por último, o banco.
 // `workspace`: o da última vez no modo local (config.json), para achar os scripts do motor com essa raiz.
 export async function limparSobrasDoLocal({ dados, exe = process.execPath, recursos = recursosPadrao(), workspace, log = () => {} }) {
-  if (process.platform !== "win32") return [];
-  const node = /^node(\.exe)?$/i.test(basename(exe)) ? null : join(dirname(exe), "node.exe");
+  if (process.platform !== "win32" && !MAC) return [];
+  if (MAC && !existsSync(pastasDeDados(dados).bin)) return []; // nunca foi local: não há o que procurar
+  const node = /^node(\.exe)?$/i.test(basename(exe)) ? null : join(dirname(exe), MAC ? "node" : "node.exe");
   const pids = await varrer({ node, mingit: recursos.mingit, dados, motor: recursos.motor, workspace, log });
   const banco = bancoEmbutido({ bin: recursos.postgres, dados: join(pastasDeDados(dados).banco, "pg"), log });
   if (await banco.rodando()) { await banco.parar(); log("sobras do modo local: banco desligado"); }
@@ -211,16 +228,28 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
     if (b) await b.parar();
   }
 
+  // Baixado pelo navegador, o app traz a marca de quarentena em cada arquivo, e o macOS pode recusar o Postgres e o git de
+  // dentro dele mesmo depois do "Abrir Mesmo Assim" da pessoa, que vale para o app. Já aberto por ela, a marca sai.
+  function tirarQuarentena() {
+    const pasta = resolve(dirname(exe), "..");
+    if (!MAC || basename(pasta) !== "Contents") return;
+    const marcado = (f) => spawnSync("/usr/bin/xattr", ["-p", "com.apple.quarantine", f], { stdio: "ignore" }).status === 0;
+    if (!marcado(join(recursos.postgres, "postgres")) && !marcado(node)) return;
+    const r = spawnSync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", dirname(pasta)], { encoding: "utf8" });
+    log(r.status === 0 ? "quarentena: marca retirada" : `quarentena: não saiu: ${String(r.stderr).trim().split("\n").pop()}`);
+  }
+
   // node.exe ao lado do app e os atalhos do npm na pasta de dados; a cada abertura (o app pode ter mudado de lugar).
   function prepararNode() {
     node = garantirNode(exe);
     mkdirSync(pastas.bin, { recursive: true });
     for (const [nome, texto] of Object.entries(atalhosDoNpm({ node, npm }))) writeFileSync(join(pastas.bin, nome), texto, { mode: 0o755 });
+    tirarQuarentena();
   }
 
   function ambiente() {
     const base = { ...process.env, ...(casa ? { HOME: casa, USERPROFILE: casa } : {}) };
-    return ambienteDosServicos(base, { node, motor, workspace, mingit, runtime: pastas.runtime, claude: claudeExe, bin: pastas.bin, gh: join(pastas.gh, "bin"), ghConfig: pastas.ghConfig, navegadores: pastas.navegadores, perfilNavegador: pastas.perfilNavegador, pgDump: join(recursos.postgres, "pg_dump.exe") });
+    return ambienteDosServicos(base, { node, motor, workspace, mingit, runtime: pastas.runtime, claude: claudeExe, bin: pastas.bin, gh: join(pastas.gh, "bin"), ghConfig: pastas.ghConfig, navegadores: pastas.navegadores, perfilNavegador: pastas.perfilNavegador, pgDump: join(recursos.postgres, MAC ? "pg_dump" : "pg_dump.exe") });
   }
   const tarefa = (passo, pedido, aoProgresso) => rodarTarefa(passo, { motor, ...pedido }, { node, env: ambiente(), aoProgresso });
   // O node.exe só entra na varredura quando é a cópia do app (no teste com o node do sistema seria o do computador todo).

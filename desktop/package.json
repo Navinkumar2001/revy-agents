@@ -8,10 +8,10 @@
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test logica.test.mjs textos.test.mjs progresso.test.mjs atualizacao.test.mjs atualizacao-mac.test.mjs local/logica-local.test.mjs local/supervisor.test.mjs local/sessao.test.mjs local/modo-local.test.mjs local/banco.test.mjs local/tarefa.test.mjs local/openclaw-pronto.test.mjs local/desenvolvedor.test.mjs local/progresso-npm.test.mjs",
+    "test": "node --test logica.test.mjs textos.test.mjs progresso.test.mjs atualizacao.test.mjs atualizacao-mac.test.mjs local/logica-local.test.mjs local/supervisor.test.mjs local/sessao.test.mjs local/modo-local.test.mjs local/banco.test.mjs local/tarefa.test.mjs local/openclaw-pronto.test.mjs local/desenvolvedor.test.mjs local/progresso-npm.test.mjs local/mac.test.mjs macho.test.mjs de-fora.test.mjs",
     "recursos": "node recursos.mjs",
     "windows": "node recursos.mjs && electron-builder --win",
-    "mac": "electron-builder --mac"
+    "mac": "node recursos.mjs && electron-builder --mac"
   },
   "devDependencies": {
     "@embedded-postgres/windows-x64": "16.16.0-beta.19",
@@ -52,18 +52,10 @@
     "mac": {
       "target": [
         {
-          "target": "dmg",
-          "arch": [
-            "arm64",
-            "x64"
-          ]
+          "target": "dmg"
         },
         {
-          "target": "zip",
-          "arch": [
-            "arm64",
-            "x64"
-          ]
+          "target": "zip"
         }
       ],
       "artifactName": "Revy-${version}-${arch}-mac.${ext}",
@@ -72,7 +64,10 @@
       "identity": "-",
       "extendInfo": {
         "CFBundleDisplayName": "Revy Agents"
-      }
+      },
+      "signIgnore": [
+        "/Contents/Resources/(motor|git|postgres|npm|openclaw)/"
+      ]
     },
     "dmg": {
       "title": "Revy Agents ${version}"

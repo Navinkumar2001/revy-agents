@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { extrairComTar, pacoteDaVersao, tarDoWindows } from "./openclaw-pronto.mjs";
+import { extrairComTar, pacoteDaVersao, tarDoSistema } from "./openclaw-pronto.mjs";
 
 test("pacoteDaVersao: acha o tgz da versão pedida pela ficha; outra versão, ficha estragada ou sem pasta dá null", () => {
   const pasta = mkdtempSync(join(tmpdir(), "oc-pronto-"));
@@ -17,7 +17,7 @@ test("pacoteDaVersao: acha o tgz da versão pedida pela ficha; outra versão, fi
   assert.equal(pacoteDaVersao(pasta, "2026.9.6"), null);
 });
 
-const SEM_TAR = process.platform !== "win32" || !existsSync(tarDoWindows()) ? "só no Windows, com o tar.exe do sistema" : false;
+const SEM_TAR = !["win32", "darwin"].includes(process.platform) || !existsSync(tarDoSistema()) ? "só no Windows e no Mac, com o tar do sistema" : false;
 
 test("extrairComTar: extrai com o tar do Windows e a fração chega a 1; arquivo estragado sai com erro", { skip: SEM_TAR }, async () => {
   const base = mkdtempSync(join(tmpdir(), "oc-tar-"));
@@ -25,8 +25,8 @@ test("extrairComTar: extrai com o tar do Windows e a fração chega a 1; arquivo
   mkdirSync(join(origem, "node_modules", "openclaw"), { recursive: true });
   writeFileSync(join(origem, "node_modules", "openclaw", "package.json"), JSON.stringify({ version: "2026.9.6" }));
   const arquivo = join(base, "p.tgz");
-  execFileSync(tarDoWindows(), ["-czf", arquivo, "-C", origem, "."]);
-  const entradas = execFileSync(tarDoWindows(), ["-tzf", arquivo], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean).length;
+  execFileSync(tarDoSistema(), ["-czf", arquivo, "-C", origem, "."]);
+  const entradas = execFileSync(tarDoSistema(), ["-tzf", arquivo], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean).length;
   const fracoes = [];
   const destino = join(base, "destino");
   mkdirSync(destino);
