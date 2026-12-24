@@ -65,11 +65,12 @@ test('ligado: dono lê a memória, cria fato e age nele; liga e desliga sem rein
   assert.equal((await g.get('/api/projetos/alfa/memoria')).status, 200);
 });
 
-test('ligado: sessão que perdeu o papel de dono leva 403 na memória e nos fatos', async (t) => {
+test('ligado: sessão que perdeu o papel de dono leva 401 na memória, nos fatos e na lista de projetos', async (t) => {
   const { g, raiz } = await subir(t, { modulos: ligado, usuario: 'bia' });
   writeFileSync(arquivoPessoas(raiz), JSON.stringify({ dono: { dono: true }, bia: {} }));
-  assert.equal((await g.get('/api/projetos/alfa/memoria')).status, 403);
-  for (const c of ['fato', 'fato-acao']) assert.equal((await g.post('/api/projetos/' + c, { slug: 'alfa' })).status, 403, c);
+  assert.equal((await g.get('/api/projetos/alfa/memoria')).status, 401);
+  for (const c of ['fato', 'fato-acao']) assert.equal((await g.post('/api/projetos/' + c, { slug: 'alfa' })).status, 401, c);
+  assert.equal((await g.get('/api/projetos')).status, 401);
 });
 
 test('/api/projetos ligado traz o cartão _casa primeiro com o nome do cliente', async (t) => {
@@ -78,15 +79,6 @@ test('/api/projetos ligado traz o cartão _casa primeiro com o nome do cliente',
   assert.equal(lista.memoria, true);
   assert.deepEqual(lista.projetos[0], { slug: '_casa', nome: 'Teste', arquivos: 0, imagem: null, contagem: { atrasados: 0, sim: 0 } });
   assert.equal(lista.projetos[1].slug, 'alfa');
-});
-
-test('/api/projetos ligado, para colaborador: o JSON de desligado (sem _casa, sem memoria, sem contagem)', async (t) => {
-  const { g, raiz } = await subir(t, { modulos: ligado, usuario: 'bia' });
-  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ dono: { dono: true }, bia: {} }));
-  const lista = await (await g.get('/api/projetos')).json();
-  assert.ok(!('memoria' in lista));
-  assert.deepEqual(lista.projetos.map((p) => p.slug), ['alfa']);
-  assert.ok(lista.projetos.every((p) => !('contagem' in p)));
 });
 
 test('pendências e contador: só proposta de linha; "ainda vale?" e edição de arquivo ficam na gaveta da fila', async (t) => {

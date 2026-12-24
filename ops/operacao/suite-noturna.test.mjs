@@ -187,7 +187,7 @@ function bancoFalso(cards = []) {
   return { consultar: async () => ({ rows: cards }) };
 }
 
-const RUN_VERMELHO = { databaseId: 77, status: "completed", conclusion: "failure", headSha: "abc1234ffff", createdAt: "2026-12-19T06:10:00Z", url: "https://github.com/dono/motor/actions/runs/77" };
+const RUN_VERMELHO = { databaseId: 77, event: "schedule", status: "completed", conclusion: "failure", headSha: "abc1234ffff", createdAt: "2026-12-19T06:10:00Z", url: "https://github.com/dono/motor/actions/runs/77" };
 const RUN_VERDE = { ...RUN_VERMELHO, databaseId: 78, conclusion: "success", createdAt: "2026-12-20T06:10:00Z" };
 
 function cenario(t, { runs, cards = [], ...gh } = {}) {
@@ -238,6 +238,15 @@ test("olhar: a última terminada verde não abre card", async (t) => {
   const c = cenario(t, { runs: [RUN_VERMELHO, RUN_VERDE] });
   assert.deepEqual(await c.olhar(), { verde: 78 });
   assert.equal(c.abertos.length, 0);
+});
+
+test("olhar: a execução de uma PR de fora, vinda da main de um fork, não vira card", async (t) => {
+  const deFora = { ...RUN_VERMELHO, databaseId: 90, event: "pull_request", createdAt: "2026-12-21T06:10:00Z" };
+  const c = cenario(t, { runs: [deFora, RUN_VERDE] });
+  assert.deepEqual(await c.olhar(), { verde: 78 });
+  const d = cenario(t, { runs: [deFora] });
+  assert.deepEqual(await d.olhar(), { pulou: "nenhuma execução terminada" });
+  assert.equal(c.abertos.length + d.abertos.length, 0);
 });
 
 test("olhar: vermelha abre um card no repo do motor com o link e os testes; a mesma execução não abre de novo", async (t) => {

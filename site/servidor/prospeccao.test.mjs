@@ -412,22 +412,23 @@ test("servidor: só o dono lê e escreve, com CSRF e origem do painel", async (t
   assert.equal(s.buscasDaProspeccao, buscas);
   assert.deepEqual(buscas.chamadas, [], "criar o servidor não recupera as buscas: isso é da subida do painel");
   assert.deepEqual(await ler("/api/prospeccao/vendas/buscas"), { status: 200, corpo: { buscas: [{ id: 9, estado: "pronta" }], opcoes: [], csrf } });
-  assert.equal((await ler("/api/prospeccao/vendas/buscas", bia)).status, 403);
+  assert.equal((await ler("/api/prospeccao/vendas/buscas", bia)).status, 401);
   assert.equal((await ler("/api/prospeccao/vendas/buscas", {})).status, 401);
   assert.equal((await ler("/api/prospeccao/vendas/buscar")).status, 404);
   buscas.chamadas.length = 0;
   const pedido = { nicho: "marmoraria" };
-  assert.equal((await mandar("/api/prospeccao/vendas/buscar", pedido, bia)).status, 403);
+  assert.equal((await mandar("/api/prospeccao/vendas/buscar", pedido, bia)).status, 401);
   assert.equal((await mandar("/api/prospeccao/vendas/buscar", pedido, { "x-painel-csrf": "outro" })).status, 403);
   assert.equal((await mandar("/api/prospeccao/vendas/buscar", pedido, { origin: "https://fora.example" })).status, 403);
   assert.equal((await mandar("/api/prospeccao/vendas/leads", {})).status, 404);
   for (const acao of ["config", "texto?chave=roteiro"]) {
-    assert.equal((await ler(`/api/prospeccao/vendas/${acao}`, bia)).status, 403, acao);
+    assert.equal((await ler(`/api/prospeccao/vendas/${acao}`, bia)).status, 401, acao);
     assert.equal((await ler(`/api/prospeccao/vendas/${acao}`, {})).status, 401, acao);
     assert.equal((await ler(`/api/prospeccao/comum/${acao}`)).status, 404, acao);
   }
   for (const acao of ["nicho", "listas", "texto"]) {
-    for (const cab of [bia, { "x-painel-csrf": "outro" }, { origin: "https://fora.example" }]) assert.equal((await mandar(`/api/prospeccao/vendas/${acao}`, {}, cab)).status, 403, acao);
+    assert.equal((await mandar(`/api/prospeccao/vendas/${acao}`, {}, bia)).status, 401, acao);
+    for (const cab of [{ "x-painel-csrf": "outro" }, { origin: "https://fora.example" }]) assert.equal((await mandar(`/api/prospeccao/vendas/${acao}`, {}, cab)).status, 403, acao);
     assert.equal((await mandar(`/api/prospeccao/vendas/${acao}`, {})).status, 400, acao);
     assert.equal((await mandar(`/api/prospeccao/comum/${acao}`, {})).status, 404, acao);
   }
@@ -435,8 +436,8 @@ test("servidor: só o dono lê e escreve, com CSRF e origem do painel", async (t
   assert.deepEqual(await mandar("/api/prospeccao/vendas/buscar", pedido), { status: 200, corpo: { busca: 9, avisos: ["um aviso"] } });
   assert.deepEqual(buscas.chamadas, [["iniciar", { agente: "vendas", nicho: "marmoraria", cidade: undefined }]]);
 
-  const pagina = await fetch(url + "/prospeccao?agente=vendas", { headers: bia });
-  assert.equal(pagina.status, 403);
+  const pagina = await fetch(url + "/prospeccao?agente=vendas", { headers: bia, redirect: "manual" });
+  assert.equal(pagina.status, 302);
 });
 
 test("módulo desligado: rotas e página dão 404, na subida e depois dela", async (t) => {
@@ -586,8 +587,8 @@ test("pendências do sino: aprovar o nicho o ativa, decidir de novo dá 409 e co
   const lista = await ler("/api/prospeccao/pendencias");
   assert.equal(lista.status, 200);
   assert.deepEqual(lista.corpo.pendencias.map((p) => [p.id, p.nomeDoAgente, p.tipo, p.nicho.nome, p.persona]), [[id, "Vendas", "nicho", "Nicho novo", "Fala curta e direta"]]);
-  assert.equal((await ler("/api/prospeccao/pendencias", bia)).status, 403);
-  assert.equal((await mandar("/api/prospeccao/pendencias/decidir", { id, decisao: "aprovar" }, bia)).status, 403);
+  assert.equal((await ler("/api/prospeccao/pendencias", bia)).status, 401);
+  assert.equal((await mandar("/api/prospeccao/pendencias/decidir", { id, decisao: "aprovar" }, bia)).status, 401);
   assert.deepEqual((await mandar("/api/prospeccao/pendencias/decidir", { id, decisao: "aprovar" })).corpo, { estado: "aprovada" });
   assert.equal((await lerNicho(banco, "vendas", "novo")).estado, "ativo");
   assert.equal((await mandar("/api/prospeccao/pendencias/decidir", { id, decisao: "recusar" })).status, 409);
@@ -679,17 +680,17 @@ test("servidor: conexão, QR, controle e avisos só do dono; agente comum 404; m
   assert.equal(qr.headers.get("content-type"), "image/svg+xml");
   assert.equal(await qr.text(), "<svg>qr</svg>");
   for (const acao of ["conexao", "conexao/qr", "controle"]) {
-    assert.equal((await ler(`/api/prospeccao/vendas/${acao}`, bia)).status, 403, acao);
+    assert.equal((await ler(`/api/prospeccao/vendas/${acao}`, bia)).status, 401, acao);
     assert.equal((await ler(`/api/prospeccao/vendas/${acao}`, {})).status, 401, acao);
     assert.equal((await ler(`/api/prospeccao/comum/${acao}`)).status, 404, acao);
   }
-  assert.equal((await ler("/api/prospeccao/avisos", bia)).status, 403);
+  assert.equal((await ler("/api/prospeccao/avisos", bia)).status, 401);
   for (const acao of ["conectar", "desconectar", "controle"]) {
-    assert.equal((await mandar(`/api/prospeccao/vendas/${acao}`, {}, bia)).status, 403, acao);
+    assert.equal((await mandar(`/api/prospeccao/vendas/${acao}`, {}, bia)).status, 401, acao);
     assert.equal((await mandar(`/api/prospeccao/vendas/${acao}`, {}, { "x-painel-csrf": "outro" })).status, 403, acao);
     assert.equal((await mandar(`/api/prospeccao/comum/${acao}`, {})).status, 404, acao);
   }
-  assert.equal((await mandar("/api/prospeccao/avisos/visto", { id: 1 }, bia)).status, 403);
+  assert.equal((await mandar("/api/prospeccao/avisos/visto", { id: 1 }, bia)).status, 401);
   assert.deepEqual(conexao.chamadas.filter(([n]) => n !== "estado"), []);
   assert.equal((await mandar("/api/prospeccao/vendas/conectar", {})).status, 200);
   assert.deepEqual(conexao.chamadas.at(-1), ["conectar", "vendas"]);
@@ -744,7 +745,7 @@ test("trabalho: GET só do dono, dias de 1 a 7, nome do lead sem telefone; agent
   assert.ok(!JSON.stringify(r.corpo).includes("99999"), "sem telefone");
   assert.equal((await ler("/api/prospeccao/vendas/trabalho")).corpo.dias.length, 2, "padrão: ontem e hoje");
   for (const dias of ["0", "8", "x", "1.5"]) assert.equal((await ler(`/api/prospeccao/vendas/trabalho?dias=${dias}`)).status, 400, dias);
-  assert.equal((await ler("/api/prospeccao/vendas/trabalho", bia)).status, 403);
+  assert.equal((await ler("/api/prospeccao/vendas/trabalho", bia)).status, 401);
   assert.equal((await ler("/api/prospeccao/vendas/trabalho", {})).status, 401);
   assert.equal((await ler("/api/prospeccao/comum/trabalho")).status, 404);
 });

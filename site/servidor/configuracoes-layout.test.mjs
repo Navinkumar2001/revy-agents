@@ -27,7 +27,7 @@ function estadoInicial() {
 }
 
 // `app`: a página dentro do app de desktop (a ponte revyApp do preload, falsa, conta os cliques em p.estado via window.__dev).
-async function subir(t, { largura = 1440, altura = 900, tema = 'light', dono = true, estado = estadoInicial(), hash = '', app = false } = {}) {
+async function subir(t, { largura = 1440, altura = 900, tema = 'light', estado = estadoInicial(), hash = '', app = false } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'config-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true, nome: 'Bruno Lima' } }));
@@ -37,7 +37,6 @@ async function subir(t, { largura = 1440, altura = 900, tema = 'light', dono = t
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const cookie = entrada.headers.get('set-cookie').split(';')[0], [nome, valor] = cookie.split('=');
-  if (!dono) await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: {} }));
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce' });
   t.after(async () => { await ctx.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
@@ -379,11 +378,6 @@ test('menu da pessoa: Configurações no grupo Avançado, marcado nesta página'
   assert.equal(await item.getAttribute('aria-current'), 'page');
   assert.equal(await item.getAttribute('href'), '/configuracoes');
   await foto(p, 'menu');
-});
-
-test('quem não é dono não abre a página', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, { dono: false });
-  assert.match(await p.locator('body').innerText(), /Só o dono vê as configurações/);
 });
 
 test('celular 390: os passos viram pílulas, tudo cabe na largura, claro e escuro', { skip: !CHROME, timeout: 60000 }, async t => {

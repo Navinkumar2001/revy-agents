@@ -34,14 +34,13 @@ test('sem sessão: 401 nas duas rotas', async t => {
   assert.equal((await fetch(url + '/api/whatsapp/qr')).status, 401);
 });
 
-test('colaborador: 403 nas duas rotas, sem chamar o cliente', async t => {
+test('quem deixou de ser dono: 401 nas duas rotas, sem chamar o cliente', async t => {
   let chamadas = 0;
   const { gravar, url, cookie } = await montar(t, { estado: async () => { chamadas++; return {}; }, qr: async () => { chamadas++; return 'x'; } });
   await gravar(relativo.pessoas, { ana: {} });
   for (const rota of ['estado', 'qr']) {
     const r = await fetch(`${url}/api/whatsapp/${rota}`, { headers: { cookie } });
-    assert.equal(r.status, 403);
-    assert.match((await r.json()).erro, /dono/);
+    assert.equal(r.status, 401);
   }
   assert.equal(chamadas, 0);
 });
@@ -89,9 +88,6 @@ test('o menu não tem o item da Prospecção; a página /whatsapp continua abert
   const html = await pg.text();
   // A página tem o nome que o item tinha: Prospecção, não "WhatsApp" (que é o canal da Revy).
   assert.match(html, /<title>Prospecção · Revy Agents<\/title>/); assert.match(html, /<h1>Prospecção<\/h1>/);
-  await gravar(relativo.pessoas, { ana: {} });
-  const colab = await (await fetch(url + '/projetos', { headers: { cookie } })).text();
-  assert.ok(!colab.includes('href="/whatsapp"')); assert.ok(!colab.includes('href="/vps"'));
 });
 
 // A página vai para qualquer cliente: sem o nome de um, sem plano de projeto escrito na tela e sem termo de servidor

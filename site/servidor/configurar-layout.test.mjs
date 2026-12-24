@@ -262,5 +262,5 @@ test('quem não é dono não configura, nem o agente que pode usar', com, async 
   await p.waitForFunction(() => location.pathname !== '/agente' || document.querySelector('.nao-existe'));
   assert.equal(await p.locator('#form, [data-sozinho], #apps').count(), 0);
   const csrf = 'x', codigos = await p.evaluate(async (c) => Promise.all(['parte', 'autonomia', 'salvar'].map(async (r) => (await fetch(`/api/agentes/${r}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': c }, body: JSON.stringify({ id: 'financas', dados: { nome: 'X' }, autonomia: 'sozinho', senha: 'senha-de-teste-123' }) })).status)), csrf);
-  assert.deepEqual(codigos, [403, 403, 403]);
+  assert.deepEqual(codigos, [401, 401, 401]); // deixou de ser dona: a sessão acabou
 });

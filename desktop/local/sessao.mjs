@@ -15,3 +15,18 @@ export function cookiesDoLogin(cabecalhos, origem, { agora = Date.now() } = {}) 
     return cookie;
   }).filter((c) => c.name);
 }
+
+// Troca um bilhete pelos cookies de uma sessão. O hash dele chega ao painel por outro caminho e pode atrasar: tenta por uns segundos.
+// `cookie`: a sessão que sai no lugar da nova.
+export async function entrarComBilhete(origem, bilhete, { cookie = "", buscar = fetch, vezes = 20, pausaMs = 250 } = {}) {
+  for (let vez = 1; ; vez++) {
+    const r = await buscar(`${origem}/entrar/bilhete`, {
+      method: "POST", redirect: "manual", signal: AbortSignal.timeout(10_000),
+      headers: { origin: origem, "content-type": "application/x-www-form-urlencoded", ...(cookie && { cookie }) }, body: new URLSearchParams({ bilhete }).toString(),
+    });
+    const cookies = cookiesDoLogin(r.headers.getSetCookie(), origem);
+    if (r.status === 303 && cookies.some((c) => c.name === "painel_sessao")) return cookies;
+    if (vez >= vezes) throw new Error(`o painel respondeu ${r.status}`);
+    await new Promise((ok) => setTimeout(ok, pausaMs));
+  }
+}

@@ -25,6 +25,14 @@ test('registro: só o servidor do dono do domínio, preferindo streamable-http e
   assert.equal(dominioDoNome('app.linear/linear'), 'linear.app');
 });
 
+test('registro: app com o nome de um arquivo do painel ganha prefixo', () => {
+  for (const nome of ['senhas', 'conta', 'vapid', 'aparelhos', 'navegador']) {
+    const r = filtrarRegistro([srv(`com.${nome}/mcp`, [{ type: 'streamable-http', url: `https://${nome}.com/mcp` }])], nome);
+    assert.equal(r.id, `app_${nome}`);
+  }
+  assert.equal(filtrarRegistro([srv('com.senhasegura/mcp', [{ type: 'streamable-http', url: 'https://senhasegura.com/mcp' }])], 'senhasegura').id, 'senhasegura');
+});
+
 test('registro: corpo vazio repete uma vez; timeout não repete', async () => {
   let n = 0;
   const vazio = async () => { n++; return { text: async () => '' }; };
@@ -87,4 +95,16 @@ test('conectarNaComposio manda alias só quando há apelido', async () => {
   await conectarNaComposio({ toolkit: 'gmail', chamar, apelido: 'Gmail 2' });
   assert.equal('alias' in vistos[0], false);
   assert.equal(vistos[1].alias, 'Gmail 2');
+});
+
+test('logo: ícone que aponta ou redireciona para dentro da rede não é buscado', async () => {
+  const raiz = mkdtempSync(join(tmpdir(), 'marca-')), vistos = [];
+  const buscar = async (url, { redirect } = {}) => {
+    vistos.push(url);
+    if (url === 'https://app.com/') return { ok: true, status: 200, headers: new Headers(), text: async () => '<link rel="icon" href="https://192.168.0.1/admin.png">' };
+    if (url === 'https://app.com/favicon.ico' && redirect === 'manual') return { ok: false, status: 302, headers: new Headers({ location: 'http://127.0.0.1:8787/x.png' }) };
+    return { ok: true, status: 200, headers: new Headers({ 'content-type': 'image/png' }), arrayBuffer: async () => Buffer.from('segredo') };
+  };
+  assert.equal(await baixarMarcaFonte({ raiz, id: 'app', icone: 'https://10.0.0.1/i.png', dominio: 'app.com', buscar }), undefined);
+  assert.deepEqual(vistos, ['https://app.com/', 'https://app.com/favicon.ico']);
 });

@@ -15,14 +15,14 @@ export function criarTroca({ agora = Date.now } = {}) {
   const guardadas = new Map();
   return {
     // Dois textos por conversa: a pergunta de aprovação e o resumo de uma skill proposta. Saem juntos, pergunta primeiro;
-    // guardar um nunca apaga o outro. Guardar de novo o mesmo tipo troca só ele.
-    guardar(sessao, chat, texto, { resumo = false } = {}) {
+    // guardar um nunca apaga o outro. Guardar de novo o mesmo tipo troca só ele. `id`: o pedido de que a pergunta fala.
+    guardar(sessao, chat, texto, { resumo = false, id = null } = {}) {
       const antes = guardadas.get(sessao);
       const vivo = antes && antes.ate >= agora() ? antes : {};
-      guardadas.set(sessao, { ...vivo, [resumo ? "resumo" : "pergunta"]: texto, chat, ate: agora() + VALIDADE_TROCA_MS });
+      guardadas.set(sessao, { ...vivo, ...(resumo ? { resumo: texto } : { pergunta: texto, id }), chat, ate: agora() + VALIDADE_TROCA_MS });
     },
-    // Só a resposta final leva a pergunta: resumo de tool e bloco parcial seguem como vieram.
-    tirar({ sessao, numeros = [], kind }) {
+    // Só a resposta final leva a pergunta: resumo de tool e bloco parcial seguem como vieram. { texto, id } ou null.
+    retirar({ sessao, numeros = [], kind }) {
       if (kind !== "final") return null;
       for (const [k, g] of guardadas) if (g.ate < agora()) guardadas.delete(k);
       let achada = sessao && guardadas.has(sessao) ? sessao : null;
@@ -31,10 +31,11 @@ export function criarTroca({ agora = Date.now } = {}) {
         for (const [k, g] of guardadas) if (final8(g.chat) && alvos.includes(final8(g.chat))) achada = k;
       }
       if (!achada) return null;
-      const { pergunta, resumo } = guardadas.get(achada);
+      const { pergunta, resumo, id } = guardadas.get(achada);
       guardadas.delete(achada);
-      return [pergunta, resumo].filter(Boolean).join("\n\n");
+      return { texto: [pergunta, resumo].filter(Boolean).join("\n\n"), id: id ?? null };
     },
+    tirar(resposta) { return this.retirar(resposta)?.texto ?? null; },
   };
 }
 

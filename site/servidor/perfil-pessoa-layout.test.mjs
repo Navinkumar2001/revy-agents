@@ -18,7 +18,7 @@ const sem = { skip: !CHROME, timeout: 60000 };
 let navegador;
 test.after(async () => { await navegador?.close(); });
 
-async function abrir(t, { dono = true, telegram, largura = 1440, altura = 900 } = {}) {
+async function abrir(t, { telegram, largura = 1440, altura = 900 } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'perfil-pessoa-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'USER.md'), '# Ana\n\n- Gosta de resposta curta.\n');
@@ -35,7 +35,6 @@ async function abrir(t, { dono = true, telegram, largura = 1440, altura = 900 } 
   t.after(async () => { await ctx.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = entrada.headers.get('set-cookie').split(';')[0].split('=');
-  if (!dono) await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: {} }));
   await ctx.addCookies([{ name: nome, value: valor, url }]);
   const p = await ctx.newPage(); await p.goto(url + '/perfil');
   await p.waitForSelector('#rostos button');
@@ -85,16 +84,13 @@ test('a foto abre o enquadrar centralizada; arrastar, aproximar e teclado mudam 
   assert.deepEqual(await recorte(), [1, 256, 256]);
 });
 
-test('a semana é a de quem está na sessão, só com agente que existe; o dono tem o caminho para a memória e o colaborador não', sem, async t => {
+test('a semana é a de quem está na sessão, só com agente que existe; o dono tem o caminho para a memória', sem, async t => {
   const dono = await abrir(t);
   await dono.p.waitForSelector('#semana-lista li.tom-financas');
   assert.equal(await dono.p.locator('#semana-lista li').count(), 1);
   assert.match(await dono.p.locator('#semana-lista').textContent(), /Finanças3 conversasNotas de dezembro/);
   assert.deepEqual(dono.pedidas, ['ana']);
   assert.equal(await dono.p.locator('#sobre-abrir').getAttribute('href'), '/memoria');
-  const colega = await abrir(t, { dono: false });
-  await colega.p.waitForSelector('#semana:not([hidden])');
-  assert.equal(await colega.p.locator('#sobre-abrir').isVisible(), false);
 });
 
 test('Telegram: o cartão diz o estado e leva o dono para ligar', sem, async t => {

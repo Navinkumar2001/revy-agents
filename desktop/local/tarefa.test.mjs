@@ -23,9 +23,9 @@ function rodarTarefa(passo, pedido, env = {}) {
   });
 }
 
-const PEDIDO = (ws) => ({ motor: MOTOR, workspace: ws, nome: "Ana Souza", email: "ana@exemplo.com", senha: "senha-da-ana-123" });
+const PEDIDO = (ws) => ({ motor: MOTOR, workspace: ws, nome: "Ana Souza", email: "ana@exemplo.com" });
 
-test("workspace: cria o workspace com dono, .env, primeiro commit e senha; de novo não muda nada", { timeout: 120_000 }, async () => {
+test("workspace: cria o workspace com dono, .env, primeiro commit e nenhuma senha; de novo não muda nada", { timeout: 120_000 }, async () => {
   const ws = join(mkdtempSync(join(tmpdir(), "revy-ws-")), "Revy");
   const r = await rodarTarefa("workspace", PEDIDO(ws));
   assert.equal(r.status, 0, r.erros + JSON.stringify(r.linhas));
@@ -35,14 +35,11 @@ test("workspace: cria o workspace com dono, .env, primeiro commit e senha; de no
   assert.ok(existsSync(join(ws, "AGENTS.md")));
   const env = readFileSync(join(ws, ".env"), "utf8");
   assert.match(env, /^BRAIN_DB_URL=postgres:\/\/brain:[0-9a-f]+@127\.0\.0\.1:\d+\/brain$/m);
-  assert.doesNotMatch(JSON.stringify(r.linhas), /senha-da-ana-123/);
   const log = spawnSync("git", ["log", "--format=%an <%ae> %s"], { cwd: ws, encoding: "utf8" });
   assert.equal(log.stdout.trim(), "Ana Souza <ana@exemplo.com> Create the workspace");
   const { ARQUIVO_SENHAS } = await import(pathToFileURL(join(MOTOR, "ops", "pessoas", "senha.mjs")).href);
-  const senhas = readFileSync(join(ws, ...ARQUIVO_SENHAS.split("/")), "utf8");
-  assert.match(senhas, /ana-souza/);
-  assert.doesNotMatch(senhas, /senha-da-ana-123/);
-  const de2 = await rodarTarefa("workspace", { ...PEDIDO(ws), nome: "Outro Nome", senha: undefined });
+  assert.equal(existsSync(join(ws, ...ARQUIVO_SENHAS.split("/"))), false, "neste computador entra-se com bilhete");
+  const de2 = await rodarTarefa("workspace", { ...PEDIDO(ws), nome: "Outro Nome" });
   assert.equal(de2.linhas.at(-1).dono, "ana-souza");
   assert.equal(readFileSync(join(ws, ".env"), "utf8"), env);
 });

@@ -7,10 +7,10 @@ import { lerIntegracoes, validarIntegracoes } from '../../ops/conexoes/integraco
 import { chamarComposio, removerToolkit, removerConta, nomeToolkit, baixarMarcas, registrarApp } from '../../ops/conexoes/composio.mjs';
 import { appDoCatalogo } from '../../ops/conexoes/composio-apps.mjs';
 import { buscarNoRegistro, buscarNaComposio, conectarNaComposio, baixarMarcaFonte, marcaDaFonte, pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
-import { iniciarLogin, trocarCodigo, lerConexao, gravarConexao, temConexao, arquivoConexao } from '../../ops/conexoes/mcp-login.mjs';
+import { buscaDoApp, iniciarLogin, trocarCodigo, lerConexao, gravarConexao, temConexao, arquivoConexao } from '../../ops/conexoes/mcp-login.mjs';
 import { clienteMcp, cabecalhoDaConexao, listarTools, nomeExposto } from '../../ops/conexoes/mcp-conexao.mjs';
 import { gravarTokenNavegador, apagarTokenNavegador, limparTokenNavegador, TOKEN_NAVEGADOR } from '../../ops/conexoes/navegador-mcp.mjs';
-import { arquivoIntegracoes } from "../../ops/comum/caminhos.mjs";
+import { arquivoIntegracoes, NOMES_DO_PAINEL } from "../../ops/comum/caminhos.mjs";
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { EMPRESA, registrarPendente, desfazerPendente, apelidoLivre } from '../../ops/conexoes/composio-donas.mjs';
 
@@ -23,12 +23,11 @@ export const resumirTools = tools => {
 // Título da tool para a tela: o título do app quando existe, senão o nome com - e _ virando espaço.
 export const humanizarTool = t => { const x = String(t.title ?? t.annotations?.title ?? t.name ?? '').trim().replace(/[-_]+/g, ' ').replace(/\s+/g, ' '); return x.charAt(0).toUpperCase() + x.slice(1); };
 
-export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMarcas, agora = Date.now, pausa }) {
+export function criarFontes({ raiz, env = process.env, buscar, buscarMarcas, agora = Date.now, pausa }) {
   const achados = new Map(), pendentes = new Map();
   const composio = () => chamarComposio({ raiz, env, buscar });
-  // 'navegador' é o arquivo do token da extensão (ops/conexoes/navegador-mcp.mjs): nenhuma fonte de login usa esse nome.
-  const id = v => { if (typeof v !== 'string' || !ID.test(v) || v === 'navegador') throw erro(400, 'Fonte inválida.'); return v; };
-  const rpcDe = nome => { const c = lerConexao(raiz, nome); return { c, rpc: clienteMcp({ url: c.url, buscar, ...cabecalhoDaConexao({ raiz, nome, buscar, agora }) }) }; };
+  const id = v => { if (typeof v !== 'string' || !ID.test(v) || NOMES_DO_PAINEL.has(v)) throw erro(400, 'Fonte inválida.'); return v; };
+  const rpcDe = nome => { const c = lerConexao(raiz, nome); return { c, rpc: clienteMcp({ url: c.url, ...cabecalhoDaConexao({ raiz, nome, buscar, agora }) }) }; };
   const lerTools = async nome => { try { return await listarTools(rpcDe(nome).rpc); } catch (e) { throw erro(502, e.message || 'Não foi possível ler as ferramentas do app.'); } };
 
   async function procurar({ nome }) {
@@ -43,7 +42,7 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
     }
     const oficial = await buscarNoRegistro({ nome: nome.trim(), raiz, agora, buscar, pausa });
     if (oficial) {
-      achados.set(oficial.id, { tipo: 'mcp', ...oficial });
+      achados.set(oficial.id, { tipo: 'mcp', ...oficial, doCatalogo: true });
       return { achado: true, tipo: 'mcp', id: oficial.id, nome: oficial.nome, selo: 'oficial', marca: await baixarMarcaFonte({ raiz, id: oficial.id, icone: oficial.icone, dominio: oficial.dominio, buscar: buscarMarcas ?? buscar }) ?? null };
     }
     return { achado: false, mensagem: 'Ainda não dá para conectar este app pelo painel.' };
@@ -55,7 +54,7 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
   async function entrar({ id: ident, url, nome, catalogo }, redirect) {
     let a;
     if (typeof url === 'string') {
-      if (!/^https:\/\/[^\s]+$/.test(url) || typeof nome !== 'string' || !ID.test(ident)) throw erro(400, 'Endereço ou nome inválido.');
+      if (!/^https:\/\/[^\s]+$/.test(url) || typeof nome !== 'string' || !ID.test(ident) || NOMES_DO_PAINEL.has(ident)) throw erro(400, 'Endereço ou nome inválido.');
       a = { tipo: 'mcp', id: ident, nome, url };
       achados.set(ident, a);
     } else if (catalogo === true) {
@@ -82,9 +81,9 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
       try { return { url: await conectarNaComposio({ toolkit: a.id, chamar, apelido }) }; } catch (e) { desfazerPendente(raiz, { toolkit: a.id, apelido }); throw e; }
     }
     try {
-      const l = await iniciarLogin({ url: a.url, redirect, buscar });
+      const l = await iniciarLogin({ url: a.url, doCatalogo: a.doCatalogo, redirect, buscar });
       if (l.oauth) { for (const [s, p] of pendentes) if (p.expira < agora()) pendentes.delete(s); pendentes.set(l.pendente.state, { ...l.pendente, id: a.id, nome: a.nome, expira: agora() + 600_000 }); return { url: l.url }; }
-      if (l.aberto) { gravarConexao(raiz, a.id, { url: a.url, nome: a.nome }); return { conectado: true, id: a.id }; }
+      if (l.aberto) { gravarConexao(raiz, a.id, { url: a.url, doCatalogo: a.doCatalogo, nome: a.nome }); return { conectado: true, id: a.id }; }
       return { pedeToken: true, id: a.id };
     } catch (e) { throw e.status ? e : erro(400, e.message); }
   }
@@ -92,7 +91,7 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
   async function guardarToken({ id: ident, token }) {
     const a = achados.get(id(ident));
     if (a?.tipo !== 'mcp' || typeof token !== 'string' || !/^[^\s]{8,4096}$/.test(token)) throw erro(400, 'Token inválido.');
-    gravarConexao(raiz, a.id, { url: a.url, nome: a.nome, bearer: token });
+    gravarConexao(raiz, a.id, { url: a.url, doCatalogo: a.doCatalogo, nome: a.nome, bearer: token });
     return { id: a.id };
   }
 
@@ -177,7 +176,7 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
     try {
       const c = lerConexao(raiz, nome), token = c.refresh ?? c.access;
       if (c.revogacao && token && c.clientId) {
-        const r = await buscar(c.revogacao, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token, client_id: c.clientId, ...(c.clientSecret ? { client_secret: c.clientSecret } : {}) }), signal: AbortSignal.timeout(5000) });
+        const r = await buscaDoApp({ ...c, buscar })(c.revogacao, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token, client_id: c.clientId, ...(c.clientSecret ? { client_secret: c.clientSecret } : {}) }), signal: AbortSignal.timeout(5000) });
         revogado = !!r?.ok;
       }
     } catch {}

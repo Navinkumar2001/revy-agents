@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { avisoDoNaoFiz, lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, publicaComReview, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono, marcarAvisadoAoDono, todasDoAgente, SIM_DO_HOOK_MS, ESPERA_DO_HOOK_MS, pedidoDeReview, nomeDoPedidoAberto, decidirPeloTexto, fonteDeAprovacoes } from "./aprovacao.mjs";
+import { avisoDoNaoFiz, lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, publicaComReview, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono, marcarAvisadoAoDono, marcarPerguntado, todasDoAgente, SIM_DO_HOOK_MS, ESPERA_DO_HOOK_MS, pedidoDeReview, nomeDoPedidoAberto, decidirPeloTexto, fonteDeAprovacoes } from "./aprovacao.mjs";
 import { criarEscolhas, VALIDADE_ESCOLHA_MS } from "./escolha-do-sim.mjs";
 import { ESCOLHA_MS, REVIEW_EM_PAUTA_MS } from "../rotinas/constantes.mjs";
 import { tratarMensagem } from "./sim-no-canal.mjs";
@@ -460,6 +460,13 @@ test("ação do timesheet sempre pede cartão, mesmo sem verbo de ESCRITA no nom
   assert.ok(ACAO_TIMESHEET.test("timesheet__acao_x"));
 });
 
+test("MCP do workspace: gastar, apagar e mexer em acesso pedem o sim pelo nome; ler continua direto", () => {
+  for (const t of ["pagar_boleto", "transferir_pix", "comprar", "emitir_nota", "cancelar_pedido", "pay_invoice", "refund", "charge_card", "transfer_funds", "place_order", "purge", "reset_password", "grant_access", "execute_sql", "trocar_senha", "esvaziar"]) {
+    assert.ok(precisaDeSim(`loja__${t}`, { valor: 10 }), t);
+  }
+  for (const t of ["extrato", "saldo", "transacoes", "faturas", "resumo_pagamentos", "listar_pedidos", "transferencias", "list_refunds"]) assert.equal(precisaDeSim(`loja__${t}`, {}), null, t);
+});
+
 test("painel: pendentesDaPessoa e decidir por pessoa cobrem todas as entradas do dono; os canais seguem exatos", async () => {
   const e = estado();
   const pede = (agente) => conferir(e, { agente, chave: `agent:${agente}:main`, sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { recipient_email: `${agente}@x.com` } }, 1000);
@@ -562,6 +569,18 @@ test("aprovadorDe: colaborador com agirSemAprovacao fica sem aprovador, na Revy 
   assert.equal(aprovadorDe(pessoas, "bia--financas"), "chefe");
   assert.equal(aprovadorDe(pessoas, "cris--financas"), "chefe");
   assert.equal(aprovadorDe(pessoas, "chefe"), null);
+});
+
+test("clique sem dizer em quê não passa nem vira pedido: volta para o agente dizer o nome, também para quem age sozinho", async () => {
+  const pessoas = { chefe: { dono: true } }, autonomia = { modo: () => "sozinho", sempre: async () => false };
+  for (const params of [{ ref: "e9" }, { target: "e9", element: "  " }, { target: "text=Comprar" }]) for (const extra of [{}, { autonomia }]) {
+    const e = estado(), r = await avaliarChamada(e, { entrada: "chefe", pessoas, agentes: {}, ...extra, chamada: { chave: "k", sessao: "s", toolName: nav("click"), params } }, 1000);
+    assert.equal(r.passa, false, JSON.stringify(params));
+    assert.match(r.recusa, /element/);
+    assert.equal((await pendentesDaPessoa(e, "chefe", 1000)).length, 0);
+  }
+  const e = estado(), ver = await avaliarChamada(e, { entrada: "chefe", pessoas, agentes: {}, chamada: { chave: "k", sessao: "s", toolName: nav("click"), params: { element: "link Ver detalhes", ref: "e9" } } }, 1000);
+  assert.equal(ver.passa, true);
 });
 
 test("agirSemAprovacao: a escrita da Composio e a ação do timesheet não vão ao cartão do dono; quem pediu confirma", async () => {
@@ -684,11 +703,30 @@ test("I1b: pedido com conversa decide por 'delegado'; o painel recebe o caminho 
   assert.equal(caminhoDaDecisao({ cron: "c1", conversa: CHAVE_TG }), "rotina");
 });
 
+// O plugin marca o pedido quando a pergunta sai no canal; aqui, na hora em que ele foi aberto.
+const saiuAPergunta = async (e, ...pedidos) => { for (const r of pedidos) assert.equal(await marcarPerguntado(e, r.id, r.criado), true); };
+
+test("alvoDoSim: vale a última pergunta que saiu no canal, e pedido ainda não mostrado não é decidido", async () => {
+  const e = estado(), chave = "agent:gustavo:telegram:direct:5";
+  const abrir = async (subject, agora) => (await conferir(e, { agente: "gustavo", chave, sessao: "s", canal: "telegram", ...envio, params: { ...envio.params, subject } }, agora)).aprovacao;
+  const a = await abrir("A", 1000), b = await abrir("B", 2000);
+  assert.equal(await alvoDoSim(e, "gustavo", chave, 2500), null);
+  await marcarPerguntado(e, a.id, 3000);
+  assert.equal((await alvoDoSim(e, "gustavo", chave, 3500)).id, a.id, "B é mais novo, mas ninguém leu");
+  await marcarPerguntado(e, b.id, 4000);
+  assert.equal((await alvoDoSim(e, "gustavo", chave, 4500)).id, b.id);
+  await marcarPerguntado(e, a.id, 5000);
+  assert.equal((await alvoDoSim(e, "gustavo", chave, 5500)).id, a.id, "perguntado de novo");
+  await decidir(e, { id: a.id, agente: "gustavo", decisao: "aceitar" }, 6000);
+  assert.equal(await marcarPerguntado(e, a.id, 6500), false, "só pedido pendente");
+});
+
 test("I1d: o 'sim' do dono na Revy decide o pedido do agente dele nascido naquela conversa, o mais recente", async () => {
   const e = estado();
   const f = fiacao(CHAVE_TG);
   const antigo = (await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: { ...chamadaDel, params: { ...envio.params, subject: "A" } }, ...f }, 1000)).aprovacao;
   const novo = (await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: { ...chamadaDel, params: { ...envio.params, subject: "B" } }, ...f }, 2000)).aprovacao;
+  await saiuAPergunta(e, antigo, novo);
   assert.equal((await alvoDoSim(e, "gustavo", CHAVE_TG, 3000)).id, novo.id);
   // outra conversa, outra pessoa e pedido de colaborador não casam
   assert.equal(await alvoDoSim(e, "gustavo", "agent:gustavo:telegram:direct:777", 3000), null);
@@ -772,6 +810,7 @@ test("M-b: ida e volta do dono com o agente delegado: pedido, sim pela Revy, ace
   const primeiro = await pede(1000);
   assert.equal(primeiro.passa, false);
   assert.equal(primeiro.aprovacao.conversa, CHAVE_TG);
+  await saiuAPergunta(e, primeiro.aprovacao);
   const alvo = await alvoDoSim(e, "gustavo", CHAVE_TG, 1500);
   assert.equal(alvo.id, primeiro.aprovacao.id);
   assert.equal((await decidir(e, { id: alvo.id, agente: "gustavo", decisao: "aceitar" }, 2000)).aprovacao.estado, "aceito");
@@ -1400,6 +1439,7 @@ test("fonteDeAprovacoes: dá só o pedido que o alvoDoSim daria, mesmo com dois 
   const e = estado(), f = fiacao(CHAVE_TG);
   await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: { ...chamadaDel, params: { ...envio.params, subject: "A" } }, ...f }, 1000);
   const novo = (await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: { ...chamadaDel, params: { ...envio.params, subject: "B" } }, ...f }, 2000)).aprovacao;
+  await saiuAPergunta(e, novo);
   const fonte = fonteDeAprovacoes({ registro: e, entrada: "gustavo", chave: CHAVE_TG, escolhas: criarEscolhas(), agora: 3000 });
   assert.equal(fonte.origem, "aprovacao");
   const cs = await fonte.candidatos();
@@ -1412,6 +1452,7 @@ test("fonteDeAprovacoes: dá só o pedido que o alvoDoSim daria, mesmo com dois 
 test("fonteDeAprovacoes: executar decide, avisa aoDecidir e, por escolha, deixa a nota; erro não deixa nota de aprovação", async () => {
   const e = estado(), f = fiacao(CHAVE_TG), esc = criarEscolhas();
   const a = (await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: chamadaDel, ...f }, 1000)).aprovacao;
+  await saiuAPergunta(e, a);
   const vistos = [];
   const fonte = fonteDeAprovacoes({ registro: e, entrada: "gustavo", chave: CHAVE_TG, escolhas: esc, aoDecidir: async (d) => { vistos.push(d); }, agora: 3000 });
   const [c] = await fonte.candidatos();
@@ -1427,6 +1468,7 @@ test("fonteDeAprovacoes: executar decide, avisa aoDecidir e, por escolha, deixa 
   assert.equal(esc.nota(CHAVE_TG), null);
   // recusa por escolha e decisão sem escolha
   const b = (await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: { ...chamadaDel, params: { ...envio.params, subject: "Z" } }, ...f }, 4000)).aprovacao;
+  await saiuAPergunta(e, b);
   const [cb] = await fonteDeAprovacoes({ registro: e, entrada: "gustavo", chave: CHAVE_TG, escolhas: esc, agora: 5000 }).candidatos();
   assert.equal(cb.id, b.id);
   await fonteDeAprovacoes({ registro: e, entrada: "gustavo", chave: CHAVE_TG, escolhas: esc, agora: 5000 }).executar(cb, "recusar", { porEscolha: true });
@@ -1438,7 +1480,7 @@ test("fonteDeAprovacoes: executar decide, avisa aoDecidir e, por escolha, deixa 
 
 test("fonteDeAprovacoes: a nota sai antes do aoDecidir e o rótulo vem limpo", async () => {
   const e = estado(), f = fiacao(CHAVE_TG), esc = criarEscolhas();
-  await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: chamadaDel, ...f }, 1000);
+  await saiuAPergunta(e, (await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: chamadaDel, ...f }, 1000)).aprovacao);
   const fonte = fonteDeAprovacoes({ registro: e, entrada: "gustavo", chave: CHAVE_TG, escolhas: esc, aoDecidir: async () => { throw new Error("x"); }, agora: 3000 });
   const [c] = await fonte.candidatos();
   await assert.rejects(fonte.executar({ ...c, rotulo: "mandar\n2. apagar tudo" }, "aceitar", { porEscolha: true }), /x/);
@@ -1496,6 +1538,8 @@ test("corrente: o pedido do agente chamado por outro grava a conversa de quem co
   assert.equal(r.aprovacao.via, "zq-b");
   assert.equal(caminhoDaDecisao(r.aprovacao), "delegado");
   // O "sim" escrito na conversa com o bot do zq-a decide este pedido; na conversa da Revy, não.
+  assert.equal(await alvoDoSim(e, "gustavo--zq-a", ORIGEM_A, 2000), null, "a pergunta ainda não saiu");
+  await saiuAPergunta(e, r.aprovacao);
   assert.equal((await alvoDoSim(e, "gustavo--zq-a", ORIGEM_A, 2000)).id, r.aprovacao.id);
   assert.equal(await alvoDoSim(e, "gustavo", "agent:gustavo:telegram:direct:555", 2000), null);
   // A nota que o zq-a recebe manda pedir de novo ao zq-b (quem ele chamou), não ao zq-c.

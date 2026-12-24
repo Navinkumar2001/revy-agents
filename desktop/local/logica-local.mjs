@@ -2,16 +2,13 @@
 import { dirname, isAbsolute, join, win32 } from "node:path";
 import { bashDoMinGit } from "./caminhos.mjs";
 
-export const MIN_SENHA = 10; // o mesmo do painel (ops/pessoas/senha.mjs)
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // O formulário da primeira abertura. Devolve { ok, erros: { campo: frase } }.
-export function conferirPrimeiraAbertura({ nome, email, senha, confirmacao, pasta } = {}) {
+export function conferirPrimeiraAbertura({ nome, email, pasta } = {}) {
   const erros = {};
   if (!String(nome ?? "").trim()) erros.nome = "Diga seu nome: ele vai nos registros do Revy Agents.";
   if (!EMAIL.test(String(email ?? "").trim())) erros.email = "Confira o e-mail.";
-  if (String(senha ?? "").length < MIN_SENHA) erros.senha = `A senha precisa de pelo menos ${MIN_SENHA} caracteres.`;
-  else if (senha !== confirmacao) erros.confirmacao = "As duas senhas não batem.";
   const p = String(pasta ?? "").trim();
   if (!p || !(isAbsolute(p) || win32.isAbsolute(p))) erros.pasta = "Escolha uma pasta do computador.";
   return { ok: Object.keys(erros).length === 0, erros };

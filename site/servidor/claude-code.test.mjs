@@ -367,14 +367,14 @@ function navFalso() {
   return { escolhas, extra: { navegador: (c) => escolhas.get(c) ?? 'nenhum', listarNavegadores: async () => LISTA_NAV, escolherNavegador: ({ conversa, id }) => { if (!['nenhum', 'vps-playwright', 'pc-playwright'].includes(id)) throw Object.assign(new Error('Navegador desconhecido.'), { status: 400 }); escolhas.set(conversa, id); return { navegador: id }; } } };
 }
 
-test('/api/claude-code/estado?conversa= traz navegador e a lista com ok/motivo; colaborador recebe 403', async (t) => {
+test('/api/claude-code/estado?conversa= traz navegador e a lista com ok/motivo; quem deixou de ser dono recebe 401', async (t) => {
   const { escolhas, extra } = navFalso(); escolhas.set(CONVERSA, 'vps-playwright');
   const a = await subir(t, { ana: { dono: true } }, falsoCC(extra));
   const e = await (await a.get(`/api/claude-code/estado?conversa=${CONVERSA}`)).json();
   assert.equal(e.navegador, 'vps-playwright');
   assert.deepEqual(e.navegadores, LISTA_NAV);
   await writeFile(arquivoPessoas(a.raiz), JSON.stringify({ ana: {} }));
-  assert.equal((await a.get(`/api/claude-code/estado?conversa=${CONVERSA}`)).status, 403);
+  assert.equal((await a.get(`/api/claude-code/estado?conversa=${CONVERSA}`)).status, 401);
 });
 
 test('POST /api/claude-code/navegador: dono grava; valor estranho é 400 e não muda; sem CSRF é 403', async (t) => {
@@ -387,7 +387,7 @@ test('POST /api/claude-code/navegador: dono grava; valor estranho é 400 e não 
   const ruim = await a.post('/api/claude-code/navegador', { conversa: CONVERSA, navegador: 'firefox' });
   assert.equal(ruim.status, 400); assert.equal(escolhas.get(CONVERSA), 'vps-playwright');
   await writeFile(arquivoPessoas(a.raiz), JSON.stringify({ ana: {} }));
-  assert.equal((await a.post('/api/claude-code/navegador', { conversa: CONVERSA, navegador: 'nenhum' })).status, 403);
+  assert.equal((await a.post('/api/claude-code/navegador', { conversa: CONVERSA, navegador: 'nenhum' })).status, 401);
   assert.equal(escolhas.get(CONVERSA), 'vps-playwright');
 });
 
@@ -730,7 +730,7 @@ test('rota /api/claude-contas/limites: só com o módulo, só dono, valida a con
   assert.deepEqual(pedidas, ['trabalho']);
   assert.deepEqual(await r.json(), { janelas: { cincoHoras: { uso: 0.34, renovaEm: 1796630400000 } } });
   await writeFile(arquivoPessoas(a.raiz), JSON.stringify({ ana: {} }));
-  assert.equal((await a.post('/api/claude-contas/limites', { conta: 'trabalho' })).status, 403);
+  assert.equal((await a.post('/api/claude-contas/limites', { conta: 'trabalho' })).status, 401);
 });
 
 test('enviar numa conta: cria a pasta com o link projects antes de rodar (conta no registro sem pasta)', async (t) => {

@@ -69,10 +69,8 @@ async function abrir(t, { largura = 1440, altura = 900, quem = "ana", dados = se
   for (const f of ["index.html", "styles.css", "molde.json"]) writeFileSync(join(molde, f), "");
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const prints = criarPrints({ banco, raiz, gerarPrint, pastaDePrints: (agente) => join(raiz, "estado", "prints", agente) });
-  // Só dono define senha e entra: a bia entra como dona e deixa de ser logo depois, com a sessão aberta (como em prospeccao.test.mjs).
-  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: { dono: true } }));
+  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   definirSenha(raiz, "ana", "senha-da-ana-123");
-  definirSenha(raiz, "bia", "senha-da-bia-123");
   writeFileSync(arquivoAgentes(raiz), JSON.stringify({ agentes: { vendas: { nome: "Vendas", personagem: "prospeccao", faz: "Acha lojas e puxa conversa", instrucoes: "", contas: [], prospeccao: { modelo: "claude-code-deepseek" } } } }));
   const buscas = { async ultimas() { return []; }, async recuperar() { return 0; } };
   // O banco vai como a função preguiçosa de produção: conversas, aprovações e gastos o pedem assim.
@@ -82,7 +80,6 @@ async function abrir(t, { largura = 1440, altura = 900, quem = "ana", dados = se
   const url = `http://127.0.0.1:${s.address().port}`;
   const e = await fetch(url + "/entrar", { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ usuario: quem, senha: `senha-da-${quem}-123` }) });
   const [nome, valor] = e.headers.get("set-cookie").split(";")[0].split("=");
-  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: {} }));
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, locale: "pt-BR", reducedMotion: "reduce" });
   t.after(() => ctx.close());
@@ -193,13 +190,6 @@ test("texto hostil e longo: <b> fica como texto e o roteiro de 10 mil caracteres
   const altura = (await card.boundingBox()).height;
   assert.ok(altura < 560 * U, `cartão com ${altura}px`);
   assert.equal(await p.evaluate(() => { const n = document.querySelector(".cv-prop-nova"); return n.scrollHeight > n.clientHeight; }), true);
-});
-
-test("colaborador no chat do agente: nenhum cartão e nenhuma pendência vazada", sem, async (t) => {
-  const { p, estado } = await abrir(t, { quem: "bia" });
-  await p.waitForTimeout(500);
-  assert.equal(await p.locator(".cv-prop, .cv-props-topo").count(), 0);
-  assert.ok(estado.pendencias.every((s) => s === 403 || s === 404), `respostas: ${estado.pendencias}`);
 });
 
 // O nicho proposto nesta conversa, com o molde "moveis", e uma pergunta do agente que oferece aprovar pelo chat.

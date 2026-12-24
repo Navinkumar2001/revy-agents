@@ -5,7 +5,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { erro } from '../comum/util.mjs';
 import { nomeToolkit } from './composio.mjs';
-import { arquivoConexao, pastaConexoes } from "../comum/caminhos.mjs";
+import { arquivoConexao, NOMES_DO_PAINEL, pastaConexoes } from "../comum/caminhos.mjs";
+import { buscaPublica } from "../comum/endereco-publico.mjs";
 
 const REGISTRO = 'https://registry.modelcontextprotocol.io/v0/servers';
 const INTERMEDIARIOS = ['smithery.ai', 'pipeworx.io', 'usefulapi.com', 'mcp.ai', 'composio.dev', 'zapier.com', 'pipedream.com', 'apify.com'];
@@ -25,7 +26,8 @@ export function filtrarRegistro(servidores, digitado) {
     if (!remoto) continue;
     vistos.add(s.name);
     const icone = (s.icons ?? []).find(i => /^https:\/\/.+\.(svg|png)(\?.*)?$/i.test(i?.src ?? '') || /^image\/(svg\+xml|png)$/.test(i?.mimeType ?? ''))?.src;
-    achados.push({ id: ['app_', ''][+!/^(composio|brain|timesheet|playwright|whatsapp)/.test(dominio.split('.')[0].replace(/[^a-z0-9]/g, '_'))] + dominio.split('.')[0].replace(/[^a-z0-9]/g, '_'), nome: s.title ?? dominio.split('.')[0].replace(/^./, c => c.toUpperCase()), url: remoto.url, dominio, ...(icone && /^https:/.test(icone) ? { icone } : {}) });
+    const base = dominio.split('.')[0].replace(/[^a-z0-9]/g, '_'), nosso = /^(composio|brain|timesheet|playwright|whatsapp)/.test(base) || NOMES_DO_PAINEL.has(base);
+    achados.push({ id: (nosso ? 'app_' : '') + base, nome: s.title ?? dominio.split('.')[0].replace(/^./, c => c.toUpperCase()), url: remoto.url, dominio, ...(icone && /^https:/.test(icone) ? { icone } : {}) });
   }
   return achados.sort((a, b) => (limpo(b.dominio.split('.')[0]) === alvo) - (limpo(a.dominio.split('.')[0]) === alvo))[0] ?? null;
 }
@@ -82,8 +84,9 @@ export async function conectarNaComposio({ toolkit, chamar, apelido }) {
 const MAX = 200_000, TIPOS = [[/^image\/svg\+xml/, 'svg'], [/^image\/png/, 'png'], [/^image\/(x-icon|vnd\.microsoft\.icon)/, 'ico']];
 export const pastaFontes = raiz => join(raiz, 'estado', 'marcas', 'fontes');
 export const marcaDaFonte = (raiz, id) => /^[a-z][a-z0-9_]{0,40}$/.test(id) ? ['svg', 'png', 'ico'].filter(e => existsSync(join(pastaFontes(raiz), `${id}.${e}`))).map(e => `/marcas/fontes/${id}.${e}`)[0] : undefined;
-export async function baixarMarcaFonte({ raiz, id, icone, dominio, buscar = fetch }) {
+export async function baixarMarcaFonte({ raiz, id, icone, dominio, buscar: pedir }) {
   if (marcaDaFonte(raiz, id)) return marcaDaFonte(raiz, id);
+  const buscar = buscaPublica({ buscar: pedir });
   const candidatos = [icone];
   try {
     const html = await (await buscar(`https://${dominio}/`, { signal: AbortSignal.timeout(5000) })).text();

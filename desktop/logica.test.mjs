@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, calarAviso, conversaDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, ficaNaJanela, destinoDeJanelaNova, guardarNavegacao, permissaoDaPagina, agenteSemElectron, enderecoDoAviso, calarAviso, conversaDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao } from "./logica.mjs";
 
 test("endereço digitado vira a origem do painel, só https fora do computador", () => {
   assert.equal(normalizarEndereco("painel.exemplo.com.br"), "https://painel.exemplo.com.br");
@@ -41,6 +41,31 @@ test("janela nova: do painel fica no app, de fora abre no navegador, o resto nã
   assert.equal(destinoDeJanelaNova("ms-settings:privacy", origem), "nada");
 });
 
+test("toda janela do app: página de fora vai para o navegador, e endereço de programa do computador não abre", () => {
+  const origem = "https://painel.exemplo.com.br", fora = [], ouvintes = {};
+  let novaJanela;
+  guardarNavegacao({ on: (nome, fn) => { ouvintes[nome] = fn; }, setWindowOpenHandler: (fn) => { novaJanela = fn; } }, { origem: () => origem, abrirFora: (u) => fora.push(u), janelaNova: { x: 1 } });
+  const navegar = (alvo) => { let barrou = false; ouvintes["will-navigate"]({ preventDefault: () => { barrou = true; } }, alvo); return barrou; };
+  assert.equal(navegar(`${origem}/quadro`), false);
+  assert.equal(navegar("https://accounts.google.com/o/oauth2/auth"), false);
+  assert.equal(navegar("https://outro.exemplo.com.br/"), true);
+  for (const alvo of ["ms-settings:privacy", "search-ms:query=x", "vscode://file/c:/x"]) assert.equal(navegar(alvo), true, alvo);
+  assert.deepEqual(fora, ["https://outro.exemplo.com.br/"]);
+  assert.deepEqual(novaJanela({ url: `${origem}/design.html` }), { action: "allow", overrideBrowserWindowOptions: { x: 1 } });
+  assert.deepEqual(novaJanela({ url: "ms-settings:privacy" }), { action: "deny" });
+  assert.equal(fora.length, 1);
+});
+
+test("microfone e avisos só para o painel; programa do computador para ninguém", () => {
+  const origem = "http://127.0.0.1:8787", painel = { url: `${origem}/conversa`, principal: true };
+  assert.equal(permissaoDaPagina("media", painel, origem), true);
+  assert.equal(permissaoDaPagina("notifications", painel, origem), true);
+  assert.equal(permissaoDaPagina("openExternal", painel, origem), false);
+  assert.equal(permissaoDaPagina("media", { ...painel, principal: false }, origem), false);
+  assert.equal(permissaoDaPagina("media", { url: "https://github.com/x", principal: true }, origem), false);
+  assert.equal(permissaoDaPagina("media", painel, null), false);
+});
+
 test("o user agent sai sem a marca do Electron", () => {
   const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Revy/0.1.0 Chrome/142.0.0.0 Electron/45.8.2 Safari/537.36";
   assert.equal(agenteSemElectron(ua), "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36");
@@ -76,8 +101,8 @@ test("ponto da busca de avisos só anda com número do servidor", () => {
 });
 
 test("abrir no navegador: só o painel local, com a porta, sem nada além da origem", () => {
-  assert.equal(enderecoNoNavegador("http://127.0.0.1:8787"), "http://127.0.0.1:8787/conversa");
-  assert.equal(enderecoNoNavegador("http://127.0.0.1:41234"), "http://127.0.0.1:41234/conversa");
+  assert.equal(enderecoNoNavegador("http://127.0.0.1:8787", "b1"), "http://127.0.0.1:8787/entrar/bilhete#b1");
+  assert.equal(enderecoNoNavegador("http://127.0.0.1:41234", "b2"), "http://127.0.0.1:41234/entrar/bilhete#b2");
   assert.equal(enderecoNoNavegador("http://127.0.0.1"), null);
   assert.equal(enderecoNoNavegador("http://127.0.0.1:0"), null);
   assert.equal(enderecoNoNavegador("http://127.0.0.1:70000"), null);

@@ -51,6 +51,6 @@ export async function pedir(rota, corpo = {}) {
   const r = await fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': await csrfDaRede() }, body: JSON.stringify(corpo) });
   if (r.status === 401) throw sair();
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(j.erro || tx('Não foi possível salvar. Tente de novo.')), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(j.erro || tx('Não foi possível salvar. Tente de novo.')), { status: r.status, codigo: j.codigo });
   return j;
 }

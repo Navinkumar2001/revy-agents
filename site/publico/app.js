@@ -7,6 +7,7 @@ import { criarLigarApp } from './ligar-app.mjs';
 import { criarContasDoApp } from './contas-app.mjs';
 import { avatarHtml, ajustarAvatares } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
+import { ocupar } from './espera.mjs';
 import { pegarRapido } from './pegar-rapido.mjs';
 import { CIDADE, FUSO } from './fuso.mjs';
 
@@ -152,11 +153,13 @@ function liberarNaRotina(item) {
   caixa.append(elemento('p',tx('Estas ações já tiveram cinco execuções aprovadas. Liberadas, rodam sem pedir "sim".')));
   for(const tool of item.liberar) {
     const b=elemento('button',tx('Liberar ')+tool,'acao');b.type='button';
-    b.onclick=async()=>{
+    b.onclick=()=>{
       if(!b.dataset.confirmar){b.dataset.confirmar='1';b.textContent=tx('Confirmar: ')+tool+tx(' sem "sim"');b.classList.add('pri');return;}
-      b.disabled=true;msg.textContent='';
-      try{await api('/api/rotinas/liberar',{id:item.id,tool});await atualizar();}
-      catch(e){msg.textContent=e.message||tx('Não foi possível liberar.');b.disabled=false;}
+      msg.textContent='';
+      ocupar(b,tx('Liberando…'),async()=>{
+        try{await api('/api/rotinas/liberar',{id:item.id,tool});await atualizar();}
+        catch(e){msg.textContent=e.message||tx('Não foi possível liberar.');}
+      });
     };
     caixa.append(b);
   }
@@ -320,14 +323,17 @@ function painelLiberar(p,nome) {
   rot.append(tx('Teto de todo dia: US$'),campo);
   const salvar=elemento('button',tx('Mudar teto'),'acao');salvar.type='button';
   const nao=elemento('button',tx('Cancelar'),'acao fantasma');nao.type='button';nao.onclick=()=>{liberando=null;renderSecao(false);};
-  const pedir=async(modo,usd)=>{
+  const pedir=async(botao,modo,usd)=>{
     if(!(usd>0&&usd<=1000)){msg.textContent=tx('Use um valor entre 0,01 e 1000.');return;}
-    hoje.disabled=salvar.disabled=true;msg.textContent='';
-    try{await api('/api/consumo/liberar',{pessoa:p.id,modo,usd});liberando=null;await atualizar();}
-    catch(e){msg.textContent=e.message||tx('Não foi possível liberar.');hoje.disabled=salvar.disabled=false;}
+    const outro=botao===hoje?salvar:hoje;msg.textContent='';
+    await ocupar(botao,tx('Liberando…'),async()=>{
+      outro.disabled=true;
+      try{await api('/api/consumo/liberar',{pessoa:p.id,modo,usd});liberando=null;await atualizar();}
+      catch(e){msg.textContent=e.message||tx('Não foi possível liberar.');outro.disabled=false;}
+    });
   };
-  hoje.onclick=()=>pedir('hoje',0.5);
-  salvar.onclick=()=>pedir('teto',Number(tetoDigitado.replace(',','.')));
+  hoje.onclick=()=>pedir(hoje,'hoje',0.5);
+  salvar.onclick=()=>pedir(salvar,'teto',Number(tetoDigitado.replace(',','.')));
   campo.onkeydown=e=>{if(e.key==='Enter')salvar.click();if(e.key==='Escape')nao.click();};
   const linha=elemento('div',undefined,'cp-linha');linha.append(rot,salvar);
   caixa.append(hoje,linha,msg,nao);return caixa;
@@ -489,7 +495,7 @@ async function receber(resposta) {
     $('erro').hidden=true;
     $('atualizacao').textContent=tx('Atualizado às ')+new Intl.DateTimeFormat(locale,{timeZone:FUSO,hour:'2-digit',minute:'2-digit'}).format(new Date(estado.atualizadoEm));
 }
-$('atualizar').addEventListener('click',()=>atualizar());
+$('atualizar').addEventListener('click',()=>ocupar($('atualizar'),tx('Atualizando…'),atualizar));
 $('limpar').addEventListener('click',()=>limparSelecao());
 $('fechar-painel').addEventListener('click',()=>abrirSecao(null));
 // No trilho as seções são links (/#skills): aqui abrem sem sair da página; Conversa navega.

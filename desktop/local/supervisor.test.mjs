@@ -189,3 +189,14 @@ test("periódico com condição: a rodada só abre quando ela diz sim, e erro ne
   await r.avancar(1000);
   assert.equal(p.abertos.length, 1);
 });
+
+test("enviar: a linha vai para o processo de agora; sem ninguém de pé, diz que não foi", async () => {
+  const p = processos(), r = relogio(), linhas = [];
+  const iniciar = (nome) => Object.assign(p.iniciar(nome), { stdin: { writable: true, write: (l) => linhas.push([p.abertos.length, l]) } });
+  const s = criarSupervisor({ servicos: [{ nome: "painel", sempre: true }], iniciar, matar: p.matar, relogio: r });
+  assert.equal(s.enviar("painel", "a"), false); assert.equal(s.enviar("outro", "a"), false);
+  s.ligar(); assert.equal(s.enviar("painel", "b"), true);
+  p.sair(p.abertos[0], 1); assert.equal(s.enviar("painel", "c"), false);
+  await r.avancar(1000); assert.equal(s.enviar("painel", "d"), true);
+  assert.deepEqual(linhas, [[1, "b\n"], [2, "d\n"]]);
+});

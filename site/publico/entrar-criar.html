@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Criar conta · Revy Agents</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/icone-apple.png">
+<meta name="theme-color" content="#0A0A0A">
+<link rel="stylesheet" href="/entrar.css">
+<script src="/entrar.js" defer></script>
+</head>
+<body>
+<section class="cena">
+<div class="marca"><svg class="logotipo" viewBox="0 0 165 60" role="img" aria-label="Revy"><g transform="translate(0 43.2) scale(.072)"><path d="M60 -60V-330A190 190 0 0 1 250 -520" fill="none" stroke="currentColor" stroke-width="120" stroke-linecap="round"/><circle cx="440" cy="-520" r="70" fill="currentColor"/><path transform="translate(530 0)" fill="currentColor" d="M324 19Q254 19 200.5 -5.0Q147 -29 111.5 -69.5Q76 -110 57.5 -160.5Q39 -211 39 -264V-284Q39 -339 57.5 -389.5Q76 -440 111.0 -480.0Q146 -520 198.5 -543.5Q251 -567 318 -567Q406 -567 466.5 -527.5Q527 -488 559.0 -424.5Q591 -361 591 -286V-232H106V-323H494L442 -281Q442 -330 428.0 -365.0Q414 -400 386.5 -418.5Q359 -437 318 -437Q276 -437 247.0 -418.0Q218 -399 203.0 -362.5Q188 -326 188 -273Q188 -224 202.0 -187.5Q216 -151 246.0 -131.0Q276 -111 324 -111Q368 -111 396.0 -128.0Q424 -145 434 -170H581Q569 -115 534.0 -72.0Q499 -29 446.0 -5.0Q393 19 324 19Z M773.0 0 609.0 -548H774.0L928.0 0ZM823.0 0V-133H984.0V0ZM882.0 0 1015.0 -548H1169.0L1027.0 0Z M1228.0 217V81H1342.0Q1368.0 81 1386.0 74.5Q1404.0 68 1415.0 53.0Q1426.0 38 1433.0 12L1568.0 -548H1720.0L1567.0 44Q1551.0 108 1522.5 146.0Q1494.0 184 1446.5 200.5Q1399.0 217 1326.0 217ZM1400.0 -12V-137H1516.0V-12ZM1334.0 -12 1166.0 -548H1327.0L1486.0 -12Z"/></g></svg><b>agents</b></div>
+<p class="frase">Seu time já está trabalhando.</p>
+<span class="sol"></span><img src="/personagens/ideias.png" alt="" width="512" height="512">
+</section>
+<main class="lado">
+<div class="passo">
+<h1>Criar conta</h1>
+<form method="post" action="/entrar/criar">
+<label for="codigo">Código de instalação</label>
+<input id="codigo" name="codigo" autocomplete="off" autocapitalize="characters" spellcheck="false" required autofocus>
+<label for="usuario">Email ou usuário</label>
+<input id="usuario" name="usuario" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+<label for="senha">Senha</label>
+<div class="com-ver"><input id="senha" name="senha" type="password" autocomplete="new-password" placeholder="10 caracteres ou mais" required><button type="button" class="ver" aria-pressed="false" aria-controls="senha" aria-label="Mostrar a senha" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="risco" d="m4 4 16 16"/></svg></button></div>
+<!--erro-->
+<button type="submit" class="acao"><span>Criar conta</span><span hidden>Criando…</span></button>
+</form>
+</div>
+<nav class="idiomas" aria-label="Idioma"><a href="/entrar/criar?idioma=en" lang="en" hreflang="en">English</a><a href="/entrar/criar?idioma=pt" lang="pt-BR" hreflang="pt-BR">Português</a></nav>
+</main>
+</body>
+</html>

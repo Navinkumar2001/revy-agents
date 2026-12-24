@@ -8,8 +8,8 @@ export COMPOSE_FILE=compose.yml REVY_PORTA="${CONFERIR_PORTA:-8898}" REVY_DONO=t
 
 fim() {
   status=$?
-  # A senha é a desta instalação, que some aqui, mas não precisa ficar no registro público.
-  if [ "$status" != 0 ]; then docker compose logs --no-color --tail 200 | grep -vE 'senha:|password:' || true; fi
+  # O endereço que abre o painel é o desta instalação, que some aqui, mas não precisa ficar no registro público.
+  if [ "$status" != 0 ]; then docker compose logs --no-color --tail 200 | grep -vE 'senha:|password:|/entrar/' || true; fi
   docker compose down -v --timeout 45 > /dev/null 2>&1 || true
   exit "$status"
 }

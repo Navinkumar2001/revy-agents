@@ -5,6 +5,7 @@
 // migrações → serviços. Ordem de descida: serviços (e os soltos da árvore) → banco, sempre por último: os serviços escrevem
 // nele até sair.
 import { spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -61,13 +62,26 @@ export function rodarTarefa(passo, pedido, { node, env, aoProgresso = () => {} }
 const doMotor = (motor, rel) => import(pathToFileURL(join(motor, ...rel.split("/"))).href);
 
 // Mata a árvore do processo (bash → openclaw → filhos): no Windows só o taskkill /T pega os netos.
-function matarArvore(p) {
+export function matarArvore(p) {
   return new Promise((ok) => {
     if (p.exitCode !== null) return ok();
     const t = spawn("taskkill", ["/PID", String(p.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
     t.on("exit", () => ok());
     t.on("error", () => { try { p.kill(); } catch { /* já saiu */ } ok(); });
   });
+}
+
+// Um serviço do motor como filho do app. O painel fica com a entrada padrão aberta: é por ela que recebe os bilhetes.
+export function abrirServico(nome, { node, motor, workspace, env }) {
+  const [cmd, args] = comandoDoServico(nome, { node, motor, workspace });
+  const filho = spawn(cmd, args, { cwd: workspace, env, stdio: [nome === "painel" ? "pipe" : "ignore", "ignore", "ignore"], windowsHide: true });
+  filho.stdin?.on("error", () => {}); // caiu com uma linha no caminho: o próximo bilhete vai para o painel novo
+  return filho;
+}
+export function novoBilhete(supervisor) {
+  const bilhete = randomBytes(32).toString("base64url");
+  supervisor?.enviar("painel", JSON.stringify({ bilhete: createHash("sha256").update(bilhete).digest("hex") }));
+  return bilhete;
 }
 
 const taskkill = (pid) => new Promise((r) => spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("exit", r).on("error", r));
@@ -251,10 +265,7 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
     aoProgresso({ passo: "servicos", texto: "Abrindo o painel" });
     const envDosFilhos = ambiente();
     supervisor = criarSupervisor({
-      iniciar: (nome) => {
-        const [cmd, args] = comandoDoServico(nome, { node, motor, workspace: ws });
-        return spawn(cmd, args, { cwd: ws, env: envDosFilhos, stdio: "ignore", windowsHide: true });
-      },
+      iniciar: (nome) => abrirServico(nome, { node, motor, workspace: ws, env: envDosFilhos }),
       matar: matarArvore,
       log: (l) => log(`servico ${l}`),
     });
@@ -277,12 +288,15 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
     get supervisor() { return supervisor; },
     ambiente,
 
-    // Primeira abertura: o workspace com dono, senha e identidade do git. Pode rodar de novo (completa o que falta).
+    // Um bilhete de entrada (site/servidor/bilhete.mjs): abre o painel uma vez, por 60 s. O painel recebe só o hash.
+    bilhete: () => novoBilhete(supervisor),
+
+    // Primeira abertura: o workspace com dono e identidade do git, sem senha. Pode rodar de novo (completa o que falta).
     // `acessoCompleto`: a escolha da tela (terminal no cliente.json); pode mudar depois pelo menu (acesso).
-    async preparar({ workspace: ws, nome, email, senha, acessoCompleto = false }, aoProgresso) {
+    async preparar({ workspace: ws, nome, email, acessoCompleto = false }, aoProgresso) {
       prepararNode();
       workspace = ws;
-      const r = await tarefa("workspace", { workspace: ws, nome, email, senha }, aoProgresso);
+      const r = await tarefa("workspace", { workspace: ws, nome, email }, aoProgresso);
       gravarAcesso(ws, acessoCompleto);
       return r;
     },

@@ -4,7 +4,7 @@ const pegarRapido = (...a) => import('/pegar-rapido.mjs').then((m) => m.pegarRap
 // Chamadas das telas Novo agente e Configurar. `erro.status` leva o código; a mensagem é a do servidor.
 async function ler(r) {
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(d.erro || tx('Não foi possível concluir.')), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(d.erro || tx('Não foi possível concluir.')), { status: r.status, codigo: d.codigo });
   return d;
 }
 const semResposta = () => { throw Object.assign(new Error(tx('O painel não respondeu.')), { status: 0 }); };

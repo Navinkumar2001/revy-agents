@@ -57,6 +57,14 @@ test("os comandos da imagem executam mesmo se o commit perdeu a permissão (feit
   for (const linha of ler("Dockerfile").match(/^COPY .* \/usr\/local\/bin\/$/gm)) assert.match(linha, /--chmod=755/);
 });
 
+test("o root do container não roda nada que um agente possa mudar", () => {
+  const imagem = ler("Dockerfile"), comando = ler("ops/docker/revy");
+  assert.match(imagem, /^COPY ops\/docker\/entrar\.mjs \/var\/lib\/revy\/$/m); assert.doesNotMatch(imagem, /chown[^\n]*\/var\/lib\/revy/);
+  assert.match(comando, /if \[ "\$1" = entrar \]; then shift; exec node \/var\/lib\/revy\/entrar\.mjs "\$@"; fi/);
+  // Só módulos do Node: um import de /app traria código que o usuário dos agentes grava.
+  for (const [, de] of ler("ops/docker/entrar.mjs").matchAll(/^import .* from "([^"]+)";$/gm)) assert.match(de, /^node:/);
+});
+
 test("segredos e testes ficam fora da imagem", () => {
   const fora = ler(".dockerignore").split("\n");
   for (const p of [".git", "**/.env", "**/.env.*", "estado", "**/*.pem", "**/*.key", "**/*.test.mjs"]) assert.ok(fora.includes(p), p);

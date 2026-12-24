@@ -308,6 +308,11 @@ html{background:var(--bg)}
 .anel-ponto{fill:var(--text)}
 .anel-gira{transform-box:view-box;transform-origin:50% 50%;animation:anel-gira 1.15s linear infinite}
 @keyframes anel-gira{to{transform:rotate(1turn)}}
+/* Botão esperando (ocupar, em espera.mjs): o anel na cor do texto do próprio botão. */
+button[aria-busy=true]:has(>.anel){display:inline-flex;align-items:center;justify-content:center;gap:8px;opacity:1;cursor:progress}
+button[aria-busy=true]>.anel .anel-trilha{stroke:currentColor;stroke-width:4;opacity:.25}
+button[aria-busy=true]>.anel .anel-arco{stroke:currentColor;stroke-width:4}
+button[aria-busy=true]>.anel .anel-ponto{fill:currentColor}
 .aguarde{display:flex;align-items:flex-start;gap:12px}
 .aguarde:empty{display:none}
 .aguarde-txt{display:grid;gap:2px;min-width:0}

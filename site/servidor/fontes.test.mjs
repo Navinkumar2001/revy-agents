@@ -466,3 +466,17 @@ test('catálogo: "Conectar" entra direto pelo id do app da lista, sem busca; app
   await assert.rejects(fontes.entrar({ id: 'naoexiste', catalogo: true }), /saiu do catálogo/);
   await assert.rejects(fontes.entrar({ id: '../x', catalogo: true }), /saiu do catálogo/);
 });
+
+test('fontes: o app conectado não toma o arquivo do painel que mora na mesma pasta', async t => {
+  const raiz = await mkdtemp(join(tmpdir(), 'fontes-nome-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
+  await mkdir(join(raiz, relativo.conexoes), { recursive: true });
+  const { criarFontes } = await import('./fontes.mjs');
+  // Servidor sem login: entrar já grava a conexão.
+  const fontes = criarFontes({ raiz, env: {}, buscar: async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }) });
+  for (const id of ['senhas', 'conta', 'vapid', 'aparelhos', 'navegador']) {
+    const arquivo = join(raiz, relativo.conexoes, `${id}.json`); await writeFile(arquivo, '{"do":"painel"}');
+    await assert.rejects(fontes.entrar({ id, nome: 'App', url: 'https://app.exemplo.com/mcp' }), { status: 400 }, id);
+    for (const acao of ['remover', 'descartar']) await assert.rejects(async () => fontes[acao]({ id }), { status: 400 }, `${acao} ${id}`);
+    assert.equal(await readFile(arquivo, 'utf8'), '{"do":"painel"}', id);
+  }
+});

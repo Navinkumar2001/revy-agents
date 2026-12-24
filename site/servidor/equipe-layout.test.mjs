@@ -19,7 +19,7 @@ test.after(async () => { await navegador?.close(); });
 // Sem `conversas`, o servidor leria o banco de verdade da máquina (a última mensagem real); aqui ele é o "sem banco".
 delete process.env.BRAIN_DB_URL;
 
-async function subir(t, { marcas = false, dono = true, largura = 1280, altura = 900, rotas, semear, agentes, conversas, escuro = false, modulos, esperar = '.equipe .eq-link' } = {}) {
+async function subir(t, { marcas = false, largura = 1280, altura = 900, rotas, semear, agentes, conversas, escuro = false, modulos, esperar = '.equipe .eq-link' } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'equipe-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
@@ -36,7 +36,6 @@ async function subir(t, { marcas = false, dono = true, largura = 1280, altura = 
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
-  if (!dono) await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: {} })); // rebaixada depois de entrar
   const [nome, valor] = entrada.headers.get('set-cookie').split(';')[0].split('=');
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await navegador.newContext({ viewport: { width: largura, height: altura } }); t.after(async () => { await ctx.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
@@ -83,26 +82,11 @@ test('dono: cada linha tem o botão Configurar, visível, focável e que leva a 
   assert.equal(await p.locator('h1#t-config').textContent(), 'Configurar Revy');
 });
 
-test('colaborador: sem botão Configurar', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, { dono: false });
-  assert.equal(await p.locator('.eq-config').count(), 0);
-});
-
 test('celular 390x844: sem rolagem lateral, o que espera você logo abaixo da Revy e a lista depois', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { ...comItens, largura: 390, altura: 844 });
   const c = await p.evaluate(() => ({ rolagem: document.documentElement.scrollWidth - innerWidth, revy: document.querySelector('.eq-revy').getBoundingClientRect().bottom, topo: document.querySelector('.lado-espera').getBoundingClientRect().top, fundo: document.querySelector('.lado-espera').getBoundingClientRect().bottom, lista: document.querySelector('#equipe').getBoundingClientRect().top }));
   assert.ok(c.rolagem <= 0, 'sem rolagem lateral');
   assert.ok(c.topo >= c.revy - 1 && c.lista > c.fundo, `Revy (${c.revy}), espera (${c.topo} a ${c.fundo}), lista (${c.lista})`);
-});
-
-test('colaborador: só a linha da Revy, sem "+" nem engrenagem', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, { dono: false });
-  assert.equal(await p.locator('.equipe a.eq-link').count(), 1);
-  assert.equal(await p.locator('.eq-link').first().getAttribute('href'), '/conversa?agente=revy');
-  assert.equal(await p.locator('.eq-link .eq-previa').textContent(), 'Seu agente do dia a dia: lembretes, anotações e qualquer pedido.');
-  assert.equal(await p.locator('#novo-agente').isHidden(), true);
-  assert.equal(await p.getByRole('link', { name: 'Novo agente' }).count(), 0);
-  assert.equal(await p.locator('.eq-grupo').count(), 0);
 });
 
 test('aside: pedido pendente com Aceitar/Recusar/Abrir conversa, .eq-cracha na linha; decidir tira a linha', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -289,6 +273,30 @@ test('decisão que falha: a linha fica, os botões voltam e o erro aparece', { s
   assert.equal(await p.locator('#espera .aviso button[data-d=aceitar]').isDisabled(), false);
 });
 
+test('decidir mostra o anel no botão até o servidor responder, e o clique duplo manda uma vez só', { skip: !CHROME, timeout: 60000 }, async t => {
+  const comum = { id: 'ap3', agente: 'financas', caminho: 'telegram', titulo: 'Pagar?', criado: Date.now() - 60000, expira: Date.now() + 3600000 };
+  const review = { ...comum, id: 'ap4', tipo: 'review', titulo: 'x', detalhes: [['PR', '#1 de ana']], review: { corpo: 'Olhei.', comentarios: [] } };
+  let soltar, posts = 0;
+  const p = await subir(t, { rotas: async ctx => {
+    await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [comum, review] } }));
+    await ctx.route('**/api/aprovacoes/decidir', async r => { posts++; await new Promise(ok => { soltar = ok; }); await r.fulfill({ status: 409, json: { erro: 'Não deu.' } }); });
+  } });
+  const linha = p.locator('#espera .aviso').first(), b = linha.locator('button[data-d=aceitar]');
+  await b.click();
+  await linha.locator('button[aria-busy=true] .anel').waitFor();
+  assert.equal(await b.isDisabled(), true); assert.equal(await linha.locator('button[data-d=recusar]').isDisabled(), true);
+  await b.click({ force: true }).catch(() => {});
+  soltar(); await linha.locator('.erro').waitFor();
+  await p.waitForFunction(() => !document.querySelector('#espera [aria-busy=true]'));
+  assert.equal(await b.textContent(), 'Aceitar'); assert.equal(await b.isDisabled(), false); assert.equal(posts, 1);
+
+  const doReview = p.locator('#espera .aviso').nth(1);
+  await doReview.locator('button[data-ver]').click();
+  await p.locator('dialog[open] .rev-pop-pri').click();
+  await doReview.locator('button[data-ver][aria-busy=true] .anel').waitFor();
+  soltar(); await doReview.locator('.erro').waitFor(); assert.equal(posts, 2);
+});
+
 test('aside: pedido feito na conversa do painel leva à conversa em vez de decidir por POST', { skip: !CHROME, timeout: 60000 }, async t => {
   let posts = 0;
   const pedido = { id: 'ap3', agente: 'financas', caminho: 'painel', sessao: 'sess-9', titulo: 'Pagar?', criado: Date.now() - 60000, expira: Date.now() + 3600000 };
@@ -347,15 +355,6 @@ test('aside: pedido de colaborador para agente apagado diz "Agente apagado"', { 
   const pedido = { id: 'ap8', agente: 'sumiu', pessoa: 'ana', aprovador: 'gustavo', caminho: 'telegram', titulo: 'X?', criado: Date.now(), expira: Date.now() + 3600000 };
   const p = await subir(t, { rotas: async ctx => { await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [pedido] } })); } });
   assert.equal(await p.locator('#espera .aviso p').textContent(), 'Ana pediu pelo Agente apagado: X?');
-});
-
-test('colaborador: o próprio pedido mostra "Esperando Marta decidir" (o nome, não o id) e nenhum botão', { skip: !CHROME, timeout: 60000 }, async t => {
-  const pedido = { id: 'ap7', agente: 'revy', pessoa: 'ana', aprovador: 'dono-1', aprovadorNome: 'Marta', caminho: 'telegram', titulo: 'Enviar?', criado: Date.now(), expira: Date.now() + 3600000 };
-  const p = await subir(t, { dono: false, rotas: async ctx => { await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [pedido] } })); } });
-  const linha = p.locator('#espera .aviso');
-  assert.match(await linha.textContent(), /Esperando Marta decidir/);
-  assert.doesNotMatch(await linha.textContent(), /dono-1/);
-  assert.equal(await linha.locator('button').count(), 0);
 });
 
 test('Esperando você: card do Desenvolvedor vira "Aprovar spec: <título>" com link para a conversa, sem HTML do título', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -542,7 +541,7 @@ for (const [largura, altura] of [[1440, 900], [1920, 1080], [390, 844]]) for (co
 }
 
 for (const largura of [1440, 390]) for (const [arquivo, opcoes] of [
-  ['sem-agentes', { agentes: {} }], ['colaborador', { dono: false }],
+  ['sem-agentes', { agentes: {} }],
   ['erro', { rotas: (ctx) => ctx.route((u) => u.pathname === '/api/agentes', r => r.fulfill({ status: 500, json: { erro: 'x' } })) }],
   ['carregando', { esperar: '.osso-tela', rotas: (ctx) => ctx.route((u) => u.pathname === '/api/agentes', () => {}) }],
 ]) test(`foto ${arquivo}-${largura}`, { skip: !CHROME || !process.env.FOTOS, timeout: 60000 }, async t => {
@@ -653,11 +652,6 @@ test('dono sem outros agentes: a lista convida a criar o primeiro', { skip: !CHR
   assert.equal(await p.locator('#novo-agente').isHidden(), true, 'um botão só para a mesma coisa');
   assert.equal(await p.locator('#equipe .eq-item').count(), 0);
   assert.ok((await criar.boundingBox()).height >= 52);
-});
-
-test('colaborador: sem convite para criar agente', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, { dono: false });
-  assert.equal(await p.locator('.eq-criar').count(), 0);
 });
 
 test('erro ao ler a equipe: a Revy fica, a lista diz o que houve e oferece tentar de novo', { skip: !CHROME, timeout: 60000 }, async t => {

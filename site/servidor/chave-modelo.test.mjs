@@ -135,12 +135,12 @@ test('rota: sem sessão 401, sem CSRF ou CSRF errado 403, chave ruim 400; nada v
   assert.equal(await readFile(join(raiz, '.env'), 'utf8'), ENV_ANTES);
 });
 
-test('rota: quem não é dono leva 403 e nada muda', async t => {
+test('rota: quem deixou de ser dono leva 401 e nada muda', async t => {
   const raiz = await fixture(t); const { vistos, entrar } = await subir(t, raiz);
   const ana = await entrar('ana', 'senha-da-ana-123');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
   const r = await ana.post({ provedor: 'deepseek', chave: CHAVE });
-  assert.equal(r.status, 403); assert.ok(!(await r.text()).includes(CHAVE));
+  assert.equal(r.status, 401); assert.ok(!(await r.text()).includes(CHAVE));
   assert.deepEqual(vistos, []); assert.equal(await readFile(join(raiz, '.env'), 'utf8'), ENV_ANTES);
 });
 

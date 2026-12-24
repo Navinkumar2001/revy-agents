@@ -79,10 +79,10 @@ Either one gets you started. Composio and GitHub, the other two steps in Setting
 git clone https://github.com/gacherubini/revy.git revy
 cd revy
 docker compose up -d           # the first time builds the image: about 5 minutes
-docker compose logs -f revy    # address, username and the initial password. Ctrl+C leaves the log
+docker compose logs -f revy    # the address that opens the dashboard. Ctrl+C leaves the log
 ```
 
-Open http://localhost:8787, sign in and connect the model in **Settings**.
+Open the address in the line `to sign in, open:` and connect the model in **Settings**. There is no password on your computer.
 
 ### Try it with made-up data
 
@@ -110,7 +110,10 @@ the system warns you the first time.
 | Mac | Use Docker for now; the app is being tested | Yes |
 | Linux | Use Docker | Use the browser |
 
-Updating, backups, a VPS and your own domain with HTTPS are in [docs/en/docker.md](docs/en/docker.md). To install straight on
+To keep it on all the time, one line installs it on a new Ubuntu server, with HTTPS: [docs/en/instalar.md](docs/en/instalar.md) has
+the three ways to run it, with prices.
+
+Updating, backups, a VPS by hand and your own domain with HTTPS are in [docs/en/docker.md](docs/en/docker.md). To install straight on
 your computer, point your code agent at [docs/en/install.md](docs/en/install.md) (in Portuguese, [INSTALAR.md](INSTALAR.md)).
 
 ## How it works

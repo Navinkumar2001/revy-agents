@@ -175,7 +175,7 @@ test("M3: dinheiro, acesso e apagar em outros apps e línguas", () => {
 });
 
 test("ferramenta que hoje passa sem cartão: com o agente ligado, o tema pede e a leitura não", () => {
-  for (const [nome, tema] of [["loja__pagar_boleto", DINHEIRO], ["loja__pagarBoleto", DINHEIRO], ["loja__pagarboleto", DINHEIRO], ["loja__trocar_senha", ACESSO], ["loja__esvaziar", APAGAR], ["loja__rodar_codigo", DUVIDA]]) {
+  for (const [nome, tema] of [["loja__pagarBoleto", DINHEIRO], ["loja__pagarboleto", DINHEIRO], ["loja__trocarsenha", ACESSO], ["loja__rodar_codigo", DUVIDA]]) {
     assert.equal(precisaDeSim(nome, {}), null, nome); assert.equal(casoSemCartao(nome, {}), tema, nome);
   }
   for (const n of ["loja__listar_boletos", "loja__get_payment", "loja__getPayment", "loja__getpayment", "loja__buscar_senha_wifi", "loja__consultar_pix", "loja__enviado", "brain__propor", "brain_ana__apagar", "exec", "loja__ping"]) assert.equal(casoSemCartao(n, {}), null, n);

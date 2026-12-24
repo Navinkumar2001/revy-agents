@@ -339,13 +339,13 @@ test('ligado: config/crons.json corrompido dá 500 com o texto na API', async (t
   assert.equal(readFileSync(arquivoCrons(raiz), 'utf8'), '[{"id": ');
 });
 
-test('ligado: quem deixou de ser dono com a sessão aberta leva 403 e nada muda', async (t) => {
+test('ligado: quem deixou de ser dono com a sessão aberta leva 401 e nada muda', async (t) => {
   const raiz = ws(t);
   const { url, cookie, post } = await servidor(t, raiz);
   writeFileSync(arquivoPessoas(raiz), JSON.stringify({ bia: { dono: true }, ana: {} }));
-  assert.equal((await fetch(url + '/api/rotinas', { headers: { cookie } })).status, 403);
-  assert.equal((await post('/api/rotinas/ligar', { id: 'r1', ligada: false })).status, 403);
-  assert.equal((await post('/api/rotinas/horario', { id: 'r1', hora: '07:00', dias: 'todos' })).status, 403);
+  assert.equal((await fetch(url + '/api/rotinas', { headers: { cookie } })).status, 401);
+  assert.equal((await post('/api/rotinas/ligar', { id: 'r1', ligada: false })).status, 401);
+  assert.equal((await post('/api/rotinas/horario', { id: 'r1', hora: '07:00', dias: 'todos' })).status, 401);
   assert.equal(readFileSync(arquivoCrons(raiz), 'utf8'), CRU);
 });
 
@@ -362,11 +362,11 @@ test('página: desligado, /rotinas 404 e sem item Rotinas no trilho; ligado, 200
   assert.doesNotMatch(await (await fetch(on.url + '/', { headers: { cookie: on.cookie } })).text(), /mapa#rotinas/);
 });
 
-test('página: quem deixou de ser dono leva 403 em /rotinas', async (t) => {
+test('página: quem deixou de ser dono vai de /rotinas para a entrada', async (t) => {
   const raiz = ws(t);
   const { url, cookie } = await servidor(t, raiz);
   writeFileSync(arquivoPessoas(raiz), JSON.stringify({ bia: { dono: true }, ana: {} }));
-  assert.equal((await fetch(url + '/rotinas', { headers: { cookie } })).status, 403);
+  assert.equal((await fetch(url + '/rotinas', { headers: { cookie }, redirect: 'manual' })).status, 302);
 });
 
 test('horário que o descritor não sabe dizer: Rotinas e Mapa mandam personalizado, e a tela põe o cron na dica', async (t) => {

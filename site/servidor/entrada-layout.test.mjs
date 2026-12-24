@@ -32,7 +32,8 @@ async function abrir(t, { largura = 1440, altura = 800, idioma = 'pt', google = 
   await ctx.route((u) => u.pathname === '/', (r) => r.fulfill({ contentType: 'text/html', body: '<title>Painel</title>' }));
   if (tema) await ctx.addInitScript((v) => localStorage.setItem('revy-tema', v), tema);
   const p = await ctx.newPage(), falhas = []; p.on('pageerror', (e) => falhas.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') falhas.push(m.text()); });
-  t.after(() => assert.deepEqual(falhas.filter((f) => !/^Failed to load resource/.test(f)), []));
+  // O segundo é o service worker que ainda baixava quando o servidor do teste fechou (pegar-rapido.mjs já trata).
+  t.after(() => assert.deepEqual(falhas.filter((f) => !/^Failed to load resource|^An unknown error occurred when fetching the script/.test(f)), []));
   return { p, url, raiz };
 }
 // O que passa da borda da tela, e a caixa de cada seletor.

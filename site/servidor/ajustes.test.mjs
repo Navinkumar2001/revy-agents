@@ -28,7 +28,7 @@ async function subir(t) {
   return { url, raiz, ler, escrever, virarColaborador };
 }
 
-test('/ajustes abre para o dono com todos os agentes; o colaborador não recebe agente nenhum', async (t) => {
+test('/ajustes abre para o dono com todos os agentes; quem deixa de ser vai para a entrada', async (t) => {
   const { ler, virarColaborador } = await subir(t);
   assert.equal((await ler('/ajustes')).status, 200);
   const dono = await (await ler('/api/ajustes')).json();
@@ -39,22 +39,18 @@ test('/ajustes abre para o dono com todos os agentes; o colaborador não recebe 
   assert.match(dono.versao, /^[\w-]{1,7}$/);
 
   await virarColaborador();
-  assert.equal((await ler('/ajustes')).status, 200);
-  const membro = await (await ler('/api/ajustes')).json();
-  assert.equal(membro.dono, false);
-  assert.deepEqual([membro.agentes, membro.niveis], [[], {}]);
+  assert.equal((await ler('/ajustes')).status, 302);
+  assert.equal((await ler('/api/ajustes')).status, 401);
 });
 
-test('o colaborador não lê nem muda o que é do dono pelas rotas das abas', async (t) => {
+test('quem deixou de ser dono não lê nem muda nada pelas rotas das abas', async (t) => {
   const { ler, escrever, virarColaborador } = await subir(t);
   const { csrf } = await (await ler('/api/ajustes')).json();
   await virarColaborador();
-  for (const rota of ['/api/agentes', '/api/estado', '/api/skills/lista', '/configuracoes']) {
-    assert.ok([401, 403, 404].includes((await ler(rota)).status), `GET ${rota}`);
-  }
+  for (const rota of ['/api/agentes', '/api/estado', '/api/skills/lista']) assert.equal((await ler(rota)).status, 401, `GET ${rota}`);
+  assert.equal((await ler('/configuracoes')).status, 302);
   for (const [rota, corpo] of [['/api/agentes/autonomia', { id: 'horta', autonomia: 'sozinho', senha: 'senha-da-ana-123' }], ['/api/consumo/liberar', { pessoa: 'ana', modo: 'teto', usd: 100 }], ['/api/perfil/fuso', { fuso: 'Europe/Lisbon' }], ['/api/ajustes/skill', { skill: 'ata', agentes: [] }], ['/api/ajustes/silencio', { ligado: true, de: 22, ate: 7 }], ['/api/ajustes/limite', { agente: 'horta', usd: 100 }]]) {
-    const r = await escrever(rota, csrf, corpo);
-    assert.ok([401, 403, 404, 503].includes(r.status), `POST ${rota} respondeu ${r.status}`);
+    assert.equal((await escrever(rota, csrf, corpo)).status, 401, `POST ${rota}`);
   }
 });
 

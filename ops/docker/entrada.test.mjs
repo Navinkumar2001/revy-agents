@@ -7,9 +7,13 @@ import { join } from "node:path";
 import { lerCliente } from "../comum/cliente.mjs";
 import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
-import { quemEntra } from "../pessoas/senha.mjs";
+import { arquivoConexao } from "../comum/caminhos.mjs";
+import { ambienteLocal } from "../comum/ambiente-local.mjs";
+import { criarConta } from "../pessoas/conta.mjs";
+import { definirSenha, lerSenhas, quemEntra } from "../pessoas/senha.mjs";
+import { hashDaProva, normalizarCodigo } from "./entrar.mjs";
 import { PEDIDOS_DO_APP } from "../operacao/servico.mjs";
-import { idiomaDaInstalacao, ambienteDosServicos, atenderPedidos, criarSegredos, destinoDoBackup, enderecoPublico, ESPERAS_DO_CLAUDE_MS, instalarClaude, lerRegistro, ligarGitAoGithub, mudarTerminal, podarExtras, prepararWorkspace, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
+import { idiomaDaInstalacao, ambienteDosServicos, atenderPedidos, criarSegredos, destinoDoBackup, enderecoPublico, ESPERAS_DO_CLAUDE_MS, instalarClaude, lerRegistro, ligarGitAoGithub, mudarTerminal, podarExtras, prepararWorkspace, primeiraEntrada, restaurar, SERVICOS_DO_CONTAINER } from "./entrada.mjs";
 
 function pasta(t) {
   const base = mkdtempSync(join(tmpdir(), "docker-"));
@@ -17,12 +21,10 @@ function pasta(t) {
   return base;
 }
 
-test("primeira subida: workspace pronto, dono com senha gerada, banco pela rede e chave de backup", async (t) => {
+test("primeira subida: workspace pronto, dono sem senha nenhuma, banco pela rede e chave de backup", async (t) => {
   const ws = join(pasta(t), "brain");
-  const r = await prepararWorkspace(ws, { env: { REVY_IDIOMA: "pt" }, senhaDoBanco: "abc123" });
-  assert.equal(r.dono, "dono");
-  assert.match(r.senhaNova, /^[A-Za-z0-9_-]{16,}$/);
-  assert.ok(quemEntra(ws, "dono", r.senhaNova));
+  assert.equal(await prepararWorkspace(ws, { env: { REVY_IDIOMA: "pt" }, senhaDoBanco: "abc123" }), "dono");
+  assert.deepEqual(lerSenhas(ws), {});
   const env = lerVariaveis(ws), cliente = lerCliente(ws);
   assert.equal(env.BRAIN_DB_URL, "postgres://brain:abc123@banco:5432/brain");
   assert.equal(env.PAINEL_PORT, "8787");
@@ -51,17 +53,47 @@ test("o idioma: inglês sem pedido, o da REVY_IDIOMA na primeira subida, e depoi
 
 test("subir de novo não regenera nada; só a senha do banco acompanha a do volume", async (t) => {
   const ws = join(pasta(t), "brain");
-  const primeira = await prepararWorkspace(ws, { env: { REVY_DONO: "Ana Lima", REVY_EMAIL: "ana@exemplo.com.br", REVY_SENHA: "uma-senha-boa" }, senhaDoBanco: "abc123" });
-  assert.deepEqual(primeira, { dono: "ana-lima", senhaNova: null });
+  assert.equal(await prepararWorkspace(ws, { env: { REVY_DONO: "Ana Lima", REVY_EMAIL: "ana@exemplo.com.br", REVY_SENHA: "uma-senha-boa" }, senhaDoBanco: "abc123" }), "ana-lima");
   const antes = lerVariaveis(ws);
-  const segunda = await prepararWorkspace(ws, { env: { REVY_DONO: "Outro", REVY_SENHA: "outra-senha-boa" }, senhaDoBanco: "def456" });
-  assert.deepEqual(segunda, { dono: "ana-lima", senhaNova: null });
+  assert.equal(await prepararWorkspace(ws, { env: { REVY_DONO: "Outro", REVY_SENHA: "outra-senha-boa" }, senhaDoBanco: "def456" }), "ana-lima");
   assert.equal(donoDe(lerPessoas(ws)), "ana-lima");
   assert.ok(quemEntra(ws, "ana-lima", "uma-senha-boa"));
   assert.ok(!quemEntra(ws, "ana-lima", "outra-senha-boa"));
   const depois = lerVariaveis(ws);
   assert.equal(depois.BRAIN_DB_URL, "postgres://brain:def456@banco:5432/brain");
   for (const nome of ["BACKUP_CHAVE", "OPENCLAW_GATEWAY_TOKEN"]) assert.equal(depois[nome], antes[nome], nome);
+});
+
+test("como se entra depois de subir: bilhete enquanto ninguém entrou, código com endereço na internet, e a senha de quem já tem", async (t) => {
+  const ws = join(pasta(t), "brain"), agora = Date.parse("2026-12-24T12:00:00Z"), MIN = 60_000;
+  const dono = await prepararWorkspace(ws, { env: {}, senhaDoBanco: "x" }), ver = (o) => primeiraEntrada(ws, { dono, agora, porta: "9000", ...o });
+  const a = ver(), [, bilhete] = /^para entrar, abra: http:\/\/localhost:9000\/entrar\/bilhete#([\w-]{43})   \(vale uma vez, por 15 minutos; depois: docker compose exec -u root revy revy entrar\)$/.exec(a.linhas[0]);
+  assert.deepEqual(a.provas, { REVY_BILHETE_INICIAL: `${hashDaProva(bilhete)}.${agora + 15 * MIN}` }); assert.equal(a.linhas.length, 1);
+  assert.notDeepEqual(ver().provas, a.provas, "cada subida tem o seu");
+  const b = ver({ dominio: "painel.exemplo.com" }), [, codigo] = /^crie a sua conta: https:\/\/painel\.exemplo\.com\/entrar\/criar#([0-9A-Z-]{14})   \(vale 24 horas; para outro: .* entrar --codigo\)$/.exec(b.linhas[0]);
+  assert.deepEqual(b.provas, { REVY_CODIGO_INICIAL: `${hashDaProva(normalizarCodigo(codigo))}.${agora + 24 * 60 * MIN}` });
+  // Alguém já entrou sem senha: nada de endereço novo no registro.
+  mkdirSync(join(ws, "estado", "conexoes"), { recursive: true }); writeFileSync(arquivoConexao(ws, "sessoes-painel"), "{}");
+  assert.deepEqual(ver(), { linhas: ["para entrar: docker compose exec -u root revy revy entrar"], provas: {} });
+  criarConta(ws, dono, { usuario: "Ana@Exemplo.com", senha: "uma-senha-boa" });
+  for (const o of [{}, { dominio: "painel.exemplo.com" }]) { const c = ver(o); assert.deepEqual(c.provas, {}); assert.equal(c.linhas[0], "usuário: ana@exemplo.com"); assert.match(c.linhas[1], /^senha: a que você já tem/); }
+  writeFileSync(arquivoConexao(ws, "senhas"), "{quebrado"); assert.throws(() => ver({ dominio: "painel.exemplo.com" }), "arquivo ilegível não vira instalação sem dono");
+});
+
+test("instalação de antes, com a senha gerada: atualizar não muda como se entra", async (t) => {
+  const ws = join(pasta(t), "brain"), dono = await prepararWorkspace(ws, { env: {}, senhaDoBanco: "x" });
+  definirSenha(ws, dono, "gerada-na-0.3.9");
+  assert.equal(await prepararWorkspace(ws, { env: {}, senhaDoBanco: "x" }), dono);
+  assert.ok(quemEntra(ws, dono, "gerada-na-0.3.9")); assert.deepEqual(primeiraEntrada(ws, { dono }).provas, {});
+});
+
+test("só o painel recebe a prova, e o .env do workspace não consegue pôr outra", (t) => {
+  const ws = pasta(t), provas = { REVY_BILHETE_INICIAL: "certo.1" }, env = (nome, p = provas) => ambienteDosServicos({ PATH: "/usr/bin" }, { ws, casa: "/casa", nome, provas: p });
+  writeFileSync(join(ws, ".env"), "REVY_BILHETE_INICIAL=do-agente.9\nREVY_CODIGO_INICIAL=do-agente.9\nBRAIN_SUPERVISOR=desktop\n");
+  for (const n of ["gateway", "timer", "backup", "navegador"]) assert.ok(!Object.keys(env(n)).some((k) => k.endsWith("_INICIAL")), n);
+  const painel = ambienteLocal(ws, { ambiente: env("painel") });
+  assert.deepEqual([painel.REVY_BILHETE_INICIAL, painel.REVY_CODIGO_INICIAL, painel.BRAIN_SUPERVISOR], ["certo.1", "", "docker"]);
+  assert.equal(ambienteLocal(ws, { ambiente: env("painel", {}) }).REVY_BILHETE_INICIAL, "");
 });
 
 test("REVY_SENHA curta: diz o mínimo e não cria nada", async (t) => {
@@ -71,8 +103,7 @@ test("REVY_SENHA curta: diz o mínimo e não cria nada", async (t) => {
 });
 
 test("na demo a dona é a da história, diga o que disser REVY_DONO", async (t) => {
-  const r = await prepararWorkspace(join(pasta(t), "brain"), { env: { REVY_DEMO: "1", REVY_DONO: "Ana" }, senhaDoBanco: "x" });
-  assert.equal(r.dono, "marina");
+  assert.equal(await prepararWorkspace(join(pasta(t), "brain"), { env: { REVY_DEMO: "1", REVY_DONO: "Ana" }, senhaDoBanco: "x" }), "marina");
 });
 
 // O erro de verdade de 22 dez 2026: o pacote grande caiu no meio, e o npm o deixou passar por ser opcional.

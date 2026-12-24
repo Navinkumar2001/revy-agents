@@ -1,4 +1,4 @@
-# O Revy Agents inteiro: `docker compose up -d` e, para ver o endereço e a senha, `docker compose logs revy`.
+# O Revy Agents inteiro: `docker compose up -d` e, para ver o endereço que abre o painel, `docker compose logs revy`.
 # Guia: docs/docker.md. As variáveis podem ficar num .env ao lado deste arquivo.
 name: revy
 
@@ -44,7 +44,7 @@ services:
       REVY_DONO: ${REVY_DONO:-}      # quem manda na instalação; só vale na primeira vez
       REVY_IDIOMA: ${REVY_IDIOMA:-}  # en ou pt; vazio: en. Só vale na primeira vez
       REVY_EMAIL: ${REVY_EMAIL:-}    # vai nos commits do workspace; só vale na primeira vez
-      REVY_SENHA: ${REVY_SENHA:-}    # senha do painel (10 ou mais); vazia: o Revy Agents gera uma e mostra no log
+      REVY_SENHA: ${REVY_SENHA:-}    # senha do painel (10 ou mais); vazia: entra-se com o endereço que aparece no log
       REVY_DEMO: ${REVY_DEMO:-}      # 1 sobe com uma empresa inventada (docs/docker.md)
       REVY_NAVEGADOR: ${REVY_NAVEGADOR:-1} # 0 desliga o navegador da Revy, para máquina com pouca memória
       REVY_PORTA: ${REVY_PORTA:-8787}

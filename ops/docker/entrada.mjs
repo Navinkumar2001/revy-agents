@@ -4,6 +4,7 @@
 //
 //   revy subir                                  o CMD da imagem: prepara o que falta, migra o banco e liga os serviços. Sem
 //                                               comando nenhum mostra o uso: `exec revy revy` subiria tudo uma segunda vez
+//   revy entrar [--codigo]                      abre o painel sem senha, ou dá outro código para criar a conta (entrar.mjs)
 //   revy senha                                  troca a senha do painel, no terminal
 //   revy backup                                 faz um backup agora, em /backups (sozinho, um por dia)
 //   revy chave                                  mostra a chave que abre os backups
@@ -12,7 +13,7 @@
 //   revy restaurar <arquivo.gbb> [--substituir] põe um backup de /backups no lugar; com a Revy parada
 //   revy segredos                               o serviço `preparar` do compose: cria a senha do banco, uma vez
 //
-// Subir de novo completa o que falta e não regenera nada. Dono e senha do painel só valem na primeira vez.
+// Subir de novo completa o que falta e não regenera nada. REVY_DONO e REVY_SENHA só valem na primeira vez.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -21,6 +22,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { criarSupervisor, SERVICOS_DO_APP } from "../../desktop/local/supervisor.mjs";
 import { abrir, migrar, saude } from "../comum/banco.mjs";
+import { arquivoConexao } from "../comum/caminhos.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { diaDe } from "../comum/erros.mjs";
 import { definirVariavel, lerVariaveis } from "../comum/env-arquivo.mjs";
@@ -33,7 +35,9 @@ import { rodarNpm } from "../operacao/instalar-runtime.mjs";
 import { copiarModelo, donoDaInstalacao, garantirGit, identidadeDoGit, MODELO_WORKSPACE, prepararEnv, primeiroCommit, registrarDono } from "../operacao/instalar-workspace.mjs";
 import { PEDIDO_DE_REINICIO, PEDIDOS_DO_APP } from "../operacao/servico.mjs";
 import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
+import { semConta, usuarioDaPessoa } from "../pessoas/conta.mjs";
 import { definirSenha, lerSenhas, MIN_SENHA, pedirSenhaNova } from "../pessoas/senha.mjs";
+import { CODIGO_MS, COMANDO, enderecoDoBilhete, enderecoDoCodigo, hashDaProva, limparDominio, normalizarCodigo, novoBilhete, novoCodigo } from "./entrar.mjs";
 import { noIdioma } from "./idioma.mjs";
 import { abrirGrupo, matarGrupo } from "./processos.mjs";
 
@@ -97,7 +101,7 @@ function quemEhODono(env, idioma) {
 // { dominio, servico }: o endereço na internet e quem o atende aqui dentro, "tunel" (Cloudflare) ou "dominio" (o Caddy, com
 // compose.dominio.yml). Domínio sem nenhum dos dois é de quem tem o próprio proxy na máquina.
 export function enderecoPublico(env = process.env) {
-  const dominio = String(env.REVY_DOMINIO ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  const dominio = limparDominio(env.REVY_DOMINIO);
   const tunel = Boolean(env.TUNNEL_TOKEN?.trim()), caddy = env.REVY_CADDY === "1";
   if (dominio && !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/.test(dominio)) throw new Error("REVY_DOMINIO é só o nome, sem porta nem caminho, como painel.exemplo.com.br. Mude no .env e suba de novo.");
   if ((tunel || caddy) && !dominio) throw new Error("falta o REVY_DOMINIO, o endereço do painel na internet, como painel.exemplo.com.br. Ponha no .env e suba de novo.");
@@ -105,7 +109,7 @@ export function enderecoPublico(env = process.env) {
   return { dominio: dominio || null, servico: tunel ? "tunel" : caddy ? "dominio" : null };
 }
 
-// Devolve { dono, senhaNova }: a senha gerada nesta subida, para mostrar no log, ou null.
+// Sem REVY_SENHA a instalação nasce sem senha nenhuma (primeiraEntrada). Devolve o dono.
 export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco }) {
   const { dominio } = enderecoPublico(env);
   const existente = temWorkspace(ws) ? donoDe(lerPessoas(ws)) : null;
@@ -135,10 +139,22 @@ export async function prepararWorkspace(ws, { env = process.env, senhaDoBanco })
   await prepararEnv(ws, { livre: async () => true });
   primeiroCommit(ws, { identidade: await identidadeDoGit(ws, { terminal: false }) });
 
-  if (!faltaSenha) return { dono, senhaNova: null };
-  const senhaNova = escolhida ? null : randomBytes(12).toString("base64url");
-  definirSenha(ws, dono, senhaNova ?? escolhida);
-  return { dono, senhaNova };
+  if (faltaSenha && escolhida) definirSenha(ws, dono, escolhida);
+  return dono;
+}
+
+// Como a pessoa entra depois desta subida: a linha do registro e, só para o painel, o hash do que ela leva. Neste computador, um
+// endereço que abre o painel, enquanto ninguém entrou; com endereço na internet, o código para criar a conta.
+const PRIMEIRO_BILHETE_MS = 15 * 60_000;
+export function primeiraEntrada(ws, { dono, dominio = null, porta = PORTA_DO_PAINEL, agora = Date.now() }) {
+  if (!semConta(ws)) return { linhas: [`usuário: ${usuarioDaPessoa(ws, dono)}`, "senha: a que você já tem (para trocar: docker compose exec revy revy senha)"], provas: {} };
+  if (dominio) {
+    const codigo = novoCodigo();
+    return { linhas: [`crie a sua conta: ${enderecoDoCodigo(`https://${dominio}`, codigo)}   (vale 24 horas; para outro: ${COMANDO} --codigo)`], provas: { REVY_CODIGO_INICIAL: `${hashDaProva(normalizarCodigo(codigo))}.${agora + CODIGO_MS}` } };
+  }
+  if (existsSync(arquivoConexao(ws, "sessoes-painel"))) return { linhas: [`para entrar: ${COMANDO}`], provas: {} };
+  const bilhete = novoBilhete();
+  return { linhas: [`para entrar, abra: ${enderecoDoBilhete(`http://localhost:${porta}`, bilhete)}   (vale uma vez, por 15 minutos; depois: ${COMANDO})`], provas: { REVY_BILHETE_INICIAL: `${hashDaProva(bilhete)}.${agora + PRIMEIRO_BILHETE_MS}` } };
 }
 
 // O login do gh é o do git (o do Desenvolvedor, pelo painel). Na casa, e não na imagem: o git do servidor ignora a
@@ -210,10 +226,11 @@ export const SERVICOS_DO_CONTAINER = ({ ws, servico = null, navegador = false })
   },
 ];
 
-// Quem tem o token do túnel atende pelo endereço do painel: só o serviço dele o recebe, e não o shell dos agentes.
-export function ambienteDosServicos(base, { ws, casa, motor = raizDoMotor(), nome }) {
+// Quem tem o token do túnel atende pelo endereço do painel: só o serviço dele o recebe, e não o shell dos agentes. O painel leva
+// sempre as duas provas, ainda que vazias: assim o .env do workspace não consegue pôr outras.
+export function ambienteDosServicos(base, { ws, casa, motor = raizDoMotor(), nome, provas = {} }) {
   const { REVY_SENHA: _, TUNNEL_TOKEN, ...env } = base;
-  return { ...ambienteComRaizes(ws, { env, motor }), ...(nome === "tunel" && { TUNNEL_TOKEN }), PATH: `${join(casa, ".local", "bin")}:${base.PATH}`, BRAIN_SUPERVISOR: "docker" };
+  return { ...ambienteComRaizes(ws, { env, motor }), ...(nome === "tunel" && { TUNNEL_TOKEN }), ...(nome === "painel" && { REVY_BILHETE_INICIAL: "", REVY_CODIGO_INICIAL: "", ...provas }), PATH: `${join(casa, ".local", "bin")}:${base.PATH}`, BRAIN_SUPERVISOR: "docker" };
 }
 
 // O que o motor deixou em estado/servicos-pedidos (servico.mjs): <nome>.reiniciar e <nome>, para subir.
@@ -233,13 +250,13 @@ export async function atenderPedidos(ws, supervisor) {
   }));
 }
 
-function ligarServicos({ ws, casa, motor, servico, log }) {
+function ligarServicos({ ws, casa, motor, servico, provas, log }) {
   rmSync(join(ws, PEDIDOS_DO_APP), { recursive: true, force: true }); // pedido de antes da parada não vale mais
   // Depois de uma queda o Xvfb acharia a trava antiga com um pid que hoje é de outro processo, e não subiria.
   for (const resto of ["/tmp/.X99-lock", "/tmp/.X11-unix/X99"]) rmSync(resto, { force: true });
   const supervisor = criarSupervisor({
     servicos: SERVICOS_DO_CONTAINER({ ws, servico, navegador: comNavegador(process.env) }),
-    iniciar: (nome) => abrirGrupo(process.execPath, [join(motor, "ops", "operacao", "servico.mjs"), "rodar", nome, "--raiz", ws], { cwd: ws, env: ambienteDosServicos(process.env, { ws, casa, motor, nome }) }),
+    iniciar: (nome) => abrirGrupo(process.execPath, [join(motor, "ops", "operacao", "servico.mjs"), "rodar", nome, "--raiz", ws], { cwd: ws, env: ambienteDosServicos(process.env, { ws, casa, motor, nome, provas }) }),
     matar: matarGrupo,
     // As rodadas do timer sobem a cada minuto: no log ficam só as quedas e o que passou do limite.
     log: (linha) => { if (!/: subiu \(pid/.test(linha)) log(linha); },
@@ -256,7 +273,7 @@ function ligarServicos({ ws, casa, motor, servico, log }) {
 
 async function subir({ ws, casa, motor, log }) {
   const { dominio, servico } = enderecoPublico();
-  const { dono, senhaNova } = await prepararWorkspace(ws, { senhaDoBanco: lerSenhaDoBanco() });
+  const dono = await prepararWorkspace(ws, { senhaDoBanco: lerSenhaDoBanco() });
   ligarGitAoGithub(casa);
   const banco = await abrirBanco(ws);
   try {
@@ -264,7 +281,8 @@ async function subir({ ws, casa, motor, log }) {
     if (process.env.REVY_DEMO === "1") await semear(ws, banco, log);
   } finally { await banco.fechar().catch(() => {}); }
 
-  const servicos = ligarServicos({ ws, casa, motor, servico, log });
+  const porta = process.env.REVY_PORTA || PORTA_DO_PAINEL, { linhas, provas } = primeiraEntrada(ws, { dono, dominio, porta });
+  const servicos = ligarServicos({ ws, casa, motor, servico, provas, log });
   for (const sinal of ["SIGTERM", "SIGINT"]) process.once(sinal, async () => { log("parando"); await servicos.desligar(); process.exit(0); });
   instalarClaude({ casa, motor, log }).catch((e) => log(`Claude: ${e.message}`));
 
@@ -272,10 +290,9 @@ async function subir({ ws, casa, motor, log }) {
   const esperar = (conferir, limiteMs) => ateDarCerto(conferir, { limiteMs, passoMs: 1_000, dormir: dormirDeVerdade });
   const registro = (nome) => `docker compose exec revy revy registro ${nome}`;
   if (!(await esperar(() => responde(`http://127.0.0.1:${PORTA_DO_PAINEL}/saude`, (r) => r.status === 200), 120_000))) return log(`o painel não respondeu; veja: ${registro("painel")}`);
-  log(`painel: http://localhost:${process.env.REVY_PORTA || PORTA_DO_PAINEL}`);
+  log(`painel: http://localhost:${porta}`);
   if (dominio) log(`na internet: https://${dominio}   (${servico ? `se não abrir em 2 minutos: ${registro(servico)}` : "sem TUNNEL_TOKEN nem compose.dominio.yml, quem o atende é um proxy seu"})`);
-  log(`usuário: ${dono}`);
-  log(senhaNova ? `senha: ${senhaNova}   (é a primeira senha e fica guardada neste registro; troque: docker compose exec revy revy senha)` : "senha: a que você já tem (para trocar: docker compose exec revy revy senha)");
+  linhas.forEach((linha) => log(linha));
   const gateway = lerVariaveis(ws).BRAIN_GATEWAY_PORTA;
   if (await esperar(() => responde(`http://127.0.0.1:${gateway}/readyz`, async (r) => (await r.json()).ready === true), 240_000)) log("agentes: prontos");
   else log(`os agentes não ficaram prontos; veja: ${registro("gateway")}`);
@@ -371,7 +388,7 @@ export async function restaurar({ ws, casa, arquivo, pedirChave, substituir = fa
 
 // ---- linha de comando ----
 
-const USO = "uso: revy [subir | senha | backup | chave | registro <serviço> | terminal <ligar | desligar> | restaurar <arquivo.gbb> [--substituir]]";
+const USO = "uso: revy [subir | entrar [--codigo] | senha | backup | chave | registro <serviço> | terminal <ligar | desligar> | restaurar <arquivo.gbb> [--substituir]]";
 
 async function principal([comando, ...resto]) {
   const casa = homedir(), ws = raizDoWorkspace(), motor = raizDoMotor(), log = (linha) => console.log(noIdioma(idiomaDaInstalacao(ws), linha));

@@ -15,7 +15,7 @@ const CHROME = encontrarChrome(), sem = CHROME ? {} : { skip: 'sem Chrome' };
 let navegador;
 test.after(async () => { await navegador?.close(); });
 
-async function subir(t, { banco, dono = true } = {}) {
+async function subir(t, { banco } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'aviso-banco-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true, nome: 'Ana' } }));
@@ -24,18 +24,16 @@ async function subir(t, { banco, dono = true } = {}) {
   await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(async () => { s.closeAllConnections(); await new Promise(r => s.close(r)); });
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-de-teste-123' }) });
-  if (!dono) await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { nome: 'Ana' } }));
   return { url, cookie: entrada.headers.get('set-cookie').split(';')[0] };
 }
 const caido = { consultar: async () => { throw Object.assign(new Error('Banco fora do ar. Avise o dono.'), { status: 503 }); } };
 
-test('GET /api/banco: fora, ok e sem banco; o comando só para o dono; o /saude segue 200 sem esperar o banco', async (t) => {
+test('GET /api/banco: fora, ok e sem banco; o /saude segue 200 sem esperar o banco', async (t) => {
   const ler = async ({ url, cookie }, rota = '/api/banco') => { const r = await fetch(url + rota, { headers: { cookie }, redirect: 'manual' }); return { status: r.status, corpo: r.status === 200 ? await r.json() : null }; };
   const fora = await subir(t, { banco: caido });
   assert.deepEqual((await ler(fora)).corpo, { banco: 'fora', comando: 'docker compose up -d' });
   assert.equal((await ler(fora, '/saude')).status, 200);
   assert.notEqual((await ler({ ...fora, cookie: '' })).status, 200);
-  assert.deepEqual((await ler(await subir(t, { banco: caido, dono: false }))).corpo, { banco: 'fora' });
   assert.deepEqual((await ler(await subir(t, { banco: { consultar: async () => ({ rows: [] }) } }))).corpo, { banco: 'ok' });
   assert.deepEqual((await ler(await subir(t))).corpo, { banco: 'sem' });
 });

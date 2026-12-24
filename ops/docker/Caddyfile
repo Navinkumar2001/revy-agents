@@ -7,7 +7,6 @@
 }
 
 {$PAINEL_DOMINIO} {
-	header Strict-Transport-Security max-age=31536000
 	reverse_proxy 127.0.0.1:8787 {
 		# O painel tira daqui o IP do bloqueio de senha errada (server.mjs, doTunel). O que vier de fora é trocado.
 		header_up CF-Connecting-IP {remote_host}

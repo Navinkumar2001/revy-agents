@@ -80,11 +80,28 @@ export function quemEntra(raiz, usuario, senha) {
 // Usuário inexistente gasta o mesmo tempo que um existente: a resposta não diz quem tem conta.
 const hashFalso = hashDaSenha(randomBytes(12).toString("hex"));
 
+// Quem entrou com a senha antiga deixa de receber os avisos do painel (push), como na troca pelo painel. Sem banco, a troca vale do
+// mesmo jeito, e o aviso diz o que ficou para trás. Import na hora: o instalador lê este arquivo antes de o node_modules existir.
+export async function esquecerAparelhos(raiz, pessoa, { avisar = console.error, abrirBanco } = {}) {
+  let banco;
+  try {
+    const { abrir, urlDoBanco } = await import("../comum/banco.mjs");
+    const url = urlDoBanco({ raiz });
+    if (!url && !abrirBanco) return; // instalação sem banco não tem aviso no aparelho
+    banco = abrirBanco ? await abrirBanco() : abrir(url);
+    await banco.consultar("delete from push_inscricoes where pessoa = $1", [pessoa]);
+  } catch {
+    avisar(`O banco não respondeu: os aparelhos que já recebem avisos de ${pessoa} continuam recebendo. Troque a senha de novo com o banco no ar.`);
+  } finally { await banco?.fechar().catch(() => {}); }
+}
+
 // Pede a senha duas vezes; só grava se as duas forem iguais.
-export async function pedirSenhaNova(raiz, pessoa, { ler = lerEscondido } = {}) {
+export async function pedirSenhaNova(raiz, pessoa, { ler = lerEscondido, ...aparelhos } = {}) {
   const senha = await ler(`Senha nova de ${pessoa} (mínimo ${MIN_SENHA} caracteres): `);
   if ((await ler("De novo: ")) !== senha) throw new Error("as duas não batem; nada mudou");
+  const troca = Object.hasOwn(lerSenhas(raiz), pessoa);
   definirSenha(raiz, pessoa, senha);
+  if (troca) await esquecerAparelhos(raiz, pessoa, aparelhos);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -97,6 +114,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       console.log(`senha de ${pessoa} gravada em ${ARQUIVO_SENHAS}. Vale no próximo login, sem reiniciar o painel.`);
     } else if (comando === "remover" && pessoa) {
       removerSenha(raiz, pessoa);
+      await esquecerAparelhos(raiz, pessoa);
       console.log(`senha de ${pessoa} removida`);
     } else if (comando === "listar") {
       for (const p of Object.keys(lerSenhas(raiz))) console.log(p);

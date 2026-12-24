@@ -31,13 +31,13 @@ async function subir(t, { modulos = { voz: true }, voz } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'voz-perfil-')); aoFim(t, () => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos, ...(voz && { voz }) }));
-  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: { dono: true } }));
-  definirSenha(raiz, 'ana', 'senha-da-ana-123'); definirSenha(raiz, 'bia', 'senha-da-bia-123');
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
+  definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const conversas = { donaDe: async () => null, registrar: async () => ({}), listar: async () => [] };
   const push = { avisar: async () => ({}), chavePublica: () => 'k' };
   const s = criarServidor({ raiz, senha: 'x', agora: () => T, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, conversas, push, env: {} });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); aoFim(t, () => { s.closeAllConnections(); return new Promise((ok) => s.close(ok)); });
-  return { raiz, url: `http://127.0.0.1:${s.address().port}`, rebaixar: () => writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: {} })) };
+  return { raiz, url: `http://127.0.0.1:${s.address().port}` };
 }
 let navegadorUnico;
 test.after(async () => { await navegadorUnico?.close(); });
@@ -45,7 +45,6 @@ async function abrir(t, { pessoa = 'ana', largura = 1440, altura = 900, rotas = 
   const srv = await subir(t, opcoes);
   const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: pessoa, senha: `senha-da-${pessoa}-123` }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
-  if (pessoa === 'bia') await srv.rebaixar();
   navegadorUnico ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await navegadorUnico.newContext({ viewport: { width: largura, height: altura }, locale: 'pt-BR', reducedMotion: 'reduce', ...(fusoDoNavegador && { timezoneId: fusoDoNavegador }) });
   aoFim(t, () => ctx.close());
@@ -77,12 +76,6 @@ test('desligado: o /ajustes é o mesmo HTML, sem a linha Voz e sem pedir voz-per
   const cookieLigado = e.headers.get('set-cookie').split(';')[0];
   assert.equal(await pegar(desligado, desligado.cookie), await pegar(ligado, cookieLigado));
   assert.equal((await fetch(desligado.url + '/voz-perfil.js', { headers: { cookie: desligado.cookie } })).status, 404);
-});
-
-test('colaborador: nada da linha Voz mesmo com o módulo ligado', sem, async (t) => {
-  const r = await abrir(t, { pessoa: 'bia', voz: VOZ });
-  assert.equal(await r.p.locator('#voz-bloco').count(), 0);
-  assert.ok(!r.pedidos.some((x) => x.includes('voz-perfil')));
 });
 
 test('dono: resumo, Editar abre o formulário, Salvar grava e atualiza o resumo; Cancelar descarta', sem, async (t) => {
@@ -243,21 +236,19 @@ test('Idioma: é a primeira preferência, e trocar deixa o painel em inglês', s
   assert.equal(await p.locator('#voz-resumo').textContent(), 'Jarvis, cheeky, voice Charon');
 });
 
-test('o perfil não mostra nem pede o uso, para o dono e para o colaborador', sem, async (t) => {
-  for (const pessoa of ['ana', 'bia']) {
-    const { p, pedidos } = await abrir(t, { pessoa, modulos: { voz: true, contasClaude: true }, rota: '/perfil' });
-    await p.locator('#p-papel', { hasText: /\w/ }).waitFor();
-    await p.waitForTimeout(400);
-    // As preferências, a voz e as contas do Claude saíram daqui: nem na tela, nem pedidas.
-    assert.equal(await p.locator('#grupos, #idioma, #fuso, #push-ligar, #sons-troca, #tec-troca, #voz-bloco, #contas-claude').count(), 0);
-    assert.ok(!pedidos.some((x) => /voz-perfil|claude-contas/.test(x)));
-    assert.doesNotMatch(await p.locator('main').innerText(), /US\$|Meu uso/);
-    assert.ok(!pedidos.includes('/api/perfil/uso'));
-    assert.equal(await p.locator('#p-papel').textContent(), pessoa === 'ana' ? 'Dono' : 'Colaborador');
-  }
+test('o perfil não mostra nem pede o uso', sem, async (t) => {
+  const { p, pedidos } = await abrir(t, { modulos: { voz: true, contasClaude: true }, rota: '/perfil' });
+  await p.locator('#p-papel', { hasText: /\w/ }).waitFor();
+  await p.waitForTimeout(400);
+  // As preferências, a voz e as contas do Claude saíram daqui: nem na tela, nem pedidas.
+  assert.equal(await p.locator('#grupos, #idioma, #fuso, #push-ligar, #sons-troca, #tec-troca, #voz-bloco, #contas-claude').count(), 0);
+  assert.ok(!pedidos.some((x) => /voz-perfil|claude-contas/.test(x)));
+  assert.doesNotMatch(await p.locator('main').innerText(), /US\$|Meu uso/);
+  assert.ok(!pedidos.includes('/api/perfil/uso'));
+  assert.equal(await p.locator('#p-papel').textContent(), 'Dono');
 });
 
-test('Fuso horário: o dono troca, a página volta com o novo e o do aparelho vem no topo; colaborador não vê a linha', sem, async (t) => {
+test('Fuso horário: o dono troca, a página volta com o novo e o do aparelho vem no topo', sem, async (t) => {
   const { p, raiz } = await abrir(t, { fusoDoNavegador: 'Asia/Tokyo' });
   const campo = p.getByRole('combobox', { name: 'Fuso horário' });
   await campo.waitFor(); assert.equal(await campo.inputValue(), 'America/Sao_Paulo');
@@ -269,7 +260,4 @@ test('Fuso horário: o dono troca, a página volta com o novo e o do aparelho ve
   assert.equal(await p.getByRole('combobox', { name: 'Fuso horário' }).inputValue(), 'Europe/Lisbon');
   assert.equal(JSON.parse(await readFile(join(raiz, 'config', 'cliente.json'), 'utf8')).fuso, 'Europe/Lisbon');
   await p.setViewportSize({ width: 390, height: 844 }); assert.ok(await semRolagem(p)); await foto(p, 'fuso-390.png');
-  const bia = await abrir(t, { pessoa: 'bia' });
-  await bia.p.locator('.aj-folha [data-m="idioma"]').waitFor();
-  assert.equal(await bia.p.locator('[data-m="fuso"]').count(), 0);
 });

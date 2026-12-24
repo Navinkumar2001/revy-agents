@@ -104,7 +104,7 @@ test('sem agente a mensagem segue como hoje, sem entrada', async (t) => {
   assert.equal('agente' in registros[0][1], false);
 });
 
-test('agente ausente: 404; não dono: 403; nada é enviado', async (t) => {
+test('agente ausente: 404; quem deixou de ser dono: 401; nada é enviado', async (t) => {
   const { entrar, tirarDono, enviados } = await subir(t);
   const ana = await entrar('ana', 'senha-da-ana-123');
   const bia = await entrar('bia', 'senha-da-bia-123'); await tirarDono();
@@ -112,8 +112,7 @@ test('agente ausente: 404; não dono: 403; nada é enviado', async (t) => {
   assert.equal(dois.status, 404);
   assert.equal((await dois.json()).erro, 'Esse agente não existe mais.');
   const tres = await bia.post('/api/agente/mensagem', { texto: 'oi', conversa: randomUUID(), agente: 'financas' });
-  assert.equal(tres.status, 403);
-  assert.equal((await tres.json()).erro, 'Só o dono.');
+  assert.equal(tres.status, 401);
   assert.deepEqual(enviados, []);
 });
 
@@ -158,7 +157,7 @@ test('resumir com agente usa a entrada dele; conversa de outro agente: 404; sem 
   assert.equal((await ana.post('/api/agente/resumir', { conversa: randomUUID(), agente: 'codigo', modelo: 'opencode-go/muse-spark-1.3-contributor', esforco: 'low' })).status, 200);
   assert.deepEqual(resumos.pop().escolha, { modelo: 'opencode-go/muse-spark-1.3-contributor', esforco: 'low' });
   const b = await bia.post('/api/agente/resumir', { conversa: randomUUID(), agente: 'financas' });
-  assert.equal(b.status, 403); assert.equal((await b.json()).erro, 'Só o dono.');
+  assert.equal(b.status, 401);
   assert.equal(resumos.length, 1);
   assert.equal((await ana.post('/api/agente/resumir', { conversa: randomUUID() })).status, 200);
   assert.equal(resumos[1].entrada, undefined);

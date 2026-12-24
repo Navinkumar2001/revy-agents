@@ -71,14 +71,14 @@ test('aprovar já chama o tique: a etapa não espera o relógio de um minuto', a
   assert.deepEqual(chamadas.filter(([n]) => n === 'aprovar' || n === 'tique').map(([n]) => n), ['aprovar', 'tique']);
 });
 
-test('colaborador leva 403 nas leituras e nas escritas', async (t) => {
+test('quem deixou de ser dono leva 401 nas leituras e nas escritas', async (t) => {
   const raiz = await fixture(t);
   const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1'), colab = await entrar('ana', 'senha-da-ana-123');
   const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} })); // rebaixada depois de entrar
-  assert.equal((await fetch(url + '/api/esteira/cards', { headers: colab })).status, 403);
-  assert.equal((await post(url, '/api/esteira/aprovar', colab, csrf, { numero: 1 })).status, 403);
+  assert.equal((await fetch(url + '/api/esteira/cards', { headers: colab })).status, 401);
+  assert.equal((await post(url, '/api/esteira/aprovar', colab, csrf, { numero: 1 })).status, 401);
 });
 
 test('criar: sem CSRF dá 403; com CSRF chama criarCard com o dono como pessoa', async (t) => {
@@ -156,7 +156,7 @@ test('opcoes: o dono recebe os modelos do Claude Code e as contas; colaborador 4
   const s = await (await fetch(semChave.url + '/api/esteira/opcoes', { headers: await semChave.entrar('gustavo', 'senha-do-gustavo-1') })).json();
   assert.deepEqual(s.modelos.map((m) => m.ref), ['claude-code']);
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
-  assert.equal((await fetch(url + '/api/esteira/opcoes', { headers: colab })).status, 403);
+  assert.equal((await fetch(url + '/api/esteira/opcoes', { headers: colab })).status, 401);
   const off = await fixture(t, { ligado: false });
   const o = await subir(t, { raiz: off, banco: bancoVazio, esteira: esteiraFalsa([]) });
   assert.equal((await fetch(o.url + '/api/esteira/opcoes', { headers: await o.entrar('gustavo', 'senha-do-gustavo-1') })).status, 404);
@@ -591,13 +591,13 @@ test('página de prints: pasta apagada e card sem prints dizem isso; sem card é
   for (const caminho of ['/card/0/prints', '/card/x/prints', '/card/1234567890/prints']) assert.equal((await fetch(s.url + caminho, { headers: dono })).status, 404, caminho);
 });
 
-test('página de prints: sem sessão vai para a entrada, colaborador leva 403 e módulo desligado dá 404', async (t) => {
+test('página de prints: sem sessão, ou quem deixou de ser dono, vai para a entrada; módulo desligado dá 404', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const { url, entrar } = await subir(t, { raiz, banco: bancoDoCard(), esteira: esteiraFalsa([]) });
   const colab = await entrar('ana', 'senha-da-ana-123');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} })); // rebaixada depois de entrar
   assert.equal((await fetch(url + '/card/7/prints', { redirect: 'manual' })).status, 302);
-  assert.equal((await fetch(url + '/card/7/prints', { headers: colab })).status, 403);
+  assert.equal((await fetch(url + '/card/7/prints', { headers: colab, redirect: 'manual' })).status, 302);
   const desligado = await fixture(t, { ligado: false });
   const s2 = await subir(t, { raiz: desligado, banco: bancoDoCard(), esteira: esteiraFalsa([]) });
   assert.equal((await fetch(s2.url + '/card/7/prints', { headers: await s2.entrar('gustavo', 'senha-do-gustavo-1') })).status, 404);
@@ -806,12 +806,12 @@ test('print: nome forjado dá 400, arquivo some dá 404, imagem boa sai com CSP 
   assert.deepEqual(Buffer.from(await ok.arrayBuffer()), PNG);
 });
 
-test('print: colaborador dá 403, sem login não serve, módulo desligado dá 404 e a GET não cria pasta', async (t) => {
+test('print: quem deixou de ser dono dá 401, sem login não serve, módulo desligado dá 404 e a GET não cria pasta', async (t) => {
   const raiz = await comPrint(t);
   const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
   const colab = await entrar('ana', 'senha-da-ana-123');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
-  assert.equal((await fetch(url + '/api/esteira/print?numero=7&nome=c1.png', { headers: colab })).status, 403);
+  assert.equal((await fetch(url + '/api/esteira/print?numero=7&nome=c1.png', { headers: colab })).status, 401);
   assert.notEqual((await fetch(url + '/api/esteira/print?numero=7&nome=c1.png')).status, 200);
   const sem = await fixture(t, { ligado: false });
   const outro = await subir(t, { raiz: sem, banco: bancoVazio, esteira: esteiraFalsa([]) });
@@ -941,12 +941,12 @@ test('design: sem o arquivo, card limpo, card que não existe ou número forjado
   assert.equal(existsSync(pastaEsteira(vazia)), false);
 });
 
-test('design: colaborador dá 403, sem login não serve, módulo desligado dá 404', async (t) => {
+test('design: quem deixou de ser dono dá 401, sem login não serve, módulo desligado dá 404', async (t) => {
   const raiz = await comDesign(t);
   const { url, entrar } = await subir(t, { raiz, banco: bancoComCard(linhaDoCard()), esteira: esteiraFalsa([]) });
   const colab = await entrar('ana', 'senha-da-ana-123');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
-  assert.equal((await fetch(url + '/api/esteira/design?numero=7', { headers: colab })).status, 403);
+  assert.equal((await fetch(url + '/api/esteira/design?numero=7', { headers: colab })).status, 401);
   assert.notEqual((await fetch(url + '/api/esteira/design?numero=7')).status, 200);
   const sem = await fixture(t, { ligado: false });
   const outro = await subir(t, { raiz: sem, banco: bancoComCard(linhaDoCard()), esteira: esteiraFalsa([]) });
@@ -1020,7 +1020,7 @@ test('comentario: ação fora de atender/ignorar dá 400, sem CSRF 403, colabora
   assert.equal((await post(url, '/api/esteira/comentario', dono, csrf, { ...corpo, acao: 'apagar' })).status, 400);
   assert.equal((await post(url, '/api/esteira/comentario', dono, null, corpo)).status, 403);
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
-  assert.equal((await post(url, '/api/esteira/comentario', colab, csrf, corpo)).status, 403);
+  assert.equal((await post(url, '/api/esteira/comentario', colab, csrf, corpo)).status, 401);
   assert.equal(chamadas.length, 0);
   assert.equal((await post(url, '/api/esteira/comentario', dono, csrf, corpo)).status, 200);
   assert.equal((await post(url, '/api/esteira/comentario', dono, csrf, { ...corpo, acao: 'ignorar' })).status, 200);
@@ -1294,12 +1294,12 @@ test('publicar: sem nada segurando (subiu, falhou, outro repo, sem commit) é 40
   assert.deepEqual(deploy.pedidos, []);
 });
 
-test('publicar: colaborador leva 403 e nada é gravado nem disparado; a rota está na lista de POST', async (t) => {
+test('publicar: quem deixou de ser dono leva 401 e nada é gravado nem disparado; a rota está na lista de POST', async (t) => {
   assert.ok(ROTAS_POST_ESTEIRA.includes('/api/esteira/publicar'));
   const { raiz, entrar, publicar, banco, deploy } = await comPublicar(t);
   const colab = await entrar('ana', 'senha-da-ana-123');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
-  assert.equal((await publicar(7, colab)).status, 403);
+  assert.equal((await publicar(7, colab)).status, 401);
   assert.deepEqual(deploy.pedidos, []);
   assert.equal(banco.evs.length, 1);
 });
@@ -1314,7 +1314,7 @@ test('esforço: só o dono troca, com CSRF; a esteira recebe numero, esforco e q
   assert.equal(r.status, 200);
   assert.deepEqual(chamadas.filter(([n]) => n === 'trocarEsforco'), [['trocarEsforco', { numero: 1, esforco: 'max', pessoa: 'gustavo' }]]);
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} })); // rebaixada depois de entrar
-  assert.equal((await post(url, '/api/esteira/esforco', colab, csrf, { numero: 1, esforco: 'max' })).status, 403);
+  assert.equal((await post(url, '/api/esteira/esforco', colab, csrf, { numero: 1, esforco: 'max' })).status, 401);
   assert.ok(ROTAS_POST_ESTEIRA.includes('/api/esteira/esforco'));
 });
 

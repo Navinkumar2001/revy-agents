@@ -183,7 +183,9 @@ export function rodar(nome, { raiz, motor = raizDoMotor(), node = process.execPa
       ? [bash, ["-c", "exec bash \"$@\" >>\"$BRAIN_SERVICO_LOG\" 2>&1", nome, ...doMotor]]
       : servico.cloudflared ? [cloudflared, servico.args]
       : servico.direto ? [servico.direto, servico.args] : [node, ["--env-file=.env", ...doMotor]];
-    const r = executar(comando, args, { cwd: raiz, env, stdio: ["ignore", log, log], windowsHide: true });
+    // Só o painel do app lê a entrada padrão: por ela o app manda o hash dos bilhetes de entrada (site/servidor/bilhete.mjs).
+    const entrada = nome === "painel" && env.BRAIN_SUPERVISOR === "desktop" ? 0 : "ignore";
+    const r = executar(comando, args, { cwd: raiz, env, stdio: [entrada, log, log], windowsHide: true });
     if (r.error) writeSync(log, `não rodou: ${r.error.code ?? "erro"}\n`);
     return r.status ?? 1;
   } finally {

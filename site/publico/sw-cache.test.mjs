@@ -273,17 +273,40 @@ test('buscar por trás com a sessão encerrada não guarda nada; aviso torto é 
   for (const torto of [null, { tipo: 'outro' }, { tipo: 'painel-versao', versao: '../x' }]) await avisar(cachesFalsos(), torto);
 });
 
-// O sw.js inteiro, com o push do navegador de mentira.
-test('sair tira a inscrição do push deste navegador; navegar e entrar não mexem nela', async () => {
-  const ouvintes = {}, esperas = []; let tirou = 0;
-  const caches = cachesFalsos();
-  const self = { location: { origin: ORIGEM }, addEventListener: (nome, f) => { ouvintes[nome] = f; }, registration: { pushManager: { getSubscription: async () => ({ unsubscribe: async () => { tirou++; return true; } }) } } };
-  const contexto = { self, URL, Response, setTimeout, caches, fetch: async () => resposta('ok') };
+// O sw.js inteiro, com o navegador de mentira. Devolve os ouvintes dele.
+function subirSw(doNavegador) {
+  const ouvintes = {};
+  const self = { location: { origin: ORIGEM }, addEventListener: (nome, f) => { ouvintes[nome] = f; }, ...doNavegador };
+  const contexto = { self, URL, Response, setTimeout, caches: cachesFalsos(), fetch: async () => resposta('ok') };
   contexto.importScripts = () => { self.painelCache = pc; };
   runInNewContext(readFileSync(new URL('./sw.js', import.meta.url), 'utf8'), contexto);
+  return ouvintes;
+}
+
+test('sair tira a inscrição do push deste navegador; navegar e entrar não mexem nela', async () => {
+  const esperas = []; let tirou = 0;
+  const ouvintes = subirSw({ registration: { pushManager: { getSubscription: async () => ({ unsubscribe: async () => { tirou++; return true; } }) } } });
   const ir = async (caminho, method) => { ouvintes.fetch({ request: pedido(caminho, { mode: 'navigate', method }), waitUntil: (x) => esperas.push(x), respondWith: (x) => esperas.push(x) }); await Promise.all(esperas); };
   await ir('/mapa', 'GET'); await ir('/entrar', 'GET'); await ir('/entrar', 'POST');
   assert.equal(tirou, 0);
   await ir('/sair', 'POST');
   assert.equal(tirou, 1);
+});
+
+test('o toque no aviso abre só tela do painel, nunca outro site', async () => {
+  const abertos = [];
+  let mostrado;
+  const ouvintes = subirSw({
+    registration: { showNotification: async (_t, o) => { mostrado = o; } },
+    clients: { matchAll: async () => [], openWindow: async (u) => { abertos.push(u); } },
+  });
+  const tocar = async (data) => { let espera; ouvintes.notificationclick({ notification: { close() {}, data }, waitUntil: (x) => { espera = x; } }); await espera; return abertos.pop(); };
+  for (const [url, vai] of [['/conversa?id=1', '/conversa?id=1'], ['/mapa?fila=a%20b#x', '/mapa?fila=a%20b#x'], ['//fora.com/x', '/conversa'], ['/\\fora.com', '/conversa'], ['/\t/fora.com', '/conversa'],
+    ['https://fora.com', '/conversa'], ['javascript:alert(1)', '/conversa'], ['mapa', '/conversa'], [undefined, '/conversa'], [{}, '/conversa']]) {
+    let espera;
+    ouvintes.push({ data: { json: () => ({ titulo: 't', url }) }, waitUntil: (x) => { espera = x; } });
+    await espera;
+    assert.equal(await tocar(mostrado.data), vai, String(url));
+    assert.equal(await tocar({ url }), vai, String(url));
+  }
 });

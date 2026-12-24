@@ -53,6 +53,28 @@ export function destinoDeJanelaNova(alvo, origem) {
   return "nada";
 }
 
+// As duas regras acima em toda janela do app, também nas que o painel abre. Endereço que não é de site nem de email (ms-settings:,
+// search-ms:, file:) não abre nada: o Windows o entregaria a um programa sem perguntar.
+export function guardarNavegacao(conteudo, { origem, abrirFora, janelaNova = {} }) {
+  conteudo.on("will-navigate", (e, alvo) => {
+    const painel = origem();
+    if (!painel || alvo.startsWith("file:") || ficaNaJanela(alvo, painel)) return;
+    e.preventDefault();
+    if (destinoDeJanelaNova(alvo, painel) === "navegador") abrirFora(alvo);
+  });
+  conteudo.setWindowOpenHandler(({ url }) => {
+    const destino = destinoDeJanelaNova(url, origem() ?? "");
+    if (destino === "navegador") abrirFora(url);
+    return destino === "app" ? { action: "allow", overrideBrowserWindowOptions: janelaNova } : { action: "deny" };
+  });
+}
+
+// Microfone, avisos e o resto que o navegador perguntaria: o Electron dá tudo a qualquer página se ninguém responde. Só o painel
+// recebe, e nem ele abre programa do computador (openExternal).
+export function permissaoDaPagina(permissao, { url, principal }, origem) {
+  return permissao !== "openExternal" && principal === true && naOrigemDoPainel(url, origem);
+}
+
 // O Google recusa login em navegador embutido quando vê "Electron" no user agent.
 export function agenteSemElectron(agente) {
   return String(agente).replace(/\s(Electron|revy-desktop|Revy)\/\S+/g, "");
@@ -90,13 +112,13 @@ export function proximoPonto(atual, resposta) {
 }
 
 // "Abrir no navegador" do modo local: só o painel deste computador (http://127.0.0.1:<porta>), sem usuário, senha,
-// caminho nem consulta na origem. Abre a primeira tela; no navegador a pessoa entra com a senha dela.
-export function enderecoNoNavegador(origem) {
+// caminho nem consulta na origem. Abre já conectado: o bilhete vai depois do #, que o navegador não manda a servidor nenhum.
+export function enderecoNoNavegador(origem, bilhete) {
   const m = /^http:\/\/127\.0\.0\.1:(\d{1,5})$/.exec(String(origem ?? ""));
   if (!m) return null;
   const porta = Number(m[1]);
   if (porta < 1 || porta > 65535 || String(porta) !== m[1]) return null;
-  return enderecoInicial(`http://127.0.0.1:${porta}`);
+  return `http://127.0.0.1:${porta}/entrar/bilhete#${bilhete}`;
 }
 
 // A página está no painel que o app abriu? Só a origem conta (caminho e consulta não).

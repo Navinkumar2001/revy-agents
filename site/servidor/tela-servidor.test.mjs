@@ -43,7 +43,7 @@ function upgrade(porta, headers = {}) {
   });
 }
 
-test('/tela/vnc.html sem sessão redireciona para /entrar; de colaborador é 403; do dono chega à tela falsa', async t => {
+test('/tela/vnc.html sem sessão, ou de quem deixou de ser dono, redireciona para /entrar; do dono chega à tela falsa', async t => {
   const { gravar, url, cookie, chamadas } = await montar(t);
   const sem = await fetch(url + '/tela/vnc.html', { redirect: 'manual' });
   assert.equal(sem.status, 302); assert.equal(sem.headers.get('location'), '/entrar');
@@ -52,11 +52,11 @@ test('/tela/vnc.html sem sessão redireciona para /entrar; de colaborador é 403
   assert.equal(dono.headers.get('content-security-policy'), "default-src 'self'");
   assert.deepEqual(chamadas.http, ['/tela/vnc.html']);
   await gravar(relativo.pessoas, { ana: {} });
-  assert.equal((await fetch(url + '/tela/vnc.html', { headers: { cookie } })).status, 403);
+  assert.equal((await fetch(url + '/tela/vnc.html', { headers: { cookie }, redirect: 'manual' })).status, 302);
   assert.equal(chamadas.http.length, 1);
 });
 
-test('upgrade /tela/websockify: sem cookie → 401, colaborador → 403, Origin de outro site → 403, dono com Origin do painel → tela.upgrade', async t => {
+test('upgrade /tela/websockify: sem cookie ou sem o papel de dono → 401, Origin de outro site → 403, dono com Origin do painel → tela.upgrade', async t => {
   const { gravar, porta, cookie, chamadas } = await montar(t);
   assert.equal(await upgrade(porta), 401);
   assert.equal(await upgrade(porta, { cookie, Origin: 'https://evil.invalid' }), 403);
@@ -64,7 +64,7 @@ test('upgrade /tela/websockify: sem cookie → 401, colaborador → 403, Origin 
   assert.equal(await upgrade(porta, { cookie, Origin: `http://127.0.0.1:${porta}` }), 200);
   assert.deepEqual(chamadas.upgrade, ['/tela/websockify']);
   await gravar(relativo.pessoas, { ana: {} });
-  assert.equal(await upgrade(porta, { cookie }), 403);
+  assert.equal(await upgrade(porta, { cookie }), 401);
   assert.equal(chamadas.upgrade.length, 1);
 });
 
@@ -77,7 +77,7 @@ test('/api/tela/estado do dono devolve o disponivel da tela falsa', async t => {
   await writeFile(join(raiz, 'estado', 'conexoes', 'tela-senha'), 'Ab3_x-9Z\n');
   assert.equal((await (await fetch(url + '/api/tela/estado', { headers: { cookie } })).json()).senha, 'Ab3_x-9Z');
   await gravar(relativo.pessoas, { ana: {} });
-  assert.equal((await fetch(url + '/api/tela/estado', { headers: { cookie } })).status, 403);
+  assert.equal((await fetch(url + '/api/tela/estado', { headers: { cookie } })).status, 401);
 });
 
 test('/sair derruba o stream da tela aberto com aquela sessão', async t => {
@@ -95,16 +95,13 @@ test('/sair derruba o stream da tela aberto com aquela sessão', async t => {
   await Promise.race([fechou, new Promise((_, rej) => setTimeout(() => rej(new Error('socket não fechou')), 2000))]);
 });
 
-test('o item Tela do trilho já vem visível para o dono e some para o colaborador, sem esperar fetch', async t => {
-  const { gravar, url, cookie } = await montar(t);
+test('o item Tela do trilho já vem visível para o dono, sem esperar fetch', async t => {
+  const { url, cookie } = await montar(t);
   for (const caminho of ['/', '/conversa', '/vps']) {
     const html = await (await fetch(url + caminho, { headers: { cookie } })).text();
     assert.ok(/<a href="\/vps" data-s="tela"[^>]*>/.test(html), caminho);
     assert.ok(!/data-s="tela"[^>]*hidden/.test(html), caminho);
   }
-  await gravar(relativo.pessoas, { ana: {} });
-  const html = await (await fetch(url + '/conversa', { headers: { cookie } })).text();
-  assert.ok(!html.includes('data-s="tela"'));
 });
 
 test('páginas pedem pré-carregamento dos links do painel, nunca da Tela, do login, das APIs nem do noVNC', async t => {

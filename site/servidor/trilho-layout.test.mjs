@@ -15,7 +15,7 @@ const CHROME = encontrarChrome();
 let navegador;
 test.after(async () => { await navegador?.close(); });
 
-async function subir(t, dono, viewport = { width: 1280, height: 900 }) {
+async function subir(t, viewport = { width: 1280, height: 900 }) {
   const raiz = await mkdtemp(join(tmpdir(), 'trilho-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
@@ -24,8 +24,6 @@ async function subir(t, dono, viewport = { width: 1280, height: 900 }) {
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
-  // Entra como dono e só então rebaixa: a sessão segue valendo.
-  if (!dono) await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: {} }));
   const [nome, valor] = entrada.headers.get('set-cookie').split(';')[0].split('=');
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await navegador.newContext({ viewport }); t.after(async () => { await ctx.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
@@ -35,7 +33,7 @@ async function subir(t, dono, viewport = { width: 1280, height: 900 }) {
 }
 
 test('dono: barra com três seções; o sol/lua no cartão dele e o menu curto, na ordem', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, true);
+  const p = await subir(t);
   assert.deepEqual(await p.locator('#trilho a').evaluateAll(a => a.map(x => x.dataset.s)), ['equipe', 'conexoes', 'mapa']);
   // O tema troca no botão do cartão, sem abrir o menu.
   const antes = await p.evaluate(() => document.documentElement.dataset.theme);
@@ -50,13 +48,8 @@ test('dono: barra com três seções; o sol/lua no cartão dele e o menu curto, 
   assert.ok(caixa.y >= 0 && caixa.y + caixa.height <= 900, 'o menu cabe na tela');
 });
 
-test('colaborador: sem Tela no HTML', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, false);
-  assert.equal(await p.locator('[data-s="tela"]').count(), 0);
-});
-
 test('PC: a barra encosta na borda esquerda de cima a baixo, sem passar de 272 px, e o conteúdo abre espaço só para ela', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, true, { width: 1440, height: 900 });
+  const p = await subir(t, { width: 1440, height: 900 });
   const barra = await p.locator('#sb').boundingBox();
   assert.deepEqual([barra.x, barra.y, barra.height], [0, 0, 900]);
   assert.ok(barra.width <= 272, `barra fina (${barra.width} px)`);
@@ -70,7 +63,7 @@ test('PC: a barra encosta na borda esquerda de cima a baixo, sem passar de 272 p
 // Como o mockup aprovado: a conversa é lisa, sem moldura de vidro nem malha de hexágonos, e vai da barra até as bordas da janela.
 test('conversa: sem moldura nem malha, encostada na barra e nas bordas; o A− / A+ fica fora do sino e do botão da gaveta', { skip: !CHROME, timeout: 60000 }, async t => {
   for (const [largura, altura] of [[1440, 900], [390, 844]]) {
-    const p = await subir(t, true, { width: largura, height: altura });
+    const p = await subir(t, { width: largura, height: altura });
     await p.goto(new URL(p.url()).origin + '/conversa');
     await p.waitForTimeout(300);
     // Este servidor não tem agente, então a linha de aviso aparece em cima; ela é passageira e fica fora da medida.
@@ -90,7 +83,7 @@ test('conversa: sem moldura nem malha, encostada na barra e nas bordas; o A− /
 });
 
 test('recolher deixa a faixa de ícones, vale para as outras páginas e volta igual ao recarregar; o mesmo botão do topo reabre', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, true, { width: 1440, height: 900 });
+  const p = await subir(t, { width: 1440, height: 900 });
   const centros = async () => p.locator('#trilho a:visible svg, .sb-marca svg, #sb-nova svg').evaluateAll(l => l.map(e => { const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2); }));
   const antes = await centros();
   assert.equal(new Set(antes).size, 1, `logo, + e ícones das seções na mesma coluna (${antes})`);
@@ -114,7 +107,7 @@ test('recolher deixa a faixa de ícones, vale para as outras páginas e volta ig
 });
 
 test('celular 390x844: a barra é gaveta, aberta pelo botão do canto e fechada pelo fundo, sem rolagem para o lado', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, true, { width: 390, height: 844 });
+  const p = await subir(t, { width: 390, height: 844 });
   assert.equal(await p.locator('#sb').isVisible(), false);
   await p.click('#sb-abrir');
   await p.waitForTimeout(350);
@@ -132,7 +125,7 @@ test('celular 390x844: a barra é gaveta, aberta pelo botão do canto e fechada 
 });
 
 test('celular 390x844: a gaveta tem seções, agentes e a pessoa no pé; o X fecha e devolve o foco ao botão do canto', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, true, { width: 390, height: 844 });
+  const p = await subir(t, { width: 390, height: 844 });
   await p.click('#sb-abrir');
   await p.waitForTimeout(350);
   assert.equal(await p.getAttribute('#sb-abrir', 'aria-expanded'), 'true');
@@ -149,7 +142,7 @@ test('celular 390x844: a gaveta tem seções, agentes e a pessoa no pé; o X fec
 });
 
 test('celular 390x844: em toda página, nada rola para o lado, o sino fica no canto de cima à direita e o botão da gaveta à esquerda', { skip: !CHROME, timeout: 120000 }, async t => {
-  const p = await subir(t, true, { width: 390, height: 844 });
+  const p = await subir(t, { width: 390, height: 844 });
   const origem = new URL(p.url()).origin;
   for (const caminho of ['/', '/conversa', '/conexoes', '/mapa', '/projetos', '/memoria', '/pessoas', '/perfil', '/whatsapp', '/vps']) {
     await p.goto(origem + caminho);
@@ -166,7 +159,7 @@ test('celular 390x844: em toda página, nada rola para o lado, o sino fica no ca
 });
 
 test('menu do perfil: aberto com o mouse, Esc fecha e devolve o foco ao botão; com o foco fora dele, também', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, true);
+  const p = await subir(t);
   await p.click('#eu-botao');
   await p.locator('#eu-menu:not([hidden])').waitFor();
   await p.keyboard.press('Escape');

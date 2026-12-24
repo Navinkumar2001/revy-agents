@@ -5,7 +5,7 @@ import { decidirPedido, urlDaConversa, tituloDoPedido, quemDecide, linhasDoPedid
 import { eventosDoPedido, rotulosDoPedido } from '/pedido-rotulos.mjs';
 import { abrirReview, temReview } from '/review-popup.mjs';
 import { linkDaPR } from '/link-pr.mjs';
-import { esperarTela } from '/espera.mjs';
+import { esperarTela, ocupar } from '/espera.mjs';
 import { organizar, resumo } from '/equipe-lista.mjs';
 import { linkSeguro } from '/sino-itens.mjs';
 import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
@@ -205,8 +205,13 @@ espera.addEventListener('click', (ev) => {
   const daLinha = () => [...espera.querySelectorAll('.acoes button[data-id]')].filter((x) => x.dataset.id === id);
   abrirReview(pedido, { de: ver, botoes: daLinha });
 });
-espera.addEventListener('click', async (ev) => {
+espera.addEventListener('click', (ev) => {
   const b = ev.target.closest('button[data-id]'); if (!b) return;
+  // Decidido no pop-up do review, o botão da linha está escondido: quem mostra a espera é o "Ver review".
+  const visivel = b.hidden ? b.closest('.acoes').querySelector('button[data-ver]') ?? b : b;
+  ocupar(visivel, tx('Enviando…'), () => decidir(b));
+});
+async function decidir(b) {
   const irmaos = b.closest('.acoes').querySelectorAll('button'); irmaos.forEach((x) => { x.disabled = true; });
   const q = b.closest('.q'); q.querySelector('.erro')?.remove();
   const falhou = (texto) => { irmaos.forEach((x) => { x.disabled = false; }); const e = document.createElement('span'); e.className = 'erro'; e.setAttribute('role', 'alert'); e.textContent = texto; q.append(e); };
@@ -217,4 +222,4 @@ espera.addEventListener('click', async (ev) => {
     if (!r.ok) return falhou(r.erro || tx('Não foi possível concluir.'));
     abertas = abertas.filter((p) => p.id !== b.dataset.id); desenhar();
   } catch { falhou(tx('O painel não respondeu.')); }
-});
+}

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import test from "node:test";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { primeiraEntrada } from "./entrada.mjs";
 import { noIdioma } from "./idioma.mjs";
 
 test("em português, ou sem tradução, a linha sai como veio", () => {
@@ -10,14 +13,16 @@ test("em português, ou sem tradução, a linha sai como veio", () => {
 
 test("em inglês, com os valores no lugar", () => {
   assert.equal(noIdioma("en", "agentes: prontos"), "agents: ready");
-  assert.equal(noIdioma("en", "senha: abc$1-x   (é a primeira senha e fica guardada neste registro; troque: docker compose exec revy revy senha)"),
-    "password: abc$1-x   (this is the first password and it stays in this log; change it: docker compose exec revy revy senha)");
+  assert.equal(noIdioma("en", "usuário: abc$1-x"), "username: abc$1-x");
+  const dono = "dono", ws = mkdtempSync(join(tmpdir(), "idioma-")); mkdirSync(join(ws, "estado", "conexoes"), { recursive: true });
+  for (const dominio of [null, "painel.exemplo.com"]) for (const linha of primeiraEntrada(ws, { dono, dominio }).linhas) assert.match(noIdioma("en", linha), /^(to sign in, open: http:\/\/localhost|create your account: https:\/\/painel).*(works once|good for 24 hours).*revy entrar( --codigo)?\)$/);
+  rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
 });
 
-// O conferir.sh roda na CI e mostra o registro quando algo falha: a senha não pode sair em idioma nenhum.
-test("o conferir.sh esconde a linha da senha nos dois idiomas", () => {
+// O conferir.sh roda na CI e mostra o registro quando algo falha: o que abre o painel não pode sair em idioma nenhum.
+test("o conferir.sh esconde a senha e os endereços que entram, nos dois idiomas", () => {
   const texto = readFileSync(new URL("./conferir.sh", import.meta.url), "utf8");
-  assert.match(texto, /grep -vE 'senha:\|password:'/);
+  assert.match(texto, /grep -vE 'senha:\|password:\|\/entrar\/'/);
 });
 
 test("os erros da chave e do terminal, que a pessoa lê ao restaurar, têm inglês", () => {

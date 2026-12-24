@@ -7,10 +7,10 @@ import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipc
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, calarAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, guardarNavegacao, permissaoDaPagina, agenteSemElectron, enderecoDoAviso, calarAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao } from "./logica.mjs";
 import { conferirPrimeiraAbertura, pastaPadrao, trocarDeModo, voltaAoLocal } from "./local/logica-local.mjs";
 import { criarModoLocal, limparSobrasDoLocal } from "./local/modo-local.mjs";
-import { cookiesDoLogin } from "./local/sessao.mjs";
+import { entrarComBilhete } from "./local/sessao.mjs";
 import { criarAtualizacao, fonteDaAtualizacao } from "./atualizacao.mjs";
 import { criarAtualizadorMac, ioDoMac, PAGINA_DO_RELEASE } from "./atualizacao-mac.mjs";
 import atualizador from "electron-updater";
@@ -29,7 +29,6 @@ let bandeja = null;
 let saindo = false;
 let local = null; // o modo B, quando ligado
 let desligado = false; // o modo B já desligou tudo (o quit pode seguir)
-let senhaDaPrimeiraVez = null; // só na memória, até o login automático depois da primeira abertura
 let atualizacao = null; // só no app instalado (ou com REVY_ATUALIZACAO_URL, nos testes)
 const versaoDoClaudeCode = () => JSON.parse(readFileSync(join(aqui, "package.json"), "utf8")).revy.claudeCode;
 
@@ -62,6 +61,7 @@ app.userAgentFallback = agenteSemElectron(app.userAgentFallback);
 // Botão direito em qualquer página do app (a janela principal, as que ela abre e as telas locais): Copiar, Colar, Recortar,
 // Selecionar tudo e Copiar link, só os que valem ali (logica.mjs, itensDoMenuDeContexto).
 app.on("web-contents-created", (_e, conteudo) => {
+  guardarNavegacao(conteudo, { origem: () => lerConfig().endereco, abrirFora: (url) => shell.openExternal(url), janelaNova: { autoHideMenuBar: true, icon: icone() } });
   conteudo.on("context-menu", (_ev, params) => {
     const itens = itensDoMenuDeContexto(params);
     if (!itens.length) return;
@@ -80,6 +80,7 @@ function iniciar() {
   process.env.REVY_IDIOMA = globalThis.RevyTextos.usar(["pt", "en"].includes(process.env.REVY_IDIOMA) ? process.env.REVY_IDIOMA : globalThis.RevyTextos.idiomaDe(app.getPreferredSystemLanguages()[0] ?? app.getLocale()));
   if (process.platform === "win32") app.setAppUserModelId("com.revy.desktop");
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuDaAplicacao(MAC)));
+  session.defaultSession.setPermissionRequestHandler((_c, permissao, devolver, d) => devolver(permissaoDaPagina(permissao, { url: d.requestingUrl, principal: d.isMainFrame }, lerConfig().endereco)));
   criarJanela();
   criarBandeja();
   if (!globalShortcut.register(ATALHO, alternar)) console.warn(`atalho ${ATALHO} já está em uso`);
@@ -248,20 +249,6 @@ function criarJanela() {
   });
 
   const conteudo = janela.webContents;
-  conteudo.on("will-navigate", (e, alvo) => {
-    const origem = lerConfig().endereco;
-    if (!origem || alvo.startsWith("file:")) return;
-    if (!ficaNaJanela(alvo, origem)) {
-      e.preventDefault();
-      shell.openExternal(alvo);
-    }
-  });
-  conteudo.setWindowOpenHandler(({ url }) => {
-    const destino = destinoDeJanelaNova(url, lerConfig().endereco ?? "");
-    if (destino === "navegador") shell.openExternal(url);
-    if (destino !== "app") return { action: "deny" };
-    return { action: "allow", overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: icone() } };
-  });
   conteudo.on("did-fail-load", (_e, codigo, _descricao, alvo, principal) => {
     if (!principal || codigo === -3) return; // -3: navegação cancelada, não é erro
     janela.loadFile(join(aqui, "paginas", "erro.html"), { query: { endereco: alvo, idioma: process.env.REVY_IDIOMA } });
@@ -315,8 +302,8 @@ function modoLocal() {
 
 const avisarProgresso = (p) => { if (janela && !janela.isDestroyed()) janela.webContents.send("revy:progresso", p); };
 
-// Sobe tudo e abre o painel. Na primeira vez entra sozinho com a senha recém-criada e abre as Configurações do painel
-// (o mesmo assistente da VPS: modelo, Claude, Composio, GitHub), que o app não repete em tela própria.
+// Sobe tudo e abre o painel, já dentro dele. Na primeira vez abre as Configurações do painel (o mesmo assistente da VPS:
+// modelo, Claude, Composio, GitHub), que o app não repete em tela própria.
 // `continuar`: a tela "preparando" já está aberta (a primeira abertura acabou de criar a pasta) e a barra segue de onde
 // estava, sem recarregar a página.
 async function ligarLocal({ continuar = false } = {}) {
@@ -326,10 +313,7 @@ async function ligarLocal({ continuar = false } = {}) {
     const { origem } = await modoLocal().ligar({ workspace }, avisarProgresso);
     await new Promise((r) => setTimeout(r, 600)); // os 100% ficam na tela um instante antes do painel
     gravarConfig({ endereco: origem });
-    if (senhaDaPrimeiraVez) {
-      await entrarSozinho(origem, lerConfig().dono, senhaDaPrimeiraVez).catch((e) => registrar(`login automático: ${e.message}`));
-      senhaDaPrimeiraVez = null;
-    }
+    if (!(await janelaDentro(origem))) await entrarSozinho(origem).catch((e) => registrar(`entrar sozinho: ${e.message}`));
     if (!lerConfig().conectarVisto) { gravarConfig({ conectarVisto: true }); janela.loadURL(enderecoDasConfiguracoes(origem)); }
     else janela.loadURL(enderecoInicial(origem));
   } catch (e) {
@@ -338,11 +322,13 @@ async function ligarLocal({ continuar = false } = {}) {
   }
 }
 
-// Entra no painel local com a senha da primeira abertura e guarda o cookie na sessão da janela.
-async function entrarSozinho(origem, usuario, senha) {
-  const r = await fetch(`${origem}/entrar`, { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ usuario, senha }).toString() });
-  if (r.status !== 303) throw new Error(`o painel respondeu ${r.status}`);
-  for (const c of cookiesDoLogin(r.headers.getSetCookie(), origem)) await session.defaultSession.cookies.set(c);
+// A janela ainda tem uma sessão de antes que o painel aceita? Trocar sem precisar jogaria fora o que ela tem guardado.
+const janelaDentro = (origem) => session.defaultSession.fetch(`${origem}/api/versao-painel`, { credentials: "include", redirect: "manual", cache: "no-store" }).then((r) => r.status === 200, () => false);
+
+// Entra no painel local com um bilhete, com ou sem senha cadastrada, e guarda os cookies na sessão da janela.
+async function entrarSozinho(origem) {
+  const jarro = session.defaultSession.cookies, [antes] = await jarro.get({ url: origem, name: "painel_sessao" });
+  for (const c of await entrarComBilhete(origem, modoLocal().bilhete(), { cookie: antes ? `painel_sessao=${antes.value}` : "" })) await jarro.set(c);
 }
 
 // Acesso completo pelo menu: liga com o aviso escrito, desliga com uma confirmação. O menu volta com o estado do arquivo.
@@ -405,10 +391,9 @@ ipcMain.handle("revy:comecar-local", async (_e, dados) => {
   const workspace = dados.pasta.trim();
   abrirPagina("preparando");
   try {
-    const { dono } = await modoLocal().preparar({ workspace, nome: dados.nome.trim(), email: dados.email.trim(), senha: dados.senha, acessoCompleto: dados.acessoCompleto === true }, avisarProgresso);
+    const { dono } = await modoLocal().preparar({ workspace, nome: dados.nome.trim(), email: dados.email.trim(), acessoCompleto: dados.acessoCompleto === true }, avisarProgresso);
     gravarConfig({ modo: "local", workspace, dono, endereco: null, conectarVisto: false });
     montarMenu();
-    senhaDaPrimeiraVez = dados.senha;
     ligarLocal({ continuar: true });
   } catch (e) {
     registrar(`primeira abertura: ${e.message}`);
@@ -486,12 +471,18 @@ async function sairDoLocal() {
   });
 }
 
-// O painel local no navegador deste computador. Vai só o endereço: nenhum cookie ou senha; lá a pessoa entra com a senha dela.
+// O painel local no navegador deste computador, já conectado: o endereço leva um bilhete que vale uma vez, por 60 s.
 function abrirNoNavegador() {
-  const url = enderecoNoNavegador(lerConfig().endereco);
+  const url = enderecoNoNavegador(lerConfig().endereco, modoLocal().bilhete());
   if (url) shell.openExternal(url);
   else registrar(`abrir no navegador: endereço recusado (${lerConfig().endereco})`);
 }
+
+// A página pede para entrar (a porta sem senha) ou para entrar de novo (criar a senha). Mesma conferência da pílula, só no modo local.
+ipcMain.handle("revy:entrar", async (e) => {
+  if (!daAtualizacao(e) || lerConfig().modo !== "local") return false;
+  try { await entrarSozinho(lerConfig().endereco); return true; } catch (erro) { registrar(`entrar: ${erro.message}`); return false; }
+});
 
 // O mesmo "Abrir quando o computador ligar" da bandeja, na tela Ajustes do painel. Mesma conferência da pílula (a janela
 // principal, com o painel na origem que o app abriu); sem ela, null e a linha nem aparece.

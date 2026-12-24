@@ -282,13 +282,13 @@ test('estadoTelegram com o módulo desligado: 409 sem bot (a tela some); com um 
     (e) => e.status === 409 && e.message === 'Os bots de agente no Telegram não estão ligados neste servidor.');
 });
 
-test('rotas: colaborador 403, sem CSRF 403; o dono conecta, lê o estado sem o token, pega o QR e desconecta', async (t) => {
+test('rotas: quem perdeu o papel 401, sem CSRF 403; o dono conecta, lê o estado sem o token, pega o QR e desconecta', async (t) => {
   const raiz = await fixture(t); const { url, g, entrar, post, rebaixar } = await subir(t, raiz);
   const dono = await entrar('dono', 'senha-do-dono-123'), ana = await entrar('ana', 'senha-da-ana-123');
   await rebaixar();
-  assert.equal((await fetch(url + '/api/agentes/telegram?id=financas', { headers: { cookie: ana.cookie } })).status, 403);
-  assert.equal((await fetch(url + '/api/agentes/telegram/qr?id=financas', { headers: { cookie: ana.cookie } })).status, 403);
-  assert.equal((await post(ana, '/api/agentes/telegram/conectar', { id: 'financas', token: TOKEN }, dono.csrf)).status, 403);
+  assert.equal((await fetch(url + '/api/agentes/telegram?id=financas', { headers: { cookie: ana.cookie } })).status, 401);
+  assert.equal((await fetch(url + '/api/agentes/telegram/qr?id=financas', { headers: { cookie: ana.cookie } })).status, 401);
+  assert.equal((await post(ana, '/api/agentes/telegram/conectar', { id: 'financas', token: TOKEN }, dono.csrf)).status, 401);
   assert.equal((await post(dono, '/api/agentes/telegram/conectar', { id: 'financas', token: TOKEN }, null)).status, 403);
   assert.equal((await post(dono, '/api/agentes/telegram/conectar', { id: 'financas', token: TOKEN }, 'errado')).status, 403);
   assert.equal(env(raiz), ENV);
@@ -445,16 +445,16 @@ test('Revy, desconectar funciona com telegram oculto (limpar o que ficou)', asyn
   assert.equal(env(raiz), ENV_SEM);
 });
 
-test('rotas da Revy: colaborador 403, sem CSRF 403; o dono lê o estado, conecta (sem commit: o .env não é versionado), pareia pelo link/QR, e desconecta', async (t) => {
+test('rotas da Revy: quem perdeu o papel 401, sem CSRF 403; o dono lê o estado, conecta (sem commit: o .env não é versionado), pareia pelo link/QR, e desconecta', async (t) => {
   const raiz = await fixtureRevy(t, { dono: null, env: ENV_SEM }); const { url, g, entrar, post, rebaixar, buscar } = await subir(t, raiz);
   const dono = await entrar('dono', 'senha-do-dono-123'), ana = await entrar('ana', 'senha-da-ana-123');
   await rebaixar();
   const pessoasAntes = await readFile(arquivoPessoas(raiz), 'utf8');
   const get = (rota, quem = dono) => fetch(url + rota, { headers: { cookie: quem.cookie } });
   // colaborador e CSRF
-  for (const rota of ['/api/agentes/telegram?id=revy', '/api/agentes/telegram/qr?id=revy', '/api/agentes/telegram/parear/qr']) assert.equal((await get(rota, ana)).status, 403, rota);
+  for (const rota of ['/api/agentes/telegram?id=revy', '/api/agentes/telegram/qr?id=revy', '/api/agentes/telegram/parear/qr']) assert.equal((await get(rota, ana)).status, 401, rota);
   for (const rota of ['conectar', 'desconectar', 'parear', 'parear/esperar']) {
-    assert.equal((await post(ana, '/api/agentes/telegram/' + rota, { id: 'revy', token: TOKEN }, dono.csrf)).status, 403, 'colaborador ' + rota);
+    assert.equal((await post(ana, '/api/agentes/telegram/' + rota, { id: 'revy', token: TOKEN }, dono.csrf)).status, 401, 'colaborador ' + rota);
     assert.equal((await post(dono, '/api/agentes/telegram/' + rota, { id: 'revy', token: TOKEN }, null)).status, 403, 'sem csrf ' + rota);
     assert.equal((await post(dono, '/api/agentes/telegram/' + rota, { id: 'revy', token: TOKEN }, 'errado')).status, 403, 'csrf errado ' + rota);
   }
@@ -482,7 +482,7 @@ test('rotas da Revy: colaborador 403, sem CSRF 403; o dono lê o estado, conecta
   assert.equal(p.status, 200); assert.equal(pd.validadeMs, 300000); assert.match(pd.link, /^https:\/\/t\.me\/financas_k3f9_bot\?start=[A-Za-z0-9_-]{43}$/);
   const qrp = await get('/api/agentes/telegram/parear/qr');
   assert.equal(qrp.status, 200); assert.equal(qrp.headers.get('content-type'), 'image/svg+xml'); assert.equal(qrp.headers.get('cache-control'), 'no-store');
-  assert.equal((await get('/api/agentes/telegram/parear/qr', ana)).status, 403);
+  assert.equal((await get('/api/agentes/telegram/parear/qr', ana)).status, 401);
   assert.equal((await post(dono, '/api/agentes/telegram/parear', { id: 'revy' })).status, 200, 'a mesma sessão pode pedir outro código');
   const link = (await (await post(dono, '/api/agentes/telegram/parear', { id: 'revy' })).json()).link;
   buscar.fila.push({ update_id: 5, message: { text: 'oi', chat: { id: 1000000009, type: 'private' }, from: { id: 1000000009, is_bot: false } } });

@@ -63,11 +63,11 @@ test('módulo desligado: rotas 404 e o perfil não traz as contas', async (t) =>
   assert.equal(s.login.feitos.length, 0);
 });
 
-test('quem não é dono recebe 403 e nada roda', async (t) => {
+test('quem deixou de ser dono recebe 401 e nada roda', async (t) => {
   const s = await subir(t);
   await s.rebaixar();
-  assert.equal((await s.post('/api/claude-contas/adicionar', { nome: 'trabalho' })).status, 403);
-  assert.equal((await s.post('/api/claude-contas/remover', { nome: 'trabalho' })).status, 403);
+  assert.equal((await s.post('/api/claude-contas/adicionar', { nome: 'trabalho' })).status, 401);
+  assert.equal((await s.post('/api/claude-contas/remover', { nome: 'trabalho' })).status, 401);
   assert.equal(s.login.feitos.length, 0);
   assert.equal((await s.perfil()).contasClaude, undefined);
 });
@@ -224,7 +224,7 @@ test('Entrar de novo numa conta do registro sem pasta cria a pasta e o link do h
   assert.ok(lstatSync(join(s.casa, '.claude-contas', 'trabalho', 'projects')).isSymbolicLink());
 });
 
-test('a conta padrão do projeto só muda pelo dono com o módulo ligado; o registro só vai ao dono', async (t) => {
+test('a conta padrão do projeto só muda pelo dono; quem deixa de ser não lê nem grava', async (t) => {
   const s = await subir(t, { padrao: 'trabalho' });
   const criado = await s.post('/api/projetos/criar', { nome: 'Obra X', descricao: 'x', icone: 'O', cor: '#aabbcc', colaboradores: ['ana'], contaClaude: 'trabalho' });
   assert.equal(criado.status, 200, JSON.stringify(criado.corpo));
@@ -232,9 +232,10 @@ test('a conta padrão do projeto só muda pelo dono com o módulo ligado; o regi
   const ler = () => JSON.parse(readFileSync(join(s.raiz, 'Projects', slug, 'projeto.json'), 'utf8'));
   assert.equal(ler().contaClaude, 'trabalho');
   await s.rebaixar();
-  assert.equal((await s.post('/api/projetos/salvar', { slug, contaClaude: 'pessoal' })).status, 200);
+  assert.equal((await s.post('/api/projetos/salvar', { slug, contaClaude: 'pessoal' })).status, 401);
   assert.equal(ler().contaClaude, 'trabalho', 'quem não é dono não troca');
-  assert.equal((await s.get('/api/projetos')).contasClaude, undefined);
+  const lista = await s.get('/api/projetos');
+  assert.deepEqual([lista.projetos, lista.contasClaude], [undefined, undefined]);
 });
 
 test('esperar: login que terminou sozinho devolve o estado logado sem código; tempo vencido devolve fim falso', async (t) => {
@@ -272,6 +273,6 @@ test('esperar: só o dono e só com o CSRF', async (t) => {
   const s = await subir(t);
   assert.equal((await s.post('/api/claude-contas/esperar', { nome: 'pessoal' }, { semCsrf: true })).status, 403);
   await s.rebaixar();
-  assert.equal((await s.post('/api/claude-contas/esperar', { nome: 'pessoal' })).status, 403);
+  assert.equal((await s.post('/api/claude-contas/esperar', { nome: 'pessoal' })).status, 401);
   assert.equal(s.login.feitos.some((f) => f[0] === 'esperar'), false);
 });

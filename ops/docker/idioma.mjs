@@ -17,7 +17,9 @@ const EN = {
   "na internet: {0}   (se não abrir em 2 minutos: {1})": "on the internet: {0}   (if it doesn't open in 2 minutes: {1})",
   "na internet: {0}   (sem TUNNEL_TOKEN nem compose.dominio.yml, quem o atende é um proxy seu)": "on the internet: {0}   (without TUNNEL_TOKEN or compose.dominio.yml, a proxy of yours must serve it)",
   "usuário: {0}": "username: {0}",
-  "senha: {0}   (é a primeira senha e fica guardada neste registro; troque: docker compose exec revy revy senha)": "password: {0}   (this is the first password and it stays in this log; change it: docker compose exec revy revy senha)",
+  "para entrar, abra: {0}   (vale uma vez, por 15 minutos; depois: {1})": "to sign in, open: {0}   (works once, for 15 minutes; after that: {1})",
+  "para entrar: {0}": "to sign in: {0}",
+  "crie a sua conta: {0}   (vale 24 horas; para outro: {1})": "create your account: {0}   (good for 24 hours; for another one: {1})",
   "senha: a que você já tem (para trocar: docker compose exec revy revy senha)": "password: the one you already have (to change it: docker compose exec revy revy senha)",
   "agentes: prontos": "agents: ready",
   "os agentes não ficaram prontos; veja: {0}": "the agents didn't get ready; see: {0}",
@@ -43,7 +45,7 @@ const EN = {
   "arquivo cifrado incompleto": "the backup file is incomplete",
   "não é um backup cifrado do brain (cabeçalho inválido)": "this isn't an encrypted Revy backup (invalid header)",
   "não foi possível decifrar: chave errada ou arquivo corrompido": "couldn't open the backup: wrong key or damaged file",
-  "uso: revy [subir | senha | backup | chave | registro <serviço> | terminal <ligar | desligar> | restaurar <arquivo.gbb> [--substituir]]": "usage: revy [subir (start) | senha (change password) | backup | chave (show the backup key) | registro <service> (show its log) | terminal <ligar | desligar> (turn the agents' shell on or off) | restaurar <file.gbb> [--substituir] (restore, replacing)]",
+  "uso: revy [subir | entrar [--codigo] | senha | backup | chave | registro <serviço> | terminal <ligar | desligar> | restaurar <arquivo.gbb> [--substituir]]": "usage: revy [subir (start) | entrar (sign in without a password) [--codigo (another code to create the account)] | senha (change password) | backup | chave (show the backup key) | registro <service> (show its log) | terminal <ligar | desligar> (turn the agents' shell on or off) | restaurar <file.gbb> [--substituir] (restore, replacing)]",
 };
 
 /** noIdioma(idioma, linha) com esta lista: o que não está nela sai como veio. O valor de um {0} também pode ser uma frase da lista. */

@@ -48,6 +48,8 @@ COPY --chown=revy:revy . .
 # --chmod: um commit feito no Windows perde a permissão de executar, e sem ela o container não sobe.
 COPY --chmod=755 ops/docker/revy ops/docker/chromium-revy /usr/local/bin/
 COPY ops/docker/Caddyfile /etc/caddy/Caddyfile
+# Sem --chown: esta pasta é do root, e é ele estar nela que prova o bilhete ao painel (site/servidor/bilhete.mjs).
+COPY ops/docker/entrar.mjs /var/lib/revy/
 
 ENV NODE_ENV=production \
     BRAIN_MOTOR=/app \

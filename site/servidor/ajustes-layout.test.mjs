@@ -45,7 +45,7 @@ const CONTAS = { padrao: 'trabalho', contas: [
   { nome: 'pessoal', estado: 'logado', limites: { lidoEm: Date.now(), janelas: { cincoHoras: { uso: 0.37, renovaEm: Date.now() + 7.2e6 }, seteDias: { uso: 0.84, renovaEm: Date.now() + 3e8 } } } },
   { nome: 'trabalho', estado: 'deslogado' }] };
 
-async function subir(t, { largura = 1440, altura = 900, tema = 'light', dono = true, hash = '', idioma = null } = {}) {
+async function subir(t, { largura = 1440, altura = 900, tema = 'light', hash = '', idioma = null } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'ajustes-tela-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true, rotinas: true, voz: true }, ...(idioma && { idioma }) }));
@@ -60,7 +60,6 @@ async function subir(t, { largura = 1440, altura = 900, tema = 'light', dono = t
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'bruno', senha: 'senha-do-bruno-123' }) });
   const cookie = entrada.headers.get('set-cookie').split(';')[0], [nome, valor] = cookie.split('=');
-  if (!dono) await writeFile(arquivoPessoas(raiz), JSON.stringify({ clara: { dono: true }, bruno: { nome: 'Bruno Lima', agentes: ['financas'] } }));
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce', serviceWorkers: 'block' });
   t.after(async () => { await ctx.close(); s.closeAllConnections(); await new Promise((r) => s.close(r)); });
@@ -68,8 +67,8 @@ async function subir(t, { largura = 1440, altura = 900, tema = 'light', dono = t
   await ctx.addInitScript((tm) => { try { localStorage.setItem('revy-tema', tm); } catch {} }, tema);
   // O /api/estado é inventado; em inglês o motivo passa pela mesma tradução do servidor.
   const inventado = idioma === 'en' ? JSON.stringify(ESTADO).replace('provedor não informa saldo', traduzirFrase('en', 'provedor não informa saldo')) : JSON.stringify(ESTADO);
-  if (dono) await ctx.route('**/api/estado', (r) => r.fulfill({ contentType: 'application/json', body: inventado }));
-  await ctx.route('**/api/perfil', async (r) => { const real = await (await r.fetch()).json(); await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ...real, ...(dono && { contasClaude: CONTAS }) }) }); });
+  await ctx.route('**/api/estado', (r) => r.fulfill({ contentType: 'application/json', body: inventado }));
+  await ctx.route('**/api/perfil', async (r) => { const real = await (await r.fetch()).json(); await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ...real, contasClaude: CONTAS }) }); });
   const p = await ctx.newPage(); p.erros = [];
   p.on('pageerror', (x) => p.erros.push(x.message));
   p.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && p.erros.push(m.text()));
@@ -94,22 +93,6 @@ test('o dono vê todas as abas, sem sobra para o lado, no celular e no computado
       }
       assert.deepEqual(p.erros, []);
     }
-  }
-});
-
-test('o colaborador vê só Geral e Notificações, mesmo pedindo outra aba pelo endereço', sem, async (t) => {
-  for (const w of [390, 1440]) {
-    const p = await subir(t, { dono: false, hash: '#agentes', largura: w });
-    assert.deepEqual(await p.locator('#aj-abas a').allTextContents(), ['Geral', 'Notificações']);
-    assert.equal(await p.locator('.aj-folha').getAttribute('data-aba'), 'geral');
-    assert.equal(await p.locator('[data-m="fuso"]').count(), 0);
-    if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, `${w}-membro-geral.png`) });
-    await abrir(p, 'notificacoes');
-    // Aviso no aparelho e "Me avisar" são do dono no servidor: aqui ficam só os sons, deste navegador.
-    assert.equal(await p.locator('[data-m^="nivel:"], #aj-push').count(), 0);
-    assert.equal(await p.locator('[data-a="sons"]').count(), 1);
-    if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, `${w}-membro-avisos.png`) });
-    assert.deepEqual(p.erros, []);
   }
 });
 

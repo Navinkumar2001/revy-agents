@@ -40,6 +40,9 @@ import { falhasDosJobs, vermelha } from "./testes-do-github.mjs";
 import { fuso } from "../comum/fuso.mjs";
 
 export const WORKFLOW = "suite-noturna.yml";
+// O `--branch main` do gh também traz a PR que veio da main de um fork: a lista de falhas dela é texto de um desconhecido e viraria
+// pedido do dono ao Desenvolvedor.
+const EVENTOS_DA_CASA = new Set(["schedule", "workflow_dispatch"]);
 export const PREFIXO_DO_TITULO = "Suíte noturna vermelha";
 export const ARQUIVO_DO_ESTADO = "brain-suite-noturna.json";
 // O artifact de cada parte do workflow: suite-falhas-<parte>, com falhas.txt dentro.
@@ -241,11 +244,11 @@ export async function olharSuiteNoturna({
   if (!pessoa) return { pulou: "sem dono" };
   arquivoDoEstado ??= join(pastaDeEstado(raiz), ARQUIVO_DO_ESTADO);
   const gh = ghDe(executar);
-  const r = await gh(["run", "list", "--repo", slug, "--workflow", WORKFLOW, "--branch", "main", "--limit", "10", "--json", "databaseId,attempt,status,conclusion,headSha,createdAt,url"]);
+  const r = await gh(["run", "list", "--repo", slug, "--workflow", WORKFLOW, "--branch", "main", "--limit", "30", "--json", "databaseId,attempt,status,conclusion,event,headSha,createdAt,url"]);
   let lista = null;
   try { lista = r ? JSON.parse(r.stdout) : null; } catch { lista = null; }
   if (!Array.isArray(lista)) return { pulou: "o gh não leu as execuções" };
-  const run = ultimaTerminada(lista);
+  const run = ultimaTerminada(lista.filter((x) => EVENTOS_DA_CASA.has(x?.event)));
   if (!run) return { pulou: "nenhuma execução terminada" };
   if (!vermelha(run)) return { verde: run.databaseId };
   const estado = lerEstado(arquivoDoEstado);

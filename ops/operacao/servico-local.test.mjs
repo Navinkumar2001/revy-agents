@@ -87,6 +87,16 @@ test("rodar, local: exporta BRAIN_PERFIL do cliente.json e põe a pasta do node 
   assert.equal(env.BRAIN_PERFIL, "revy");
 });
 
+test("rodar: só o painel do app fica com a entrada padrão, por onde chegam os bilhetes", () => {
+  const ws = workspaceLocal({ local: true }), entrada = (nome, supervisor) => {
+    let stdio;
+    rodar(nome, { raiz: ws, motor: join(ws, "motor"), node: NODE, bash: "bash", ambiente: { Path: "x", ...(supervisor && { BRAIN_SUPERVISOR: supervisor }) }, executar: (comando, args, opcoes) => ((stdio = opcoes.stdio), { status: 0 }) });
+    return stdio[0];
+  };
+  assert.equal(entrada("painel", "desktop"), 0);
+  assert.deepEqual([entrada("gateway", "desktop"), entrada("timer", "desktop"), entrada("painel", "docker"), entrada("painel")], ["ignore", "ignore", "ignore", "ignore"]);
+});
+
 test("rodar, local sem perfil: o BRAIN_PERFIL de fora não chega ao filho", () => {
   const ws = workspaceLocal({ local: true });
   let env;

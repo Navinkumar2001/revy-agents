@@ -1,13 +1,13 @@
 // Os passos pesados do modo B, num processo à parte (o próprio app rodando como Node), para a janela não travar.
 // Usa as mesmas funções do instalador por terminal (ops/operacao/instalar-*.mjs): nada de lógica de workspace duplicada.
 //
-//   <node> tarefa.mjs workspace   cria ou completa o workspace (modelo, git, dono, .env, primeiro commit, senha)
+//   <node> tarefa.mjs workspace   cria ou completa o workspace (modelo, git, dono, .env, primeiro commit), sem senha
 //   <node> tarefa.mjs baixar      OpenClaw na versão fixa do motor (do instalador, ou pelo npm) e Claude Code na versão fixa
 //                                 do app, na pasta de dados
 //   <node> tarefa.mjs migrar      cria a base `brain` se falta e roda as migrações
 //   <node> tarefa.mjs parar       mata serviços deste workspace (para o app subir de novo)
 //
-// O pedido chega em JSON pelo stdin (a senha nunca vai na linha de comando). Cada linha do stdout é um JSON:
+// O pedido chega em JSON pelo stdin. Cada linha do stdout é um JSON:
 // { passo, texto, fracao?, teto? } para o progresso, { ok: true, ... } no fim, ou { erro } (sem segredo). `fracao` (0 a 1)
 // é quanto do passo já andou de verdade; `teto`, até onde a tela pode adiantar sozinha (progresso.js). O texto é para
 // quem não sabe o que é npm nem OpenClaw: os nomes técnicos ficam no log.
@@ -46,9 +46,8 @@ async function lerPedido() {
 
 const doMotor = (motor, rel) => import(pathToFileURL(join(motor, ...rel.split("/"))).href);
 
-async function workspace({ motor, workspace: ws, nome, email, senha }) {
+async function workspace({ motor, workspace: ws, nome, email }) {
   const W = await doMotor(motor, "ops/operacao/instalar-workspace.mjs");
-  const { definirSenha } = await doMotor(motor, "ops/pessoas/senha.mjs");
   const { gravarAtomico } = await doMotor(motor, "ops/comum/util.mjs");
   const ehWorkspace = existsSync(join(ws, "config", "cliente.json"));
   if (!ehWorkspace && W.temOutrasCoisas(ws)) {
@@ -70,7 +69,6 @@ async function workspace({ motor, workspace: ws, nome, email, senha }) {
   const { portas } = await W.prepararEnv(ws);
   progresso("workspace", texto, { fracao: 0.7, teto: 0.9 });
   W.primeiroCommit(ws, { identidade });
-  if (senha) definirSenha(ws, dono, senha);
   progresso("workspace", texto, { fracao: 1, teto: 1 });
   dizer({ ok: true, dono, portas });
 }

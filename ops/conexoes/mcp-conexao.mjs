@@ -3,14 +3,14 @@
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { lerIntegracoes, validarIntegracoes } from './integracoes.mjs';
-import { lerConexao, gravarConexao, renovar } from './mcp-login.mjs';
+import { buscaDoApp, lerConexao, gravarConexao, renovar } from './mcp-login.mjs';
 import { comQueda } from './quedas.mjs';
 import { gravarDicas } from "../aprovacao/dicas.mjs";
 import { linhas } from "../comum/linhas.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { ehObjeto as objeto } from "../comum/util.mjs";
 
-export function cabecalhoDaConexao({ raiz, nome, buscar = fetch, agora = Date.now }) {
+export function cabecalhoDaConexao({ raiz, nome, buscar, agora = Date.now }) {
   const dados = () => lerConexao(raiz, nome);
   const renovada = async () => { const nova = await renovar({ conexao: dados(), buscar, agora }); gravarConexao(raiz, nome, nova); return nova; };
   return {
@@ -20,6 +20,7 @@ export function cabecalhoDaConexao({ raiz, nome, buscar = fetch, agora = Date.no
       return c.bearer ? { authorization: 'Bearer ' + c.bearer } : c.access ? { authorization: 'Bearer ' + c.access } : {};
     },
     renovar: async () => { if (!dados().refresh) return false; await renovada(); return true; },
+    buscar: (url, opcoes) => buscaDoApp({ ...dados(), buscar })(url, opcoes),
   };
 }
 

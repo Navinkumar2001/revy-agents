@@ -286,12 +286,14 @@ test("ação barrada e propor_skill no mesmo turno: a pergunta e o resumo saem, 
   assert.ok(texto.indexOf("Rodar código na página") >= 0 && texto.indexOf("Skill nova: fechar-mes") > texto.indexOf("Rodar código na página"), texto);
 });
 
+// A resposta do turno sai com a pergunta do pedido barrado.
+const RESPOSTA = ["reply_payload_sending", {}, { sessionKey: TG.sessionKey, kind: "final", payload: { text: "Posso?" } }];
 test("o sim logo depois da oferta de skill não aprova o pedido que já esperava; sem a oferta, aprova", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const sim = ["before_agent_reply", TG, { cleanedBody: "sim" }];
   const pendentes = async () => (await banco.consultar("select estado from aprovacoes")).rows.map((x) => x.estado);
   const env = { banco: aprov(banco) };
-  rodarGanchos(t, [acaoBarrada("r1")], env);
+  rodarGanchos(t, [acaoBarrada("r1"), RESPOSTA], env);
   assert.deepEqual(await pendentes(), ["pendente"]);
   // Oferta depois do pedido, com o módulo ligado, e o sim: o pedido segue pendente.
   const o = rodarGanchos(t, [["reply_payload_sending", {}, { sessionKey: TG.sessionKey, kind: "final", payload: { text: "Pronto. Quer que eu guarde isso como skill?" } }], sim], env);
@@ -357,7 +359,7 @@ test("módulo desligado e banco: o sim aprova (mesmo depois da frase da oferta),
   assert.deepEqual(await estadosDe(banco, "aprovacoes"), ["aceito"]);
   const b2 = await bancoDeTeste(t, { migrado: true });
   const env2 = { ligado: false, banco: aprov(b2) };
-  rodarGanchos(t, [acaoBarrada("r2")], env2);
+  rodarGanchos(t, [acaoBarrada("r2"), RESPOSTA], env2);
   const n = rodarGanchos(t, ["1", "texto inteiro", "1, 3"].map((cleanedBody) => ["before_agent_reply", TG, { cleanedBody }]), env2);
   assert.deepEqual(n, [null, null, null]);
   assert.deepEqual(await estadosDe(b2, "aprovacoes"), ["pendente"]);
