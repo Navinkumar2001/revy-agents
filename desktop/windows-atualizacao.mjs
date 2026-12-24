@@ -154,6 +154,7 @@ try {
   await conferirDados(ids);
   await gatewayDePe();
   dizer("gateway de pé");
+  assert.match(await pagina.textContent("#nome-agente"), /Pessoa de Teste/, "o nome como a pessoa digitou");
   await pagina.screenshot({ path: join(SAIDA, "3-nova.png") });
   await pagina.goto(`${new URL(pagina.url()).origin}/projetos`);
   await pagina.waitForLoadState("networkidle").catch(() => {});

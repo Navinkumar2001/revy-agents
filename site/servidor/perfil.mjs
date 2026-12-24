@@ -1,5 +1,6 @@
 // Meu perfil: nome de exibição e foto de cada pessoa, em config/perfis/<pessoa>.json e config/perfis/<pessoa>.<ext>.
-// Sem ele, o nome digitado na instalação ("João da Silva", em config/pessoas.json), se é o do slug; senão sai do próprio slug
+// Sem ele, o nome digitado na instalação ("João da Silva": config/pessoas.json, ou o dos commits, que o app grava na primeira
+// abertura), se é o do slug; senão sai do próprio slug
 // ("joao-pedro" -> "Joao Pedro"). Sem foto, o avatar mostra a inicial.
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,8 +39,8 @@ export function fotoDe(raiz, id) {
 export function nomeDe(raiz, id) {
   const nome = lerPerfilJson(raiz, conferir(id)).nome;
   if (typeof nome === 'string' && nome.trim()) return nome.trim();
-  const digitado = lerJson(arquivoPessoas(raiz), {})?.[id]?.nome;
-  return typeof digitado === 'string' && slugDaPessoa(digitado) === id ? digitado.trim() : nomePadrao(id);
+  const digitados = [lerJson(arquivoPessoas(raiz), {})?.[id]?.nome, lerJson(join(raiz, 'config', 'identidade-git.json'), {})?.padrao?.nome];
+  return digitados.find((n) => typeof n === 'string' && slugDaPessoa(n) === id)?.trim() ?? nomePadrao(id);
 }
 
 // Preferências da pessoa, no mesmo arquivo do perfil: `tecnico` (mostrar detalhes técnicos; padrão desligado) e
