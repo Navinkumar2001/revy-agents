@@ -184,7 +184,7 @@ test('"sempre deixar" no canal: decide e avisa quem grava; no pedido que não of
 
 // ---- quem muda ----
 const FICHA = { nome: "Zq Sete", personagem: "ideias", faz: "Testa.", instrucoes: "", contas: [] };
-function raizNova(t) { const raiz = mkdtempSync(join(tmpdir(), "autonomia-")); t.after(() => rmSync(raiz, { recursive: true, force: true })); for (const p of ["config", "estado"]) mkdirSync(join(raiz, p)); return raiz; }
+function raizNova(t) { const raiz = mkdtempSync(join(tmpdir(), "autonomia-")); t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); for (const p of ["config", "estado"]) mkdirSync(join(raiz, p)); return raiz; }
 const frase = (a) => a;
 
 async function quemMuda(t, banco) {

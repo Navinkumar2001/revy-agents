@@ -8,7 +8,7 @@ import { cardLigado, conversaDoDia, desligarCard, guardarConversaDoDia, lerFoco,
 
 function raiz(t) {
   const r = mkdtempSync(join(tmpdir(), "tg-cards-"));
-  t.after(() => rmSync(r, { recursive: true, force: true }));
+  t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   return r;
 }
 

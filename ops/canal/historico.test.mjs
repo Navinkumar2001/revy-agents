@@ -22,7 +22,7 @@ function perfil(t, pessoa) {
   let seq = 0;
   const evento = (sessao, quando, message) => db.prepare("insert into transcript_events values (?, ?, ?, ?, null)").run(sessao, seq++, JSON.stringify({ type: "message", message }), quando);
   // Fecha antes de apagar: no Windows o arquivo aberto não sai.
-  t.after(() => { db.close(); rmSync(estado, { recursive: true, force: true }); });
+  t.after(() => { db.close(); rmSync(estado, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); });
   // O reset do OpenClaw: mesmo session_id, evento `reset` no meio da transcrição (json ou zstd).
   const reset = (sessao, quando, motivo = "idle", { zstd = false } = {}) => {
     const json = JSON.stringify({ type: "reset", reason: motivo, timestamp: quando });

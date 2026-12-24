@@ -251,7 +251,7 @@ test('configuracaoDaRotina: o hook PreToolUse de Bash cita tudo com aspa simples
 });
 
 test('configuracaoDaRotina: o hook roda sem GH_TOKEN nem GITHUB_TOKEN (sh de verdade), e o prefixo exportado é o do comando', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'rot-hook-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = mkdtempSync(join(tmpdir(), 'rot-hook-')); t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const hook = join(dir, 'h.mjs');
   writeFileSync(hook, 'process.stdout.write(JSON.stringify({ gh: process.env.GH_TOKEN ?? null, github: process.env.GITHUB_TOKEN ?? null, home: Boolean(process.env.HOME || process.env.USERPROFILE) }))');
   const node = process.execPath.replace(/\\/g, '/');

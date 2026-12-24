@@ -16,7 +16,7 @@ const SEM_NONO = "+555100000002";
 
 function montar(t, modulos = { whatsapp: true }) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-zap-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(ws, "config"), { recursive: true });
   mkdirSync(join(ws, "estado"), { recursive: true });
   mkdirSync(join(ws, "estado-perfil"), { recursive: true });

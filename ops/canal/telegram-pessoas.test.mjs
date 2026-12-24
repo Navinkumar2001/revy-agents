@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { alvoDaConversa, alvoDaPessoa, contaDaEntrada, enviarAPessoaNoTelegram, enviarPeloBotDoAgente, telegramMultipessoaLigado } from "./telegram-pessoas.mjs";
 
 const temporarias = [];
-after(() => { for (const r of temporarias) rmSync(r, { recursive: true, force: true }); });
+after(() => { for (const r of temporarias) rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); });
 
 function raiz({ modulos, pessoas, clienteTexto, pessoasTexto } = {}) {
   const r = mkdtempSync(join(tmpdir(), "telegram-pessoas-"));

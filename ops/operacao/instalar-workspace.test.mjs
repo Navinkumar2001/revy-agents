@@ -35,7 +35,7 @@ const IDENTIDADE = { nome: "José da Silva", email: "jose@exemplo.com" };
 // Pasta temporária apagada no fim do teste.
 function temporaria(t, prefixo = "instalar-ws-") {
   const pasta = mkdtempSync(join(tmpdir(), prefixo));
-  t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   return pasta;
 }
 
@@ -347,7 +347,7 @@ test("instalacao.json grava o workspace, o dono e os nomes escritos no cliente.j
   });
   assert.ok(!existsSync(arquivoDaInstalacao(motor) + ".tmp"));
   // A pasta mudou de lugar: pôr de volta vem antes de apagar o banco dela.
-  rmSync(ws, { recursive: true });
+  rmSync(ws, { recursive: true, maxRetries: 9, retryDelay: 50 });
   assert.throws(() => exigirMesmoWorkspace(motor, outro), (e) => {
     assert.equal(e.message, `este motor já instala ${ws}, que não está mais lá. Se você mudou a pasta de lugar, ponha de volta ali e rode de novo sem --workspace; para instalar em outra, use outra cópia do motor, com nomes próprios no workspace dela: ${COMO_TER_NOMES_PROPRIOS}`);
     return true;

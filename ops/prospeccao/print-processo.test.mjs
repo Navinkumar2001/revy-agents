@@ -13,7 +13,7 @@ const DADOS = { nome: "Loja Teste", nota: 4.8, avaliacoes: 30, cidade: "Canoas",
 
 function temporario(t) {
   const d = mkdtempSync(join(tmpdir(), "printp-"));
-  t.after(() => rmSync(d, { recursive: true, force: true }));
+  t.after(() => rmSync(d, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   return d;
 }
 function moldeCom(dir, html) {

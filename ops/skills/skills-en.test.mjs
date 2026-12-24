@@ -11,7 +11,7 @@ import { exemplosDaPessoa } from "../../site/servidor/exemplos.mjs";
 
 const pasta = (nome) => join(raizDoMotor(), nome);
 function workspace(t, idioma) {
-  const raiz = mkdtempSync(join(tmpdir(), "skills-en-")); t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  const raiz = mkdtempSync(join(tmpdir(), "skills-en-")); t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(raiz, "config")); mkdirSync(join(raiz, "Skills"));
   writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ idioma }));
   writeFileSync(join(raiz, "SKILLS.md"), "# SKILLS.md\n\n| Skill | When |\n|---|---|\n");

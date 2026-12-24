@@ -39,7 +39,7 @@ const ARVORE = {
 
 function montar(t) {
   const tmp = mkdtempSync(join(tmpdir(), "deploy-"));
-  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  t.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const origem = join(tmp, "origem.git"), raiz = join(tmp, "brain"), outro = join(tmp, "outro");
   git(tmp, "init", "-q", "--bare", "-b", "main", origem);
   for (const d of [raiz, outro]) {
@@ -239,7 +239,7 @@ test("raiz à frente do origin não é tratada como commit local que bloqueia", 
 
 test("sincronizarUnits: copia só o que mudou, liga a nova, reinicia o serviço de pé mudado", (t) => {
   const tmp = mkdtempSync(join(tmpdir(), "units-"));
-  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  t.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const destino = join(tmp, "user");
   mkdirSync(destino);
   writeFileSync(join(destino, "brain-painel.service"), "velho\n");
@@ -262,7 +262,7 @@ test("sincronizarUnits: copia só o que mudou, liga a nova, reinicia o serviço 
 
 test("ocupação: o arquivo existe enquanto há chamada; pid morto vale como livre", async (t) => {
   const tmp = mkdtempSync(join(tmpdir(), "ocupado-"));
-  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  t.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const arquivo = join(tmp, "m.json");
   writeFileSync(arquivo, "sobra");
   const oc = criarOcupacao(arquivo);
@@ -324,7 +324,7 @@ const gitEm = (cwd) => (args) => {
 };
 function repoTemp(t, arquivos = { "ops/a.mjs": "a\n", ".gitignore": "node_modules/\n" }) {
   const tmp = mkdtempSync(join(tmpdir(), "deploy-sep-"));
-  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  t.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const dir = join(tmp, "repo");
   mkdirSync(dir);
   git(dir, "init", "-q", "-b", "main");
@@ -468,7 +468,7 @@ test("pastas separadas, canal main: checkout destacado volta para a main", async
 test("planejar: arquivo importado por um MCP do workspace também reinicia o gateway", (t) => {
   const c = montar(t);
   const ws = mkdtempSync(join(tmpdir(), "deploy-ws-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   escrever(ws, "config/mcps.json", JSON.stringify({ banco: { arquivo: "mcps/banco-mcp.mjs", env: [], quem: "dono" } }));
   escrever(ws, "mcps/banco-mcp.mjs", 'import { x } from "./lib/cliente.mjs";\n');
   escrever(ws, "mcps/lib/cliente.mjs", 'import "../../fora.mjs";\nexport const x = 1;\n');
@@ -581,7 +581,7 @@ test("gerarUnitsDoCheckout: as units saem do servico.mjs que está no disco, nã
   // 7 dez 2026: o deploy puxou o template novo da unit da prospecção, mas gerou com o código velho na memória e
   // regravou a unit sem o EnvironmentFile.
   const motor = mkdtempSync(join(tmpdir(), "motor-novo-"));
-  t.after(() => rmSync(motor, { recursive: true, force: true }));
+  t.after(() => rmSync(motor, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(motor, "ops", "operacao"), { recursive: true });
   writeFileSync(join(motor, "ops", "operacao", "servico.mjs"), [
     'import { writeFileSync, mkdirSync } from "node:fs";',
@@ -668,7 +668,7 @@ test("erro ao gravar aplicando não impede o deploy", async (t) => {
   const tmp = temporarioDe(join(c.raiz, ".git", "brain-deploy.json"));
   // Uma pasta no lugar do temporário faz toda gravação do estado falhar até o restart.
   const executar = (cmd, args, op) => {
-    if (cmd === "systemctl" && args.includes("restart")) rmSync(tmp, { recursive: true, force: true });
+    if (cmd === "systemctl" && args.includes("restart")) rmSync(tmp, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
     return s.executar(cmd, args, op);
   };
   const { o } = opcoes(c, s, { executar });
@@ -738,7 +738,7 @@ test("buscasAbertasNoBanco: só rodando e na-fila, com o início ou a criação;
 
 test("buscasAbertasNoBanco sem BRAIN_DB_URL nem .env: lista vazia, sem abrir conexão", async (t) => {
   const tmp = mkdtempSync(join(tmpdir(), "deploy-sem-url-"));
-  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  t.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const antes = process.env.BRAIN_DB_URL;
   delete process.env.BRAIN_DB_URL;
   t.after(() => { if (antes !== undefined) process.env.BRAIN_DB_URL = antes; });

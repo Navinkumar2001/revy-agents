@@ -84,7 +84,7 @@ test('iniciarPanorama: erro vira "indisponível"; sem conexão a camada some em 
 
 // --- permissão ---
 async function empresa(t) {
-  const raiz = await mkdtemp(join(tmpdir(), 'panorama-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'panorama-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: {} }));
   const projeto = async (slug, json, memoria, extra = {}) => {

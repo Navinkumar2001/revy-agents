@@ -660,7 +660,7 @@ test('tiqueSeLigado: com o módulo desligado em runtime nada é despachado', asy
 
 test('ligarEsteira: sem Acesso completo nada reabre; ligado, reabre uma vez e só depois despacha; recuperar que falha tenta de novo', async (t) => {
   const raiz = mkdtempSync(join(tmpdir(), 'ligar-esteira-'));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(raiz, 'config'), { recursive: true });
   const acesso = (terminal) => writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'X', terminal, modulos: { desenvolvedor: true } }));
   t.mock.method(console, 'error', () => {});

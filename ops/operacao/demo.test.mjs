@@ -23,7 +23,7 @@ const AGORA = Date.UTC(2027, 2, 10, 15);
 
 function workspace(t, dono = "marina", idioma = "pt") {
   const raiz = mkdtempSync(join(tmpdir(), "demo-"));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   copiarModelo(raiz);
   const arquivo = join(raiz, "config", "cliente.json");
   writeFileSync(arquivo, JSON.stringify({ ...JSON.parse(readFileSync(arquivo, "utf8")), idioma }));
@@ -211,7 +211,7 @@ test("sem --workspace, vazio ou com opção desconhecida: diz o uso e sai com 2"
 
 test("pasta que não é um workspace: manda instalar antes e não cria nada", async (t) => {
   const pasta = mkdtempSync(join(tmpdir(), "demo-vazia-"));
-  t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const r = await rodarCli(["--workspace", pasta]);
   assert.equal(r.codigo, 1);
   assert.match(r.erros, /instalar\.mjs --workspace .* --dono marina/);

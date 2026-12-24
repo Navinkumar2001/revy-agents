@@ -13,7 +13,7 @@ import { variavelDoToken } from "./pessoa-base.mjs";
 
 // Testes antigos: sem skill do motor. Os da peça 8 trocam pela pasta deles.
 const SEM_SKILLS_DO_MOTOR = mkdtempSync(join(tmpdir(), "sem-skills-motor-"));
-after(() => rmSync(SEM_SKILLS_DO_MOTOR, { recursive: true, force: true }));
+after(() => rmSync(SEM_SKILLS_DO_MOTOR, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
 
 test("ehDesenvolvedor: só quem tem a marca booleana", () => {
   const r = mkdtempSync(join(tmpdir(), "dev-"));
@@ -638,7 +638,7 @@ test("remover tira a linha TS_TOKEN_<P> do .env e deixa as outras", () => {
     writeFileSync(join(r, ".env"), "# c\nA=1\nTS_TOKEN_ANA_LU=segredo\nTS_TOKEN_GUSTAVO=g\n");
     remover(r, { pessoa: "ana-lu" });
     assert.equal(readFileSync(join(r, ".env"), "utf8"), "# c\nA=1\nTS_TOKEN_GUSTAVO=g\n");
-  } finally { rmSync(r, { recursive: true, force: true }); }
+  } finally { rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });
 
 test("nomeDoDono: o nome do perfil do dono; sem campo, sem dono ou fora do formato", () => {
@@ -652,7 +652,7 @@ test("nomeDoDono: o nome do perfil do dono; sem campo, sem dono ou fora do forma
     assert.equal(nomeDoDono(raiz), null);
     writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true, nome: "A\nB" } }));
     assert.equal(nomeDoDono(raiz), null);
-  } finally { rmSync(raiz, { recursive: true, force: true }); }
+  } finally { rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
   assert.throws(() => validarPermissoes({ ana: { nome: 7 } }), /nome/);
   assert.throws(() => validarPermissoes({ ana: { nome: "x".repeat(61) } }), /nome/);
   assert.doesNotThrow(() => validarPermissoes({ ana: { nome: "Ana Exemplo" } }));

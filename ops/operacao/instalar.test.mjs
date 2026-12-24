@@ -22,7 +22,7 @@ const MODELO_JSON = (ws) => join(ws, "config", "modelo.json");
 
 function temporaria(t, prefixo) {
   const pasta = mkdtempSync(join(tmpdir(), prefixo));
-  t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   return pasta;
 }
 
@@ -513,7 +513,7 @@ test("runtime velho ou pela metade com os serviços de pé: não troca ao vivo, 
   const { motor, casa, ws, ordem, linhas, dep } = bancada(t);
   const registros = () => [{ rotulo: "revy-gateway", motor, workspace: ws }];
   for (const [version, qual] of [["2026.1.1", "2026.1.1"], ["2026.9.6", "2026.9.6 pela metade"], [null, "ausente"]]) {
-    rmSync(join(motor, "runtime"), { recursive: true, force: true });
+    rmSync(join(motor, "runtime"), { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
     if (version) porRuntime(motor, version);
     if (version === "2026.9.6") rmSync(join(motor, "runtime", ".completo"));
     ordem.length = 0;

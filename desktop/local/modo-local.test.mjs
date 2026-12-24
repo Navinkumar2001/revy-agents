@@ -33,7 +33,7 @@ test("pedidos de subida do motor: cada arquivo vira um subir e é apagado; pasta
   assert.deepEqual(atenderPedidos(ws, supervisor), ["whatsapp-pessoal"]);
   assert.deepEqual(subidos.sort(), ["outro", "whatsapp-pessoal"]);
   assert.deepEqual(readdirSync(pasta), []);
-  rmSync(ws, { recursive: true, force: true });
+  rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
 });
 
 test("Acesso completo: grava terminal e o Claude sem terminal no cliente.json, mantendo o resto", () => {
@@ -48,5 +48,5 @@ test("Acesso completo: grava terminal e o Claude sem terminal no cliente.json, m
   c = JSON.parse(readFileSync(join(ws, "config", "cliente.json"), "utf8"));
   assert.equal(c.terminal, false);
   assert.equal(c.claudeSemTerminal, true);
-  rmSync(ws, { recursive: true, force: true });
+  rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
 });

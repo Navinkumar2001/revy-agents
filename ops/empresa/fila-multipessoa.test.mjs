@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { filaMultipessoa } from "./fila-multipessoa.mjs";
 
 const temporarias = [];
-after(() => { for (const r of temporarias) rmSync(r, { recursive: true, force: true }); });
+after(() => { for (const r of temporarias) rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); });
 
 function raiz({ cliente, clienteTexto, pessoas, pessoasTexto } = {}) {
   const r = mkdtempSync(join(tmpdir(), "fila-multipessoa-"));

@@ -40,13 +40,13 @@ test("o ambiente leva os lugares das linguagens, nunca um segredo; e chega ao co
   const e = ambienteDasFerramentas({ JAVA_HOME: "/j", GH_TOKEN: "x", DATABASE_URL: "x", CARGO_REGISTRY_TOKEN: "x" });
   assert.equal(e.JAVA_HOME, "/j"); assert.equal(e.GOTOOLCHAIN, "local");
   for (const k of ["GH_TOKEN", "DATABASE_URL", "CARGO_REGISTRY_TOKEN"]) assert.ok(!(k in e), k);
-  const cwd = mkdtempSync(join(tmpdir(), "ferr-")); t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const cwd = mkdtempSync(join(tmpdir(), "ferr-")); t.after(() => rmSync(cwd, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   process.env.SEGREDO_FALSO_TOKEN = "vazou"; t.after(() => { delete process.env.SEGREDO_FALSO_TOKEN; });
   const r = await rodarChecagem({ cwd, checagem: 'node -e "console.log(process.env.UV_PYTHON_DOWNLOADS, process.env.SEGREDO_FALSO_TOKEN)"' });
   assert.match(r.saida, /never undefined/);
 });
 test("atalho de node_modules ou .venv numa subpasta sai; o alvo fica", (t) => {
-  const base = mkdtempSync(join(tmpdir(), "ferr-")); t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = mkdtempSync(join(tmpdir(), "ferr-")); t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const alvo = join(base, "motor"), web = join(base, "card", "apps", "web");
   mkdirSync(alvo); writeFileSync(join(alvo, "x"), ""); mkdirSync(web, { recursive: true });
   for (const n of ["node_modules", ".venv"]) symlinkSync(alvo, join(web, n), "junction");

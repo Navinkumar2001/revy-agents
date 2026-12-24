@@ -990,7 +990,7 @@ test('enviar com a Revy: mcpConfig leva a Composio da Revy; com agente, o AGENTE
 
 test('enviar com agente sem AGENTE.md em disco monta o texto do registro', async (t) => {
   const raiz = raizComAgentes(t), chamadas = [];
-  rmSync(join(raiz, 'privado'), { recursive: true, force: true });
+  rmSync(join(raiz, 'privado'), { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
   const cc = criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso() });
   await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: 'financas' });
   assert.match(chamadas[0].sistema, /Seja direto/);

@@ -21,7 +21,7 @@ function falso(rotas) {
   f.chamadas = chamadas;
   return f;
 }
-const pasta = (t) => { const p = mkdtempSync(join(tmpdir(), "fotos-")); t.after(() => rmSync(p, { recursive: true, force: true })); return p; };
+const pasta = (t) => { const p = mkdtempSync(join(tmpdir(), "fotos-")); t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); return p; };
 const ENV = { UNSPLASH_ACCESS_KEY: "chave-u", PEXELS_API_KEY: "chave-p" };
 
 test("a lista fixa: só https nos três hosts, sem porta nem usuário; a foto do Unsplash nunca é baixada", () => {

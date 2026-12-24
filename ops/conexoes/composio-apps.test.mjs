@@ -60,7 +60,7 @@ test('montarCatalogo: só um clique ou conhecido, nome e frase em português, ca
 });
 
 test('lerApps: cache do dia responde sem rede; vencido responde o velho e renova; sem nada e sem rede, a lista reserva', async t => {
-  const raiz = await mkdtemp(join(tmpdir(), 'apps-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'apps-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   let agora = 1_000_000, pedidos = 0, html = pagina([toolkit('slack', 'Slack', 'collaboration & communication'), ...VINTE]);
   const buscar = async (url) => { pedidos++; assert.equal(url, PAGINA); return { ok: true, text: async () => html }; };
   const sem = async () => { throw new Error('sem rede'); };
@@ -95,7 +95,7 @@ test('lerApps: cache do dia responde sem rede; vencido responde o velho e renova
 });
 
 test('appDoCatalogo: só id da lista que a tela mostra; sem cache, vale a reserva', async t => {
-  const raiz = await mkdtemp(join(tmpdir(), 'apps-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'apps-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   assert.equal(appDoCatalogo(raiz, 'gmail').nome, 'Gmail');
   assert.equal(appDoCatalogo(raiz, 'fathom').nome, 'Fathom');
   assert.equal(appDoCatalogo(raiz, 'nao_existe'), null);

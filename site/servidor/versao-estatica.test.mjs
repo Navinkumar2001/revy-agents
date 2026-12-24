@@ -8,7 +8,7 @@ import { criarVersaoEstatica } from './versao-estatica.mjs';
 // Monta uma pasta de painel com os arquivos dados ({ 'a.js': 'conteúdo' }) e a apaga no fim do teste.
 function pasta(t, arquivos) {
   const p = mkdtempSync(join(tmpdir(), 'versao-'));
-  t.after(() => rmSync(p, { recursive: true, force: true }));
+  t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const [nome, conteudo] of Object.entries(arquivos)) {
     mkdirSync(join(p, nome, '..'), { recursive: true });
     writeFileSync(join(p, nome), conteudo);

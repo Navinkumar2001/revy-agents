@@ -458,7 +458,7 @@ test("com o banco preguiçoso da produção, assumir, devolver e a Busca gravam"
   const preguicoso = bancoPreguicoso({ env: { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema } });
   const raiz = workspace(t);
   const home = mkdtempSync(join(tmpdir(), "prospeccao-casa-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   // O docker falso entrega o CSV de exemplo.
   const csv = readFileSync(new URL("../../ops/prospeccao/teste/gosom-marmoraria.csv", import.meta.url));
   const executar = async (cmd, args) => { const v = args[args.lastIndexOf("-v") + 1]; writeFileSync(join(v.slice(0, -":/work".length), "out.csv"), csv); return { codigo: 0 }; };
@@ -808,7 +808,7 @@ test("molde proposto: a prévia sai do rascunho da pendência (o de outro agente
   const banco = await bancoDeTeste(t, { migrado: true });
   const raiz = workspace(t);
   const agente = mkdtempSync(join(tmpdir(), "rotas-molde-"));
-  t.after(() => rmSync(agente, { recursive: true, force: true }));
+  t.after(() => rmSync(agente, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const base = join(raiz, "config", "prospeccao", "moldes", "moveis");
   mkdirSync(base, { recursive: true });
   writeFileSync(join(base, "index.html"), `<html><head></head><body><span class="brand__name">Travessa</span><main><section class="hero"><h1>Móveis</h1><p class="hero__lead">x</p><div data-hero-media><img src="assets/h.webp"></div></section></main></body></html>`);

@@ -17,7 +17,7 @@ const PLUGIN = pathToFileURL(join(raizDoMotor(), "ops", "agente", "plugin", "ind
 
 function rodar(t, ctxs, { ligado = true, prompt = "" } = {}) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-oferta-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(ws, "config"), { recursive: true });
   mkdirSync(join(ws, "estado-perfil"), { recursive: true });
   writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true } }));
@@ -81,7 +81,7 @@ const PROPOR = "brain_gustavo__propor_skill";
 // chamadas: [ctx, toolName, params]. Devolve, por chamada, o params final (o do último gancho que devolveu) ou null.
 function rodarTools(t, chamadas, { ligado = true, banco = BANCO_FORA, motor = raizDoMotor() } = {}) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-oferta-tool-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const p of ["config", "estado-perfil", "estado/delegacoes/gustavo/agentes/pesquisa/sessoes"]) mkdirSync(join(ws, p), { recursive: true });
   writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true } }));
   writeFileSync(join(ws, "config", "agentes.json"), JSON.stringify({ pesquisa: { nome: "Pesquisa" } }));
@@ -131,7 +131,7 @@ test("propor_skill com módulo ligado e banco: a chave da conversa vem do contex
 test("M2: quem escreve a skill, a linha e a edição vem do contexto; o agente que o modelo forjou não vale, nem com o módulo quebrado", (t) => {
   const mau = { ...forjada, entrada: "gustavo--pesquisa" }, ctx = { ...painel, agentId: "gustavo" };
   const vazio = mkdtempSync(join(tmpdir(), "motor-sem-modulo-"));
-  t.after(() => rmSync(vazio, { recursive: true, force: true }));
+  t.after(() => rmSync(vazio, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   cpSync(join(raizDoMotor(), "ops"), join(vazio, "ops"), { recursive: true });
   rmSync(join(vazio, "ops", "empresa", "skill-na-conversa.mjs"));
   const [skill, linha, edicao] = rodarTools(t, [[ctx, PROPOR, mau], [ctx, "brain_gustavo__propor", mau], [ctx, "brain_gustavo__propor_edicao", mau]]);
@@ -157,7 +157,7 @@ test("recusou_skill com módulo ligado e banco: conversa e sessao vêm do contex
 test("módulo skill-na-conversa ilegível: outra tool sai sem params extras e propor_skill/recusou_skill saem com os nulos", (t) => {
   // Cópia do motor sem o módulo: o import dele falha, o resto do plugin carrega.
   const vazio = mkdtempSync(join(tmpdir(), "motor-sem-modulo-"));
-  t.after(() => rmSync(vazio, { recursive: true, force: true }));
+  t.after(() => rmSync(vazio, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   cpSync(join(raizDoMotor(), "ops"), join(vazio, "ops"), { recursive: true });
   rmSync(join(vazio, "ops", "empresa", "skill-na-conversa.mjs"));
   const [outra, propor, recusou] = rodarTools(t, [
@@ -185,7 +185,7 @@ test("propor_skill com módulo desligado: conversa e sessao do modelo viram null
 // passos: [gancho, ctx, evento]; devolve o primeiro retorno que não é undefined, por passo.
 function rodarGanchos(t, passos, { ligado = true, banco = BANCO_FORA, arquivos = {} } = {}) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-sim-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const p of ["config", "estado-perfil"]) mkdirSync(join(ws, p), { recursive: true });
   writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true } }));
   if (ligado) writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: { guardarSkill: true } }));

@@ -17,7 +17,7 @@ let n = 0;
 async function montar(t, { nicho = NICHO } = {}) {
   const banco = await bancoDeTeste(t, { migrado: true });
   const raiz = mkdtempSync(join(tmpdir(), "prints-"));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(raiz, "config", "prospeccao", "moldes", "marmoraria"), { recursive: true });
   const pasta = join(raiz, "prints");
   mkdirSync(pasta);
@@ -129,7 +129,7 @@ test("assinatura da vitrine: o nome do dono; sem ele, a persona curta; senão ni
     mkdirSync(join(raiz, "config"), { recursive: true });
     writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ ana: { dono: true, nome: "Ana Exemplo" } }));
     assert.equal(assinaturaDaVitrine(raiz, { persona: "Ana" }), "Ana Exemplo");
-  } finally { rmSync(raiz, { recursive: true, force: true }); }
+  } finally { rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });
 
 test("o print leva a assinatura do dono, ou a persona do agente", comBanco, async (t) => {
@@ -147,7 +147,7 @@ test("o print leva a assinatura do dono, ou a persona do agente", comBanco, asyn
 test("amostra de um rascunho de molde: gera da pasta do rascunho, num arquivo próprio, sem confundir com o molde de mesmo nome", comBanco, async (t) => {
   const c = await montar(t);
   const rascunho = mkdtempSync(join(tmpdir(), "rascunho-"));
-  t.after(() => rmSync(rascunho, { recursive: true, force: true }));
+  t.after(() => rmSync(rascunho, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const n of ["index.html", "molde.json"]) writeFileSync(join(rascunho, n), "x");
   const chamadas = [];
   const prints = criarPrints({ banco: c.banco, raiz: c.raiz, pastaDePrints: () => c.pasta, gerarPrint: async (a) => { chamadas.push(a); writeFileSync(a.saida, "png"); return { ok: true }; } });

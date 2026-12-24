@@ -8,7 +8,7 @@ import { criarTelegram } from './telegram.mjs';
 
 async function fixture(t) {
   const raiz = await mkdtemp(join(tmpdir(), 'telegram-'));
-  t.after(() => rm(raiz, { recursive: true, force: true }));
+  t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'estado'), { recursive: true });
   return raiz;
 }

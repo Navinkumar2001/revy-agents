@@ -11,7 +11,7 @@ import { notaDoNome } from "./nome-do-agente.mjs";
 const PLUGIN = new URL("./plugin/index.js", import.meta.url).href;
 function workspace(t) {
   const ws = mkdtempSync(join(tmpdir(), "nome-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(ws, "config"), { recursive: true }); mkdirSync(join(ws, "estado-perfil"), { recursive: true });
   writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ ana: { dono: true, agentes: ["zeca-inventado"] } }));
   writeFileSync(join(ws, "config", "agentes.json"), JSON.stringify({ agentes: { "zeca-inventado": { nome: "Zeca Inventado", personagem: "bolota", faz: "Conta piada.", instrucoes: "Conte piadas.", modelo: "auto", criado: "2026-12-22" } } }));

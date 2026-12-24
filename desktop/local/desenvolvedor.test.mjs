@@ -32,12 +32,12 @@ test("baixar o gh: confere o sha256; zip errado não deixa nada; o certo fica co
   assert.deepEqual(await baixarGh({ pasta, fonte, buscar: async () => ({ ok: true, arrayBuffer: async () => conteudo.buffer }), extrair }), { baixou: true });
   assert.ok(existsSync(join(pasta, "versao-9.9.9")));
   assert.equal(existsSync(`${pasta}.baixando`), false);
-  rmSync(pasta, { recursive: true, force: true });
+  rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
   mkdirSync(join(pasta, "bin"), { recursive: true });
   writeFileSync(ghDaPasta(pasta), "");
   writeFileSync(join(pasta, `versao-${GH.versao}`), "");
   assert.deepEqual(await baixarGh({ pasta, buscar: () => { throw new Error("não devia baixar"); } }), { baixou: false });
-  rmSync(base, { recursive: true, force: true });
+  rmSync(base, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
 });
 
 test("estado do GitHub: sem gh, fora; com gh, lê o auth status", () => {
@@ -47,7 +47,7 @@ test("estado do GitHub: sem gh, fora; com gh, lê o auth status", () => {
   const logado = () => ({ status: 0, stdout: "github.com\n  ✓ Logged in to github.com account ana-souza (keyring)\n", stderr: "" });
   assert.deepEqual(estadoDoGithub({ gh, env: {}, rodar: logado }), { gh: true, logado: true, conta: "ana-souza" });
   assert.deepEqual(estadoDoGithub({ gh, env: {}, rodar: () => ({ status: 1, stdout: "", stderr: "not logged" }) }), { gh: true, logado: false, conta: null });
-  rmSync(base, { recursive: true, force: true });
+  rmSync(base, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
 });
 
 test("entrar no GitHub: avisa o código uma vez, liga o git ao gh no fim e falha com a última linha", async () => {
@@ -76,5 +76,5 @@ test("navegador pronto: só com a pasta chromium baixada", () => {
   assert.equal(navegadorPronto(base), false);
   mkdirSync(join(base, "chromium-1234"));
   assert.equal(navegadorPronto(base), true);
-  rmSync(base, { recursive: true, force: true });
+  rmSync(base, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
 });

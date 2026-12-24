@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { memoriaProjetosLigada, coletaFontesLigada } from "./memoria-projetos.mjs";
 
 const temporarias = [];
-after(() => { for (const r of temporarias) rmSync(r, { recursive: true, force: true }); });
+after(() => { for (const r of temporarias) rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); });
 
 function raiz({ modulos } = {}) {
   const r = mkdtempSync(join(tmpdir(), "memoria-projetos-"));

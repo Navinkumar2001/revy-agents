@@ -9,7 +9,7 @@ import { arquivoConexao } from "../comum/caminhos.mjs";
 const raiz = () => mkdtempSync(join(tmpdir(), "navegador-"));
 
 test("o token fica em estado/conexoes/navegador.json, chaveado pelo perfil dono", (t) => {
-  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true }));
+  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   assert.equal(lerTokenNavegador(r, "gustavo"), null);
   gravarTokenNavegador(r, "gustavo", "tok-abc12345");
   gravarTokenNavegador(r, "vanusa", "tok-vanusa99");
@@ -26,13 +26,13 @@ test("o token fica em estado/conexoes/navegador.json, chaveado pelo perfil dono"
 });
 
 test("token e perfil inválidos são recusados", (t) => {
-  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true }));
+  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const ruim of ["", "curto", "com espaço no meio", "a\"b12345678", 7, "x".repeat(600)]) assert.throws(() => gravarTokenNavegador(r, "gustavo", ruim), /token/i, String(ruim));
   assert.throws(() => gravarTokenNavegador(r, "../x", "tok-abc12345"), /perfil/i);
 });
 
 test("navegadoresConfigurados: só donos; o painel vale mais que o .env, que serve de reserva ao primeiro dono", (t) => {
-  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true }));
+  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const pessoas = { ana: {}, enio: { dono: true }, gustavo: { dono: true } };
   assert.deepEqual(navegadoresConfigurados(r, pessoas, {}), {});
   assert.deepEqual(navegadoresConfigurados(r, pessoas, { PLAYWRIGHT_MCP_EXTENSION_TOKEN: "  " }), {});
@@ -47,7 +47,7 @@ test("navegadoresConfigurados: só donos; o painel vale mais que o .env, que ser
 test("o adaptador sobe o Playwright no modo extensão com o token do perfil, ou do .env na falta dele", async (t) => {
   const { writeFileSync } = await import("node:fs");
   const { iniciarNavegador } = await import("./navegador-mcp.mjs");
-  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true }));
+  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const cli = join(r, "cli-falso.mjs");
   writeFileSync(cli, "process.stdout.write((process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN ?? '-') + ' ' + process.argv.slice(2).join(' '));");
   const rodar = (env) => new Promise((ok, falha) => {
@@ -64,7 +64,7 @@ test("a linha que a extensão mostra (NOME=token) vira só o token, colada ou j�
   for (const colado of [tok, ` ${tok}\n`, `PLAYWRIGHT_MCP_EXTENSION_TOKEN=${tok}`, `export PLAYWRIGHT_MCP_EXTENSION_TOKEN="${tok}"`, `'${tok}'`])
     assert.equal(limparTokenNavegador(colado), tok, colado);
   assert.equal(limparTokenNavegador(7), "");
-  const raiz = mkdtempSync(join(tmpdir(), "nav-")); t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  const raiz = mkdtempSync(join(tmpdir(), "nav-")); t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   gravarTokenNavegador(raiz, "gustavo", `PLAYWRIGHT_MCP_EXTENSION_TOKEN=${tok}`);
   assert.deepEqual(JSON.parse(readFileSync(arquivoConexao(raiz, "navegador"), "utf8")), { tokens: { gustavo: tok } });
 });
@@ -72,7 +72,7 @@ test("a linha que a extensão mostra (NOME=token) vira só o token, colada ou j�
 test("o Playwright roda na pasta de arquivos de quem pediu; o snapshot de cada página vai para a temporária, com teto", async (t) => {
   const { writeFileSync, realpathSync } = await import("node:fs");
   const { iniciarNavegador, TETO_RASCUNHO_NAVEGADOR } = await import("./navegador-mcp.mjs");
-  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true }));
+  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const cli = join(r, "cli-falso.mjs");
   writeFileSync(cli, "process.stdout.write(process.cwd() + '|' + process.argv.slice(2).join(' '));");
   const saida = await new Promise((ok, falha) => {
@@ -88,7 +88,7 @@ test("o Playwright roda na pasta de arquivos de quem pediu; o snapshot de cada p
 });
 
 test("modo perfil (BRAIN_NAVEGADOR=perfil): o primeiro dono tem navegador sem token, painel ou .env", (t) => {
-  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true }));
+  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const pessoas = { ana: {}, enio: { dono: true }, gustavo: { dono: true } };
   assert.deepEqual(navegadoresConfigurados(r, pessoas, { BRAIN_NAVEGADOR: "perfil" }), { enio: "perfil" });
   gravarTokenNavegador(r, "gustavo", "tok-abc12345");
@@ -99,7 +99,7 @@ test("modo perfil (BRAIN_NAVEGADOR=perfil): o primeiro dono tem navegador sem to
 });
 
 test("perfilNavegador: padrão em ~/.local/share/brain/navegador, BRAIN_NAVEGADOR_PERFIL troca, e nunca dentro do repositório", (t) => {
-  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true }));
+  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   assert.equal(perfilNavegador(r, {}, "/home/brain"), "/home/brain/.local/share/brain/navegador");
   assert.equal(perfilNavegador(r, { BRAIN_NAVEGADOR_PERFIL: " /dados/nav " }, "/home/brain"), "/dados/nav");
   assert.throws(() => perfilNavegador(r, { BRAIN_NAVEGADOR_PERFIL: join(r, "perfil") }, "/home/brain"), /repositório/);
@@ -113,7 +113,7 @@ test("perfilNavegador: padrão em ~/.local/share/brain/navegador, BRAIN_NAVEGADO
 test("modo perfil: sobe o Chromium do brain com --user-data-dir na tela :99, sem --extension nem token", async (t) => {
   const { writeFileSync, realpathSync } = await import("node:fs");
   const { iniciarNavegador } = await import("./navegador-mcp.mjs");
-  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true }));
+  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const cli = join(r, "cli-falso.mjs");
   writeFileSync(cli, "process.stdout.write([process.env.DISPLAY ?? '-', process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN ?? '-'].join(' ') + '|' + process.argv.slice(2).join(' '));");
   const perfil = join(tmpdir(), "perfil-falso-nao-criado");
@@ -135,7 +135,7 @@ test("modo perfil: sobe o Chromium do brain com --user-data-dir na tela :99, sem
 });
 
 test("app de desktop: o primeiro dono sem extensão usa o Chromium do app ('local'); extensão colada vale mais; colaborador nunca", (t) => {
-  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true }));
+  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const app = { BRAIN_SUPERVISOR: "desktop" };
   const pessoas = { ana: {}, lia: { dono: true }, rui: { dono: true } };
   assert.deepEqual(navegadoresConfigurados(r, pessoas, app), { lia: "local" });
@@ -155,7 +155,7 @@ test("app de desktop: o primeiro dono sem extensão usa o Chromium do app ('loca
 test("modo local (BRAIN_NAVEGADOR=local): liga no porteiro por CDP, com as origens bloqueadas da config, sem extensão nem token", async (t) => {
   const { writeFileSync, realpathSync } = await import("node:fs");
   const { iniciarNavegador } = await import("./navegador-mcp.mjs");
-  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true }));
+  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const cli = join(r, "cli-falso.mjs");
   writeFileSync(cli, "process.stdout.write([process.env.DISPLAY ?? '-', process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN ?? '-'].join(' ') + '|' + process.argv.slice(2).join(' '));");
   gravarTokenNavegador(r, "lia", "tok-abc12345");
@@ -177,7 +177,7 @@ test("modo local (BRAIN_NAVEGADOR=local): liga no porteiro por CDP, com as orige
 test("modo serviço (container): o primeiro dono usa o Chromium do serviço navegador, o mesmo do Claude Code, sem token", async (t) => {
   const { writeFileSync } = await import("node:fs");
   const { iniciarNavegador } = await import("./navegador-mcp.mjs");
-  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true }));
+  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const env = { BRAIN_NAVEGADOR: "servico", PLAYWRIGHT_MCP_EXTENSION_TOKEN: "do-env-123" };
   assert.deepEqual(navegadoresConfigurados(r, { ana: {}, enio: { dono: true }, lia: { dono: true } }, env), { enio: "servico" });
   const cli = join(r, "cli-falso.mjs");

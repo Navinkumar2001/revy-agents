@@ -7,7 +7,7 @@ import { ambienteLocal, comNaFrenteDoPath } from "./ambiente-local.mjs";
 
 function workspace(t, env) {
   const ws = mkdtempSync(join(tmpdir(), "ambiente-local-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   if (env !== undefined) writeFileSync(join(ws, ".env"), env);
   return ws;
 }

@@ -97,7 +97,7 @@ test("arquivoDoMotor: link dentro da skill do motor apontando para fora é recus
 test("pasta de skill do motor que é link para fora não vale: nem visível, nem arquivo", (t) => {
   const { raiz, pasta } = cenario(t, { motor: ["anotar"] });
   const fora = mkdtempSync(join(tmpdir(), "fora-skill-"));
-  t.after(() => rmSync(fora, { recursive: true, force: true }));
+  t.after(() => rmSync(fora, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   writeFileSync(join(fora, "SKILL.md"), "---\nname: lint\n---\nde fora\n");
   if (!linkOuPular(t, () => symlinkSync(fora, join(pasta, "lint"), "junction"))) return;
   assert.deepEqual(skillsDoMotor(raiz), ["anotar"]);

@@ -21,7 +21,7 @@ const TOKEN_FALSO = "gh" + "p_" + "a1B2".repeat(9);
 
 function montar(t, { chaves } = {}) {
   const r = mkdtempSync(join(tmpdir(), "coleta-fontes-"));
-  t.after(() => rmSync(r, { recursive: true, force: true }));
+  t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   execFileSync("git", ["init", "-q", r]);
   mkdirSync(dirname(arquivoPessoas(r)), { recursive: true });
   writeFileSync(arquivoPessoas(r), JSON.stringify({ dono: { dono: true }, ana: {} }));

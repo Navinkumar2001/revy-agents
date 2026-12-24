@@ -67,7 +67,7 @@ for (const [caso, [tarefas, nome, motivo]] of Object.entries(INVALIDAS)) {
 
 test("lerTarefas: link dentro do workspace que aponta para fora fica de fora", { skip: process.platform === "win32" && "link simbólico pede permissão no Windows" }, (t) => {
   const fora = mkdtempSync(join(tmpdir(), "tarefas-fora-"));
-  t.after(() => rmSync(fora, { recursive: true, force: true }));
+  t.after(() => rmSync(fora, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   writeFileSync(join(fora, "fora.mjs"), "console.log('{}');\n");
   const raiz = ws(t, { tarefas: { t: { arquivo: "tarefas/link.mjs", cada: "1h", env: [] } } });
   mkdirSync(join(raiz, "tarefas"), { recursive: true });
@@ -115,7 +115,7 @@ test("rodarTarefas: sem config/tarefas.json devolve null e não cria estado nem 
 test("rodarTarefas: pasta fora do git e sem config/tarefas.json devolve null sem chamar o git", async (t) => {
   // pastaDeEstado (crons.mjs:199) lança fora de um repositório: devolver null prova que a saída cedo vem antes dele.
   const raiz = mkdtempSync(join(tmpdir(), "tarefas-sem-git-"));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   assert.equal(await rodarTarefas(raiz, { env: ENV, registrar: NADA }), null);
   assert.deepEqual(readdirSync(raiz), []);
 });

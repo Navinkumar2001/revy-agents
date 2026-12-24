@@ -12,7 +12,7 @@ import {
 
 const pasta = (t) => {
   const p = mkdtempSync(join(tmpdir(), "suite-noturna-"));
-  t.after(() => rmSync(p, { recursive: true, force: true }));
+  t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   return p;
 };
 

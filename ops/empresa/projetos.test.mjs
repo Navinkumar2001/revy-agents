@@ -9,7 +9,7 @@ import { arquivoPessoas } from '../comum/caminhos.mjs';
 
 function fixture(t) {
   const raiz = mkdtempSync(join(tmpdir(), 'projetos-'));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(dirname(arquivoPessoas(raiz)), { recursive: true }); mkdirSync(join(raiz, 'Projects'));
   writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: {}, bia: {}, gustavo: { dono: true } }));
   writeFileSync(join(raiz, 'Projects', '_indice.md'), '# Projects\n\nIntro.\n\n## Ativos\n\n- [Solto](solto.md): arquivo solto.\n\n## Encerrados\n');

@@ -86,7 +86,7 @@ test("voltou: o commit que o deploy desfez; pedido mais novo que a volta é subi
 
 test("lerPedidoDePular: ausente, vazio, quebrado ou sem sha é null; válido devolve sha e quando", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pular-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const arq = join(dir, "brain-deploy-pular.json");
   assert.equal(lerPedidoDePular(dir), null);
   for (const lixo of ["", "{quebrado", "null", "[]", '{"sha":3}', '{"quando":"x"}']) {
@@ -110,7 +110,7 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" 
 
 function repo(t) {
   const dir = mkdtempSync(join(tmpdir(), "estado-deploy-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   git(dir, "init", "-q", "-b", "main");
   git(dir, "config", "user.email", "g@x.invalid"); git(dir, "config", "user.name", "g"); git(dir, "config", "commit.gpgsign", "false");
   const commitar = (arq, texto, msg) => { writeFileSync(join(dir, arq), texto); git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", msg); return git(dir, "rev-parse", "HEAD"); };
@@ -190,7 +190,7 @@ test("publicarAgora sem disparo injetado: systemctl --user start sem bloquear, c
   const card = r.commitar("b.txt", "2", "card");
   r.estado({ motor: base, segurando: { sha: card, desde: iso(AGORA - MIN) } });
   const ws = mkdtempSync(join(tmpdir(), "ws-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(ws, "config"));
   writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ prefixoUnits: "acme-", canalMotor: "main" }));
   const chamadas = [];
@@ -223,6 +223,6 @@ test("motor fora de um checkout git (app de desktop instalado): o leitor abre, n
     assert.notEqual(s.fase, "segurando");
     assert.deepEqual(await leitor.publicarAgora("abc1234"), { publicou: false });
   } finally {
-    rmSync(motor, { recursive: true, force: true });
+    rmSync(motor, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
   }
 });

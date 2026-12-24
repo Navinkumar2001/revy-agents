@@ -9,7 +9,7 @@ import { idiomaDaPessoa, regraDeIdioma } from "./idioma.mjs";
 
 function raizCom(t, { instalacao, perfil } = {}) {
   const raiz = mkdtempSync(join(tmpdir(), "idioma-"));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(raiz, "config"), { recursive: true });
   mkdirSync(pastaPerfis(raiz), { recursive: true });
   writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ nome: "Teste", ...(instalacao && { idioma: instalacao }) }));

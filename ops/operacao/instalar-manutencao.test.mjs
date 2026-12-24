@@ -15,7 +15,7 @@ import { noIdioma } from "./instalar-idioma.mjs";
 
 function temporaria(t, prefixo) {
   const pasta = mkdtempSync(join(tmpdir(), prefixo));
-  t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   return pasta;
 }
 
@@ -447,7 +447,7 @@ test("workspace ou motor dentro da pasta do perfil, ou com ela dentro: recusa an
 
 test("perfil que é link: recusa antes de mexer em qualquer coisa", async (t) => {
   const { casa, perfil, padrao, ordem, linhas, dep } = instalada(t);
-  rmSync(perfil, { recursive: true });
+  rmSync(perfil, { recursive: true, maxRetries: 9, retryDelay: 50 });
   symlinkSync(join(casa, ".openclaw"), perfil, "junction");
   assert.equal(await desinstalar({}, dep()), SAIDA.erro);
   assert.equal(linhas.at(-1), `não apago ${perfil}: é um link; tire o link e rode de novo`);
@@ -482,7 +482,7 @@ test("perfil, serviço ou banco de outra instalação com os mesmos nomes: desin
   }
   assert.equal(await atualizar(dep(migra)), SAIDA.erro);
   assert.match(linhas.at(-1), /é de outra instalação deste computador/);
-  rmSync(perfil, { recursive: true });
+  rmSync(perfil, { recursive: true, maxRetries: 9, retryDelay: 50 });
   const outroWs = temporaria(t, "instalar-outro-ws-");
   for (const dono of [{ motor: outro, workspace: ws }, { motor, workspace: outroWs }]) {
     const registros = () => [{ rotulo: "revy-timer", ...dono }];
@@ -617,8 +617,8 @@ test("workspace apagado pela metade, já sem cliente.json e .env: a rodada segui
   const { ws, arquivo, ordem, linhas, dep } = instalada(t);
   const metade = async (pasta) => {
     soTemporaria(pasta);
-    if (pasta !== ws) return rmSync(pasta, { recursive: true });
-    rmSync(join(ws, "config"), { recursive: true });
+    if (pasta !== ws) return rmSync(pasta, { recursive: true, maxRetries: 9, retryDelay: 50 });
+    rmSync(join(ws, "config"), { recursive: true, maxRetries: 9, retryDelay: 50 });
     rmSync(join(ws, ".env"));
     throw new Error("EBUSY: resource busy or locked");
   };
@@ -846,7 +846,7 @@ test("--apagar-dados num workspace que já tinha outras coisas antes de instalar
 
 test("workspace que sumiu ou está num disco desligado: diz para pôr de volta ou ligar o disco, e não mexe em nada", async (t) => {
   const { ws, arquivo, perfil, anotar, ordem, linhas, dep, migra } = instalada(t);
-  rmSync(ws, { recursive: true });
+  rmSync(ws, { recursive: true, maxRetries: 9, retryDelay: 50 });
   for (const acao of [() => desinstalar({}, dep()), () => desinstalar({ apagarDados: true }, dep()), () => atualizar(dep(migra))]) {
     assert.equal(await acao(), SAIDA.erro);
     assert.equal(linhas.at(-1), `o workspace ${ws} não está mais lá: não mexi em nada. Se você mudou a pasta de lugar, ponha de volta ali e rode de novo; se ela foi apagada de vez, rode node ops/operacao/instalar.mjs, que diz como seguir`);

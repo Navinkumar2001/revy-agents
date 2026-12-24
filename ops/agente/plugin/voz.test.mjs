@@ -17,7 +17,7 @@ const AVISO = /resposta de aprovação não foi lida/;
 // Ambiente explícito: sem BRAIN_DB_URL, o registro do plugin não tem banco.
 function rodar(t, contextos) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-voz-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(ws, "config"), { recursive: true });
   mkdirSync(join(ws, "estado"), { recursive: true });
   mkdirSync(join(ws, "estado-perfil"), { recursive: true });

@@ -14,7 +14,7 @@ const PLUGIN = pathToFileURL(join(raizDoMotor(), "ops", "agente", "plugin", "ind
 
 test("plugin carrega consumo, contexto e passos do motor com workspace sem ops/", (t) => {
   const ws = mkdtempSync(join(tmpdir(), "plugin-ws-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   // Registra com uma api de mentira e espera os import() do plugin resolverem ou falharem.
   const script = `
     const erros = [];

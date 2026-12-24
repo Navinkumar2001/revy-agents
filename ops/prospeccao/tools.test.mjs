@@ -74,7 +74,7 @@ test("lead de outro agente é 'lead não encontrado'; a fila filtra por nicho e 
 test("rascunho_nicho: pendência com versao e base do banco, persona só nos dados, molde no nicho, e instagram recusado", comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const raizMoldes = mkdtempSync(join(tmpdir(), "moldes-"));
-  t.after(() => rmSync(raizMoldes, { recursive: true, force: true }));
+  t.after(() => rmSync(raizMoldes, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(raizMoldes, "config", "prospeccao", "moldes", "marmoraria"), { recursive: true });
   const ferramentas = tools(banco, { raiz: raizMoldes });
   const { rows: [r] } = await banco.consultar("insert into prospeccao_rodadas (agente, tipo, estado) values ('vendas', 'pedido', 'rodando') returning id");
@@ -133,7 +133,7 @@ test("rascunho_texto de novo na mesma chave troca a proposta aberta; outra chave
 test("proposta de texto e de nicho avisa o dono no Telegram uma vez, com o link do chat do agente; sem dono, nada; falha não desfaz", comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const raiz = mkdtempSync(join(tmpdir(), "aviso-proposta-"));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(dirname(arquivoAgentes(raiz)), { recursive: true });
   writeFileSync(arquivoAgentes(raiz), JSON.stringify({ agentes: { vendas: { nome: "Vendas", personagem: "prospeccao", faz: "", instrucoes: "", contas: [], prospeccao: {} } } }));
   const enviados = [];
@@ -600,7 +600,7 @@ test("N9 conserto: passar_ao_dono não marca assumido nem perdido e não regrava
 function moldeDeTeste(t) {
   const raiz = mkdtempSync(join(tmpdir(), "tools-molde-raiz-"));
   const agente = mkdtempSync(join(tmpdir(), "tools-molde-agente-"));
-  t.after(() => { rmSync(raiz, { recursive: true, force: true }); rmSync(agente, { recursive: true, force: true }); });
+  t.after(() => { rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); rmSync(agente, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); });
   const base = join(raiz, "config", "prospeccao", "moldes", "moveis");
   mkdirSync(join(base, "assets"), { recursive: true });
   writeFileSync(join(base, "index.html"), `<html><head></head><body><span class="brand__name">Travessa</span><main><section class="hero"><h1>Móveis planejados</h1><p class="hero__lead">Em Porto Alegre.</p><div data-hero-media><img src="assets/hero-1600.webp" alt="x"></div></section><section id="showroom"><p>Showroom</p></section></main></body></html>`);

@@ -131,7 +131,7 @@ test("entrega 4 de ponta a ponta", { skip: semBanco, timeout: 300_000 }, async (
     }
     if (cmd === "git" && args.includes("--get")) return ok("https://github.com/acme/app.git\n");
     if (cmd === "git" && args.includes("worktree") && args.includes("add")) { st.worktreeAdd = args; mkdirSync(args[args.indexOf("--detach") + 1], { recursive: true }); return ok(); }
-    if (cmd === "git" && args.includes("worktree") && args.includes("remove")) { rmSync(args[args.indexOf("--force") + 1], { recursive: true, force: true }); return ok(); }
+    if (cmd === "git" && args.includes("worktree") && args.includes("remove")) { rmSync(args[args.indexOf("--force") + 1], { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); return ok(); }
     return ok();
   };
   const github = criarGitHub({ executar });
