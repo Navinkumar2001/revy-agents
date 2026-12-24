@@ -134,13 +134,13 @@ test('rotas: estado das configurações e login do GitHub só para o dono, com C
   const outra = await entrar('gustavo', 'senha-do-gustavo-123');
   const cfg2 = await (await fetch(url + '/api/configuracoes', { headers: { cookie: outra.cookie } })).json();
   assert.notEqual(cfg2.sessao, cfg.sessao);
-  // Quem deixou de ser dono: 403 em tudo.
+  // Quem deixou de ser dono: fora de tudo.
   const ana = await entrar('ana', 'senha-da-ana-123');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
-  assert.equal((await fetch(url + '/api/configuracoes', { headers: { cookie: ana.cookie } })).status, 403);
-  assert.equal((await ana.post('/api/configuracoes/github/entrar')).status, 403);
-  assert.equal((await fetch(url + '/api/configuracoes/github', { headers: { cookie: ana.cookie } })).status, 403);
-  assert.equal((await fetch(url + '/configuracoes', { headers: { cookie: ana.cookie } })).status, 403);
+  assert.equal((await fetch(url + '/api/configuracoes', { headers: { cookie: ana.cookie } })).status, 401);
+  assert.equal((await ana.post('/api/configuracoes/github/entrar')).status, 401);
+  assert.equal((await fetch(url + '/api/configuracoes/github', { headers: { cookie: ana.cookie } })).status, 401);
+  assert.equal((await fetch(url + '/configuracoes', { headers: { cookie: ana.cookie }, redirect: 'manual' })).status, 302);
   assert.deepEqual(pedidos, ['entrar', 'esperar']);
 });
 

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ARQUIVO_SENHAS, conferirSenha, definirSenha, hashDaSenha, lerSenhas, pedirSenhaNova, quemEntra, removerSenha } from "./senha.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
+import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 
 function raiz(t, pessoas = { gustavo: { dono: true }, vanusa: { dono: true }, ana: {} }) {
   const r = mkdtempSync(join(tmpdir(), "senha-"));
@@ -63,4 +64,19 @@ test("pedirSenhaNova grava quando as duas batem e recusa quando não", async (t)
   await assert.rejects(pedirSenhaNova(rd, "ana", { ler: async () => outras.shift() }), /não batem/);
   assert.equal(quemEntra(rd, "ana", "senha-bem-longa"), "ana");
   assert.equal(quemEntra(rd, "ana", "uma-senha-longa"), null);
+});
+
+test("trocar a senha pelo terminal tira os aparelhos que recebem aviso, só os da pessoa", { skip: semBanco }, async (t) => {
+  const r = raiz(t), banco = await bancoDeTeste(t, { migrado: true }), avisos = [];
+  const quem = async () => (await banco.consultar("select pessoa from push_inscricoes order by pessoa")).rows.map((l) => l.pessoa);
+  for (const p of ["gustavo", "vanusa"]) await banco.consultar("insert into push_inscricoes (endpoint, pessoa, chaves) values ($1, $2, $3)", [`https://push.exemplo.invalid/${p}`, p, {}]);
+  const trocar = (senha, abrirBanco = async () => ({ consultar: banco.consultar, fechar: async () => {} })) => pedirSenhaNova(r, "gustavo", { ler: async () => senha, avisar: (x) => avisos.push(x), abrirBanco });
+  await trocar("primeira-senha");
+  assert.deepEqual(await quem(), ["gustavo", "vanusa"], "a primeira senha não troca nada");
+  await trocar("segunda-senha");
+  assert.deepEqual(await quem(), ["vanusa"]);
+  assert.deepEqual(avisos, []);
+  await trocar("terceira-senha", async () => { throw new Error("fora do ar"); });
+  assert.equal(quemEntra(r, "gustavo", "terceira-senha"), "gustavo");
+  assert.match(avisos[0], /continuam recebendo/);
 });

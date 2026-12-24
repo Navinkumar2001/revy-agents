@@ -699,24 +699,23 @@ test('skills da conversa: a dona vê as próprias, a de outra pessoa na mesma se
  assert.equal(s.criado, Date.parse('2026-12-15T10:00:00.000Z')); assert.equal(s.podeAprovar, true);
 });
 
-test('skills da conversa: dono de fora vê as da dona da conversa, não as dele; colaborador de fora leva 404', async t => {
+test('skills da conversa: dono de fora vê as da dona da conversa, não as dele; quem perde o papel sai', async t => {
  const c = await subirSkillsDaConversa(t);
  await c.inserir(c.skill('bia')); await c.inserir(c.skill('ana', { nome: 'skill-ana' }));
  const ana = await c.entrar('ana');
  assert.deepEqual((await (await ana(`/api/fila/skills?conversa=${c.sessao}`)).json()).skills.map(s => s.nome), ['skill-bia']);
- // ana perde o papel de dono com a sessão aberta: a conversa não é dela, então 404
+ // ana perde o papel de dono com a sessão aberta
  await writeFile(arquivoPessoas(c.raiz), JSON.stringify({ ana: {}, bia: { dono: true } }));
- assert.equal((await ana(`/api/fila/skills?conversa=${c.sessao}`)).status, 404);
+ assert.equal((await ana(`/api/fila/skills?conversa=${c.sessao}`)).status, 401);
 });
 
-test('skills da conversa: colaborador dono da conversa vê a própria, sem poder aprovar; resolvida volta com o estado', async t => {
+test('skills da conversa: a resolvida volta com o estado, sem o botão de aprovar', async t => {
  const c = await subirSkillsDaConversa(t, { donaDaConversa: 'bia' });
  const pendente = c.skill('bia', { nome: 'a-pendente' }), feita = c.skill('bia', { nome: 'b-feita', estado: 'aprovada', resolvidaEm: '2026-12-15T11:00:00.000Z' });
  await c.inserir(pendente); await c.inserir(feita);
  const bia = await c.entrar('bia');
- await writeFile(arquivoPessoas(c.raiz), JSON.stringify({ ana: { dono: true }, bia: {} }));
  const corpo = await (await bia(`/api/fila/skills?conversa=${c.sessao}`)).json();
- assert.deepEqual(corpo.skills.map(s => [s.nome, s.estado, s.podeAprovar]).sort(), [['a-pendente', 'pendente', false], ['b-feita', 'aprovada', false]]);
+ assert.deepEqual(corpo.skills.map(s => [s.nome, s.estado, s.podeAprovar]).sort(), [['a-pendente', 'pendente', true], ['b-feita', 'aprovada', false]]);
 });
 
 test('skills da conversa: dono vê resolvida com podeAprovar falso; banco fora da fila vira 503', async t => {

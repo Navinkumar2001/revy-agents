@@ -54,3 +54,5 @@ export const pastaEsteira = em("esteira");
 export const arquivoErros = (raiz, mes) => join(raiz, relErros(mes));
 // Tokens e caches de conexão: <pastaConexoes>/<nome>.json (composio-contas, senhas, vapid, navegador, tokens OAuth...).
 export const arquivoConexao = (raiz, nome) => join(pastaConexoes(raiz), nome + ".json");
+// Os arquivos do painel nessa pasta que passariam por id de app: nenhum app conectado usa esses nomes. Com hífen não precisa entrar aqui.
+export const NOMES_DO_PAINEL = new Set(["senhas", "conta", "vapid", "aparelhos", "navegador"]);

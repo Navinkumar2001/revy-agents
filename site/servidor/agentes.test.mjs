@@ -65,7 +65,7 @@ test('GET /api/agentes: dono lê; colaborador recebe 403', async (t) => {
   assert.equal((await fetch(url + '/api/agentes')).status, 401);
   const colab = await entrar('ana', 'senha-da-ana-123'), dono = await entrar('gustavo', 'senha-do-gustavo-1');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} })); // rebaixada depois de entrar
-  assert.equal((await fetch(url + '/api/agentes', { headers: colab })).status, 403);
+  assert.equal((await fetch(url + '/api/agentes', { headers: colab })).status, 401);
   const r = await fetch(url + '/api/agentes', { headers: dono });
   assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store');
   const d = await r.json();
@@ -156,7 +156,7 @@ test('GET /api/agentes/opcoes: só o dono', async (t) => {
   const entrar = async (usuario, senha) => ({ cookie: (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) })).headers.get('set-cookie').split(';')[0] });
   const colab = await entrar('ana', 'senha-da-ana-123'), dono = await entrar('gustavo', 'senha-do-gustavo-1');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
-  assert.equal((await fetch(url + '/api/agentes/opcoes', { headers: colab })).status, 403);
+  assert.equal((await fetch(url + '/api/agentes/opcoes', { headers: colab })).status, 401);
   const r = await fetch(url + '/api/agentes/opcoes', { headers: dono });
   assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store');
   const d = await r.json();
@@ -334,7 +334,7 @@ test('apagar recusado: só o id removido volta na lista da pessoa; a mudança de
   assert.deepEqual(JSON.parse(readFileSync(arquivoPessoas(raiz), 'utf8')).ana, { agentes: ['financas'], desenvolvedor: true });
 });
 
-test('POST /api/pessoas/agentes: colaborador recebe 403', async (t) => {
+test('POST /api/pessoas/agentes: quem deixou de ser dono recebe 401', async (t) => {
   const raiz = await fixture(t);
   const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, regenerarConfig: async () => {} });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
@@ -344,7 +344,7 @@ test('POST /api/pessoas/agentes: colaborador recebe 403', async (t) => {
   const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true, numero: '+5551900000009', telegram: { id: 1000000009 } }, ana: { numero: '+5551900000001' } })); // rebaixada depois de entrar
   const r = await fetch(url + '/api/pessoas/agentes', { method: 'POST', headers: { ...colab, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ pessoa: 'ana', agentes: [] }) });
-  assert.equal(r.status, 403);
+  assert.equal(r.status, 401);
 });
 
 test('estadoAgentes: a lista traz esteira só no agente que tem o bloco', async (t) => {
@@ -537,7 +537,7 @@ test('POST /api/agentes/parte: o dono grava; colaborador e pedido sem csrf, não
   const csrfDe = async (quem) => (await (await fetch(url + '/api/agentes', { headers: quem })).json()).csrf, csrf = await csrfDe(dono), csrfDela = await csrfDe(colab);
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { agentes: ['vendas'] } })); // rebaixada depois de entrar
   const post = (quem, token) => fetch(url + '/api/agentes/parte', { method: 'POST', headers: { ...quem, 'content-type': 'application/json', ...(token && { 'x-painel-csrf': token }) }, body: JSON.stringify({ id: 'vendas', dados: { papel: 'Feira' } }) });
-  assert.equal((await post(colab, csrfDela)).status, 403); assert.equal((await post(dono)).status, 403);
+  assert.equal((await post(colab, csrfDela)).status, 401); assert.equal((await post(dono)).status, 403);
   assert.equal(registroDe(raiz).vendas.papel, undefined);
   const r = await post(dono, csrf); assert.equal(r.status, 200, await r.clone().text());
   assert.equal(registroDe(raiz).vendas.papel, 'Feira');
@@ -627,7 +627,7 @@ test('GET /api/agentes/andamento: só o dono, sem cache, a etapa durante o POST 
   const pedido = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d', andamento = (quem) => fetch(`${url}/api/agentes/andamento?pedido=${pedido}`, { headers: quem });
   const post = fetch(url + '/api/agentes/criar', { method: 'POST', headers: { ...dono, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ dados: novo, pedido }) });
   await noGateway;
-  assert.equal((await andamento(colab)).status, 403);
+  assert.equal((await andamento(colab)).status, 401);
   const r = await andamento(dono);
   assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store');
   assert.deepEqual(await r.json(), { etapa: { chave: 'validar', texto: 'Validando com o gateway…' } });
@@ -687,7 +687,7 @@ test('POST /api/agentes/autonomia: ligar sem a senha de quem pede é 403, com el
   assert.equal((await pedir(dono, { id: 'agenda', autonomia: 'sozinho', senha: 'senha-do-gustavo-1' })).status, 429);
   assert.equal((await (await fetch(url + '/api/agentes?id=agenda', { headers: dono })).json()).agentes[0].autonomia, 'pergunta');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
-  assert.equal((await pedir(colab, { id: 'agenda', autonomia: 'sozinho', senha: 'senha-da-ana-123' })).status, 403);
+  assert.equal((await pedir(colab, { id: 'agenda', autonomia: 'sozinho', senha: 'senha-da-ana-123' })).status, 401);
 });
 
 test('POST /api/aprovacoes/decidir com `sempre`: grava a ação do agente só no pedido que o servidor marcou; Recusar com sempre é 400', async (t) => {
@@ -736,7 +736,7 @@ test('POST /api/agentes/cor: o dono grava a cor da conversa (sem mexer no gatewa
   assert.equal((await cor(dono, { id: 'vendas', cor: null })).status, 200);
   assert.equal('cor' in JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes.vendas, false);
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
-  assert.equal((await cor(colab, { id: 'vendas', cor: '#e25c9e' })).status, 403);
+  assert.equal((await cor(colab, { id: 'vendas', cor: '#e25c9e' })).status, 401);
 });
 
 test('apagar agente que está respondendo ou com card aberto: recusa (409) com a frase e nada muda; livre, apaga', async (t) => {

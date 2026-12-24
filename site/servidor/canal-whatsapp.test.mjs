@@ -330,10 +330,11 @@ test('liga e desliga sem reiniciar o painel: o pedido seguinte segue o cliente.j
   assert.equal((await g.get('/api/canal-whatsapp/qr')).status, 404);
 });
 
-test('colaborador: com o predicado verdadeiro, página e API dão 403 e o gateway não é chamado', async (t) => {
+test('quem deixou de ser dono: com o predicado verdadeiro, a página leva à entrada, a API dá 401 e o gateway não é chamado', async (t) => {
   const { g, raiz, chamadas } = await subirPainel(t, { modulos: { whatsapp: true }, numero: true });
   writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { numero: '+5551900000001' } }));
-  for (const c of ['/canal-whatsapp', '/api/canal-whatsapp', '/api/canal-whatsapp/qr', '/api/canal-whatsapp/andamento']) assert.equal((await g.get(c)).status, 403, c);
+  for (const c of ['/api/canal-whatsapp', '/api/canal-whatsapp/qr', '/api/canal-whatsapp/andamento']) assert.equal((await g.get(c)).status, 401, c);
+  assert.match((await g.get('/canal-whatsapp')).url, /\/entrar$/);
   assert.equal(chamadas.length, 0);
 });
 
@@ -373,14 +374,14 @@ test('o gateway é chamado pelo script do motor, com as duas raízes no ambiente
   assert.equal(typeof ambienteComRaizes('/w').BRAIN_MOTOR, 'string');
 });
 
-test('colaborador com CSRF válido: ligar, conectar, esperar e desconectar dão 403 e o gateway não é chamado', async (t) => {
+test('quem deixou de ser dono, com CSRF que valia: ligar, conectar, esperar e desconectar dão 401 e o gateway não é chamado', async (t) => {
   const { url, cookie, raiz, g, chamadas } = await subirPainel(t, { modulos: { whatsapp: true }, numero: true });
   const csrf = (await (await g.get('/api/canal-whatsapp')).json()).csrf;
   chamadas.length = 0; // a leitura do estado, como dono, chamou o gateway; o que vale é o que vem depois
   writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { numero: '+5551900000001' } }));
   for (const rota of ['ligar', 'conectar', 'esperar', 'desconectar']) {
     const r = await fetch(`${url}/api/canal-whatsapp/${rota}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: '{}' });
-    assert.equal(r.status, 403, rota);
+    assert.equal(r.status, 401, rota);
   }
   assert.equal(chamadas.length, 0);
 });

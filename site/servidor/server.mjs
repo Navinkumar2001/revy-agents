@@ -131,7 +131,7 @@ import { cardLigado, desligarCard, ligarCard, marcarFoco } from '../../ops/canal
 import { cardDe, criarTelegramNoPainel } from './telegram-painel.mjs';
 import { listarPendencias } from '../../ops/prospeccao/pendencias.mjs';
 import { idDaConversa } from '../../ops/canal/historico.mjs';
-import { arquivoConexao, relativo } from "../../ops/comum/caminhos.mjs";
+import { arquivoConexao, arquivoPessoas, relativo } from "../../ops/comum/caminhos.mjs";
 import { reiniciar as reiniciarServicos } from '../../ops/operacao/servico.mjs';
 import { criarSessoes } from './sessoes.mjs';
 import { comecarALigar, criarEntrada } from './entrada.mjs';
@@ -318,6 +318,9 @@ function proteger(resposta) {
   resposta.setHeader('X-Content-Type-Options', 'nosniff');
   resposta.setHeader('Referrer-Policy', 'no-referrer');
   resposta.setHeader('Content-Security-Policy', CSP);
+  // Os logins abrem outra aba e o painel precisa seguir com ela na mão: daí o allow-popups.
+  resposta.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  resposta.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   // Por esta marca o navegador dos agentes reconhece o painel em qualquer endereço e sai dele (ops/conexoes/navegador-trava.mjs).
   resposta.setHeader('Server-Timing', MARCA);
 }
@@ -645,7 +648,10 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
   const marcaDaSenha = (pessoa) => {
     const senhas = lerSenhas(raiz);
     // Login antigo (sem pessoa): vale para o PAINEL_SENHA de agora, e acaba quando a primeira senha por pessoa é criada.
-    return pessoa === null ? (Object.keys(senhas).length || !senhaAntiga ? false : sha(`sessao\0${senhaAntiga.toString('hex')}`).slice(0, 16)) : sha(`sessao\0${senhas[pessoa] ?? ''}`).slice(0, 16);
+    if (pessoa === null) return Object.keys(senhas).length || !senhaAntiga ? false : sha(`sessao\0${senhaAntiga.toString('hex')}`).slice(0, 16);
+    // Só dono entra no painel: quem deixa de ser perde a sessão no pedido seguinte. Sem o arquivo (o git trocando), não dá para saber.
+    if (!existsSync(arquivoPessoas(raiz))) return null;
+    return lerPessoas(raiz)[pessoa]?.dono === true && sha(`sessao\0${senhas[pessoa] ?? ''}`).slice(0, 16);
   };
   const arquivoDasSessoes = arquivoConexao(raiz, 'sessoes-painel');
   const sessoes = criarSessoes(arquivoDasSessoes, agora, marcaDaSenha);
@@ -711,8 +717,12 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
 
   const servidor = createServer(async (pedido, resposta) => {
     proteger(resposta);
+    // 180 dias só de https, e só para quem já chegou por ele (túnel ou Caddy): na máquina o painel é http.
+    if ((pedido.headers['x-forwarded-proto'] ?? (doTunel(pedido) ? 'https' : 'http')) === 'https') resposta.setHeader('Strict-Transport-Security', 'max-age=15552000');
     const terminar = (status, texto) => {
       resposta.statusCode = status;
+      // A norma manda recusar numa aba a resposta com `sandbox` e COOP juntos (o Chrome de hoje ainda abre).
+      if (/\bsandbox\b/.test(resposta.getHeader('Content-Security-Policy'))) resposta.removeHeader('Cross-Origin-Opener-Policy');
       // A página de endereço errado é texto puro, sem passar pelo json() que traduz.
       if (texto === 'Página não encontrada.') texto = traduzirFrase(idioma(), texto);
       resposta.end(pedido.method === 'HEAD' ? undefined : texto);
@@ -1551,7 +1561,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           const r = await definirTimesheet({raiz,pessoa:dados.pessoa,usuario:dados.usuario,id:dados.id,tokenId:dados.tokenId,token:dados.token,timesheetAcoes:dados.timesheetAcoes,regenerar,env:env ?? process.env,reiniciar:() => reiniciar(['gateway'],{raiz})});
           return json(200,{pessoa:r.pessoa,...(r.aviso && {aviso:r.aviso}),commit:await gravarNoGit([relativo.pessoas])});
         }
-        if (caminho === '/api/pessoas/salvar') { dono(); const r = salvarPessoa(raiz,dados,agora()); return json(200,{...r,commit:await gravarNoGit([relativo.pessoas])}); }
+        if (caminho === '/api/pessoas/salvar') { dono(); const era = lerPessoas(raiz)[dados.pessoa]?.dono === true, r = salvarPessoa(raiz,dados,agora()); if (era && lerPessoas(raiz)[dados.pessoa]?.dono !== true) await semAvisosDe(dados.pessoa); return json(200,{...r,commit:await gravarNoGit([relativo.pessoas])}); }
         if (caminho === '/api/pessoas/agentes') {
           if (!ehDono()) throw erro(403,'Só o dono.'); dono();
           const { mexidos, ...r } = await salvarAgentesDaPessoa({ raiz, pessoa: dados.pessoa, agentes: dados.agentes, regenerar, agora: agora() });

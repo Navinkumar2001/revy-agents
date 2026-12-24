@@ -49,7 +49,7 @@ function leiturasDaPessoa(raiz, pessoa, { tools, chamar, toolkits }) {
 
 // Ponte do nível 2: `<integração>__<tool>` (só dono, só as
 // leituras confirmadas em config/integracoes.json). Efeito ou fora da lista: lança. Tudo injetável, para teste.
-export function ponteDaPessoa(raiz, pessoa, { env = process.env, buscar = fetch, pessoas, integracoes, clienteIntegracao } = {}) {
+export function ponteDaPessoa(raiz, pessoa, { env = process.env, buscar, pessoas, integracoes, clienteIntegracao } = {}) {
   const cache = new Map();
   return async (tool, params) => {
     const m = /^([a-z][a-z0-9_]*)__([A-Za-z][A-Za-z0-9_-]*)$/.exec(String(tool ?? ""));
@@ -64,7 +64,7 @@ export function ponteDaPessoa(raiz, pessoa, { env = process.env, buscar = fetch,
     if (!leituras) {
       if (clienteIntegracao) leituras = clienteIntegracao(servidor, i);
       else if (i.modo === "leitura") leituras = (moduloLigado("pessoas", raiz) ? (o) => leiturasDaPessoa(raiz, pessoa, { ...o, toolkits: i.toolkits }) : leiturasComposio)({ tools: i.tools, chamar: clienteComposio({ url: expandir(i.url, env), headers: Object.fromEntries(Object.entries(i.headers ?? {}).map(([k, v]) => [k, expandir(v, env)])), buscar }) });
-      else if (i.login === "oauth") leituras = leiturasOauth({ tools: i.tools, rpc: clienteMcp({ url: i.url, ...cabecalhoDaConexao({ raiz, nome: servidor, buscar }), buscar }) });
+      else if (i.login === "oauth") leituras = leiturasOauth({ tools: i.tools, rpc: clienteMcp({ url: i.url, ...cabecalhoDaConexao({ raiz, nome: servidor, buscar }) }) });
       else throw new Error(RECUSA);
       cache.set(servidor, leituras);
     }

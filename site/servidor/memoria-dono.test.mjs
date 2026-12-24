@@ -107,8 +107,8 @@ test('id que não veio da lista: 404, sem caminho solto', async (t) => {
 
 test('só o dono, e escrita pede CSRF', async (t) => {
   const c = await subir(t, { usuario: 'bia' });
-  assert.equal((await c.get()).status, 403);
-  for (const a of ['ensinar', 'editar', 'esquecer']) assert.equal((await c.post(a, { texto: 'x', id: 'u:5', antes: 'x' })).status, 403, a);
+  assert.equal((await c.get()).status, 401);
+  for (const a of ['ensinar', 'editar', 'esquecer']) assert.equal((await c.post(a, { texto: 'x', id: 'u:5', antes: 'x' })).status, 401, a);
   const d = await subir(t);
   for (const a of ['ensinar', 'editar', 'esquecer']) assert.equal((await d.post(a, { texto: 'x' }, { semCsrf: true })).status, 403, a);
   assert.equal(d.commits.length, 0);
@@ -198,9 +198,9 @@ test('preferências: id de agente que não é dele, ou outra pasta, é 404; quem
   for (const id of ['a:fantasma:1', 'a:Financas:1', 'a:revy:1', 'a:../bia:1', 'g:0x']) assert.equal((await c.post('esquecer', { id, antes: 'x' })).status, 404, id);
   // Quem não é o dono nem lê nem mexe: nada de privado/ sai pela tela.
   const b = await comPreferencias(t, { usuario: 'bia' });
-  assert.equal((await b.get()).status, 403);
-  assert.equal((await b.post('editar', { id: 'g:3', antes: 'sem emoji', texto: 'x' })).status, 403);
-  assert.equal((await b.post('esquecer', { id: 'a:financas:3', antes: 'valores em reais' })).status, 403);
+  assert.equal((await b.get()).status, 401);
+  assert.equal((await b.post('editar', { id: 'g:3', antes: 'sem emoji', texto: 'x' })).status, 401);
+  assert.equal((await b.post('esquecer', { id: 'a:financas:3', antes: 'valores em reais' })).status, 401);
   assert.match(await readFile(join(b.raiz, 'privado/dono/MEMORY.md'), 'utf8'), /sem emoji/);
 });
 

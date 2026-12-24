@@ -18,7 +18,7 @@ const resp = o => ({ ok: true, status: 200, headers: new Headers({ 'content-type
 
 // `gh`: o que o `gh` do Desenvolvedor diria (falso: o teste nunca pergunta ao gh desta máquina). `githubAgentes`: a Composio
 // tem uma conta GitHub ligada (o acesso dos agentes).
-async function subir(t, { dono = true, largura = 1280, altura = 900, linear = false, env = {}, contasFin = ['gmail_a'], gh = { gh: true, logado: false, conta: null }, githubAgentes = false } = {}) {
+async function subir(t, { largura = 1280, altura = 900, linear = false, env = {}, contasFin = ['gmail_a'], gh = { gh: true, logado: false, conta: null }, githubAgentes = false } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'conexoes-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));
@@ -41,7 +41,6 @@ async function subir(t, { dono = true, largura = 1280, altura = 900, linear = fa
   const cookie = entrada.headers.get('set-cookie').split(';')[0], [nome, valor] = cookie.split('=');
   const csrf = (await (await fetch(url + '/api/agente', { headers: { cookie } })).json()).csrf;
   await fetch(url + '/api/composio/atualizar', { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: '{}' });
-  if (!dono) await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: {} })); // rebaixada depois de entrar
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce' }); t.after(async () => { await ctx.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
   await ctx.addCookies([{ name: nome, value: valor, url }]);
@@ -158,17 +157,6 @@ test('busca filtra o catálogo na hora; sem resultado, procura no catálogo comp
   // "Adicionar personalizado": o endereço do servidor MCP.
   await p.locator('#personalizado').click();
   assert.equal(await p.locator('#ligar input[type=url]').evaluate(e => e === document.activeElement), true);
-});
-
-test('colaborador: sem o item Conexões na barra, estado vazio honesto e nenhum erro de script', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, { dono: false });
-  await p.locator('#so-dono').waitFor();
-  // O 403 não é "nenhum app": quem liga os apps do escritório é o dono.
-  assert.equal(await p.locator('#so-dono').textContent(), 'Só o dono conecta apps do escritório.');
-  assert.equal(await p.locator('h1').textContent(), 'Conexões');
-  assert.equal(await p.locator('#trilho a[href="/conexoes"]').count(), 0);
-  await p.locator('.catalogo').waitFor({ state: 'hidden' });
-  assert.deepEqual(p.erros, []);
 });
 
 test('catálogo: o campo de busca é uma pílula só, sem borda nem contorno no input de dentro', { skip: !CHROME, timeout: 60000 }, async t => {

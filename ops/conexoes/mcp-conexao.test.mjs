@@ -85,3 +85,15 @@ test('nome exposto repetido (leitura acao_x e escrita x) é recusado', async () 
   const l = criarLeituras({ tools: ['acao_x'], rpc });
   await assert.rejects(l.listar());
 });
+
+test('app que redireciona para dentro da rede não é seguido, nem com o token', async () => {
+  const raiz = mkdtempSync(join(tmpdir(), 'adapt-')), pedidos = [];
+  gravarConexao(raiz, 'app', { url: 'https://mcp.test/mcp', bearer: 'COLADO' });
+  const buscar = async (url, o) => {
+    pedidos.push(url);
+    if (o.redirect !== 'manual') pedidos.push('http://127.0.0.1:8787/api');
+    return { ok: false, status: 307, headers: new Headers({ location: 'http://127.0.0.1:8787/api' }) };
+  };
+  await assert.rejects(listarTools(clienteMcp({ url: 'https://mcp.test/mcp', ...cabecalhoDaConexao({ raiz, nome: 'app', buscar }) })), /não público/);
+  assert.deepEqual(pedidos, ['https://mcp.test/mcp']);
+});

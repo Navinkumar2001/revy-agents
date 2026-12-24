@@ -22,7 +22,7 @@ let chrome;
 const navegador = () => (chrome ??= chromium.launch({ executablePath: CHROME, headless: true }));
 test.after(async () => { await (await chrome)?.close(); });
 
-async function subir(t, { idioma = 'pt', dono = true, modulos = { desenvolvedor: true, rotinas: true, prospeccao: true } } = {}) {
+async function subir(t, { idioma = 'pt', modulos = { desenvolvedor: true, rotinas: true, prospeccao: true } } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'adiantada-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config')); await mkdir(join(raiz, 'estado')); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ idioma, modulos }));
@@ -33,8 +33,6 @@ async function subir(t, { idioma = 'pt', dono = true, modulos = { desenvolvedor:
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => new Promise((ok) => { s.closeAllConnections(); s.close(ok); }));
   const url = `http://localhost:${s.address().port}`;
   const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
-  // Entra como dono e só então rebaixa: a sessão segue valendo.
-  if (!dono) await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { idioma } }));
   const cookies = e.headers.getSetCookie().map((c) => { const [k, ...v] = c.split(';')[0].split('='); return { name: k, value: v.join('='), url }; });
   return { url, cookies };
 }
@@ -55,7 +53,7 @@ const enderecos = Object.keys(PAGINAS).flatMap((c) => (ENDERECOS[c] ?? ['']).map
 async function conferir(srv, lista, { idioma = 'pt' } = {}) {
   for (let i = 0; i < lista.length; i += 8) await Promise.all(lista.slice(i, i + 8).map(async (endereco) => {
     const x = await abrir(srv, endereco);
-    if (x.status !== 200) { assert.equal(x.status, 403, endereco); assert.ok(!x.html.includes('rel="preload"'), endereco); return; }
+    assert.equal(x.status, 200, endereco);
     assert.deepEqual(x.avisos, [], endereco);
     const conta = (e) => x.pedidos.filter((q) => q.e === e).length;
     for (const m of x.modulos) assert.equal(conta(m), 1, `${endereco}: ${m} pedido ${conta(m)} vezes`);
@@ -72,7 +70,6 @@ async function conferir(srv, lista, { idioma = 'pt' } = {}) {
 
 test('dono, em português: toda página usa o que adiantou, sem módulo de fora', sem, async (t) => { await conferir(await subir(t), enderecos); });
 test('dono, em inglês: os textos do idioma vêm na mesma leva', sem, async (t) => { await conferir(await subir(t, { idioma: 'en' }), ['/', '/quadro?agente=dev', '/conversa?agente=dev', '/rotinas', '/agente?id=fin', '/mapa'], { idioma: 'en' }); });
-test('colaborador: as páginas dele usam o que adiantaram, e as que são só do dono seguem 403 sem adiantar nada', sem, async (t) => { await conferir(await subir(t, { dono: false }), enderecos); });
 test('módulos desligados: as páginas que sobram usam o que adiantaram', sem, async (t) => {
   const srv = await subir(t, { modulos: {} });
   assert.equal((await fetch(srv.url + '/quadro', { headers: { cookie: srv.cookies.map((c) => `${c.name}=${c.value}`).join('; ') } })).status, 404);

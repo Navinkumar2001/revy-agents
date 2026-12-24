@@ -109,14 +109,13 @@ async function subir(t, { modulos = { voz: true }, voz, agente, env = {} }) {
   const raiz = await mkdtemp(join(tmpdir(), 'voz-layout-')); aoFim(t, () => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos }));
-  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: { dono: true } }));
-  definirSenha(raiz, 'ana', 'senha-da-ana-123'); definirSenha(raiz, 'bia', 'senha-da-bia-123');
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
+  definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const conversas = { donaDe: async () => null, registrar: async () => ({}), listar: async () => [] };
   const push = { avisar: async () => ({}), chavePublica: () => 'k' };
   const s = criarServidor({ raiz, senha: 'x', agora: () => T, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, conversas, push, voz, env, ...(agente && { agente }) });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); aoFim(t, () => { s.closeAllConnections(); return new Promise((ok) => s.close(ok)); });
-  // a bia só vira colaboradora depois de entrar (o login dela exige ser dona na hora de gravar a senha)
-  return { url: `http://127.0.0.1:${s.address().port}`, rebaixar: () => writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: {} })) };
+  return { url: `http://127.0.0.1:${s.address().port}` };
 }
 
 let navegadorUnico;
@@ -128,10 +127,9 @@ test.after(async () => { await navegadorUnico?.close(); });
 
 // Abre /conversa como `pessoa`. `relogio`: instala o relógio falso (true, ou a hora do navegador); `mic`: 'fake' | 'negado' | 'sem-worklet'.
 async function abrir(t, { modulos = { voz: true }, pessoa = 'ana', voz = vozFalsa(), largura = 1440, altura = 900, reduzir = true, relogio = null, mic = 'fake', google = {}, pendentes = () => [], caminho = '/conversa', segurarWorklet = false, conversasDoBanco = null, agente = null, env = {} } = {}) {
-  const { url, rebaixar } = await subir(t, { modulos, voz, agente, env });
+  const { url } = await subir(t, { modulos, voz, agente, env });
   const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: pessoa, senha: `senha-da-${pessoa}-123` }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
-  if (pessoa === 'bia') await rebaixar();
   const ctx = await (await navegador(t)).newContext({ viewport: { width: largura, height: altura }, locale: 'pt-BR', reducedMotion: reduzir ? 'reduce' : 'no-preference' });
   aoFim(t, () => ctx.close());
   await ctx.addCookies([{ name: nome, value: valor, url }]);
@@ -205,14 +203,6 @@ test('desligado: a Conversa não tem Falar, não pede nenhum voz* e não abre We
   assert.deepEqual(estado.pedidos.filter((x) => /\/voz[-.\/]/.test(x)), []);
   assert.equal(estado.sockGoogle.length, 0);
   assert.equal(await p.locator('link[href^="/voz.css?v="]').count(), 0);
-});
-
-test('colaborador (bia): sem Falar e nenhum voz* pedido, mesmo com o módulo ligado', sem, async (t) => {
-  const { p, estado } = await abrir(t, { pessoa: 'bia' });
-  await p.locator('#pedido').waitFor();
-  await p.locator('#workspace:not(.carregando)').waitFor();
-  assert.equal(await p.locator('#voz').count(), 0);
-  assert.deepEqual(estado.pedidos.filter((x) => /\/voz[-.\/]/.test(x)), []);
 });
 
 // --- ligado ---

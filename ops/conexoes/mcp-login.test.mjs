@@ -60,3 +60,50 @@ test('troca do código e renovação com refresh_token; tokens ficam em arquivo 
   await assert.rejects(renovar({ conexao: { ...c, refresh: undefined }, buscar }), /Entre de novo/);
   assert.ok(!readFileSync(arquivoConexao(raiz, 'app'), 'utf8').includes('code_verifier'));
 });
+
+test('o que o servidor do app indica nunca leva o painel para dentro da máquina ou da rede', async () => {
+  const URL_APP = 'https://mcp.app.test/mcp', dentro = u => !/\.app\.test$/.test(new URL(u).hostname);
+  const app = ({ metadados = 'https://mcp.app.test/pr', auth = 'https://auth.app.test', registro = 'https://auth.app.test/reg', token = 'https://auth.app.test/token', desvia }) => {
+    const pedidos = [];
+    const buscar = async (url, o = {}) => {
+      pedidos.push(url);
+      if (url === desvia) return resp({}, { status: 307, cab: { location: 'http://127.0.0.1:8787/api' } });
+      if (url === URL_APP) return resp({}, { status: 401, cab: { 'www-authenticate': `Bearer resource_metadata="${metadados}"` } });
+      if (url.endsWith('/pr')) return resp({ resource: URL_APP, authorization_servers: [auth] });
+      if (url.includes('/.well-known/oauth-authorization-server')) return resp({ authorization_endpoint: 'https://auth.app.test/a', token_endpoint: token, registration_endpoint: registro });
+      if (url === registro) return resp({ client_id: 'c' }, { status: 201 });
+      return o.method === 'POST' ? resp({ access_token: 'A' }) : resp({}, { status: 404 });
+    };
+    return { buscar, pedidos };
+  };
+  const entrar = async (a, extra = {}) => {
+    const l = await iniciarLogin({ url: URL_APP, redirect: 'http://127.0.0.1:1/r', buscar: a.buscar, ...extra });
+    return l.oauth ? trocarCodigo({ pendente: l.pendente, code: 'C', buscar: a.buscar }) : l;
+  };
+  assert.equal((await entrar(app({}))).access, 'A');
+  for (const caso of [{ metadados: 'https://192.168.0.1/pr' }, { auth: 'https://localhost:9000' }, { registro: 'https://10.0.0.5/reg' }, { token: 'https://169.254.169.254/token' },
+    { desvia: 'https://mcp.app.test/pr' }, { desvia: 'https://auth.app.test/token' }, { desvia: URL_APP }]) {
+    const a = app(caso);
+    await entrar(a).catch(() => {});
+    assert.deepEqual(a.pedidos.filter(dentro), [], JSON.stringify(caso));
+  }
+  const guardada = app({});
+  await assert.rejects(renovar({ conexao: { url: URL_APP, refresh: 'R', token: 'https://10.0.0.5/token' }, buscar: guardada.buscar }), /Entre de novo/);
+  assert.deepEqual(guardada.pedidos, []);
+});
+
+test('MCP que o dono ligou na rede dele entra; o mesmo endereço vindo do catálogo, não', async () => {
+  const CASA = 'https://192.168.0.20:8443', pedidos = [];
+  const buscar = async (url) => {
+    pedidos.push(url);
+    if (url === CASA + '/mcp') return resp({}, { status: 401 });
+    if (url.endsWith('/oauth-protected-resource')) return resp({ authorization_servers: ['https://192.168.0.20:9443'] });
+    if (url.endsWith('/oauth-authorization-server')) return resp({ authorization_endpoint: 'https://192.168.0.20:9443/a', token_endpoint: 'https://192.168.0.20:9443/t', registration_endpoint: 'https://192.168.0.20:9443/r' });
+    return resp(url.endsWith('/r') ? { client_id: 'c' } : { access_token: 'A' });
+  };
+  const l = await iniciarLogin({ url: CASA + '/mcp', redirect: 'http://127.0.0.1:1/r', buscar });
+  assert.equal((await trocarCodigo({ pendente: l.pendente, code: 'C', buscar })).access, 'A');
+  pedidos.length = 0;
+  await assert.rejects(iniciarLogin({ url: CASA + '/mcp', doCatalogo: true, redirect: 'http://127.0.0.1:1/r', buscar }), /falar com esse endereço/);
+  assert.deepEqual(pedidos, []);
+});

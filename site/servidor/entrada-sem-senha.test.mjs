@@ -35,7 +35,7 @@ async function subir(t, { supervisor = 'desktop', env = {}, senha, antes } = {})
   p.pedir = (caminho, { metodo = 'GET', cabecalhos = {}, corpo, host } = {}) => new Promise((ok, falha) => {
     const porta = p.s.address().port, r = request({ host: '127.0.0.1', port: porta, path: caminho, method: metodo, headers: { host: host ?? `localhost:${porta}`, ...cabecalhos } }, (res) => {
       const partes = []; res.on('data', (d) => partes.push(d));
-      res.on('end', () => ok({ status: res.statusCode, vai: res.headers.location, cookies: res.headers['set-cookie'] ?? [], texto: Buffer.concat(partes).toString('utf8') }));
+      res.on('end', () => ok({ status: res.statusCode, vai: res.headers.location, cab: res.headers, cookies: res.headers['set-cookie'] ?? [], texto: Buffer.concat(partes).toString('utf8') }));
     });
     r.on('error', falha); r.end(corpo);
   });
@@ -86,6 +86,35 @@ test('o bilhete é de quem manda na instalação: trocou o dono, não abre', asy
   await writeFile(arquivoPessoas(p.raiz), JSON.stringify({ ana: {}, bia: { dono: true } }));
   semSessao(await p.trocar(daAna), 401);
   assert.equal((await (await p.entrar()).perfil()).id ?? 'bia', 'bia');
+});
+
+test('quem entrou com bilhete ou criou a conta e deixou de ser dono sai na hora, em todas as telas', async (t) => {
+  const outroDono = (p) => writeFile(arquivoPessoas(p.raiz), JSON.stringify({ ana: {}, bia: { dono: true } }));
+  const noApp = await subir(t), comBilhete = await noApp.entrar();
+  assert.equal(await comBilhete.status(), 200); await outroDono(noApp);
+  assert.equal(await comBilhete.status(), 401);
+  assert.equal((await noApp.pedir('/mapa', { cabecalhos: { cookie: comBilhete.cookie } })).vai, '/entrar');
+
+  const p = await subir(t, { supervisor: 'docker', env: { PAINEL_DOMINIO: DOMINIO } }), codigo = await p.doRoot('codigo', normalizarCodigo(novoCodigo()));
+  const conta = { codigo, usuario: 'ana@exemplo.com', senha: 'senha-da-ana-123' }, r = await p.formulario(p.fora, '/entrar/criar', conta); assert.equal(r.status, 303, r.texto.slice(0, 200));
+  const criou = await p.dentro(pote(r.cookies, 'painel_sessao'), p.fora);
+  assert.equal(await criou.status(), 200); await outroDono(p);
+  assert.equal(await criou.status(), 401);
+  semSessao(await p.formulario(p.fora, '/entrar', conta), 401);
+});
+
+test('as telas de bilhete e de criar conta levam os cabeçalhos do painel; HSTS só por https', async (t) => {
+  const p = await subir(t, { supervisor: 'docker', env: { PAINEL_DOMINIO: DOMINIO } });
+  const bilhete = await p.doRoot('bilhete', novoBilhete());
+  const respostas = { 'tela do bilhete': await p.pedir('/entrar/bilhete'), 'bilhete errado': await p.trocar(novoBilhete()), 'bilhete certo': await p.trocar(bilhete), 'origem de fora': await p.trocar(bilhete, p.pedir, { origin: 'https://mau.com' }),
+    'nome de fora': await p.pedir('/entrar/bilhete', { host: 'mau.com' }), 'tela de criar': await p.fora('/entrar/criar'), 'código errado': await p.formulario(p.fora, '/entrar/criar', { codigo: 'x' }), 'bilhete por fora': await p.fora('/entrar/bilhete') };
+  assert.deepEqual(Object.values(respostas).map((r) => r.status), [200, 401, 303, 403, 421, 200, 401, 200]);
+  const deFora = ['tela de criar', 'código errado', 'bilhete por fora'];
+  for (const [nome, { cab }] of Object.entries(respostas)) {
+    assert.equal(cab['cross-origin-opener-policy'], 'same-origin-allow-popups', nome);
+    assert.equal(cab['cross-origin-resource-policy'], 'same-origin', nome);
+    assert.equal(cab['strict-transport-security'], deFora.includes(nome) ? 'max-age=15552000' : undefined, nome);
+  }
 });
 
 test('sem senha: a ação sensível cria a senha ali mesmo, até 5 minutos depois do bilhete', async (t) => {

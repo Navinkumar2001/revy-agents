@@ -38,21 +38,53 @@ async function subir(t, extra = {}) {
 const LEITURAS = ['/api/configuracoes', '/api/configuracoes/github', '/api/agente/turnos?conversa=00000000-0000-4000-8000-000000000001', '/api/whatsapp-pessoal', '/api/estado', '/api/pessoas', '/api/pessoas/uso?pessoa=gustavo', '/api/fila', '/api/rotinas/qualquer', '/api/rotinas', '/api/conversas', '/api/aprovacoes', '/api/aprovacoes/pendentes', '/api/arquivos/x.pdf', '/api/push', '/api/limites'];
 const ESCRITAS = ['/api/whatsapp-pessoal/conectar', '/api/whatsapp-pessoal/agentes', '/api/whatsapp-pessoal/desconectar', '/api/whatsapp-pessoal/apagar-mensagens', '/api/composio/ligar', '/api/configuracoes/chave', '/api/configuracoes/github/entrar', '/api/configuracoes/github/esperar', '/api/pessoas/salvar', '/api/pessoas/adicionar', '/api/pessoas/telegram', '/api/skills/remover', '/api/skills/salvar', '/api/consumo/liberar', '/api/rotinas/liberar', '/api/rotinas/remover', '/api/rotinas/ligar', '/api/rotinas/horario', '/api/fila/aprovar', '/api/agente/mensagem', '/api/conversas/salvar', '/api/fontes/buscar', '/api/composio/atualizar', '/api/composio/adicionar', '/api/composio/renomear', '/api/composio/dona', '/api/fontes/remover', '/api/fontes/entrar', '/api/agente/voz/iniciar', '/api/agente/voz/contexto', '/api/agente/voz/ferramenta', '/api/agente/voz/fala', '/api/agente/voz/encerrar'];
 
-test('quem deixou de ser dono com a sessão aberta leva recusa nas rotas só do dono', async (t) => {
+// As que não são só do dono: antes respondiam a quem tinha perdido o papel.
+const DE_QUEM_ENTRA = ['/api/agente', '/api/ajustes', '/api/banco', '/api/perfil', '/api/perfil/preferencias', '/api/projetos', '/api/projetos/colheita', '/api/versao-painel'];
+
+test('quem deixa de ser dono perde a sessão na hora, em toda rota; o outro dono segue', async (t) => {
   const { url, entrar, tirarDono } = await subir(t);
-  const ana = await entrar('ana', 'senha-da-ana-123');
+  const ana = await entrar('ana', 'senha-da-ana-123'), gustavo = await entrar('gustavo', 'senha-do-gustavo-123');
   assert.equal((await fetch(url + '/api/fila', { headers: { cookie: ana.cookie } })).status, 200, 'dono vê a fila');
   await tirarDono('ana');
   const falhas = [];
-  for (const rota of LEITURAS) {
+  for (const rota of [...LEITURAS, ...DE_QUEM_ENTRA]) {
     const r = await fetch(url + rota, { headers: { cookie: ana.cookie }, redirect: 'manual' });
-    if (![401, 403, 404, 503].includes(r.status)) falhas.push(`GET ${rota} respondeu ${r.status}`);
+    if (r.status !== 401) falhas.push(`GET ${rota} respondeu ${r.status}`);
   }
   for (const rota of ESCRITAS) {
     const r = await fetch(url + rota, { method: 'POST', headers: { cookie: ana.cookie, 'content-type': 'application/json', 'x-painel-csrf': ana.csrf }, body: '{}' });
-    if (![401, 403, 404, 503].includes(r.status)) falhas.push(`POST ${rota} respondeu ${r.status}`);
+    if (r.status !== 401) falhas.push(`POST ${rota} respondeu ${r.status}`);
   }
   assert.deepEqual(falhas, []);
+  const pagina = await fetch(url + '/mapa', { headers: { cookie: ana.cookie }, redirect: 'manual' });
+  assert.deepEqual([pagina.status, pagina.headers.get('location')?.split('?')[0]], [302, '/entrar']);
+  assert.equal((await fetch(url + '/api/fila', { headers: { cookie: gustavo.cookie } })).status, 200);
+});
+
+test('voltar a ser dono pede a senha de novo; pessoas.json que some por um instante não derruba ninguém', async (t) => {
+  const { url, entrar, tirarDono, raiz } = await subir(t);
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  const perfil = async () => (await fetch(url + '/api/perfil', { headers: { cookie: ana.cookie } })).status;
+  const antes = await readFile(arquivoPessoas(raiz), 'utf8');
+  await rm(arquivoPessoas(raiz));
+  await perfil();
+  await writeFile(arquivoPessoas(raiz), antes);
+  assert.equal(await perfil(), 200);
+  await tirarDono('ana');
+  assert.equal(await perfil(), 401);
+  await writeFile(arquivoPessoas(raiz), antes);
+  assert.equal(await perfil(), 401);
+});
+
+test('tirar o papel de dono pela tela tira também os aparelhos que recebem aviso', async (t) => {
+  const esquecidos = [];
+  const push = new Proxy({ esquecer: async (p) => { esquecidos.push(p); } }, { get: (alvo, k) => alvo[k] ?? (async () => null) });
+  const { url, entrar } = await subir(t, { push });
+  const gustavo = await entrar('gustavo', 'senha-do-gustavo-123');
+  const salvar = async () => (await fetch(url + '/api/pessoas/salvar', { method: 'POST', headers: { cookie: gustavo.cookie, 'content-type': 'application/json', 'x-painel-csrf': gustavo.csrf }, body: JSON.stringify({ pessoa: 'ana', papel: 'colaborador', desenvolvedor: false, liberado: [] }) })).status;
+  assert.equal(await salvar(), 200);
+  assert.equal(await salvar(), 200, 'salvar quem já não era dono não mexe em aparelho');
+  assert.deepEqual(esquecidos, ['ana']);
 });
 
 test('dois donos: a conversa de um não abre para o outro', async (t) => {
@@ -113,7 +145,7 @@ test('POST /api/limites/atualizar lê a conta pelo atualizarLimites; pede CSRF, 
   assert.equal((await post({ conta: 'pessoal' }, null)).status, 403, 'sem CSRF');
   assert.equal((await post({ conta: 'nao-existe' })).status, 400);
   await tirarDono('ana');
-  assert.equal((await post({ conta: 'pessoal' })).status, 403, 'não-dono');
+  assert.equal((await post({ conta: 'pessoal' })).status, 401, 'não-dono');
   assert.deepEqual(chamadas, ['pessoal']);
 });
 
@@ -130,5 +162,5 @@ test('POST /api/limites/menu grava a conta do menu fora do git e /api/limites pa
   assert.equal((await r.json()).provedores.find((p) => p.id === 'claude').menu, 'pessoal');
   assert.deepEqual(JSON.parse(await readFile(join(raiz, 'estado', 'claude-code', 'limites-menu.json'), 'utf8')), { conta: 'pessoal' });
   await tirarDono('ana');
-  assert.equal((await post({ conta: 'pessoal' })).status, 403, 'não-dono');
+  assert.equal((await post({ conta: 'pessoal' })).status, 401, 'não-dono');
 });

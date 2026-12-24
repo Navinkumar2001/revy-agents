@@ -20,12 +20,12 @@ const AGORA = Date.parse('2026-12-12T15:00:00Z');
 let navegador;
 test.after(async () => { await navegador?.close(); });
 
-async function abrir(t, { largura = 1440, dono = true, vazio = false, rota = '/memoria' } = {}) {
+async function abrir(t, { largura = 1440, vazio = false, rota = '/memoria' } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'memoria-perfil-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const d of ['config', 'estado', 'Projects/revy', 'Spaces/casa-nova']) await mkdir(join(raiz, d), { recursive: true });
   await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'Casa Teste', modulos: {} }));
-  await writeFile(arquivoPessoas(raiz), JSON.stringify({ dono: { dono: true }, bia: { dono: true } }));
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ dono: { dono: true } }));
   if (!vazio) {
     await writeFile(join(raiz, 'USER.md'), '# USER.md\n\n- Nome: Gustavo Abreu Cardoso. Dev, trabalha sozinho.\n- Trato: direto, comando e arquivo alterado, porquê em 1-2 linhas.\n- Faculdade: faculdade, Ciência da Computação.\n');
     await writeFile(join(raiz, 'MEMORY.md'), '# Memória\n\n- 2026-09-14: `company-brain` vende brains; `gustavo-brain` é o piloto pessoal e demo.\n- 2026-11-29: Telegram: bot próprio, só responde ao ID do Gustavo no privado. Rotinas e alertas vão ao grupo Brain.\n- 2026-12-01: Escrita no brain é direta e commita como o Gustavo.\n');
@@ -33,13 +33,11 @@ async function abrir(t, { largura = 1440, dono = true, vazio = false, rota = '/m
     await writeFile(join(raiz, 'Projects/revy/MEMORY.md'), '# Revy\n\n- 2026-10-02: O site fica na Vercel; o painel roda na VPS.\n- 2026-11-10: Cliente aprova por WhatsApp.\n');
     await writeFile(join(raiz, 'Spaces/casa-nova/MEMORY.md'), '# Casa nova\n\n- 2026-08-03: Paga todo dia 5.\n');
   }
-  definirSenha(raiz, 'dono', 'senha-dono-12345'); definirSenha(raiz, 'bia', 'senha-bia-12345');
+  definirSenha(raiz, 'dono', 'senha-dono-12345');
   const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, env: {} });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => { s.closeAllConnections(); return new Promise((r) => s.close(r)); });
   const url = `http://127.0.0.1:${s.address().port}`;
-  const usuario = dono ? 'dono' : 'bia';
-  const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha: `senha-${usuario}-12345` }) });
-  if (!dono) await writeFile(arquivoPessoas(raiz), JSON.stringify({ dono: { dono: true }, bia: {} }));
+  const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'senha-dono-12345' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await navegador.newContext({ viewport: { width: largura, height: largura > 700 ? 1250 : 900 }, locale: 'pt-BR', reducedMotion: 'reduce', timezoneId: 'America/Sao_Paulo' });
@@ -49,7 +47,7 @@ async function abrir(t, { largura = 1440, dono = true, vazio = false, rota = '/m
   await p.clock.setFixedTime(AGORA);
   const pedidos = []; p.on('request', (r) => pedidos.push(new URL(r.url()).pathname));
   const resp = await p.goto(url + rota);
-  if (dono) await p.locator(rota === '/perfil' ? '#p-nome' : '#mem').waitFor();
+  await p.locator(rota === '/perfil' ? '#p-nome' : '#mem').waitFor();
   return { p, raiz, pedidos, url, resp };
 }
 const semRolagem = (p) => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
@@ -62,16 +60,6 @@ const foto = async (p, nome) => {
   if (larga) await p.evaluate(() => scrollTo(0, 0)); // elementos fixos (menu, sino) ficam no topo da foto inteira
   await p.screenshot({ path: join(FOTOS, nome), fullPage: larga });
 };
-
-test('colaborador: a página recusa, o menu não tem Memória e o perfil não pede a lista', sem, async (t) => {
-  const { resp } = await abrir(t, { dono: false });
-  assert.equal(resp.status(), 403);
-  const { p, pedidos } = await abrir(t, { dono: false, rota: '/perfil' });
-  await p.waitForTimeout(600);
-  await p.click('#eu-botao');
-  assert.equal(await p.locator('#eu-menu a[href="/memoria"]').count(), 0);
-  assert.ok(!pedidos.some((x) => x.includes('/api/perfil/memoria')));
-});
 
 test('o perfil não mostra a memória: só o cartão "Sobre você", que leva para ela', sem, async (t) => {
   const { p, pedidos } = await abrir(t, { rota: '/perfil' });

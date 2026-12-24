@@ -62,12 +62,10 @@ test('dono com Rotinas ligado: Rotinas entra na barra e acende na página dela',
   assert.match(barra(await dono('/rotinas')), /data-s="rotinas" aria-current="page"/);
 });
 
-test('colaborador: só Equipe e Mapa na barra, sem os itens só do dono no menu', async (t) => {
+test('quem deixou de ser dono cai na entrada, sem barra nenhuma', async (t) => {
   const { ana } = await subir(t, { modulos: { rotinas: true } });
   const html = await ana('/mapa');
-  assert.deepEqual(secoes(html), ['equipe', 'mapa']);
-  assert.match(barra(html), /data-s="mapa" aria-current="page"/);
-  assert.deepEqual(menu(html), ['perfil', 'pessoas', 'projetos', 'ajustes']);
+  assert.ok(!html.includes('data-s="mapa"')); assert.match(html, /name="senha"/);
 });
 
 test('tela em ocultar sai do menu; na conversa nenhuma seção fica acesa', async (t) => {

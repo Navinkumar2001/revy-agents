@@ -130,18 +130,18 @@ test('voz ligada, dono: estado no /api/agente, inicio do servidor, o que falta s
   assert.ok(!texto.includes('valor-secreto-do-token'));
 });
 
-test('voz ligada, quem não é dono: sem a chave voz, CSP de hoje e as cinco rotas dão 403 sem chamar a voz', async (t) => {
+test('voz ligada, quem deixou de ser dono: a CSP da entrada não abre o Google e as cinco rotas dão 401 sem chamar a voz', async (t) => {
   const voz = vozQueConta();
   const { entrar, tirarDono } = await subir(t, { voz });
   const bia = await entrar('bia', 'senha-da-bia-123');
   const cspDono = (await (await entrar('ana', 'senha-da-ana-123')).get('/conversa')).headers.get('content-security-policy');
   voz.chamadas.length = 0; // o estado que a dona leu acima não conta
   await tirarDono('bia');
-  assert.ok(!('voz' in await (await bia.get('/api/agente')).json()));
+  assert.equal((await bia.get('/api/agente')).status, 401);
   const csp = (await bia.get('/conversa')).headers.get('content-security-policy');
   assert.ok(!csp.includes('googleapis'));
   assert.equal(csp, cspDono.replace(` ${GOOGLE}`, ''));
-  for (const rota of ROTAS) assert.equal((await bia.post(rota, { conversa: randomUUID() })).status, 403, rota);
+  for (const rota of ROTAS) assert.equal((await bia.post(rota, { conversa: randomUUID() })).status, 401, rota);
   assert.deepEqual(voz.chamadas, []);
 });
 
@@ -345,12 +345,12 @@ test('perfil/voz: valor fora da lista é 400 e o arquivo não muda; sem CSRF é 
   assert.equal(await readFile(join(raiz, 'config', 'cliente.json'), 'utf8'), antes);
 });
 
-test('perfil/voz: colaborador recebe 403, não vê a chave voz no GET e não grava', T7B, async (t) => {
+test('perfil/voz: quem deixou de ser dono recebe 401 e não grava', T7B, async (t) => {
   const { entrar, raiz, tirarDono } = await subir(t, { voz: vozQueConta() });
   const bia = await entrar('bia', 'senha-da-bia-123');
   await tirarDono('bia');
-  assert.ok(!('voz' in await (await bia.get('/api/perfil')).json()));
-  assert.equal((await bia.post('/api/perfil/voz', AJUSTE)).status, 403);
+  assert.equal((await bia.get('/api/perfil')).status, 401);
+  assert.equal((await bia.post('/api/perfil/voz', AJUSTE)).status, 401);
   assert.ok(!('voz' in JSON.parse(await readFile(join(raiz, 'config', 'cliente.json'), 'utf8'))));
 });
 

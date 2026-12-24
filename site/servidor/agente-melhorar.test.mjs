@@ -56,11 +56,11 @@ test('sucesso: devolve faz e instrucoes, sessão nova, esforço baixo e nada gra
  await intacto();
 });
 
-test('CSRF e colaborador: 403 sem chamar o modelo', async (t) => {
+test('sem CSRF 403, quem deixou de ser dono 401: o modelo não é chamado', async (t) => {
  const { post, colega, pedidos } = await subir(t);
  assert.equal((await post(PEDIDO, {})).status, 403);
  assert.equal((await post(PEDIDO, { 'x-painel-csrf': 'errado' })).status, 403);
- assert.equal((await colega(PEDIDO)).status, 403);
+ assert.equal((await colega(PEDIDO)).status, 401);
  assert.equal(pedidos.length, 0);
 });
 

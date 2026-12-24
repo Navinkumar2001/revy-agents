@@ -571,9 +571,9 @@ test('login por pessoa: senha scrypt do perfil dono, sessão leva a pessoa, PAIN
  // Vinte erros do mesmo IP, espalhados entre usuários, travam o IP.
  for(let i=0;i<20;i++) await entrar(`u${i}`,'errada');
  assert.equal((await entrar('bia','senha-da-bia-123')).status,429);
- // Quem deixa de ser dono perde a sessão no próximo pedido que precisa do perfil.
+ // Quem deixa de ser dono perde a sessão no próximo pedido.
  await gravar(relativo.pessoas,{ana:{},bia:{dono:true}});
- assert.equal((await (await fetch(url+'/api/agente',{headers})).json()).agente.disponivel,false);
+ assert.equal((await fetch(url+'/api/agente',{headers})).status,401);
 });
 
 test('sem senhas.json e sem PAINEL_SENHA o painel não sobe; só com senhas.json, sobe', async t => {
@@ -790,7 +790,7 @@ test('/api/telegram: só o dono; conectado vem do getMe injetado, em cache, sem 
  // Quem deixou de ser dono depois de entrar não vê mais o canal.
  await gravar(relativo.pessoas,{ana:{telegram:{id:700700700}}});
  const colaboradora=await fetch(url+'/api/telegram',{headers:cabecalho});
- assert.equal(colaboradora.status,403);
+ assert.equal(colaboradora.status,401);
  assert.ok(!(await colaboradora.text()).includes('gustavo_bot'));
 });
 
@@ -816,8 +816,8 @@ test('avisos do sino: colaboradora logada recebe 403 nas duas rotas; o dono rece
  const ana=await com('ana','senha-da-ana-123'), bia=await com('bia','senha-da-bia-123');
  // Só dono entra no painel; a sessão de quem perdeu o papel depois do login não pode ler os avisos.
  await gravar(relativo.pessoas,{ana:{dono:true},bia:{}});
- assert.equal((await fetch(url+'/api/avisos',{headers:bia.headers})).status,403);
- assert.equal((await post(bia)).status,403);
+ assert.equal((await fetch(url+'/api/avisos',{headers:bia.headers})).status,401);
+ assert.equal((await post(bia)).status,401);
  assert.equal((await fetch(url+'/api/avisos',{headers:ana.headers})).status,200);
  assert.equal((await post(ana)).status,200);
 });
@@ -839,7 +839,7 @@ test('sino: dispensar e desfazer pedem sessão do dono e CSRF, validam os itens 
  assert.equal((await post('/api/sino/desfazer',{chaves:['prosp-1']})).status,200);
  assert.deepEqual((await (await fetch(url+'/api/sino/dispensados',{headers})).json()).dispensados,[itens[1]]);
 });
-test('sino: quem deixou de ser dono recebe 403 ao ler, dispensar e desfazer', async t => {
+test('sino: quem deixou de ser dono recebe 401 ao ler, dispensar e desfazer', async t => {
  const {dispensadosEmMemoria}=await import('../../ops/operacao/sino-dispensados.mjs');
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true},bia:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
  const {definirSenha}=await import('../../ops/pessoas/senha.mjs'); definirSenha(raiz,'bia','senha-da-bia-123');
@@ -847,9 +847,9 @@ test('sino: quem deixou de ser dono recebe 403 ao ler, dispensar e desfazer', as
  const headers={cookie:(await entrar('bia','senha-da-bia-123')).headers.get('set-cookie').split(';')[0]}; const {csrf}=await (await fetch(`${url}/api/agente`,{headers})).json();
  await gravar(relativo.pessoas,{ana:{dono:true},bia:{}});
  const post=(rota,corpo)=>fetch(url+rota,{method:'POST',headers:{...headers,'content-type':'application/json','x-painel-csrf':csrf},body:JSON.stringify(corpo)});
- {const r=await fetch(url+'/api/sino/dispensados',{headers}); assert.equal(r.status,403,await r.text());}
- assert.equal((await post('/api/sino/dispensar',{itens:[{chave:'prosp-1',versao:'1'}]})).status,403);
- assert.equal((await post('/api/sino/desfazer',{chaves:['prosp-1']})).status,403);
+ {const r=await fetch(url+'/api/sino/dispensados',{headers}); assert.equal(r.status,401,await r.text());}
+ assert.equal((await post('/api/sino/dispensar',{itens:[{chave:'prosp-1',versao:'1'}]})).status,401);
+ assert.equal((await post('/api/sino/desfazer',{chaves:['prosp-1']})).status,401);
  assert.deepEqual(await sino.listar('bia'),[]);
 });
 test('/ abre a Equipe e o mapa mora em /mapa', async t=>{

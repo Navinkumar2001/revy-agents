@@ -47,7 +47,7 @@ test('trocar o fuso: só o dono, só fuso que existe; instalação antiga segue 
   await tirarDona();
   assert.equal(ana.perfil.fuso, 'America/Sao_Paulo');
   assert.doesNotMatch(await ana.html(), /data-fuso-vazio/);
-  assert.equal((await bia.salvar({ fuso: 'Asia/Tokyo' })).status, 403);
+  assert.equal((await bia.salvar({ fuso: 'Asia/Tokyo' })).status, 401);
   for (const fuso of ['Marte/Base', '', null, 7]) assert.equal((await ana.salvar({ fuso })).status, 400);
   assert.deepEqual(await cliente(), { nome: 'Casa', modulos: { pessoas: true } });
   assert.equal((await ana.salvar({ fuso: 'America/New_York' })).fuso, 'America/New_York');

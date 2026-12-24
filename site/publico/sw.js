@@ -23,6 +23,15 @@ self.addEventListener('fetch', evento => {
 // A página avisa a versão do painel que o servidor disse agora (e as telas da barra, para buscar por trás).
 self.addEventListener('message', evento => evento.waitUntil(self.painelCache.receber(evento.data, { caches, fetch, origem: self.location.origin })));
 
+// O toque no aviso só abre tela do próprio painel: `//outro.site` também começa com barra.
+function telaDoPainel(url) {
+  try {
+    const u = new URL(url, self.location.origin);
+    if (typeof url === 'string' && url.startsWith('/') && u.origin === self.location.origin) return u.pathname + u.search + u.hash;
+  } catch { /* endereço torto */ }
+  return '/conversa';
+}
+
 self.addEventListener('push', evento => {
   let aviso = {};
   try { aviso = evento.data?.json() ?? {}; } catch { /* push sem corpo legível: aviso genérico */ }
@@ -33,7 +42,7 @@ self.addEventListener('push', evento => {
     // Aviso de agente (ops/operacao/aviso-de-agente.mjs): o rosto do agente; o resto, o ícone do painel.
     icon: typeof aviso.icone === 'string' && /^\/personagens\/[a-z]+-rosto\.png$/.test(aviso.icone) ? aviso.icone : '/icone-192.png',
     badge: '/icone-192.png',
-    data: { url: typeof aviso.url === 'string' && aviso.url.startsWith('/') ? aviso.url : '/conversa' },
+    data: { url: telaDoPainel(aviso.url) },
   };
   // O botão só aparece onde o sistema aceita (Android e desktop); no iPhone o toque na notificação faz o mesmo.
   if (aviso.verMais === true) opcoes.actions = [{ action: 'ver', title: 'Ver mais' }];
@@ -42,7 +51,7 @@ self.addEventListener('push', evento => {
 
 self.addEventListener('notificationclick', evento => {
   evento.notification.close();
-  const url = evento.notification.data?.url ?? '/conversa';
+  const url = telaDoPainel(evento.notification.data?.url);
   evento.waitUntil((async () => {
     const abertas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const mesma = abertas.find(c => new URL(c.url).pathname === new URL(url, self.location.origin).pathname);

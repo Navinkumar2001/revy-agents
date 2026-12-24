@@ -319,7 +319,7 @@ test('timesheet: quem não é dono leva recusa, nada é gravado nem reiniciado',
  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ...inicial, ana: { numero: '+5551900000001' } })); // ana perde o papel com a sessão aberta
  const antes = await readFile(arquivoPessoas(raiz), 'utf8');
  const r = await fetch(url + '/api/pessoas/timesheet', { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ pessoa: 'bia', usuario: 'bia@x.com', token: 'segredo-1' }) });
- assert.ok([403, 503].includes(r.status), `respondeu ${r.status}`);
+ assert.equal(r.status, 401);
  assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), antes);
  assert.equal(await readFile(join(raiz, '.env'), 'utf8'), '# chaves\nOUTRA=1\n');
  assert.deepEqual([chamadas, sync], [[], []]);
