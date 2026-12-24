@@ -41,7 +41,7 @@ test('dono: a barra tem Equipe, Conexões e Mapa (Rotinas só com o módulo), No
   assert.ok(!html.includes('<!--trilho-->'));
   assert.ok(!html.includes('class="trilho'), 'o trilho flutuante saiu');
   assert.ok(!/class="eu"/.test(html), 'o botão de avatar solto saiu');
-  assert.deepEqual(secoes(html), ['equipe', 'projetos', 'conexoes', 'mapa']);
+  assert.deepEqual(secoes(html), ['equipe', 'conexoes', 'mapa']);
   assert.match(b, /data-s="equipe" aria-current="page"/);
   assert.match(b, /id="sb-nova"[^>]*>[\s\S]*Nova conversa[\s\S]*Ctrl K/);
   assert.match(b, /id="sb-recolher"/);
@@ -53,12 +53,12 @@ test('dono: a barra tem Equipe, Conexões e Mapa (Rotinas só com o módulo), No
   // O sino fica fora da barra, com a marcação de hoje, e o menu da pessoa também.
   assert.match(html, /<\/aside>[\s\S]*id="notif-botao"/);
   assert.doesNotMatch(b, /notif-botao|id="eu-menu"/);
-  assert.deepEqual(menu(html), ['perfil', 'pessoas', 'memoria', 'ajustes', 'configuracoes', 'tela']);
+  assert.deepEqual(menu(html), ['perfil', 'pessoas', 'projetos', 'memoria', 'ajustes', 'configuracoes', 'tela']);
 });
 
 test('dono com Rotinas ligado: Rotinas entra na barra e acende na página dela', async (t) => {
   const { dono } = await subir(t, { modulos: { rotinas: true } });
-  assert.deepEqual(secoes(await dono('/')), ['equipe', 'projetos', 'conexoes', 'mapa', 'rotinas']);
+  assert.deepEqual(secoes(await dono('/')), ['equipe', 'conexoes', 'mapa', 'rotinas']);
   assert.match(barra(await dono('/rotinas')), /data-s="rotinas" aria-current="page"/);
 });
 

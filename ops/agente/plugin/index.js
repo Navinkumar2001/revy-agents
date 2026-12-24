@@ -535,10 +535,10 @@ export default {
         // (r.aprovacao.conversa, com canal e destino dela), pelo bot daquela conversa.
         const aviso30 = a.avisoDoNaoFiz(r.aprovacao, { chave: ctx.sessionKey, canal, destino });
         if (r.nova && aviso30) {
-          const id = r.aprovacao.id;
+          const id = r.aprovacao.id, minutos = a.minutosDoPedido(r.aprovacao);
           setTimeout(async () => {
             try { if ((await a.lerAprovacao(a.registro, id))?.estado !== "pendente") return; } catch { return; }
-            const aviso = await modulo("comum/texto.mjs").then((t) => t.noIdiomaDe(a.pessoaDe(ctx), () => t.tx`Não fiz: ${t.txFrase(r.aprovacao.titulo)}. Não houve resposta em 30 min.`)).catch(() => `Não fiz: ${r.aprovacao.titulo}. Não houve resposta em 30 min.`);
+            const aviso = await modulo("comum/texto.mjs").then((t) => t.noIdiomaDe(a.pessoaDe(ctx), () => t.tx`Não fiz: ${t.txFrase(r.aprovacao.titulo)}. Não houve resposta em ${minutos} min.`)).catch(() => `Não fiz: ${r.aprovacao.titulo}. Não houve resposta em ${minutos} min.`);
             const antigo = () => (aviso30.canal === "whatsapp" ? enviarPeloZap(aviso30.destino, aviso) : enviarAoDono(aviso));
             // Conversa com o bot de um agente: o aviso sai pelo mesmo bot (fora-da-conversa.mjs) e nunca cai no privado do dono.
             const doBotDoAgente = /^agent:[^:]+--[^:]+:telegram:direct:/.test(aviso30.chave);
@@ -548,7 +548,7 @@ export default {
               envio = f.enviarForaDaConversa(WORKSPACE, { canal: aviso30.canal, pessoa: a.pessoaDe(ctx), destino: aviso30.destino, entrada: f.entradaDoBotDaChave(aviso30.chave) }, aviso, { enviarAoDono, enviarPeloZap });
             } catch { envio = doBotDoAgente ? Promise.reject(new Error("fora-da-conversa.mjs não carregou")) : antigo(); }
             envio.catch((e) => api.logger?.warn?.(`brain-tetos: "Não fiz" não saiu: ${e?.message}`));
-          }, a.VALIDADE_MS + 1000).unref?.();
+          }, r.aprovacao.expira - r.aprovacao.criado + 1000).unref?.();
         }
         marcarBarrado(ctx, ev);
         return { block: true, blockReason: a.motivoDoBloqueio(r) };

@@ -54,7 +54,7 @@ export function montar(t, banco, { etapas = {}, rodar = {}, ciclo = {}, freios =
     },
     checagem: { rodarChecagem: async () => (checar ? checar() : { ok: true, saida: "ok", assinatura: "" }), checagemDoBrain: async () => ({ ok: true, saida: "", assinatura: "" }) },
     base: { rodarNaBase: async () => null }, limites: { ler: () => ({}) }, sincronizar: async () => ({ status: "feito" }),
-    conversas: { registrar: async (p, c) => { conversa.push(...c.mensagens); return { id: c.id }; } }, skillsDoMotor: join(home, "sem-motor"),
+    conversas: { registrar: async (p, c) => { conversa.push(...c.mensagens); return { id: c.id }; } }, skillsDoMotor: join(home, "sem-motor"), fotografar: async () => ({ ok: false, motivo: "sem navegador no teste" }),
     recursos: async () => ({ livre: 32 * GB, total: 32 * GB }), ...extra,
   });
   const m = { raiz, esteira, chamadas, entregas, diffs, git, conversa, etapas: () => chamadas.map((c) => c.etapa), juntos: () => juntos };

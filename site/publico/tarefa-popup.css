@@ -83,6 +83,13 @@
 .tarefa .ta-bt:not(:disabled):hover{background:var(--raised);box-shadow:inset 0 0 0 1px var(--ink)}.tarefa .ta-bt.cheio{background:var(--ink);box-shadow:none;color:var(--bg)}.tarefa .ta-bt.cheio:not(:disabled):hover{background:color-mix(in srgb,var(--ink) 86%,var(--bg))}
 .ta-bt.certo{color:var(--error)}.ta-nota{color:var(--muted);font-size:14px}.ta-erro{color:var(--error);font-size:14px;overflow-wrap:anywhere}
 .ta-mudou{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;font-size:14px}
+/* Sobraram achados pequenos (PR pronta): faixa amarela com o Reviewer; texto quase preto nos dois temas. */
+.ta-sobra{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;background:#fff0bf;color:#0a0a0a}
+.ta-sobra>b{flex:1;min-width:190px;font:700 17px/1.3 var(--font-display);letter-spacing:-.02em}.ta-sobra>div{display:flex;gap:8px}
+.tarefa .ta-sobra .ta-bt{min-height:46px;box-shadow:inset 0 0 0 1px #0a0a0a;color:#0a0a0a}.tarefa .ta-sobra .ta-bt:not(:disabled):hover{background:#ffe28c;box-shadow:inset 0 0 0 1px #0a0a0a}
+.tarefa .ta-sobra .ta-bt.cheio{background:#0a0a0a;box-shadow:none;color:#fff}.tarefa .ta-sobra .ta-bt.cheio:not(:disabled):hover{background:#2b2b2b;box-shadow:none}
+.tarefa .ta-sobra .ta-bt.certo{color:#b42318}.tarefa .ta-sobra .ta-bt[aria-busy=true]{opacity:1;cursor:progress}.tarefa .ta-sobra .anel{width:18px;height:18px}.tarefa .ta-sobra :focus-visible{outline-color:#0a0a0a}
+.ta-atalhos{display:flex;flex-wrap:wrap;gap:4px 20px}.tarefa .ta-atalhos .ta-link{margin:0}
 .ta-osso{display:grid;gap:12px;padding:6px 0}.ta-osso i{height:12px;border-radius:6px;background:var(--raised)}.ta-osso i:nth-child(2){width:70%}.ta-osso i:nth-child(3){width:45%}
 
 /* Com altura para isso, o cabeçalho, a trilha e os números ficam parados e só a aba rola. */
@@ -93,6 +100,7 @@
   .ta-topo{padding:10px 16px 14px}.tarefa .ta-ico{width:44px;height:44px}.ta-meio{padding:0 16px 20px}.ta-pe{padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
   .ta-fotos{grid-template-columns:repeat(2,minmax(0,1fr))}.ta-visor-foto{padding:0 12px 84px}.ta-seta{top:auto;bottom:20px;translate:none}.ta-seta.antes{left:calc(50% - 60px)}.ta-seta.depois{right:calc(50% - 60px)}
   .ta-num{grid-template-columns:repeat(2,minmax(0,1fr))}.ta-trilha{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 0}
+  .ta-sobra>div{flex:1 0 100%}.tarefa .ta-sobra .ta-bt{flex:1 1 0}.tarefa .ta-atalhos .ta-link{display:inline-flex;align-items:center;min-height:44px}
   .ta-duas{grid-template-columns:minmax(0,1fr)}.ta-duas>div+div>h3{margin-top:18px}.tarefa .ta-bt{flex:1 1 auto;min-height:44px}.tf-menu :is(button,a){min-height:44px}.ta-campo{font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){.tarefa[open],.ta-viva{animation:none}}

@@ -4,7 +4,7 @@
 // O `tique` é o despachante: tira da fila a etapa em segundo plano (Dev -> checagem -> PR), vigia as PRs fechadas no GitHub
 // e, nas abertas, o CI e os comentários (vigiarPRs); o `recuperar` roda na subida do painel.
 // Toda escrita que vem do fim de uma rodada passa o `despacho` dela: se outra rodada já é dona do card, nada muda (decisão 29).
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
@@ -28,18 +28,19 @@ import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase
 import { FALTOU_MEMORIA } from "../claude-code/escopos.mjs";
 import { bancoDaChecagem, checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
-import { marcaDoSpec, oQueFalta, faltaAlgo, jaFoiPorLeves, levesDoCommit, ultimoFecho } from "./conferencia.mjs";
+import { marcaDoSpec, oQueFalta, faltaAlgo, jaFoiPorLeves, levesDoCommit, commitDaPR, ultimoFecho } from "./conferencia.mjs";
 import { fraseDoAviso, linhasDosTestes, naoServeAqui } from "./ferramentas.mjs";
 import { opcaoDoPedido, pedeRepoNovo, tratarRepoNovo } from "./repo-novo.mjs";
 import { ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, esforcosDoCard, nomeDoEsforco, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
-  COM_O_DONO, CONFERENCIAS, DA_REVISAO, EM_SEGUNDO_PLANO, EMBUTIDAS, NOME_DA_CONFERENCIA, SKILLS_DA_ETAPA, ehFecho, ligada, precisa, relatorioDaFala, semRelatorio, areaDoLote, blocoDeMensagens, desdeDaChecagem, lerCriterios, linguaDe, linhaDoEstado, loteAtual, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, mecanicoDoTicket, notaDeQuemNaoMuda, pedidoDaEtapa,
+  COM_O_DONO, CONFERENCIAS, DA_REVISAO, EM_SEGUNDO_PLANO, EMBUTIDAS, NOME_DA_CONFERENCIA, SKILLS_DA_ETAPA, ehFecho, ligada, precisa, relatorioDaFala, semRelatorio, areaDoLote, blocoDeMensagens, desdeDaChecagem, lerCriterios, linguaDe, linhaDoEstado, loteAtual, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, mecanicoDoTicket, notaDeQuemNaoMuda, pedidoDaEtapa, pedidoDeRevisarTela,
   falasDoDono, pedeDesfazer, pendentes, pronta, respondidasEm, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, reservaDoTitulo, tituloDaPr, tituloDoPedido, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
 import { ESTADOS_COM_TROCA, NIVEIS, abaixo, assuntoDe, nivelDo, podeTrocarNivel, sensiveis } from "./nivel.mjs";
 import { anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, projetosComRepos, publicar } from "./pasta.mjs";
-import { limparPlano, versaoDoPlano } from "./plano.mjs";
+import { caminhosDoPlano, limparPlano, versaoDoPlano } from "./plano.mjs";
+import { copiarFontes, verTela } from "./ver-tela.mjs";
 import { ABRA_O_PLANO, PLANO_MUDOU, instrucoesDaEtapa, planoDoDono, textoDaEtapa, versaoVista } from "./plano-do-dono.mjs";
 import { numeroDaPR } from "./vigia.mjs";
 import { avaliarCI, separarComentarios } from "./vigia-regras.mjs";
@@ -367,6 +368,19 @@ const decisoesDe = (lidos) => lidos.filter((e) => e.tipo === "decisao").map((e) 
 const descartadosDe = (lidos) => decisoesDe(lidos).filter((x) => x.decisao === "descartar")
   .map((x) => ({ id: x.achado, bloqueante: true, local: x.local ?? "", texto: x.descricao ?? "" }));
 
+// Os não bloqueantes do commit `cabeca` que o dono não descartou: [{ etapa, itens }].
+const levesEmAberto = (card, lidos, ligadas, cabeca) => {
+  const fora = descartadosDe(lidos);
+  return levesDoCommit({ card, lidos, ligadas, cabeca }).map((l) => ({ ...l, itens: semDescartados(l.itens, fora) })).filter((l) => l.itens.length);
+};
+// O que sobrou da revisão na PR aberta, para o dono decidir (arrumar antes ou mandar assim): { commit, total, leves }, ou null.
+export function sobrasDaPR(card, lidos, ligadas = ESTEIRA_PADRAO.etapas) {
+  if (card.estado !== "pr-pronta") return null;
+  const commit = commitDaPR(lidos), leves = levesEmAberto(card, lidos, ligadas, commit);
+  const total = leves.reduce((n, l) => n + l.itens.length, 0);
+  return total ? { commit, total, leves } : null;
+}
+
 // A foto do último começo novo da `etapa`, se desde ele só houve começos desta mesma etapa (nenhum Dev nem outra etapa). O Review e a
 // Segurança são a mesma: rodam juntos, na mesma worktree.
 function fotoAnterior(lidos, etapa) {
@@ -457,7 +471,7 @@ export function criarEsteira({
   raiz, banco, claudeCode, ciclo, sincronizar, conversas, agora = () => Date.now(), registrarPasso = () => {},
   durante = (fn) => fn(), limites = { ler: lerLimites }, checagem = { rodarChecagem, checagemDoBrain }, base = { rodarNaBase }, env = process.env, home = homedir(),
   segredos = segredosPadrao, prazoDaPergunta = PRAZO_DA_PERGUNTA, avisos = null, github = null, rodarCiDeNovo = RODAR_CI_DE_NOVO, deploy = null,
-  detectar = detectarComandos, vagas = null, recursos = medirRecursos, skillsDoMotor = PASTA_SKILLS_DO_MOTOR, matarOrfao = null,
+  detectar = detectarComandos, fotografar = verTela, vagas = null, recursos = medirRecursos, skillsDoMotor = PASTA_SKILLS_DO_MOTOR, matarOrfao = null,
   temporizador = { definir: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, limpar: (t) => clearTimeout(t) },
 }) {
   // numero -> rodada viva { numero, etapa, comDono, parar, controle, despacho, encerrada }. Uma reserva da criação
@@ -1146,6 +1160,10 @@ export function criarEsteira({
       entrada.mecanico = etapa === "dev" && !faseDeConferencia(lidos) && !conflitos.length && retorno?.origem !== "dono"
         && doLote.length > 0 && doLote.every(mecanicoDoTicket);
       entrada.sessao = sessao;
+      // As fontes da tela na pasta do card, que o Dev lê em qualquer caixa (o motor fica fora dela).
+      if (etapa === "dev" && gravado.tela) {
+        try { copiarFontes(pasta); } catch (e) { console.error(`esteira: fontes da tela do card ${numero} não copiadas: ${e?.message ?? e}`); }
+      }
       const estado = estadoDa(entrada);
       const inicial = pedidoDaEtapa({
         card: gravado, etapa, pasta, comandos: cmds?.checagem ? { checagem: cmds.checagem, preparo: cmds.preparo } : null, mensagens, retorno,
@@ -1153,6 +1171,7 @@ export function criarEsteira({
         instrucoes, anexos: anexosDoCard(raiz, numero), situacao: bloco,
         ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos, testes, ate: lote.fim }), estado, idioma: idiomaDe(gravado),
         falasDoDono: falasDoDono(lidos), naoRodou: oQueNaoRodouNaChecagem(lidos), passaram: etapa === "qa" ? passouNaChecagem(lidos, visto?.commit) : null,
+        ligadas: ligadasDe(gravado.agente),
       });
       // Volta do Dev que retoma a sessão logo depois da checagem vermelha ou do ticket anterior da mesma área: só o que é novo.
       const continua = etapa === "dev" && retomar && card.sessao && !texto && !conflitos.length ? continuacaoDe(lidos, retorno) : null;
@@ -1234,6 +1253,10 @@ export function criarEsteira({
       return iniciar(dono, etapa, { retomar: true, substituir: entrada, dono: despacho, texto: `[Painel: a etapa ainda não fechou: ${p.motivo}. Termine o que falta antes de encerrar.]` });
     }
     if (conferencia) return fecharQa(dono, despacho, entrada, pasta);
+    if (etapa === "design") {
+      const revendo = await verATela(dono, despacho, entrada, pasta);
+      if (revendo !== undefined) return revendo;
+    }
     // O que o Grill decidiu e, se a próxima é o Dev (rápida), a entrada na fila dele: uma escrita só. O painel que cai no meio
     // ou reabre o Grill, ou acha o card na fila; nunca um card decidido e parado. O nível que o dono escolheu vale sobre o do Grill.
     const m = etapa === "grill" ? lerMarcador(readFileSync(join(pasta, "decisoes.md"), "utf8")) : null;
@@ -1261,6 +1284,36 @@ export function criarEsteira({
       catch (e) { return travar(numero, `Não consegui abrir a etapa ${prox}: ${e.message}`, despacho); }
     }
     return atual;
+  }
+
+  // O Design desenha sem navegador: fechado o arquivo, o motor o fotografa e retoma a sessão uma vez para ele conferir o que fez.
+  // O evento `viu-a-tela` impede a repetição (inclusive depois de um reinício); o fecho seguinte só refaz as fotos se a tela
+  // mudou, para o QA comparar com a versão final. undefined: a etapa segue como fechada; outro valor é a resposta do concluir.
+  async function verATela(card, despacho, entrada, pasta) {
+    const numero = card.numero, design = caminhosDoPlano(pasta).design;
+    const lidos = await eventos(banco, numero);
+    const comeco = lidos.findLastIndex((e) => e.tipo === "etapa" && e.dados?.etapa === "design" && e.dados?.nova);
+    const vistas = lidos.slice(comeco + 1).filter((e) => e.tipo === "viu-a-tela");
+    let marca;
+    try { marca = createHash("sha256").update(readFileSync(design)).digest("hex").slice(0, 16); } catch { return undefined; }
+    if (vistas.some((e) => e.dados?.final) || vistas.at(-1)?.dados?.marca === marca) return undefined;
+    const antes = new Set(pendentes(lidos).map((m) => m.id));
+    let r;
+    try { r = await fotografar({ pasta, sinal: entrada?.parar.signal }); }
+    catch (e) { r = { ok: false, motivo: String(e?.message ?? e) }; }
+    // Parado, cancelado ou de outra rodada no meio da foto: nada mais daqui.
+    if (entrada?.encerrada || !(await mudar(banco, numero, {}, { despacho }))) return null;
+    const final = vistas.length > 0;
+    await anotar(numero, "viu-a-tela", { marca, arquivos: (r.arquivos ?? []).map((a) => basename(a)), ...(!r.ok && { motivo: r.motivo }), ...(final && { final }) });
+    if (!r.ok || final) return undefined;
+    // O dono escreveu enquanto a foto saía: a fala dele vale mais que a conferência.
+    if (pendentes(await eventos(banco, numero)).some((m) => !antes.has(m.id))) return undefined;
+    const texto = pedidoDeRevisarTela({ design, fotos: r.arquivos, ajuste: readdirSync(pasta).some((n) => /^design-volta-.*\.html$/.test(n)) });
+    try { return await iniciar(card, "design", { retomar: true, substituir: entrada, dono: despacho, texto }); }
+    catch (e) {
+      console.warn(`esteira: card ${numero} seguiu sem conferir a tela: ${e?.message ?? e}`);
+      return undefined;
+    }
   }
 
   // Escreve com base no nível do card. Se outra escrita trocou o nível depois da leitura, lê de novo e refaz a conta.
@@ -1624,7 +1677,7 @@ export function criarEsteira({
     if (!e?.pr) return travar(numero, e?.erro ?? "A PR não foi aberta.", despacho);
     const c = await mudar(banco, numero, { ...(card.pr ? {} : ZERADOS), estado: "pr-pronta", pr: e.pr, motivo: null }, { despacho });
     if (c) {
-      await anotar(numero, "pr", { pr: e.pr });
+      await anotar(numero, "pr", { pr: e.pr, ...(cabeca && { commit: cabeca }) });
       await dizer(numero, "pr", LINHAS.prPronta, { link: e.pr });
     }
     return c;
@@ -1878,22 +1931,32 @@ export function criarEsteira({
     return seguir(dono, despacho, entrada);
   }
 
-  // Os não bloqueantes deste commit que o dono não descartou.
-  function levesPendentes(card, lidos, cabeca) {
-    const fora = descartadosDe(lidos);
-    return levesDoCommit({ card, lidos, ligadas: ligadasDe(card.agente), cabeca })
-      .map((l) => ({ ...l, itens: semDescartados(l.itens, fora) })).filter((l) => l.itens.length);
-  }
+  const levesPendentes = (card, lidos, cabeca) => levesEmAberto(card, lidos, ligadasDe(card.agente), cabeca);
 
   // A revisão passou, mas deixou leves: o Dev os corrige antes do QA e da PR, uma vez só por entrega. Não conta nos freios (um leve
-  // nunca trava o card), e se o Dev não mudar nada o card segue.
-  async function devolverLeves(card, leves, despacho) {
+  // nunca trava o card), e se o Dev não mudar nada o card segue. `daPR`: o dono pediu com a PR pronta (arrumarSobras): só sai de
+  // pr-pronta, uma vez, e os freios zeram, porque quem pediu foi ele.
+  async function devolverLeves(card, leves, despacho, { daPR = false } = {}) {
     const itens = leves.flatMap((l) => l.itens), conferentes = leves.map((l) => l.etapa);
-    const c = await mudar(banco, card.numero, { etapa: "dev", retomar: false, estado: "na-fila", motivo: null }, { despacho });
+    const c = await mudar(banco, card.numero, { ...(daPR && ZERADOS), etapa: "dev", retomar: false, estado: "na-fila", motivo: null }, { despacho, ...(daPR && { de: ["pr-pronta"] }) });
     if (!c) return null;
     await anotar(card.numero, "volta", { origem: "review", itens, conferentes, soLeves: true, contarProgresso: false });
     const quem = conferentes.join() === "seguranca" ? "seguranca" : "review";
     await dizer(card.numero, `${quem}-devolveu`, (quem === "seguranca" ? LINHAS.segurancaDevolveu : LINHAS.reviewDevolveu)(itens.length, true));
+    return c;
+  }
+
+  // "Arrumar antes": os achados pequenos que sobraram na PR voltam ao Dev como na volta de cima, e a mesma PR é atualizada. `commit`:
+  // o que o dono viu. Com o card fora de pr-pronta ou noutro commit, nada muda. O que sobrar depois pergunta de novo (jaFoiPorLeves).
+  async function arrumarSobras({ numero, commit }) {
+    const card = await exigirEstado(numero, ["pr-pronta"], "Este card não está com a PR pronta.");
+    const lidos = await eventos(banco, card.numero);
+    const sobras = sobrasDaPR(card, lidos, ligadasDe(card.agente));
+    if (!sobras) throw erro(409, "Não há mais achados em aberto.");
+    if (commit !== sobras.commit) throw erro(409, "A PR mudou desde que você viu. Confira de novo.");
+    if (mandando.has(card.numero)) throw erro(409, "Este card já está indo para a main.");
+    const c = await devolverLeves(card, sobras.leves, card.despacho ?? undefined, { daPR: true });
+    if (!c) throw erro(409, MUDOU);
     return c;
   }
 
@@ -3490,6 +3553,6 @@ export function criarEsteira({
 
   return {
     criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, reordenar, parar, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
-    mandarNaMain, conferido, trocarNivel, trocarEsforco, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora, arquivosMudados,
+    mandarNaMain, arrumarSobras, conferido, trocarNivel, trocarEsforco, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora, arquivosMudados,
   };
 }

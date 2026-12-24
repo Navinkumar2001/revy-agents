@@ -11,6 +11,7 @@ import { evento, mudar, vencidosParaLimpar } from "./cards.mjs";
 import { repoValido } from "./config.mjs";
 import { conferirDesign } from "./etapas.mjs";
 import { ARQUIVOS_DO_PLANO, PASTA_DOS_ANEXOS, anexosDaPasta } from "./plano.mjs";
+import { comFontes } from "./ver-tela.mjs";
 
 const PROJETO_VALIDO = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const dormir = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -74,7 +75,8 @@ export async function publicar(raiz, card, { sincronizar, tentativas = 3, pausaM
       const d = conferirDesign(de);
       if (!d.ok) { pulados.push({ arquivo: nome, motivo: d.motivo }); continue; }
     }
-    gravarAtomico(join(raiz, rel, nome), readFileSync(de));
+    // No brain a tela é lida fora do painel: as fontes vão dentro dela.
+    gravarAtomico(join(raiz, rel, nome), nome === "design.html" ? comFontes(readFileSync(de, "utf8")) : readFileSync(de));
     caminhos.push(`${rel}/${nome}`);
   }
   if (!caminhos.length) return { commit: "sem-mudanca", pulados };

@@ -17,6 +17,19 @@ Ficam fora daqui:
 - `receiving-code-review` e `verification-before-completion`: já vêm em `vendor/superpowers`.
 - `run` e `security-review`: vêm dentro do binário do Claude Code (`EMBUTIDAS`).
 
+## Fontes da tela (`fontes/`)
+
+As que o Design pode usar (`url(fonte:<nome>)`, `ops/esteira/ver-tela.mjs`). Só o woff2 latino variável e a licença de cada
+pacote npm, baixados com `npm pack` em 24 dez 2026. Licença SIL OFL 1.1 (`<nome>.LICENSE`).
+
+| Fonte | Pacote | Versão |
+|---|---|---|
+| inter | `@fontsource-variable/inter` | 5.3.2 |
+| geist | `@fontsource-variable/geist` | 5.3.1 |
+| figtree | `@fontsource-variable/figtree` | 5.3.1 |
+| instrument-sans | `@fontsource-variable/instrument-sans` | 5.3.1 |
+| source-serif-4 | `@fontsource-variable/source-serif-4` | 5.3.2 |
+
 ## O que entrou
 
 Só o que o Claude Code lê: `SKILL.md` e os arquivos que ele cita. Ficou fora `agents/openai.yaml` (metadado do Codex) das

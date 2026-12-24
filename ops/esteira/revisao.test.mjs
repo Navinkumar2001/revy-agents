@@ -343,3 +343,45 @@ comBanco("Segurança desligada: a normal não a roda, a cuidadosa roda; a rápid
     assert.deepEqual(m.etapas().sort(), esperado.sort(), nivel);
   }
 });
+
+comBanco("arrumar antes: os achados que sobraram voltam ao Dev uma vez, sem pesar nos freios, a revisão relê e a mesma PR é atualizada", async (t, banco) => {
+  let n = 0;
+  const m = montar(t, banco, { rodar: { review: () => fala(`## Findings\n${LEVE(`R${++n}`, `src/c.mjs:${n}`, `ponto ${n}`)}`) } });
+  const c = await m.card();
+  await m.rodada();
+  await m.rodada();
+  const pronta = await m.ler(c);
+  assert.equal(pronta.estado, "pr-pronta");
+  const visto = (await m.tipos(c, "pr")).at(-1).commit;
+  assert.ok(visto);
+  await assert.rejects(m.esteira.arrumarSobras({ numero: c.numero, commit: "outro" }), { status: 409, message: "A PR mudou desde que você viu. Confira de novo." });
+  await assert.rejects(m.esteira.arrumarSobras({ numero: c.numero }), { status: 409 });
+  assert.equal((await m.ler(c)).estado, "pr-pronta");
+  // Clique duplo, ou duas abas: só um passa.
+  const dois = await Promise.allSettled([1, 2].map(() => m.esteira.arrumarSobras({ numero: c.numero, commit: visto })));
+  assert.deepEqual(dois.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+  assert.equal(dois.find((r) => r.status === "rejected").reason.status, 409);
+  await assert.rejects(m.esteira.arrumarSobras({ numero: c.numero, commit: visto }), { status: 409 });
+  const naFila = await m.ler(c);
+  assert.deepEqual([naFila.estado, naFila.etapa, naFila.volta, naFila.semProgresso], ["na-fila", "dev", 0, 0]);
+  const voltas = await m.tipos(c, "volta");
+  assert.equal(voltas.length, 2);
+  assert.deepEqual([voltas[1].soLeves, voltas[1].contarProgresso, voltas[1].itens.map((i) => i.id)], [true, false, ["R2"]]);
+  await m.rodada();
+  assert.match(doDev(m)[2], /pontos menores[^\n]*:\n- R2 \[non-blocking\]/);
+  // O que sobrou de novo espera o dono: nada volta sozinho.
+  const depois = await m.ler(c);
+  assert.deepEqual([depois.estado, depois.volta], ["pr-pronta", 0]);
+  assert.equal(doDev(m).length, 3);
+  assert.equal(m.entregas.length, 2);
+  assert.notEqual((await m.tipos(c, "pr")).at(-1).commit, visto);
+  await assert.rejects(m.esteira.arrumarSobras({ numero: c.numero, commit: visto }), { status: 409 }, "a tela velha não vale");
+  assert.equal((await m.tipos(c, "volta")).length, 2);
+});
+
+comBanco("arrumar antes sem nada em aberto é recusado", async (t, banco) => {
+  const m = montar(t, banco, { rodar: { review: () => fala(NADA) } });
+  const c = await m.card();
+  await m.rodada();
+  await assert.rejects(m.esteira.arrumarSobras({ numero: c.numero, commit: (await m.tipos(c, "pr")).at(-1).commit }), { status: 409, message: "Não há mais achados em aberto." });
+});

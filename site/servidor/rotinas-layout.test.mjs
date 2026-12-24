@@ -24,7 +24,7 @@ test('ligado: Rotinas vem depois de Mapa na barra, e não está no menu do perfi
     const item = p.locator('#trilho a[data-s="rotinas"]');
     assert.equal(await item.getAttribute('href'), '/rotinas');
     assert.equal(await item.getAttribute('aria-current'), 'page');
-    assert.deepEqual(await p.locator('#trilho a').evaluateAll((as) => as.map((a) => a.dataset.s)), ['equipe', 'projetos', 'conexoes', 'mapa', 'rotinas']);
+    assert.deepEqual(await p.locator('#trilho a').evaluateAll((as) => as.map((a) => a.dataset.s)), ['equipe', 'conexoes', 'mapa', 'rotinas']);
     assert.equal(await p.locator('#eu-menu a[data-s="rotinas"]').count(), 0);
     const caixa = await item.boundingBox(), trilho = await p.locator('#trilho').boundingBox();
     assert.ok(caixa.x >= trilho.x - 1 && caixa.x + caixa.width <= trilho.x + trilho.width + 1 && caixa.y + caixa.height <= trilho.y + trilho.height + 1, `cabe na barra a ${largura}px`);

@@ -4,7 +4,7 @@
 // Tudo sai de `tarefas`, `avisos` e `confirmacoes` (GET /api/esteira/conversa, e já prontos em /api/conversas?id=). Reler é seguro: cada
 // parte guarda a assinatura do que mostra e só muda quando o dado muda. Texto de modelo, card, arquivo ou anexo entra por textContent.
 import { comMarcas, tx, txPergunta } from './idioma.mjs';
-import { NIVEIS_TELA, respostasEmOrdem } from './esteira-conversa.mjs';
+import { fraseDasSobras, NIVEIS_TELA, respostasEmOrdem } from './esteira-conversa.mjs';
 import { ajustarAvatares, avatarHtml } from './personagens.mjs';
 import { FECHADAS, nomesDosPapeis, papeisDaTarefa, quemEntregou } from './tarefa-forma.mjs';
 import { classeDoPapel, rostoDoPapel } from './time-do-dev.mjs';
@@ -194,7 +194,7 @@ export function criarChatDeTarefas(d) {
     decidir: (t) => [el('h4', '', tx('Falta a sua decisão')), linha(tx('O Dev e a revisão não concordaram num ponto.')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b, 'revisao'), 'cheio'))],
     comentario: (t) => [el('h4', '', tx('Comentaram na PR')), linha(tx('Escolha o que a equipe deve atender.')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), 'cheio'), linkDaPr(t))],
     conferir: (t) => [el('h4', '', tx('No ar, falta você conferir')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), 'cheio'), botao(tx('Pedir ajuste'), 'liga', () => ligar(t.numero)))],
-    pr: (t) => { const pr = prDe(t.acao.pr), indo = t.indoParaMain || enviando.has(mostrado); return [el('h4', '', indo ? tx('Mandando para a main') : tx('PR pronta')), ...(pr ? [linha(tx`${pr.repo}, PR ${pr.numero}`)] : []), acoes(t.podeMandarNaMain && !indo ? botaoDaMain(t) : null, linkDaPr(t, 'cheio'), botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), pr ? '' : 'cheio'))]; },
+    pr: (t) => { const pr = prDe(t.acao.pr), indo = t.indoParaMain || enviando.has(mostrado); return [el('h4', '', indo ? tx('Mandando para a main') : tx('PR pronta')), ...(pr ? [linha(tx`${pr.repo}, PR ${pr.numero}`)] : []), ...(t.sobras && !indo ? [linha(fraseDasSobras(t.sobras.total))] : []), acoes(t.podeMandarNaMain && !indo ? botaoDaMain(t) : null, linkDaPr(t, 'cheio'), botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), pr ? '' : 'cheio'))]; },
   };
   function linkDaPr(t, classe = '') {
     const pr = prDe(t.acao.pr ?? t.pr); if (!pr) return null;
@@ -229,7 +229,7 @@ export function criarChatDeTarefas(d) {
 
   // O cartão trocou sozinho debaixo do dedo: o clique que já vinha não vale para o novo.
   const cedo = () => performance.now() - trocouEm < TROCOU_SOZINHO;
-  const assinaturaDe = (item) => JSON.stringify([item.chave, item.confirmacao, item.tarefa && [item.tarefa.titulo, item.tarefa.papeis, item.tarefa.motivo, item.tarefa.acao, item.tarefa.plano, item.tarefa.podeMandarNaMain, item.tarefa.indoParaMain]]);
+  const assinaturaDe = (item) => JSON.stringify([item.chave, item.confirmacao, item.tarefa && [item.tarefa.titulo, item.tarefa.papeis, item.tarefa.motivo, item.tarefa.acao, item.tarefa.plano, item.tarefa.podeMandarNaMain, item.tarefa.indoParaMain, item.tarefa.sobras]]);
   // A confirmação já respondida ainda esconde o pedido da mesma tarefa, até a próxima leitura dizer como ela ficou.
   const abertos = () => pedidosAbertos(dados).filter((x) => !resolvidas.has(x.chave));
   function pintarPedido(forcar = false) {

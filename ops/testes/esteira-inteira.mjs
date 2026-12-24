@@ -123,6 +123,8 @@ export function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = {}, c
     temporizador: { definir: (fn, ms) => { const x = { fn, ms, vivo: true }; timers.push(x); return x; }, limpar: (x) => { if (x) x.vivo = false; } },
     // Sem as skills do motor por padrão: os testes de skill faltando valem como na VPS antiga. `skillsDoMotor` liga.
     skillsDoMotor: join(home, "sem-motor"),
+    // Sem Chromium: o teste que trata a foto da tela passa o seu.
+    fotografar: async () => ({ ok: false, motivo: "sem navegador no teste" }),
     recursos: async () => ({ livre: 32 * 1024 ** 3, total: 32 * 1024 ** 3 }),
     ...extra,
   });

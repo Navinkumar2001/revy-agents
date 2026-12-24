@@ -56,6 +56,7 @@ import { criarLeitorDoDeploy } from '../../ops/operacao/estado-do-deploy.mjs';
 import { criarLeitorGitHub } from '../../ops/esteira/vigia.mjs';
 import { enviosDoMotor } from '../../ops/aprovacao/envios-do-motor.mjs';
 import { criarRotasEsteira, ligarEsteira, ROTAS_POST_ESTEIRA } from './esteira.mjs';
+import { CSP_DA_TELA } from '../../ops/esteira/ver-tela.mjs';
 import { criarTarefasDoChat } from './tarefas-do-chat.mjs';
 import { tx } from '../../ops/comum/texto.mjs';
 import { LIMITE_TAREFAS, ROTA_TAREFAS, chatLigado } from '../../ops/esteira/tarefas-tools.mjs';
@@ -1012,7 +1013,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
             if (!ehDono()) throw erro(403,'Só o dono.');
             const dados = await rotasEsteira.design(new URL(pedido.url,'http://localhost').searchParams);
             resposta.setHeader('Content-Type','text/html; charset=utf-8');
-            resposta.setHeader('Content-Security-Policy',"sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'");
+            resposta.setHeader('Content-Security-Policy',CSP_DA_TELA);
             resposta.setHeader('X-Content-Type-Options','nosniff');
             resposta.setHeader('Referrer-Policy','no-referrer');
             resposta.setHeader('Cross-Origin-Resource-Policy','same-origin');

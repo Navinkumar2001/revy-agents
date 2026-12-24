@@ -919,6 +919,16 @@ test('design: serve o design.html numa origem opaca (CSP sandbox sem allow-same-
   assert.doesNotMatch((await fetch(url + '/api/esteira/cards', { headers: dono })).headers.get('content-security-policy'), /sandbox/);
 });
 
+test('design: a fonte do motor entra na resposta, e o arquivo no disco fica como estava', async (t) => {
+  const raiz = await comDesign(t), arquivo = join(pastaEsteira(raiz), '7', 'design.html');
+  const pequeno = '<!doctype html><style>@font-face{font-family:Inter;src:url(fonte:inter)}</style>';
+  await writeFile(arquivo, pequeno);
+  const { url, entrar } = await subir(t, { raiz, banco: bancoComCard(linhaDoCard()), esteira: esteiraFalsa([]) });
+  const r = await fetch(url + '/api/esteira/design?numero=7', { headers: await entrar('gustavo', 'senha-do-gustavo-1') });
+  assert.match(await r.text(), /src:url\(data:font\/woff2;base64,/);
+  assert.equal(await readFile(arquivo, 'utf8'), pequeno);
+});
+
 test('design: sem o arquivo, card limpo, card que não existe ou número forjado dão 404/400', async (t) => {
   const raiz = await comDesign(t);
   const { url, entrar } = await subir(t, { raiz, banco: bancoComCard(linhaDoCard()), esteira: esteiraFalsa([]) });
@@ -1389,4 +1399,34 @@ test('arquivos: o que a branch mudou, com as linhas; número forjado dá 400', a
   assert.deepEqual((await (await ler(7)).json()).arquivos, [{ nome: 'a.js', mais: 3, menos: 1 }]);
   assert.equal((await (await ler(8)).json()).arquivos, null);
   assert.equal((await ler('7;ls')).status, 400);
+});
+
+test('arrumar antes: só o dono, com CSRF e da própria origem; manda o número e o commit, chama o tique e repassa o 409', async (t) => {
+  const raiz = await fixture(t), chamadas = [];
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa(chamadas) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1'), colab = await entrar('ana', 'senha-da-ana-123');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf, corpo = { numero: 1, commit: 'abc123' };
+  const rota = '/api/esteira/arrumar';
+  assert.equal((await post(url, rota, dono, null, corpo)).status, 403);
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} })); // quem não é dono perde a sessão
+  assert.equal((await post(url, rota, colab, csrf, corpo)).status, 401);
+  assert.equal((await post(url, rota, { ...dono, origin: 'https://outro.exemplo' }, csrf, corpo)).status, 403);
+  assert.equal(chamadas.length, 0);
+  assert.equal((await post(url, rota, dono, csrf, corpo)).status, 200);
+  assert.deepEqual(chamadas.filter(([n]) => n === 'arrumarSobras' || n === 'tique').map(([n, a]) => [n, n === 'tique' ? undefined : a]), [['arrumarSobras', corpo], ['tique', undefined]]);
+  const velha = Object.assign(new Error('A PR mudou desde que você viu. Confira de novo.'), { status: 409 });
+  const outra = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([], { arrumarSobras: velha }) });
+  const d2 = await outra.entrar('gustavo', 'senha-do-gustavo-1');
+  const r = await post(outra.url, rota, d2, (await (await fetch(outra.url + '/api/agentes', { headers: d2 })).json()).csrf, corpo);
+  assert.deepEqual([r.status, (await r.json()).erro], [409, velha.message]);
+});
+
+test('conversa: a PR pronta leva só a conta e o commit do que sobrou, sem o texto do achado', async (t) => {
+  const raiz = await fixture(t);
+  const linha = (numero, estado) => ({ numero, agente: 'dev', pessoa: 'gustavo', repo: 'a/b', titulo: `T${numero}`, pedido: 'x', estado, etapa: 'pr', volta: 0, conversa: `00000000-0000-4000-8000-00000000000${numero}`, origem: UUID, atualizado: '2026-12-10T00:00:00Z' });
+  const eventos = [4, 5].flatMap((card) => [{ id: card * 10, card, quando: 'q', tipo: 'review', dados: { commit: 'abc', achados: [{ id: 'R1', bloqueante: false, local: 'a.js:1', texto: 'segredo' }] } }, { id: card * 10 + 1, card, quando: 'q', tipo: 'pr', dados: { pr: 'x', commit: 'abc' } }]);
+  const banco = { consultar: async (sql, v) => ({ rows: SO_EVENTOS(sql) ? eventos.filter((e) => v[1]?.includes?.(e.tipo)) : /from esteira_cards/.test(sql) && /origem/.test(sql) ? [linha(4, 'pr-pronta'), linha(5, 'fazendo')] : [] }) };
+  const rotas = criarRotasEsteira({ raiz, banco, claudeCode: {}, esteira: {} });
+  const r = await rotas.ler('/api/esteira/conversa', new URLSearchParams({ conversa: UUID }), { dono: 'gustavo' });
+  assert.deepEqual(r.tarefas.map((c) => [c.numero, c.sobras]), [[4, { commit: 'abc', total: 1 }], [5, null]]);
 });

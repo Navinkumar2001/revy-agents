@@ -73,16 +73,23 @@ for (const [largura, altura, tema, idioma] of [[1440, 900, 'dark', null], [1440,
   });
 }
 
-test('barra: Projetos está nela e cabe em 1440×700 e no celular', opcoes, async (t) => {
+test('menu do nome: Projetos está nele, aceso na página, e a barra cabe em 1440×700 e no celular', opcoes, async (t) => {
   const { p } = await subir(t, { largura: 1440, altura: 700 });
-  assert.equal(await p.locator('.sb-secoes [data-s=projetos]').getAttribute('aria-current'), 'page');
-  assert.equal(await p.locator('#eu-menu [data-s=projetos]').count(), 0);
+  assert.equal(await p.locator('.sb-secoes [data-s=projetos]').count(), 0);
+  await p.click('#eu-botao');
+  await p.waitForSelector('#eu-menu [data-s=projetos]', { state: 'visible' });
+  assert.equal(await p.locator('#eu-menu [data-s=projetos]').getAttribute('aria-current'), 'page');
   const [pe] = await caixas(p, '.sb-eu');
   assert.ok(pe[3] <= 700, `o rodapé da barra em ${pe[3]}`);
+  const [menu] = await caixas(p, '#eu-menu'), [item] = await caixas(p, '#eu-menu [data-s=projetos]');
+  assert.ok(item[2] <= menu[2] - 8 && item[3] - item[1] === 44, `o item ${item} no menu ${menu}`);
   await foto(p, '1440x700-barra');
   const c = await subir(t, { largura: 390, altura: 700 });
   await c.p.click('.sb-abrir');
-  await c.p.waitForSelector('.sb-secoes [data-s=projetos]', { state: 'visible' });
+  await c.p.click('#eu-botao');
+  await c.p.waitForSelector('#eu-menu [data-s=projetos]', { state: 'visible' });
+  const [m] = await caixas(c.p, '#eu-menu');
+  assert.ok(m[1] >= 0 && m[3] <= 700, `o menu vai de ${m[1]} a ${m[3]}`);
   await foto(c.p, '390-gaveta');
 });
 

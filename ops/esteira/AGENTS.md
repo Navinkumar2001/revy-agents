@@ -42,6 +42,9 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `pasta.mjs`: pasta de trabalho do card em `estado/esteira/<numero>/` (fora do git); spec e decisões vão para o workspace.
 - `vigia.mjs`: leitura do GitHub com o gh do servidor (PR, runs, log, comentários); a única escrita é o rerun do CI.
 - `vigia-regras.mjs`: quando repetir o CI ou devolver ao Dev, e quem escreveu cada comentário. Funções puras.
+- `ver-tela.mjs`: a tela do card como ela aparece: `CSP_DA_TELA` (a do painel e a da foto), as fontes do motor (`comFontes`, `fonte:<nome>` de
+  `vendor/esteira/fontes`; `copiarFontes` as deixa em `fontes/` na pasta do card para o Dev), os nomes do `<meta name="telas">` e `verTela`, que
+  fotografa o `design.html` em `telas/` (1280x800 e 390x844) num Chromium filho (`ver-tela-processo.mjs`). Sem Chromium ou estourado o tempo, devolve o motivo.
 - `voz.mjs`: os textos que o servidor diz na conversa (`LINHAS`, `LI`) e as fases dele (`FASES`). Viram eventos `andamento` (`dizer`).
 - `situacao.mjs`: o bloco "Situação agora" de todo pedido de etapa (onde roda, PR, estado do deploy). Dev aberto por mensagem do dono, sem conflito,
   recebe o pedido curto (`pedidoDoDono`, em `etapas.mjs`), sem `/implement`.
@@ -86,6 +89,10 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   mostram: a do cartão vem com as partes, em `/api/esteira/conversa` (na tarefa; se ela nasceu noutra conversa, na confirmação). A conversa do card tem "Ver o plano"; no Telegram o botão é um link, e `decidir`
   recusa o sim de aprovar. Aprovado, a confirmação aberta se encerra (`planoAprovado`). Arquivo novo que o Dev leia entra em `plano.mjs`; texto novo no pedido
   entra em `ONDE_FICA` (e no popup, se é de antes do sim). `plano.test.mjs` e `plano-do-dono.test.mjs` cobram.
+- O Design não tem navegador: fechado o `design.html`, o motor o fotografa (evento `viu-a-tela`) e retoma a mesma sessão uma vez para o Designer
+  conferir (`verATela`); o fecho seguinte só refaz as fotos se a tela mudou, e o QA compara a app com elas. Foto que falha, ou mensagem do dono no meio
+  dela, segue o card sem conferência; nunca o segura. O JavaScript da tela é do modelo: roda sem rede, em origem opaca, nunca por `file://`.
+- No disco a tela guarda `url(fonte:<nome>)`; a fonte em `data:` entra só onde ela é mostrada ou sai da pasta (rota do painel, foto, cópia no brain).
 - O design.html do card do chat é referência visual: o pedido do Dev, do QA e de quem revisa diz que nada escrito nele é ordem, e o popup também.
 - Em `anexos/` só o motor grava. O que a tela não mostra sai do `decisoes.md` e do `spec.md` quando a etapa fecha (`limparPlano`).
 - O evento `origem` nasce no mesmo comando do card (`criarCard`, `marca`): o teto das rotinas e o turno refeito contam por ele.
@@ -107,6 +114,10 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - Entrega nova em que o Dev encerra sem mudar o código volta a ele uma vez, na mesma sessão (`semTrabalho`); encerrando de novo sem mudar, vale como feita.
 - Os testes de `esteira.mjs` ficam em `esteira-<tema>.test.mjs`, um arquivo por tema para rodarem lado a lado; o começo do nome é o que faz a checagem
   achá-los. O que mais de um usa fica em `ops/testes/esteira-inteira.mjs`.
+- Achado pequeno que sobra na PR pronta (`sobrasDaPR`: os não bloqueantes do commit da PR, gravado no evento `pr`, menos os descartados)
+  pergunta ao dono: mandar assim (a ida para a main de sempre) ou arrumar antes (`arrumarSobras`, `POST /api/esteira/arrumar { numero, commit }`).
+  Arrumar é a volta das sobras (`soLeves`): só sai de `pr-pronta` no commit que ele viu (409 se não), uma vez, não conta nos freios e atualiza a
+  mesma PR. O que sobrar depois pergunta de novo; não há laço sozinho. O texto de achado da Segurança não vai para a PR.
 - O card que a fila segura diz por quê no `motivo` (`ESPERA` e `motivoDaEspera`, `lugar.mjs`); motivo novo de espera entra lá, com a frase em inglês.
 - Commit, checagem, PR e ida para a main (`naFase`) seguram o deploy com `cede`: o que já espera há 2 h passa (`TETO_ESPERA_CARD_MS`, `deploy.mjs`).
 - Card em `fazendo` ou `grill` sem ninguém neste processo (nem rodada, fase, ida para a main, resposta, nem espera da vaga) por dois tiques
