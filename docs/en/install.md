@@ -157,8 +157,8 @@ Clone into a folder outside OneDrive, Dropbox and iCloud (syncing holds files an
 The home folder is fine.
 
 ```bash
-gh repo clone gacherubini/revy
-cd revy
+gh repo clone gacherubini/revy-agents
+cd revy-agents
 git checkout --detach estavel
 npm ci
 ```

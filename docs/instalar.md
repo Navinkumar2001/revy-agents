@@ -26,7 +26,7 @@ Use um servidor novo, só para isto. Na criação, escolha **Ubuntu 24.04**. Dep
 navegador) e cole:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/gacherubini/revy/main/ops/instalar-vps.sh | sudo bash -s -- --idioma pt
+curl -fsSL https://raw.githubusercontent.com/gacherubini/revy-agents/main/ops/instalar-vps.sh | sudo bash -s -- --idioma pt
 ```
 
 Uns 10 minutos depois, ele mostra o endereço para criar a sua conta.
@@ -38,7 +38,7 @@ Sem abrir terminal para instalar. Na DigitalOcean, em **Create Droplet**, escolh
 
 ```sh
 #!/bin/bash
-curl -fsSL https://raw.githubusercontent.com/gacherubini/revy/main/ops/instalar-vps.sh | bash -s -- --idioma pt
+curl -fsSL https://raw.githubusercontent.com/gacherubini/revy-agents/main/ops/instalar-vps.sh | bash -s -- --idioma pt
 ```
 
 Uns 10 minutos depois de o servidor ligar, clique em **Console** na página dele: o endereço para criar a conta aparece na

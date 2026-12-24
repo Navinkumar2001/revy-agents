@@ -15,7 +15,7 @@
   &nbsp; · &nbsp;
   <a href="https://revy-agents.g-cherubini.workers.dev">Site</a>
   &nbsp; · &nbsp;
-  <a href="https://github.com/gacherubini/revy/discussions">Discussões</a>
+  <a href="https://github.com/gacherubini/revy-agents/discussions">Discussões</a>
   &nbsp; · &nbsp;
   <a href="README.md">English</a>
 </p>
@@ -78,8 +78,8 @@ no disco e um modelo:
 Com uma das duas já dá para começar. A Composio e o GitHub, os outros dois passos de Configurações, podem ficar para depois.
 
 ```sh
-git clone https://github.com/gacherubini/revy.git revy
-cd revy
+git clone https://github.com/gacherubini/revy-agents.git
+cd revy-agents
 echo "REVY_IDIOMA=pt" >> .env  # painel em português
 docker compose up -d           # a primeira vez monta a imagem: uns 5 minutos
 docker compose logs -f revy    # o endereço que abre o painel. Ctrl+C sai do log
@@ -150,7 +150,7 @@ for aprovado, isto vale para toda versão assinada:
   e é revisada antes.
 - **Quem aprova:** [@gacherubini](https://github.com/gacherubini), que aprova à mão a assinatura de cada versão.
 - **O que é assinado:** só o que o
-  [GitHub Actions](https://github.com/gacherubini/revy/blob/main/.github/workflows/desktop-release.yml) monta a partir deste repo.
+  [GitHub Actions](https://github.com/gacherubini/revy-agents/blob/main/.github/workflows/desktop-release.yml) monta a partir deste repo.
   Os programas de outros que vão no instalador ficam com a assinatura de quem os faz.
 - **Privacidade:** [política de privacidade](PRIVACY.pt.md).
 
