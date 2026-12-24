@@ -593,6 +593,62 @@ const passo2 = (p) => p.getByRole('button', { name: 'Contas e raciocínio' }).cl
 const criarNo = async (p) => { if ((await p.locator('#criar').textContent()) === 'Avançar') await p.locator('#criar').click(); await p.locator('#criar').click(); };
 const ENV_IA = { OPENCODE_API_KEY: 'x' };
 
+// O desenho grande é o mesmo <img> de um personagem para o outro, e o navegador pinta o antigo até o novo chegar. A cada
+// quadro: ou ele está escondido, ou é o do personagem marcado, já inteiro. `vigiar` anota o que fugir disso.
+const vigiar = (p, grupo) => p.evaluate((grupo) => {
+  window.__fora = [];
+  const olhar = () => {
+    const img = document.querySelector('#boneco'), id = document.querySelector(`${grupo} [aria-checked=true]`).dataset.v;
+    const certo = img.complete && img.naturalWidth > 0 && new RegExp(`/${id}(-rosto)?\\.png$`).test(img.src);
+    if (getComputedStyle(img).visibility !== 'hidden' && !certo) window.__fora.push(`desenho ${img.getAttribute('src')} (inteiro: ${img.complete}) com ${id} marcado`);
+    if (!document.querySelector('#cena').classList.contains(`cor-${id}`)) window.__fora.push(`cor sem ser a de ${id}`);
+  };
+  const quadro = () => { olhar(); requestAnimationFrame(quadro); }; quadro();
+  document.addEventListener('click', olhar);
+}, grupo);
+const chegou = (p, id) => p.waitForFunction((id) => { const i = document.querySelector('#boneco'); return i.complete && i.naturalWidth > 0 && getComputedStyle(i).visibility !== 'hidden' && i.src.endsWith(`/${id}.png`); }, id);
+// Atraso desigual por personagem: quem foi pedido antes pode chegar depois.
+const atrasar = (falhas = {}) => async (ctx) => {
+  let n = 0;
+  await ctx.route(/\/personagens\/[a-z]+\.png$/, async (r) => {
+    const id = r.request().url().match(/([a-z]+)\.png$/)[1];
+    if (falhas[id] > 0) { falhas[id] -= 1; return r.abort(); }
+    await new Promise((ok) => setTimeout(ok, 60 + ((n += 1) * 173) % 420));
+    await r.continue().catch(() => {});   // o navegador já desistiu deste
+  });
+};
+
+test('Novo: o desenho grande nunca discorda da cor e do anel, com imagem lenta e cliques seguidos', { skip: !CHROME, timeout: 120000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: atrasar() });
+  await p.locator('#form').waitFor(); await chegou(p, 'ideias');
+  await vigiar(p, '#elenco');
+  const todos = await p.locator('#elenco [data-v]').evaluateAll((bs) => bs.map((b) => b.dataset.v));
+  assert.equal(todos.length, 18);
+  for (const pausa of [0, 90, 500]) {
+    for (const id of pausa ? todos : [...todos].reverse()) { await p.locator(`#elenco [data-v=${id}]`).click(); if (pausa) await p.waitForTimeout(pausa); }
+    const ultimo = pausa ? todos.at(-1) : todos[0];
+    await chegou(p, ultimo);
+  }
+  assert.deepEqual(await p.evaluate(() => [...new Set(window.__fora)]), []);
+});
+
+test('Configurar: desenho grande que falha é pedido de novo e, se não vier, aparece o rosto do mesmo personagem', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: atrasar({ chef: 1, viagem: 9 }) });
+  await p.waitForSelector('[data-af=nome]'); await chegou(p, 'financas');
+  await vigiar(p, '#dlg-personagem');
+  const escolher = async (id) => { await p.locator('#trocar-p').click(); await p.locator(`#dlg-personagem [data-v=${id}]`).click(); };
+  for (const [id, fica] of [['chef', 'chef'], ['viagem', 'viagem-rosto'], ['dados', 'dados']]) { await escolher(id); await chegou(p, fica); }
+  assert.deepEqual(await p.evaluate(() => [...new Set(window.__fora)]), []);
+});
+
+test('Configurar: trocar o personagem com imagem lenta não deixa o desenho antigo na cor nova', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: atrasar() });
+  await p.waitForSelector('[data-af=nome]'); await chegou(p, 'financas');
+  await p.locator('#trocar-p').click(); await p.locator('#dlg-personagem [data-v=chef]').click();
+  assert.equal(await p.evaluate(() => { const i = document.querySelector('#boneco'); return getComputedStyle(i).visibility === 'hidden' || i.complete; }), true, 'o desenho antigo ficou na tela');
+  await chegou(p, 'chef');
+});
+
 test('Novo: escolher personagem, escrever e criar manda o texto inteiro, a primeira frase no cartão e vai à conversa', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agentes/novo', env: ENV_IA });
   await p.locator('#form').waitFor();

@@ -421,7 +421,7 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
   function montarCartao(chamada) {
     const a = chamada.cartao;
     const detalhes = el('dl', { classe: 'cv-aprov-linhas' });
-    for (const [r, v] of [...a.detalhes, ...(a.onde ? [[tx('Onde'), txDado(a.onde)]] : [])]) detalhes.append(el('dt', { texto: txDado(r) }), el('dd', { texto: txData(v) }));
+    for (const [r, v] of [...a.detalhes, ...(a.onde ? [[tx('Onde'), txDado(a.onde)]] : [])]) detalhes.append(el('dt', { texto: txDado(r) }), el('dd', { texto: r === 'Quem pode ver' ? txDado(v) : txData(v) }));
     const sim = el('button', { classe: 'cv-aprov-sim', texto: tx('Aceitar'), atributos: { type: 'button', 'data-decidir': 'aceitar' } });
     const nao = el('button', { classe: 'cv-aprov-nao', texto: tx('Recusar'), atributos: { type: 'button', 'data-decidir': 'recusar' } });
     sim.addEventListener('click', () => decidir(chamada, 'aceitar')); nao.addEventListener('click', () => decidir(chamada, 'recusar'));

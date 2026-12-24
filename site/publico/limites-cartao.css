@@ -22,65 +22,53 @@
 .lim-marca svg{display:block}
 
 /* O cartão: vidro como o menu da pessoa, ao lado da barra, o pé alinhado com o item aberto (--pe). */
-.lim-cartao{position:fixed;z-index:13;left:calc(var(--sb-ocupa) + 8px);bottom:var(--pe,100px);width:288px;max-height:calc(100dvh - 24px);overflow:auto;box-sizing:border-box;padding:14px 16px 12px;border-radius:14px;background:color-mix(in srgb,var(--surface) 96%,transparent);font-family:Manrope,system-ui,sans-serif;color:var(--ink);animation:lim-abre .18s var(--mola)}
+.lim-cartao{position:fixed;z-index:13;left:calc(var(--sb-ocupa) + 8px);bottom:var(--pe,100px);width:340px;max-height:calc(100dvh - 24px);overflow:auto;box-sizing:border-box;padding:10px;border-radius:24px;background:color-mix(in srgb,var(--surface) 96%,transparent);font-family:Manrope,system-ui,sans-serif;color:var(--ink);animation:lim-abre .18s var(--mola)}
 .lim-cartao[hidden]{display:none}
 @keyframes lim-abre{from{opacity:0;transform:translateX(-6px)}}
 
-.lim-cab{display:flex;align-items:center;gap:12px;padding-bottom:12px;margin-bottom:4px;border-bottom:1px solid var(--line)}
-.lim-cab .lim-marca{width:32px;height:32px;border-radius:8px}
-.lim-cab .lim-marca svg{width:18px;height:18px}
-.lim-quem{flex:1;min-width:0;display:grid;gap:1px}
-.lim-quem b{font-size:14px;font-weight:700;letter-spacing:-.015em;line-height:1.3}
-.lim-quem small{font-size:12px;color:var(--muted);line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.lim-atualizar{flex:none;width:32px;height:32px;display:grid;place-items:center;padding:0;border:0;border-radius:8px;background:none;color:var(--muted);cursor:pointer;transition:color .2s,background .2s}
+.lim-cab{display:flex;align-items:center;gap:12px;padding:4px 4px 10px 6px}
+.lim-cab .lim-marca{width:42px;height:42px;border-radius:13px}
+.lim-cab .lim-marca svg{width:24px;height:24px}
+.lim-titulo{flex:1;min-width:0;font:700 19px/1.2 Sora,system-ui,sans-serif;letter-spacing:-.03em}
+.lim-atualizar{flex:none;width:40px;height:40px;display:grid;place-items:center;padding:0;border:0;border-radius:12px;background:none;color:var(--muted);cursor:pointer;transition:color .2s,background .2s}
 .lim-atualizar:hover{color:var(--ink);background:var(--raised)}
 .lim-atualizar[aria-disabled=true]{cursor:wait;color:var(--ink)}
-.lim-atualizar svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.lim-atualizar svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .lim-atualizar.girando svg{animation:lim-gira .9s linear infinite}
 @keyframes lim-gira{to{transform:rotate(1turn)}}
 
-.lim-janelas{list-style:none;margin:0;padding:0}
-.lim-janela{display:grid;gap:6px;padding:11px 0 10px}
-.lim-janela+.lim-janela{border-top:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
-.lim-topo{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
-.lim-nome{font-size:13px;font-weight:650;letter-spacing:-.01em;min-width:0}
-.lim-pct{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
-.lim-pct b{font-size:15px;font-weight:750;letter-spacing:-.02em;color:var(--ink)}
-.lim-barra{height:5px;border-radius:5px;background:var(--raised);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--line) 60%,transparent);overflow:hidden}
+/* Cada conta é um bloco; com várias, o bloco inteiro clica (o ::after do botão o cobre). */
+.lim-bloco{position:relative;padding:14px;border-radius:16px;border:1px solid transparent;background:var(--raised)}
+.lim-bloco+.lim-bloco{margin-top:8px}
+.lim-bloco.no-menu{border-color:var(--line-forte)}
+.lim-menu{display:flex;align-items:center;gap:10px;width:100%;min-height:24px;margin:0 0 10px;padding:0;border:0;background:none;color:var(--ink);font:700 16px/1.3 Manrope,system-ui,sans-serif;text-align:left;cursor:pointer}
+.lim-menu::after{content:'';position:absolute;inset:-1px;border-radius:16px}
+.lim-menu:focus-visible{outline:0}.lim-menu:focus-visible::after{outline:2px solid var(--gelo);outline-offset:-2px}
+.lim-menu b{flex:1;min-width:0;overflow:hidden;font-weight:700;text-overflow:ellipsis;white-space:nowrap}
+.lim-menu:is(:hover,[aria-pressed=true]){background:none}.lim-menu[aria-pressed=true]{cursor:default}
+.lim-bolinha{flex:none;box-sizing:border-box;width:18px;height:18px;border:2px solid var(--line-forte);border-radius:50%}
+.lim-menu[aria-pressed=true] .lim-bolinha{border:5px solid var(--ink)}
+.lim-uso{padding:3px 9px;border-radius:8px;background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok);font-size:13px;line-height:1.3;white-space:nowrap}
+.lim-lendo{white-space:nowrap;font-size:13px;color:var(--muted);animation:lim-pisca 1.2s ease-in-out infinite}
+
+.lim-janelas{list-style:none;margin:0;padding:0;display:grid;gap:9px}
+.lim-janela{display:grid;grid-template-columns:62px minmax(0,1fr) 46px;align-items:center;gap:2px 12px}
+.lim-nome{font-size:14px;font-weight:600;color:var(--muted);white-space:nowrap}
+.lim-pct{font:700 16px/1.3 Sora,system-ui,sans-serif;letter-spacing:-.03em;text-align:right;font-variant-numeric:tabular-nums}
+.lim-barra{height:7px;border-radius:9px;background:color-mix(in srgb,var(--text) 14%,transparent);overflow:hidden}
 .lim-barra i{display:block;height:100%;width:var(--usado,0%);border-radius:inherit;background:var(--c,var(--ok));transform-origin:left;animation:lim-enche .5s var(--mola)}
 @keyframes lim-enche{from{transform:scaleX(0)}}
-.lim-janela[data-estado=cheio] .lim-barra{background:color-mix(in srgb,var(--error) 22%,var(--raised))}
-.lim-janela[data-estado=cheio] .lim-pct b{color:var(--error)}
-.lim-janela[data-estado=atencao] .lim-pct b{color:var(--warn)}
-.lim-renova{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
-.lim-lido{margin:2px 0 0;padding-top:10px;border-top:1px solid var(--line);font-size:12px;line-height:1.45;color:var(--muted)}
+.lim-janela[data-estado=cheio] .lim-barra{background:color-mix(in srgb,var(--error) 22%,transparent)}
+.lim-janela[data-estado=cheio] .lim-pct{color:var(--error)}
+.lim-janela[data-estado=atencao] .lim-pct{color:var(--warn)}
+.lim-renova{grid-column:2/4;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.lim-lido{margin:0;padding:10px 6px 4px;font-size:13px;line-height:1.45;color:var(--muted)}
 .lim-lido.erro{color:var(--error)}
-.lim-vazio{margin:8px 0 6px;font-size:12.5px;color:var(--muted)}
-
-/* Várias contas: cada conta é um bloco curto (nome, as janelas em linha e a barra), sem separador entre janelas. */
-.compacta .lim-bloco+.lim-bloco{border-top:1px solid var(--line)}
-.compacta .lim-bloco{padding:10px 0 8px}
-.lim-conta{display:flex;align-items:center;gap:6px;min-height:28px}
-.lim-conta b{font-size:13px;font-weight:700;letter-spacing:-.01em}
-.lim-uso{white-space:nowrap;padding:1px 7px;border-radius:999px;border:1px solid var(--line-forte);font-size:11px;font-weight:650;color:var(--muted);line-height:16px}
-.lim-lendo{margin-left:auto;white-space:nowrap;font-size:12px;color:var(--muted);animation:lim-pisca 1.2s ease-in-out infinite}
-.lim-menu{margin:0 -8px 0 auto;min-height:28px;padding:0 8px;border:0;border-radius:8px;background:none;font:600 12px Manrope,system-ui,sans-serif;color:var(--muted);cursor:pointer;white-space:nowrap}
-.lim-menu:hover{color:var(--ink);background:var(--raised)}
-.lim-menu[aria-pressed=true]{color:var(--ink);cursor:default;display:inline-flex;align-items:center;gap:6px}
-.lim-menu[aria-pressed=true]::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
-.lim-menu[aria-pressed=true]:hover{background:none}
-.compacta .lim-janela{gap:5px;padding:5px 0 4px}
-.compacta .lim-janela+.lim-janela{border-top:0}
-.compacta .lim-nome{font-size:12.5px;font-weight:600}
-.compacta .lim-nome small{margin-left:6px;font-size:11.5px;font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
-.compacta .lim-pct b{font-size:13px}
-.compacta .lim-barra{height:4px}
-.compacta .lim-cab{margin-bottom:0}
-.compacta .lim-lido{margin-top:0}
+.lim-vazio{margin:0;font-size:14px;color:var(--muted)}
 
 /* Celular: os itens ficam no pé da gaveta, e o cartão abre por cima dela, encostado à esquerda. */
 @media(max-width:760px){
-  .lim-cartao{z-index:33;left:12px;width:min(300px,calc(100vw - 24px));max-height:calc(100dvh - 130px)}
+  .lim-cartao{z-index:33;left:12px;width:min(340px,calc(100vw - 24px));max-height:calc(100dvh - 130px)}
 }
 @media(prefers-reduced-motion:reduce){.lim-tira i,.lim-barra i,.lim-cartao,.lim-atualizar svg,.lim-lendo{transition:none;animation:none}
 .lim-botao[aria-busy=true] .lim-rotulo{transition:none;animation:none}}

@@ -109,7 +109,7 @@
 /* A cor da pessoa: o tom do personagem que ela escolheu no Meu perfil, o mesmo dos cartões de People e do próprio perfil.
    São tons claros, então o que vai por cima é sempre texto quase preto. */
 [class*=tom-]{--tom:#d9d9d9}.tom-revy{--tom:#ffd451}.tom-financas{--tom:#8fdba9}.tom-agenda{--tom:#ffb566}.tom-trabalho{--tom:#ff9d7c}.tom-prospeccao{--tom:#cdaaf8}
-.tom-atendimento{--tom:#9ebfff}.tom-carreira{--tom:#93d9ee}.tom-divulgacao{--tom:#f3b0e0}.tom-vendas{--tom:#b9e27f}.tom-ideias{--tom:#f2d9a0}.tom-saude{--tom:#c5e388}.tom-professor{--tom:#ff9c9c}.tom-advogado{--tom:#e5a3b4}.tom-medico{--tom:#9fd8ee}.tom-chef{--tom:#e3bd94}.tom-viagem{--tom:#8fded9}.tom-designer{--tom:#ffadd0}.tom-dados{--tom:#f7cf6a}.tom-economias{--tom:#a9b8ff}
+.tom-atendimento{--tom:#9ebfff}.tom-carreira{--tom:#93d9ee}.tom-divulgacao{--tom:#f3b0e0}.tom-vendas{--tom:#b9e27f}.tom-ideias{--tom:#ffe28c}.tom-saude{--tom:#c5e388}.tom-professor{--tom:#ff9c9c}.tom-advogado{--tom:#e5a3b4}.tom-medico{--tom:#9fd8ee}.tom-chef{--tom:#e3bd94}.tom-viagem{--tom:#8fded9}.tom-designer{--tom:#ffadd0}.tom-dados{--tom:#f7cf6a}.tom-economias{--tom:#a9b8ff}
 .eu-av[class*=tom-]{background:var(--tom);color:#0a0a0a;padding:2px;box-sizing:border-box}
 .eu-av[class*=tom-] img{border-radius:50%}
 /* Pílula de atualização, no topo do pé (pilula-atualizacao.mjs): app pronto para reiniciar ou painel novo para recarregar.

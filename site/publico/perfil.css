@@ -1,7 +1,7 @@
 /* Meu perfil: a cena no tom do personagem escolhido (foto, nome e o personagem, juntos), depois quem fica com a pessoa, os
-   cartões (senha, Telegram, o que sabem dela) e a semana. Cada linha é ícone, nome com uma frase e o controle na ponta; a
-   senha abre embaixo da própria linha. */
-.perfil{box-sizing:border-box;flex:1;min-height:0;width:100%;overflow:auto;padding:28px max(24px,calc((100% - 1120px)/2)) 24px;display:flex;flex-direction:column;gap:14px}
+   atalhos (senha, Telegram, o que sabem dela) e a semana. Título sem frase embaixo; a senha troca numa janela. As grades
+   medem a coluna (@container), não a tela: a barra lateral abre e fecha. */
+.perfil{box-sizing:border-box;flex:1;min-height:0;width:100%;overflow:auto;padding:28px max(24px,calc((100% - 1120px)/2)) 24px;display:flex;flex-direction:column;gap:14px;container-type:inline-size}
 .perfil *{box-sizing:border-box;min-width:0}
 .perfil>*{flex:none}
 .perfil [hidden]{display:none!important}
@@ -23,7 +23,7 @@
 .nome-campo:hover{border-bottom-color:rgb(10 10 10/.25)}
 .nome-campo:focus-within{border-bottom-color:#0a0a0a}
 .nome-campo svg{flex:none;width:20px;height:20px;opacity:.6;pointer-events:none}
-.perfil input.nome{flex:0 1 auto;field-sizing:content;min-width:80px;max-width:100%;min-height:48px;padding:0;border:0;outline:0;box-shadow:none;background:none;color:#0a0a0a;font:700 40px/1.15 Sora,Manrope,sans-serif;letter-spacing:-.045em;text-overflow:ellipsis}
+.perfil input.nome{flex:0 1 auto;field-sizing:content;min-width:40px;max-width:100%;min-height:48px;padding:0;border:0;outline:0;box-shadow:none;background:none;color:#0a0a0a;font:700 40px/1.15 Sora,Manrope,sans-serif;letter-spacing:-.045em;text-overflow:ellipsis}
 .papel{margin:0;font-size:15px;font-weight:650}
 .foto-botoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
 .perfil .foto-botoes button{min-height:40px;padding:0 16px;border:0;border-radius:12px;background:rgb(255 255 255/.72);color:#0a0a0a;font-size:13.5px}
@@ -36,30 +36,45 @@
 .pula{animation:pula .45s}@keyframes pula{35%{transform:translateY(-14px) rotate(-3deg)}70%{transform:translateY(0) scale(1.04,.95)}}
 .fala{position:absolute;z-index:1;left:0;top:26%;max-width:190px;margin:0;padding:12px 16px;border-radius:20px 20px 4px 20px;background:#fff;color:#0a0a0a;font-weight:650;font-size:15px;line-height:1.35;text-wrap:balance}
 
-.cartao{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:12px 20px}
-.cartao .linha-ic{width:36px;height:36px;padding:8px;border-radius:10px;background:var(--tom,#9ebfff);color:#0a0a0a}
-.companhia .linha-ic{--tom:#ffd451}#seg-bloco .linha-ic{--tom:#ffb566}#tg-bloco .linha-ic{--tom:#9ebfff}#sobre-bloco .linha-ic{--tom:#8fdba9}
-.companhia .linha-texto{flex:1 1 220px}
-.rostos{display:flex;flex-wrap:wrap;gap:8px}
-@media(min-width:1220px){.rostos{display:grid;grid-template-columns:repeat(10,44px)}}
-.perfil .rostos button{width:44px;height:44px;min-height:0;padding:0;border:0;border-radius:50%;overflow:hidden;background:var(--tom);transition:transform .15s}
+.cartao{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:16px 20px 20px}
+.perfil :is(h2,.atalho-nome){margin:0;font:650 18px/1.35 Sora,Manrope,sans-serif;letter-spacing:-.02em}
+.perfil .cartao>h2{margin-bottom:12px}
+
+/* Os rostos enchem a linha de ponta a ponta: todos numa só, ou em linhas iguais onde não cabem. */
+.rostos{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+.perfil .rostos button{position:relative;width:100%;aspect-ratio:1;min-height:0;padding:0;border:0;border-radius:50%;background:var(--tom);transition:transform .15s}
+.rostos button::after{content:'';position:absolute;inset:-4px}
 .perfil .rostos button:hover{transform:translateY(-3px);background:var(--tom)}
 .perfil .rostos button[aria-pressed=true]{box-shadow:0 0 0 3px var(--surface),0 0 0 5px var(--ink)}
-.rostos img{display:block;width:100%;height:100%;object-fit:cover}
-.cartoes{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;align-items:stretch}
-/* Os três cartões na mesma régua: ícone e texto em cima, o botão embaixo, no x do texto. Com a senha aberta, cada um na sua altura. */
-.cartoes:has(#senha-form:not([hidden])){align-items:start}
-.cartoes .cartao{display:grid;grid-template-columns:36px minmax(0,1fr);grid-template-rows:auto 1fr auto;column-gap:16px;padding-block:18px}
-.cartoes :is(.linha,.bloco){display:contents}
-.cartoes .linha-texto{grid-column:2;grid-row:1}
-.perfil .cartoes :is(.botao,#senha-abrir){grid-column:2;grid-row:3;justify-self:start;width:auto;margin:14px 0 0}
-.cartoes #senha-form{grid-column:1/-1;grid-row:2}
-.botao{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--raised);font-size:13px;font-weight:650;color:var(--ink);white-space:nowrap}
-.botao:hover{background:var(--hover);border-color:var(--revy-cinza)}
-#sobre-lista{grid-column:2;grid-row:2;margin:10px 0 0;padding:0;list-style:none;display:grid;gap:4px}
-#sobre-lista li{font-size:13px;line-height:1.5;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.semana-cabeca{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
-#semana-lista{list-style:none;margin:10px 0 2px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
+.perfil .rostos button:focus-visible{outline-offset:6px}
+.rostos img{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover}
+@container(max-width:860px){.rostos{grid-auto-flow:row;grid-template-columns:repeat(10,minmax(0,1fr));gap:10px}}
+@container(max-width:560px){.rostos{grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}}
+
+/* Atalhos: o cartão inteiro é o botão ou o link. Ícone, nome e, na ponta, o estado (só o Telegram tem) e a seta. */
+.cartoes{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:14px}
+.perfil .atalho{display:grid;grid-template-columns:40px minmax(0,1fr) auto auto;align-items:center;column-gap:14px;min-height:76px;padding:14px 20px;border-radius:20px;border-color:var(--line);background:var(--surface);color:var(--ink);text-align:start}
+.perfil .atalho:is(button,[href]):hover{background:var(--hover);border-color:var(--revy-cinza)}
+.atalho svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.perfil .atalho-ic{width:40px;height:40px;padding:9px;border-radius:12px;background:var(--tom);color:#0a0a0a}
+#senha-abrir .atalho-ic{--tom:#ffb566}#tg-ligar .atalho-ic{--tom:#9ebfff}#sobre-abrir .atalho-ic{--tom:#8fdba9}
+.atalho-estado{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:600;color:var(--muted)}
+.atalho-estado::before{content:'';flex:none;width:8px;height:8px;border-radius:50%;background:currentColor}
+.atalho-estado.ok{color:var(--green)}
+.perfil .seta{grid-column:4;width:18px;height:18px;color:var(--muted)}
+.atalho:not(button,[href]) .seta{display:none}
+.atalho:hover .seta{color:var(--ink)}
+/* Três lado a lado em coluna estreita: o estado desce para baixo do nome, na mesma altura de cartão. */
+@container(max-width:1000px){.perfil .atalho{grid-template-columns:40px minmax(0,1fr) auto}.perfil .seta{grid-column:3}.atalho-estado{grid-column:2;grid-row:2;font-size:13px}.atalho:has(.atalho-estado) :is(.atalho-ic,.seta){grid-row:1/3}}
+@container(max-width:860px){.perfil .atalho{grid-template-columns:36px minmax(0,1fr);column-gap:10px;padding-inline:14px}.perfil .atalho-ic{width:36px;height:36px;padding:8px}.perfil .atalho-nome{font-size:16px}.perfil .seta{display:none}}
+@container(max-width:660px){
+  .cartoes{grid-auto-flow:row}.perfil .atalho{grid-template-columns:40px minmax(0,1fr) auto auto;column-gap:14px;padding-inline:20px}.perfil .atalho-nome{font-size:18px}.perfil .atalho-ic{width:40px;height:40px;padding:9px}
+  .atalho-estado{grid-column:3;grid-row:1;font-size:14px}.atalho:has(.atalho-estado) :is(.atalho-ic,.seta){grid-row:1}.perfil .atalho .seta{grid-column:4}.perfil .atalho:is(button,[href]) .seta{display:block}
+}
+
+#semana-lista{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@container(max-width:860px){#semana-lista{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container(max-width:560px){#semana-lista{grid-template-columns:minmax(0,1fr)}}
 #semana-lista a{display:flex;align-items:center;gap:12px;height:100%;padding:10px 12px;border-radius:14px;background:var(--tom);color:#0a0a0a}
 #semana-lista a:hover{filter:brightness(.95)}
 #semana-lista img{flex:none;width:44px;height:44px;border-radius:50%;background:rgb(255 255 255/.55)}
@@ -69,30 +84,24 @@
 #semana-lista .ultima{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #semana-lista .vazio{grid-column:1/-1;font-size:13px;color:var(--muted)}
 
-/* Linhas */
-.perfil h2{font-size:17px;font-weight:650;letter-spacing:-.025em;margin:0}
-.cartao .linha h2{font-size:15px;font-weight:650;letter-spacing:-.01em;line-height:1.4;margin:0}
-.bloco{padding:14px 0;border-bottom:1px solid var(--line)}
-.bloco:last-child{border-bottom:0}
-.linha{display:flex;align-items:center;gap:16px;min-height:44px}
-.linha-ic{flex:none;width:22px;height:22px;color:var(--muted);fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.linha-texto{flex:1;min-width:0}
-.linha>:is(button,a){flex:none}
-.estado{margin:2px 0 0;font-size:13px;line-height:1.55;color:var(--muted);text-wrap:pretty;max-width:52ch}
-.estado.ok{color:var(--green)}
 .msg{margin:0;font-size:13px;color:var(--green)}
+.cartao .msg{margin-top:12px}
 .msg:empty{display:none}
 .msg.erro{color:var(--red)}
-.dica{margin:0;font-size:13px;color:var(--muted)}
 
-/* Formulários que abrem embaixo da linha, alinhados com o texto dela. */
-.senha{display:grid;gap:6px;margin:18px 0 6px 38px;max-width:420px}
-.senha label{font-size:13px;font-weight:650;margin-top:10px}
-.senha label:first-child{margin-top:0}
-.senha input{min-height:44px;border:1px solid var(--line-forte);border-radius:8px;padding:8px 12px;background:var(--raised);color:var(--ink);font:inherit;font-size:15px;min-width:0}
-.perfil .senha input[aria-invalid=true]{border-color:var(--red)}
-.senha .msg{margin-top:2px}
-.botoes{display:flex;gap:8px;margin-top:10px}
+/* Trocar a senha: a janela, no desenho da de enquadrar a foto. */
+.janela{box-sizing:border-box;width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--line-forte);border-radius:24px;background:var(--surface);color:var(--ink);font:500 14px/1.45 Manrope,system-ui,sans-serif;overflow:auto;overscroll-behavior:contain}
+.janela::backdrop{background:rgb(0 0 0/.6)}
+.janela-aberta{overflow:hidden}.janela-aberta.com-barra{scrollbar-gutter:stable}
+.janela form{display:grid;gap:8px;padding:22px 24px 24px}
+.janela h2{margin:0;font:650 22px/1.3 Sora,Manrope,sans-serif;letter-spacing:-.03em}
+.janela label{margin-top:10px;font-size:14px;font-weight:650}
+.janela input{width:100%;min-height:46px;padding:8px 14px;border:1px solid var(--line-forte);border-radius:12px;background:var(--raised);color:var(--ink);font:inherit;font-size:16px}
+.janela input:focus{outline:2px solid var(--gelo);outline-offset:-1px;box-shadow:none}
+.janela input[aria-invalid=true]{border-color:var(--red)}
+.dica{margin:0;font-size:13px;color:var(--muted)}
+.janela .botoes{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.janela .botoes button{min-height:44px;padding:0 18px;border-radius:12px;font-size:14px}
 .primary-button{background:var(--acao)!important;border-color:var(--acao)!important;color:var(--on-accent)!important}
 .primary-button:hover{background:var(--accent)!important;border-color:var(--accent)!important}
 @media(max-width:1300px){.perfil h1{padding-right:52px}}
@@ -102,20 +111,12 @@
   .perfil input.nome{font-size:30px}.fala{display:none}.perfil .boneco{right:0}
 }
 @media(max-width:760px){.perfil{flex:none;overflow:visible;padding:4px 8px 24px}.perfil h1{font-size:26px;padding:0}}
-@media(max-width:600px){
+/* Coluna estreita (celular, ou tela média com a barra aberta): a foto em cima do nome e o personagem no canto. */
+@container(max-width:570px){
   .cena{grid-template-columns:minmax(0,1fr)}
   .quem{flex-direction:column;align-items:flex-start;gap:12px;padding:20px}
   .par{position:absolute;top:0;right:0;width:150px;height:150px}.perfil .boneco{right:4px;bottom:0}
   .nome-campo,.cracha-texto{width:100%}
-  .cartao{padding:12px 14px}
-  .companhia .linha{flex-wrap:wrap}.rostos{width:100%;justify-content:space-between;display:grid;grid-template-columns:repeat(5,44px);row-gap:12px}
-  .linha{gap:14px}
-  /* Controle largo desce para baixo do texto, na mesma margem. */
-  .linha.larga{flex-wrap:wrap;gap:10px 14px}
-  .linha.larga .linha-texto{flex-basis:calc(100% - 36px)}
-  .linha.larga>button{flex:1;margin-left:36px}
-  .cartao .linha.larga .linha-texto{flex-basis:calc(100% - 50px)}
-  .senha{margin-left:0}
-  #sobre-lista{padding-left:0}
 }
+@media(max-width:600px){.cartao{padding:14px}.perfil .atalho{padding-inline:14px}}
 @media(prefers-reduced-motion:reduce){.pula{animation:none}.cena,.rostos button{transition:none}}

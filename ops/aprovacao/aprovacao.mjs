@@ -169,14 +169,17 @@ const humano = (s) => corta(String(s).toLowerCase().replace(/_/g, " "), 60).repl
 // O nome da tool em frase, para quem lê o pedido: "composio__GMAIL_SEND_EMAIL" -> "mandar um e-mail pelo Gmail",
 // "github__gravar_arquivo" -> "gravar arquivo no github". Usa as mesmas regras da pergunta do cartão, sem os parâmetros.
 const maiusculo = (t) => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
+// Na Composio o app é o começo do slug (GITHUB_, NOTION_): sem marca conhecida ele é o "onde", nunca o nome interno da conexão.
+const appDaComposio = (servidor, tool) => {
+  const conhecido = ondeDoMcp(servidor, tool), app = /^([a-z0-9]+)_/i.exec(tool)?.[1];
+  return conhecido !== corta(servidor, 40) || !app ? conhecido : /^github$/i.test(app) ? "GitHub" : maiusculo(app);
+};
 export function fraseDaTool(nome) {
   const s = String(nome ?? ""), mcp = /^(.+?)__(.+)$/.exec(s);
   if (!mcp) return corta(s.replace(/_/g, " ").toLowerCase(), 80);
   const [, servidor, bruta] = mcp, tool = bruta.replace(/^acao_/i, "");
   if (ACAO_TIMESHEET.test(s)) return acaoDoTitulo(perguntaDoTimesheet(tool));
-  // Na Composio o app é o começo do slug (GMAIL_, NOTION_): sem marca conhecida, ele é o "onde", não "composio".
-  const composio = /^composio(_|$)/i.test(servidor), app = /^([a-z0-9]+)_/i.exec(tool)?.[1] ?? servidor;
-  const conhecido = ondeDoMcp(servidor, tool), onde = composio && conhecido === corta(servidor, 40) ? maiusculo(app) : conhecido;
+  const composio = /^composio(_|$)/i.test(servidor), onde = composio ? appDaComposio(servidor, tool) : ondeDoMcp(servidor, tool);
   const acao = acaoDoTitulo(perguntaDaAcao(tool, {}, onde, composio));
   const solta = /^fazer isto no (.+?): (.+)$/.exec(acao);
   // Sem frase pronta: o verbo traduzido ("criar no Notion"); sem verbo conhecido, o nome da tool em palavras.
@@ -222,7 +225,7 @@ export function precisaDeSim(toolName, params = {}) {
   // Na Composio, tudo que não é leitura pede "sim" na conversa, mesmo sem verbo de ESCRITA no nome.
   const composio = /^composio(_|$)/i.test(servidor);
   if (composio ? ehLeituraComposio(tool) : !ESCRITA.test(tool)) return null;
-  const onde = ondeDoMcp(servidor, tool);
+  const onde = composio ? appDaComposio(servidor, tool) : ondeDoMcp(servidor, tool);
   return { titulo: perguntaDaAcao(tool, p, onde, composio), onde, detalhes: detalhesDoMcp(nome, p, { conta: /^composio_[a-z0-9-]+$/i.test(servidor) }) };
 }
 

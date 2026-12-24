@@ -1,4 +1,4 @@
-// O dono cola a chave do DeepSeek (direto ou pela assinatura do OpenCode Go) no painel, no passo de Configurações.
+// O dono cola a chave do OpenCode Go (ou uma direta do DeepSeek) no painel, no passo de Configurações.
 // O mesmo caminho do composio-ligar.mjs: confere com o provedor antes de gravar, guarda no .env (0600, atômico), põe no
 // ambiente do painel, acerta o modelo padrão se o atual ficou sem chave, regenera a config e reinicia o gateway.
 // A chave nunca sai daqui: nem na resposta, nem no erro, nem no log, nem no commit (o .env não entra em `mexidos`).
@@ -29,7 +29,7 @@ function devolver(arquivo, texto, modo) {
 }
 
 export async function ligarChaveDeModelo({ raiz, env, provedor, chave, buscar = fetch, conferir = conferirChave, regenerar, reiniciar }) {
-  if (!PROVEDORES_DA_CHAVE.includes(provedor)) throw erro(400, 'Escolha onde você tem o DeepSeek.');
+  if (!PROVEDORES_DA_CHAVE.includes(provedor)) throw erro(400, 'Escolha de onde é a sua chave.');
   if (typeof chave !== 'string' || !CHAVE_SEGURA.test(chave.trim())) throw erro(400, 'Essa chave não confere. Copie de novo, sem espaço, e cole aqui.');
   const valor = chave.trim(), variavel = CHAVES_MODELO[provedor];
   let estado;

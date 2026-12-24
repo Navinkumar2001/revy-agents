@@ -1,0 +1,6 @@
+/* A pastilha do logo (marcas.mjs): o tom da marca por trás; GitHub, Composio e OpenCode são pretos e pedem fundo claro. */
+.marca-logo{--m:var(--text);flex:none;display:grid;place-items:center;width:48px;height:48px;border-radius:15px;background:color-mix(in srgb,var(--m) 16%,var(--surface))}
+.marca-logo svg{display:block;width:28px;height:28px;stroke:none}
+.marca-logo[data-marca=claude]{--m:#D97757}.marca-logo[data-marca=telegram]{--m:#26A5E4}.marca-logo[data-marca=whatsapp]{--m:#25D366}
+.marca-logo:is([data-marca=github],[data-marca=composio],[data-marca=opencode]){background:var(--revy-branco);box-shadow:inset 0 0 0 1px var(--line)}
+.marca-logo[data-marca=composio] path{fill:#0A0A0A}

@@ -39,46 +39,37 @@
 </section>
 
 <section class="cartao companhia" aria-labelledby="companhia-titulo">
-<div class="linha"><svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m3 9v-2a6 6 0 0 0-3-5"/></svg><div class="linha-texto"><h2 id="companhia-titulo">Quem fica com você</h2><p class="estado">Dá a cor do seu perfil e da sua foto.</p></div>
-<div class="rostos" id="rostos" role="group" aria-labelledby="companhia-titulo"></div></div>
+<h2 id="companhia-titulo">Quem fica com você</h2>
+<div class="rostos" id="rostos" role="group" aria-labelledby="companhia-titulo"></div>
 <p id="companhia-msg" class="msg" role="status"></p>
 </section>
 
 <div class="cartoes">
-<section class="cartao" id="seg-bloco" aria-labelledby="senha-titulo">
-<div class="bloco">
-<div class="linha larga">
-<svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-<div class="linha-texto"><h2 id="senha-titulo">Senha do painel</h2><p class="estado">A que você digita para entrar aqui.</p></div>
-<button id="senha-abrir" type="button" aria-expanded="false" aria-controls="senha-form">Trocar senha</button>
+<button class="cartao atalho" id="senha-abrir" type="button" aria-haspopup="dialog"><svg class="atalho-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+<span class="atalho-nome">Trocar senha</span><svg class="seta" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+<a class="cartao atalho" id="tg-ligar" hidden><svg class="atalho-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 4-3 16-6-4-3 3v-5L3 11Zm-12 10 8-6"/></svg>
+<span class="atalho-nome">Telegram</span> <span class="atalho-estado" id="tg-estado"></span><svg class="seta" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a>
+<a class="cartao atalho" id="sobre-abrir" href="/memoria" hidden><svg class="atalho-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6ZM6 3v18M10 8h5M10 12h5"/></svg>
+<span class="atalho-nome">Sobre você</span><svg class="seta" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a>
 </div>
-<form id="senha-form" class="senha" aria-labelledby="senha-titulo" novalidate hidden>
+
+<section class="cartao" id="semana" aria-labelledby="semana-titulo" hidden>
+<h2 id="semana-titulo">Sua semana</h2>
+<ul id="semana-lista"></ul>
+</section>
+
+</main>
+<dialog class="janela" id="senha-janela" aria-labelledby="senha-titulo">
+<form id="senha-form" novalidate>
+<h2 id="senha-titulo">Trocar senha</h2>
 <label for="s-atual">Senha atual</label><input id="s-atual" type="password" autocomplete="current-password" aria-describedby="senha-msg" required>
 <label for="s-nova">Senha nova</label><input id="s-nova" type="password" autocomplete="new-password" aria-describedby="senha-minimo senha-msg" required>
 <p id="senha-minimo" class="dica"></p>
 <label for="s-conf">Repita a senha nova</label><input id="s-conf" type="password" autocomplete="new-password" aria-describedby="senha-msg" required>
 <p id="senha-msg" class="msg" role="status"></p>
-<div class="botoes"><button class="primary-button" type="submit">Salvar senha</button><button id="senha-cancelar" class="text-button" type="button">Cancelar</button></div>
+<div class="botoes"><button id="senha-cancelar" class="text-button" type="button">Cancelar</button><button class="primary-button" type="submit">Salvar senha</button></div>
 </form>
-</div>
-</section>
-<section class="cartao" id="tg-bloco" aria-labelledby="tg-titulo" hidden>
-<div class="linha"><svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 4-3 16-6-4-3 3v-5L3 11Zm-12 10 8-6"/></svg><div class="linha-texto"><h2 id="tg-titulo">Telegram</h2><p class="estado" id="tg-estado"></p></div>
-<a class="botao" id="tg-ligar" href="/configuracoes?passo=telegram" hidden></a></div>
-</section>
-<section class="cartao" id="sobre-bloco" aria-labelledby="sobre-titulo" hidden>
-<div class="linha"><svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6ZM6 3v18M10 8h5M10 12h5"/></svg><div class="linha-texto"><h2 id="sobre-titulo">Sobre você</h2><p class="estado">O que os agentes leem sobre você.</p></div>
-<a class="botao" href="/memoria">Ver na Memória</a></div>
-<ul id="sobre-lista"></ul>
-</section>
-</div>
-
-<section class="cartao" id="semana" aria-labelledby="semana-titulo" hidden>
-<div class="semana-cabeca"><h2 id="semana-titulo">Sua semana</h2><p class="estado">Conversas com os agentes nos últimos 7 dias.</p></div>
-<ul id="semana-lista"></ul>
-</section>
-
-</main>
+</dialog>
 <div id="avisos" role="status" aria-live="polite"></div>
 </body>
 </html>

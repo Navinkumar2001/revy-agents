@@ -151,7 +151,7 @@ test('configuração pendente: placar no título, o que falta na linha de baixo 
   const m = itemDaConfiguracao({ prontos: 1, total: 4, faltam: ['deepseek', 'composio', 'github'], sessao: 'abc123' });
   assert.equal(m.chave, 'configuracao');
   assert.equal(m.titulo, 'Termine a configuração · 1 de 4 prontos');
-  assert.equal(m.fazer, 'Faltam o DeepSeek, a Composio e o GitHub. Leva poucos minutos, um passo por vez.');
+  assert.equal(m.fazer, 'Faltam o OpenCode, a Composio e o GitHub. Leva poucos minutos, um passo por vez.');
   assert.deepEqual(m.pri, { rotulo: 'Continuar', acao: 'link', href: '/configuracoes?passo=deepseek' });
   assert.equal(itemDaConfiguracao({ prontos: 3, total: 4, faltam: ['github'], sessao: 'x' }).fazer.startsWith('Falta ligar o GitHub.'), true);
   // Dispensado vale para a sessão (o login): no próximo login a versão muda e o item volta.

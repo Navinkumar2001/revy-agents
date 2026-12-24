@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { escolhaLembrada, ehNomeCru, semCaminhoDoServidor, fontesVisiveis } from './preferencias.mjs';
 import { partesDaFonte } from './markdown.mjs';
-import { nomeDoProvedor, textoUsado, linhaDaJanela } from './limites-formato.mjs';
+import { textoUsado, linhaDaJanela } from './limites-formato.mjs';
 
 const lista = [{ ref: 'modelo-a', esforcos: ['low', 'high'] }, { ref: 'modelo-b', esforcos: [] }];
 
@@ -28,12 +28,8 @@ test('sem detalhes técnicos: nome cru de ferramenta e caminho do servidor somem
   assert.equal(semCaminhoDoServidor('lendo /home/deploy/motor/site/a.js'), 'lendo motor/site/a.js');
 });
 
-test('limites: sempre "% usado"; o provedor de outros modelos só tem nome com o modo técnico', () => {
+test('limites: sempre "% usado"', () => {
   assert.equal(textoUsado('semana', 0.45), 'semana: 45% usado');
   assert.equal(textoUsado('semana', null), null);
   assert.equal(linhaDaJanela({ id: 'semana', uso: 0.45 }).rotulo, 'Semana: 45% usado.');
-  const oc = { id: 'opencode', nome: 'OpenCode Go' };
-  assert.equal(nomeDoProvedor(oc, false), 'Outros modelos');
-  assert.equal(nomeDoProvedor(oc, true), 'OpenCode Go');
-  assert.equal(nomeDoProvedor({ id: 'claude', nome: 'Claude' }, false), 'Claude');
 });

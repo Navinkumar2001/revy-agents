@@ -185,7 +185,7 @@ test('saúde: Telegram sem token é opcional e não conta como problema', async 
 
 test('saúde: instalação nova, sem modelo nem canais: só o modelo é pendência, e nada manda o dono avisar o dono', async t => {
   const s = await saude(t, { ambiente: {} });
-  assert.deepEqual(resumoDe(s)[0], ['agente', 'atencao', 'Falta a chave do DeepSeek: o Telegram e as rotinas não respondem sem ela.']);
+  assert.deepEqual(resumoDe(s)[0], ['agente', 'atencao', 'Falta a chave do OpenCode: o Telegram e as rotinas não respondem sem ela.']);
   assert.equal(s.resumo, 'Atenção: 1 problema');
   for (const cenario of [{ ambiente: {} }, { buscar: caido }, { buscar: falhando('telegram') }, { haMin: 45 }]) assert.doesNotMatch(JSON.stringify(await saude(t, cenario)), /avise o dono/i);
 });

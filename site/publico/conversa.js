@@ -1452,7 +1452,7 @@ function cartaoDeAprovacao(a) {
   card.dataset.id = a.id; card.setAttribute('aria-label', tx`Pedido de aprovação: ${txDado(a.titulo)}`);
   const topo = elemento('div', undefined, 'cv-aprov-topo'); topo.append(elemento('span', undefined, 'cv-aprov-pulso'), elemento('span', undefined, 'cv-aprov-selo'));
   const linhas = elemento('dl', undefined, 'cv-aprov-linhas');
-  for (const [r, v] of [...a.detalhes, ...(a.onde ? [[tx('Onde'), txDado(a.onde)]] : [])]) linhas.append(elemento('dt', txDado(r)), elemento('dd', txData(v)));
+  for (const [r, v] of [...a.detalhes, ...(a.onde ? [[tx('Onde'), txDado(a.onde)]] : [])]) linhas.append(elemento('dt', txDado(r)), elemento('dd', r === 'Quem pode ver' ? txDado(v) : txData(v)));
   const pe = elemento('div', undefined, 'cv-aprov-pe');
   const aceitar = elemento('button', tx('Aceitar'), 'cv-aprov-sim'), recusar = elemento('button', tx('Recusar'), 'cv-aprov-nao');
   aceitar.type = recusar.type = 'button';

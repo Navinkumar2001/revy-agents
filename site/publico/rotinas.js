@@ -2,6 +2,7 @@
 // desenho de Novo agente. Só o dono chega aqui. O DOM sai de createElement/textContent: nada que venha do servidor vira HTML.
 import { tx } from './idioma.mjs';
 import { mostrarAviso } from '/toast.mjs';
+import { mostrarPersonagem } from '/personagens.mjs';
 import {
   dataCurta, diaDaSemana, diaSP, diasEmTexto, diasEntre, horaSP, lerHorario, marcaDe, mesDe, minutoSP, nomeDoDia, ORDEM_SEMANA, PALAVRA,
   PARTES, parteDoDia, passadoCurto, proximaVez, SEMANA, SEMANA_CURTA, semanaDe, somarDias, somarMeses, tituloDosDias, vezesDoDia,
@@ -264,7 +265,7 @@ function desenharRotina() {
   document.title = `${r.nome} · Revy`;
   $('nome').textContent = r.nome;
   $('cena').className = `rt-cena cor-${a.personagem}`; $('cena').toggleAttribute('data-desligada', !r.ligada);
-  if (!$('boneco').src.endsWith(`/${a.personagem}.png`)) $('boneco').src = `/personagens/${a.personagem}.png`;
+  mostrarPersonagem($('boneco'), a.personagem);
   const proxima = !r.ligada ? tx('Desligada') : evento ? olhou(r) : proximaVez(r, contexto());
   $('proxima').textContent = proxima ?? tx('Sem próxima vez');
   $('proxima-rotulo').textContent = r.ligada && !evento && proxima && !lerHorario(r).intervalo ? tx('Próxima') : '';

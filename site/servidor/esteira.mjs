@@ -25,7 +25,7 @@ import { comentariosDoHtml, versaoDoPlano } from "../../ops/esteira/plano.mjs";
 import { ABRA_O_PLANO, PLANO_MUDOU, planoDoDono, versaoVista } from "../../ops/esteira/plano-do-dono.mjs";
 import { soVisivel } from "../../ops/comum/invisivel.mjs";
 import { algumChatLigado, chatLigado } from "../../ops/esteira/tarefas-tools.mjs";
-import { entregasDoCard } from "../../ops/esteira/entregas.mjs";
+import { entregasDoCard, tituloDaEntrega } from "../../ops/esteira/entregas.mjs";
 import { ESPERAS_SEM_HORA } from "../../ops/operacao/estado-do-deploy.mjs";
 import { enxuto, nivelDo, podeTrocarNivel } from "../../ops/esteira/nivel.mjs";
 import { contagemDosCards, modoDoCard, progressoDoCard } from "../../ops/esteira/progresso.mjs";
@@ -365,7 +365,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
   // sai da mesma leitura das partes e de todos os eventos da tarefa (`lidos`). Sem texto de plano na pasta não há versão, nem o que aprovar.
   function planoNoChat(c, lidos) {
     const p = planoDoDono({ raiz, card: c, lidos }), { spec, decisoes } = p.arquivos;
-    return { partes: lerTickets(spec ?? ""), ...((spec || decisoes) && { versao: versaoDoPlano(p) }) };
+    return { partes: lerTickets(spec ?? "").map(tituloDaEntrega), ...((spec || decisoes) && { versao: versaoDoPlano(p) }) };
   }
   // O que o chat propôs e espera o dono confirmar. Cumprir usa as mesmas rotas de baixo.
   const confirmacoes = criarConfirmacoes({ raiz, banco, duvidaDe: async (c) => perguntaDo(c, await eventos(banco, c.numero)), escrever: (...a) => rotas.escrever(...a) });

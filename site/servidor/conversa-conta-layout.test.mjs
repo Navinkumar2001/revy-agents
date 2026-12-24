@@ -181,7 +181,8 @@ for (const [largura, tema] of [[1440, 'light'], [1440, 'dark'], [390, 'light'], 
     if (largura === 1440) {
       await r.p.keyboard.press('Escape');
       await r.p.locator('[data-provedor=claude]').click();
-      assert.equal(await r.p.locator('.lim-lido').textContent(), 'Lido há 5 min');
+      assert.equal(await r.p.locator('.lim-atualizar').getAttribute('title'), 'Atualizar (Lido há 5 min)');
+      assert.equal(await r.p.locator('.lim-bloco.no-menu').count(), 1);
     }
     assert.deepEqual(r.leituras, [], 'leitura nova não é refeita');
     assert.deepEqual(r.erros, []);

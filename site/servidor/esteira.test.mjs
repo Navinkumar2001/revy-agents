@@ -389,7 +389,7 @@ test('conversa: o plano que espera o dono leva a mesma versão que a leitura da 
     : !/from esteira_cards/.test(sql) ? [] : /numero = \$1/.test(sql) ? cards.filter((c) => c.numero === Number(valores[0])) : /origem/.test(sql) ? cards : [] }) };
   const rotas = criarRotasEsteira({ raiz, banco, claudeCode: {}, esteira: { fase: () => null, comentariosPendentes: async () => [] } });
   const por = async (n, nome, texto) => { const pasta = join(pastaEsteira(raiz), String(n)); await mkdir(pasta, { recursive: true }); await writeFile(join(pasta, nome), texto); };
-  await por(1, 'spec.md', '# Spec\n\n## Entregas\n\n1. Rota nova\n2. Botão\n'); await por(2, 'design.html', '<p>x</p>');
+  await por(1, 'spec.md', '# Spec\n\n## Entregas\n\n1. Rota nova (Critérios: 1) (Área: rotas) (Lote: 1)\n2. Botão (Critérios: 2) (Área: tela) (Lote: 2)\n'); await por(2, 'design.html', '<p>x</p>');
   const ler = async () => (await rotas.ler('/api/esteira/conversa', new URLSearchParams({ conversa: UUID }), { dono: 'gustavo' })).tarefas.map((x) => x.plano);
   const daTarefa = async (n) => (await rotas.ler('/api/esteira/card', new URLSearchParams({ numero: String(n) }), { dono: 'gustavo' })).plano;
   const [um, dois, tres, quatro] = await ler(), popup = await daTarefa(1);

@@ -1,5 +1,6 @@
 // Meu perfil no navegador: quem fica com a pessoa (grava por pessoa e pinta a barra), a foto enquadrada (arrastar,
-// aproximar, teclado; sobe 512x512), a semana só de quem está na sessão e o que os agentes sabem (só o dono).
+// aproximar, teclado; sobe 512x512), a semana só de quem está na sessão, os atalhos (Telegram e "Sobre você" conforme
+// quem olha) e a janela da senha, que não mexe na tela de trás.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
@@ -17,11 +18,11 @@ const sem = { skip: !CHROME, timeout: 60000 };
 let navegador;
 test.after(async () => { await navegador?.close(); });
 
-async function abrir(t, { dono = true, largura = 1440, altura = 900 } = {}) {
+async function abrir(t, { dono = true, telegram, largura = 1440, altura = 900 } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'perfil-pessoa-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'USER.md'), '# Ana\n\n- Gosta de resposta curta.\n');
-  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true, telegram } }));
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: 'Só leia.', modelo: 'openclaw', contas: [], criadoEm: '2026-12-01T00:00:00.000Z' } } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const pedidas = [];
@@ -84,18 +85,61 @@ test('a foto abre o enquadrar centralizada; arrastar, aproximar e teclado mudam 
   assert.deepEqual(await recorte(), [1, 256, 256]);
 });
 
-test('a semana é a de quem está na sessão, só com agente que existe; o dono vê o que sabem dele e o colaborador não', sem, async t => {
+test('a semana é a de quem está na sessão, só com agente que existe; o dono tem o caminho para a memória e o colaborador não', sem, async t => {
   const dono = await abrir(t);
   await dono.p.waitForSelector('#semana-lista li.tom-financas');
   assert.equal(await dono.p.locator('#semana-lista li').count(), 1);
   assert.match(await dono.p.locator('#semana-lista').textContent(), /Finanças3 conversasNotas de dezembro/);
   assert.deepEqual(dono.pedidas, ['ana']);
-  await dono.p.waitForSelector('#sobre-bloco:not([hidden])');
-  assert.match(await dono.p.locator('#sobre-lista').textContent(), /Gosta de resposta curta/);
+  assert.equal(await dono.p.locator('#sobre-abrir').getAttribute('href'), '/memoria');
   const colega = await abrir(t, { dono: false });
   await colega.p.waitForSelector('#semana:not([hidden])');
-  assert.equal(await colega.p.locator('#sobre-bloco').isVisible(), false);
+  assert.equal(await colega.p.locator('#sobre-abrir').isVisible(), false);
 });
+
+test('Telegram: o cartão diz o estado e leva o dono para ligar', sem, async t => {
+  const ligado = await abrir(t, { telegram: { id: 123456 } });
+  assert.equal(await ligado.p.locator('#tg-estado').textContent(), 'Conectado');
+  assert.equal(await ligado.p.locator('#tg-ligar').getAttribute('href'), '/configuracoes?passo=telegram');
+  const desligado = await abrir(t);
+  assert.equal(await desligado.p.locator('#tg-estado').textContent(), 'Não conectado');
+});
+
+for (const [largura, altura] of [[1440, 900], [1024, 768], [390, 844]]) {
+  test(`a janela da senha não mexe na tela de trás, a ${largura}: Esc, clique fora e Cancelar fecham e o foco volta`, sem, async t => {
+    const { p } = await abrir(t, { largura, altura, telegram: { id: 123456 } });
+    await p.waitForSelector('#semana:not([hidden])');
+    await p.locator('#senha-abrir').scrollIntoViewIfNeeded();
+    const caixas = () => p.locator('.cena, .companhia, .atalho, #semana').evaluateAll(l => l.map(e => { const { x, y, width, height } = e.getBoundingClientRect(); return [e.id, x, y, width, height]; }));
+    const antes = await caixas(), atalhos = antes.filter(([id]) => ['senha-abrir', 'tg-ligar', 'sobre-abrir'].includes(id));
+    assert.equal(atalhos.length, 3);
+    assert.equal(new Set(atalhos.map(c => c[4])).size, 1, 'os três na mesma altura');
+    const foco = () => p.evaluate(() => document.activeElement.id);
+    const abre = async () => { await p.click('#senha-abrir'); await p.waitForSelector('#senha-janela[open]'); assert.equal(await foco(), 's-atual'); };
+    const fechou = async () => { await p.waitForSelector('#senha-janela:not([open])', { state: 'attached' }); await p.waitForFunction(() => document.activeElement.id === 'senha-abrir'); assert.deepEqual(await caixas(), antes); };
+
+    await abre();
+    assert.deepEqual(await caixas(), antes);
+    await p.mouse.move(4, altura - 4); await p.mouse.wheel(0, 400); await p.waitForTimeout(150);
+    assert.deepEqual(await caixas(), antes, 'a tela de trás não rola');
+    const j = await p.locator('#senha-janela').boundingBox();
+    assert.ok(Math.abs(j.x + j.width / 2 - largura / 2) <= 1 && Math.abs(j.y + j.height / 2 - altura / 2) <= 1, 'no centro da tela');
+    // Um erro na janela também não muda nada atrás, e some ao fechar, junto com o que foi digitado.
+    await p.fill('#s-atual', 'abc'); await p.keyboard.press('Enter');
+    assert.equal(await p.locator('#senha-msg').textContent(), 'Preencha a senha nova.');
+    assert.deepEqual(await caixas(), antes);
+    await p.keyboard.press('Escape'); await fechou();
+
+    await abre();
+    assert.deepEqual(await p.evaluate(() => [document.getElementById('s-atual').value, document.getElementById('senha-msg').textContent, document.querySelectorAll('#senha-form [aria-invalid]').length]), ['', '', 0]);
+    // Arrastar de dentro para fora não fecha; clicar fora fecha.
+    await p.mouse.move(j.x + 40, j.y + 120); await p.mouse.down(); await p.mouse.move(4, 4); await p.mouse.up();
+    assert.equal(await p.locator('#senha-janela').evaluate(e => e.open), true);
+    await p.mouse.click(4, 4); await fechou();
+
+    await abre(); await p.click('#senha-cancelar'); await fechou();
+  });
+}
 
 test('a página não rola para o lado, a 390 e a 1909x820', sem, async t => {
   for (const [largura, altura] of [[390, 844], [1909, 820]]) {

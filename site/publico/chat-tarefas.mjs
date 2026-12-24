@@ -114,9 +114,10 @@ export function criarChatDeTarefas(d) {
 
   // Repintar tira o botão que tinha o foco: ele volta para o de mesma chave.
   function trocarFilhos(caixa, novos) {
-    const k = caixa.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+    const foco = caixa.contains(document.activeElement) ? document.activeElement : null, k = foco?.dataset.k, de = foco?.selectionStart, ate = foco?.selectionEnd;
     caixa.replaceChildren(...novos);
-    if (k) [...caixa.querySelectorAll('[data-k]')].find((n) => n.dataset.k === k)?.focus({ preventScroll: true });
+    const volta = k && [...caixa.querySelectorAll('[data-k]')].find((n) => n.dataset.k === k);
+    if (volta) { volta.focus({ preventScroll: true }); if (Number.isInteger(de) && volta.setSelectionRange) volta.setSelectionRange(de, ate); }
   }
 
   async function abrirTarefa(numero, volta, aba) {
@@ -154,20 +155,35 @@ export function criarChatDeTarefas(d) {
       acoes(...(c.tipo === 'aprovar' ? [botaoDeAprovar(doPlano), verOPlano(c.numero, c.sim)] : [botao(c.sim, 'sim', () => decidir(c, true), 'cheio')]), botao(c.nao, 'nao', () => decidir(c, false))),
     ];
   }
-  const respostaDe = (p) => { if (!respostas.has(p.id)) respostas.set(p.id, { textos: [], marcadas: new Set() }); return respostas.get(p.id); };
+  const respostaDe = (p) => { if (!respostas.has(p.id)) respostas.set(p.id, { textos: [], marcadas: new Set(), escrita: null }); return respostas.get(p.id); };
   function corpoDaDuvida(t) {
     const p = t.acao.pergunta, r = respostaDe(p), i = Math.min(r.textos.length, p.perguntas.length - 1), q = p.perguntas[i], varias = q.multiSelect === true;
-    const escolhe = (valor) => { r.textos[i] = valor; r.marcadas.clear(); if (r.textos.length < p.perguntas.length) return pintarPedido(true); return mandar('/api/esteira/responder', { numero: t.numero, id: p.id, respostas: respostasEmOrdem(p.perguntas, r.textos) }, () => { r.textos.length = i; }); };
+    const escolhe = (valor, escrita = false) => { r.textos[i] = valor; r.marcadas.clear(); r.escrita = null; if (r.textos.length < p.perguntas.length) return pintarPedido(true); return mandar('/api/esteira/responder', { numero: t.numero, id: p.id, respostas: respostasEmOrdem(p.perguntas, r.textos) }, () => { r.textos.length = i; if (escrita) { r.escrita = valor; pintarPedido(true); } }); };
     const opcoes = (q.options ?? []).map((o, k) => {
       const b = el('button', 'ch-opcao', el('b', '', txPergunta(o.label)), ...(o.description ? [el('small', '', txPergunta(o.description))] : [])); b.type = 'button'; b.dataset.k = `op-${k}`;
       if (varias) b.setAttribute('aria-pressed', String(r.marcadas.has(o.label)));
       b.addEventListener('click', () => { if (cedo()) return; if (!varias) return escolhe(o.label); if (!r.marcadas.delete(o.label)) r.marcadas.add(o.label); pintarPedido(true); });
       return b;
     });
+    // Escrita aqui, a resposta vai direto a quem perguntou: sem passar pelo chat nem pedir confirmação do que ele acabou de escrever.
+    // O texto fica em `escrita`: a releitura redesenha o cartão no meio da digitação.
+    const campo = () => {
+      const c = el('textarea', 'ch-escrita'), envia = botao(tx('Enviar'), 'envia-texto', () => { if (r.escrita?.trim()) escolhe(r.escrita.trim(), true); }, 'cheio');
+      c.rows = 2; c.maxLength = 4000; c.value = r.escrita; c.dataset.k = 'escrita'; c.setAttribute('aria-label', tx('Sua resposta')); envia.disabled = !r.escrita.trim();
+      c.addEventListener('input', () => { r.escrita = c.value; envia.disabled = !c.value.trim(); });
+      c.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); envia.click(); }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fechar(); }
+      });
+      return el('div', 'ch-escreve', c, acoes(envia, botao(tx('Cancelar'), 'fecha-texto', fechar)));
+    };
+    const focar = (k) => lugarPedido.querySelector(`[data-k="${k}"]`)?.focus({ preventScroll: true });
+    const fechar = () => { r.escrita = null; pintarPedido(true); focar('liga'); };
+    const abrir = () => { if (cedo()) return; r.escrita = ''; pintarPedido(true); focar('escrita'); };
     const enviar = varias ? botao(tx('Enviar'), 'enviar', () => escolhe((q.options ?? []).map((o) => o.label).filter((x) => r.marcadas.has(x)).join(', ')), 'cheio') : null;
     if (enviar) enviar.disabled = !r.marcadas.size;
     return [...(p.perguntas.length > 1 ? [linha(tx`${i + 1} de ${p.perguntas.length}`, 'ch-passo')] : []), el('h4', 'ch-cru', txPergunta(q.question)), el('div', 'ch-opcoes', ...opcoes),
-      acoes(enviar, botao(tx('Responder com texto'), 'liga', () => ligar(t.numero), opcoes.length ? 'quieto' : ''))];
+      r.escrita === null ? acoes(enviar, botao(tx('Responder com texto'), 'liga', abrir, opcoes.length ? 'quieto' : '')) : campo()];
   }
   const TAREFA = {
     responder: corpoDaDuvida,
@@ -339,7 +355,9 @@ export function criarChatDeTarefas(d) {
     }
     const grupos = new Set();
     for (const [fala, xs] of depois) {
+      // O pedido de aprovação e a proposta de skill são da fala: ficam colados nela, antes do que veio depois.
       let cursor = fala;
+      while (cursor?.nextElementSibling?.matches('.cv-aprov, .cv-skill')) cursor = cursor.nextElementSibling;
       for (let i = 0; i < xs.length;) {
         let j = i + 1; // as criadas seguidas dividem a mesma fileira
         while (xs[i].m.tipo === 'criada' && xs[j]?.m.tipo === 'criada') j++;

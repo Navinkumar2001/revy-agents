@@ -1,12 +1,12 @@
-// Meu perfil: quem é a pessoa (nome e foto, em config/perfis/) numa cena com o personagem que ela escolheu; embaixo a
-// senha, o Telegram, o que os agentes sabem dela e a semana. As preferências, a voz e as contas do Claude ficam em Ajustes.
+// Meu perfil: quem é a pessoa (nome e foto, em config/perfis/) numa cena com o personagem que ela escolheu; embaixo os
+// atalhos (senha, Telegram, o que os agentes sabem dela) e a semana. As preferências, a voz e as contas do Claude ficam em Ajustes.
 import { tx } from './idioma.mjs';
 import { pintarAvatar } from '/trilho.js';
 import { mostrarAviso } from '/toast.mjs';
 import { esperarTela } from '/espera.mjs';
 import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
 import { definirTecnico } from '/preferencias.mjs';
-import { PERSONAGENS } from '/personagens.mjs';
+import { PERSONAGENS, mostrarPersonagem } from '/personagens.mjs';
 import { enquadrar } from '/enquadrar.mjs';
 const $ = id => document.getElementById(id);
 let perfil = null;
@@ -30,6 +30,7 @@ function pintar(versao) {
   $('senha-minimo').textContent = tx`Pelo menos ${perfil.minSenha} letras ou números.`;
   pintarCompanhia();
   pintarTelegram();
+  $('sobre-abrir').hidden = perfil.papel !== 'dono';
 }
 
 // ---- quem fica com a pessoa: o personagem dá o tom da cena, da foto e do nome dela no painel ----
@@ -49,7 +50,7 @@ function pula() { const i = $('boneco-img'); i.classList.remove('pula'); void i.
 function pintarCompanhia() {
   const p = escolhido(), cena = $('cena');
   cena.className = `cena tom-${p}`;
-  $('boneco-img').src = `/personagens/${p}.png`;
+  mostrarPersonagem($('boneco-img'), p);
   $('boneco').setAttribute('aria-label', companhia(p)[0]);
   $('fala').textContent = companhia(p)[1];
   const caixa = $('rostos');
@@ -72,28 +73,17 @@ async function escolherCompanhia(id) {
 }
 $('boneco').addEventListener('click', pula);
 
-// ---- Telegram: se a conta está ligada; o dono liga pelo passo das Configurações ----
+// ---- Telegram: se a conta está ligada; o dono liga pelo passo das Configurações (para os outros o cartão só mostra o estado) ----
 function pintarTelegram() {
-  $('tg-bloco').hidden = typeof perfil.telegram !== 'boolean';
-  if ($('tg-bloco').hidden) return;
-  const dono = perfil.papel === 'dono', estado = $('tg-estado'), link = $('tg-ligar');
-  estado.textContent = perfil.telegram ? tx('Ligado: os agentes falam com você por lá.') : dono ? tx('Sua conta ainda não está ligada.') : tx('Não ligado. Quem liga é o dono, em Pessoas.');
-  estado.classList.toggle('ok', perfil.telegram);
-  link.hidden = !dono;
-  link.textContent = perfil.telegram ? tx('Ver') : tx('Ligar');
+  const cartao = $('tg-ligar'), estado = $('tg-estado'), dono = perfil.papel === 'dono';
+  cartao.hidden = typeof perfil.telegram !== 'boolean';
+  if (dono) cartao.href = '/configuracoes?passo=telegram'; else cartao.removeAttribute('href');
+  cartao.title = dono || perfil.telegram ? '' : tx('Não ligado. Quem liga é o dono, em Pessoas.');
+  estado.textContent = perfil.telegram ? tx('Conectado') : tx('Não conectado');
+  estado.classList.toggle('ok', perfil.telegram === true);
 }
 
-// ---- sobre a pessoa (o dono, o que está no USER.md, pela mesma leitura da Memória) e a semana ----
-async function montarSobre() {
-  if (perfil.papel !== 'dono') return;
-  const r = await fetch('/api/perfil/memoria', { cache: 'no-store' });
-  if (!r.ok) return;
-  const quem = (await r.json()).quem ?? [];
-  $('sobre-lista').replaceChildren(...(quem.length ? quem.slice(0, 3) : [{ texto: tx('Nada anotado ainda. Conte na conversa o que a Revy deve saber.') }]).map(i => {
-    const li = document.createElement('li'); li.textContent = i.texto; return li;
-  }));
-  $('sobre-bloco').hidden = false;
-}
+// ---- a semana ----
 async function montarSemana() {
   const r = await fetch('/api/perfil/semana', { cache: 'no-store' });
   if (!r.ok) return;
@@ -158,13 +148,27 @@ $('tirar-foto').addEventListener('click', async () => {
   catch (e) { msg('cracha-msg', e.message, true); }
 });
 
-// ---- senha ----
-function abrirSenha(aberto) {
-  $('senha-form').hidden = !aberto; $('senha-abrir').setAttribute('aria-expanded', String(aberto)); $('senha-abrir').hidden = aberto;
-  if (aberto) $('s-atual').focus(); else { $('senha-form').reset(); msg('senha-msg', ''); $('senha-abrir').focus(); }
-}
-$('senha-abrir').addEventListener('click', () => abrirSenha(true));
-$('senha-cancelar').addEventListener('click', () => abrirSenha(false));
+// ---- senha: numa janela, por cima da tela ----
+const janela = $('senha-janela'), raiz = document.documentElement;
+let salvandoSenha = false, desceuFora = false;
+$('senha-abrir').addEventListener('click', () => {
+  // A página de trás para de rolar; onde há barra de rolagem, o lugar dela fica guardado, para nada andar.
+  raiz.classList.toggle('com-barra', innerWidth > raiz.clientWidth);
+  raiz.classList.add('janela-aberta');
+  janela.showModal(); $('s-atual').focus();
+});
+$('senha-cancelar').addEventListener('click', () => fecharSenha());
+function fecharSenha() { if (!salvandoSenha) janela.close(); }
+janela.addEventListener('cancel', e => { if (salvandoSenha) e.preventDefault(); });
+// Clique fora fecha, mas só se começou e terminou fora (arrastar texto de dentro para fora não conta).
+janela.addEventListener('pointerdown', e => { desceuFora = e.target === janela; });
+janela.addEventListener('click', e => { if (e.target === janela && desceuFora) fecharSenha(); });
+janela.addEventListener('close', () => {
+  raiz.classList.remove('janela-aberta', 'com-barra');
+  $('senha-form').reset(); msg('senha-msg', '');
+  for (const campo of janela.querySelectorAll('[aria-invalid]')) campo.removeAttribute('aria-invalid');
+  $('senha-abrir').focus({ preventScroll: true });
+});
 // O erro de um campo fica logo embaixo dele; o que não é de um campo só (o servidor recusou) fica no fim do formulário.
 function erroNoCampo(id, texto) {
   $(id).setAttribute('aria-invalid', 'true'); $(id).after($('senha-msg')); msg('senha-msg', texto, true); $(id).focus();
@@ -173,6 +177,7 @@ function erroNoCampo(id, texto) {
 $('senha-form').addEventListener('input', e => { if (e.target.getAttribute('aria-invalid')) { e.target.removeAttribute('aria-invalid'); msg('senha-msg', ''); } });
 $('senha-form').addEventListener('submit', async e => {
   e.preventDefault();
+  if (salvandoSenha) return;
   // Campo vazio: o erro fica no formulário, em português, e não no balão do navegador (que vem na língua dele).
   const campos = [['s-atual', tx('Preencha a senha atual.')], ['s-nova', tx('Preencha a senha nova.')], ['s-conf', tx('Repita a senha nova.')]];
   for (const [id] of campos) $(id).removeAttribute('aria-invalid');
@@ -181,31 +186,30 @@ $('senha-form').addEventListener('submit', async e => {
   const nova = $('s-nova').value;
   if ([...nova].length < perfil.minSenha) return erroNoCampo('s-nova', tx`A senha nova precisa de pelo menos ${perfil.minSenha} letras ou números.`);
   if (nova !== $('s-conf').value) return erroNoCampo('s-conf', tx('As duas senhas novas não são iguais.'));
+  // Até o servidor responder a janela não fecha, para a resposta não se perder.
+  salvandoSenha = true;
   try {
     const r = await pedir('/api/perfil/senha', { atual: $('s-atual').value, nova });
-    $('senha-form').reset(); $('senha-form').hidden = true; $('senha-abrir').hidden = false; $('senha-abrir').setAttribute('aria-expanded', 'false'); $('senha-abrir').focus();
+    janela.close();
     perfil.temSenha = true; mostrarAviso(tx`Senha trocada. Os outros aparelhos saíram da conta. Para entrar, use o usuário ${r.usuario}.`, { ms: 6000 });
   } catch (err) { $('s-conf').after($('senha-msg')); msg('senha-msg', err.message, true); }
+  finally { salvandoSenha = false; }
 });
 
 // O perfil abre do guardado (pegar-rapido.mjs). O nome e a foto novos da rede repintam o cartão, menos com o nome em
-// edição. "Sobre você" e a semana montam com o perfil da rede.
+// edição. A semana monta com o perfil da rede.
 const lerPerfil = async (r) => {
   if (r.status === 401) location.href = '/entrar';
   const p = await r.json();
   if (!r.ok) throw new Error(p.erro);
   return p;
 };
-function montarSecoes() {
-  montarSobre().catch(() => {});
-  montarSemana().catch(() => {});
-}
 await esperarTela(async () => { try {
   const r = await pegarRapido('/api/perfil', async (novo) => {
     try { const p = await lerPerfil(novo); const editando = document.activeElement === $('p-nome'); perfil = editando ? { ...p, nome: perfil.nome } : p; if (!editando) pintar(); definirTecnico(perfil.tecnico === true); } catch { /* fica o que está na tela */ }
   });
   perfil = await lerPerfil(r);
   pintar(); definirTecnico(perfil.tecnico === true);
-  if (!r.guardada) montarSecoes();
-  else r.rede.then(n => (n?.ok ? lerPerfil(n).then(montarSecoes) : null)).catch(() => {});
+  if (!r.guardada) montarSemana().catch(() => {});
+  else r.rede.then(n => (n?.ok ? lerPerfil(n).then(montarSemana) : null)).catch(() => {});
 } catch (e) { $('erro').textContent = e.message || tx('Não foi possível abrir o perfil.'); $('erro').hidden = false; } });

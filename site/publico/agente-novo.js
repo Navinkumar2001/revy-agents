@@ -1,7 +1,7 @@
 // Tela Novo agente: o personagem grande à esquerda e, à direita, dois passos na mesma grade (personagem e trabalho; contas e raciocínio).
 import { locale, tx } from './idioma.mjs';
 import { NOMES_DOS_PERSONAGENS, avisoDoModelo, dadosDoNovo, inicialDoModelo, limiteInstrucoes, moldesDoNovo, nomeDoTipo, pastilhaDaConta, primeiraFrase, textoDoMolde } from '/agente-form.mjs';
-import { escapar } from '/personagens.mjs';
+import { escapar, mostrarPersonagem } from '/personagens.mjs';
 import { nomeDaConta, nomeDoApp } from '/nomes-contas.mjs';
 import { NOMES_DO_ESFORCO, iconeDoModelo } from '/seletor-modelo.mjs';
 import { familiaDoModelo, maiuscula } from '/chat-forma.mjs';
@@ -50,6 +50,8 @@ const radio = (valor, rotulo, dentro, extra = '') => `<button type="button" role
 
 $('elenco').innerHTML = elenco.map((p) => radio(p, NOMES_DOS_PERSONAGENS[p] ?? p, rosto(p))).join('');
 $('moldes-abrir').hidden = !moldes.length;
+// O desenho grande já vem pedido quando o ponteiro ou o foco chega no rosto: no clique ele costuma estar pronto.
+for (const sinal of ['pointerover', 'focusin']) $('elenco').addEventListener(sinal, (ev) => { const p = ev.target.closest('button')?.dataset.v; if (p) new Image().src = `/personagens/${p}.png`; });
 $('moldes').innerHTML = moldes.map((m, i) => `<button type="button" class="an-molde" data-m="${i}">${rosto(m.personagem)}${escapar(m.nome)}</button>`).join('');
 
 function marcar(grupo, valor) {
@@ -63,7 +65,7 @@ function semNome(falta) {
 function pintarCena() {
   if (naCena !== e.personagem) {
     $('cena').classList.remove(`cor-${naCena}`); $('cena').classList.add(`cor-${e.personagem}`);
-    $('boneco').src = `/personagens/${e.personagem}.png`;
+    mostrarPersonagem($('boneco'), e.personagem);
     if (naCena) { $('boneco').classList.remove('pula'); void $('boneco').offsetWidth; $('boneco').classList.add('pula'); }
     naCena = e.personagem;
   }

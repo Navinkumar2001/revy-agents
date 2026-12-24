@@ -1,7 +1,7 @@
 // Texto e estado do cartão de limite (limites-cartao.mjs), sem DOM: o teste confere o que a tela escreve.
 
 import { tx } from './idioma.mjs';
-export const NOME_DA_JANELA = { sessao: tx('Sessão de 5h'), semana: tx('Semana'), mes: tx('Mês') };
+export const NOME_DA_JANELA = { sessao: tx('5 horas'), semana: tx('Semana'), mes: tx('Mês') };
 
 // Quanto falta até `alvo`: "4h 51m", "5d 14h", "12m", "menos de 1m". Duas unidades no máximo, a maior primeiro.
 export function tempoAte(alvo, agora = Date.now()) {
@@ -47,10 +47,6 @@ export function linhaDaJanela(janela, agora = Date.now()) {
   const renova = janela?.renovaEm == null ? '' : falta === 'menos de 1m' ? tx('Renova em menos de 1m') : tx`Renova em ${falta}`;
   return { nome, pct, usado: gasto, estado: estadoDoRestante(pct), renova, rotulo: tx`${nome}: ${gasto}% usado.${renova ? ` ${renova}.` : ''}` };
 }
-
-// O nome que a tela mostra do provedor: o Claude é o que a pessoa conhece; o plano de outros modelos ("OpenCode Go")
-// só aparece com os detalhes técnicos ligados.
-export const nomeDoProvedor = (p, tecnico) => (p?.id === 'claude' || tecnico ? p?.nome : tx('Outros modelos'));
 
 // Leitura velha: mais de 30 min, nenhuma leitura, ou alguma janela que renovou depois dela. O cartão relê sozinho ao abrir.
 export const VELHA_MS = 30 * 60_000;

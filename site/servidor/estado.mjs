@@ -502,7 +502,7 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
   const agente = foraDoAr ? ['problema', 'Fora do ar. Se não voltar em alguns minutos, reinicie a Revy.']
     : instavel ? ['atencao', 'Iniciando ou instável. Se continuar assim, reinicie a Revy.']
     // De pé, mas sem chave que o gateway use: o Telegram e as rotinas não têm modelo para responder.
-    : !provedoresConectados(ambiente).length ? ['atencao', 'Falta a chave do DeepSeek: o Telegram e as rotinas não respondem sem ela.']
+    : !provedoresConectados(ambiente).length ? ['atencao', 'Falta a chave do OpenCode: o Telegram e as rotinas não respondem sem ela.']
     : ['ok', 'Respondendo'];
   // A consulta só lista o que está falhando: sem falha não prova conexão viva, por isso o texto não diz "Conectado".
   // Com o agente fora do ar ou instável, nem isso dá para dizer.

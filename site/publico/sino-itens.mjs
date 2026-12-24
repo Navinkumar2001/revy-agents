@@ -190,7 +190,7 @@ export function itemDaPendenciaDeProspeccao(p, { agentes = {}, agora = Date.now(
 
 // ---------- configuração pendente (/api/configuracoes) ----------
 // Só o dono recebe. Some quando os obrigatórios ficam prontos; dispensado, volta no próximo login (a versão é a sessão).
-const NOME_DO_PASSO = { claude: tx('o Claude'), deepseek: tx('o DeepSeek'), composio: tx('a Composio'), github: tx('o GitHub') };
+const NOME_DO_PASSO = { claude: tx('o Claude'), deepseek: tx('o OpenCode'), composio: tx('a Composio'), github: tx('o GitHub') };
 const emLista = (l) => (l.length < 2 ? l.join('') : tx`${l.slice(0, -1).join(', ')} e ${l.at(-1)}`);
 export function itemDaConfiguracao({ prontos, total, faltam, sessao }) {
   const nomes = faltam.map((k) => NOME_DO_PASSO[k] ?? k);

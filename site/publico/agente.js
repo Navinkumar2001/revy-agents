@@ -2,7 +2,7 @@
 // personagem, modelo, rotinas, pessoas), cada coisa numa janela. O desenho e as medidas: DESIGN.md, "Configurar agente".
 import { locale, tx, txHtml } from './idioma.mjs';
 import { NOMES_DOS_PERSONAGENS, limiteInstrucoes, pastilhaDaConta } from '/agente-form.mjs';
-import { escapar } from '/personagens.mjs';
+import { escapar, mostrarPersonagem } from '/personagens.mjs';
 import { nomeDaConta } from '/nomes-contas.mjs';
 import { pegar, pegarGuardado, enviar } from '/agente-api.mjs';
 import { csrfDaRede } from '/pegar-rapido.mjs';
@@ -115,7 +115,7 @@ function pintarCena() {
   const p = g.valor('personagem');
   if (naCena === p) return;
   $('cena').classList.remove(`cor-${naCena}`); $('cena').classList.add(`cor-${p}`);
-  $('boneco').src = `/personagens/${encodeURIComponent(p)}.png`;
+  mostrarPersonagem($('boneco'), p);
   if (naCena) { $('boneco').classList.remove('pula'); void $('boneco').offsetWidth; $('boneco').classList.add('pula'); }
   naCena = p;
   marcarOpcao(elenco, p);
