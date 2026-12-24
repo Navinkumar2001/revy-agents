@@ -14,7 +14,7 @@ import { traduzirFrase } from './idioma.mjs';
 
 const ficha = (nome, extra = {}) => ({ nome, personagem: 'ideias', faz: '', instrucoes: '', contas: [], ...extra });
 async function pasta(t) {
-  const raiz = await mkdtemp(join(tmpdir(), 'acesso-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'acesso-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(join(raiz, 'config/pessoas.json'), JSON.stringify({ ana: { dono: true, numero: '+5551999990000', telegram: { id: 7 } }, bia: {} }));
   await writeFile(join(raiz, 'config/agentes.json'), JSON.stringify({ agentes: { zelador: ficha('Zelador', { telegram: { usuario: 'zelador_bot', id: 99 } }), corredor: ficha('Corredor', { whatsapp: true }), fabrica: ficha('Fábrica', { esteira: {} }) } }));

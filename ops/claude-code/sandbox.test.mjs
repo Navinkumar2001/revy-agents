@@ -15,7 +15,7 @@ test("há caixa só no Linux em que o bwrap sobe de verdade e o socat existe", (
 });
 
 test("node dentro da home: só a pasta da versão volta a aparecer na caixa, nunca uma pasta maior", (t) => {
-  const casa = mkdtempSync(join(tmpdir(), "casa-")); t.after(() => rmSync(casa, { recursive: true, force: true }));
+  const casa = mkdtempSync(join(tmpdir(), "casa-")); t.after(() => rmSync(casa, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const por = (rel) => { const f = join(casa, rel); mkdirSync(join(f, ".."), { recursive: true }); writeFileSync(f, ""); return nodeDaHome({ node: f, casa }); };
   assert.ok(por(".nvm/versions/node/v24.1.0/bin/node").endsWith("v24.1.0"));
   for (const rel of ["bin/node", ".local/bin/node", "node"]) assert.equal(por(rel), null, rel);
@@ -24,7 +24,7 @@ test("node dentro da home: só a pasta da versão volta a aparecer na caixa, nun
 });
 
 test("sobra da caixa: sai o que ela criou, fica o que o git já tem, o que tem conteúdo e o que é do agente", (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "sobras-")); t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const cwd = mkdtempSync(join(tmpdir(), "sobras-")); t.after(() => rmSync(cwd, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const por = (nome, texto = "") => writeFileSync(join(cwd, nome), texto);
   const rascunho = () => { mkdirSync(join(cwd, ".claude/.cc-writes/x"), { recursive: true }); por(".claude/.cc-writes/x/y", "meio escrito"); por(".claude/loop.md"); mkdirSync(join(cwd, ".claude/agents")); };
   for (const n of ["HEAD", ".bashrc", ".gitmodules", ".nojekyll", ".profile"]) por(n);

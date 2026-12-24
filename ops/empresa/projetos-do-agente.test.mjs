@@ -15,7 +15,7 @@ const ficha = (nome, extra = {}) => ({ nome, personagem: "ideias", faz: "", inst
 const DADOS = { descricao: "", icone: "", cor: "#112233", colaboradores: [], instrucoes: "" };
 async function pasta(t, projetos = ["Obra", "Loja", "Horta"]) {
   const raiz = await mkdtemp(join(tmpdir(), "proj-ag-"));
-  t.after(() => rm(raiz, { recursive: true, force: true }));
+  t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, "config"), { recursive: true });
   await writeFile(join(raiz, "config/pessoas.json"), JSON.stringify({ ana: { dono: true }, bia: {}, caio: {} }));
   await writeFile(join(raiz, "config/agentes.json"), JSON.stringify({ agentes: { zelador: ficha("Zelador"), corredor: ficha("Corredor"), constructor: ficha("Construtor"), fabrica: ficha("Fábrica", { esteira: {} }) } }));

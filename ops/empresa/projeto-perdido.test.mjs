@@ -15,7 +15,7 @@ import { cuidarDasSessoes, decidir } from "../canal/sessoes.mjs";
 const T = Date.UTC(2026, 9, 24, 15), CONVERSA = "3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 function pasta(t) {
   const raiz = mkdtempSync(join(tmpdir(), "perdido-"));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(raiz, "config"), { recursive: true });
   writeFileSync(join(raiz, "config/pessoas.json"), JSON.stringify({ ana: { dono: true } }));
   const ficha = (nome, extra = {}) => ({ nome, personagem: "ideias", faz: "", instrucoes: "", contas: [], ...extra });
@@ -102,7 +102,7 @@ test("resumo de outra conversa: quem tem lista não recebe", (t) => {
 
 test("Telegram e WhatsApp: a sessão de antes recomeça uma vez, a de depois e a dos outros agentes seguem", async (t) => {
   const raiz = pasta(t), estado = mkdtempSync(join(tmpdir(), "perdido-estado-"));
-  t.after(() => rmSync(estado, { recursive: true, force: true }));
+  t.after(() => rmSync(estado, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const e of ["ana", "ana--zelador", "ana--corredor"]) { mkdirSync(join(estado, "agents", e, "agent"), { recursive: true }); writeFileSync(join(estado, "agents", e, "agent", "openclaw-agent.sqlite"), ""); }
   const comecou = { "agent:ana--zelador:telegram:direct:1": T - 100, "agent:ana--zelador:whatsapp:direct:+5511999990000": undefined, "agent:ana--corredor:telegram:direct:1": T - 100, "agent:ana:telegram:direct:1": T - 100 };
   const lerSessoes = (arq) => Object.keys(comecou).filter((c) => arq.includes(join("agents", c.split(":")[1], "agent"))).map((chave) => ({ chave, sessionId: "s", lastInteractionAt: T, totalTokens: 10, temMensagemDepoisDoReset: true, comecou: comecou[chave] }));

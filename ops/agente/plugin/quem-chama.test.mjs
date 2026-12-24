@@ -17,7 +17,7 @@ const ctx = { agentId: "ana--zelador", sessionKey: `agent:ana--zelador:explicit:
 
 function rodar(t, chamadas, preparar = () => {}) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-selo-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const p of ["config", "estado-perfil"]) mkdirSync(join(ws, p), { recursive: true });
   writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ ana: { dono: true } }));
   writeFileSync(join(ws, "config", "agentes.json"), JSON.stringify({ agentes: { zelador: { nome: "Zelador", personagem: "ideias", contas: [] } } }));

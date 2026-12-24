@@ -82,7 +82,7 @@ test("slugDoRemote: apelido de host do ssh, porta 443 e credencial na URL; camin
 });
 test("ehOBrain: o remoto do workspace por apelido de ssh também é o brain", (t) => {
   const raiz = mkdtempSync(join(tmpdir(), "brain-remoto-")), antes = process.env.BRAIN_RAIZ;
-  t.after(() => { if (antes === undefined) delete process.env.BRAIN_RAIZ; else process.env.BRAIN_RAIZ = antes; definirBrain(); rmSync(raiz, { recursive: true, force: true }); });
+  t.after(() => { if (antes === undefined) delete process.env.BRAIN_RAIZ; else process.env.BRAIN_RAIZ = antes; definirBrain(); rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); });
   const git = (...a) => assert.equal(spawnSync("git", ["-C", raiz, ...a]).status, 0);
   git("init", "-q"); git("remote", "add", "origin", "git@github-zq:zq-dono/zq-brain.git");
   process.env.BRAIN_RAIZ = raiz;

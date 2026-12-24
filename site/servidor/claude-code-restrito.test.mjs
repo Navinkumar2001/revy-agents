@@ -102,7 +102,7 @@ test('o que ele grava fora do que vê fica fora do commit, e a resposta diz', as
 test('o que a caixa deixa vazio na worktree não vira commit nem aviso, no brain e em outro repo', async (t) => {
   const { raiz, reposDir, enviar } = montar(t, { rodar: (o) => {
     for (const n of ['HEAD', '.bashrc', '.gitconfig', '.gitmodules', '.mcp.json', '.profile', '.zshrc']) writeFileSync(join(o.cwd, n), '');
-    rmSync(join(o.cwd, '.git'), { recursive: true, force: true }); grava(o.cwd, '.git/config', 'nada que preste');
+    rmSync(join(o.cwd, '.git'), { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); grava(o.cwd, '.git/config', 'nada que preste');
     grava(o.cwd, '.claude/.cc-writes/x', 'meio'); grava(o.cwd, '.claude/loop.md', ''); grava(o.cwd, '.git.claude-sandbox-quarantine-c4e60b7893dc', 'x'); // no Linux, ela também troca o .git que não reconhece
     grava(o.cwd, existsSync(join(o.cwd, 'Projects')) ? 'Projects/obra/nota.md' : 'nota.md', 'ok\n');
   } });

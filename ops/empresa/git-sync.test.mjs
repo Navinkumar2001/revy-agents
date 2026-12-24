@@ -454,5 +454,5 @@ test("o brain tem cópia no GitHub? Na dúvida (apelido de ssh) vale que tem; pa
       assert.equal(brainNoGithub(raiz), tem, url);
       git(raiz, "remote", "remove", "origin");
     }
-  } finally { rmSync(raiz, { recursive: true, force: true }); }
+  } finally { rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });

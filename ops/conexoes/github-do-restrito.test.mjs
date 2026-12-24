@@ -87,7 +87,7 @@ test("rotina com fonte no GitHub de agente restrito: a fonte não é lida e o qu
 test("rotina de evento no Claude Code de agente restrito não roda: ela usa o login do GitHub do servidor", async (t) => {
   const cron = (id, agente) => ({ id, pessoa: "ana", agente, nome: id, pedido: "revisar", enviaPara: [], ligada: true, gatilho: { tipo: "github", alvo: "prs", consulta: "is:open" }, executor: { tipo: "claude-code", conta: "pessoal", repo: "acme/app" } });
   const raiz = pasta(t, { crons: [cron("fechada", "zelador")] }), repos = mkdtempSync(join(tmpdir(), "sem-gh-repos-"));
-  t.after(() => rmSync(repos, { recursive: true, force: true }));
+  t.after(() => rmSync(repos, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   definirAcesso(raiz, "zelador", ["obra"]);
   const fila = filaEmMemoria(), comandos = [];
   await fila.registrar("fechada", [PR], { estado: "fila", agora: T });

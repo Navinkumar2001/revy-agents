@@ -203,7 +203,7 @@ for (const [nome, planta] of Object.entries(PLANTADOS)) test(`.git plantado (${n
   const { tmp, raiz, c, preparar, comandos } = tudo(t), p = await preparar(), dot = join(p.cwd, ".git"), aviso = join(tmp, "aviso"), gitdir = p.estado.gitdir;
   const armado = repoArmado(join(tmp, "armado"), aviso), foto = () => arquivos(armado).sort().map((f) => `${f}:${readFileSync(join(armado, f), "utf8")}`);
   git(join(tmp, "armado"), "status"); assert.ok(existsSync(aviso), "o repositório de teste está mesmo armado"); rmSync(aviso);
-  const antes = foto(), planto = () => { rmSync(dot, { recursive: true, force: true }); planta(dot, armado, gitdir); };
+  const antes = foto(), planto = () => { rmSync(dot, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); planta(dot, armado, gitdir); };
   const vazio = () => { assert.deepEqual(readdirSync(p.cwd).filter((n) => n.startsWith(".git") && n !== ".gitignore"), [".git"]); assert.deepEqual(readdirSync(dot).sort(), ["HEAD", "config", "objects", "refs"]); assert.equal(lstatSync(dot).isSymbolicLink(), false); };
   comandos.length = 0;
   grava(p.cwd, "Projects/obra/x.md", "x\n"); planto();
@@ -220,7 +220,7 @@ for (const [nome, planta] of Object.entries(PLANTADOS)) test(`.git plantado (${n
 test("parada há 7 dias: o que ele podia gravar fica na branch, a worktree sai e volta recortada", async (t) => {
   const { raiz, c, preparar, avancarRelogio } = tudo(t), p = await preparar();
   grava(p.cwd, "Projects/obra/meio.md", "x\n"); grava(p.cwd, "Projects/loja/meio.md", "x\n");
-  rmSync(join(p.cwd, ".git"), { recursive: true, force: true }); // cortada no meio, sem .git
+  rmSync(join(p.cwd, ".git"), { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); // cortada no meio, sem .git
   avancarRelogio(8 * DIA);
   assert.deepEqual(await c.limparParadas(), [p.cwd]); assert.equal(existsSync(p.cwd), false);
   const daBranch = git(raiz, "ls-tree", "-r", "--name-only", p.branch).split("\n");
