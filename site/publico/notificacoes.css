@@ -126,7 +126,7 @@
 :root:not([data-theme=light]) .notif-rosto{background:color-mix(in srgb,var(--c) 58%,var(--surface));color:var(--text)}
 .notif-rosto.cor-revy{--c:#2B2B2B}.notif-rosto.cor-trabalho{--c:#B44A12}.notif-rosto.cor-divulgacao{--c:#5A2CA0}.notif-rosto.cor-financas{--c:#1B6A3F}
 .notif-rosto.cor-agenda{--c:#A05208}.notif-rosto.cor-vendas{--c:#2F7034}.notif-rosto.cor-atendimento{--c:#1F4FA8}.notif-rosto.cor-carreira{--c:#2A3F86}
-.notif-rosto.cor-prospeccao{--c:#7C2C8C}.notif-rosto.cor-ideias{--c:#7D5A00}.notif-rosto.cor-rotina{--c:#1F4FA8}.notif-rosto.cor-pessoa{--c:#8A8A8A}
+.notif-rosto.cor-prospeccao{--c:#7C2C8C}.notif-rosto.cor-ideias{--c:#7D5A00}.notif-rosto.cor-saude{--c:#3F6212}.notif-rosto.cor-professor{--c:#8F1D1D}.notif-rosto.cor-advogado{--c:#4A0F20}.notif-rosto.cor-medico{--c:#2B7A9B}.notif-rosto.cor-chef{--c:#8A5A2B}.notif-rosto.cor-viagem{--c:#0E6E73}.notif-rosto.cor-designer{--c:#A3285F}.notif-rosto.cor-dados{--c:#8F6400}.notif-rosto.cor-economias{--c:#1D3FB8}.notif-rosto.cor-rotina{--c:#1F4FA8}.notif-rosto.cor-pessoa{--c:#8A8A8A}
 :root:not([data-theme=light]) .notif-rosto.cor-revy{background:#3A3A3A}
 /* Aviso de agente: o rosto do personagem dentro do mesmo círculo, com a cor dele por trás. */
 .notif-rosto.com-foto{overflow:hidden}.notif-rosto.com-foto img{width:100%;height:100%;object-fit:cover;display:block}

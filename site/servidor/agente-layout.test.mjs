@@ -598,7 +598,7 @@ test('Novo: escolher personagem, escrever e criar manda o texto inteiro, a prime
   await p.locator('#form').waitFor();
   assert.equal(await p.locator('h1').textContent(), 'Novo agente');
   assert.equal(await p.locator('a[aria-current=page]').getAttribute('data-s'), 'equipe');
-  assert.equal(await p.locator('#elenco [role=radio]').count(), 9);
+  assert.equal(await p.locator('#elenco [role=radio]').count(), 18);
   assert.equal(await p.locator('#elenco [data-v=revy]').count(), 0, 'a Revy é sempre o agente principal');
   await p.locator('#elenco [data-v=vendas]').click();
   assert.match(await p.locator('#boneco').getAttribute('src'), /vendas\.png$/);

@@ -5,6 +5,7 @@
 /* A cor de cada personagem, escura o bastante para texto branco (4,5:1 ou mais). */
 .cor-voce{--c:#D4D4D4}.cor-revy{--c:#2B2B2B}.cor-trabalho{--c:#B44A12}.cor-divulgacao{--c:#5A2CA0}.cor-financas{--c:#1B6A3F}
 .cor-agenda{--c:#A05208}.cor-vendas{--c:#2F7034}.cor-atendimento{--c:#1F4FA8}.cor-carreira{--c:#2A3F86}.cor-prospeccao{--c:#7C2C8C}.cor-ideias{--c:#7D5A00}
+.cor-saude{--c:#3F6212}.cor-professor{--c:#8F1D1D}.cor-advogado{--c:#4A0F20}.cor-medico{--c:#2B7A9B}.cor-chef{--c:#8A5A2B}.cor-viagem{--c:#0E6E73}.cor-designer{--c:#A3285F}.cor-dados{--c:#8F6400}.cor-economias{--c:#1D3FB8}
 
 /* Caderno aberto: a capa em volta, as duas páginas dentro, as folhas de baixo aparecendo na direita. */
 .caderno{--folhas:2;position:relative;z-index:1;padding:12px calc(13px + var(--folhas)*2px) 17px 12px;border-radius:20px;background:var(--c);outline:0;box-shadow:0 -14px 30px -18px rgba(0,0,0,.4),0 30px 60px -28px rgba(0,0,0,.45)}

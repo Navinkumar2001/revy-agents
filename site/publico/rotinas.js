@@ -12,7 +12,7 @@ const NS = 'http://www.w3.org/2000/svg';
 const MINUTO = 60000;
 const CABEM = 6; // cartões por dia na Semana; acima disso, 5 e "+N"
 const ROSTOS = 4; // rostos por dia no Mês; acima disso, 3 e "+N"
-const PERSONAGENS = ['revy', 'trabalho', 'divulgacao', 'financas', 'agenda', 'vendas', 'atendimento', 'carreira', 'prospeccao', 'ideias'];
+const PERSONAGENS = ['revy', 'trabalho', 'divulgacao', 'financas', 'agenda', 'vendas', 'atendimento', 'carreira', 'prospeccao', 'ideias', 'saude', 'professor', 'advogado', 'medico', 'chef', 'viagem', 'designer', 'dados', 'economias'];
 const MARCA = { ok: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', falha: '<path d="M6 6l12 12M18 6 6 18"/>', alerta: '<path d="M12 5v8M12 18.5v.01"/>' };
 
 let dados = null, csrf = null, desvio = 0, lendo = false, salvando = false;

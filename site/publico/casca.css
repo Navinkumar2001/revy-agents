@@ -79,6 +79,7 @@
 .sb-av img{display:block;width:100%;height:100%;object-fit:cover}
 .sb .cor-revy{--c:#2B2B2B}.sb .cor-trabalho{--c:#B44A12}.sb .cor-divulgacao{--c:#5A2CA0}.sb .cor-financas{--c:#1B6A3F}.sb .cor-agenda{--c:#A05208}
 .sb .cor-vendas{--c:#2F7034}.sb .cor-atendimento{--c:#1F4FA8}.sb .cor-carreira{--c:#2A3F86}.sb .cor-prospeccao{--c:#7C2C8C}.sb .cor-ideias{--c:#7D5A00}
+.sb .cor-saude{--c:#3F6212}.sb .cor-professor{--c:#8F1D1D}.sb .cor-advogado{--c:#4A0F20}.sb .cor-medico{--c:#2B7A9B}.sb .cor-chef{--c:#8A5A2B}.sb .cor-viagem{--c:#0E6E73}.sb .cor-designer{--c:#A3285F}.sb .cor-dados{--c:#8F6400}.sb .cor-economias{--c:#1D3FB8}
 /* Age sozinho: um triângulo pequeno, a única cor de alerta da barra. */
 .sb-so{flex:none;width:1.2em;height:1.2em;margin-right:.6em;color:var(--perigo-txt)}
 .sb-so svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
