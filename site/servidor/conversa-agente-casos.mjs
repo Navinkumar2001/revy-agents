@@ -5824,6 +5824,20 @@ test('opção "Sim" de uma pergunta não aprova o pedido que espera na conversa:
   assert.deepEqual(r.erros, []);
 });
 
+test('agente que prospecta: a opção de aprovar pelo chat não vira botão, nem com vírgula ou como objeto; o resto do cartão responde', { ...sem, timeout: 60_000 }, async (t) => {
+  const bloco = `\`\`\`opcoes\n${JSON.stringify({ pergunta: 'Como seguimos?', opcoes: ['Aprovo, pode seguir', { label: 'Aprovar assim' }, 'Mudar cidades, só as do sul'], varias: true })}\n\`\`\``;
+  // O módulo de verdade pede o banco: aqui só o tipo do agente chega como o servidor o diria.
+  const preparar = (p) => p.route((u) => u.pathname === '/api/agentes', async (rota) => {
+    const resposta = await rota.fetch(), corpo = await resposta.json();
+    await rota.fulfill({ response: resposta, json: { ...corpo, agentes: corpo.agentes.map((a) => (a.id === 'zq-perguntas-9' ? { ...a, tipo: 'prospeccao' } : a)) } });
+  });
+  const r = await abrirPerguntas(t, 'claude-code', [bloco], { preparar });
+  assert.deepEqual(await r.p.locator('#conversa .cv-perg-txt').allTextContents(), ['Mudar cidades, só as do sul']);
+  await r.opcao('Mudar cidades').click();
+  await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'feito' }).waitFor();
+  assert.deepEqual(r.textos('/api/claude-code/mensagem'), ['Mudar cidades, só as do sul']);
+});
+
 // Com os cartões longe um do outro, se cada clique levasse ao fim, o dono teria de voltar tudo para achar o próximo.
 test('perguntas abertas: com outra aberta na mesma fala, responder não rola a conversa nem a resposta ao vivo a puxa; respondida a última, vai ao fim', { ...sem, timeout: 120_000 }, async (t) => {
   const linhas = (n, nome) => Array.from({ length: n }, (_, i) => `${nome} ${i + 1}, com o motivo de cada escolha.`).join('\n\n');
