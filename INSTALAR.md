@@ -5,7 +5,7 @@
 Este arquivo é para um agente de código (Claude Code, Codex ou parecido) seguir no computador de outra pessoa.
 Siga as seções na ordem. Cada passo diz o que rodar, o que a saída quer dizer e onde parar para a pessoa agir.
 
-Nos comandos, `<motor>` é a pasta do clone (`revy`) e `<workspace>` é a pasta dos dados (`~/brain`, se ninguém
+Nos comandos, `<motor>` é a pasta do clone (`revy-agents`) e `<workspace>` é a pasta dos dados (`~/brain`, se ninguém
 escolheu outra). Rode tudo de dentro de `<motor>`.
 
 ## Antes de começar: regras

@@ -6,7 +6,7 @@ This file is for a code agent (Claude Code, Codex or similar) to follow on someo
 Follow the sections in order. Each step says what to run, what the output means and where to stop so the person can act.
 The easiest way to try Revy is Docker: see [docker.md](docker.md). This guide installs it straight on the machine.
 
-In the commands, `<motor>` is the folder of the clone (`revy`) and `<workspace>` is the data folder (`~/brain`, if
+In the commands, `<motor>` is the folder of the clone (`revy-agents`) and `<workspace>` is the data folder (`~/brain`, if
 nobody chose another). Run everything from inside `<motor>`. The installer prints in the installation's
 language, English unless `REVY_IDIOMA=pt`; the messages quoted here are the English ones. Commands and options keep their
 Portuguese names (`senha` is password, `atualizar` is update), and so does the output of `diagnostico.mjs`.
