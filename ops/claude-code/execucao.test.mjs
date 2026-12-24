@@ -1266,6 +1266,22 @@ test('entradaAberta: o eco casa pelo texto; eco que não é de nenhuma mandada n
   assert.deepEqual(lidas, ['id-2', 'id-1']);
 });
 
+test('entradaAberta: as que esperavam juntas no fim do turno voltam num eco só, e todas contam como lidas', async (t) => {
+  const dir = pasta(t), lidas = [];
+  let controle;
+  const eco = (texto) => ({ escrever: linha({ type: 'user', message: { role: 'user', content: texto }, isReplay: true }) });
+  const fim = linha({ type: 'result', subtype: 'success', is_error: false, result: 'Primeira.', session_id: 's', queued_turn_count: 1 });
+  // Respostas de dois cartões de pergunta, com linha em branco dentro, e uma terceira que ficou para depois.
+  const [a, b, c] = ['> Qual cor?\n\nverde', '> Quais textos?\n\n1, 2 e 3\n4 e 5', 'mais uma'];
+  const roteiro = [{ esperarStdin: 'user' }, { escrever: fim }, eco(`${a}\n${b}`), { escrever: linha({ type: 'assistant', message: { id: 'b', content: [{ type: 'text', text: 'Segunda.' }] } }) }, { escrever: fimOk }];
+  const p = rodar({ bin: process.execPath, binArgs: [FALSO], cwd: dir, texto: 'pedido', sessao: 's', primeira: true, settings: {}, temSystemdRun: false, entradaAberta: true,
+    env: { FALSO_CLAUDE: JSON.stringify({ roteiro }) }, aoControle: (x) => { controle = x; }, aoLida: (id) => lidas.push(id) });
+  controle.enviar(a, 'id-1'); controle.enviar(b, 'id-2'); controle.enviar(c, 'id-3');
+  const r = await p;
+  assert.deepEqual(lidas, ['id-1', 'id-2'], 'a terceira segue como não lida');
+  assert.equal(r.semResposta, undefined);
+});
+
 // --- turno respondido com o processo ainda vivo (21 dez: a suíte em segundo plano segurou o claude até o tempoMax) ---
 const chat = (dir, extra) => ({ bin: process.execPath, binArgs: [FALSO], cwd: dir, texto: 'pedido', sessao: 's', primeira: true, settings: {}, temSystemdRun: false, entradaAberta: true, ...extra });
 const respondeu = [{ esperarStdin: 'user' }, { escrever: linha({ type: 'assistant', message: { id: 'a', content: [{ type: 'text', text: 'Pronto.' }] } }) },
