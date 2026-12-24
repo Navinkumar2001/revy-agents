@@ -68,7 +68,8 @@ async function abrirPainel(t, srv) {
   // Cada documento que abre nesta aba entra na conta, mesmo o que recarrega logo em seguida.
   await ctx.addInitScript(() => { sessionStorage.setItem('cargas', Number(sessionStorage.getItem('cargas') || 0) + 1); });
   const p = await ctx.newPage(), erros = [];
-  p.on('pageerror', (e) => erros.push(e.message));
+  // "Transition was aborted/skipped…": o Chrome desistiu da animação entre duas telas; a tela abriu, e não é erro nosso.
+  p.on('pageerror', (e) => { if (!/^Transition was /.test(e.message)) erros.push(e.message); });
   await p.goto(srv.url + '/');
   await p.waitForFunction(() => navigator.serviceWorker.controller);
   await p.locator('.sb-ag[data-id="nut"]').waitFor();
