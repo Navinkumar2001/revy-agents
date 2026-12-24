@@ -1,4 +1,5 @@
-// Regras do modo B que não dependem do Electron nem do disco, para testar com node --test.
+// Regras do modo B que não dependem do Electron, para testar com node --test.
+import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join, win32 } from "node:path";
 import { bashDoMinGit } from "./caminhos.mjs";
 
@@ -44,6 +45,11 @@ export function comandoDoServico(nome, { node, motor, workspace }) {
   return [node, [join(motor, "ops", "operacao", "servico.mjs"), "rodar", nome, "--raiz", workspace]];
 }
 
+// O PATH sem as pastas de outro Unix para Windows (o Git com "Unix tools", MSYS2, Cygwin). As ferramentas de lá usam outra versão
+// da mesma DLL e morrem quando o bash do app as chama: o cygpath de fora calava o gateway inteiro (24 dez 2026).
+const DLL_DO_UNIX = ["msys-2.0.dll", "cygwin1.dll"];
+export const semOutroUnix = (path, existe = existsSync) => path.split(";").filter((p) => !DLL_DO_UNIX.some((d) => existe(win32.join(p.replaceAll('"', ""), d)))).join(";");
+
 // O ambiente dos filhos. O app roda como Node (ELECTRON_RUN_AS_NODE) e a cópia dele chamada node.exe vem antes de
 // tudo no PATH, junto com o git e o bash do MinGit. Nada de BRAIN_RAIZ/BRAIN_PERFIL de fora: o workspace é o do app.
 // `gh`, `ghConfig`, `navegadores` (Desenvolvedor): o gh que o app baixa, o login dele e o Chromium do QA, na pasta de dados.
@@ -56,7 +62,7 @@ export function ambienteDosServicos(base, { node, motor, workspace, mingit, runt
   for (const k of chaves) delete env[k];
   const bash = bashDoMinGit(mingit);
   // O Path é do Windows (";"): a pasta do node.exe pelo dirname do Windows, que também entende "/".
-  env.Path = [win32.dirname(node), bin, gh, join(mingit, "cmd"), join(mingit, "usr", "bin"), atual].filter(Boolean).join(";");
+  env.Path = [win32.dirname(node), bin, gh, join(mingit, "cmd"), join(mingit, "usr", "bin"), semOutroUnix(atual)].filter(Boolean).join(";");
   return {
     ...env,
     ELECTRON_RUN_AS_NODE: "1",
