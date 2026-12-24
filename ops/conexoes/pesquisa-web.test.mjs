@@ -136,7 +136,7 @@ test("cliente: limite, erro do provedor, prazo, redirect e resposta gigante vira
 });
 
 test("o processo MCP: lista as tools e recusa o segredo do .env do workspace e o endereço da máquina", async (t) => {
-  const raiz = mkdtempSync(join(tmpdir(), "pesquisa-")); t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  const raiz = mkdtempSync(join(tmpdir(), "pesquisa-")); t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   writeFileSync(join(raiz, ".env"), "ALGUMA_TOKEN=abc-valor-do-env-99\n");
   const { BRAIN_WORKSPACE: _, ...ambiente } = process.env;
   const filho = spawn(process.execPath, [fileURLToPath(new URL("./pesquisa-web-mcp.mjs", import.meta.url))], { env: { ...ambiente, BRAIN_RAIZ: raiz }, stdio: ["pipe", "pipe", "inherit"] });

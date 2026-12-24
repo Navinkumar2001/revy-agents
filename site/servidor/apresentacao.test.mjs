@@ -232,7 +232,7 @@ test('criar com modelo "secretaria" deixa a proposta "Resumo da manhã, seg-sex 
 });
 
 test('a primeira fala do agente novo é pedida no idioma da pessoa', async t => {
-  const raiz = await mkdtemp(join(tmpdir(), 'apresenta-en-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'apresenta-en-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config', 'perfis'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, zoe: {} }));
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { horta: { nome: 'Horta', personagem: 'financas', contas: [], faz: 'Rega', instrucoes: '', criadoEm: '2026-12-12T10:00:00.000Z' } } }));

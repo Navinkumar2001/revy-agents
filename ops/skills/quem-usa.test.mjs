@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { barrarSkill, definirQuemUsa, lerQuemUsa, semAsSkills, skillDoCaminho, skillsForaDoAgente } from "./quem-usa.mjs";
 import { contextoExtra } from "../agente/contexto.mjs";
 
-const pasta = async (t) => { const r = await mkdtemp(join(tmpdir(), "quem-")); t.after(() => rm(r, { recursive: true, force: true })); return r; };
+const pasta = async (t) => { const r = await mkdtemp(join(tmpdir(), "quem-")); t.after(() => rm(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); return r; };
 const INDICE = "| Skill | Quando |\n|---|---|\n| `ata` | ata |\n| `post` | post |\n";
 
 test("skill sem entrada vale para todos; restrita só para a lista, e agente novo fica de fora", async (t) => {

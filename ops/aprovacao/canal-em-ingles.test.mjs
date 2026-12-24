@@ -24,7 +24,7 @@ function casa(t, { zoe = "en", dono = false } = {}) {
   writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ rui: { dono: !dono }, zoe: { dono } }));
   writeFileSync(join(raiz, "config", "perfis", "zoe.json"), JSON.stringify({ idioma: zoe }));
   process.env.BRAIN_RAIZ = raiz;
-  t.after(() => { if (antes === undefined) delete process.env.BRAIN_RAIZ; else process.env.BRAIN_RAIZ = antes; rmSync(raiz, { recursive: true, force: true }); });
+  t.after(() => { if (antes === undefined) delete process.env.BRAIN_RAIZ; else process.env.BRAIN_RAIZ = antes; rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); });
   return raiz;
 }
 const falar = (reg, quem, texto, escolhas, agora = T, fontes = []) => {

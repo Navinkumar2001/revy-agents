@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { emSilencio, gravarSilencio, lerSilencio } from "./silencio.mjs";
 import { criarPush } from "./push.mjs";
 
-const pasta = async (t, fuso) => { const r = await mkdtemp(join(tmpdir(), "silencio-")); t.after(() => rm(r, { recursive: true, force: true })); await mkdir(join(r, "config")); await writeFile(join(r, "config", "cliente.json"), JSON.stringify({ fuso })); return r; };
+const pasta = async (t, fuso) => { const r = await mkdtemp(join(tmpdir(), "silencio-")); t.after(() => rm(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); await mkdir(join(r, "config")); await writeFile(join(r, "config", "cliente.json"), JSON.stringify({ fuso })); return r; };
 const UTC = (h) => Date.UTC(2026, 11, 23, h, 30);
 
 test("o intervalo vale no fuso da casa e atravessa a meia-noite, só para quem ligou", async (t) => {

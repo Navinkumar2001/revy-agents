@@ -11,6 +11,6 @@ export function idiomaDeTeste(t, { instalacao = "pt", dono = "rui", perfis = {} 
   writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ [dono]: { dono: true }, ...Object.fromEntries(Object.keys(perfis).filter((p) => p !== dono).map((p) => [p, {}])) }));
   for (const [pessoa, idioma] of Object.entries(perfis)) writeFileSync(join(raiz, "config", "perfis", `${pessoa}.json`), JSON.stringify({ idioma }));
   process.env.BRAIN_RAIZ = raiz; esquecerIdioma();
-  t.after(() => { if (antes === undefined) delete process.env.BRAIN_RAIZ; else process.env.BRAIN_RAIZ = antes; esquecerIdioma(); rmSync(raiz, { recursive: true, force: true }); });
+  t.after(() => { if (antes === undefined) delete process.env.BRAIN_RAIZ; else process.env.BRAIN_RAIZ = antes; esquecerIdioma(); rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); });
   return raiz;
 }

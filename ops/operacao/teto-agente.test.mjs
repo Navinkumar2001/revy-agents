@@ -11,7 +11,7 @@ import { diaDe } from "../comum/erros.mjs";
 const AGORA = Date.parse("2026-12-23T15:00:00Z");
 
 test("o agente para no limite, para o dono também, e volta com Liberar mais; os outros seguem", async (t) => {
-  const raiz = await mkdtemp(join(tmpdir(), "teto-")); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), "teto-")); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, "config"), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   assert.equal(tetoDoAgente(lerTetos(raiz), "horta", AGORA), null);

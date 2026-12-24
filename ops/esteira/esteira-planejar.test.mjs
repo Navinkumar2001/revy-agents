@@ -1109,7 +1109,7 @@ test("o concluir que perdeu o card não abre a etapa seguinte nem trava por skil
   await m.esteira.cancelar(card.numero);
   await m.esteira.ocioso();
   assert.equal(await m.esteira.iniciar(vivo, "produto", { dono: vivo.despacho }), null);
-  rmSync(join(m.home, ".claude", "skills", "to-spec"), { recursive: true, force: true });
+  rmSync(join(m.home, ".claude", "skills", "to-spec"), { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
   assert.equal(await m.esteira.iniciar(vivo, "produto", { dono: vivo.despacho }), null);
   await m.esteira.ocioso();
   const c = await lerCard(banco, card.numero);
@@ -1161,7 +1161,7 @@ test("resposta que reabre numa etapa sem a skill de abertura: reaberta false com
   await ate(() => m.esteira.perguntaAberta(card.numero).length === 1);
   m.timers[0].fn();
   await m.esteira.ocioso();
-  rmSync(join(m.home, ".claude", "skills", "grilling"), { recursive: true, force: true });
+  rmSync(join(m.home, ".claude", "skills", "grilling"), { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
   const r = await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { x: 1 } });
   assert.equal(r.reaberta, false);
   assert.match(r.motivo, /^Falta a skill grilling/);
