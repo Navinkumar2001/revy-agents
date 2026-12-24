@@ -9,7 +9,7 @@ import { hashDaProva, normalizarCodigo, novoBilhete, novoCodigo } from '../../op
 
 const UID = process.getuid?.() ?? 0; // no Windows todo arquivo é do 0
 function cena(t, mais = {}) {
-  const pasta = mkdtempSync(join(tmpdir(), 'bilhete-')); t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  const pasta = mkdtempSync(join(tmpdir(), 'bilhete-')); t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const r = { agora: Date.parse('2026-12-24T12:00:00Z'), dono: 'ana', entrou: false, pasta };
   const opcoes = { agora: () => r.agora, dono: () => r.dono, ninguemEntrou: () => !r.entrou, uid: UID, ...mais };
   // O arquivo do root, com a hora do relógio do teste.

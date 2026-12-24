@@ -22,7 +22,7 @@ const sim = ["before_agent_reply", dm, { cleanedBody: "sim" }];
 async function rodar(t, passos) {
   const banco = await bancoDeTeste(t, { migrado: true });
   const ws = mkdtempSync(join(tmpdir(), "plugin-mostrada-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const sessoes = join(ws, "estado", "delegacoes", "dona", "agentes", "zq-c", "sessoes");
   for (const p of [join(ws, "config"), join(ws, "estado-perfil"), sessoes]) mkdirSync(p, { recursive: true });
   writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ dona: { dono: true, telegram: { id: 555 } } }));

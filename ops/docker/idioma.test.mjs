@@ -16,7 +16,7 @@ test("em inglês, com os valores no lugar", () => {
   assert.equal(noIdioma("en", "usuário: abc$1-x"), "username: abc$1-x");
   const dono = "dono", ws = mkdtempSync(join(tmpdir(), "idioma-")); mkdirSync(join(ws, "estado", "conexoes"), { recursive: true });
   for (const dominio of [null, "painel.exemplo.com"]) for (const linha of primeiraEntrada(ws, { dono, dominio }).linhas) assert.match(noIdioma("en", linha), /^(to sign in, open: http:\/\/localhost|create your account: https:\/\/painel).*(works once|good for 24 hours).*revy entrar( --codigo)?\)$/);
-  rmSync(ws, { recursive: true, force: true });
+  rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
 });
 
 // O conferir.sh roda na CI e mostra o registro quando algo falha: o que abre o painel não pode sair em idioma nenhum.

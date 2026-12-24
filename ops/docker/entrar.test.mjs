@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { entrar, hashDaProva, normalizarCodigo } from "./entrar.mjs";
 
 function cena(t) {
-  const pasta = mkdtempSync(join(tmpdir(), "entrar-")), linhas = []; t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  const pasta = mkdtempSync(join(tmpdir(), "entrar-")), linhas = []; t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const pedir = (args = [], o = {}) => { linhas.length = 0; return entrar(args, { env: {}, uid: 0, tty: true, pasta, idioma: "pt", podeCriar: async () => true, log: (l) => linhas.push(l), ...o }).then(() => linhas.join("\n")); };
   return { pasta, pedir, linhas };
 }
