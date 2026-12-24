@@ -2,13 +2,13 @@
 
 Atualizada em 24 de dezembro de 2026. [In English](PRIVACY.md).
 
-A Revy é um programa livre que roda no seu computador ou no seu servidor. O projeto não tem servidor que receba os seus dados: não
+O Revy Agents é um programa livre que roda no seu computador ou no seu servidor. O projeto não tem servidor que receba os seus dados: não
 existe conta com a gente, nem telemetria, nem análise de uso, nem anúncio. Não conseguimos ver suas conversas, arquivos ou chaves.
 
 ## O que fica com você
 
 As conversas, a memória, os arquivos, as rotinas, as tarefas, o banco de dados, os backups e as chaves do `.env` ficam na máquina
-onde você instalou a Revy. Se você escolher guardar o workspace num repositório Git, ele vai para o repositório que você indicou.
+onde você instalou o Revy Agents. Se você escolher guardar o workspace num repositório Git, ele vai para o repositório que você indicou.
 
 ## O que sai da sua máquina, e quando
 
@@ -30,7 +30,7 @@ Algumas partes opcionais procuram outros serviços públicos só quando você as
 Pexels, e a tela de conexões pesquisa o registro público de MCP e carrega os logos dos apps. A instalação também baixa pacotes do
 npm e, no Docker, imagens dos registros delas.
 
-A Revy roda outros programas, principalmente o Claude Code (da Anthropic) e o OpenClaw. Eles seguem as configurações e as políticas
+O Revy Agents roda outros programas, principalmente o Claude Code (da Anthropic) e o OpenClaw. Eles seguem as configurações e as políticas
 de quem os faz, inclusive quanto aos dados de uso que eles mesmos coletem.
 
 Cada serviço tem a própria política, e você escolhe quais usar. Antes de conectar um modelo ou um app, leia o que ele faz com os
@@ -38,7 +38,7 @@ dados. Nos modelos de IA, confira na sua conta se as suas conversas podem ser us
 
 ## Dados de outras pessoas
 
-Você decide o que os agentes leem, então responde pelos dados de clientes, colegas e contatos que colocar na Revy. Numa empresa,
+Você decide o que os agentes leem, então responde pelos dados de clientes, colegas e contatos que colocar no Revy Agents. Numa empresa,
 avise as pessoas que você usa agentes de IA e siga a lei que vale para você, como a LGPD ou o GDPR.
 
 ## Ver e apagar os seus dados

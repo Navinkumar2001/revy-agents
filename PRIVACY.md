@@ -2,13 +2,13 @@
 
 Last updated: December 24, 2026. [Em português](PRIVACY.pt.md).
 
-Revy is free software that runs on your computer or your server. The Revy project has no server that receives your data: there is
+Revy Agents is free software that runs on your computer or your server. The Revy Agents project has no server that receives your data: there is
 no account with us, no telemetry, no analytics and no ads. We can't see your conversations, files or keys.
 
 ## What stays with you
 
 Conversations, memory, files, routines, tasks, the database, the backups and the keys in `.env` stay on the machine where you
-installed Revy. If you choose to back up the workspace to a Git repository, it goes to the repository you picked.
+installed Revy Agents. If you choose to back up the workspace to a Git repository, it goes to the repository you picked.
 
 ## What leaves your machine, and when
 
@@ -30,7 +30,7 @@ Some optional parts reach other public services only when you use them: the sale
 and the connections screen searches the public MCP registry and loads logos of apps. Installing also downloads packages from npm
 and, on Docker, images from their registries.
 
-Revy runs other programs, mainly Claude Code (Anthropic) and OpenClaw. They follow the settings and policies of who makes them,
+Revy Agents runs other programs, mainly Claude Code (Anthropic) and OpenClaw. They follow the settings and policies of who makes them,
 including any usage data they collect themselves.
 
 Each service has its own privacy policy, and you choose which ones to use. Before you connect a model or an app, read what it
@@ -38,7 +38,7 @@ does with the data. For AI models, check in your account whether your conversati
 
 ## Other people's data
 
-You decide what the agents read, so you are responsible for the data of clients, colleagues and contacts that you put in Revy.
+You decide what the agents read, so you are responsible for the data of clients, colleagues and contacts that you put in Revy Agents.
 In a company, tell people that you use AI agents and follow the law that applies to you, such as LGPD or GDPR.
 
 ## Seeing and deleting your data
