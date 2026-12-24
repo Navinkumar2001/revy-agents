@@ -15,6 +15,11 @@ permissions:
   actions: read
 jobs:
   windows:
+    # A segunda máquina tem as ferramentas do Git no PATH, de outra versão das que vão no app.
+    strategy:
+      fail-fast: false
+      matrix:
+        do-git: ["", "1"]
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -39,10 +44,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - run: node desktop/windows-atualizacao.mjs antiga/*-instalador.exe "$(dirname "$(find nova -name latest.yml)")" libs
+        env:
+          PATH_DO_GIT: ${{ matrix.do-git }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: windows-atualizacao
+          name: windows-atualizacao${{ matrix.do-git && '-git' }}
           path: desktop/dist/teste-windows
           if-no-files-found: ignore
           retention-days: 7

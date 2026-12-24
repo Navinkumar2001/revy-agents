@@ -10,6 +10,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, globSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { connect } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -39,10 +40,16 @@ const versaoInstalada = () => ps(`(Get-Item -LiteralPath '${exe()}').VersionInfo
 const doApp = () => JSON.parse(ps(`ConvertTo-Json -Compress @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '*\\Programs\\*' -and $_.Name -eq 'Revy.exe' } | Select-Object ProcessId,ParentProcessId,CommandLine)`) || "[]");
 const principal = () => doApp().find((p) => !/--type=|\.mjs/.test(p.CommandLine ?? ""));
 
+// O ambiente de quem abre o app pelo menu Iniciar, sem o que o Git Bash da máquina de teste põe. PATH_DO_GIT=1 deixa as
+// ferramentas do Git de fora no caminho (a opção "Unix tools" do instalador dele): outra versão das que vão no app.
+const AMBIENTE = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(MSYS|MSYSTEM|MINGW|SHELL|EXEPATH|HOME|PLINK|SSH_ASKPASS|TERM|PWD|OLDPWD|SHLVL|_$|path$)/i.test(k)));
+const doUnix = (p) => /msys|mingw|cygwin|\\Git\\usr|\\Git\\bin|strawberry/i.test(p);
+AMBIENTE.Path = process.env.PATH.split(";").filter((p) => p && !doUnix(p)).concat(process.env.PATH_DO_GIT ? ["C:\\Program Files\\Git\\usr\\bin"] : []).join(";");
+
 let navegador, pagina, WS;
 const env = () => Object.fromEntries(readFileSync(join(WS, ".env"), "utf8").split(/\r?\n/).map((l) => /^([A-Z_]+)=["']?(.*?)["']?$/.exec(l)).filter(Boolean).map((m) => [m[1], m[2]]));
 async function abrir(extra = {}) {
-  spawn(exe(), [`--remote-debugging-port=${DEPURACAO}`], { detached: true, stdio: "ignore", env: { ...process.env, ...extra } }).unref();
+  spawn(exe(), [`--remote-debugging-port=${DEPURACAO}`], { detached: true, stdio: "ignore", env: { ...AMBIENTE, ...extra } }).unref();
   navegador = await ate("o app abrir", () => chromium.connectOverCDP(`http://127.0.0.1:${DEPURACAO}`), 60);
   pagina = await ate("a janela", () => navegador.contexts()[0]?.pages()[0], 30);
 }
@@ -63,6 +70,10 @@ async function consultar(sql, valores) {
 }
 const mensagens = async (conversa) => (await consultar("select count(*)::int as n from mensagens where conversa = $1", [conversa]))[0].n;
 const saude = async () => (await (await fetch(`http://127.0.0.1:${env().PAINEL_PORT}/saude`)).json()).painel === "ok";
+async function gatewayDePe() {
+  const porta = Number(env().BRAIN_GATEWAY_PORTA);
+  await ate(`o gateway escutar na ${porta}`, () => new Promise((r) => { const s = connect(porta, "127.0.0.1", () => { s.destroy(); r(true); }); s.on("error", () => r(false)); }), 240, 2000);
+}
 async function conferirDados({ agente, conversa }) {
   const a = await api("/api/agentes");
   assert.ok(a.corpo.agentes?.some((x) => x.id === agente), `o agente sumiu: ${JSON.stringify(a).slice(0, 300)}`);
@@ -103,6 +114,8 @@ try {
   dizer(`painel da ${antiga} em ${new URL(await noPainel()).pathname}; pasta ${basename(WS)}`);
   await pagina.waitForLoadState("networkidle").catch(() => {});
   await pagina.screenshot({ path: join(SAIDA, "1-antiga.png") });
+  await gatewayDePe();
+  dizer("gateway de pé");
   const { PERSONAGENS } = await import(pathToFileURL(join(dirname(exe()), "resources", "motor", "ops", "agente", "agentes.mjs")).href);
   const criado = await api("/api/agentes/criar", { dados: { nome: "Agente de antes", personagem: PERSONAGENS[0], faz: "Testa", instrucoes: "Responda curto.", contas: [] } });
   assert.equal(criado.status, 200, JSON.stringify(criado));
@@ -136,6 +149,7 @@ try {
   dizer(`aberta de novo em ${new URL(await noPainel()).pathname}, sem pedir senha`);
   await pagina.waitForLoadState("networkidle").catch(() => {});
   await conferirDados(ids);
+  await gatewayDePe();
   await pagina.screenshot({ path: join(SAIDA, "3-nova.png") });
   await pagina.goto(`${new URL(pagina.url()).origin}/projetos`);
   await pagina.waitForLoadState("networkidle").catch(() => {});
@@ -150,6 +164,15 @@ try {
   const fim = (arquivo) => { if (existsSync(arquivo)) console.log(`\n--- ${arquivo}\n${readFileSync(arquivo, "utf8").split("\n").slice(-60).join("\n")}`); };
   for (const f of globSync("{Revy,revy-desktop}/{logs/revy.log,banco/postgres.log}", { cwd: process.env.APPDATA })) fim(join(process.env.APPDATA, f));
   if (WS && existsSync(join(WS, ".git"))) for (const f of readdirSync(join(WS, ".git")).filter((f) => /^brain-servico-.*\.log$/.test(f))) fim(join(WS, ".git", f));
+  if (WS && existsSync(join(WS, ".env"))) {
+    // O gateway linha a linha, com o ambiente que o app dá aos serviços.
+    const { ambienteDosServicos } = await import("./local/logica-local.mjs"), { pastasDeDados } = await import("./local/caminhos.mjs");
+    const r = join(dirname(exe()), "resources"), dados = globSync("{Revy,revy-desktop}", { cwd: process.env.APPDATA }).map((d) => join(process.env.APPDATA, d))[0];
+    console.log("dados:", readdirSync(dados).join(" "), "| recursos:", readdirSync(r).join(" "));
+    const p = pastasDeDados(dados), ambiente = ambienteDosServicos(AMBIENTE, { ...p, node: achar("**/node.exe", dados) ?? exe(), motor: join(r, "motor"), workspace: WS, mingit: join(r, "mingit") });
+    const x = spawnSync(join(r, "mingit", "usr", "bin", "bash.exe"), ["-x", join(r, "motor", "ops", "agente", "gateway.sh").replaceAll("\\", "/")], { env: { ...ambiente, BRAIN_RAIZ: WS }, encoding: "utf8", timeout: 60_000 });
+    console.log(`gateway.sh à mão: saiu com ${x.status}\n${(x.stdout + x.stderr).split("\n").filter((l) => !/KEY|SENHA|TOKEN|SEGREDO|DB_URL/i.test(l)).slice(-60).map((l) => l.slice(0, 220)).join("\n")}`);
+  }
   process.exitCode = 1;
 }
 process.exit();
