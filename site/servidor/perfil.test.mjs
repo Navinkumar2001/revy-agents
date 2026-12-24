@@ -24,7 +24,10 @@ test('sem nome no perfil, vale o digitado na instalação, com acento e "da" min
   const raiz = await mkdtemp(join(tmpdir(), 'perfil-')); t.after(() => rm(raiz, { recursive: true, force: true }));
   assert.equal(nomeDe(raiz, 'joao-da-silva'), 'Joao Da Silva');
   await mkdir(join(raiz, 'config'), { recursive: true });
-  await writeFile(join(raiz, 'config', 'pessoas.json'), JSON.stringify({ 'joao-da-silva': { nome: ' João da Silva ' }, ana: { nome: 'Ana Souza' } }));
+  await writeFile(join(raiz, 'config', 'identidade-git.json'), JSON.stringify({ padrao: { nome: 'João da Silva', email: 'j@example.com' }, repos: {} }));
+  assert.equal(nomeDe(raiz, 'joao-da-silva'), 'João da Silva', 'o que o app grava na primeira abertura');
+  await writeFile(join(raiz, 'config', 'pessoas.json'), JSON.stringify({ 'joao-da-silva': { dono: true }, 'maria-das-dores': { nome: ' Maria das Dores ' }, ana: { nome: 'Ana Souza' } }));
   assert.equal(nomeDe(raiz, 'joao-da-silva'), 'João da Silva');
+  assert.equal(nomeDe(raiz, 'maria-das-dores'), 'Maria das Dores');
   assert.equal(nomeDe(raiz, 'ana'), 'Ana');
 });

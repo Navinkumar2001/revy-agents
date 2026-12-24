@@ -185,6 +185,7 @@ try {
   let t = Date.now();
   await abrir();
   await noPainel();
+  await ate("o nome como a pessoa digitou", async () => /Pessoa de Teste/.test(await pagina.textContent("#nome-agente")), 30);
   dizer(`segunda abertura: ${((Date.now() - t) / 1000).toFixed(0)} s, em ${new URL(pagina.url()).pathname}`);
   await conferirDados(ids);
   await gatewayDePe();
