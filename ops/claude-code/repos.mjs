@@ -25,9 +25,6 @@ export function permitidoNaConversa(repo, { donos = [], soLeitura = [] } = {}) {
   return !(donos ?? []).length || mesmoDono(donos, s.split("/")[0]);
 }
 
-/** O repo é de uma conta de `repos.donos`? Só o .claude/ desses (hooks, permissões) vale num card; lista vazia: nenhum. */
-export const ehDaCasa = (repo, donos) => { const s = repoValido(repo); return !!s && mesmoDono(donos, s.split("/")[0]); };
-
 export const pastaDeRepos = (env = process.env) => env.CLAUDE_REPOS_DIR?.trim() || join(homedir(), "repos");
 export const listarLocais = (reposDir) => { try { return readdirSync(reposDir, { withFileTypes: true }).filter((d) => d.isDirectory() && NOME.test(d.name) && d.name !== ".worktrees").map((d) => d.name); } catch { return []; } };
 

@@ -1216,26 +1216,6 @@ test('rodarEtapa: card de terceiro clona em <dono>--<nome> como card; dono de do
   }
 });
 
-test('rodarEtapa: só o repo de uma conta de repos.donos usa o .claude/ dele, em toda etapa; o do brain segue como sempre', async (t) => {
-  const abrir = async (cliente, repo, etapa) => {
-    const raiz = pasta(t), vistos = [];
-    mkdirSync(join(raiz, 'config'), { recursive: true });
-    if (cliente !== null) writeFileSync(join(raiz, 'config', 'cliente.json'), cliente);
-    const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) }, reposDir: '/r', clonar: async () => {}, rodar: async (o) => { vistos.push(o); return ok(o); } });
-    await cc.rodarEtapa({ card: { ...CARD, repo }, etapa, texto: '/x', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
-    return vistos.map((o) => o.configDoRepo ?? true);
-  };
-  const lista = JSON.stringify({ repos: { donos: ['Dono1'] } });
-  for (const etapa of ['grill', 'dev', 'review', 'seguranca', 'qa', 'resposta']) {
-    assert.deepEqual(await abrir(lista, 'acme/app', etapa), [false], etapa);
-    assert.deepEqual(await abrir(lista, 'dono1/x', etapa), [true], etapa);
-  }
-  assert.deepEqual(await abrir(lista, 'dono1-x/app', 'dev'), [false], 'nome parecido não é a conta');
-  assert.deepEqual(await abrir(null, 'acme/app', 'dev'), [false], 'instalação nova: nenhuma conta na lista');
-  assert.deepEqual(await abrir('{ quebrado', 'dono1/x', 'dev'), [false], 'config ilegível fecha');
-  assert.deepEqual(await abrir(null, 'gustavocardoso/gustavo-brain', 'dev'), [true]);
-});
-
 test('rodarEtapa: card sem repo ou com repo hostil não clona nem prepara', async (t) => {
   const raiz = pasta(t);
   for (const repo of [null, undefined, '', '-x/y', 'a/../b', 'a/b --upload-pack']) {
