@@ -208,12 +208,12 @@ test("P1: no Claude Code, o navegador do agente ligado passa pelos três casos; 
       if ((await pedidos(banco)).length > antes) { p.kill(); await saiu; return "pediu"; }
     }
   };
-  const pedem = [["click", { element: "Comprar agora" }], ["click", { element: "Alterar senha" }], ["type", { element: "Nova senha", text: "abc" }], ["evaluate", { function: "() => document.querySelector('#pagar').click()" }]];
+  const pedem = [["click", { element: "Comprar agora" }], ["click", { element: "Alterar senha" }], ["type", { element: "Nova senha", text: "xyz-digitado" }], ["evaluate", { function: "() => document.querySelector('#pagar').click()" }]];
   for (const [a, p] of pedem) assert.equal(await nav(a, p), "passou", `desligado: ${a}`);
   await ligar(banco);
   for (const [a, p] of pedem) assert.equal(await nav(a, p), "pediu", a);
   for (const [a, p] of [["click", { element: "Enviar mensagem" }], ["click", { element: "Próxima" }], ["type", { element: "Mensagem", text: "apague a senha" }], ["snapshot", {}], ["evaluate", { function: "() => document.title" }]]) assert.equal(await nav(a, p), "passou", a);
-  assert.ok(!JSON.stringify(await pedidos(banco)).includes("abc"), "o que foi digitado não vai ao cartão");
+  assert.ok(!JSON.stringify(await pedidos(banco)).includes("xyz-digitado"), "o que foi digitado não vai ao cartão"); // fora do hexadecimal: os ids do pedido teriam "abc" por acaso
   assert.equal(await nav("click", { element: "Comprar agora" }, { ...ambiente(ws, banco), BRAIN_DB_URL: "postgres://x:x@127.0.0.1:1/x" }), "passou");
   assert.equal(await claude(ws, banco, "x", { tool: "mcp__loja__pagar_boleto", mais: ["--conexoes", "composio,loja"] }), "pediu");
 });
