@@ -11,8 +11,7 @@
 // contas dele com `limites-reler`.
 import { tx } from './idioma.mjs';
 import { nomeDoLogin } from '/claude-code.mjs';
-import { linhaDaJanela, maisApertada, lidoHa, precisaLer, nomeDoProvedor } from '/limites-formato.mjs';
-import { tecnicoLigado } from '/preferencias.mjs';
+import { linhaDaJanela, maisApertada, lidoHa, precisaLer } from '/limites-formato.mjs';
 import { csrfDaRede } from '/pegar-rapido.mjs';
 import { guardarTrilho } from '/trilho-guardado.mjs';
 
@@ -35,7 +34,7 @@ function desenho(id, { trilho = false } = {}) {
 }
 function pastilha(id) { const chip = el('span', 'lim-marca' + (MARCAS[id].clara ? ' clara' : '')); chip.append(desenho(id)); return chip; }
 // A conta que o item do trilho mostra: a escolhida para o menu, senão a primeira (a padrão).
-const nomeDe = (p) => nomeDoProvedor(p, tecnicoLigado());
+const nomeDe = (p) => p.nome;
 const contaDoMenu = (p) => p.contas.find((c) => c.conta && c.conta === p.menu) ?? p.contas[0];
 
 let dados = null, aberto = null, fecharEm = 0, abrirEm = 0;
@@ -45,21 +44,15 @@ const cartao = el('div', 'lim-cartao vidro'); cartao.id = 'lim-cartao'; cartao.h
 cartao.setAttribute('role', 'group');
 const MOVEL = matchMedia('(max-width:760px)');
 
-// Uma janela. Compacta (várias contas): uma linha com nome, "renova em" e a porcentagem, e a barra embaixo.
-function linhaDe(j, agora, compacta) {
+// Uma janela: o nome, a barra e a porcentagem numa linha; embaixo da barra, quando renova.
+function linhaDe(j, agora) {
   const l = linhaDaJanela(j, agora), li = el('li', 'lim-janela'); li.dataset.estado = l.estado;
   li.setAttribute('aria-label', l.rotulo + (ESTADO[l.estado] ?? ''));
-  const topo = el('div', 'lim-topo'), nome = el('span', 'lim-nome', l.nome);
-  if (compacta && l.renova) nome.append(el('small', null, l.pct == null ? tx('renovou, falta ler') : l.renova.replace(tx('Renova em'), tx('renova em'))));
-  const pct = el('span', 'lim-pct');
-  if (l.pct == null) pct.textContent = compacta ? '–' : tx('sem leitura');
-  else pct.append(el('b', null, `${l.usado}%`), document.createTextNode(tx(' usado')));
-  topo.append(nome, pct);
   const barra = el('div', 'lim-barra'), cheio = el('i');
   cheio.style.setProperty('--usado', `${l.usado ?? 0}%`); cheio.style.setProperty('--c', COR[l.estado]);
   barra.append(cheio);
-  const partes = [topo, barra];
-  if (!compacta && l.renova) partes.push(el('span', 'lim-renova', l.renova));
+  const partes = [el('span', 'lim-nome', l.nome), barra, el('b', 'lim-pct', l.pct == null ? '–' : `${l.usado}%`)];
+  if (l.renova) partes.push(el('span', 'lim-renova', l.renova));
   for (const filho of partes) filho.setAttribute('aria-hidden', 'true');
   li.append(...partes);
   return li;
@@ -67,10 +60,7 @@ function linhaDe(j, agora, compacta) {
 
 function pintarCartao(p) {
   const agora = Date.now(), lendo = leitura[p.id], varias = p.contas.length > 1, doMenu = contaDoMenu(p);
-  const cab = el('div', 'lim-cab'), quem = el('div', 'lim-quem');
-  quem.append(el('b', null, nomeDe(p)));
-  if (!varias && p.contas[0]?.conta) quem.append(el('small', null, tx`Conta ${nomeDoLogin(p.contas[0].conta)}`));
-  else if (varias) quem.append(el('small', null, tx`${p.contas.length} contas`));
+  const cab = el('div', 'lim-cab');
   const atualizar = el('button', 'lim-atualizar'); atualizar.type = 'button';
   atualizar.setAttribute('aria-label', tx`Atualizar os limites de ${nomeDe(p)}`); atualizar.title = tx('Atualizar');
   // aria-disabled, não disabled: o botão desabilitado perde o foco e o teclado se perde no meio da leitura.
@@ -78,39 +68,36 @@ function pintarCartao(p) {
   const ic = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); ic.append(svg('path', { d: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7' }));
   atualizar.append(ic);
   atualizar.addEventListener('click', () => { if (!leitura[p.id]) atualizarProvedor(p.id, { todas: true }); });
-  cab.append(pastilha(p.id), quem, atualizar);
+  cab.append(pastilha(p.id), el('b', 'lim-titulo', nomeDe(p)), atualizar);
   cartao.setAttribute('aria-label', tx`Limites de ${nomeDe(p)}`);
   cartao.setAttribute('aria-busy', String(Boolean(lendo)));
-  cartao.classList.toggle('compacta', varias);
   const corpo = [cab];
   for (const c of p.contas) {
     const lendoEsta = Boolean(lendo) && (p.id !== 'claude' || lendo.conta === c.conta);
     const bloco = el('section', 'lim-bloco');
     if (varias) {
-      const t = el('div', 'lim-conta'), emUso = c.conta === p.padrao;
-      t.append(el('b', null, nomeDoLogin(c.conta)));
-      if (emUso) t.append(el('span', 'lim-uso', tx('em uso')));
-      // "Mostrar no menu": qual conta o item do trilho mostra. A marcada vira texto; as outras, um botão pequeno.
-      const menu = el('button', 'lim-menu'); menu.type = 'button';
+      // O bloco inteiro escolhe qual conta o item do trilho mostra; a escolhida leva a bolinha cheia.
+      const emUso = c.conta === p.padrao, nome = nomeDoLogin(c.conta), menu = el('button', 'lim-menu'); menu.type = 'button';
       menu.setAttribute('aria-pressed', String(c === doMenu));
-      menu.textContent = c === doMenu ? tx('No menu') : tx('Mostrar no menu');
-      menu.setAttribute('aria-label', c === doMenu ? tx`A conta ${nomeDoLogin(c.conta)} é a que aparece no menu` : tx`Mostrar a conta ${nomeDoLogin(c.conta)} no menu`);
+      menu.setAttribute('aria-label', c === doMenu ? tx`A conta ${nome} é a que aparece no menu` : tx`Mostrar a conta ${nome} no menu`);
       menu.addEventListener('click', () => { if (c !== doMenu) escolherMenu(c.conta); });
-      t.append(lendoEsta ? el('span', 'lim-lendo', tx('lendo…')) : menu);
-      bloco.append(t); bloco.setAttribute('aria-label', tx`Conta ${nomeDoLogin(c.conta)}${emUso ? tx(', em uso') : ''}`);
+      menu.append(el('i', 'lim-bolinha'), el('b', null, nome));
+      if (lendoEsta) menu.append(el('span', 'lim-lendo', tx('lendo…')));
+      else if (emUso) menu.append(el('span', 'lim-uso', tx('em uso')));
+      bloco.classList.toggle('no-menu', c === doMenu);
+      bloco.append(menu); bloco.setAttribute('aria-label', tx`Conta ${nome}${emUso ? tx(', em uso') : ''}`);
     }
     if (!c.janelas.length) bloco.append(el('p', 'lim-vazio', lendoEsta ? tx('Lendo o uso desta conta…') : tx('Ainda sem leitura desta conta.')));
-    else { const ul = el('ul', 'lim-janelas'); for (const j of c.janelas) ul.append(linhaDe(j, agora, varias)); bloco.append(ul); }
+    else { const ul = el('ul', 'lim-janelas'); for (const j of c.janelas) ul.append(linhaDe(j, agora)); bloco.append(ul); }
     corpo.push(bloco);
   }
-  const pe = el('p', 'lim-lido'); pe.setAttribute('role', 'status');
-  if (erroDe[p.id]) { pe.classList.add('erro'); pe.textContent = erroDe[p.id]; }
-  else if (lendo) pe.textContent = p.id === 'claude' && lendo.conta ? tx`Lendo a conta ${nomeDoLogin(lendo.conta)}…` : tx('Lendo agora…');
-  else {
-    const lidos = p.contas.map((c) => c.lidoEm).filter(Number.isFinite);
-    pe.textContent = lidos.length ? lidoHa(Math.min(...lidos), agora) : '';
+  // A idade da leitura fica na dica do Atualizar; o pé só aparece com erro ou enquanto lê.
+  const lidos = p.contas.map((c) => c.lidoEm).filter(Number.isFinite);
+  if (lidos.length) atualizar.title = `${tx('Atualizar')} (${lidoHa(Math.min(...lidos), agora)})`;
+  if (erroDe[p.id] || lendo) {
+    const pe = el('p', 'lim-lido' + (erroDe[p.id] ? ' erro' : ''), erroDe[p.id] || (p.id === 'claude' && lendo.conta ? tx`Lendo a conta ${nomeDoLogin(lendo.conta)}…` : tx('Lendo agora…')));
+    pe.setAttribute('role', 'status'); corpo.push(pe);
   }
-  if (pe.textContent) corpo.push(pe);
   cartao.replaceChildren(...corpo);
 }
 
@@ -177,9 +164,6 @@ function pintarIcones() {
   if (aberto && lista.some((p) => p.id === aberto)) abrir(aberto, { foco, repintar: true }); else if (aberto) fechar();
   document.dispatchEvent(new CustomEvent('limites', { detail: { contas: lista.find((p) => p.id === 'claude')?.contas ?? [], lendo: Boolean(leitura.claude) } }));
 }
-
-// O modo técnico mudou depois do cartão pintar (o perfil chega da rede): o nome do provedor se refaz.
-document.addEventListener('vb-tecnico', () => { if (dados) pintarIcones(); });
 
 function aceitar(r) { if (r && Array.isArray(r.provedores)) { dados = r; return true; } return false; }
 async function carregar() {

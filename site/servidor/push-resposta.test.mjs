@@ -15,7 +15,7 @@ import { bancoDeTeste, semBanco } from '../../ops/testes/banco-teste.mjs';
 
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-async function subir(t, { banco, nivel } = {}) {
+async function subir(t, { banco, nivel, semPush = false } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'push-resposta-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   const base = { personagem: 'financas', contas: [], faz: 'x', instrucoes: '' };
@@ -26,14 +26,14 @@ async function subir(t, { banco, nivel } = {}) {
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   usarFila(raiz, filaEmMemoria());
-  const avisos = [];
+  const avisos = [], esquecidos = [];
   const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [], cancelar: () => true,
     enviar: async (a) => ({ mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null }) };
   const claudeCode = { estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => [], escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => [], cancelar: () => true, falhas: () => [],
     enviar: async () => ({ mensagem: 'feito', custo: null, modelo: 'claude-code', uso: null }) };
   const conversas = { donaDe: async () => 'ana', daPessoa: async () => null, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id }), listar: async () => [], ocultar: async () => ({}) };
   const s = criarServidor({ raiz, senha: 'x', regenerarConfig: async () => {}, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, ...(banco && { banco }), ...(nivel && { preferenciasDeAviso: { ler: async () => nivel, gravar: async () => ({ nivel }) } }),
-    push: { avisar: async (pessoa, aviso) => { avisos.push([pessoa, aviso]); return {}; }, chavePublica: () => 'k' } });
+    push: { avisar: async (pessoa, aviso) => { avisos.push([pessoa, aviso]); return {}; }, chavePublica: () => 'k', esquecer: async (pessoa) => { esquecidos.push(pessoa); if (semPush) throw new Error('banco fora'); } } });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
   const url = `http://127.0.0.1:${s.address().port}`;
   const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
@@ -41,8 +41,18 @@ async function subir(t, { banco, nivel } = {}) {
   const csrf = (await (await fetch(url + '/api/agente', { headers: { cookie } })).json()).csrf;
   const post = (rota, corpo) => fetch(url + rota, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) });
   const get = (rota) => fetch(url + rota, { headers: { cookie } });
-  return { raiz, avisos, post, get };
+  return { raiz, avisos, esquecidos, post, get };
 }
+
+test('trocar a senha tira os aparelhos inscritos no push, como tira as outras sessões; sem banco a troca vale igual', async (t) => {
+  for (const semPush of [false, true]) {
+    const s = await subir(t, { semPush });
+    assert.equal((await s.post('/api/perfil/senha', { atual: 'errada', nova: 'outra-senha-da-ana' })).status, 400);
+    assert.deepEqual(s.esquecidos, []);
+    assert.equal((await s.post('/api/perfil/senha', { atual: 'senha-da-ana-123', nova: 'outra-senha-da-ana' })).status, 200);
+    assert.deepEqual(s.esquecidos, ['ana']);
+  }
+});
 
 test('push: o nome do agente da conversa, igual pelo gateway e pelo Claude Code (com o Me avisar em Tudo)', async (t) => {
   const s = await subir(t, { nivel: 'tudo' });

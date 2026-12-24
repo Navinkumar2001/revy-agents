@@ -24,7 +24,7 @@ const buscar = rota => fetch(rota, { cache: 'no-store' }).then(resposta);
 function el(tag, classe, texto) { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
 function h(tag, classe, ...filhos) { const e = el(tag, classe); for (const f of filhos.flat()) if (f != null && f !== false) e.append(f); return e; }
 const tamanho = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
-function travar(v) { ocupado = v; for (const b of [$('novo'), $('salvar'), $('enviar-arq'), $('arquivar'), $('arquivar-sim'), $('buscar-colheita'), $('remover-imagem')]) b.disabled = v || !csrf; }
+function travar(v) { ocupado = v; for (const b of [$('novo'), $('salvar'), $('enviar-arq'), $('arquivar'), $('arquivar-sim'), $('remover-imagem')]) b.disabled = v || !csrf; }
 // `proj-msg` só diz o que está em andamento; o "deu certo" vai no aviso (toast). Sem `ok`, quem chamou avisa depois.
 async function agir(fn, ok) {
   if (ocupado) return null;
@@ -73,9 +73,8 @@ function contas(c) {
   const itens = [
     c.atrasados ? ['vencido', plural(c.atrasados, tx('atrasado'), tx('atrasados'))] : null,
     c.sim ? ['sim', tx`${c.sim} ${c.sim === 1 ? tx('pede') : tx('pedem')} seu sim`] : null,
-    !c.atrasados && !c.sim ? ['ok', tx('em dia')] : null,
   ].filter(Boolean);
-  return h('span', 'contas', itens.map(([k, t]) => h('span', 'conta ' + k, t)));
+  return itens.length ? h('span', 'contas', itens.map(([k, t]) => h('span', 'conta ' + k, t))) : null;
 }
 function cartoes(projetos) {
   const ul = $('cartoes'); ul.replaceChildren();
@@ -84,10 +83,10 @@ function cartoes(projetos) {
     const fixo = p.slug === '_casa';
     const li = el('li'), b = el('button', 'cartao' + (fixo ? ' fixo' : '')); b.type = 'button';
     const cor = p.cor ?? '#D4D4D4';
-    const ico = el('span', 'ico', p.imagem ? null : fixo ? '⌂' : [...p.nome][0].toUpperCase()); ico.style.background = cor; ico.style.color = contraste(cor); ico.setAttribute('aria-hidden', 'true');
+    const ico = el('span', 'ico', p.imagem ? null : fixo ? '⌂' : [...p.nome][0].toUpperCase()); b.style.setProperty('--c', cor); ico.style.background = cor; ico.style.color = contraste(cor); ico.setAttribute('aria-hidden', 'true');
     if (p.imagem) { ico.classList.add('com-imagem'); ico.append(foto(urlImagem(p.slug, p.imagem))); }
     const n = (p.colaboradores || []).length;
-    b.append(ico, el('b', null, p.nome), el('span', 'desc', fixo ? tx('Regras e notas gerais') : p.descricao || (n ? tx`${n} ${n === 1 ? tx('pessoa') : tx('pessoas')} além do dono` : tx('Só o dono vê'))), ...(p.contagem ? [contas(p.contagem)] : []));
+    b.append(ico, el('b', null, p.nome), el('span', 'desc', fixo ? tx('Regras e notas gerais') : p.descricao || (n ? tx`${n} ${n === 1 ? tx('pessoa') : tx('pessoas')} além do dono` : tx('Só o dono vê'))), ...[p.contagem && contas(p.contagem)].filter(Boolean));
     b.addEventListener('click', () => abrir(p.slug));
     li.append(b); ul.append(li);
   }
@@ -103,7 +102,6 @@ async function lista() {
   contasDoClaude();
   try { skills = (await lendoSkills).skills ?? []; } catch { skills = []; }
   cartoes(d.projetos); travar(false);
-  $('importar').hidden = false;
 }
 // Conta padrão do Claude: o campo só aparece com o módulo das contas ligado.
 function contasDoClaude() {
@@ -112,42 +110,6 @@ function contasDoClaude() {
   const sem = el('option', null, tx('Sem padrão')); sem.value = '';
   $('p-conta').replaceChildren(sem, ...contasClaude.contas.map(c => { const o = el('option', null, nomeDoLogin(c.nome)); o.value = c.nome; return o; }));
 }
-
-function colheita(itens) {
-  const ul = $('colheita'); ul.replaceChildren();
-  if (!itens.length) ul.append(el('li', null, tx('Nenhum projeto do claude.ai colhido ainda.')));
-  for (const c of itens) {
-    const li = el('li');
-    const detalhe = `${c.arquivos} arquivo${c.arquivos === 1 ? '' : 's'}${c.temInstrucoes ? '' : tx(' · sem instruções')}`;
-    const nome = el('span', 'nome', `${c.nome} · ${detalhe}`), acoes = el('span', 'acoes');
-    const b = el('button', null, tx('Importar')); b.type = 'button';
-    b.addEventListener('click', () => importar(c.nome));
-    acoes.append(b); li.append(nome, acoes); ul.append(li);
-  }
-}
-async function buscarColheita() {
-  if (ocupado) return;
-  travar(true); aviso('proj-erro', null); aviso('proj-msg', tx('Buscando…'));
-  try {
-    const d = await buscar('/api/projetos/colheita');
-    colheita(d.colheita);
-    const n = d.colheita.length;
-    aviso('proj-msg', null);
-    mostrarAviso(n ? tx`${n} projeto${n === 1 ? '' : 's'} do claude.ai encontrado${n === 1 ? '' : 's'}.` : tx('Nenhum projeto do claude.ai colhido ainda.'));
-  } catch (e) { aviso('proj-msg', null); aviso('proj-erro', e.message); }
-  finally { travar(false); }
-}
-async function importar(nome) {
-  if (ocupado) return;
-  travar(true); aviso('proj-erro', null); aviso('proj-msg', tx('Importando…'));
-  try {
-    const d = await pedir('/api/projetos/importar', { nome });
-    aviso('proj-msg', null); mostrarAviso(tx`"${nome}" importado.`);
-    await lista();
-  } catch (e) { aviso('proj-msg', null); aviso('proj-erro', e.message); }
-  finally { travar(false); }
-}
-$('buscar-colheita').addEventListener('click', buscarColheita);
 
 function colabs(marcados) {
   $('colabs').replaceChildren(...(pessoas.length ? pessoas.map(p => {

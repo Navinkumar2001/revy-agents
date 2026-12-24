@@ -65,11 +65,12 @@ export async function semana(banco, pessoa, desde) {
   return rows.map((r) => ({ agente: r.agente ?? "revy", conversas: r.conversas, ultima: r.ultima ?? "" }));
 }
 
+// A rotina que não tinha o que avisar termina em NADA A ENVIAR (crons.mjs, eNada): é recado interno, vale a conversa anterior.
 export async function ultimasPorAgente(banco, pessoa) {
   const { rows } = await banco.consultar(
     `select distinct on (coalesce(c.agente, 'revy')) coalesce(c.agente, 'revy') as agente, c.atualizada, m.papel, left(m.texto, 1000) as texto
      from conversas c join lateral (select papel, texto from mensagens where conversa = c.id order by ordem desc limit 1) m on true
-     where c.pessoa = $1 and not c.oculta
+     where c.pessoa = $1 and not c.oculta and m.texto !~* '^[[:space:]*"''\\x60]*nada a enviar[[:space:]*"''.\\x60]*$'
      order by coalesce(c.agente, 'revy'), c.atualizada desc`,
     [pessoa],
   );

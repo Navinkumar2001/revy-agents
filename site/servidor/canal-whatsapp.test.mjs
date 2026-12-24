@@ -124,10 +124,10 @@ test('QR que ninguém leu: continua esperando enquanto vale, depois expira e ped
   const tarde = chamadas.length; assert.equal((await post('/api/canal-whatsapp/esperar')).dados.estado, 'expirou'); assert.equal(chamadas.length, tarde);
 });
 
-test('agente fora do ar: a tela diz para avisar quem instalou a Revy e o registro guarda só a frase fixa', async t => {
+test('agente fora do ar: a tela diz para avisar quem instalou o Revy Agents e o registro guarda só a frase fixa', async t => {
   const { raiz, corpos, entrar } = await subir(t, { 'channels.status': () => { throw fora(); }, 'web.login.start': () => { throw fora(); }, 'channels.logout': () => { throw fora(); } }); const { ler, post } = await entrar();
   const estado = (await ler('/api/canal-whatsapp')).json();
-  assert.equal(estado.estado, 'fora-do-ar'); assert.match(estado.texto, /Avise quem instalou a Revy\.$/);
+  assert.equal(estado.estado, 'fora-do-ar'); assert.match(estado.texto, /Avise quem instalou o Revy Agents\.$/);
   // O título já diz "fora do ar": o corpo diz o que isso muda, sem repetir.
   assert.doesNotMatch(estado.texto, /fora do ar/);
   assert.deepEqual(lerErros(raiz), [], 'só olhar o estado não registra erro');

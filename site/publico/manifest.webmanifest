@@ -1,6 +1,6 @@
 {
-  "name": "Revy",
-  "short_name": "Revy",
+  "name": "Revy Agents",
+  "short_name": "Revy Agents",
   "start_url": "/conversa",
   "scope": "/",
   "display": "standalone",

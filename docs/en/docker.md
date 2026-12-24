@@ -1,4 +1,4 @@
-# Revy on Docker
+# Revy Agents on Docker
 
 *[Em português](../docker.md)*
 
@@ -142,8 +142,8 @@ already has a `TUNNEL_TOKEN` in its environment, that one wins over the one in `
 ### Directly on the VPS
 
 Revy gets and renews the certificate by itself. **The dashboard password is the only lock between the internet and everything
-in it**: use the one Revy created, or another long one that you use nowhere else. Too many wrong passwords block the address
-that tried them for one minute.
+in it**: use the one Revy created, or another long one that you use nowhere else. Too many wrong passwords block whoever
+tried them, and the browser you already signed in with keeps getting in.
 
 1. On your domain, create an `A` record from `panel.example.com` to the VPS's IP, without the `AAAA`: over IPv6 Docker usually
    hides the visitor's address, and one block would then apply to everybody.
@@ -160,6 +160,19 @@ If it doesn't open within two minutes, the reason is in the log:
 
 Either way, http://localhost:8787 still works on the machine itself. To remove the address, delete those lines from `.env` and
 run `docker compose up -d`.
+
+### Sign in with Google (optional)
+
+Your password keeps working; Google is a second way into the same account. Each installation uses its own key, free of charge:
+
+1. In [Google Cloud](https://console.cloud.google.com/auth/clients), create a project and a client of type **Web
+   application**. Under "Authorized redirect URIs", paste the address shown in the dashboard under **My profile, Google**
+   (`https://panel.example.com/entrar/google/retorno`).
+2. Download the client's JSON and choose the file in that same dashboard window, with your password.
+3. Sign in to Google with the account that will open the dashboard.
+
+While the app is "In testing" at Google, only the people on its test user list get through. The account you connected is the
+only one that opens the dashboard, even if the app is published.
 
 ## Day to day
 

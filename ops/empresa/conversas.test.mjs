@@ -198,6 +198,8 @@ test("ultimasPorAgente: a última mensagem de cada agente da pessoa, Revy como n
   await banco.consultar("update conversas set atualizada = now() - interval '2 days' where id = $1", [velha]);
   await conv("financas", [{ role: "user", texto: "quanto sobrou?" }, { role: "assistant", texto: "**Sobraram** R$ 10" }]);
   await conv(undefined, [{ role: "assistant", texto: "oi" }, { role: "user", texto: "bom dia" }]);
+  // A rotina que não tinha o que avisar é mais nova que as duas e não conta, como quer que o modelo escreva o recado.
+  for (const texto of ["NADA A ENVIAR", "**`Nada a enviar`.**"]) for (const agente of ["financas", undefined]) await conv(agente, [{ role: "user", texto: "rotina" }, { role: "assistant", texto }]);
   await conv("vazio", []);
   const oculta = randomUUID();
   await registrar(banco, "gustavo", { id: oculta, agente: "agenda", mensagens: [{ role: "user", texto: "segredo" }] });

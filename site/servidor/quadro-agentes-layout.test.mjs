@@ -1,6 +1,7 @@
 // O quadro por agente (/quadro com esteira.chat) e o popup da tarefa no navegador, no painel de verdade com tarefas de mentira.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
 import { AGORA, ORIGEM, PLANO, TAREFAS, TODAS, abrirQuadro, navegar, tarefa } from './teste/quadro-agentes.mjs';
@@ -288,9 +289,33 @@ test('revisão: discordância, comentário de fora, achados e critérios; main c
   assert.match(await p.locator('.ta-decide').innerText(), /<i>vaza<\/i>[\s\S]*não reproduz/); await p.locator('.ta-decide .ta-campo').fill('eu vi'); await p.getByRole('button', { name: 'Corrigir mesmo assim' }).click(); await p.waitForTimeout(150);
   assert.deepEqual(estado.posts.at(-1), ['decidir', { numero: 20, achado: 'R1', decisao: 'manter', texto: 'eu vi' }]);
   await p.keyboard.press('Escape'); await p.locator('.qa-tc[data-n="21"]').getByRole('button', { name: 'Decidir' }).click(); await p.locator('.ta-rel').first().waitFor();
-  const texto = await p.locator('.ta-aba').innerText(); for (const x of [/Comentário de bia/, /volta 2 de 5/, /nome ruim/, /1 de 2 falharam/, /sumiu/, /Ver prints \(1\)/]) assert.match(texto, x);
+  const texto = await p.locator('.ta-aba').innerText(); for (const x of [/Comentário de bia/, /volta 2 de 5/, /nome ruim/, /1 de 2 falharam/, /sumiu/, /Ver fotos \(1\)/]) assert.match(texto, x);
   await p.getByRole('button', { name: 'Atender' }).click(); await p.waitForTimeout(150); assert.deepEqual(estado.posts.at(-1), ['comentario', { numero: 21, id: 5, acao: 'atender' }]);
   const n = estado.posts.length; await p.getByRole('button', { name: 'Mandar na main' }).click(); assert.equal(estado.posts.length, n); await p.getByRole('button', { name: /Confirmar/ }).click(); await p.waitForTimeout(150); assert.equal(estado.posts.at(-1)[0], 'main');
+});
+
+// FOTOS_DO_QA=<pasta com as imagens de um card>: as fotos do teste saem com elas, em vez de um quadrado cinza.
+const DO_QA = process.env.FOTOS_DO_QA, CINZA = '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><rect width="1280" height="800" fill="#888"/></svg>';
+const comFotos = (p) => p.route('**/api/esteira/print?*', (r) => { const nome = new URL(r.request().url()).searchParams.get('nome'); return DO_QA ? r.fulfill({ path: join(DO_QA, nome) }) : r.fulfill({ contentType: 'image/svg+xml', body: CINZA }); });
+test('fotos do teste: todas no popup, a grande abre por cima, as setas andam e Esc volta à grade sem fechar a tarefa', sem, async (t) => {
+  const prints = DO_QA ? readdirSync(DO_QA).filter((n) => n.endsWith('.png')) : ['c2-lista.png', 'c10-erros-senha.png', 'c23-arrastando-pela-alca.png', 'c23-no-celular.png'];
+  const cards = [tarefa(31, 'fazendo', { titulo: 'CRM de vendas completo', etapa: 'qa', papeis: [{ id: 'qa' }] })];
+  for (const [largura, altura, tema, nome] of [[1440, 900, 'dark', '1440-escuro'], [1440, 900, 'light', '1440-claro'], [390, 844, 'dark', '390-escuro']]) {
+    const { p, estado } = await abrir(t, { cards, detalhes: { 31: { prints, criterios: [] } }, largura, altura, tema });
+    await comFotos(p); await p.evaluate(() => import('/tarefa-popup.mjs').then((m) => m.abrirTarefa(31))); await p.locator('#tarefa-aba-fotos').click();
+    assert.match(await p.locator('#tarefa-aba-fotos').innerText(), new RegExp(`Fotos\\s*${prints.length}`)); assert.equal(await p.locator('.ta-fotos img').count(), prints.length);
+    const larguras = await p.locator('.ta-fotos img').evaluateAll((l) => l.map((x) => Math.round(x.getBoundingClientRect().width))); assert.ok(Math.max(...larguras) - Math.min(...larguras) <= 1);
+    assert.ok(await p.locator('.ta-aba').evaluate((x) => x.scrollWidth <= x.clientWidth), 'sem rolar de lado');
+    await p.waitForTimeout(DO_QA ? 700 : 50); await foto(p, `fotos-${nome}`);
+    const nomes = await p.locator('.ta-fotos span').allTextContents(); await p.locator('.ta-fotos button').nth(1).click();
+    const visor = p.locator('dialog.ta-visor[open]'); assert.equal(await visor.locator('b').innerText(), nomes[1]); assert.match(await visor.innerText(), new RegExp(`2 de ${prints.length}`));
+    await visor.locator('.ta-visor-foto img').evaluate((i) => i.decode()); await foto(p, `foto-grande-${nome}`);
+    const caixa = await visor.locator('.ta-visor-foto img').boundingBox(); assert.ok(caixa.x >= 0 && caixa.x + caixa.width <= largura && caixa.y + caixa.height <= altura, JSON.stringify(caixa));
+    await p.keyboard.press('ArrowRight'); assert.equal(await visor.locator('b').innerText(), nomes[2]); await visor.getByRole('button', { name: 'Foto anterior' }).click(); await p.keyboard.press('ArrowLeft'); assert.equal(await visor.locator('b').innerText(), nomes[0]);
+    await p.keyboard.press('ArrowLeft'); assert.equal(await visor.locator('b').innerText(), nomes.at(-1), 'dá a volta');
+    await p.keyboard.press('Escape'); assert.equal(await visor.count(), 0); assert.equal(await popup(p).count(), 1); await p.waitForFunction((n) => document.activeElement.innerText.trim() === n, nomes.at(-1).trim());
+    assert.deepEqual(estado.erros, []);
+  }
 });
 
 test('endereço com ?tarefa abre direto; a que sumiu, sem rede e o erro da lista têm tela própria', sem, async (t) => {

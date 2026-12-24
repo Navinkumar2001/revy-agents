@@ -25,7 +25,7 @@ export const corpoDoClaudeCode = ({ texto, conversa, esforco, conta, anexos, mod
 const ROTULOS = {
   logado: [tx('logado'), tx('Claude conectado.')],
   expirou: [tx('login expirou'), tx('O login do Claude expirou. Entre de novo em Ajustes, Modelos.')],
-  ausente: [tx('não instalado'), tx('O Claude não está instalado. Avise quem instalou a Revy.')],
+  ausente: [tx('não instalado'), tx('O Claude não está instalado. Avise quem instalou o Revy Agents.')],
 };
 const SEM_LOGIN = [tx('ainda não entrou'), tx('Entre na sua conta do Claude em Configurações.')];
 // Estado desconhecido ou torto vale "login expirou" (mesma regra do servidor).

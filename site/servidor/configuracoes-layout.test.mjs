@@ -90,10 +90,9 @@ const placar = (p) => p.locator('.cx-conta').innerText();
 test('sem hash abre no primeiro obrigatório que falta; placar e opcionais contam', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t);
   await p.locator('#passo h2').waitFor();
-  assert.match(await titulo(p), /^DeepSeek/);
+  assert.match(await titulo(p), /^OpenCode/);
   assert.equal(await placar(p), '1 de 4 prontos');
-  assert.equal(await p.locator('#opc').innerText(), 'Opcionais: 0 de 2');
-  assert.equal(await p.locator('.cx-passos [aria-current=step]').innerText(), 'DeepSeek');
+  assert.equal(await p.locator('.cx-passos [aria-current=step]').innerText(), 'OpenCode');
   assert.deepEqual(p.erros, []);
 });
 
@@ -162,7 +161,7 @@ test('DeepSeek: escolhe onde tem, o link certo, chave recusada e depois ligada',
   assert.equal(await p.locator('#passo a.cx-abrir').getAttribute('href'), 'https://opencode.ai/auth');
   assert.equal(await p.getByRole('button', { name: 'Continuar' }).isDisabled(), true, 'Continuar só depois de ligar');
   await foto(p, 'deepseek');
-  await p.getByRole('button', { name: 'Direto no DeepSeek' }).click();
+  await p.getByRole('button', { name: 'Chave do DeepSeek' }).click();
   assert.equal(await p.locator('#passo a.cx-abrir').getAttribute('href'), 'https://platform.deepseek.com/api_keys');
   await p.locator('#chave-ds').fill('ruim-12345678');
   await p.getByRole('button', { name: 'Conferir' }).click();
@@ -310,7 +309,6 @@ test('Telegram: o mesmo painel do Configurar dos agentes, já no BotFather (nome
   assert.equal(await tg.getByRole('link', { name: 'Abrir no Telegram' }).getAttribute('href'), 'https://t.me/revy_bruno_ab12_bot?start=c0d1g0');
   p.estado.tgPronto = true;
   await tg.getByRole('heading', { name: '@revy_bruno_ab12_bot' }).waitFor();
-  assert.equal(await p.locator('#opc').innerText(), 'Opcionais: 1 de 2');
   assert.equal(await p.getByRole('button', { name: 'Continuar' }).isDisabled(), false);
   assert.deepEqual(p.erros, []);
 });
@@ -349,10 +347,14 @@ test('Resumo: Concluir leva à lista com Mudar e Configurar; #resumo abre direto
   assert.equal(await p.locator('#wiz').isVisible(), false);
   assert.equal(await p.locator('#l-claude .acao').innerText(), 'Mudar');
   assert.equal(await p.locator('#l-deepseek .acao').innerText(), 'Configurar');
-  assert.match(await p.locator('#l-claude').innerText(), /pessoal · 37% usado/);
+  assert.match(await p.locator('#l-claude').innerText(), /1 conta/);
+  assert.match(await p.locator('#l-deepseek').innerText(), /^OpenCode/);
+  const caixas = await p.locator('#linhas > li[id]').evaluateAll((ls) => ls.map((l) => { const r = l.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}`; }));
+  assert.equal(caixas.length, 6); assert.equal(new Set(caixas).size, 1, `todos do mesmo tamanho: ${caixas}`);
+  assert.equal(await p.locator('#linhas .marca-logo path').count() >= 6, true, 'cada um com o logo');
   await foto(p, 'resumo');
   await p.locator('#l-deepseek .acao').click();
-  assert.match(await titulo(p), /^DeepSeek/);
+  assert.match(await titulo(p), /^OpenCode/);
 });
 
 test('?passo= abre direto no passo (o link do sino e do chat)', { skip: !CHROME, timeout: 60000 }, async t => {

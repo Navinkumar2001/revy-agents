@@ -210,7 +210,9 @@ test('seletorDoTipo: todo tipo traz DeepSeek, Ember e Claude, nessa ordem, sem n
   for (const env of [{}, { OPENCODE_API_KEY: 'x' }, { DEEPSEEK_API_KEY: 'x' }, { ANTHROPIC_API_KEY: 'y' }]) for (const claudeCode of [true, false]) for (const tipo of ['comum', 'desenvolvedor', 'prospeccao']) {
     const { modelos } = seletorDoTipo(tipo, { env, claudeCode });
     assert.deepEqual(modelos.map((m) => m.nome), ['DeepSeek', 'Ember', 'Claude'], `${tipo} ${JSON.stringify(env)}`);
-    assert.doesNotMatch(JSON.stringify(modelos.map(({ nome, aviso }) => [nome, aviso])), /claude code|openclaw|opencode|gateway/i);
+    assert.doesNotMatch(JSON.stringify(modelos.map(({ nome }) => nome)), /claude code|openclaw|opencode|gateway/i);
+    // O aviso pode citar o OpenCode: é o nome do passo de Configurações onde a chave se liga.
+    assert.doesNotMatch(JSON.stringify(modelos.map(({ aviso }) => aviso)), /claude code|openclaw|gateway/i);
     for (const m of modelos) {
       assert.equal(m.disponivel, !m.aviso, `${tipo} ${m.nome}: só quem não roda tem aviso`);
       assert.ok(m.esforcos.includes(m.padrao), 'o esforço padrão é um dos que ele aceita');

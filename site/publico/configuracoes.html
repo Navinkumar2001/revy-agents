@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Configuração · Revy</title>
+<title>Configuração · Revy Agents</title>
 <script src="/tema.js"></script>
 <script type="module" src="/atualizar.mjs"></script>
 <link rel="icon" href="/favicon.svg">
@@ -15,18 +15,17 @@
 <link rel="stylesheet" href="/ligar-app.css">
 <link rel="stylesheet" href="/conexoes.css">
 <link rel="stylesheet" href="/canais.css">
+<link rel="stylesheet" href="/marcas.css">
 <link rel="stylesheet" href="/configuracoes.css">
 </head>
 <body class="casa">
 <!--trilho-->
 <main class="loja cx">
-<header class="loja-cabeca"><h1>Configuração</h1><p id="sub">Um passo por vez. Dá para pular e voltar quando quiser.</p></header>
-
+<header class="loja-cabeca cx-topo"><h1>Configuração</h1>
 <section class="cx-placar" aria-label="Progresso">
-<p class="cx-conta"><b id="n-prontos">0</b> de <span id="n-total">4</span> prontos</p>
 <div class="cx-barra" aria-hidden="true"><i id="barra-ok"></i></div>
-<p class="cx-opc" id="opc"></p>
-</section>
+<p class="cx-conta"><b id="n-prontos">0</b> de <span id="n-total">4</span> prontos</p>
+</section></header>
 
 <div class="cx-wiz" id="wiz">
 <nav class="cx-passos" aria-label="Passos"><ol id="passos"></ol></nav>
@@ -35,7 +34,7 @@
 
 <section class="cx-resumo" id="resumo" hidden aria-labelledby="t-resumo">
 <h2 id="t-resumo" class="visually-hidden">Resumo</h2>
-<ul class="bloco vidro cx-linhas" id="linhas"></ul>
+<ul class="cx-linhas" id="linhas"></ul>
 </section>
 
 <dialog class="ligar-dialogo" id="ligar" aria-labelledby="t-ligar">

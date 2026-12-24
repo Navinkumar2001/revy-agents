@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Projetos · Revy</title>
+<title>Projetos · Revy Agents</title>
 <script src="/tema.js"></script>
 <script type="module" src="/atualizar.mjs"></script>
 <link rel="icon" href="/favicon.svg">
@@ -18,17 +18,11 @@
 <a class="skip" href="#titulo-projetos">Ir para os projetos</a>
 <!--trilho-->
 <main class="projetos vidro">
-<header id="cabeca-lista"><h1 id="titulo-projetos">Projetos</h1></header>
+<header id="cabeca-lista"><h1 id="titulo-projetos">Projetos</h1><button id="novo" class="primary-button" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Novo projeto</button></header>
 <p id="proj-erro" role="alert" hidden></p>
 <p id="proj-msg" role="status" hidden></p>
 <section id="lista-tela">
-<div class="acoes"><button id="novo" class="primary-button" type="button" disabled>Novo projeto</button></div>
 <ul id="cartoes" class="cartoes"></ul>
-<section id="importar" hidden>
-<h2>Importar do claude.ai</h2>
-<div class="acoes"><button id="buscar-colheita" type="button">Buscar projetos do claude.ai</button></div>
-<ul id="colheita" class="refs"></ul>
-</section>
 </section>
 <section id="form-tela" hidden>
 <div class="topo-proj">

@@ -8,7 +8,8 @@ Palavras em português que o código e os commits usam. Uma linha cada; o detalh
 |---|---|---|
 | **motor** | Este repo: o código igual para todo cliente. | `AGENTS.md` |
 | **workspace** | O repo de dados de um cliente (config, pessoas, skills, projetos, `.env`). | `ops/comum/raizes.mjs` |
-| **Revy** | O produto e o agente padrão de cada pessoa; sempre existe. | `ops/agente/agentes.mjs` |
+| **Revy Agents** | O produto. "Revy" é a forma curta. | `README.md` |
+| **Revy** | O agente padrão de cada pessoa; sempre existe. | `ops/agente/agentes.mjs` |
 | **dono** | A pessoa com `dono: true` no registro. Um só por instalação. Aprova ações. | `ops/pessoas/pessoa.mjs` |
 | **colaborador** | Pessoa do registro que não é o dono. | `ops/pessoas/pessoa.mjs` |
 | **agente** | Persona de uma pessoa, com trabalho e contas próprios (`financas`, `vendas`...). | `config/agentes.json` |

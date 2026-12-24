@@ -211,7 +211,7 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
     const a = aberto(), folhas = el('div', 'cad-folhas'), esq = el('div', 'cad-pagina'), dir = el('div', 'cad-pagina');
     if (a) paginasDoAgente(a, esq, dir); else paginasDaPessoa(esq, dir);
     folhas.append(esq, dir); caderno.className = `caderno ${cor(a)}`; engrossar(caderno, a); caderno.replaceChildren(folhas);
-    document.title = tx`${a ? `${a.nome} · ` : ''}Memória · Revy`;
+    document.title = tx`${a ? `${a.nome} · ` : ''}Memória · Revy Agents`;
   }
   // Com muitos agentes a estante rola de lado: a capa do caderno aberto fica à vista.
   const mostrarCapa = () => { const c = estante.querySelector('[aria-current]'); if (c) estante.scrollLeft = c.offsetLeft + c.offsetWidth / 2 - estante.clientWidth / 2; };

@@ -7,6 +7,7 @@
   },
   "scripts": {
     "test": "node --test",
+    "teste": "node ops/testes/rodar.mjs",
     "lint": "node ops/skills/lint.mjs",
     "skills:teste": "node ops/skills/skills-qualidade.mjs --estatico",
     "skills:teste:comportamental": "node ops/skills/skills-qualidade.mjs --comportamental",

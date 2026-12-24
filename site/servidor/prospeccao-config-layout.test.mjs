@@ -239,7 +239,8 @@ test("Avançado: modelo, fila, lojas por cidade e lembrete no Salvar da janela; 
   assert.equal(await p.getByRole("button", { name: /^Avançado/ }).getAttribute("aria-expanded"), "true");
   assert.ok(await av.getByLabel("Lojas por cidade em cada busca").isVisible());
   // O mesmo menu do chat (decisão do dono, 20 dez): o DeepSeek salvo sem chave fica marcado, com o mesmo aviso do chat; o Ember,
-  // sem chave, aparece apagado e não dá para escolher. Nenhum texto cita o motor nem o OpenCode.
+  // sem chave, aparece apagado e não dá para escolher. Nenhum texto cita o motor; o OpenCode só aparece no aviso,
+  // como o passo onde se conecta (decisão do dono, 24 dez).
   assert.ok(await av.locator(".pc-campo .pc-dica", { hasText: AVISO_SEM_CHAVE_DOS_DOIS }).isVisible());
   assert.equal(await av.getByLabel("Conta do Claude").isVisible(), false, "o DeepSeek não usa conta");
   const botao = av.locator(".seletor-modelo .cv-seletor");
@@ -253,7 +254,7 @@ test("Avançado: modelo, fila, lojas por cidade e lembrete no Salvar da janela; 
   assert.equal(await menu.locator('[data-modelo="claude-code-deepseek"] .cv-menu-certo').count(), 0);
   assert.deepEqual(await menu.locator(".cv-menu-aviso").allInnerTexts(), [AVISO_SEM_CHAVE_DOS_DOIS]);
   assert.deepEqual(await menu.locator("[data-esforco]").allTextContents(), ["Padrão (alto)", "Baixo", "Médio", "Alto", "Muito alto", "Máximo"]);
-  assert.doesNotMatch(await av.innerText(), /opencode|claude code|openclaw/i);
+  assert.doesNotMatch((await av.innerText()).replace(/no passo OpenCode/g, ""), /opencode|claude code|openclaw/i);
   if (FOTOS) await av.screenshot({ path: join(FOTOS, "avancado-modelo-menu.png") });
   await menu.locator('[data-modelo="claude-code-ember"]').click({ force: true });
   assert.match(await botao.innerText(), /DeepSeek/, "o apagado não é escolhido");

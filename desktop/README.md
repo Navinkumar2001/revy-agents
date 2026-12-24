@@ -1,4 +1,4 @@
-# Revy no computador
+# Revy Agents no computador
 
 App de desktop com dois modos, escolhidos na primeira abertura:
 

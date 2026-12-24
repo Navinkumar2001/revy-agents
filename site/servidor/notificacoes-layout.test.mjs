@@ -649,7 +649,7 @@ test('configuração pendente: o sino conta o item, mostra o placar e Continuar 
   const item = p.locator('.voce .notif-item[data-chave="configuracao"]');
   await item.waitFor();
   assert.equal(await item.locator('.notif-titulo').innerText(), 'Termine a configuração · 1 de 4 prontos');
-  assert.match(await item.locator('.notif-fazer').innerText(), /^Faltam o DeepSeek, a Composio e o GitHub\./);
+  assert.match(await item.locator('.notif-fazer').innerText(), /^Faltam o OpenCode, a Composio e o GitHub\./);
   await foto(p, 'sino');
   await Promise.all([p.waitForURL('**/configuracoes?passo=deepseek', { waitUntil: 'commit' }), item.locator('a.notif-pri').click()]);
 });

@@ -1,10 +1,10 @@
 /* Configurações: o placar, os passos do assistente e o resumo. O resto vem do CSS do painel (painel.css, conexoes.css). */
 .cx .loja-cabeca{margin-bottom:22px}
-.cx .cx-placar{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap;margin:0 0 24px}
-.cx .cx-conta{margin:0;font:650 17px Sora,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.cx .cx-topo{display:flex;align-items:center;gap:10px 28px;flex-wrap:wrap}
+.cx .cx-placar{display:flex;align-items:center;gap:14px;margin:6px 0 0}
+.cx .cx-conta{margin:0;font:650 17px Sora,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 .cx-barra{flex:1;min-width:140px;max-width:none;height:6px;border-radius:99px;background:color-mix(in srgb,var(--text) 10%,transparent);overflow:hidden}
 .cx-barra i{display:block;height:100%;width:var(--p,0%);background:var(--ok);border-radius:inherit;transition:width .3s}
-.cx .cx-opc{margin:0;font-size:14px;color:var(--muted)}
 
 /* Assistente: a lista de passos à esquerda, um passo por vez à direita. */
 .cx-wiz{display:grid;grid-template-columns:230px minmax(0,1fr);gap:28px;align-items:start}
@@ -63,17 +63,17 @@
 #passo .catalogo-grade{grid-template-columns:minmax(0,1fr);margin:0 -12px}
 #passo .catalogo-busca{flex:none}
 
-/* Resumo: uma linha por conta. */
+/* Resumo: um cartão por conexão, todos iguais. O nome comprido do estado quebra, e o botão fica sempre no pé. */
 .cx-resumo[hidden]{display:none}
-.cx-linhas{list-style:none;margin:0;padding:6px 0}
-.cx-linhas>li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 14px;min-height:64px;padding:10px 20px;border-top:1px solid var(--line)}
-.cx-linhas>li:first-child{border-top:0}
-.cx-linhas .cx-div{display:block;min-height:0;padding:14px 20px 4px;font-size:13px;font-weight:650;color:var(--muted)}
-.cx-linhas strong{font:650 15px Sora,system-ui,sans-serif}
-.cx-linhas small{display:block;font-size:13px;color:var(--muted);line-height:1.45}
-.cx-linhas .acao{min-height:40px}
-.cx-linhas .cx-subcontas{grid-column:2/4;display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted)}
-.cx-linhas .cx-subcontas b{color:var(--ink);font-weight:650}
+.cx-linhas{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(max(200px,22%),1fr));gap:14px}
+.cx-linhas>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;padding:18px;border:1px solid var(--line);border-radius:22px;background:var(--surface)}
+.cx-linhas .cx-div{grid-column:1/-1;align-self:end;padding:14px 0 0;border:0;border-radius:0;background:none;font:650 20px/1.2 Sora,system-ui,sans-serif;letter-spacing:-.03em;color:var(--ink)}
+.cx-linhas .marca-logo{width:56px;height:56px;margin-bottom:14px;border-radius:17px}
+.cx-linhas .marca-logo svg{width:30px;height:30px}
+.cx-linhas strong{font:700 19px/1.3 Sora,system-ui,sans-serif;letter-spacing:-.03em}
+.cx-linhas small{display:flex;align-items:baseline;gap:8px;min-height:2.8em;margin-bottom:12px;font-size:15px;color:var(--muted);line-height:1.4;overflow-wrap:anywhere}
+.cx-linhas .ponto{flex:none;width:8px;height:8px}
+.cx-linhas .acao{width:100%;min-height:44px;margin-top:auto;justify-content:center}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 @media(max-width:1000px){.cx-wiz{grid-template-columns:minmax(0,1fr);gap:14px}
@@ -86,7 +86,8 @@
 .cx-pe .acao{flex:1}
 .cx-abrir{justify-self:stretch;justify-content:center}
 .cx-codigo strong{font-size:24px}
-.cx-linhas>li{padding:10px 14px}}
+.cx-linhas{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.cx-linhas>li{padding:14px}
+.cx .cx-placar{flex:1 1 100%;margin:0}}
 @media(prefers-reduced-motion:reduce){.cx-anel{animation:none}.cx-barra i{transition:none}}
 .cx-passo h2[tabindex]:focus{outline:0;box-shadow:none}
 

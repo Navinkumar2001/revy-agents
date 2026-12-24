@@ -19,7 +19,7 @@ function campo(rotulo, tipo, dica) {
 export function criarPassoComposio({ api, aoLigar = () => {} }) {
   const raiz = el('article', 'passo-composio bloco vidro'); raiz.setAttribute('aria-labelledby', 't-passo');
   const titulo = el('h2', null, tx('Ligue a Composio')); titulo.id = 't-passo';
-  const intro = el('p', 'passo-intro', tx('É por ela que a Revy entra nos seus apps. Leva uns minutos, uma vez só.'));
+  const intro = el('p', 'passo-intro', tx('É por ela que o Revy Agents entra nos seus apps. Leva uns minutos, uma vez só.'));
 
   const passos = el('ol', 'passo-lista');
   const um = el('li'), t1 = el('span'); um.append(t1); t1.append(tx('Crie sua conta em '));

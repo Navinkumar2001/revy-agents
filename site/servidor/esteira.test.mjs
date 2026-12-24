@@ -389,7 +389,7 @@ test('conversa: o plano que espera o dono leva a mesma versão que a leitura da 
     : !/from esteira_cards/.test(sql) ? [] : /numero = \$1/.test(sql) ? cards.filter((c) => c.numero === Number(valores[0])) : /origem/.test(sql) ? cards : [] }) };
   const rotas = criarRotasEsteira({ raiz, banco, claudeCode: {}, esteira: { fase: () => null, comentariosPendentes: async () => [] } });
   const por = async (n, nome, texto) => { const pasta = join(pastaEsteira(raiz), String(n)); await mkdir(pasta, { recursive: true }); await writeFile(join(pasta, nome), texto); };
-  await por(1, 'spec.md', '# Spec\n\n## Entregas\n\n1. Rota nova\n2. Botão\n'); await por(2, 'design.html', '<p>x</p>');
+  await por(1, 'spec.md', '# Spec\n\n## Entregas\n\n1. Rota nova (Critérios: 1) (Área: rotas) (Lote: 1)\n2. Botão (Critérios: 2) (Área: tela) (Lote: 2)\n'); await por(2, 'design.html', '<p>x</p>');
   const ler = async () => (await rotas.ler('/api/esteira/conversa', new URLSearchParams({ conversa: UUID }), { dono: 'gustavo' })).tarefas.map((x) => x.plano);
   const daTarefa = async (n) => (await rotas.ler('/api/esteira/card', new URLSearchParams({ numero: String(n) }), { dono: 'gustavo' })).plano;
   const [um, dois, tres, quatro] = await ler(), popup = await daTarefa(1);
@@ -601,6 +601,23 @@ test('página de prints: sem sessão vai para a entrada, colaborador leva 403 e 
   const desligado = await fixture(t, { ligado: false });
   const s2 = await subir(t, { raiz: desligado, banco: bancoDoCard(), esteira: esteiraFalsa([]) });
   assert.equal((await fetch(s2.url + '/card/7/prints', { headers: await s2.entrar('gustavo', 'senha-do-gustavo-1') })).status, 404);
+});
+
+test('card: o aviso de testes que não rodaram some quando o QA passa depois; o de uma checagem mais nova fica', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gustavocardoso/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'pr-pronta', etapa: 'qa', volta: 0, conversa: UUID };
+  const falta = (lingua, ferramenta) => ({ lingua, ferramenta });
+  const texto = (l, f) => `Não consegui rodar os testes de ${l}: ${f} não está instalado aqui.`;
+  let lista = [['aviso', { texto: texto('Python', 'python3-venv') }], ['checagem', { ok: true, avisos: [falta('Python', 'python3-venv')] }], ['aviso', { texto: 'outro aviso' }]];
+  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? lista.map(([tipo, dados], i) => ({ id: i + 1, card: 7, quando: `q${i}`, tipo, dados })) : [linha] }) };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const textos = async () => (await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json()).avisos.map((a) => a.texto);
+  assert.deepEqual(await textos(), ['outro aviso', texto('Python', 'python3-venv')]);
+  lista = [...lista, ['qa', { criterios: [] }]];
+  assert.deepEqual(await textos(), ['outro aviso']);
+  lista = [...lista, ['aviso', { texto: texto('Go', 'Go') }], ['checagem', { ok: true, avisos: [falta('Go', 'Go')] }]];
+  assert.deepEqual(await textos(), [texto('Go', 'Go'), 'outro aviso']);
 });
 
 test('card: o texto dos avisos passa pela máscara de segredos', async (t) => {

@@ -1,4 +1,4 @@
-# Install Revy on this computer
+# Install Revy Agents on this computer
 
 [Português](../../INSTALAR.md)
 
@@ -393,15 +393,15 @@ Tell the person before you finish:
   it on, set `"terminal": true` in that file (Claude Code in the chat also depends on it) and run
   `node ops/operacao/servico.mjs reiniciar gateway painel --raiz "<workspace>"`.
 
-## 12. No terminal: the Revy app
+## 12. No terminal: the Revy Agents app
 
 Someone who only wants to open a server's dashboard (or, on Windows, run everything on the computer) doesn't need this file: the
 app is at https://github.com/gacherubini/revy-releases/releases/latest. It isn't signed by Apple or Microsoft, so opening it
 for the first time takes one step from the person:
 
 - **Windows** (`Revy-<version>-instalador.exe`): "Windows protected your PC", "More info", "Run anyway".
-- **Mac** (`Revy-<version>-arm64-mac.dmg` for Apple chips, `-x64-mac.dmg` for Intel): open the dmg and drag Revy to
-  Applications. On macOS 14 or earlier, **right-click** Revy in Applications, **Open**, and **Open** again. On macOS 15 and
+- **Mac** (`Revy-<version>-arm64-mac.dmg` for Apple chips, `-x64-mac.dmg` for Intel): open the dmg and drag the Revy app to
+  Applications. On macOS 14 or earlier, **right-click** the Revy app in Applications, **Open**, and **Open** again. On macOS 15 and
   later: open it once (it refuses), System Settings, Privacy & Security, **Open Anyway**. On the Mac the app only opens a
   server's dashboard; the "on this computer" mode is Windows only for now.
 

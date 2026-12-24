@@ -16,6 +16,7 @@ import { ESTADOS_COM_ESFORCO, PARADO_PELO_DONO, comentariosAbertos, discordancia
 import { MAX_ANEXOS, NOME_GERADO } from "./anexos.mjs";
 import { localizarArquivo } from "./arquivos.mjs";
 import { CONFERENCIAS, DA_REVISAO, MAX_DESIGN, ehFecho, lerQa, lerReview, lerTickets, precisa } from "../../ops/esteira/etapas.mjs";
+import { fraseDoAviso } from "../../ops/esteira/ferramentas.mjs";
 import { avisoInterno, linhaDaEtapa } from "../../ops/esteira/voz.mjs";
 import { cardDaEspera, ehEspera } from "../../ops/esteira/lugar.mjs";
 import { caminhosDasTarefas } from "../../ops/esteira/caminho.mjs";
@@ -25,7 +26,7 @@ import { comentariosDoHtml, versaoDoPlano } from "../../ops/esteira/plano.mjs";
 import { ABRA_O_PLANO, PLANO_MUDOU, planoDoDono, versaoVista } from "../../ops/esteira/plano-do-dono.mjs";
 import { soVisivel } from "../../ops/comum/invisivel.mjs";
 import { algumChatLigado, chatLigado } from "../../ops/esteira/tarefas-tools.mjs";
-import { entregasDoCard } from "../../ops/esteira/entregas.mjs";
+import { entregasDoCard, tituloDaEntrega } from "../../ops/esteira/entregas.mjs";
 import { ESPERAS_SEM_HORA } from "../../ops/operacao/estado-do-deploy.mjs";
 import { enxuto, nivelDo, podeTrocarNivel } from "../../ops/esteira/nivel.mjs";
 import { contagemDosCards, modoDoCard, progressoDoCard } from "../../ops/esteira/progresso.mjs";
@@ -165,7 +166,7 @@ function comTela(arquivo) {
 // O relógio do painel chama isto a cada minuto: com o módulo desligado em runtime, nada é despachado.
 // Sem shell (`terminal: false`, o app de desktop sem Acesso completo) o Desenvolvedor aparece, mas não roda: as etapas
 // usam Bash livre neste computador. O Novo pedido mostra a frase e a escrita volta 409 com ela.
-export const SEM_ACESSO = "O Desenvolvedor precisa do Acesso completo: ele roda comandos, testes e git neste computador. Para ligar, clique no ícone da Revy perto do relógio e escolha \"Acesso completo…\".";
+export const SEM_ACESSO = "O Desenvolvedor precisa do Acesso completo: ele roda comandos, testes e git neste computador. Para ligar, clique no ícone do Revy Agents perto do relógio e escolha \"Acesso completo…\".";
 const comAcesso = (raiz) => lerCliente(raiz).terminal === true;
 
 const podeDespachar = (raiz) => moduloLigado("desenvolvedor", raiz) && comAcesso(raiz);
@@ -365,7 +366,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
   // sai da mesma leitura das partes e de todos os eventos da tarefa (`lidos`). Sem texto de plano na pasta não há versão, nem o que aprovar.
   function planoNoChat(c, lidos) {
     const p = planoDoDono({ raiz, card: c, lidos }), { spec, decisoes } = p.arquivos;
-    return { partes: lerTickets(spec ?? ""), ...((spec || decisoes) && { versao: versaoDoPlano(p) }) };
+    return { partes: lerTickets(spec ?? "").map(tituloDaEntrega), ...((spec || decisoes) && { versao: versaoDoPlano(p) }) };
   }
   // O que o chat propôs e espera o dono confirmar. Cumprir usa as mesmas rotas de baixo.
   const confirmacoes = criarConfirmacoes({ raiz, banco, duvidaDe: async (c) => perguntaDo(c, await eventos(banco, c.numero)), escrever: (...a) => rotas.escrever(...a) });
@@ -402,7 +403,10 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     const abertas = c.estado === "travou" ? discordanciasAbertas(todos) : [];
     // O mesmo texto vai uma vez só (o vigia pode repetir um aviso entre duas leituras): fica a ocorrência mais nova.
     const vistos = new Set();
-    const avisos = todos.filter((e) => e.tipo === "aviso" && typeof e.dados?.texto === "string").reverse()
+    // "Não consegui rodar os testes de X" sai da tela quando o QA passa depois dele: ele testou por outro caminho, e a PR ainda diz.
+    const doQa = todos.findLastIndex((e) => e.tipo === "qa");
+    const naoRodou = new Set(todos.slice(0, doQa + 1).filter((e) => e.tipo === "checagem").flatMap((e) => (e.dados?.avisos ?? []).map(fraseDoAviso)));
+    const avisos = todos.filter((e, i) => e.tipo === "aviso" && typeof e.dados?.texto === "string" && !(i < doQa && naoRodou.has(e.dados.texto))).reverse()
       .filter((e) => !vistos.has(e.dados.texto) && vistos.add(e.dados.texto)).slice(0, MAX_AVISOS);
     const segredos = avisos.length ? segredosPadrao() : [];
     const andamento = todos.filter((e) => e.tipo === "andamento" && typeof e.dados?.texto === "string").slice(-MAX_ANDAMENTO);

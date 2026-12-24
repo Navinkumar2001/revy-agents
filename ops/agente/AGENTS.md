@@ -13,7 +13,9 @@ A ligação com o **gateway OpenClaw**: quem gera a config dele, quais agentes e
   ou `pessoa--revy` (a Revy chamada por outro agente, `entradaDaRevyChamada`).
 - `delegacao.mjs`: `perguntar_ao_agente`. Qualquer agente da pessoa (a Revy inclusive) pergunta a outro a que ela tem acesso
   (`agentesDaPessoa` + a Revy; nunca a si mesmo), em processo à parte; resposta acima de 45 s volta pelo canal da conversa
-  de origem (pelo bot do agente, se a conversa era com ele). Perguntar não pede "sim"; a ação com efeito do chamado pede, como sempre.
+  de origem (pelo bot do agente, se a conversa era com ele).
+  Sem canal de entrega (painel), perguntar de novo ao mesmo agente retoma o pedido pendente, sem turno nem vaga novos, mesmo
+  com outro texto: a saída diz de qual pedido é (`<id>.lido`: sai uma vez só). Perguntar não pede "sim"; a ação com efeito do chamado pede, como sempre.
   - **Quem é chamado roda com perfil de agente.** A Revy chamada vai para `pessoa--revy` (`config.mjs`): a pasta dela só
     para ler (`write`/`edit`/`apply_patch` negados: é a pasta e o cwd do shell da Revy do dono, com `.git`, regras e skills;
     arquivo novo sai por `gerar_arquivo`), web, `brain_<p>__*` sem `rodar`/`prospeccao_*`/`propor_cron`, a Composio dela

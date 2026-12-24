@@ -42,7 +42,7 @@ async function comConsole(fn) {
 test('provedor fora da lista ou chave em formato errado: recusa antes de ir à rede', async t => {
   const raiz = await fixture(t); const { buscar, vistos } = provedorFalso();
   for (const provedor of ['anthropic', 'groq', '', undefined, 42])
-    await assert.rejects(ligarChaveDeModelo({ raiz, env: {}, provedor, chave: CHAVE, buscar, ...gateway() }), e => e.status === 400 && e.message === 'Escolha onde você tem o DeepSeek.');
+    await assert.rejects(ligarChaveDeModelo({ raiz, env: {}, provedor, chave: CHAVE, buscar, ...gateway() }), e => e.status === 400 && e.message === 'Escolha de onde é a sua chave.');
   for (const chave of ['curta', 'com espaco 12345', 'abc$def12345', 'abc"def12345', "abc'def12345", 'abc\ndef12345', 'abc;def12345', 'abc&def12345', 'abc#def12345', 'abc`def12345', 'a'.repeat(513), 42, undefined, null])
     await assert.rejects(ligarChaveDeModelo({ raiz, env: {}, provedor: 'deepseek', chave, buscar, ...gateway() }), e => e.status === 400 && e.message === 'Essa chave não confere. Copie de novo, sem espaço, e cole aqui.', JSON.stringify(chave));
   assert.deepEqual(vistos, []);

@@ -1,6 +1,6 @@
 ---
 name: revy-painel
-description: Painel da Revy, monocromático, temas escuro e claro.
+description: Painel do Revy Agents, monocromático, temas escuro e claro.
 colors:
   # Fonte da verdade: site/publico/revy-tokens.css (cópia da marca). Valores do tema escuro; claro em [data-theme=light].
   bg: "#0A0A0A"
@@ -62,7 +62,7 @@ components:
     rounded: "{rounded.universe}"
 ---
 
-# Design System: painel da Revy
+# Design System: painel do Revy Agents
 
 ## Overview
 
@@ -136,9 +136,13 @@ A barra lateral é um arquivo só (`trilho.html`), encaixado pelo servidor em to
 
 Controles escuros, borda fina e foco gelo externo (2px). Ação principal na cor de ação com texto branco. Seletores (vistas do mapa, Markdown / Alterações / Editar) são segmentos em monoespaçada maiúscula, com o ativo na cor de ação. Texto e `aria-pressed` ou `aria-current` acompanham a seleção.
 
+### Entrar (24 dez 2026)
+
+A porta do painel tem duas metades: a cena amarela (`#ffe28c`, o personagem da lâmpada sobre um círculo `#ffd44f`, uma frase curta) e o formulário, sempre escuro, em qualquer tema. No celular a cena vira uma faixa em cima. Só há um botão branco: "Entrar com Google" quando ele existe, e "Entrar" quando não existe. Google e senha têm a mesma largura e a mesma altura, com "ou" no meio. O olho mostra a senha; "Esqueci minha senha" fica na linha do rótulo e leva ao comando da instalação, porque não há email de recuperação. O erro aparece em cima do formulário e não diz se o usuário existe.
+
 ### Perfil e linha de ajuste (23 dez 2026)
 
-Meu perfil é a pessoa: uma cena na cor do personagem que ela escolheu (foto, nome editável, botões da foto, o personagem com uma fala), "Quem fica com você" com os dez personagens, os cartões Senha, Telegram e Sobre você (só o dono), e a semana por agente, cada um na cor dele. Preferências, voz e contas do Claude ficam em Ajustes, não aqui. A foto passa sempre por um popup de enquadrar (arrastar, controle, roda, pinça, teclado) e sobe recortada em 512x512.
+Meu perfil é a pessoa: uma cena na cor do personagem que ela escolheu (foto, nome editável, botões da foto, o personagem com uma fala), "Quem fica com você" com os rostos dos personagens de ponta a ponta, três atalhos (Trocar senha, Telegram e, só para o dono, Sobre você) e a semana por agente, cada um na cor dele. Título sem frase explicando embaixo: o dono prefere o título maior (18px). Cada atalho é um botão ou link do tamanho do cartão, com ícone na cor dele, o nome e, na ponta, o estado (bolinha e palavra, só no Telegram) e a seta. A senha troca numa janela no centro, por cima; nada atrás dela muda de lugar. Preferências, voz e contas do Claude ficam em Ajustes, não aqui. A foto passa sempre por um popup de enquadrar (arrastar, controle, roda, pinça, teclado) e sobe recortada em 512x512.
 
 Todo ajuste é a mesma linha (`.bloco > .linha`): ícone de traço de 22px, nome (15px) com uma frase embaixo (13px) que diz o estado ou para que serve, e um só controle na ponta (lista, botão ou interruptor), com 44px de alvo. Linha fina entre ajustes, espaço entre grupos. O formulário que um botão abre fica embaixo da própria linha, alinhado ao texto dela, e só ele tem a ação principal cheia; o erro de um campo aparece logo embaixo do campo. A linha com controle largo leva `.larga`: até 560px o controle desce para baixo do texto. A lista de escolha usa `.escolha` (180px), para duas seguidas alinharem.
 
@@ -259,6 +263,7 @@ São dois, e o servidor escolhe pela chave `esteira.chat` do agente. Com ela lig
 
 - **Uma etapa só:** o cartão, o alto do popup e o anel da trilha dizem o mesmo papel. Plano para aprovar é do PM, com o anel em Plano, mesmo com a Tela já feita; PR esperando você fica em PR, na cor de quem a entregou; na fila e pronta, sem anel.
 - **Aprovar:** a aba Plano mostra o `spec.md` e o `decisoes.md` inteiros, crus, sem corte, com os anexos. Título e negrito aparecem como tal, com o `#` e o `**` apagados mas à vista: nenhuma letra some. O Aprovar manda a `versao` desse texto, e o servidor recusa (409) se o plano mudou. O plano que muda com o popup aberto não se repinta: o pé diz "O plano mudou. Leia de novo antes de aprovar." (`.ta-mudou`), o Aprovar para, e "Ver o plano novo" troca o texto, volta ao topo e só então o devolve. Se o `design.html` tem comentário, que ninguém vê na tela, uma linha acima dos botões avisa e o texto dele está no fim do plano.
+- **Fotos** (24 dez 2026): a aba traz todas as fotos do teste enquanto o QA anda, em grade de quadros iguais (16:10, cortados pelo topo) com o nome embaixo. Com o relatório pronto, elas se agrupam por critério, o que falhou primeiro. O clique abre a foto inteira por cima (`.ta-visor`, fundo preto): setas passam, Esc volta à grade na foto em que parou. Nada leva para outra página.
 - **Escrever** (mudar, ajustar, outra resposta) troca os botões por um campo no mesmo lugar. Enter manda.
 - **O que não cabe** está em "…", "Abrir a conversa da tarefa".
 - **Texto de fora** entra por `textContent`; a tela do Designer fica num iframe `sandbox="allow-scripts"`, sem foco nem clique.
@@ -359,7 +364,7 @@ Clicar numa rotina abre a página dela (`/rotinas?id=`), no desenho de Novo agen
 
 Gaveta de 500px (folha inteira até 700px) com dois grupos (`notificacoes.js`, frases em `sino-itens.mjs`). **Precisa de você**: um item por coisa que espera o dono, em fundo morno, o que vence em até 1 h primeiro. Cada item tem o rosto de quem pede (cor do personagem, como na Equipe; rotina com ↻ azul; pessoa em cinza), uma frase do que aconteceu, uma linha do que fazer, no máximo uma citação curta, o detalhe longo recolhido ("Ver o e-mail inteiro") e **um** botão cheio com verbo concreto (Aprovar, Liberar, Ver review, Revisar mensagens, Abrir conversa), com recusar em texto ao lado; "vence em" à direita, em `--warn` quando falta menos de 1 h. Decidido, o item fica no lugar com o resultado (✓ em `--ok`) até a gaveta fechar. **Para saber**: linhas finas por dia, ponto aceso no que chegou desde a última abertura (vermelho em alerta) e a colheita da semana. O número do sino conta só o primeiro grupo; aviso novo sozinho acende só o ponto. O que espera uma ação de um agente entra em **Precisa de você** e conta no número: pergunta do card, plano para aprovar, PR pronta, card travado (lidos do estado do card; o card que o dono mesmo parou fica de fora) e lead que quer fechar (aviso da Prospecção); o item sai sozinho quando a ação é feita (pergunta respondida, plano aprovado, PR na main ou fechada, card retomado ou cancelado, lead atendido). O resto do agente (conferir, no ar, deploy que falhou, rotina, resposta) fica em **Para saber** com o rosto do personagem dentro do círculo, o nome do agente e a hora na meta, os avisos de antes da mesma conversa numa linha "Antes: Deploy falhou · Conferir no ar." (só o tipo de cada um; o título do card aparece uma vez, no título do item) e o link contornado ("Abrir conversa" ou "Ver no Quadro"), mais quieto que o botão cheio de Precisa de você. O push do agente tem o nome dele como título, o rosto como ícone e uma linha curta; nunca o texto da conversa. O push é uma linha tracejada no pé. Nada de nome de tool, caminho de arquivo, `@` ou data ISO na frase.
 
-Configuração pendente (19 dez 2026): só para o dono, enquanto falta algum obrigatório do assistente (Claude, DeepSeek, Composio, GitHub; o que não conta no placar de `configuracoes-modelo.mjs` fica fora), o "Precisa de você" traz o item da Revy "Termine a configuração · 1 de 4 prontos", a linha do que falta e o botão cheio **Continuar**, que abre `/configuracoes?passo=<primeiro que falta>`. Lido de `/api/configuracoes` ao abrir a página e ao voltar à aba; some sozinho quando tudo fica pronto e não aparece na própria página Configurações. O × vale até o próximo login (a versão é a `sessao`). Sem toast: o número do sino já avisa. No chat, o aviso de modelo faltando (`#agente-motivo`) é o aviso de atenção do chat (borda e fundo `--warn`, o mesmo da fala interrompida), aponta o passo de Configurações (nunca o terminal) e ganha o botão pequeno **Conectar** no fim do texto, que abre o passo do Claude onde o painel usa o Claude e, sem ele, o do DeepSeek.
+Configuração pendente (19 dez 2026): só para o dono, enquanto falta algum obrigatório do assistente (Claude, OpenCode, Composio, GitHub; o que não conta no placar de `configuracoes-modelo.mjs` fica fora), o "Precisa de você" traz o item da Revy "Termine a configuração · 1 de 4 prontos", a linha do que falta e o botão cheio **Continuar**, que abre `/configuracoes?passo=<primeiro que falta>`. Lido de `/api/configuracoes` ao abrir a página e ao voltar à aba; some sozinho quando tudo fica pronto e não aparece na própria página Configurações. O × vale até o próximo login (a versão é a `sessao`). Sem toast: o número do sino já avisa. No chat, o aviso de modelo faltando (`#agente-motivo`) é o aviso de atenção do chat (borda e fundo `--warn`, o mesmo da fala interrompida), aponta o passo de Configurações (nunca o terminal) e ganha o botão pequeno **Conectar** no fim do texto, que abre o passo do Claude onde o painel usa o Claude e, sem ele, o do DeepSeek.
 
 ### Project Form
 

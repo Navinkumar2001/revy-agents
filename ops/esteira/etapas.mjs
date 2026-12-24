@@ -363,6 +363,8 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "- C1 [pass] <título curto> — evidence: <o que viu> (print: c1-lista.png)",
       "- C2 [fail] <título curto> — evidence: <o que viu>",
       `Use \`[pending]\` no lugar de \`[pass]\` só no critério cujo "${L.verificar}" exige o ambiente no ar (bot no Telegram, rotina agendada, site publicado) e que você não consegue conferir daqui; na evidence diga o que verificou localmente e o que falta conferir no ar. Nunca use \`[pending]\` por preguiça: o que dá para verificar aqui é \`[pass]\` ou \`[fail]\`.`,
+      "Critério que só vale em parte é `[fail]`: se você achou um caso em que ele não acontece como o spec diz, não o aprove com ressalva. Defeito que nenhum critério cobre vai no Summary.",
+      "Quando algo falhar, veja primeiro se a falha é da app ou do seu próprio teste. Se for do teste, refaça uma vez; se ainda houver dúvida, confira de outro jeito, como um usuário faria, diga na evidence o que ficou sem prova e siga. Não passe de uns 5 minutos num critério só.",
       "Antes de terminar, pare o que você subiu.",
       NADA_DEPOIS,
       CONTE_O_QUE_FAZ(L),
@@ -418,6 +420,7 @@ export function pendentes(lidos) {
 }
 
 const DISCORDAR = "use a skill receiving-code-review; se discordar de um achado, não o corrija e termine com a linha `Discordo de <número do achado, como R1 ou S1>: <motivo>`";
+const CORRIGIR_OS_LEVES = "Corrija cada um, com teste quando mudar comportamento. Deixe de lado só o que for gosto, estiver errado ou pedir uma mudança maior que o card, e diga qual ficou e por quê, sem a linha `Discordo de`";
 const RESPONDER_ANTES = (L) => `Comece respondendo a ele ${L.simples}, antes de usar qualquer ferramenta. Se ele fez uma pergunta, a primeira coisa é a resposta direta a ela; se é um pedido, diga em uma ou duas frases o que entendeu e o que vai fazer.`;
 const NOMES_DAS_ETAPAS = { grill: "Grill", produto: "Produto", design: "Design", dev: "Dev", qa: "QA", review: "Review", seguranca: "Segurança" };
 // Os números que o servidor sabe agora, numa linha, para o agente responder "em que entrega está?" e "quanto contexto?" sem
@@ -504,7 +507,13 @@ function fimDoRetorno(retorno, idioma) {
   if (retorno.origem === "qa") return `O QA reprovou estes critérios (corrija e a checagem roda de novo):\n${lista}`;
   if (retorno.origem === "review") {
     const quem = { review: "O Review", seguranca: "A Segurança", "review,seguranca": "O Review e a Segurança" }[(retorno.conferentes ?? ["review"]).join()] ?? "A revisão";
-    return `${quem} ${retorno.conferentes?.length > 1 ? "acharam" : "achou"} estes bloqueantes; ${DISCORDAR}:\n${lista}`;
+    const achou = `${quem} ${retorno.conferentes?.length > 1 ? "acharam" : "achou"}`;
+    const leve = (i) => i?.bloqueante === false;
+    const doLado = (f) => retorno.itens.filter(f).map((i) => `- ${textoDoItem(i)}`).join("\n");
+    if (!Array.isArray(retorno.itens) || !retorno.itens.some(leve)) return `${achou} estes bloqueantes; ${DISCORDAR}:\n${lista}`;
+    const graves = doLado((i) => !leve(i)), leves = doLado(leve);
+    if (!graves) return `${achou} estes pontos menores, que não impedem a entrega. ${CORRIGIR_OS_LEVES}:\n${leves}`;
+    return `${achou} estes bloqueantes; ${DISCORDAR}:\n${graves}\n\nNa mesma volta, estes pontos menores. ${CORRIGIR_OS_LEVES}:\n${leves}`;
   }
   if (retorno.origem === "decisao") return `O dono decidiu sobre os achados:\n${lista}`;
   if (retorno.origem === "ci") return `O CI da PR quebrou de novo depois de uma nova tentativa. Fim do log dos jobs que falharam:\n${itens.join("\n\n")}`;

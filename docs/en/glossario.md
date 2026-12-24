@@ -8,7 +8,8 @@ The code and the commits use Portuguese words for the product's concepts. One li
 |---|---|---|---|
 | **motor** | engine | This repo: the same code for every installation. | `AGENTS.md` |
 | **workspace** | workspace | An installation's data repo (config, people, skills, projects, `.env`). | `ops/comum/raizes.mjs` |
-| **Revy** | Revy | The product, and each person's default agent; it always exists. | `ops/agente/agentes.mjs` |
+| **Revy Agents** | Revy Agents | The product; "Revy" for short. | `README.md` |
+| **Revy** | Revy | Each person's default agent; it always exists. | `ops/agente/agentes.mjs` |
 | **dono** | owner | The person with `dono: true`. One per installation. Approves actions. | `ops/pessoas/pessoa.mjs` |
 | **colaborador** | team member | Anyone registered who isn't the owner. | `ops/pessoas/pessoa.mjs` |
 | **agente** | agent | A person's persona, with its own job and accounts (`financas`, `vendas`...). | `config/agentes.json` |

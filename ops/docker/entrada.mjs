@@ -338,10 +338,10 @@ function restaurarBanco(url, dump) {
 }
 
 export async function restaurar({ ws, casa, arquivo, pedirChave, substituir = false, dePe = revyDePe, log = console.log }) {
-  if (await dePe()) throw new Error("a Revy está no ar: rode antes docker compose stop revy");
+  if (await dePe()) throw new Error("o Revy Agents está no ar: rode antes docker compose stop revy");
   if (!existsSync(arquivo)) throw new Error(`não achei ${arquivo}`);
   const troca = temWorkspace(ws);
-  if (troca && !substituir) throw new Error("já existe uma Revy nestes volumes. Para pôr o backup no lugar dela, rode de novo com --substituir (antes eu guardo um backup do que está aqui)");
+  if (troca && !substituir) throw new Error("já existe um Revy Agents nestes volumes. Para pôr o backup no lugar dele, rode de novo com --substituir (antes eu guardo um backup do que está aqui)");
   const chave = await pedirChave();
   if (troca) {
     // Numa pasta própria: o arquivo de hoje em /backups pode ser justamente o que está sendo restaurado.
@@ -352,7 +352,7 @@ export async function restaurar({ ws, casa, arquivo, pedirChave, substituir = fa
     const aberto = join(temp, "backup");
     await restaurarBackup({ arquivo, pasta: aberto, chave });
     const dump = join(aberto, NOME_DUMP), workspace = join(aberto, basename(ws));
-    if (!existsSync(dump) || !temWorkspace(workspace)) throw new Error("este arquivo não é um backup da Revy no Docker; nada mudou");
+    if (!existsSync(dump) || !temWorkspace(workspace)) throw new Error("este arquivo não é um backup do Revy Agents no Docker; nada mudou");
     const banco = `postgres://brain:${lerSenhaDoBanco()}@banco:5432/brain`;
     restaurarBanco(banco, dump);
     rmSync(dump);
@@ -375,7 +375,7 @@ const USO = "uso: revy [subir | senha | backup | chave | registro <serviço> | t
 
 async function principal([comando, ...resto]) {
   const casa = homedir(), ws = raizDoWorkspace(), motor = raizDoMotor(), log = (linha) => console.log(noIdioma(idiomaDaInstalacao(ws), linha));
-  const exigirInstalada = () => { if (!temWorkspace(ws)) throw new Error("a Revy ainda não foi instalada aqui: docker compose up -d"); };
+  const exigirInstalada = () => { if (!temWorkspace(ws)) throw new Error("o Revy Agents ainda não foi instalado aqui: docker compose up -d"); };
   if (comando === "subir") return subir({ ws, casa, motor, log });
   if (comando === "segredos") return criarSegredos();
   if (comando === "senha") { exigirInstalada(); await pedirSenhaNova(ws, donoDe(lerPessoas(ws))); return log("senha trocada; vale no próximo login"); }

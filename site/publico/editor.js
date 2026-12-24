@@ -161,7 +161,7 @@ async function abrir() {
     const titulo = dados.titulo || dados.skill;
     $('nome-skill').textContent = titulo;
     scripts(dados.scripts);
-    document.title = tx`${titulo} · Editor de skill · Revy`;
+    document.title = tx`${titulo} · Editor de skill · Revy Agents`;
     $('arquivos').replaceChildren();
     for (const arquivo of dados.arquivos) {
       arquivos.set(arquivo.nome, { ...arquivo, salvo: arquivo.conteudo, conflito: false });

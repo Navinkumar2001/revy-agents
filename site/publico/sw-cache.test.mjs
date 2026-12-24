@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 const ORIGEM = 'https://painel.teste';
 function carregar() {
   const self = {};
-  runInNewContext(readFileSync(new URL('./sw-cache.js', import.meta.url), 'utf8'), { self, URL });
+  runInNewContext(readFileSync(new URL('./sw-cache.js', import.meta.url), 'utf8'), { self, URL, Response, setTimeout });
   return self.painelCache;
 }
 const pc = carregar();
@@ -195,4 +195,95 @@ test('página guardada com um módulo adiantado que já saiu do guardado: abre a
   assert.match(await (await responder(p, caches, rede)).text(), /idioma\.mjs\?v=111111111111/);
   await guardar(); await arquivos.delete(ORIGEM + '/idioma.mjs?v=111111111111');
   assert.match(await (await responder(p, caches, rede)).text(), /idioma\.mjs\?v=222222222222/);
+});
+
+// A barra diz a versão do painel (data-versao). Guardada de antes de um deploy, a página abria e recarregava em seguida.
+const comVersao = (v) => `<span data-versao="${v}"></span><script type="module" src="/tela.js?v=${v}"></script>`;
+const V1 = '111111111111', V2 = '222222222222';
+const avisar = (caches, dados, { fetch, agora } = {}) => pc.receber(dados, { caches, fetch, origem: ORIGEM, agora });
+async function navegar(caches, fetch, { agora = () => 0, esperar = () => {} } = {}) {
+  const depois = [];
+  const r = await pc.responder(pedido('/mapa', { mode: 'navigate' }), { caches, fetch, origem: ORIGEM, agora, esperar, depois: (x) => depois.push(x) });
+  const texto = await r.text();
+  await Promise.all(depois);
+  return texto;
+}
+async function comGuardada() {
+  const caches = cachesFalsos();
+  await (await caches.open(pc.PAGINAS_CACHE)).put(ORIGEM + '/mapa', resposta(comVersao(V1)));
+  await (await caches.open(pc.ARQUIVOS)).put(`${ORIGEM}/tela.js?v=${V1}`, new Response('t'));
+  return caches;
+}
+
+test('página com versão: abre do guardado só enquanto o servidor confirmou essa versão há pouco', async () => {
+  const rede = async () => resposta(comVersao(V2));
+  let caches = await comGuardada();
+  await avisar(caches, { tipo: 'painel-versao', versao: V1 }, { agora: () => 0 });
+  // A rede demora, como de longe: quem responde é o guardado.
+  const demorada = () => new Promise((ok) => setTimeout(() => ok(resposta(comVersao(V2))), 20));
+  assert.equal(await navegar(caches, demorada, { agora: () => pc.VALE_MS - 1 }), comVersao(V1), 'confirmada: abre na hora');
+
+  caches = await comGuardada();
+  await avisar(caches, { tipo: 'painel-versao', versao: V2 }, { agora: () => 0 });
+  assert.equal(await navegar(caches, rede), comVersao(V2), 'deploy: vale a rede');
+
+  caches = await comGuardada();
+  assert.equal(await navegar(caches, rede), comVersao(V2), 'nunca confirmada: vale a rede');
+
+  caches = await comGuardada();
+  await avisar(caches, { tipo: 'painel-versao', versao: V1 }, { agora: () => 0 });
+  assert.equal(await navegar(caches, rede, { agora: () => pc.VALE_MS }), comVersao(V2), 'confirmação vencida: vale a rede');
+});
+
+test('página com versão velha: sem rede, com erro do servidor ou com a rede parada, abre a guardada', async () => {
+  for (const ruim of [async () => { throw new TypeError('sem rede'); }, async () => resposta('502', { status: 502 })]) {
+    assert.equal(await navegar(await comGuardada(), ruim), comVersao(V1));
+  }
+  let soltar;
+  const parada = () => new Promise((ok) => { soltar = ok; });
+  const caches = await comGuardada(), depois = [];
+  const r = await pc.responder(pedido('/mapa', { mode: 'navigate' }), { caches, fetch: parada, origem: ORIGEM, depois: (x) => depois.push(x), esperar: (f) => f() });
+  assert.equal(await r.text(), comVersao(V1));
+  soltar(resposta(comVersao(V2))); await Promise.all(depois);
+});
+
+test('aviso de versão nova com as telas da barra: busca por trás os arquivos e depois a página, e tira a velha que ninguém pediu', async () => {
+  const caches = await comGuardada();
+  await (await caches.open(pc.PAGINAS_CACHE)).put(ORIGEM + '/memoria', resposta(comVersao(V1)));
+  const pedidos = [];
+  const fetch = async (url) => {
+    pedidos.push(url.slice(ORIGEM.length));
+    if (url.includes('.js')) return resposta('t', { cacheControl: 'private, max-age=31536000, immutable' });
+    return resposta(comVersao(V2));
+  };
+  await avisar(caches, { tipo: 'painel-versao', versao: V2, paginas: ['/mapa', '/rotinas', 'https://outro.site/mapa', '/sair'] }, { fetch });
+  assert.deepEqual(pedidos, ['/mapa', `/tela.js?v=${V2}`, '/rotinas']);
+  assert.deepEqual(caches.urls(pc.PAGINAS_CACHE).sort(), [ORIGEM + '/mapa', ORIGEM + '/rotinas']);
+  // Aberta de novo sem rede nenhuma: já é a nova.
+  assert.equal(await navegar(caches, async () => { throw new TypeError('sem rede'); }), comVersao(V2));
+  pedidos.length = 0;
+  await avisar(caches, { tipo: 'painel-versao', versao: V2, paginas: ['/mapa', '/rotinas'] }, { fetch });
+  assert.deepEqual(pedidos, [], 'o que já é de agora não é pedido de novo');
+});
+
+test('buscar por trás com a sessão encerrada não guarda nada; aviso torto é ignorado', async () => {
+  const caches = cachesFalsos();
+  await avisar(caches, { tipo: 'painel-versao', versao: V2, paginas: ['/mapa'] }, { fetch: async () => resposta('entrar', { redirected: true }) });
+  assert.deepEqual(caches.urls(pc.PAGINAS_CACHE), []);
+  for (const torto of [null, { tipo: 'outro' }, { tipo: 'painel-versao', versao: '../x' }]) await avisar(cachesFalsos(), torto);
+});
+
+// O sw.js inteiro, com o push do navegador de mentira.
+test('sair tira a inscrição do push deste navegador; navegar e entrar não mexem nela', async () => {
+  const ouvintes = {}, esperas = []; let tirou = 0;
+  const caches = cachesFalsos();
+  const self = { location: { origin: ORIGEM }, addEventListener: (nome, f) => { ouvintes[nome] = f; }, registration: { pushManager: { getSubscription: async () => ({ unsubscribe: async () => { tirou++; return true; } }) } } };
+  const contexto = { self, URL, Response, setTimeout, caches, fetch: async () => resposta('ok') };
+  contexto.importScripts = () => { self.painelCache = pc; };
+  runInNewContext(readFileSync(new URL('./sw.js', import.meta.url), 'utf8'), contexto);
+  const ir = async (caminho, method) => { ouvintes.fetch({ request: pedido(caminho, { mode: 'navigate', method }), waitUntil: (x) => esperas.push(x), respondWith: (x) => esperas.push(x) }); await Promise.all(esperas); };
+  await ir('/mapa', 'GET'); await ir('/entrar', 'GET'); await ir('/entrar', 'POST');
+  assert.equal(tirou, 0);
+  await ir('/sair', 'POST');
+  assert.equal(tirou, 1);
 });

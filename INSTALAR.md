@@ -379,15 +379,15 @@ Conte à pessoa antes de terminar:
   `"terminal": true` nesse arquivo (o Claude Code do chat também depende dele) e rode `node ops/operacao/servico.mjs reiniciar gateway painel --raiz "<workspace>"`.
 - **Gemini** (quando entrar): no plano grátis do AI Studio, o Google pode usar os dados para treinar os modelos dele.
 
-## 12. Sem terminal: o app Revy
+## 12. Sem terminal: o app Revy Agents
 
 Quem só quer abrir o painel de um servidor (ou, no Windows, rodar tudo no computador) não precisa deste arquivo: o app fica
 em https://github.com/gacherubini/revy-releases/releases/latest. O app não é assinado pela Apple nem pela Microsoft, então
 a primeira abertura pede um passo da pessoa:
 
 - **Windows** (`Revy-<versão>-instalador.exe`): "O Windows protegeu o computador", "Mais informações", "Executar assim mesmo".
-- **Mac** (`Revy-<versão>-arm64-mac.dmg` para chip Apple, `-x64-mac.dmg` para Intel): abrir o dmg e arrastar a Revy para
-  Aplicativos. No macOS 14 ou anterior, **clique direito** na Revy em Aplicativos, **Abrir**, e **Abrir** de novo. No macOS 15
+- **Mac** (`Revy-<versão>-arm64-mac.dmg` para chip Apple, `-x64-mac.dmg` para Intel): abrir o dmg e arrastar o app Revy para
+  Aplicativos. No macOS 14 ou anterior, **clique direito** no app Revy em Aplicativos, **Abrir**, e **Abrir** de novo. No macOS 15
   em diante: abrir uma vez (ele recusa), Ajustes do Sistema, Privacidade e Segurança, **Abrir Mesmo Assim**. No Mac o app
   só abre o painel de um servidor; o modo "neste computador" é só do Windows por enquanto.
 

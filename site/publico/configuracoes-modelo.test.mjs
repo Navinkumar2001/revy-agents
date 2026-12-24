@@ -49,7 +49,7 @@ test('estado de cada linha do Resumo', () => {
   const c = base();
   assert.equal(estadoTxt('claude', c), '1 conta');
   assert.equal(estadoTxt('deepseek', c), 'Falta a chave');
-  assert.equal(estadoTxt('deepseek', { deepseek: { via: 'opencode-go' } }), 'Ligado · OpenCode Go');
+  assert.equal(estadoTxt('deepseek', { deepseek: { via: 'opencode-go' } }), 'Ligado');
   assert.equal(estadoTxt('composio', { composio: { ligada: true } }, { apps: 2 }), 'Ligada · 2 apps');
   assert.equal(estadoTxt('github', { composio: { ligada: true }, github: { gh: true, logado: true, conta: 'dev', agentes: { ligado: true, conta: '@dev' } } }), 'Conectado · dev');
   assert.equal(estadoTxt('github', { github: { gh: false } }), 'Não conectado');

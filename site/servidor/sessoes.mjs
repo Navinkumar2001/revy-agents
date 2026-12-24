@@ -51,5 +51,12 @@ export function criarSessoes(arquivo, agora = () => Date.now(), marcaDe = () => 
     delete(token) {
       if (token && sessoes.delete(hash(token))) gravar();
     },
+    // Tira a pessoa de todos os aparelhos, menos o de agora (`menos` é o token dele).
+    derrubar(pessoa, menos) {
+      const fica = menos ? hash(menos) : null;
+      let saiu = false;
+      for (const [chave, s] of sessoes) if (s.pessoa === pessoa && chave !== fica) saiu = sessoes.delete(chave) || saiu;
+      if (saiu) gravar();
+    },
   };
 }

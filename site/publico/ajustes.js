@@ -22,7 +22,7 @@ const ABAS = [
 const S = { dados: null, perfil: null, sub: 'consumo' };
 const vazio = (t) => `<p class="aj-vazio">${t}</p>`;
 const dizer = (e) => mostrarAviso(e.message, { ms: 8000 });
-const abas = () => ABAS.filter(([id, , , , soDono]) => (!soDono || S.dados.dono) && (id !== 'modelos' || S.perfil?.contasClaude));
+const abas = () => ABAS.filter(([id, , , , soDono]) => (!soDono || S.dados.dono));
 
 // ---- Geral ----
 const PASSOS_DO_TEXTO = [15, 16, 17, 18, 20, 22];
@@ -50,7 +50,7 @@ async function geral(lugar) {
     + linha(selo('letra', 'roxo'), tx('Tamanho do texto'), tx('Do chat e do menu, neste navegador.'), passoDoTexto(), { classe: 'larga' })
     + (p.voz ? '<div id="aj-voz-lugar"></div>' : '')
     + linha(selo('codigo', 'ciano'), tx('Detalhes técnicos'), tx('Mostra as ferramentas, os tokens e o custo por trás de cada resposta e de cada card.'), chave('tecnico', p.tecnico === true, tx('Detalhes técnicos')))
-    + (typeof noLogin === 'boolean' ? linha(selo('pc', 'verde'), tx('Abrir quando o computador ligar'), tx('A Revy começa em segundo plano quando você liga o computador.'), chave('login', noLogin, tx('Abrir quando o computador ligar'))) : ''), { classe: 'aj-geral' });
+    + (typeof noLogin === 'boolean' ? linha(selo('pc', 'verde'), tx('Abrir quando o computador ligar'), tx('O Revy Agents começa em segundo plano quando você liga o computador.'), chave('login', noLogin, tx('Abrir quando o computador ligar'))) : ''), { classe: 'aj-geral' });
   if (p.voz) {
     const { montarVoz } = await import('/voz-perfil.js');
     const marcador = $('aj-voz-lugar');
@@ -89,10 +89,11 @@ function avisos(lugar) {
 // ---- Modelos ----
 async function modelos(lugar) {
   lugar.innerHTML = '<div id="aj-contas-lugar"></div>';
-  const { montarContas } = await import('/claude-contas.js');
+  const { montarContas, montarOpencode } = await import('/claude-contas.js');
   const marcador = $('aj-contas-lugar');
   if (!marcador) return;
-  montarContas({ dados: S.perfil.contasClaude, pedir, antes: marcador, avisar: mostrarAviso });
+  if (S.perfil.contasClaude) montarContas({ dados: S.perfil.contasClaude, pedir, antes: marcador, avisar: mostrarAviso });
+  await montarOpencode({ antes: marcador });
   marcador.remove();
 }
 
@@ -113,8 +114,7 @@ function doGasto(a) {
 function pintarAgentes(lugar) {
   lugar.innerHTML = cartao(`<div class="aj-linha aj-titulos"><span>${tx('Agente')}</span><span class="aj-col">${tx('Age sozinho')}</span><span class="aj-limite">${tx('Limite por dia')}</span></div>`
     + listaDeAgentes.map((a) => `<div class="aj-linha aj-agente">${rosto(a)}<div class="aj-txt"><b>${esc(a.nome)}</b><span>${esc(frase(a))}</span>${doGasto(a)}</div><span class="aj-col">${chave(`sozinho:${a.id}`, a.autonomia === 'sozinho', tx`${a.nome} age sozinho`, ' data-perigo')}</span><span class="aj-limite">${doLimite(a)}</span></div>`).join('')
-    + `<p class="aj-perigo">${tx('Ligar é perigoso: um e-mail ou site mal-intencionado pode enganar o agente. Ligue só em agente em que você confia.')}</p>`
-    + `<p class="aj-rodape">${tx('O limite conta o gasto medido em dólar, o mesmo do Consumo. Ao chegar nele o agente para de responder e avisa. Rotinas seguem, e conversas pela assinatura do Claude não entram.')}</p>`, { classe: 'aj-denso' });
+    + `<p class="aj-perigo">${tx('Ligar é perigoso: um e-mail ou site mal-intencionado pode enganar o agente. Ligue só em agente em que você confia.')}</p>`, { classe: 'aj-denso' });
   pintarCores(lugar);
 }
 async function gravarLimite(corpo, lugar) {
@@ -149,7 +149,7 @@ async function skills(lugar) {
 
 // ---- Atualizações ----
 function atualizacoes(lugar) {
-  lugar.innerHTML = cartao(linha(selo('volta', 'amarelo'), tx('Versão do painel'), tx`Você está usando a ${S.dados.versao}. Quando sai uma nova, a Revy avisa.`, botao('versao', tx('Procurar versão nova'))));
+  lugar.innerHTML = cartao(linha(selo('volta', 'amarelo'), tx('Versão do painel'), tx`Você está usando a ${S.dados.versao}. Quando sai uma nova, o Revy Agents avisa.`, botao('versao', tx('Procurar versão nova'))));
 }
 
 async function monitor(lugar) {

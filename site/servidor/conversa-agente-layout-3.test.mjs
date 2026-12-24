@@ -1,2 +1,3 @@
-globalThis.parteDaConversa = { parte: 3, partes: 3 };
-await import('./teste/conversa-agente-layout.mjs');
+import { rodarParte } from '../../ops/testes/partes.mjs';
+
+await rodarParte(3, 4, new URL('./conversa-agente-casos.mjs', import.meta.url));

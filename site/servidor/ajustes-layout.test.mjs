@@ -74,12 +74,12 @@ async function subir(t, { largura = 1440, altura = 900, tema = 'light', dono = t
   p.on('pageerror', (x) => p.erros.push(x.message));
   p.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && p.erros.push(m.text()));
   await p.goto(`${url}/ajustes${hash}`);
-  await p.locator('.aj-folha .aj-cartao, .aj-folha .grupo').first().waitFor();
+  await p.locator('.aj-folha .aj-cartao, .aj-folha .cc-prov').first().waitFor();
   p.raiz = raiz; p.url0 = url;
   return p;
 }
 const largura = (p) => p.evaluate(() => { const m = document.querySelector('.aj'); return Math.max(m.scrollWidth - m.clientWidth, document.documentElement.scrollWidth - innerWidth); });
-const abrir = async (p, aba) => { await p.evaluate((a) => { location.hash = a; }, aba); await p.locator(`.aj-folha[data-aba="${aba.split('/')[0]}"] :is(.aj-cartao,.grupo)`).first().waitFor(); await p.waitForFunction(() => !document.querySelector('.aj-folha .aj-vazio')?.textContent.startsWith('Lendo')); };
+const abrir = async (p, aba) => { await p.evaluate((a) => { location.hash = a; }, aba); await p.locator(`.aj-folha[data-aba="${aba.split('/')[0]}"] :is(.aj-cartao,.cc-prov)`).first().waitFor(); await p.waitForFunction(() => !document.querySelector('.aj-folha .aj-vazio')?.textContent.startsWith('Lendo')); };
 const ABAS = ['geral', 'notificacoes', 'modelos', 'agentes', 'skills', 'monitor/consumo', 'monitor/saude', 'monitor/erros', 'monitor/atividade', 'atualizacoes'];
 
 test('o dono vê todas as abas, sem sobra para o lado, no celular e no computador', sem, async (t) => {
@@ -219,7 +219,7 @@ test('os títulos das linhas começam no mesmo x, o cabeçalho do limite alinha 
   const titulos = [];
   for (const aba of ABAS) {
     await abrir(m, aba);
-    const t1 = await caixa('.aj-cabeca h1'), c = await caixa('.aj-folha :is(.aj-cartao,.grupo)');
+    const t1 = await caixa('.aj-cabeca h1'), c = await caixa('.aj-folha :is(.aj-cartao,.cc-prov)');
     titulos.push(`${t1.x},${t1.y}`);
     assert.equal(c.x, c.r, `${aba}: margens do cartão ${c.x} e ${c.r}`);
   }

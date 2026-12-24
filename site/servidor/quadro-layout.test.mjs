@@ -1,5 +1,5 @@
 // A página /quadro no navegador: três raias, cards, linha Também rodando, terminados, 390 px, trilho e módulo desligado.
-// Servidor real com esteira falsa; as rotas /api/esteira são respondidas no navegador (no molde de teste/conversa-agente-layout.mjs).
+// Servidor real com esteira falsa; as rotas /api/esteira são respondidas no navegador (no molde de conversa-agente-layout.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';

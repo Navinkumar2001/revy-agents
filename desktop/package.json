@@ -2,7 +2,7 @@
   "name": "revy-desktop",
   "productName": "Revy",
   "version": "0.3.9",
-  "description": "Revy no computador: uma janela para o seu painel, ou tudo neste computador.",
+  "description": "Revy Agents no computador: uma janela para o seu painel, ou tudo neste computador.",
   "private": true,
   "type": "module",
   "main": "main.mjs",
@@ -44,7 +44,9 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "artifactName": "Revy-${version}-instalador.exe"
+      "artifactName": "Revy-${version}-instalador.exe",
+      "shortcutName": "Revy Agents",
+      "uninstallDisplayName": "Revy Agents ${version}"
     },
     "mac": {
       "target": [
@@ -66,7 +68,13 @@
       "artifactName": "Revy-${version}-${arch}-mac.${ext}",
       "icon": "icone.png",
       "category": "public.app-category.productivity",
-      "identity": "-"
+      "identity": "-",
+      "extendInfo": {
+        "CFBundleDisplayName": "Revy Agents"
+      }
+    },
+    "dmg": {
+      "title": "Revy Agents ${version}"
     },
     "asar": false,
     "afterPack": "./depois-de-empacotar.cjs",

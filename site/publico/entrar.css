@@ -1,59 +1,73 @@
+/* A porta do painel: a cena amarela com o personagem de um lado, o formulário do outro. Sempre escura do lado do formulário:
+   quem ainda não entrou não tem tema escolhido, e o amarelo pede o preto ao lado. */
 @import url(/revy-tokens.css);
 @font-face{font-family:Manrope;src:url(/fonts/manrope.ttf);font-weight:200 800;font-display:swap}
 @font-face{font-family:Sora;src:url(/fonts/sora.ttf);font-weight:100 800;font-display:swap}
 @font-face{font-family:"JetBrains Mono";src:url(/fonts/jetbrains-mono.ttf);font-weight:100 800;font-display:swap}
-:root{color-scheme:dark;--ink:var(--text);--muted:var(--text-muted);--acao:var(--accent);--claro:var(--text);--gelo:var(--focus);--red:var(--error);--mono:var(--font-mono);font-family:Manrope,system-ui,sans-serif;font-synthesis:none;color:var(--ink);background:var(--bg)}
-[data-theme=light]{color-scheme:light}
-*{box-sizing:border-box}
-body{margin:0;min-height:100dvh;background:var(--bg) url(/fundo.svg);background-attachment:fixed}
-.entrar{min-height:100dvh;max-width:1440px;margin:0 auto;display:grid;grid-template-columns:1fr 420px;gap:72px;align-items:center;padding:48px 96px}
-/* Esquerda: tudo num eixo só, o do losango. */
-.apresenta{position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:center;gap:18px;text-align:center}
-.rotulo{font:600 12px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--claro)}
-.titulo{margin:0;font-family:var(--font-display);font-size:44px;line-height:1.12;font-weight:650;letter-spacing:-.04em;text-wrap:balance}
-.losango{display:block;max-width:100%;height:auto;margin:22px 0 6px;overflow:visible;color:var(--brand)}
-.apresenta::before{content:"";position:absolute;z-index:-1;left:50%;top:50%;width:760px;height:760px;translate:-50% -50%;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--brand) 14%,transparent),color-mix(in srgb,var(--brand) 0%,transparent));pointer-events:none}
-[data-theme=light] .apresenta::before{opacity:.35}
-.resumo{margin:0;max-width:440px;font-size:16px;line-height:1.7;color:var(--muted);text-wrap:balance}
-/* Direita: o cartão do form. */
-.cartao{display:flex;flex-direction:column;gap:26px;padding:36px 34px 30px;border-radius:18px;background:color-mix(in srgb,var(--surface) 86%,transparent);border:1px solid var(--line)}
-.assinatura{display:flex;align-items:center;gap:12px;font:700 26px var(--font-display);letter-spacing:-.03em}
-.assinatura svg{flex:none;width:auto;height:40px;color:var(--brand)}
-.assinatura.topo{display:none}
-.cabeca{display:flex;flex-direction:column;gap:6px}
-h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-.03em}
-.cabeca p{margin:0;font-size:14px;color:var(--muted)}
+:root{color-scheme:dark;--sol:#ffe28c;--sol-forte:#ffd451;--tinta:#17130a;font-synthesis:none}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;min-height:100dvh;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);background:var(--bg);color:var(--text);font:500 16px/1.5 Manrope,system-ui,sans-serif}
+:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+
+.cena{position:relative;overflow:hidden;padding:clamp(24px,3vw,44px);background:var(--sol);color:var(--tinta)}
+.marca{display:flex;align-items:baseline;gap:9px}
+.marca .logotipo{display:block;width:auto;height:42px}
+/* O desenho alinha pelo pé, onde fica a perna do "y"; subir isto põe as duas palavras na mesma linha. */
+.marca b{position:relative;top:-11.8px;font:650 33px/1 Sora,Manrope,sans-serif;letter-spacing:-.045em}
+.frase{position:relative;z-index:1;max-width:11ch;margin:clamp(36px,9vh,92px) 0 0;font:700 clamp(36px,4.3vw,62px)/1.04 Sora,Manrope,sans-serif;letter-spacing:-.045em}
+.cena img{position:absolute;right:-1%;bottom:-3.5%;width:min(66%,62vh);height:auto}
+.sol{position:absolute;right:-12%;bottom:-34%;width:92%;aspect-ratio:1;border-radius:50%;background:var(--sol-forte)}
+
+.lado{display:grid;grid-template-rows:1fr auto;justify-items:center;gap:20px;padding:32px 24px 20px;background:var(--bg) url(/fundo.svg)}
+.passo{align-self:center;width:min(400px,100%);display:flex;flex-direction:column}
+h1{margin:0 0 26px;font:700 34px/1.08 Sora,Manrope,sans-serif;letter-spacing:-.04em;text-wrap:balance}
+.google{display:flex;align-items:center;justify-content:center;gap:11px;min-height:52px;border-radius:12px;background:var(--accent);color:var(--on-accent);font-weight:700;text-decoration:none}
+.google svg{width:20px;height:20px}
+.google:hover{background:var(--revy-fumaca)}
+.ou{display:flex;align-items:center;gap:14px;margin:20px 0;color:var(--text-muted);font-size:14px}
+.ou::before,.ou::after{content:"";flex:1;height:1px;background:var(--line)}
 form{display:flex;flex-direction:column}
-label{margin:16px 0 8px;font-size:13px;font-weight:650;color:var(--text)}
-label:first-child{margin-top:0}
-input{font:500 16px Manrope,system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:48px;padding:10px 14px;width:100%}
-input:hover{border-color:var(--revy-cinza)}
-.idiomas{display:flex;justify-content:center;gap:8px}
-.idiomas a{display:inline-flex;align-items:center;min-height:44px;padding:0 10px;color:var(--muted);font-size:14px;text-decoration:none}
-.idiomas a:hover,.idiomas a[aria-current]{color:var(--ink)}
+label{margin:0 0 7px;font-size:14px;font-weight:650}
+.topo{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:16px}
+.topo a{padding:10px 0;margin:-10px 0;color:var(--text);font-size:14px;font-weight:650;text-underline-offset:3px;text-decoration-color:var(--revy-cinza)}
+.topo a:hover{text-decoration-color:currentColor}
+input{width:100%;min-height:50px;padding:0 14px;border:1px solid #333;border-radius:12px;background:var(--surface);color:var(--text);font:500 16px Manrope,system-ui,sans-serif}
+input:hover{border-color:var(--revy-chumbo)}
+input:focus-visible{outline:none;border-color:var(--text);box-shadow:0 0 0 3px color-mix(in srgb,var(--text) 22%,transparent)}
+/* O autopreencher do Chrome pinta o campo de outra cor; a sombra interna devolve o fundo. */
+input:-webkit-autofill{-webkit-box-shadow:0 0 0 100px var(--surface) inset;-webkit-text-fill-color:var(--text);caret-color:var(--text)}
+.com-ver{position:relative}
+.com-ver input{padding-right:52px}
+.ver{position:absolute;right:3px;top:3px;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:10px;background:none;color:var(--text-muted);cursor:pointer}
+.ver:hover{color:var(--text)}
+.ver svg,.voltar svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ver[aria-pressed=false] .risco{display:none}
+.erro{margin:12px 0 0;color:var(--error);font-size:14px;font-weight:600}
+/* Com o Google acima, o botão claro da tela é o dele. Sem ele, é este. */
+button[type=submit]{min-height:52px;margin-top:22px;border:0;border-radius:12px;background:var(--accent);color:var(--on-accent);font:700 16px Manrope,system-ui,sans-serif;cursor:pointer}
+button[type=submit]:hover{background:var(--revy-fumaca)}
+.google ~ form button[type=submit]{border:1px solid #3a3a3a;background:#1f1f1f;color:var(--text)}
+.google ~ form button[type=submit]:hover{background:#2a2a2a}
+
+.voltar{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;min-height:44px;margin:0 0 10px -4px;color:var(--text-muted);font-size:14px;font-weight:650;text-decoration:none}
+.voltar:hover{color:var(--text)}
+.codigo{margin:0 0 20px;padding:16px;border:1px solid #333;border-radius:12px;background:var(--surface)}
+.codigo code{font:600 14px/1.5 "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere;user-select:all}
+.pelo-app{margin:0 0 20px}
+.idiomas{display:flex;gap:8px}
+.idiomas a{display:inline-flex;align-items:center;min-height:44px;padding:0 10px;color:var(--text-muted);font-size:14px;text-decoration:none}
+.idiomas a:hover,.idiomas a[aria-current]{color:var(--text)}
 .idiomas a[aria-current]{font-weight:700}
-/* O autopreencher do Chrome pinta o campo de outra cor; a sombra interna devolve o fundo da noite. */
-input:-webkit-autofill{-webkit-box-shadow:0 0 0 100px var(--bg) inset;-webkit-text-fill-color:var(--ink);caret-color:var(--ink)}
-button{margin-top:22px;min-height:50px;border:0;border-radius:10px;background:var(--acao);color:var(--on-accent);font:700 15px Manrope,system-ui,sans-serif;letter-spacing:-.01em;cursor:pointer}
-button:hover{background:var(--accent)}
-:focus-visible{outline:2px solid var(--gelo);outline-offset:3px}
-/* No campo o foco é a borda clara com um anel junto dela: o contorno afastado fazia moldura dupla. */
-input:focus-visible{outline:none;border-color:var(--claro);box-shadow:0 0 0 3px color-mix(in srgb,var(--text) 22%,transparent)}
-.login-error{margin:0;padding:10px 12px;font-size:13px;color:var(--red);border:1px solid color-mix(in srgb,var(--error) 45%,var(--bg));border-radius:10px;background:color-mix(in srgb,var(--error) 12%,var(--bg))}
-/* Celular: a marca no topo, o título com o brilho logo acima do form, e o form no pé, onde o polegar
-   alcança. Sem o cartão: no celular ele só era uma moldura dentro da tela. */
-@media(max-width:900px){
-  .entrar{display:flex;flex-direction:column;align-items:stretch;gap:0;max-width:480px;overflow:clip;padding:max(20px,env(safe-area-inset-top)) 20px max(24px,env(safe-area-inset-bottom))}
-  .apresenta{flex:1;align-items:flex-start;text-align:left;gap:14px}
-  .rotulo,.losango{display:none}
-  .apresenta::before{left:18%;top:auto;bottom:-140px;width:520px;height:520px;translate:-50% 0;background:radial-gradient(closest-side,color-mix(in srgb,var(--brand) 16%,transparent),color-mix(in srgb,var(--brand) 0%,transparent))}
-  .assinatura.topo{display:flex;font-size:21px;gap:10px}
-  .assinatura.topo svg{height:32px}
-  .cartao .assinatura{display:none}
-  .titulo{margin-top:auto;padding-top:48px;font-size:clamp(30px,8.4vw,38px);line-height:1.08}
-  .resumo{font-size:15px;line-height:1.6;text-wrap:pretty}
-  .cartao{margin-top:32px;padding:24px 0 0;gap:18px;border:0;border-top:1px solid var(--line);border-radius:0;background:none}
-  h1{font-size:18px}
-  .cabeca p{font-size:13px}
-  button{min-height:52px}
+
+@media(max-width:820px){
+  body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+  .cena{min-height:200px;padding:max(20px,env(safe-area-inset-top)) 20px 20px}
+  .marca{gap:6px}.marca .logotipo{height:30px}.marca b{top:-8.4px;font-size:23px}
+  .frase{max-width:9ch;margin-top:34px;font-size:30px}
+  .cena img{right:-6px;bottom:-14px;width:min(180px,46vw)}
+  .sol{right:-40px;bottom:-110px;width:240px}
+  .lado{padding:28px 20px max(12px,env(safe-area-inset-bottom))}
+  .passo{align-self:start}
+  h1{margin-bottom:22px;font-size:28px}
 }

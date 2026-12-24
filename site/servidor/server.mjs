@@ -67,6 +67,7 @@ import { caminhoDaDecisao, confirmadosSemDono, daConversaDoZap, daSessao, decidi
 import { criarFontes } from './fontes.mjs';
 import { pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/pessoas/senha.mjs';
+import { desligarGoogle, guardarApp, lerChaveDoGoogle, lerGoogle } from '../../ops/pessoas/google.mjs';
 import { editarMemoria, ensinarMemoria, esquecerMemoria, listarMemoria } from './memoria-dono.mjs';
 import { fusoDe, gravarFuso, semFusoEscolhido } from '../../ops/comum/fuso.mjs';
 import { cookieDoIdioma, idiomaDoPedido, idiomaValido, traduzirFrase, traduzirHtml, traduzirResposta } from './idioma.mjs';
@@ -132,6 +133,9 @@ import { idDaConversa } from '../../ops/canal/historico.mjs';
 import { arquivoConexao, relativo } from "../../ops/comum/caminhos.mjs";
 import { reiniciar as reiniciarServicos } from '../../ops/operacao/servico.mjs';
 import { criarSessoes } from './sessoes.mjs';
+import { comecarALigar, criarEntrada } from './entrada.mjs';
+import { criarGoogleLogin, RETORNO_GOOGLE } from './google-login.mjs';
+import { criarAparelhos, criarLimites } from './limite-entrada.mjs';
 import { senhaDaTela } from './tela-vps.mjs';
 import { arquivoDoMarcador, criarOcupacao } from '../../ops/operacao/ocupado.mjs';
 import { criarVoz, opcoesDaVoz, normalizarVoz, validarVoz, AJUSTES_PADRAO } from './voz.mjs';
@@ -198,7 +202,7 @@ function arquivoPublico(caminho) {
 // pré-carregada fica oculta, então o ping de presença do push não roda; os POSTs do painel só saem com clique.
 const ESPECULACAO = JSON.stringify({
   prerender: [{
-    where: { and: [{ href_matches: '/*' }, { not: { href_matches: ['/whatsapp', '/whatsapp\\?*', '/canal-whatsapp', '/canal-whatsapp\\?*', '/vps', '/vps\\?*', '/mapa\\?fila*', '/entrar', '/entrar\\?*', '/api/*', '/tela/*'] } }] },
+    where: { and: [{ href_matches: '/*' }, { not: { href_matches: ['/whatsapp', '/whatsapp\\?*', '/canal-whatsapp', '/canal-whatsapp\\?*', '/vps', '/vps\\?*', '/mapa\\?fila*', '/entrar', '/entrar\\?*', '/entrar/*', '/api/*', '/tela/*'] } }] },
     eagerness: 'moderate',
   }],
 });
@@ -230,8 +234,9 @@ async function pagina(arquivo, caminho, dono = false, fila = false, rotinas = fa
 // O manifest e os ícones são buscados sem cookie pelo navegador, e a página de entrar usa a fonte e a malha; o service worker precisa da raiz
 // para valer no painel todo. Nada aqui tem dado.
 const PUBLICOS = {
-  '/entrar': ['entrar.html', 'text/html; charset=utf-8'],
   '/entrar.css': ['entrar.css', 'text/css; charset=utf-8'],
+  '/entrar.js': ['entrar.js', 'text/javascript; charset=utf-8'],
+  '/personagens/ideias.png': ['personagens/ideias.png', 'image/png'],
   '/fundo.svg': ['fundo.svg', 'image/svg+xml'],
   '/revy-tokens.css': ['revy-tokens.css', 'text/css; charset=utf-8'],
   '/tema.js': ['tema.js', 'text/javascript; charset=utf-8'],
@@ -260,9 +265,7 @@ const CSP_VOZ = CSP.replace("connect-src 'self'", "connect-src 'self' wss://gene
 const ROTA_VOZ_PERFIL = '/api/perfil/voz';
 const ROTAS_VOZ = ['/api/agente/voz/iniciar', '/api/agente/voz/contexto', '/api/agente/voz/ferramenta', '/api/agente/voz/fala', '/api/agente/voz/encerrar'];
 const COOKIE = 'painel_sessao';
-const SESSAO_MS = 90 * 24 * 3600000, TENTATIVAS = 5, BLOQUEIO_MS = 60000;
-// Um IP pode errar mais que um usuário (escritório com vários donos atrás do mesmo IP), mas não sem limite.
-const TENTATIVAS_IP = 20;
+const SESSAO_MS = 90 * 24 * 3600000;
 // Quanto uma chamada de /api/claude-contas/esperar segura o pedido: abaixo do minuto de proxies e navegadores.
 const ESPERA_DO_LOGIN_MS = 50_000;
 // Erros do ops/empresa/brain.mjs são frases curtas sem status: o painel dá o status pela frase.
@@ -326,14 +329,18 @@ export function sincronizarEmFilho({ raiz, mensagem, apenas }) {
 
 // Para onde o login OAuth de uma fonte volta. Local: http no próprio host. Pela VPS (PAINEL_DOMINIO), só o pedido que
 // chegou pelo túnel com o host do domínio volta, e por https: é o endereço que o app de fora (Linear etc.) alcança.
-export function enderecoDeRetorno({ host, dominio, doTunel }) {
+export function enderecoDeRetorno(pedido) {
+  const origem = origemDoPainel(pedido);
+  return origem && `${origem}/api/fontes/retorno`;
+}
+export function origemDoPainel({ host, dominio, doTunel }) {
   const h = String(host ?? '').trim().toLowerCase();
-  if (/^(localhost|127\.0\.0\.1):\d+$/.test(h)) return `http://${h}/api/fontes/retorno`;
-  if (dominio && doTunel && h === dominio) return `https://${dominio}/api/fontes/retorno`;
+  if (/^(localhost|127\.0\.0\.1):\d+$/.test(h)) return `http://${h}`;
+  if (dominio && doTunel && h === dominio) return `https://${dominio}`;
   return null;
 }
 
-export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, validador = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env, agora }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
+export function criarServidor({ raiz, senha, buscarGoogle = (...a) => fetch(...a), autonomia: autonomiaDada = null, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, validador = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env, agora }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
   conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), deploy = criarLeitorDoDeploy({ motor: raizDoMotor() }), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, preferenciasDeAviso: preferenciasInjetadas = null, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados, turnosDoChat = criarTurnosEmCurso({ pasta: PASTA_DOS_TURNOS(raiz) }), lerGateway = null, pararUnidade = pararScopeDoChat, abortarNoGateway = (t) => abortarTurnoNoGateway({ raiz, entrada: t.entrada ?? t.dono, conversa: t.conversa.toLowerCase(), env: env ?? process.env }), matarOrfao = (t) => matarClaudeOrfao({ pid: t.processo.pid, marca: t.conversa }), esperasDaRetomada = {} }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
@@ -529,6 +536,12 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
   // Contas do Claude Code: lido a cada pedido. Desligado, a rota dos limites não existe.
   // O que o Meu perfil mostra além do nome e da foto. `telegram` só quando o canal vale para quem olha (o dono, ou o
   // colaborador com várias pessoas no Telegram); o id nunca sai.
+  // O segredo da chave nunca sai: a tela só sabe se há uma, qual conta está ligada e o endereço a cadastrar no Google.
+  const googleDoPerfil = (eu, pedido) => {
+    const origem = origemDoPainel({ host: pedido.headers.host, dominio, doTunel: doTunel(pedido) });
+    if (!origem) return {};
+    try { const g = lerGoogle(raiz); return { google: { email: g.contas[eu]?.email ?? null, chave: Boolean(g.app), retorno: origem + RETORNO_GOOGLE } }; } catch { return {}; }
+  };
   const perfilExtra = (eu, registro) => ({
     ...(!lerCliente(raiz).ocultar.includes('telegram') && (registro.dono === true || telegramMultipessoaLigado(raiz)) && { telegram: Number.isSafeInteger(registro.telegram?.id) && registro.telegram.id > 0 }),
   });
@@ -613,14 +626,15 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
     avisoDeAgente.avisar(avisoDaVoz({ pessoa, conversa, erro })).catch(() => {});
   });
   // token -> { pessoa, validade }; pessoa null é o login antigo. Fica em disco (sessoes.mjs) e sobrevive ao reinício.
-  const sessoes = criarSessoes(arquivoConexao(raiz, 'sessoes-painel'), agora, (pessoa) => {
+  const marcaDaSenha = (pessoa) => {
     const senhas = lerSenhas(raiz);
     // Login antigo (sem pessoa): vale para o PAINEL_SENHA de agora, e acaba quando a primeira senha por pessoa é criada.
     return pessoa === null ? (Object.keys(senhas).length || !senhaAntiga ? false : sha(`sessao\0${senhaAntiga.toString('hex')}`).slice(0, 16)) : sha(`sessao\0${senhas[pessoa] ?? ''}`).slice(0, 16);
-  });
-  // 'u:<usuário>' e 'ip:<endereço>' -> horários das tentativas erradas no último minuto.
-  const falhas = new Map();
-  const errosRecentes = chave => (falhas.get(chave) ?? []).filter(quando => quando > agora() - BLOQUEIO_MS);
+  };
+  const sessoes = criarSessoes(arquivoConexao(raiz, 'sessoes-painel'), agora, marcaDaSenha);
+  // Quem perdeu a sessão perde também os avisos. O banco fora não segura a troca da senha.
+  const semAvisosDe = async (pessoa) => { try { await push.esquecer(pessoa); } catch (e) { console.error(`Painel: não tirei os aparelhos inscritos no push: ${e?.message ?? e}`); } };
+  const limites = criarLimites({ agora });
   function entrar(usuario, tentativa) {
     if (temSenhas()) return { pessoa: quemEntra(raiz, usuario, tentativa) };
     if (senhaAntiga && timingSafeEqual(digest(`${usuario}:${tentativa}`), senhaAntiga)) return { pessoa: null, ok: true };
@@ -629,6 +643,26 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
 
   // A senha de quem já entrou, pedida de novo. No login antigo (sem estado/conexoes/senhas.json) vale o PAINEL_SENHA.
   const senhaDe = (pessoa, tentativa) => (temSenhas() ? quemEntra(raiz, pessoa, tentativa) === pessoa : Boolean(senhaAntiga) && timingSafeEqual(digest(`dono:${tentativa}`), senhaAntiga));
+
+  // A mesma, com o limite de tentativas: tudo o que pede a senha a quem já está dentro.
+  const senhaConfere = (pessoa, tentativa) => {
+    const regra = limites.dentro(pessoa);
+    if (limites.cheio(regra)) throw erro(429, 'Muitas tentativas. Aguarde um minuto e tente de novo.');
+    const certa = typeof tentativa === 'string' && senhaDe(pessoa, tentativa);
+    (certa ? limites.acertou : limites.errou)(regra);
+    return certa;
+  };
+  const google = criarGoogleLogin({ agora, buscar: buscarGoogle });
+  const entrada = criarEntrada({
+    raiz, publica: PUBLICA, env: env ?? process.env, google, limites, entrar, versao: VERSAO,
+    aparelhos: criarAparelhos({ arquivo: arquivoConexao(raiz, 'aparelhos'), marcaDe: marcaDaSenha }),
+    // Pela internet o cookie só anda em https e nunca vai junto de pedido vindo de outro site.
+    abrirSessao: (nova, pessoa, seguro) => {
+      sessoes.set(nova, { pessoa, validade: agora() + SESSAO_MS });
+      const fim = `Path=/; Max-Age=${SESSAO_MS / 1000}${seguro ? '; Secure' : ''}`;
+      return [`${COOKIE}=${nova}; HttpOnly; SameSite=Lax; ${fim}`, `${COOKIE_VISTA}=${vistaDe(nova)}; SameSite=Lax; ${fim}`];
+    },
+  });
 
   // Só o dono vê a tela da VPS. Sessão sem pessoa (login antigo) vale o único dono.
   const donoDaSessao = sessao => {
@@ -682,34 +716,13 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
       return idiomaDoPedido({ cookie: pedido.headers.cookie, pessoa, instalacao: lerCliente(raiz).idioma });
     };
     try {
-      if (caminho === '/entrar') {
-        const pagina = async (status, aviso) => {
-          resposta.setHeader('Content-Type', PUBLICOS[caminho][1]);
-          const html = await readFile(resolve(PUBLICA, PUBLICOS[caminho][0]), 'utf8');
-          const escolhido = new URLSearchParams(consulta).get('idioma'), id = idiomaValido(escolhido) ? escolhido : idioma();
-          if (id === escolhido) resposta.setHeader('Set-Cookie', cookieDoIdioma(id, publico()));
-          return terminar(status, traduzirHtml(id, html.replace('<!--erro-->', aviso ? `<p class="login-error" role="alert">${aviso}</p>` : '')).replace(`href="/entrar?idioma=${id}"`, `$& aria-current="true"`));
-        };
-        if (leitura) return aberta ? ir(302, '/') : pagina(200);
-        if (pedido.method !== 'POST') { resposta.setHeader('Allow','GET, HEAD, POST'); return terminar(405, 'Método não permitido.'); }
-        if (!permitida(pedido)) return terminar(403, 'Origem não permitida.');
-        const campos = new URLSearchParams(await corpo(pedido, 4096));
-        const usuario = (campos.get('usuario') ?? '').trim().toLowerCase().slice(0, 64);
-        const chaves = [`u:${usuario}`, `ip:${ipDe(pedido)}`];
-        if (errosRecentes(chaves[0]).length >= TENTATIVAS || errosRecentes(chaves[1]).length >= TENTATIVAS_IP) return pagina(429, 'Muitas tentativas. Aguarde um minuto e tente de novo.');
-        let quem;
-        try { quem = entrar(usuario, campos.get('senha') ?? ''); } catch { return pagina(500, 'O arquivo de senhas do painel está ilegível. Avise quem cuida do painel.'); }
-        if (!quem.pessoa && !quem.ok) {
-          for (const c of chaves) falhas.set(c, [...errosRecentes(c), agora()]);
-          return pagina(401, 'Usuário ou senha incorretos.');
-        }
-        for (const c of chaves) falhas.delete(c);
-        const nova = randomBytes(32).toString('base64url');
-        sessoes.set(nova, { pessoa: quem.pessoa, validade: agora() + SESSAO_MS });
-        // Atrás do túnel o pedido chega por https: aí o cookie só trafega em conexão segura.
-        // Pela internet o cookie só anda em https e nunca vai junto de pedido vindo de outro site.
-        resposta.setHeader('Set-Cookie', [`${COOKIE}=${nova}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSAO_MS / 1000}${publico() ? '; Secure' : ''}`, `${COOKIE_VISTA}=${vistaDe(nova)}; SameSite=Lax; Path=/; Max-Age=${SESSAO_MS / 1000}${publico() ? '; Secure' : ''}`]);
-        return ir(303, '/');
+      if (caminho === '/entrar' || caminho.startsWith('/entrar/')) {
+        const respondeu = await entrada({
+          pedido, resposta, caminho, consulta, leitura, aberta, terminar, ir, publico, idioma, permitida: () => permitida(pedido), ip: () => ipDe(pedido), corpo: limite => corpo(pedido, limite),
+          cookie: nome => cookieSessao(pedido.headers.cookie, nome), origem: () => origemDoPainel({ host: pedido.headers.host, dominio, doTunel: doTunel(pedido) }),
+          pessoaDaSessao: () => sessaoAtual.pessoa ?? agente.estado(undefined).dono,
+        });
+        if (respondeu) return;
       }
       if (PUBLICOS[caminho] && leitura) {
         resposta.setHeader('Content-Type', PUBLICOS[caminho][1]);
@@ -1020,7 +1033,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
             if (!eu) throw erro(503,'Nenhum dono cadastrado em config/pessoas.json.');
             const registro = lerPessoas(raiz)[eu] ?? {};
             resposta.setHeader('Cache-Control','no-store');
-            return json(200,{...lerPerfil(raiz,eu),...preferenciasDe(raiz,eu),idioma:idioma(),...(ehDono() && {fuso:fusoDe(raiz)}),papel:registro.dono === true ? 'dono' : 'colaborador',...perfilExtra(eu,registro),temSenha:Object.hasOwn(lerSenhas(raiz),eu),minSenha:MIN_SENHA,...(contasClaudeLigado() && ehDono() && {contasClaude:{padrao:lerContas(raiz).padrao,contas:await claudeCode.contas()}}),...(vozLigada() && ehDono() && {voz:{ajustes:lerVozDoCliente(raiz) ?? normalizarVoz(AJUSTES_PADRAO),opcoes:opcoesDaVoz()}}),csrf});
+            return json(200,{...lerPerfil(raiz,eu),...preferenciasDe(raiz,eu),idioma:idioma(),...(ehDono() && {fuso:fusoDe(raiz)}),papel:registro.dono === true ? 'dono' : 'colaborador',...perfilExtra(eu,registro),temSenha:Object.hasOwn(lerSenhas(raiz),eu),...(ehDono() && googleDoPerfil(eu,pedido)),minSenha:MIN_SENHA,...(contasClaudeLigado() && ehDono() && {contasClaude:{padrao:lerContas(raiz).padrao,contas:await claudeCode.contas()}}),...(vozLigada() && ehDono() && {voz:{ajustes:lerVozDoCliente(raiz) ?? normalizarVoz(AJUSTES_PADRAO),opcoes:opcoesDaVoz()}}),csrf});
           }
           // "Sua semana": só as conversas de quem está na sessão, e só dos agentes que a pessoa ainda usa.
           if (caminho === '/api/perfil/semana') {
@@ -1299,7 +1312,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
             return json(200,{pendentes:comHorario,multipessoa:true});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(whatsappLigado(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/parte','/api/agentes/autonomia','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/ajustes/skill','/api/ajustes/silencio','/api/ajustes/limite','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/fuso','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(whatsappLigado(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/parte','/api/agentes/autonomia','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/ajustes/skill','/api/ajustes/silencio','/api/ajustes/limite','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/fuso','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/google','/api/perfil/google-desligar','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
         // Voz: as cinco rotas só existem com o módulo ligado; desligado, caem no 404 de rota desconhecida.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
@@ -1462,10 +1475,26 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
           if (caminho === '/api/perfil/salvar') return json(200,salvarNome(raiz,eu,dados.nome));
           if (caminho === '/api/perfil/foto') return json(200,definirFoto(raiz,eu,base64(dados.base64,MAX_FOTO)));
           if (caminho === '/api/perfil/remover-foto') return json(200,removerFoto(raiz,eu));
+          // "Entrar com Google": é mais uma chave da porta, então ligar e desligar pedem a senha, como trocar a senha.
+          if (caminho === '/api/perfil/google' || caminho === '/api/perfil/google-desligar') {
+            if (!ehDono()) throw erro(403,'Só o dono.');
+            const origem = origemDoPainel({ host: pedido.headers.host, dominio, doTunel: doTunel(pedido) });
+            if (!origem) throw erro(400, dominio ? `Abra o painel por ${dominio} ou por localhost.` : 'Abra o painel por localhost ou 127.0.0.1.');
+            const chave = dados.chave === undefined ? null : lerChaveDoGoogle(dados.chave, origem + RETORNO_GOOGLE);
+            if (!senhaConfere(eu, dados.senha)) throw erro(400,'A senha atual não confere.');
+            if (caminho === '/api/perfil/google-desligar') { desligarGoogle(raiz,eu); sessoes.derrubar(eu,token); await semAvisosDe(eu); return json(200,googleDoPerfil(eu,pedido)); }
+            if (chave) guardarApp(raiz,chave);
+            const { app } = lerGoogle(raiz);
+            if (!app) throw erro(400,'Escolha o arquivo da chave do Google.');
+            const ida = comecarALigar({ google, app, origem, pessoa: eu, publico: publico() });
+            resposta.setHeader('Set-Cookie', ida.cookie);
+            return json(200,{url:ida.url});
+          }
           // Trocar a senha pede a atual. No login antigo, depois da troca o usuário passa a ser o da pessoa.
-          if (!senhaDe(eu,String(dados.atual ?? ''))) throw erro(400,'A senha atual não confere.');
+          if (!senhaConfere(eu,String(dados.atual ?? ''))) throw erro(400,'A senha atual não confere.');
           try { definirSenha(raiz,eu,String(dados.nova ?? '')); } catch (e) { throw erro(400,e.message.replace(/^a senha/,'A senha nova')); }
           sessoes.renovar(token,eu);
+          await semAvisosDe(eu);
           return json(200,{ok:true,usuario:eu});
         }
         // Liberar mais no Consumo: só o dono. "hoje" vale até a meia-noite; "teto" muda o teto do dia de vez.
@@ -1538,13 +1567,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
         if (caminho === '/api/agentes/autonomia') {
           if (!ehDono()) throw erro(403,'Só o dono.');
           const quem = { raiz, banco: autonomia, por: eu(), id: dados.id };
-          const conferirSenha = () => {
-            const chaves = [`u:${eu()}`, `ip:${ipDe(pedido)}`];
-            if (errosRecentes(chaves[0]).length >= TENTATIVAS || errosRecentes(chaves[1]).length >= TENTATIVAS_IP) throw erro(429,'Muitas tentativas. Aguarde um minuto e tente de novo.');
-            const certa = typeof dados.senha === 'string' && senhaDe(eu(),dados.senha);
-            for (const c of chaves) if (certa) falhas.delete(c); else falhas.set(c, [...errosRecentes(c), agora()]);
-            return certa;
-          };
+          const conferirSenha = () => senhaConfere(eu(),dados.senha);
           return json(200,{ ...(dados.tirar !== undefined ? await tirarSempre({...quem,nome:dados.tirar}) : await mudarAutonomia({...quem,autonomia:dados.autonomia,conferirSenha})), commit: false });
         }
         // "Melhorar com IA" do "Quem ele é": devolve a sugestão e não grava nada.

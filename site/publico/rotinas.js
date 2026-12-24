@@ -2,6 +2,8 @@
 // desenho de Novo agente. Só o dono chega aqui. O DOM sai de createElement/textContent: nada que venha do servidor vira HTML.
 import { tx } from './idioma.mjs';
 import { mostrarAviso } from '/toast.mjs';
+import { mostrarPersonagem } from '/personagens.mjs';
+import { csrfDaRede, pegarRapido } from '/pegar-rapido.mjs';
 import {
   dataCurta, diaDaSemana, diaSP, diasEmTexto, diasEntre, horaSP, lerHorario, marcaDe, mesDe, minutoSP, nomeDoDia, ORDEM_SEMANA, PALAVRA,
   PARTES, parteDoDia, passadoCurto, proximaVez, SEMANA, SEMANA_CURTA, semanaDe, somarDias, somarMeses, tituloDosDias, vezesDoDia,
@@ -39,7 +41,8 @@ async function resposta(r) {
   return d;
 }
 const buscar = (rota) => fetch(rota, { cache: 'no-store' }).then(resposta);
-const pedir = (rota, corpo) => fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) }).then(resposta);
+// O que abre do guardado vem sem csrf: aí vale o da rede.
+const pedir = async (rota, corpo) => fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf || await csrfDaRede() }, body: JSON.stringify(corpo) }).then(resposta);
 const semPonto = (texto) => String(texto).replace(/\.+$/, '');
 
 const agoraIso = () => new Date(Date.now() + desvio).toISOString();
@@ -229,7 +232,7 @@ function mostrar() {
   $('lista').hidden = Boolean(aberta); $('rotina').hidden = !aberta;
   detalhe = null; rascunho = null; $('erro').hidden = true;
   if (!aberta) {
-    document.title = tx('Rotinas · Revy');
+    document.title = tx('Rotinas · Revy Agents');
     desenharLista();
     (foco && document.querySelector(`[data-foco="${foco}"]`))?.focus({ preventScroll: true });
     return;
@@ -261,10 +264,10 @@ const mudou = (r) => Boolean(rascunho && r.editavel && (rascunho.hora !== r.edit
 
 function desenharRotina() {
   const r = rotinaDe(aberta), a = agenteDe(r), evento = Boolean(eventoDe(r.id));
-  document.title = `${r.nome} · Revy`;
+  document.title = `${r.nome} · Revy Agents`;
   $('nome').textContent = r.nome;
   $('cena').className = `rt-cena cor-${a.personagem}`; $('cena').toggleAttribute('data-desligada', !r.ligada);
-  if (!$('boneco').src.endsWith(`/${a.personagem}.png`)) $('boneco').src = `/personagens/${a.personagem}.png`;
+  mostrarPersonagem($('boneco'), a.personagem);
   const proxima = !r.ligada ? tx('Desligada') : evento ? olhou(r) : proximaVez(r, contexto());
   $('proxima').textContent = proxima ?? tx('Sem próxima vez');
   $('proxima-rotulo').textContent = r.ligada && !evento && proxima && !lerHorario(r).intervalo ? tx('Próxima') : '';
@@ -436,18 +439,35 @@ $('apagar-sim').addEventListener('click', async () => {
 
 // ---- leitura ----
 // Silenciosa (a cada 60 s e ao voltar para a aba): se falhar, a tela de antes fica como está.
+// `guardada`: veio do navegador, então a hora dela é velha e não serve para acertar o relógio.
+function aplicar(d, guardada = false) {
+  if (salvando) return;
+  const primeira = !dados, lista = (x) => (Array.isArray(x) ? x : []);
+  if (d.csrf) csrf = d.csrf;
+  if (!guardada) desvio = Date.parse(d.agora) - Date.now();
+  dados = { dia: d.dia, pessoas: lista(d.pessoas), agentes: lista(d.agentes), rotinas: lista(d.rotinas), eventos: lista(d.eventos) };
+  $('rotinas-carregando').hidden = $('rotinas-erro').hidden = true;
+  if (primeira || (aberta && !rotinaDe(aberta))) mostrar(); else if (aberta) desenharRotina(); else desenharLista();
+}
 async function carregar({ silenciosa = false } = {}) {
   if (lendo || (silenciosa && salvando)) return;
   lendo = true;
   if (!silenciosa) { $('rotinas-erro').hidden = true; $('rotinas-carregando').hidden = false; $('rotinas').setAttribute('aria-busy', 'true'); $('rotinas-status').textContent = tx('Carregando as rotinas…'); }
   try {
-    const d = await buscar('/api/rotinas');
-    if (salvando) return;
-    const primeira = !dados, lista = (x) => (Array.isArray(x) ? x : []);
-    csrf = d.csrf; desvio = Date.parse(d.agora) - Date.now();
-    dados = { dia: d.dia, pessoas: lista(d.pessoas), agentes: lista(d.agentes), rotinas: lista(d.rotinas), eventos: lista(d.eventos) };
-    $('rotinas-carregando').hidden = $('rotinas-erro').hidden = true;
-    if (primeira || (aberta && !rotinaDe(aberta))) mostrar(); else if (aberta) desenharRotina(); else desenharLista();
+    if (dados) aplicar(await buscar('/api/rotinas'));
+    else {
+      // A abertura desenha com o que o navegador guardou da última visita e troca quando a rede responde (pegar-rapido.mjs).
+      let daRede = false;
+      let r = await pegarRapido('/api/rotinas', (nova) => { daRede = true; resposta(nova).then(aplicar, () => {}); });
+      let d = await resposta(r);
+      // O endereço pede uma rotina que o guardado não tem (recém-criada): espera a rede, senão o ?id= se perdia.
+      const pedida = new URLSearchParams(location.search).get('id');
+      if (r.guardada && pedida && ![d.rotinas, d.eventos].flat().some((x) => x?.id === pedida)) {
+        const nova = await r.rede;
+        if (nova) { r = nova; d = await resposta(nova); }
+      }
+      if (!daRede) aplicar(d, r.guardada);
+    }
   } catch (e) {
     if (!dados) { $('rotinas-carregando').hidden = true; $('lista').hidden = false; $('rotinas-erro').hidden = false; $('rotinas-erro-texto').textContent = e.message; }
   } finally { lendo = false; $('rotinas').setAttribute('aria-busy', 'false'); $('rotinas-status').textContent = ''; }

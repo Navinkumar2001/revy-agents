@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COLUNAS, agoraNaTrilha, colunaDaTarefa, decisoesEmLista, desdeQuando, faixaDeTempo, fraseDaTarefa, lugarNaFila, papeisDaTarefa, perguntaCurta, prDaTarefa, quemEntregou, tamanhoDaTarefa, tokensDaTarefa, trilhaDaTarefa } from './tarefa-forma.mjs';
+import { COLUNAS, agoraNaTrilha, colunaDaTarefa, decisoesEmLista, desdeQuando, faixaDeTempo, fotosDaTarefa, fraseDaTarefa, lugarNaFila, papeisDaTarefa, perguntaCurta, prDaTarefa, quemEntregou, tamanhoDaTarefa, tokensDaTarefa, trilhaDaTarefa } from './tarefa-forma.mjs';
 
 const p = (...ids) => ids.map((id) => ({ id }));
 
@@ -70,4 +70,12 @@ test('tokens, PR e decisões', () => {
   assert.deepEqual(prDaTarefa('https://github.com/a/b/pull/12'), { numero: 12, url: 'https://github.com/a/b/pull/12' });
   for (const u of [null, 'javascript:alert(1)', 'http://github.com/a/b/pull/1', 'https://github.com.x.io/a/b/pull/1', 'https://github.com/a/b/issues/1']) assert.equal(prDaTarefa(u), null);
   assert.deepEqual(decisoesEmLista('# Decisões\n- **Uma** `só`\n2. Outra\ntexto\n<!-- esteira {} -->'), ['Uma só', 'Outra']); assert.deepEqual(decisoesEmLista('só texto'), []);
+});
+
+test('fotos do teste: na ordem do critério, com nome de gente; com o relatório, o que falhou vem primeiro', () => {
+  const prints = ['c10-erros-senha.png', 'c2-lista.png', 'page-1.png', 'c23-arrastando-pela-alca.png'];
+  assert.deepEqual(fotosDaTarefa({ prints }).map((f) => [f.texto, f.titulo, f.passou]), [['Lista', '', null], ['Erros senha', '', null], ['Arrastando pela alca', '', null], ['Page 1', '', null]]);
+  const criterios = [{ numero: 2, titulo: 'Lista os clientes', passou: true, prints: ['page-1.png'] }, { numero: 23, titulo: 'Arrasta no funil', passou: false, prints: [] }, null];
+  assert.deepEqual(fotosDaTarefa({ prints, criterios }).map((f) => [f.nome, f.titulo, f.passou]), [['c23-arrastando-pela-alca.png', 'Arrasta no funil', false], ['c2-lista.png', 'Lista os clientes', true], ['page-1.png', 'Lista os clientes', true], ['c10-erros-senha.png', '', null]]);
+  assert.deepEqual(fotosDaTarefa({}), []); assert.deepEqual(fotosDaTarefa(null), []);
 });

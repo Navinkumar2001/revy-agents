@@ -188,6 +188,23 @@ listaAgentes?.addEventListener('click', (e) => {
   try { localStorage.setItem(CHAVE_RECOLHIDA, recolhida ? '1' : '0'); } catch { /* modo privado: vale só nesta página */ }
   encaixarConversas();
 });
+// O clique responde na hora: o item tocado acende antes de a próxima tela chegar (de longe são centenas de ms).
+const barra = document.querySelector('.sb');
+let acesos = null;
+barra?.addEventListener('click', (e) => {
+  const link = e.target.closest('a[href]');
+  if (!link || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || link.target) return;
+  acesos ??= [...barra.querySelectorAll('a[aria-current]')].map((a) => [a, a.getAttribute('aria-current')]);
+  for (const a of barra.querySelectorAll('a[aria-current]')) a.removeAttribute('aria-current');
+  link.setAttribute('aria-current', link.matches('.sb-ag-link') ? 'true' : 'page');
+});
+// Voltar devolve a página como estava: o destaque volta junto.
+window.addEventListener('pageshow', (e) => {
+  if (!e.persisted || !acesos) return;
+  for (const a of barra.querySelectorAll('a[aria-current]')) a.removeAttribute('aria-current');
+  for (const [a, valor] of acesos) a.setAttribute('aria-current', valor);
+  acesos = null;
+});
 // Junto com a Conversa e o sino: /api/agentes e /api/agente/andamento saem uma vez só na abertura (leitura-junta.mjs).
 const lerJson = (url) => lerJunto(url).then(async (r) => ({ status: r.status, corpo: r.ok ? await r.json() : null })).catch(() => ({ status: 0, corpo: null }));
 let leitura = 0;

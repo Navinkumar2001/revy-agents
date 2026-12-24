@@ -1,4 +1,4 @@
-# A Revy no Docker
+# O Revy Agents no Docker
 
 *[In English](en/docker.md)*
 
@@ -27,7 +27,7 @@ Para escolher antes, ponha num arquivo `.env` ao lado do `compose.yml`:
 | `REVY_DONO` | seu nome; vira o usuário do painel | `owner`, ou `dono` com `REVY_IDIOMA=pt` |
 | `REVY_IDIOMA` | idioma do painel e dos agentes: `en` ou `pt` | `en` |
 | `REVY_EMAIL` | assina o histórico do workspace | `<usuário>@revy.local` |
-| `REVY_SENHA` | senha do painel, 10 caracteres ou mais | a Revy gera uma |
+| `REVY_SENHA` | senha do painel, 10 caracteres ou mais | o Revy Agents gera uma |
 | `REVY_PORTA` | porta no seu computador | `8787` |
 | `REVY_NAVEGADOR` | `0` desliga o navegador da Revy, para máquina com pouca memória | ligado |
 | `TZ` | fuso do container; as rotinas usam o de Ajustes | `America/Sao_Paulo` |
@@ -64,7 +64,7 @@ evitam engano, não seguram quem roda comandos. Se isso preocupa, desligue o ter
 | Quem | Terminal |
 | --- | --- |
 | A sua Revy | sim, em toda conversa, no Telegram também |
-| O Claude, no chat de qualquer agente seu | sim. Ele também edita arquivos e faz commit; a Revy envia o resultado para a branch principal dos seus repositórios privados, ou abre um PR rascunho quando não dá |
+| O Claude, no chat de qualquer agente seu | sim. Ele também edita arquivos e faz commit; o Revy Agents envia o resultado para a branch principal dos seus repositórios privados, ou abre um PR rascunho quando não dá |
 | O Desenvolvedor | sim, em cada etapa do card |
 | Os outros agentes que você cria, sem o Claude | não |
 | Colaboradores | nunca, nem navegador |
@@ -141,9 +141,9 @@ Um token, uma instalação: com o mesmo token em duas, a Cloudflare divide as vi
 
 ### Direto na VPS
 
-A Revy tira e renova o certificado sozinha. **A senha do painel é a única tranca entre a internet e tudo o que está nele**:
-use a que a Revy gerou, ou outra longa que só exista aqui. Senha errada demais bloqueia por um minuto o endereço de quem
-tentou.
+O Revy Agents tira e renova o certificado sozinho. **A senha do painel é a única tranca entre a internet e tudo o que está
+nele**: use a que o Revy Agents gerou, ou outra longa que só exista aqui. Senha errada demais bloqueia quem tentou, e o
+navegador em que você já entrou continua entrando.
 
 1. No seu domínio, crie um registro `A` de `painel.exemplo.com.br` para o IP da VPS, sem o `AAAA`: por IPv6 o Docker
    costuma esconder o endereço de quem acessa, e um bloqueio valeria para todo mundo.
@@ -160,6 +160,19 @@ Se não abrir em dois minutos, o motivo está no registro:
 
 Nos dois jeitos, http://localhost:8787 continua valendo na própria máquina. Para tirar o endereço, apague as linhas do
 `.env` e rode `docker compose up -d`.
+
+### Entrar com Google (opcional)
+
+A senha continua valendo; o Google é um segundo jeito de abrir a mesma conta. Cada instalação usa a própria chave, de graça:
+
+1. No [Google Cloud](https://console.cloud.google.com/auth/clients), crie um projeto e um cliente do tipo **Aplicativo da
+   Web**. Em "URIs de redirecionamento autorizados", cole o endereço que aparece no painel em **Meu perfil, Google**
+   (`https://painel.exemplo.com.br/entrar/google/retorno`).
+2. Baixe o JSON do cliente e escolha o arquivo nessa mesma janela do painel, com a sua senha.
+3. Entre no Google com a conta que vai abrir o painel.
+
+Enquanto o app estiver "Em teste" no Google, só passa quem está na lista de usuários de teste dele. Quem abre o painel é a
+conta que você ligou, e nenhuma outra, mesmo que o app esteja publicado.
 
 ## Dia a dia
 
@@ -180,13 +193,13 @@ No Linux e no Mac, na pasta do motor:
 ops/docker/atualizar.sh
 ```
 
-Ele traz o código, monta a imagem nova, guarda um backup, troca os containers e espera a Revy responder. Se algo falha antes
+Ele traz o código, monta a imagem nova, guarda um backup, troca os containers e espera o Revy Agents responder. Se algo falha antes
 da troca, a versão de antes continua de pé. Se a versão nova não ficar de pé, ele diz onde ver o motivo; o backup de antes
 está no volume `backups`, e a rodada seguinte instala o conserto assim que ele sair. A troca interrompe o que os agentes
 estiverem fazendo.
 
 Para atualizar sozinha toda madrugada, rode `crontab -e` e ponha esta linha, com a pasta certa. Sem versão nova, nada
-reinicia; com a Revy parada, ele não mexe em nada.
+reinicia; com o Revy Agents parado, ele não mexe em nada.
 
 ```
 30 4 * * * /home/voce/revy/ops/docker/atualizar.sh >> "$HOME/revy-atualizar.log" 2>&1
@@ -215,13 +228,13 @@ No computador novo, com a pasta do motor e o arquivo em `./backups`:
 
 ```sh
 docker compose stop revy        # se ela já estiver de pé aqui
-chmod a+r backups/*.gbb         # só no Linux: a Revy lê o arquivo como outro usuário
+chmod a+r backups/*.gbb         # só no Linux: o Revy Agents lê o arquivo como outro usuário
 docker compose run --rm -v "$PWD/backups:/entrada:ro" revy restaurar /entrada/<arquivo>.tgz.gbb
 docker compose up -d
 ```
 
 No Windows, use o PowerShell, sem a linha do `chmod`. No Git Bash, rode antes `export MSYS_NO_PATHCONV=1`: sem isso ele troca
-`/entrada` por uma pasta do Windows, e a Revy responde que não achou o arquivo.
+`/entrada` por uma pasta do Windows, e o Revy Agents responde que não achou o arquivo.
 
 Ela pede a chave. O usuário e a senha do painel voltam a ser os do backup. Se já existe uma instalação aqui, o comando
 recusa; com `--substituir` no fim, ele guarda um backup do que havia e põe o outro no lugar. A primeira subida depois

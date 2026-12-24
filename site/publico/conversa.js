@@ -45,6 +45,7 @@ import { CIDADE } from './fuso.mjs';
 import { chatLigadoNa, criarChatDeTarefas } from './chat-tarefas.mjs';
 import { calarQuando, jaVisto, tocar } from './sons.mjs';
 import { resumoCurto } from './sino-dispensa.mjs';
+import { usarClique } from './decidir-aprovacao.mjs';
 
 const $ = id => document.getElementById(id);
 // A caixa da lista de conversas mora na barra lateral, e quem a muda de lugar é o trilho.js. Guardada aqui, a Conversa a
@@ -1452,7 +1453,7 @@ function cartaoDeAprovacao(a) {
   card.dataset.id = a.id; card.setAttribute('aria-label', tx`Pedido de aprovação: ${txDado(a.titulo)}`);
   const topo = elemento('div', undefined, 'cv-aprov-topo'); topo.append(elemento('span', undefined, 'cv-aprov-pulso'), elemento('span', undefined, 'cv-aprov-selo'));
   const linhas = elemento('dl', undefined, 'cv-aprov-linhas');
-  for (const [r, v] of [...a.detalhes, ...(a.onde ? [[tx('Onde'), txDado(a.onde)]] : [])]) linhas.append(elemento('dt', txDado(r)), elemento('dd', txData(v)));
+  for (const [r, v] of [...a.detalhes, ...(a.onde ? [[tx('Onde'), txDado(a.onde)]] : [])]) linhas.append(elemento('dt', txDado(r)), elemento('dd', r === 'Quem pode ver' ? txDado(v) : txData(v)));
   const pe = elemento('div', undefined, 'cv-aprov-pe');
   const aceitar = elemento('button', tx('Aceitar'), 'cv-aprov-sim'), recusar = elemento('button', tx('Recusar'), 'cv-aprov-nao');
   aceitar.type = recusar.type = 'button';
@@ -2372,7 +2373,7 @@ async function abrir() {
     const microfone = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
     audioLigado = Boolean(dados.audio && microfone);
     // Sem botão, a tela diz por quê: senão parece que o áudio não foi feito.
-    audioMotivo = audioLigado ? '' : !dados.audio ? tx('Áudio desligado: a transcrição ainda não foi configurada. Avise quem instalou a Revy.') : tx('Áudio indisponível: este navegador não libera o microfone nesta página.');
+    audioMotivo = audioLigado ? '' : !dados.audio ? tx('Áudio desligado: a transcrição ainda não foi configurada. Avise quem instalou o Revy Agents.') : tx('Áudio indisponível: este navegador não libera o microfone nesta página.');
     $('nome-agente').textContent = !agente.disponivel ? tx('Agente indisponível') : agente.donoNome ? tx`Agente de ${agente.donoNome}` : tx('Agente');
     // Aviso de modelo: o do seletor deste agente; sem ele (agente de teste), o aviso que o agente deu.
     const msg = agente.disponivel ? (doTipo && 'aviso' in doTipo ? doTipo.aviso : agente.aviso) : (agente.motivo || tx('O agente não está disponível.'));
@@ -2410,7 +2411,7 @@ async function abrir() {
     // Vindo do sino (?abrir=<conversa>): abre a conversa do pedido de aprovação, se ela estiver no histórico.
     if (abrirId) {
       // O sino e a Equipe também mandam ?aprov=<id>&decisao=aceitar|recusar: depois de abrir a conversa, decide pelo cartão
-      // (uma vez só; decidirDeFora desenha o cartão que faltar ou diz por que não deu).
+      // (uma vez só, e só com o clique anotado na aba; decidirDeFora desenha o cartão que faltar ou diz por que não deu).
       const q = new URLSearchParams(location.search), aprov = q.get('aprov'), decisao = q.get('decisao');
       history.replaceState(null, '', enderecoLimpo()); tarefas.abrirCom(abrirId, Number(q.get('tarefa')));
       const achou = hist.itens.some(e => e.id === abrirId), popup = chatLigadoNa(agenteFixo) ? Number(q.get('popup')) : 0;
@@ -2418,7 +2419,7 @@ async function abrir() {
       if (popup > 0 && !achou) { location.replace(`/quadro?agente=${encodeURIComponent(agenteId)}&tarefa=${popup}`); return; }
       if (popup > 0) popupPedido = popup;
       if (abrirId !== conversa && achou) retomar(abrirId); inicio();
-      if (aprov && (decisao === 'aceitar' || decisao === 'recusar')) decidirDeFora(abrirId, aprov, decisao);
+      if (aprov && (decisao === 'aceitar' || decisao === 'recusar') && usarClique(aprov, decisao)) decidirDeFora(abrirId, aprov, decisao);
     }
     else if (tipo) { nova(); abrirCriacao(tipo); } else if (deTela && dados.tela) {
       // Veio de uma tela: conversa nova com o contexto dela e os pedidos de exemplo daquela tela.

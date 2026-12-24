@@ -53,4 +53,18 @@ export async function oQueFalta({ card, lidos, ligadas, cabeca = null, spec = ""
   if (!falta.length && !reprovados.length && !vista && pedidas.length) falta.push(pedidas[0]);
   return { revisao: DA_REVISAO.filter((e) => falta.includes(e)), reprovados, qa: falta.includes("qa") };
 }
+
+// Os achados não bloqueantes que a revisão deixou no commit `cabeca`, de quem passou e de quem reprovou: [{ etapa, itens }].
+export function levesDoCommit({ card, lidos, ligadas, cabeca }) {
+  if (!cabeca) return [];
+  return DA_REVISAO.filter((e) => precisa(card, e, ligadas)).map((etapa) => {
+    const f = ultimoFecho(lidos, etapa);
+    return { etapa, itens: f?.commit === cabeca ? f.achados.filter((a) => a.bloqueante === false) : [] };
+  }).filter((l) => l.itens.length);
+}
+// A rodada só de leves já aconteceu desde o último pedido do dono? É uma por entrega: a revisão sempre acha mais alguma coisa.
+export function jaFoiPorLeves(lidos) {
+  const i = lidos.findLastIndex((e) => e.tipo === "volta" && e.dados?.origem === "dono");
+  return lidos.slice(i + 1).some((e) => e.tipo === "volta" && e.dados?.soLeves === true);
+}
 export const faltaAlgo = (f) => f.revisao.length > 0 || f.reprovados.length > 0 || f.qa;

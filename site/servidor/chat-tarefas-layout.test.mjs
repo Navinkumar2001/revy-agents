@@ -321,6 +321,26 @@ test('dúvida: um clique responde; várias perguntas, uma por vez, com mais de u
   assert.deepEqual(m.erros, []);
 });
 
+test('dúvida: responder com texto escreve no próprio cartão e vai direto, sem confirmar; a releitura não apaga o que ele digita', sem, async (t) => {
+  const casa = await subir(t), uma = T(4, 'Entrar com o Google', { estado: 'grill', papeis: ['pm'], acao: { tipo: 'responder', pergunta: PERGUNTA('q4', FRETE) } });
+  const m = { dados: { tarefas: [uma], avisos: [criada(uma, -29.5)], confirmacoes: [] } }, p = await pagina(t, casa, m, { largura: 390, altura: 844 });
+  await p.locator('.ch-pede [data-k=liga]').click();
+  const campo = p.locator('.ch-escrita'), enviar = p.locator('.ch-pede [data-k=envia-texto]');
+  assert.equal(await campo.evaluate((n) => n === document.activeElement), true); assert.equal(await enviar.isDisabled(), true);
+  await campo.press('Escape'); assert.equal(await campo.count(), 0);
+  await p.locator('.ch-pede [data-k=liga]').click(); await campo.fill('Grátis acima'); await campo.press('Home');
+  m.dados.tarefas[0].titulo = 'Entrar com Google'; await reler(p);
+  assert.equal(await campo.inputValue(), 'Grátis acima'); assert.equal(await campo.evaluate((n) => n === document.activeElement && n.selectionStart), 0);
+  await foto(p, 'duvida-texto-390');
+  let falha = true;
+  m.responder = async (rota) => { if (rota !== '/api/esteira/responder') return null; if (falha) { falha = false; return { status: 409, corpo: { erro: 'Não deu.' } }; } Object.assign(m.dados.tarefas[0], { esperandoVoce: false, acao: null }); return null; };
+  await enviar.click(); await p.waitForSelector('.ch-recado'); assert.equal(await campo.inputValue(), 'Grátis acima', 'falhou, o texto continua lá');
+  await campo.fill('Grátis acima de R$ 200'); await campo.press('Enter');
+  await p.waitForFunction(() => !document.querySelector('.ch-pede'));
+  assert.deepEqual(m.posts.filter(([r]) => r === '/api/esteira/responder').at(-1)[1], { numero: 4, id: 'q4', respostas: { 'Qual frete usar no Norte?': 'Grátis acima de R$ 200' } });
+  assert.equal(m.posts.some(([r]) => r === '/api/claude-code/mensagem'), false); assert.deepEqual(m.erros, []);
+});
+
 test('Mudar liga a mensagem à tarefa: a dica do campo, o ×, o Esc e o número no envio', sem, async (t) => {
   const casa = await subir(t), m = {}, p = await pagina(t, casa, m);
   await p.locator('.ch-pede [data-k=liga]').click();
@@ -643,6 +663,18 @@ test('a ordem é a do tempo: a mensagem e o pensando dela ficam embaixo do que j
   assert.deepEqual(await linhaDoTempo(p), noFim);
   await mandarNoChat(p, 'boa'); await p.waitForSelector('.cv-msg.digitando'); assert.deepEqual(await linhaDoTempo(p), [...noFim, 'eu', 'pensando']);
   soltar[1](); await acabou(p); await m.ir(); await p.waitForSelector('.ch-anda'); assert.deepEqual(await linhaDoTempo(p), [...noFim, 'eu', 'dele']);
+  assert.deepEqual(m.erros, []);
+});
+
+test('a ordem é a do tempo: o pedido de aprovação já respondido fica colado na fala, antes das tarefas que nasceram depois', sem, async (t) => {
+  const casa = await subir(t), anda = { ...tarefas[0], desde: em(-28) }, falas = structuredClone(FALAS.slice(0, 2));
+  falas[1].aprovacoes = [{ id: 'a1b2c3d4e5f60718', titulo: 'Você quer criar "loja" no GitHub?', onde: 'GitHub', detalhes: [['Quem pode ver', 'só quem tem acesso'], ['Nome', 'loja']], expira: AGORA, estado: 'aprovada', decidido: AGORA - 29 * MIN }];
+  const m = { dados: { tarefas: [anda], avisos: [criada(anda, -28)], confirmacoes: [] }, falas }, p = await pagina(t, casa, m, { idioma: 'en' });
+  await p.waitForSelector('.cv-aprov'); await p.waitForSelector('.ch-anda');
+  const ordem = () => p.evaluate(() => [...document.querySelector('#conversa').children].flatMap((n) => (n.matches('.cv-aprov') ? ['aprovação'] : n.matches('.ch-criadas') ? ['criadas'] : n.querySelector('.ch-anda') ? ['anda'] : [])));
+  assert.deepEqual(await ordem(), ['aprovação', 'criadas', 'anda']);
+  await reler(p); assert.deepEqual(await ordem(), ['aprovação', 'criadas', 'anda']);
+  assert.match(await p.locator('.cv-aprov').innerText(), /only people with access/);
   assert.deepEqual(m.erros, []);
 });
 

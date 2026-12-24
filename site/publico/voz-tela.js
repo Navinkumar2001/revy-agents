@@ -13,7 +13,7 @@ export const MOTIVOS_DA_VOZ = {
 };
 
 // Para o dono, só a frase de NAO_PRONTA; o técnico (`partes`: variável, .env, gateway) vai num "Detalhes" fechado.
-const NAO_PRONTA = tx('A voz ainda não está pronta. Avise quem instalou a Revy.');
+const NAO_PRONTA = tx('A voz ainda não está pronta. Avise quem instalou o Revy Agents.');
 const FRASE_GATEWAY = tx('O gateway ainda não carregou a voz. Reinicie o gateway.');
 // O servidor não conhece mais esta chamada (teto, segunda chamada, reinício do painel): a tela fecha como numa queda.
 const encerradaNoServidor = (e) => [403, 404, 410].includes(e?.status);
@@ -421,7 +421,7 @@ export function montarVoz({ estado: estadoInicial, pedir, conversaAtual, csrf = 
   function montarCartao(chamada) {
     const a = chamada.cartao;
     const detalhes = el('dl', { classe: 'cv-aprov-linhas' });
-    for (const [r, v] of [...a.detalhes, ...(a.onde ? [[tx('Onde'), txDado(a.onde)]] : [])]) detalhes.append(el('dt', { texto: txDado(r) }), el('dd', { texto: txData(v) }));
+    for (const [r, v] of [...a.detalhes, ...(a.onde ? [[tx('Onde'), txDado(a.onde)]] : [])]) detalhes.append(el('dt', { texto: txDado(r) }), el('dd', { texto: r === 'Quem pode ver' ? txDado(v) : txData(v) }));
     const sim = el('button', { classe: 'cv-aprov-sim', texto: tx('Aceitar'), atributos: { type: 'button', 'data-decidir': 'aceitar' } });
     const nao = el('button', { classe: 'cv-aprov-nao', texto: tx('Recusar'), atributos: { type: 'button', 'data-decidir': 'recusar' } });
     sim.addEventListener('click', () => decidir(chamada, 'aceitar')); nao.addEventListener('click', () => decidir(chamada, 'recusar'));

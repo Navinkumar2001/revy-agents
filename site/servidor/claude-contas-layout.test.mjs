@@ -22,9 +22,9 @@ const LIMITES = { janelas: { cincoHoras: { uso: 0.34, renovaEm: Date.parse('2026
 
 test('resumoDaConta: login, padrão e o uso das duas janelas; sem leitura diz sem dado', () => {
   const r = resumoDaConta({ nome: 'pessoal', estado: 'logado', limites: LIMITES }, { padrao: 'pessoal', agora: AGORA });
-  assert.deepEqual(r, { estado: 'logada', logada: true, padrao: true, uso: ['Limite de 5 horas: 34% · renova 21h', 'Limite da semana: 65% · renova 11 dez'] });
+  assert.deepEqual({ ...r, janelas: r.janelas.map((j) => [j.id, j.uso, j.vencida]) }, { estado: 'logada', logada: true, padrao: true, janelas: [['sessao', 0.34, false], ['semana', 0.65, false]] });
   const t = resumoDaConta({ nome: 'trabalho', estado: 'qualquer', limites: null }, { padrao: 'pessoal', agora: AGORA });
-  assert.deepEqual(t, { estado: 'login expirou', logada: false, padrao: false, uso: ['Limite de 5 horas: sem dado', 'Limite da semana: sem dado'] });
+  assert.deepEqual(t, { estado: 'login expirou', logada: false, padrao: false, janelas: [{ id: 'sessao' }, { id: 'semana' }] });
   // Sem o Claude Code instalado, o mesmo rótulo da bolinha da conversa, sem "binário".
   assert.equal(resumoDaConta({ nome: 'x', estado: 'ausente', limites: null }, { padrao: 'pessoal', agora: AGORA }).estado, 'não instalado');
 });
@@ -68,17 +68,16 @@ async function abrir(t, { largura = 1440, altura = 900, rota = '/ajustes#modelos
   await p.clock.setFixedTime(AGORA);
   const pedidos = []; p.on('request', (r) => pedidos.push(new URL(r.url()).pathname));
   await p.goto(srv.url + rota);
-  await p.locator('.aj-folha .aj-cartao, .aj-folha .grupo').first().waitFor();
+  await p.locator('.aj-folha .aj-cartao, .aj-folha .cc-prov').first().waitFor();
   return { ...srv, p, pedidos };
 }
 const semRolagem = (p) => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 const foto = async (p, nome) => { if (!FOTOS) return; mkdirSync(FOTOS, { recursive: true }); await p.screenshot({ path: join(FOTOS, nome), fullPage: true }); };
 
-test('desligado: sem a seção e sem pedir claude-contas.js', sem, async (t) => {
+test('desligado: Modelos mostra só o OpenCode', sem, async (t) => {
   const r = await abrir(t, { modulos: {} });
-  await r.p.waitForTimeout(500); // a página fica com conexão aberta: networkidle não chega
+  await r.p.locator('#uso-opencode').waitFor();
   assert.equal(await r.p.locator('#contas-claude').count(), 0);
-  assert.ok(!r.pedidos.some((x) => x.includes('claude-contas')));
 });
 
 for (const largura of [1440, 390]) {
@@ -86,11 +85,11 @@ for (const largura of [1440, 390]) {
     const { p, raiz } = await abrir(t, { largura });
     const pessoal = p.locator('[data-conta="pessoal"]');
     await pessoal.waitFor();
-    assert.match(await pessoal.textContent(), /● logada/);
-    assert.match(await pessoal.textContent(), /Limite de 5 horas: 34% · renova 21h/);
-    assert.match(await pessoal.textContent(), /Limite da semana: 65% · renova 11 dez/);
+    assert.match(await pessoal.innerText(), /5 horas\s*34%\s*Renova em/);
+    assert.match(await pessoal.innerText(), /Semana\s*65%\s*Renova em/);
+    assert.match(await p.locator('#uso-opencode').innerText(), /OpenCode Go[\s\S]*Conectar[\s\S]*Não conectado/, 'o OpenCode aparece mesmo sem chave');
     assert.doesNotMatch(await p.locator('#contas-claude, .contas-claude').first().textContent(), /VPS|Claude Code na/, 'sem VPS na explicação');
-    assert.match(await pessoal.textContent(), /padrão/);
+    assert.match(await pessoal.textContent(), /em uso/);
     assert.ok(await semRolagem(p));
     await foto(p, `perfil-contas-${largura}.png`);
     await p.locator('#cc-adicionar').click();
@@ -104,10 +103,12 @@ for (const largura of [1440, 390]) {
     await foto(p, `perfil-contas-login-${largura}.png`);
     await p.locator('#cc-codigo-trabalho').fill('codigo-certo-1');
     await trabalho.getByRole('button', { name: 'Confirmar' }).click();
-    await p.waitForFunction(() => /● logada/.test(document.querySelector('[data-conta="trabalho"]').textContent));
+    await p.waitForFunction(() => document.querySelector('[data-conta="trabalho"]').dataset.estado === 'logada');
     await p.locator('.toast', { hasText: 'Conta trabalho logada.' }).waitFor();
     assert.equal(await p.locator('#cc-msg').textContent(), '');
     const remover = trabalho.getByRole('button', { name: 'Remover' });
+    await trabalho.locator('summary').click();
+    await foto(p, `perfil-contas-menu-${largura}.png`);
     await remover.click();
     assert.equal(await p.locator('[data-conta="trabalho"]').count(), 1);
     await p.getByRole('button', { name: 'Remover mesmo?' }).click();
@@ -129,7 +130,7 @@ test('conta nova cujo login termina sozinho (no PC): a linha fica logada sem có
   assert.match(await trabalho.textContent(), /Se o navegador mostrar um código, cole aqui/);
   await foto(p, 'perfil-contas-esperando-1440.png');
   sozinhas.add('trabalho');
-  await p.waitForFunction(() => /● logada/.test(document.querySelector('[data-conta="trabalho"]').textContent));
+  await p.waitForFunction(() => document.querySelector('[data-conta="trabalho"]').dataset.estado === 'logada');
   await p.locator('.toast', { hasText: 'Conta trabalho logada.' }).waitFor();
   assert.equal(await p.locator('#cc-codigo-trabalho').count(), 0, 'o campo do código some');
   await foto(p, 'perfil-contas-logada-sozinha-1440.png');

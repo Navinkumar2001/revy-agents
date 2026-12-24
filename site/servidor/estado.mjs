@@ -499,10 +499,10 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
   const zapFalhando = chaves.includes('gateway:whatsapp');
   const zapInstavel = chaves.some(c => c.startsWith('gateway:') && c !== 'gateway:whatsapp');
 
-  const agente = foraDoAr ? ['problema', 'Fora do ar. Se não voltar em alguns minutos, reinicie a Revy.']
-    : instavel ? ['atencao', 'Iniciando ou instável. Se continuar assim, reinicie a Revy.']
+  const agente = foraDoAr ? ['problema', 'Fora do ar. Se não voltar em alguns minutos, reinicie o Revy Agents.']
+    : instavel ? ['atencao', 'Iniciando ou instável. Se continuar assim, reinicie o Revy Agents.']
     // De pé, mas sem chave que o gateway use: o Telegram e as rotinas não têm modelo para responder.
-    : !provedoresConectados(ambiente).length ? ['atencao', 'Falta a chave do DeepSeek: o Telegram e as rotinas não respondem sem ela.']
+    : !provedoresConectados(ambiente).length ? ['atencao', 'Falta a chave do OpenCode: o Telegram e as rotinas não respondem sem ela.']
     : ['ok', 'Respondendo'];
   // A consulta só lista o que está falhando: sem falha não prova conexão viva, por isso o texto não diz "Conectado".
   // Com o agente fora do ar ou instável, nem isso dá para dizer.
@@ -525,7 +525,7 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
     : ['ok', 'Sem falha detectada'];
   const minutos = batida === null ? 0 : Math.floor((agora - batida) / 60000);
   const rotinas = batida === null ? ['atencao', 'Ainda não foram ligadas.']
-    : chaves.includes('timer') ? ['problema', `Paradas desde ${dataHora(batida)}. Reinicie a Revy.`]
+    : chaves.includes('timer') ? ['problema', `Paradas desde ${dataHora(batida)}. Reinicie o Revy Agents.`]
     : ['ok', `Última verificação há ${minutos < 1 ? 'menos de 1' : minutos} min`];
   const avisos = avisosLigados ? ['ok', 'Ligados'] : ['sem-informacao', 'Não configurados. São opcionais e chegam pelo Telegram ou por e-mail.'];
   // config/cliente.json com erro (chaves "cliente:<campo>" do vigia). Só aparece com problema, e no topo da lista; o arquivo

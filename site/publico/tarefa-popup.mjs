@@ -2,7 +2,7 @@
 //
 //   abrirTarefa(numero, { volta, aba, aoMudar, conversa, aoFechar, cartao })
 //     volta     o elemento que recebe o foco quando o popup fecha, ou uma função que o devolve (a lista pode ser refeita com ele aberto)
-//     aba       'duvida' | 'plano' | 'tela' | 'revisao' | 'arquivos' (sem ela, a do que a tarefa espera de você)
+//     aba       'duvida' | 'plano' | 'tela' | 'fotos' | 'revisao' | 'arquivos' (sem ela, a do que a tarefa espera de você)
 //     aoMudar() roda depois de cada ação que deu certo
 //     conversa  o id da conversa do chat aberta na página. "Falar no chat" de uma tarefa dela só fecha o popup e solta o evento
 //               `tarefa-falar` no document, com { numero, titulo }; de outra conversa, vira um link para ela
@@ -16,7 +16,7 @@ import { fraseDosAchados, linhasDeAndamento, ondeDoCard, opcoesDaPergunta, respo
 import { tempoEmPalavras } from './passos-trilho.mjs';
 import { tecnicoLigado } from './preferencias.mjs';
 import { abrirMenu, chatDaTarefa, el, fecharMenu, icone, itensDaTarefa, itensDeModo, ler, mandar, menuAbertoEm, rosto } from './tarefa-acoes.mjs';
-import { FECHADAS, agoraNaTrilha, colunaDaTarefa, decisoesEmLista, desdeQuando, faixaDeTempo, fraseDaTarefa, nomeDoModo, nomeDoPapel, nomesDosPapeis, papeisDaTarefa, perguntaCurta, prDaTarefa, tamanhoDaTarefa, tokensDaTarefa, trilhaDaTarefa } from './tarefa-forma.mjs';
+import { FECHADAS, agoraNaTrilha, colunaDaTarefa, decisoesEmLista, desdeQuando, faixaDeTempo, fotosDaTarefa, fraseDaTarefa, nomeDoModo, nomeDoPapel, nomesDosPapeis, papeisDaTarefa, perguntaCurta, prDaTarefa, tamanhoDaTarefa, tokensDaTarefa, trilhaDaTarefa } from './tarefa-forma.mjs';
 import { classeDoPapel } from './time-do-dev.mjs';
 
 const PERIODO = 4000;
@@ -232,14 +232,14 @@ function pintarAbas(c) {
   partes.abas.hidden = !t.completa;
   if (!t.completa) { trocar(partes.abas, []); trocar(partes.aba, []); return; }
   const longa = c.acao?.tipo === 'responder' && !perguntaCurta(c.acao), decide = (c.discordancias?.length ?? 0) + (c.comentarios?.length ?? 0);
-  const abas = [longa && ['duvida', tx('Dúvida'), c.acao.pergunta.perguntas.length > 1 ? c.acao.pergunta.perguntas.length : ''], ['plano', tx('Plano'), partesDaTarefa(c).length || ''], c.arquivos?.design && ['tela', tx('Tela'), ''],
+  const abas = [longa && ['duvida', tx('Dúvida'), c.acao.pergunta.perguntas.length > 1 ? c.acao.pergunta.perguntas.length : ''], ['plano', tx('Plano'), partesDaTarefa(c).length || ''], c.arquivos?.design && ['tela', tx('Tela'), ''], c.prints?.length > 0 && ['fotos', tx('Fotos'), c.prints.length],
     ['revisao', tx('Revisão'), decide || rodadas(c) || ''], ['arquivos', tx('Arquivos'), t.arquivos?.lista?.length || '']].filter(Boolean);
   const primeira = longa ? 'duvida' : decide && ['decidir', 'comentario'].includes(c.acao?.tipo) ? 'revisao' : 'plano';
   // A aba pedida só vale enquanto existe: respondida a dúvida, volta a do que a tarefa espera agora.
   const aba = abas.some(([id]) => id === t.aba) ? t.aba : primeira, mudou = partes.aba.dataset.aba !== aba;
   trocar(partes.abas, abas.map(([id, nome, n]) => el('button', { role: 'tab', id: `tarefa-aba-${id}`, 'data-k': `aba-${id}`, 'aria-selected': String(id === aba), 'aria-controls': 'tarefa-aba', tabindex: id === aba ? '0' : '-1', on: { click: () => { t.aba = id; pintarAbas(t.c); } } }, nome, n !== '' && el('span', {}, String(n)))));
   partes.aba.dataset.aba = aba; partes.aba.setAttribute('aria-labelledby', `tarefa-aba-${aba}`);
-  trocar(partes.aba, { duvida: abaDuvida, plano: abaPlano, tela: abaTela, revisao: abaRevisao, arquivos: abaArquivos }[aba](c));
+  trocar(partes.aba, { duvida: abaDuvida, plano: abaPlano, tela: abaTela, fotos: abaFotos, revisao: abaRevisao, arquivos: abaArquivos }[aba](c));
   if (aba === 'plano') mostrou(c);
   if (mudou) partes.aba.scrollTop = 0;
 }
@@ -325,6 +325,33 @@ function abaTela(c) {
     el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', 'data-k': 'abrir-tela', 'aria-label': tx('Abrir a tela (abre em outra aba)') }, tx('Abrir a tela'), icone('abre')))];
 }
 
+// As fotos do teste, todas aqui dentro. `loading` antes do `src`: a grade tem dezenas, e só baixa o que chega perto da vista.
+const urlDaFoto = (c, nome) => `/api/esteira/print?numero=${c.numero}&nome=${encodeURIComponent(nome)}`;
+function abaFotos(c) {
+  const blocos = [];
+  for (const f of fotosDaTarefa(c)) { if (blocos.at(-1)?.titulo !== f.titulo) blocos.push({ titulo: f.titulo, passou: f.passou, fotos: [] }); blocos.at(-1).fotos.push(f); }
+  return blocos.map((b) => [b.titulo ? el('h3', { class: `ta-criterio${b.passou ? '' : ' falhou'}` }, icone(b.passou ? 'ok' : 'fecha'), b.titulo) : blocos.length > 1 && el('h3', {}, tx('Outras')),
+    el('ul', { class: 'ta-fotos' }, b.fotos.map((f) => el('li', {}, el('button', { 'data-k': `foto:${f.nome}`, on: { click: () => verFoto(f.nome) } }, el('img', { loading: 'lazy', decoding: 'async', alt: '', src: urlDaFoto(c, f.nome) }), el('span', {}, f.texto)))))]);
+}
+// A foto grande, por cima do popup. Setas passam de uma para outra; X, Esc e o clique fora voltam à grade, na foto em que parou.
+let visor = null;
+function verFoto(nome) {
+  const daTarefa = t;
+  if (!visor) { visor = el('dialog', { class: 'ta-visor' }); visor.addEventListener('close', () => { const n = visor.dataset.nome; visor.replaceChildren(); if (t) partes.aba.querySelector(`[data-k="${CSS.escape(`foto:${n}`)}"]`)?.focus(); }); document.body.append(visor); }
+  const mostrar = (qual) => {
+    const fotos = fotosDaTarefa(daTarefa.c), i = Math.max(0, fotos.findIndex((f) => f.nome === qual)), f = fotos[i]; if (!f) return visor.close();
+    const ir = (passo) => mostrar(fotos[(i + passo + fotos.length) % fotos.length].nome), foco = visor.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+    const seta = (k, passo, rotulo) => el('button', { class: `ta-seta ${k}`, 'data-k': k, 'aria-label': rotulo, on: { click: () => ir(passo) } }, icone('lado'));
+    visor.dataset.nome = f.nome; visor.setAttribute('aria-label', f.texto);
+    visor.onkeydown = (e) => { const p = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (p) { e.preventDefault(); ir(p); } };
+    visor.onclick = (e) => { if (e.target === visor || e.target.classList.contains('ta-visor-foto')) visor.close(); };
+    visor.replaceChildren(el('header', {}, el('p', { 'aria-live': 'polite' }, el('b', {}, f.texto), el('span', {}, tx`${i + 1} de ${fotos.length}`)), el('button', { class: 'ta-ico', 'data-k': 'fechar', 'aria-label': tx('Fechar'), on: { click: () => visor.close() } }, icone('fecha'))),
+      el('div', { class: 'ta-visor-foto' }, el('img', { alt: f.texto, src: urlDaFoto(daTarefa.c, f.nome) })), ...(fotos.length > 1 ? [seta('antes', -1, tx('Foto anterior')), seta('depois', 1, tx('Próxima foto'))] : []));
+    if (foco) visor.querySelector(`[data-k="${foco}"]`)?.focus();
+  };
+  mostrar(nome); visor.showModal(); visor.querySelector('.depois, .ta-ico').focus();
+}
+
 const SINAL = { ok: 'ok', volta: 'fecha' };
 function relatorio(papel, frase, estado, detalhes) {
   return el('div', { class: `ta-caixa ta-rel ${estado}` }, el('p', {}, rosto(papel, 26), el('b', {}, nomeDoPapel(papel)), el('span', {}, frase), SINAL[estado] ? icone(SINAL[estado]) : el('i', { class: 'ta-viva' })), detalhes?.length > 0 && el('ul', {}, detalhes));
@@ -339,7 +366,7 @@ function doRevisor(c, etapa, papel) {
 }
 function doTeste(c) {
   const lista = (c.criterios ?? []).filter(Boolean), falhas = lista.filter((x) => !x.passou), agora = c.etapas?.some((e) => e.etapa === 'qa' && e.estado === 'agora') && c.estado === 'fazendo';
-  const prints = c.prints?.length > 0 && el('li', {}, link(tx`Ver prints (${c.prints.length})`, `/card/${c.numero}/prints`, { 'data-k': 'prints' }));
+  const prints = c.prints?.length > 0 && el('li', {}, el('button', { class: 'ta-link', 'data-k': 'prints', on: { click: () => { t.aba = 'fotos'; pintarAbas(t.c); partes.abas.querySelector('[aria-selected=true]')?.focus({ preventScroll: true }); } } }, tx`Ver fotos (${c.prints.length})`));
   if (!lista.length) return agora ? relatorio('qa', tx('Testando agora'), 'agora', prints ? [prints] : []) : prints ? relatorio('qa', tx('Prints do teste'), 'ok', [prints]) : null;
   return relatorio('qa', falhas.length ? tx`${falhas.length} de ${lista.length} falharam` : tx`${lista.length} de ${lista.length} passaram`, falhas.length ? 'volta' : 'ok',
     [...[...falhas, ...lista.filter((x) => x.passou)].map((x) => el('li', {}, el('b', {}, x.passou ? tx('Passou') : tx('Falhou')), el('span', {}, x.titulo ?? '', !x.passou && x.evidencia && el('small', {}, x.evidencia)))), prints].filter(Boolean));

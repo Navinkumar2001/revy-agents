@@ -223,3 +223,20 @@ for (const [largura, escuro] of [[1440, false], [1440, true], [1920, false], [39
     const v = await abrir(t, { largura, escuro, crons: null }); await imagens(v.p); await v.p.screenshot({ path: join(FOTOS, `vazio-${largura}-${escuro ? 'escuro' : 'claro'}.png`) });
   });
 }
+
+test('a rotina pedida no endereço que o guardado ainda não tem abre quando a rede responde', opcoes, async (t) => {
+  const { p, url } = await abrir(t);
+  // O que ficou da última visita, sem a r1: como antes de ela ser criada.
+  await p.waitForFunction(async () => { for (const n of await caches.keys()) if (n.startsWith('painel-v1-dados-') && await (await caches.open(n)).match('/api/rotinas')) return true; return false; });
+  await p.evaluate(async () => {
+    for (const n of await caches.keys()) {
+      if (!n.startsWith('painel-v1-dados-')) continue;
+      const cache = await caches.open(n), d = await (await cache.match('/api/rotinas')).json();
+      d.rotinas = d.rotinas.filter((x) => x.id !== 'r1');
+      await cache.put('/api/rotinas', new Response(JSON.stringify(d), { headers: { 'content-type': 'application/json' } }));
+    }
+  });
+  await p.goto(url + '/rotinas?id=r1');
+  await p.locator('#rotina #nome').waitFor();
+  assert.equal(new URL(p.url()).search, '?id=r1');
+});

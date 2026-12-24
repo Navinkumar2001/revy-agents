@@ -9,6 +9,11 @@
     const nome = document.getElementById('eu-nome'); if (nome && typeof g.nome === 'string') nome.textContent = g.nome;
     const papel = document.getElementById('eu-papel'); if (papel && typeof g.papel === 'string') papel.textContent = g.papel;
     const ags = document.getElementById('sb-lista'); if (ags && typeof g.agentes === 'string') ags.innerHTML = g.agentes;
+    // Na Conversa o agente do endereço já sai aceso: sem isto o destaque sumia na troca de página e voltava depois.
+    if (ags && location.pathname === '/conversa') {
+      const q = new URLSearchParams(location.search);
+      if (!q.has('abrir')) ags.dataset.atual = q.get('agente') || 'revy';
+    }
     if (ags?.dataset.atual) [...ags.children].find((x) => x.dataset.id === ags.dataset.atual)?.querySelector('.sb-ag-link')?.setAttribute('aria-current', 'true');
     const lim = document.getElementById('limites');
     if (lim && typeof g.limites === 'string' && g.limites) {

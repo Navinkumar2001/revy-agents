@@ -1,24 +1,20 @@
 // A Conversa presa a um agente: cabeçalho, o seletor de modelo da conversa (como na Revy), rota pelo modelo escolhido e `agente`
 // em todo envio, histórico só do agente, agente apagado em leitura e a linha de troca de motor. Servidor real, agente e Claude Code falsos.
 // Foto: AGENTE_FOTOS=<pasta>.
-import testDoNode from 'node:test';
+import { testeDaParte } from '../../ops/testes/partes.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../../ops/arquivos/arquivos.mjs';
-import { criarServidor } from '../server.mjs';
-import { arquivoPessoas, pastaEsteira } from '../../../ops/comum/caminhos.mjs';
-import { GRAVADOR, analisarQuadros } from '../gravador-de-quadros.mjs';
-import { definirSenha } from '../../../ops/pessoas/senha.mjs';
-import { registroEmMemoria, conferir, eventoDaAprovacao, publica } from '../../../ops/aprovacao/aprovacao.mjs';
-import { comFormatoDoPainel } from '../apresentacao.mjs';
-
-// São minutos de navegador: cada conversa-agente-layout-N.test.mjs roda os testes N, N+3, N+6..., e as três partes andam juntas.
-const { parte, partes } = globalThis.parteDaConversa; let vez = 0;
-const test = Object.assign((...a) => { if (vez++ % partes === parte - 1) testDoNode(...a); }, { after: testDoNode.after });
+import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
+import { criarServidor } from './server.mjs';
+import { arquivoPessoas, pastaEsteira } from '../../ops/comum/caminhos.mjs';
+import { GRAVADOR, analisarQuadros } from './gravador-de-quadros.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { registroEmMemoria, conferir, eventoDaAprovacao, publica } from '../../ops/aprovacao/aprovacao.mjs';
+import { comFormatoDoPainel } from './apresentacao.mjs';
 
 // O seletor único do campo (seletor-modelo.mjs): os <select> viraram estado escondido; escolher é abrir o menu e tocar.
 const abrirSeletor = async (p) => { if ((await p.locator('#seletor').getAttribute('aria-expanded')) !== 'true') await p.locator('#seletor').click(); await p.locator('#menu-modelo').waitFor({ state: 'visible' }); };
@@ -27,6 +23,8 @@ const escolherNoMenu = async (p, tipo, valor) => {
   if ((await p.locator('#seletor').getAttribute('aria-expanded')) === 'true') await p.keyboard.press('Escape');
 };
 const escolherConta = async (p, valor) => { await abrirSeletor(p); await p.locator(`#lista-contas [data-conta="${valor}"]`).click(); await p.keyboard.press('Escape'); };
+// Os casos rodam divididos nos conversa-agente-layout-N.test.mjs, para não passarem um por um.
+const test = testeDaParte(import.meta.url);
 const CHROME = encontrarChrome();
 const FOTOS = process.env.AGENTE_FOTOS;
 const sem = { skip: !CHROME, timeout: 60_000 };
@@ -4519,6 +4517,8 @@ const rotasDeAprovacao = (lista, decididas) => async (p) => {
   await p.route('**/api/aprovacoes?conversa=**', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ aprovacoes: lista().map(publica) }) }));
   await p.route('**/api/aprovacoes/decidir', (rota) => { const c = rota.request().postDataJSON(); decididas.push(c); rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ aprovacao: publica(pedidoDoZap({ id: c.id, estado: c.decisao === 'aceitar' ? 'aceito' : 'recusado', decidido: Date.now() })) }) }); });
 };
+// O clique no Aceitar do sino ou da Equipe, que a aba anota antes de ir à conversa (decidir-aprovacao.mjs).
+const comClique = (preparar, decisao = 'aceitar') => async (p) => { await p.addInitScript(([id, d]) => sessionStorage.setItem('revy-decisao', `${id} ${d}`), [ZAP_ID, decisao]); await preparar(p); };
 const mensagensAoAgente = (r) => r.posts.filter((x) => ['/api/agente/mensagem', '/api/claude-code/mensagem'].includes(x.url)).map((x) => x.corpo.texto);
 const esperarQue = async (r, f) => { for (let i = 0; i < 80 && !f(); i++) await r.p.waitForTimeout(50); };
 
@@ -4564,13 +4564,26 @@ for (const [quem, caminho, extras] of [['Revy', '/conversa', {}], ['agente inven
 // O caso de produção: a fala gravada não traz o pedido (o passo se perdeu) e ele segue pendente no servidor.
 test('pedido pendente que a fala não traz: abrir a conversa desenha o cartão; o Aceitar do sino e da Equipe decide por ele', sem, async (t) => {
   const decididas = [];
-  const r = await abrir(t, `/conversa?abrir=${ID(1)}&aprov=${ZAP_ID}&decisao=aceitar`, { preparar: rotasDeAprovacao(() => [pedidoDoZap()], decididas) });
+  const r = await abrir(t, `/conversa?abrir=${ID(1)}&aprov=${ZAP_ID}&decisao=aceitar`, { preparar: comClique(rotasDeAprovacao(() => [pedidoDoZap()], decididas)) });
   const card = r.p.locator(`#conversa .cv-aprov[data-id="${ZAP_ID}"]`);
   await card.waitFor();
   await esperarQue(r, () => mensagensAoAgente(r).length >= 1);
   assert.deepEqual(decididas, [{ id: ZAP_ID, decisao: 'aceitar' }]);
   assert.deepEqual(mensagensAoAgente(r), ['Aprovado: Você quer mandar esta mensagem no WhatsApp?. Pode fazer.']);
   assert.equal(new URL(r.p.url()).search, '', 'o endereço fica limpo: F5 não decide de novo');
+  assert.deepEqual(r.erros, []);
+});
+
+test('o endereço do Aceitar sem o clique (um link que chegou por mensagem): a conversa abre com o cartão, e nada é decidido', sem, async (t) => {
+  const decididas = [];
+  const r = await abrir(t, `/conversa?abrir=${ID(1)}&aprov=${ZAP_ID}&decisao=aceitar`, { preparar: rotasDeAprovacao(() => [pedidoDoZap()], decididas) });
+  const card = r.p.locator(`#conversa .cv-aprov.pendente[data-id="${ZAP_ID}"]`);
+  await card.waitFor();
+  await r.p.waitForTimeout(500);
+  assert.deepEqual(decididas, []);
+  assert.deepEqual(mensagensAoAgente(r), []);
+  assert.equal(await card.locator('.cv-aprov-sim').isVisible(), true);
+  assert.equal(new URL(r.p.url()).search, '');
   assert.deepEqual(r.erros, []);
 });
 
@@ -4582,7 +4595,7 @@ test('Aceitar de fora que não dá: pedido vencido, já respondido ou sumido diz
     [[], 'Não achei o pedido nesta conversa.'],
   ]) {
     const decididas = [];
-    const r = await abrir(t, `/conversa?abrir=${ID(1)}&aprov=${ZAP_ID}&decisao=aceitar`, { preparar: rotasDeAprovacao(() => lista, decididas) });
+    const r = await abrir(t, `/conversa?abrir=${ID(1)}&aprov=${ZAP_ID}&decisao=aceitar`, { preparar: comClique(rotasDeAprovacao(() => lista, decididas)) });
     await r.p.waitForFunction((f) => document.querySelector('#chat-erro:not([hidden])')?.textContent === f, frase);
     assert.deepEqual(decididas, [], frase);
     assert.deepEqual(mensagensAoAgente(r), [], frase);

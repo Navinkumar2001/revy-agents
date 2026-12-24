@@ -32,8 +32,8 @@ export const TEXTOS_ETAPA = {
   reiniciando: 'Reiniciando o agente para ligar o WhatsApp…',
 };
 export const ERROS = {
-  versao: 'Não achei o WhatsApp para a versão do agente instalada. Avise quem instalou a Revy.',
-  desconhecida: 'Não consegui descobrir a versão do agente. Avise quem instalou a Revy.',
+  versao: 'Não achei o WhatsApp para a versão do agente instalada. Avise quem instalou o Revy Agents.',
+  desconhecida: 'Não consegui descobrir a versão do agente. Avise quem instalou o Revy Agents.',
   instalar: 'Não consegui instalar o WhatsApp agora. Tente de novo em alguns minutos.',
   gravar: 'Não consegui guardar o número. Nada foi alterado.',
   gateway: 'O agente não aceitou a configuração do WhatsApp. Nada foi alterado.',

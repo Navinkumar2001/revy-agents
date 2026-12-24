@@ -2,7 +2,7 @@
 // personagem, modelo, rotinas, pessoas), cada coisa numa janela. O desenho e as medidas: DESIGN.md, "Configurar agente".
 import { locale, tx, txHtml } from './idioma.mjs';
 import { NOMES_DOS_PERSONAGENS, limiteInstrucoes, pastilhaDaConta } from '/agente-form.mjs';
-import { escapar } from '/personagens.mjs';
+import { escapar, mostrarPersonagem } from '/personagens.mjs';
 import { nomeDaConta } from '/nomes-contas.mjs';
 import { pegar, pegarGuardado, enviar } from '/agente-api.mjs';
 import { csrfDaRede } from '/pegar-rapido.mjs';
@@ -40,7 +40,7 @@ const leituras = {
 const csrf = csrfDaRede, emLista = (l) => new Intl.ListFormat(locale).format(l);
 
 function naoExiste(texto) {
-  document.title = tx('Configurar agente · Revy');
+  document.title = tx('Configurar agente · Revy Agents');
   raiz.innerHTML = txHtml`<div class="nao-existe"><p>${escapar(texto)}</p><a class="cf-bt" href="/">Voltar para a Equipe</a></div>`;
 }
 const confere = (agentes, opcoes) => {
@@ -115,7 +115,7 @@ function pintarCena() {
   const p = g.valor('personagem');
   if (naCena === p) return;
   $('cena').classList.remove(`cor-${naCena}`); $('cena').classList.add(`cor-${p}`);
-  $('boneco').src = `/personagens/${encodeURIComponent(p)}.png`;
+  mostrarPersonagem($('boneco'), p);
   if (naCena) { $('boneco').classList.remove('pula'); void $('boneco').offsetWidth; $('boneco').classList.add('pula'); }
   naCena = p;
   marcarOpcao(elenco, p);
@@ -259,7 +259,7 @@ function receberTexto(a) {
   pintarBarra();
 }
 function pintarNome() {
-  document.title = tx`Configurar ${agente.nome} · Revy`;
+  document.title = tx`Configurar ${agente.nome} · Revy Agents`;
   $('t-config').textContent = tx`Configurar ${agente.nome}`; $('t-config').classList.toggle('longo', agente.nome.length > 18);
   const b = $('apagar-abrir'); if (b) { b.setAttribute('aria-label', tx`Apagar ${agente.nome}`); b.title = tx`Apagar ${agente.nome}`; }
 }

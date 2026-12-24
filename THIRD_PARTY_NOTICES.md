@@ -1,6 +1,6 @@
 # Third-party notices
 
-Revy's own code is under the [MIT license](LICENSE). It is distributed with, or builds on, the software below, and each piece
+Revy Agents' own code is under the [MIT license](LICENSE). It is distributed with, or builds on, the software below, and each piece
 keeps its own license. Checked on December 22, 2026, against the license files of each project and of the built image.
 
 - [In this repository](#in-this-repository)

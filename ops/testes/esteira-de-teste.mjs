@@ -47,7 +47,7 @@ export function montar(t, banco, { etapas = {}, rodar = {}, ciclo = {}, freios =
     raiz, banco, home, claudeCode: { rodarEtapa },
     ciclo: {
       alcancaRepo: async () => ({ ok: true }), estadoDe: () => ({ worktree: "/wt" }), salvarWip: async () => ({}), naoRastreados: async () => [],
-      commitarCard: async () => { if (commits++) git.cabeca = `a00000${commits}`; return { mudou: true }; },
+      commitarCard: async () => { if (git.mudou === false) return { mudou: false }; if (commits++) git.cabeca = `a00000${commits}`; return { mudou: true }; },
       descartarMudancas: async () => ({ descartou: false, novos: [] }), cabecaDoCard: async () => git.cabeca, arquivosMudados: async () => git.mudados,
       arquivosEntre: async () => git.entre, diffDoCard: async (d) => { diffs.push(d); return { ok: true }; }, naBranch: async () => true, estadoDaPR: async () => null,
       entregarCard: async (o) => { entregas.push(o); return { pr: "https://github.com/acme/x/pull/1" }; }, ...ciclo,

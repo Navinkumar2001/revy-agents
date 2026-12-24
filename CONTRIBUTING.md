@@ -11,6 +11,7 @@ map and the rules the tests enforce. The [glossary](docs/en/glossario.md) transl
 
 ```sh
 npm ci
+npm run teste                              # only the tests your change can break (needs Docker)
 node --test ops/comum/cliente.test.mjs     # one file at a time while you work
 npm run skills:teste                       # the skills in modelos/ are well formed
 ```

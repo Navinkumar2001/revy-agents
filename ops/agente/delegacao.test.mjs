@@ -26,6 +26,7 @@ const pedidoDe = (raiz, agente = "financas") => { const p = pastaDasDelegacoes(r
 const ler = (f) => JSON.parse(readFileSync(f, "utf8"));
 const entrada = { pessoa: "ana", agente: "financas", pedido: "quanto gastei?", chave: CHAVE };
 const antigo = (f, min) => { const d = new Date(Date.now() - min * 60_000); utimesSync(f, d, d); };
+const trabalhando = (nome) => `${nome} ainda está trabalhando nisso. Chame esta ferramenta de novo para ${nome} agora: ela espera e devolve a resposta deste mesmo pedido, sem passá-lo duas vezes. Não use sleep nem peça à pessoa para esperar.`;
 
 test("alvoDaDelegacao: id ou nome, sem caixa nem acento", () => {
   const raiz = montar();
@@ -353,17 +354,12 @@ test("I4: a entrega recusada de um pedido parado fica no log do pedido", async (
 });
 
 test("I6: conversa do painel ou sem chave não promete 'te aviso aqui' quando o prazo passa", async () => {
-  const esperado = "Finanças ainda está trabalhando nisso. Pergunte de novo em alguns minutos.";
+  const esperado = trabalhando("Finanças");
   for (const chave of ["agent:ana:explicit:abc123"]) {
     const raiz = montar();
     assert.equal(await delegar({ ...entrada, raiz, chave }, { iniciar: filhoFalso, esperarMs: 20, intervaloMs: 5 }), esperado, String(chave));
     rmSync(raiz, { recursive: true, maxRetries: 9, retryDelay: 50 });
   }
-  // o pedido repetido na mesma conversa do painel também não promete aviso
-  const raiz = montar(), op = { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5 };
-  await delegar({ ...entrada, raiz, chave: "agent:ana:explicit:abc123" }, op);
-  assert.equal(await delegar({ ...entrada, raiz, chave: "agent:ana:explicit:abc123" }, op), "Finanças ainda está cuidando do pedido anterior. Pergunte de novo em alguns minutos.");
-  rmSync(raiz, { recursive: true, maxRetries: 9, retryDelay: 50 });
 });
 
 test("I6: com destino (Telegram ou WhatsApp) segue prometendo o aviso", async () => {
@@ -445,7 +441,7 @@ const pedidosDe = (raiz, agente) => pedidoDaBia(raiz, agente).map((f) => ({ ...l
 
 test("agentes conversam: um agente pergunta a outro e à Revy; a corrente vai no arquivo do pedido", async () => {
   const raiz = montarEquipe();
-  assert.equal(await pergunta(raiz, "zq-a", "zq-b"), "ZQ-B ainda está trabalhando nisso. Pergunte de novo em alguns minutos.");
+  assert.equal(await pergunta(raiz, "zq-a", "zq-b"), trabalhando("ZQ-B"));
   const [b] = pedidosDe(raiz, "zq-b");
   assert.equal(b.chave, ORIGEM);
   assert.equal(b.quem, "zq-a");
@@ -603,8 +599,8 @@ test("barradoNaDelegacao: comando, script e prospecção ficam barrados na sess�
 test("entrega tardia na conversa com o bot de um agente sai pelo bot dele; número de agente no WhatsApp não promete", async () => {
   const raiz = montarEquipe();
   // Sem o bot do zq-a no gateway, a conversa com ele não promete aviso.
-  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-b", pedido: "x", chave: "agent:bia--zq-a:telegram:direct:321" }, OP), "ZQ-B ainda está trabalhando nisso. Pergunte de novo em alguns minutos.");
-  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-c", pedido: "x", chave: "agent:bia--zq-a:whatsapp:direct:+5511999999999" }, OP), "ZQ-C ainda está trabalhando nisso. Pergunte de novo em alguns minutos.");
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-b", pedido: "x", chave: "agent:bia--zq-a:telegram:direct:321" }, OP), trabalhando("ZQ-B"));
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-c", pedido: "x", chave: "agent:bia--zq-a:whatsapp:direct:+5511999999999" }, OP), trabalhando("ZQ-C"));
   // O destino da entrega leva a entrada do bot: entregarNoCanal recusa sem a conta dele, nunca cai no bot da Revy.
   const enviados = [];
   const entregar = entregarNoCanal(raiz, { enviar: { enviarAoDono: async (t) => enviados.push(["dono", t]), enviarPeloZap: async () => enviados.push(["zap"]) } });
@@ -644,8 +640,8 @@ test("C1: o ambiente do processo vence o .env", async (t) => {
 test("M-a: chave cujo destino não é o cadastrado não promete aviso", async () => {
   const raiz = montar();
   const op = { iniciar: filhoFalso, esperarMs: 20, intervaloMs: 5 };
-  assert.equal(await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:999" }, op), "Finanças ainda está trabalhando nisso. Pergunte de novo em alguns minutos.");
-  assert.equal(await delegar({ ...entrada, raiz, chave: "agent:ana:whatsapp:direct:+5511888888888" }, op), "Finanças ainda está trabalhando nisso. Pergunte de novo em alguns minutos.");
+  assert.equal(await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:999" }, op), trabalhando("Finanças"));
+  assert.equal(await delegar({ ...entrada, raiz, chave: "agent:ana:whatsapp:direct:+5511888888888" }, op), trabalhando("Finanças"));
   assert.equal(await delegar({ ...entrada, raiz, chave: CHAVE }, op), "Finanças está cuidando disso, te aviso aqui.");
   rmSync(raiz, { recursive: true, maxRetries: 9, retryDelay: 50 });
 });
@@ -794,4 +790,138 @@ test("ajudante não pergunta a outro agente; sessão com id de delegação sem o
   assert.equal(n, 0);
   assert.equal(pedidoDaBia(raiz, "zq-b").length, 0);
   rmSync(raiz, { recursive: true, maxRetries: 9, retryDelay: 50 });
+});
+
+// ---- Resposta atrasada no painel: perguntar de novo retoma o pedido, não abre outro ----
+
+const PAINEL = "agent:ana:explicit:abc123";
+// Conta os processos abertos e responde quando o teste manda, no arquivo do pedido i.
+function falso() {
+  const pedidos = [];
+  const iniciar = (c, a) => { pedidos.push(a[1].replace(".pedido.json", "")); return filhoFalso(); };
+  const responder = (texto, i = 0) => writeFileSync(`${pedidos[i]}.resposta.json`, JSON.stringify(texto === null ? { ok: false } : { ok: true, texto }));
+  return { pedidos, responder, op: { iniciar, esperarMs: 30, intervaloMs: 5 } };
+}
+const noPainel = (raiz, f, extra = {}, op = {}) => delegar({ ...entrada, raiz, chave: PAINEL, pedido: "anote o almoço", ...extra }, { ...f.op, ...op });
+const vagas = (raiz, pessoa = "ana") => { const p = join(raiz, "estado", "delegacoes", pessoa, "correntes"); return readdirSync(p).reduce((n, c) => n + readdirSync(join(p, c)).length, 0); };
+
+test("retomada: perguntar de novo, com outras palavras, devolve a resposta pendente uma vez, sem turno nem vaga novos", async () => {
+  const raiz = montar(), f = falso();
+  assert.equal(await noPainel(raiz, f), trabalhando("Finanças"));
+  f.responder("anotado");
+  const t = await noPainel(raiz, f, { pedido: "registre o que comi no almoço" });
+  assert.match(t, /^\(Esta é a resposta do seu pedido anterior: «anote o almoço»\. .*chame de novo\.\)\n\nFinanças: anotado$/);
+  assert.equal(f.pedidos.length, 1);
+  assert.equal(vagas(raiz), 1);
+  // Lida: o próximo pedido é um turno novo.
+  assert.equal(await noPainel(raiz, f, { pedido: "e o jantar?" }), trabalhando("Finanças"));
+  assert.equal(f.pedidos.length, 2);
+  rmSync(raiz, { recursive: true });
+});
+
+test("retomada: ainda rodando, espera de novo; a resposta que chega durante a espera sai nela", async () => {
+  const raiz = montar(), f = falso();
+  await noPainel(raiz, f);
+  const ainda = await noPainel(raiz, f);
+  assert.match(ainda, /^Finanças ainda está trabalhando no seu pedido anterior: «anote o almoço»\./);
+  assert.doesNotMatch(ainda, /alguns minutos/);
+  setTimeout(() => f.responder("anotado"), 20);
+  assert.match(await noPainel(raiz, f, {}, { esperarMs: 2_000 }), /Finanças: anotado$/);
+  assert.equal(f.pedidos.length, 1);
+  assert.equal(vagas(raiz), 1);
+  rmSync(raiz, { recursive: true });
+});
+
+test("retomada: resposta bem no fim da espera sai uma vez, na primeira chamada ou na seguinte", async () => {
+  for (const atraso of [25, 30, 35]) {
+    const raiz = montar(), f = falso();
+    const primeira = noPainel(raiz, f);
+    await new Promise((r) => setTimeout(r, atraso));
+    f.responder("anotado");
+    const saidas = [await primeira];
+    if (!saidas[0].includes("anotado")) saidas.push(await noPainel(raiz, f));
+    assert.equal(saidas.filter((t) => t.includes("Finanças: anotado")).length, 1, String(atraso));
+    assert.equal(f.pedidos.length, 1);
+    rmSync(raiz, { recursive: true });
+  }
+});
+
+test("retomada: chamadas ao mesmo tempo abrem um turno só e a resposta sai numa só", async () => {
+  for (const antes of [false, true]) {
+    const raiz = montar(), f = falso();
+    if (antes) await noPainel(raiz, f);
+    const juntas = [0, 1, 2].map(() => noPainel(raiz, f, {}, { esperarMs: 2_000 }));
+    setTimeout(() => f.responder("anotado"), 30);
+    const saidas = await Promise.all(juntas);
+    assert.equal(saidas.filter((t) => t.includes("Finanças: anotado")).length, 1, saidas.join(" | "));
+    assert.equal(saidas.filter((t) => t.includes("já saiu em outra chamada")).length, 2);
+    assert.equal(f.pedidos.length, 1);
+    rmSync(raiz, { recursive: true });
+  }
+});
+
+test("retomada: a tool morreu sem .vez e o processo gravou a resposta: a próxima pergunta a recebe", async () => {
+  const raiz = montar(), f = falso();
+  await noPainel(raiz, f);
+  rmSync(`${f.pedidos[0]}.vez`);
+  await rodarDelegacao(`${f.pedidos[0]}.pedido.json`, { raiz, executar: async () => ({ ok: true, texto: "anotado" }), esperarVezMs: 10, intervaloMs: 5 });
+  assert.match(await noPainel(raiz, f), /Finanças: anotado$/);
+  assert.equal(f.pedidos.length, 1);
+  rmSync(raiz, { recursive: true });
+});
+
+test("retomada: falha (ou processo morto) vira a frase de falha uma vez, e o seguinte abre turno novo", async () => {
+  for (const morre of [(raiz, f) => f.responder(null), (raiz, f) => antigo(`${f.pedidos[0]}.pedido.json`, 12)]) {
+    const raiz = montar(), f = falso();
+    await noPainel(raiz, f);
+    morre(raiz, f);
+    assert.match(await noPainel(raiz, f), /seu pedido anterior: «anote o almoço».*\n\nFinanças não conseguiu responder agora\./);
+    assert.equal(await noPainel(raiz, f), trabalhando("Finanças"));
+    assert.equal(f.pedidos.length, 2);
+    rmSync(raiz, { recursive: true });
+  }
+});
+
+test("retomada: outra conversa, resposta velha ou já entregue no turno nunca voltam", async () => {
+  const raiz = montar(), f = falso();
+  await noPainel(raiz, f);
+  f.responder("desta conversa");
+  assert.equal(await noPainel(raiz, f, { chave: "agent:ana:explicit:outra" }), trabalhando("Finanças"));
+  assert.equal(f.pedidos.length, 2);
+  antigo(`${f.pedidos[0]}.resposta.json`, 11);
+  antigo(`${f.pedidos[0]}.pedido.json`, 12);
+  assert.equal(await noPainel(raiz, f), trabalhando("Finanças"));
+  assert.equal(f.pedidos.length, 3);
+  // Entregue dentro do prazo: o seguinte é turno novo.
+  const g = falso(), raiz2 = montar();
+  const primeira = noPainel(raiz2, g, {}, { esperarMs: 2_000 });
+  setTimeout(() => g.responder("na hora"), 20);
+  assert.equal(await primeira, "Finanças: na hora");
+  assert.equal(await noPainel(raiz2, g), trabalhando("Finanças"));
+  assert.equal(g.pedidos.length, 2);
+  rmSync(raiz, { recursive: true });
+  rmSync(raiz2, { recursive: true });
+});
+
+test("retomada: com destino (Telegram) segue como antes, a resposta vai pelo canal e a pergunta seguinte é turno novo", async () => {
+  const raiz = montar(), f = falso();
+  await noPainel(raiz, f, { chave: CHAVE });
+  f.responder("anotado");
+  assert.equal(await noPainel(raiz, f, { chave: CHAVE }), "Finanças está cuidando disso, te aviso aqui.");
+  assert.equal(f.pedidos.length, 2);
+  rmSync(raiz, { recursive: true });
+});
+
+test("retomada entre agentes: quem pergunta retoma o próprio pedido; outro agente não recebe a resposta dele", async () => {
+  const raiz = montarEquipe();
+  await pergunta(raiz, "zq-a", "zq-b");
+  await pergunta(raiz, "zq-b", "zq-c");
+  const [c] = pedidoDaBia(raiz, "zq-c");
+  // zq-a, na mesma conversa, não leva o pedido do zq-b.
+  assert.match(await pergunta(raiz, "zq-a", "zq-c"), /^ZQ-C ainda está cuidando do pedido anterior\./);
+  writeFileSync(c.replace(".pedido.json", ".resposta.json"), JSON.stringify({ ok: true, texto: "3 dias" }));
+  assert.match(await pergunta(raiz, "zq-b", "zq-c"), /ZQ-C: 3 dias$/);
+  assert.equal(pedidoDaBia(raiz, "zq-c").length, 1);
+  assert.equal(vagas(raiz, "bia"), 2);
+  rmSync(raiz, { recursive: true });
 });

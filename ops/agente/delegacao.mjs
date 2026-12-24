@@ -311,6 +311,31 @@ function registrarLog(base, err) {
   try { appendFileSync(`${base}.log`, `${new Date().toISOString()} ${err?.message ?? err}\n`); } catch { /* sem log */ }
 }
 
+// ---- retomada ----
+// Só onde não há entrega tardia (painel): a resposta que passou do prazo sai na próxima pergunta ao mesmo agente, que não
+// abre turno. <id>.lido, criado com `wx`, é de quem a devolve à tool: sai uma vez só, mesmo com chamadas ao mesmo tempo.
+function marcarLido(base) {
+  try { closeSync(openSync(`${base}.lido`, "wx")); return true; } catch (err) { if (err.code === "EEXIST") return false; throw err; }
+}
+
+// O último pedido a este agente, nesta conversa e por quem pergunta, se a resposta ainda não chegou a ele. Vale por 10 min a
+// contar da resposta (ou do pedido, sem ela). `.vez` turno: a própria tool que pediu já o está devolvendo.
+function semResposta(pasta, origem, quem) {
+  let ultimo = null;
+  for (const n of readdirSync(pasta).filter((x) => x.endsWith(".pedido.json"))) {
+    try {
+      const p = lerJson(join(pasta, n));
+      if (p.chave !== origem || p.quem !== quem || (ultimo && String(p.criado) <= String(ultimo.criado))) continue;
+      const id = n.replace(/\.pedido\.json$/, "");
+      ultimo = { ...p, id, base: join(pasta, id) };
+    } catch { /* sumiu ou quebrado */ }
+  }
+  if (!ultimo || existsSync(`${ultimo.base}.lido`)) return null;
+  try { if (readFileSync(`${ultimo.base}.vez`, "utf8").trim() === "turno") return null; } catch { /* sem .vez */ }
+  const quando = [`${ultimo.base}.resposta.json`, `${ultimo.base}.pedido.json`].find((a) => existsSync(a));
+  return quando && Date.now() - statSync(quando).mtimeMs < DEZ_MIN ? ultimo : null;
+}
+
 // ---- corrente ----
 // A corrente de um pedido da pessoa: `id` (o mesmo para todos os elos), `esperando` (os agentes que esperam a resposta, na
 // ordem) e `ancestrais` (os pedidos de que este depende). Guardada em cada pedido; o teto mora em CORRENTES.
@@ -486,11 +511,18 @@ export async function delegar({ raiz, pessoa, agente, pedido, chave, sessao, tur
   const nomes = lerAgentes(raiz);
   const via = corrente.via ?? alvo.id;
   const recusa = await comTrava(raiz, pessoa, () => {
+    // Qualquer pergunta ao mesmo agente retoma o pendente, sem comparar texto (o modelo reescreve): a saída diz de qual
+    // pedido é, e um pedido diferente ele repete.
+    const pendente = !entregavel(origem) && semResposta(pasta, origem, quem.agente);
+    if (pendente) {
+      registrarLog(pendente.base, `retomado pela pergunta: ${String(pedido).replace(/\s+/g, " ").slice(0, 80)}`);
+      return { pendente };
+    }
     const andamento = emAndamento(raiz, pessoa);
     const repetido = andamento.find((p) => p.chave === origem && p.agente === alvo.id);
     if (repetido) {
       registrarLog(repetido.base, `nova delegação recusada: o pedido anterior ainda está em andamento (${String(pedido).replace(/\s+/g, " ").slice(0, 80)})`);
-      return `${alvo.nome} ainda está cuidando do pedido anterior. ${entregavel(origem) ? "Te aviso quando terminar." : "Pergunte de novo em alguns minutos."}`;
+      return `${alvo.nome} ainda está cuidando do pedido anterior. ${entregavel(origem) ? "Te aviso quando terminar." : "Siga com o que você já tem."}`;
     }
     // Quem está esperando outro agente não ocupa vaga: senão uma corrente de 4 travaria o limite sozinha. Mas todo processo
     // vivo conta no teto de processos.
@@ -508,7 +540,26 @@ export async function delegar({ raiz, pessoa, agente, pedido, chave, sessao, tur
     gravarAtomico(join(pasta, "sessoes", `${sessaoDoAlvo}.via`), via);
     return null;
   }, { esperarMs: travaMs });
+  const respostaDe = (idDoPedido, r) => (r.ok ? `${alvo.nome}: ${r.texto}${linhaDaTrilha(trilhaDoPedido(raiz, pessoa, idDoPedido))}` : FRASE_FALHA(alvo.nome));
+  const jaSaiu = `A resposta de ${alvo.nome} a este pedido já saiu em outra chamada.`;
+  // Espera a resposta até o prazo desta chamada; null se não chegou.
+  const esperar = async (b) => {
+    const fim = Date.now() + esperarMs;
+    while (true) {
+      const r = lerResposta(b);
+      if (r || Date.now() >= fim) return r;
+      await dormir(Math.min(intervaloMs, Math.max(1, fim - Date.now())));
+    }
+  };
   if (recusa?.ocupado) return FRASE_OCUPADO;
+  if (recusa?.pendente) {
+    const p = recusa.pendente;
+    const qual = `«${String(p.pedido).replace(/\s+/g, " ").slice(0, 200)}»`;
+    const r = await esperar(p.base);
+    if (!r) return `${alvo.nome} ainda está trabalhando no seu pedido anterior: ${qual}. Chame esta ferramenta de novo para ${alvo.nome}: ela espera e devolve essa resposta. Não use sleep nem peça à pessoa para esperar. Outro pedido a ${alvo.nome}, só depois dela.`;
+    if (!marcarLido(p.base)) return `${jaSaiu} Se o que você pediu agora é outra coisa, ela ainda não foi passada: chame de novo.`;
+    return `(Esta é a resposta do seu pedido anterior: ${qual}. Se o que você pediu agora é outra coisa (não a mesma com outras palavras), ou era para fazer de novo (depois de um "sim", por exemplo), isso ainda não foi passado: chame de novo.)\n\n${respostaDe(p.id, r)}`;
+  }
   if (recusa) return recusa;
   const log = openSync(`${base}.log`, "a");
   try {
@@ -520,17 +571,12 @@ export async function delegar({ raiz, pessoa, agente, pedido, chave, sessao, tur
     filho?.unref?.();
   } finally { closeSync(log); }
 
-  const turnoDaResposta = (r) => (r.ok ? `${alvo.nome}: ${r.texto}${linhaDaTrilha(trilhaDoPedido(raiz, pessoa, id))}` : FRASE_FALHA(alvo.nome));
-  // Só promete avisar onde há para onde entregar: conversa do painel não tem destino, e a resposta ficaria na sessão do agente.
+  const turnoDaResposta = (r) => (marcarLido(base) ? respostaDe(id, r) : jaSaiu);
+  // Só promete avisar onde há para onde entregar: conversa do painel não tem destino, e a resposta sai na próxima chamada.
   const avisaAqui = entregavel(origem);
-  const atrasado = avisaAqui ? `${alvo.nome} está cuidando disso, te aviso aqui.` : `${alvo.nome} ainda está trabalhando nisso. Pergunte de novo em alguns minutos.`;
-  const fim = Date.now() + esperarMs;
-  while (true) {
-    const r = lerResposta(base);
-    if (r) return tomarAVez(`${base}.vez`, "turno") === "turno" ? turnoDaResposta(r) : atrasado;
-    if (Date.now() >= fim) break;
-    await dormir(Math.min(intervaloMs, Math.max(1, fim - Date.now())));
-  }
+  const atrasado = avisaAqui ? `${alvo.nome} está cuidando disso, te aviso aqui.` : `${alvo.nome} ainda está trabalhando nisso. Chame esta ferramenta de novo para ${alvo.nome} agora: ela espera e devolve a resposta deste mesmo pedido, sem passá-lo duas vezes. Não use sleep nem peça à pessoa para esperar.`;
+  const pronta = await esperar(base);
+  if (pronta) return tomarAVez(`${base}.vez`, "turno") === "turno" ? turnoDaResposta(pronta) : atrasado;
   const vez = tomarAVez(`${base}.vez`, "atrasado");
   const r = vez === "turno" ? lerResposta(base) : null;
   return r ? turnoDaResposta(r) : atrasado;

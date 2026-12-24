@@ -52,7 +52,7 @@ async function workspace({ motor, workspace: ws, nome, email, senha }) {
   const { gravarAtomico } = await doMotor(motor, "ops/comum/util.mjs");
   const ehWorkspace = existsSync(join(ws, "config", "cliente.json"));
   if (!ehWorkspace && W.temOutrasCoisas(ws)) {
-    throw new Error("Essa pasta já tem outras coisas. Escolha uma pasta vazia (ou a de uma Revy que já existia).");
+    throw new Error("Essa pasta já tem outras coisas. Escolha uma pasta vazia (ou a de um Revy Agents que já existia).");
   }
   mkdirSync(ws, { recursive: true });
   const texto = ehWorkspace ? "Conferindo a pasta da Revy" : "Criando a pasta da Revy";
@@ -64,7 +64,7 @@ async function workspace({ motor, workspace: ws, nome, email, senha }) {
   if (nome && email) gravarAtomico(join(ws, "config", "identidade-git.json"), JSON.stringify({ padrao: { nome, email }, repos: {} }, null, 2) + "\n");
   const identidade = await W.identidadeDoGit(ws, { terminal: false });
   const { donoDe, lerPessoas } = await doMotor(motor, "ops/pessoas/pessoa.mjs");
-  const donoDeAntes = donoDe(lerPessoas(ws)); // abrir de novo numa pasta que já era da Revy mantém o dono dela
+  const donoDeAntes = donoDe(lerPessoas(ws)); // abrir de novo numa pasta que já era do Revy Agents mantém o dono dela
   const dono = W.registrarDono(ws, donoDeAntes ?? W.donoDaInstalacao({ dono: nome, nomeGit: identidade.nome }));
   progresso("workspace", texto, { fracao: 0.5, teto: 0.7 });
   const { portas } = await W.prepararEnv(ws);

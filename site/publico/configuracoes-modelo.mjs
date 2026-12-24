@@ -12,9 +12,10 @@ export const LINKS = Object.freeze({
   botfather: 'https://t.me/BotFather',
 });
 
-// [chave, nome, opcional]. O Resumo fecha a lista.
+// [chave, nome, opcional]. O Resumo fecha a lista. O passo do OpenCode guarda a chave antiga `deepseek`: é a que o servidor,
+// os avisos e os links (#deepseek) usam.
 export const PASSOS = Object.freeze([
-  ['claude', tx('Claude')], ['deepseek', 'DeepSeek'], ['composio', tx('Composio')], ['github', 'GitHub'],
+  ['claude', tx('Claude')], ['deepseek', 'OpenCode'], ['composio', tx('Composio')], ['github', 'GitHub'],
   ['telegram', tx('Telegram'), true], ['whatsapp', 'WhatsApp', true], ['fim', tx('Resumo')],
 ]);
 export const OBRIGATORIOS = Object.freeze(['claude', 'deepseek', 'composio', 'github']);
@@ -90,7 +91,7 @@ export function estadoTxt(k, cfg = {}, extra = {}) {
     if (n) return `${n} ${n > 1 ? tx('contas') : tx('conta')}`;
     return pronto('claude', cfg) ? tx('Ligado') : tx('Falta entrar');
   }
-  if (k === 'deepseek') return cfg.deepseek?.via === 'opencode-go' ? tx('Ligado · OpenCode Go') : cfg.deepseek?.via === 'deepseek' ? tx('Ligado · DeepSeek direto') : tx('Falta a chave');
+  if (k === 'deepseek') return cfg.deepseek?.via === 'opencode-go' ? tx('Ligado') : cfg.deepseek?.via === 'deepseek' ? tx('Chave do DeepSeek') : tx('Falta a chave');
   if (k === 'composio') {
     if (!pronto('composio', cfg)) return tx('Falta a chave');
     const n = extra.apps ?? 0;

@@ -34,6 +34,14 @@ test("MCP externo: verbo de escrita no nome pede sim, leitura e tools do brain p
   assert.ok(!JSON.stringify(precisaDeSim("notion__create_page", { token: "SEGREDO", title: "x" })).includes("SEGREDO"));
 });
 
+test("Composio sem marca conhecida: o pedido diz o app, nunca o nome interno da conexão", () => {
+  const repo = precisaDeSim("composio_ana--inventado__GITHUB_CREATE_A_REPOSITORY_FOR_THE_AUTHENTICATED_USER", { name: "loja", private: true });
+  assert.equal(repo.titulo, 'Você quer criar "loja" no GitHub?');
+  assert.equal(repo.onde, "GitHub");
+  assert.equal(precisaDeSim("composio_ana--inventado__TRELLO_CREATE_CARD", { name: "x" }).onde, "Trello");
+  assert.ok(!JSON.stringify(repo).includes("composio"));
+});
+
 test("hash: mesma chamada com chaves em outra ordem dá o mesmo; parâmetro diferente, outro", async () => {
   assert.equal(hashDaChamada("t", { a: 1, b: { c: 2, d: 3 } }), hashDaChamada("t", { b: { d: 3, c: 2 }, a: 1 }));
   assert.notEqual(hashDaChamada("t", { a: 1 }), hashDaChamada("t", { a: 2 }));
