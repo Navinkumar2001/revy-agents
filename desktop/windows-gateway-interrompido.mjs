@@ -112,7 +112,12 @@ WS = await ate("a pasta padrão", () => pagina.inputValue("#pasta"), 10);
 await pagina.fill("#nome", "Pessoa de Teste");
 await pagina.fill("#email", "teste@example.com");
 await pagina.click("#criar");
-await subiu(0);
+await subiu(0).catch(async (e) => {
+  console.log(await pagina.evaluate(() => `${location.href}\n${document.body.innerText.slice(0, 1500)}`).catch((x) => x.message));
+  console.log(ler(REGISTRO).split("\n").slice(-40).join("\n"), "\n", globSync("*", { cwd: process.env.APPDATA }).join(" "));
+  console.log(doApp().map((p) => `${p.ProcessId} < ${p.ParentProcessId} ${p.CommandLine?.slice(0, 200)}`).join("\n"));
+  throw e;
+});
 const t0 = Date.now();
 await ate("o gateway escutar", escuta, 240);
 dizer(`sem corte, o gateway sobe em ${((Date.now() - t0) / 1000).toFixed(1)} s`);
