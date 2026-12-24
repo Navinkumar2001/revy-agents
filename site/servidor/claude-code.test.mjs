@@ -16,7 +16,7 @@ import { TICKETS_JUNTOS_MAX, definirBrain } from '../../ops/esteira/config.mjs';
 
 definirBrain('gustavocardoso/gustavo-brain');
 import { mcpDaEntrada } from '../../ops/claude-code/conexoes-mcp.mjs';
-import { rodar as rodarReal, TOOLS_ROTINA } from '../../ops/claude-code/execucao.mjs';
+import { rodar as rodarReal, TOOLS, TOOLS_ROTINA } from '../../ops/claude-code/execucao.mjs';
 import { configuracaoDaRotina } from '../../ops/claude-code/permissoes.mjs';
 import { PASTA_SUPERPOWERS } from '../../ops/claude-code/superpowers.mjs';
 import { TEMPO_MAX_CLAUDE_MS } from '../../ops/rotinas/constantes.mjs';
@@ -285,7 +285,7 @@ test('toda conversa roda livre, sem sandbox, mesmo com estado antigo de só leit
     assert.equal(o.livre, true);
     assert.equal(o.leitura, false);
     assert.equal(o.settings.sandbox, undefined, 'CLAUDE_CODE_SANDBOX não é mais lido');
-    assert.deepEqual(o.settings.permissions.allow, ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash']);
+    assert.deepEqual(o.settings.permissions.allow, ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash', 'mcp__pesquisa__web_search', 'mcp__pesquisa__web_fetch']);
     assert.equal(o.env, undefined);
   }
 });
@@ -595,7 +595,7 @@ test('enviar: o dono sem navegador leva o MCP da prospecção, com Claude como m
   const { cc, ler } = registroDeMcp(t, {});
   await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'gustavo' });
   const { mcp, settings } = ler();
-  assert.deepEqual(Object.keys(mcp.mcpServers), ['prospeccao']);
+  assert.deepEqual(Object.keys(mcp.mcpServers), ['prospeccao', 'pesquisa']);
   assert.equal(mcp.mcpServers.prospeccao.env.BRAIN_PESSOA, 'gustavo');
   assert.equal(mcp.mcpServers.prospeccao.env.BRAIN_MCP_MODELO_PROSPECCAO, 'claude');
   assert.equal(mcp.mcpServers.prospeccao.env.PROSPECCAO_TOKEN, 'tok');
@@ -603,19 +603,19 @@ test('enviar: o dono sem navegador leva o MCP da prospecção, com Claude como m
   assert.ok(settings.permissions.allow.includes('mcp__prospeccao__*'));
 });
 
-test('enviar: o dono com navegador leva os dois MCPs; quem não é dono não leva nenhum', async (t) => {
+test('enviar: o dono com navegador leva os dois MCPs; quem não é dono só leva a pesquisa', async (t) => {
   const a = registroDeMcp(t, { navegador: 'vps-playwright' });
   await a.cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'gustavo' });
-  assert.deepEqual(Object.keys(a.ler().mcp.mcpServers).sort(), ['navegador', 'prospeccao']);
+  assert.deepEqual(Object.keys(a.ler().mcp.mcpServers).sort(), ['navegador', 'pesquisa', 'prospeccao']);
   const b = registroDeMcp(t, { navegador: 'vps-playwright' });
   await b.cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
   // Quem não é dono: nem prospecção nem navegador (a regra única não dá conexão à Revy de colaborador).
-  assert.equal(b.ler().mcp, null);
+  assert.deepEqual(Object.keys(b.ler().mcp.mcpServers), ['pesquisa']);
   assert.ok(!b.ler().settings.permissions.allow.includes('mcp__prospeccao__*'));
   assert.ok(!b.ler().settings.permissions.allow.includes('mcp__navegador__*'));
   const c = registroDeMcp(t, {});
   await c.cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
-  assert.equal(c.ler().mcp, null);
+  assert.deepEqual(Object.keys(c.ler().mcp.mcpServers), ['pesquisa']);
 });
 
 test('limite da assinatura vira 429 com a frase em português, e a falha fica para a página que voltou', async (t) => {
@@ -1033,7 +1033,7 @@ test('agente: sem prospecção, sem navegador que não é dele e nunca em modo l
   const cc = criarClaudeCode({ raiz, env, estadoPassos: () => raiz, login: logado, disponiveis: sondaDe(false, true), rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso({ navegador: 'vps-playwright' }) });
   await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: 'financas' });
   // `equipe`: o agente pergunta a outro agente (perguntar_ao_agente); quem pergunta vai no ambiente do MCP, não no argumento.
-  assert.deepEqual(Object.keys(chamadas[0].mcpConfig.mcpServers), ['composio', 'equipe']);
+  assert.deepEqual(Object.keys(chamadas[0].mcpConfig.mcpServers), ['composio', 'equipe', 'pesquisa']);
   assert.deepEqual(chamadas[0].mcpConfig.mcpServers.equipe.env, { BRAIN_PESSOA: 'ana', BRAIN_RAIZ: raiz, BRAIN_MCP_SO: 'equipe', BRAIN_MCP_AGENTE: 'financas', BRAIN_MCP_CHAVE: `agent:ana--financas:explicit:${CONVERSA.toLowerCase()}` });
   assert.ok(chamadas[0].settings.permissions.allow.includes('mcp__equipe__perguntar_ao_agente'));
   assert.equal(chamadas[0].livre, false);
@@ -1044,7 +1044,7 @@ test('agente: sem prospecção, sem navegador que não é dele e nunca em modo l
   reg.agentes.financas.contas = ['gmail_a', 'navegador'];
   writeFileSync(join(raiz, 'config', 'agentes.json'), JSON.stringify(reg));
   await cc.enviar({ texto: 'oi', conversa: '8d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana', agente: 'financas' });
-  assert.deepEqual(Object.keys(chamadas[1].mcpConfig.mcpServers).sort(), ['composio', 'equipe', 'navegador']);
+  assert.deepEqual(Object.keys(chamadas[1].mcpConfig.mcpServers).sort(), ['composio', 'equipe', 'navegador', 'pesquisa']);
   assert.equal(chamadas[1].livre, false);
   // A Revy: livre e com a prospecção do dono.
   await cc.enviar({ texto: 'oi', conversa: '9d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana' });
@@ -1907,6 +1907,36 @@ test('equipe: os dois motores dão o mesmo; o agente de Prospecção não pergun
     const noClaudeCode = Boolean(o.mcpConfig?.mcpServers?.equipe) && o.settings.permissions.allow.includes('mcp__equipe__perguntar_ao_agente');
     assert.equal(noClaudeCode, pode, `${agente} no Claude Code`);
     assert.equal(perguntaNoGateway(`ana--${agente}`), pode, `${agente} no gateway`);
+  }
+});
+
+test('pesquisa: toda conversa leva, de qualquer agente e modelo; a nativa só na Prospecção com o Claude de verdade', async (t) => {
+  const raiz = raizDeProspeccao(t, { ligado: false }), chamadas = [], arq = join(raiz, 'config', 'agentes.json'), lido = JSON.parse(readFileSync(arq, 'utf8'));
+  // Agente de nome inventado: a regra não tem lista de nomes.
+  lido.agentes['zk-novo-91'] = { nome: 'Novo', personagem: 'ideias', faz: '', instrucoes: '', modelo: 'claude', contas: [] };
+  writeFileSync(arq, JSON.stringify(lido));
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: { OPENCODE_API_KEY: 'oc-x' }, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: async (o) => { chamadas.push(o); return ok(o); } });
+  const nativas = (o) => ['WebSearch', 'WebFetch'].filter((x) => (o.ferramentas ?? TOOLS).split(',').includes(x));
+  for (const modelo of ['claude-code', 'claude-code:haiku', 'claude-code-deepseek']) for (const agente of [undefined, 'financas', 'zk-novo-91', 'vendas']) {
+    await cc.enviar({ texto: 'oi', conversa: randomUUID(), pessoa: 'ana', agente, modelo });
+    const o = chamadas.at(-1), { allow, deny } = o.settings.permissions, quem = `${agente ?? 'revy'} em ${modelo}`;
+    assert.deepEqual(o.mcpConfig.mcpServers.pesquisa.env, { BRAIN_RAIZ: raiz }, quem);
+    for (const x of ['mcp__pesquisa__web_search', 'mcp__pesquisa__web_fetch']) { assert.ok(allow.includes(x), quem); assert.ok(!deny.includes(x), quem); }
+    const nativa = agente === 'vendas' && modelo !== 'claude-code-deepseek';
+    assert.deepEqual(nativas(o), nativa ? ['WebSearch', 'WebFetch'] : [], quem);
+    assert.equal(allow.includes('WebSearch'), nativa, quem);
+    if (agente === 'vendas') assert.equal(deny.includes('WebSearch') && deny.includes('WebFetch'), !nativa, quem);
+  }
+});
+
+test('pesquisa: nenhuma etapa do card leva, nem o Plano, o Review e a Segurança', async (t) => {
+  const raiz = pasta(t), vistos = {};
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) }, clonar: async () => {}, rodar: async (o) => { vistos[o.texto] = o; return ok(o); } });
+  for (const [etapa, exigePlano] of [['grill', false], ['grill', true], ['dev', false], ['qa', false], ['review', false], ['seguranca', false]]) {
+    const nome = `${etapa}-${exigePlano}`;
+    await cc.rodarEtapa({ card: { ...CARD, exigePlano }, etapa, texto: nome, sessao: randomUUID(), primeira: true, extraDirs: [], sinal: new AbortController().signal });
+    assert.equal(vistos[nome].mcpConfig?.mcpServers?.pesquisa, undefined, nome);
+    assert.ok(!vistos[nome].settings.permissions.allow.some((x) => x.includes('pesquisa')), nome);
   }
 });
 

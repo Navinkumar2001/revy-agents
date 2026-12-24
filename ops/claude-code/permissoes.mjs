@@ -62,9 +62,9 @@ function hooksDosAjudantes({ ajudantes, node }) {
 }
 
 // `ajudantes` ({ script, pasta, limite? }) ou null: com ele, `Agent` entra no allow e o hook dos ajudantes entra nos dois modos.
-export function configuracaoDaSessao({ repoTravado = false, soLeitura = [], escrita = false, navegador = false, vigiaNavegador = false, prospeccao = false, aprende = false, rotina = false, equipe = false, conexoes = [], aprovacao = null, ajudantes = null, node, script, reposDir }) {
+export function configuracaoDaSessao({ repoTravado = false, soLeitura = [], escrita = false, navegador = false, vigiaNavegador = false, prospeccao = false, aprende = false, rotina = false, equipe = false, pesquisa = false, conexoes = [], aprovacao = null, ajudantes = null, node, script, reposDir }) {
   const lista = Array.isArray(conexoes) ? conexoes : [];
-  const extras = [...(navegador ? ["mcp__navegador__*"] : []), ...(prospeccao ? ["mcp__prospeccao__*"] : []), ...(aprende ? ["mcp__memoria__aprender"] : []), ...(rotina ? ["mcp__rotina__propor_cron", "mcp__rotina__crons"] : []), ...(equipe ? ["mcp__equipe__perguntar_ao_agente"] : []), ...(ajudantes ? ["Agent"] : []), ...padroesDeConexao(lista)];
+  const extras = [...(navegador ? ["mcp__navegador__*"] : []), ...(prospeccao ? ["mcp__prospeccao__*"] : []), ...(aprende ? ["mcp__memoria__aprender"] : []), ...(rotina ? ["mcp__rotina__propor_cron", "mcp__rotina__crons"] : []), ...(equipe ? ["mcp__equipe__perguntar_ao_agente"] : []), ...(pesquisa ? ["mcp__pesquisa__web_search", "mcp__pesquisa__web_fetch"] : []), ...(ajudantes ? ["Agent"] : []), ...padroesDeConexao(lista)];
   const hookConexao = hookDeAprovacao({ conexoes: lista, navegador: navegador && vigiaNavegador, aprovacao, node });
   const aj = hooksDosAjudantes({ ajudantes, node });
   const pre = [...(hookConexao ? [hookConexao.PreToolUse] : []), ...(aj.PreToolUse ?? [])];
@@ -177,6 +177,7 @@ export function configuracaoDaRotina({ node, hook, args }) {
 // Chat do dono com o agente de Prospecção: lê o brain, escreve só na pasta do agente, não tem terminal. Parte da sessão
 // liberada (o hook de aprovação das conexões e o dos ajudantes vêm dela) e troca o allow: sem `Bash`, com `Edit`/`Write`
 // só em `<pastaDoAgente>/**` (`//` = absoluto). `deny` ganha de `allow`: o Edit solto NÃO entra no deny, senão negaria a pasta.
+// `webNativa: false` (o modelo não é o Claude): a pesquisa do Claude Code volta vazia como se tivesse dado certo; fica só a do MCP `pesquisa`.
 // `mcp` (módulo ligado): soma as tools do MCP `prospeccao_agente`. Segredo, config/ e .env seguem negados para ler e escrever.
 // `//` = absoluto. No Windows `C:/x` vira `//c/x` (a forma que o Claude Code espera para a letra da unidade).
 const dentroDe = (p) => {
@@ -185,14 +186,15 @@ const dentroDe = (p) => {
   if (unidade) return `//${unidade[1].toLowerCase()}${unidade[2] ?? ""}`;
   return d.startsWith("/") ? `/${d}` : d;
 };
-export function configuracaoDoAgenteProspeccao({ pastaDoAgente, raiz, mcp = false, ...sessao }) {
+const WEB_NATIVA = ["WebFetch", "WebSearch"];
+export function configuracaoDoAgenteProspeccao({ pastaDoAgente, raiz, mcp = false, webNativa = true, ...sessao }) {
   if (typeof pastaDoAgente !== "string" || !pastaDoAgente || typeof raiz !== "string" || !raiz) throw new Error("configuracaoDoAgenteProspeccao: falta pastaDoAgente e raiz");
   const base = configuracaoDaSessao({ ...sessao, escrita: true });
   const pasta = dentroDe(pastaDoAgente), cfg = dentroDe(raiz);
-  const allow = [...base.permissions.allow.filter((r) => !["Bash", "Edit", "Write"].includes(r)), `Edit(${pasta}/**)`, `Write(${pasta}/**)`, "WebFetch", "WebSearch", ...(mcp ? ["mcp__prospeccao_agente__*"] : [])];
+  const allow = [...base.permissions.allow.filter((r) => !["Bash", "Edit", "Write"].includes(r)), `Edit(${pasta}/**)`, `Write(${pasta}/**)`, ...(webNativa ? WEB_NATIVA : []), ...(mcp ? ["mcp__prospeccao_agente__*"] : [])];
   // O AGENTE.md vira o sistema do próximo turno: o agente não o reescreve (deny ganha do allow da pasta).
   const proibido = ["Edit", "Write"].flatMap((t) => [`${t}(${pasta}/AGENTE.md)`, `${t}(${cfg}/config/**)`, `${t}(//**/.env)`, `${t}(//**/.env.*)`, `${t}(//**/.claude/**)`]);
-  const deny = [...new Set([...base.permissions.deny, "Bash", "NotebookEdit", ...SEM_SEGREDO, ...SEM_SEGREDO_DA_ROTINA, `Read(${cfg}/config/**)`, "Read(./config/**)", "Read(./.env)", "Read(./.env.*)", ...proibido])];
+  const deny = [...new Set([...base.permissions.deny, "Bash", "NotebookEdit", ...(webNativa ? [] : WEB_NATIVA), ...SEM_SEGREDO, ...SEM_SEGREDO_DA_ROTINA, `Read(${cfg}/config/**)`, "Read(./config/**)", "Read(./.env)", "Read(./.env.*)", ...proibido])];
   return { ...base, permissions: { allow, deny } };
 }
 

@@ -27,6 +27,7 @@ import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
 import { configMcpMemoria } from '../../ops/claude-code/memoria-mcp.mjs';
 import { configMcpRotina } from '../../ops/claude-code/rotina-mcp.mjs';
 import { configMcpEquipe } from '../../ops/claude-code/equipe-mcp.mjs';
+import { configMcpPesquisa } from '../../ops/claude-code/pesquisa-mcp.mjs';
 import { regraDeIdioma } from '../../ops/agente/idioma.mjs';
 import { notaDoNome } from '../../ops/agente/nome-do-agente.mjs';
 import { contextoParaClaudeCode, quemAprende } from '../../ops/empresa/preferencias.mjs';
@@ -76,7 +77,8 @@ const LIMITE_TEXTO = 4000;
 const CACHE_LOGIN_MS = 30_000;
 const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', import.meta.url));
 // Chat do agente de Prospecção: sem Bash (execucao.mjs TOOLS_ROTINA é a mesma forma de lista). A web entra com o deny de segredos.
-const TOOLS_DA_PROSPECCAO = 'Read,Edit,Write,Glob,Grep,Skill,ToolSearch,WebFetch,WebSearch';
+// `webNativa: false`: com outro modelo por trás, o WebSearch do Claude Code volta "ok" sem nenhum link; fica só a do MCP `pesquisa`.
+const toolsDaProspeccao = ({ webNativa }) => `Read,Edit,Write,Glob,Grep,Skill,ToolSearch${webNativa ? ',WebFetch,WebSearch' : ''}`;
 const SEM_VAGA_DO_CLAUDE = 'O servidor está ocupado com outros processos do Claude. Tente em instantes.';
 const HOOK_APROVACAO = fileURLToPath(new URL('../../ops/claude-code/aprovacao-hook.mjs', import.meta.url));
 // Vai no sistema das etapas de antes do plano aprovado. As instruções do repo não entram sozinhas: as settings dele não são lidas.
@@ -309,9 +311,10 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // - `rotina` e `conexoes`: se a entrada pode ganhar o MCP rotina e as conexões dela;
   // - `equipe`: se a entrada pode perguntar a outro agente (MCP equipe, só no chat; vai quando a pessoa tem agente). O agente de
   //   Prospecção não pergunta: no gateway ele não tem tool nenhuma (ops/agente/config.mjs), e os dois motores dão o mesmo;
+  // - `pesquisa`: a pesquisa na internet (MCP pesquisa). Só o chat, para todo agente e todo modelo; a etapa do card não a leva;
   // - `composioPorBusca`: a Composio no modo busca (duas tools no lugar de uma por ação dos apps; ops/conexoes/composio-busca.mjs).
   // Ordem das chaves do MCP (o teste de paridade confere): conexões, prospecção do dono, navegador, o do agente de
-  // Prospecção, memória, rotina, equipe. Em nome repetido ganham os fixos: o navegador ganha da prospecção e todos ganham das conexões.
+  // Prospecção, memória, rotina, equipe, pesquisa. Em nome repetido ganham os fixos: o navegador ganha da prospecção e todos ganham das conexões.
   // Sistema: instruções do agente (com o prompt da Prospecção antes), memória, orientação.
   // - `travado`: a entrada só lê (o chat das tarefas): fica sem o `aprender`, que escreve no pedido das outras entradas.
   async function extrasDaEntrada({ pessoa, agente, id, perfil }) {
@@ -358,20 +361,22 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     let equipe = false;
     if (perfil.equipe === true) { try { equipe = agentesDaPessoa(lerPessoas(raiz)[pessoa], lerAgentes(raiz)).length > 0; } catch { equipe = false; } }
     if (equipe) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpEquipe({ raiz, pessoa, agente: agente || REVY, conversa: id }) } };
+    const pesquisa = perfil.pesquisa === true;
+    if (pesquisa) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpPesquisa({ raiz }) } };
     // As conexões ficam por baixo: os servidores fixos (navegador, prospecção, memória, rotina) ganham em nome repetido.
     const conexoes = perfil.conexoes ? Object.keys(m.servidores) : [];
     if (conexoes.length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
-    return { mcpConfig, sistema, aprende: anota, prospeccao, rotina, equipe, conexoes, semNavegador };
+    return { mcpConfig, sistema, aprende: anota, prospeccao, rotina, equipe, pesquisa, conexoes, semNavegador };
   }
 
   // As settings de uma entrada (chat ou etapa do card), a partir do que extrasDaEntrada montou: as permissões das conexões,
   // do navegador, da prospecção, da memória e da rotina, o hook de aprovação (com a entrada e a sessão da conversa) e o dos
   // ajudantes (`ajudantes`: `{ script, pasta, limite? }` ou null). Toda entrada escreve; o agente de Prospecção do chat tem a
-  // configuração dele (`prospeccaoDoAgente`: `{ pastaDoAgente, raiz, mcp }`), sem terminal.
+  // configuração dele (`prospeccaoDoAgente`: `{ pastaDoAgente, raiz, mcp, webNativa }`), sem terminal.
   function settingsDaEntrada({ p, soLeitura, pessoa, agente, id, extras, ajudantes, prospeccaoDoAgente = null, rotina = null, vigiaNavegador = false }) {
     // Turno de rotina: o hook confere a ação contra o que a pessoa aprovou nela. Id ou versão fora do formato: segue pedindo o "sim".
     const daRotina = /^[a-z0-9-]{1,80}$/i.test(rotina?.id ?? '') && /^[0-9a-f]{1,64}$/.test(rotina?.versao ?? '') ? ['--rotina', rotina.id, '--rotina-versao', rotina.versao] : [];
-    const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(extras.mcpConfig?.mcpServers.navegador), vigiaNavegador, prospeccao: extras.prospeccao, aprende: extras.aprende, rotina: extras.rotina, equipe: extras.equipe, conexoes: extras.conexoes, aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id, ...(extras.travado ? ['--so-le'] : []), ...daRotina] }, ajudantes, node: process.execPath, script: HOOK, reposDir };
+    const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(extras.mcpConfig?.mcpServers.navegador), vigiaNavegador, prospeccao: extras.prospeccao, aprende: extras.aprende, rotina: extras.rotina, equipe: extras.equipe, pesquisa: extras.pesquisa, conexoes: extras.conexoes, aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id, ...(extras.travado ? ['--so-le'] : []), ...daRotina] }, ajudantes, node: process.execPath, script: HOOK, reposDir };
     if (extras.travado) return configuracaoDoChatDeTarefas({ ...sessao, raiz });
     return prospeccaoDoAgente ? configuracaoDoAgenteProspeccao({ ...sessao, ...prospeccaoDoAgente }) : configuracaoDaSessao({ ...sessao, escrita: true });
   }
@@ -650,7 +655,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // A Composio vai no modo busca: dois nomes no lugar de um por ação dos apps (eram 426 na Revy, 20 dez 2026).
       const extras = await extrasDaEntrada({ pessoa, agente, id, perfil: {
         navegador: 'conversa', prospeccaoDoDono: !ehAgente && ehDono(raiz, pessoa), memoriaSoComAprende: false,
-        orientacao: ajudantes ? (provedor ? 'provedor' : 'assinatura') : null, rotina: true, equipe: !ehProspeccao && !soLeSemChat, conexoes: true, composioPorBusca: true, travado,
+        orientacao: ajudantes ? (provedor ? 'provedor' : 'assinatura') : null, rotina: true, equipe: !ehProspeccao && !soLeSemChat, pesquisa: true, conexoes: true, composioPorBusca: true, travado,
         doAgente: ehProspeccao ? async () => {
           mkdirSync(pastaProspeccao, { recursive: true });
           const prefixo = promptDoAgente({ nome: lerAgentes(raiz)[agente].nome });
@@ -672,7 +677,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const sistema = [extras.sistema, ...(tarefas ? [REGRA_DO_CHAT] : []), notaDaPasta(pastaPropria)].filter(Boolean).join('\n\n');
       const settingsDoTurno = soLeituraEm(settingsDaEntrada({ p, soLeitura, pessoa, agente, id, extras, rotina, vigiaNavegador: true,
         ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: pastaDosAjudantes(raiz) } : null,
-        prospeccaoDoAgente: ehProspeccao ? { pastaDoAgente: pastaProspeccao, raiz, mcp: execProsp !== null } : null }), pastasLidas);
+        prospeccaoDoAgente: ehProspeccao ? { pastaDoAgente: pastaProspeccao, raiz, mcp: execProsp !== null, webNativa: !provedor } : null }), pastasLidas);
       const settings = ehAgente ? semReescreverOAgente(settingsDoTurno, pastaPropria) : settingsDoTurno;
       // O agente de Prospecção não tem a nota de commit: escreve na pasta dele e o commit não é dele.
       const nota = ehProspeccao || travado ? null : semShell ? NOTA_SEM_SHELL(p.branch) : NOTA(p.cwd, p.branch, livre, !repo, env.BRAIN_SUPERVISOR === 'docker');
@@ -697,7 +702,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // O turno anterior desta conversa já fechou (Parar, painel reiniciado): os ajudantes dele que o hook ainda conta não existem.
       esquecerAjudantes(raiz, id);
       let r, recomecou = false, retomou = Boolean(doBanco), semResposta = [];
-      const rodarCom = (primeira, pedido, troca = {}) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(travado && { ferramentas: `${TOOLS_LEITURA}${ajudantes ? ',Agent' : ''}` }), ...(!ehProspeccao && !travado && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}` }), extraDirs: [pastaPropria, ...pastasLidas], pluginDirs: tarefas ? [] : [PASTA_SUPERPOWERS], ...(versao && { modelo: versao }), provedor, parciais: true, sinal: parar.signal, aoEvento, ...(envConta && { env: envConta }),
+      const rodarCom = (primeira, pedido, troca = {}) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(travado && { ferramentas: `${TOOLS_LEITURA}${ajudantes ? ',Agent' : ''}` }), ...(!ehProspeccao && !travado && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${toolsDaProspeccao({ webNativa: !provedor })}${ajudantes ? ',Agent' : ''}` }), extraDirs: [pastaPropria, ...pastasLidas], pluginDirs: tarefas ? [] : [PASTA_SUPERPOWERS], ...(versao && { modelo: versao }), provedor, parciais: true, sinal: parar.signal, aoEvento, ...(envConta && { env: envConta }),
         ...(ouvirNoMeio && { entradaAberta: true, aoControle: lerNoMeio, aoLida: leu }),
         ...(typeof aoProcesso === 'function' && { aoProcesso }),
         // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.

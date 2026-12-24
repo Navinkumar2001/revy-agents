@@ -35,7 +35,8 @@
     "ordemDoMcp": [
       "composio",
       "prospeccao",
-      "equipe"
+      "equipe",
+      "pesquisa"
     ],
     "ambiente": {
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
@@ -105,6 +106,15 @@
               "BRAIN_MCP_AGENTE": "revy",
               "BRAIN_MCP_CHAVE": "agent:ana:explicit:3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
             }
+          },
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
           }
         }
       },
@@ -126,6 +136,8 @@
             "Bash",
             "mcp__prospeccao__*",
             "mcp__equipe__perguntar_ao_agente",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch",
             "mcp__composio__*"
           ],
           "deny": []
@@ -195,7 +207,8 @@
     "ordemDoMcp": [
       "composio",
       "prospeccao",
-      "equipe"
+      "equipe",
+      "pesquisa"
     ],
     "ambiente": {
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
@@ -262,6 +275,15 @@
               "BRAIN_MCP_AGENTE": "revy",
               "BRAIN_MCP_CHAVE": "agent:ana:explicit:3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
             }
+          },
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
           }
         }
       },
@@ -283,6 +305,8 @@
             "Bash",
             "mcp__prospeccao__*",
             "mcp__equipe__perguntar_ao_agente",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch",
             "mcp__composio__*"
           ],
           "deny": []
@@ -354,7 +378,8 @@
     "ordemDoMcp": [
       "composio",
       "prospeccao",
-      "equipe"
+      "equipe",
+      "pesquisa"
     ],
     "ambiente": {
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
@@ -427,6 +452,15 @@
               "BRAIN_MCP_AGENTE": "revy",
               "BRAIN_MCP_CHAVE": "agent:ana:explicit:3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
             }
+          },
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
           }
         }
       },
@@ -448,6 +482,8 @@
             "Bash",
             "mcp__prospeccao__*",
             "mcp__equipe__perguntar_ao_agente",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch",
             "mcp__composio__*"
           ],
           "deny": []
@@ -520,7 +556,8 @@
       "composio",
       "prospeccao",
       "navegador",
-      "equipe"
+      "equipe",
+      "pesquisa"
     ],
     "ambiente": {
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
@@ -604,6 +641,15 @@
               "BRAIN_MCP_AGENTE": "revy",
               "BRAIN_MCP_CHAVE": "agent:ana:explicit:3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
             }
+          },
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
           }
         }
       },
@@ -626,6 +672,8 @@
             "mcp__navegador__*",
             "mcp__prospeccao__*",
             "mcp__equipe__perguntar_ao_agente",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch",
             "mcp__composio__*"
           ],
           "deny": [
@@ -701,7 +749,8 @@
     "ordemDoMcp": [
       "composio",
       "prospeccao",
-      "equipe"
+      "equipe",
+      "pesquisa"
     ],
     "ambiente": {
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
@@ -771,6 +820,15 @@
               "BRAIN_MCP_AGENTE": "revy",
               "BRAIN_MCP_CHAVE": "agent:ana:explicit:3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
             }
+          },
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
           }
         }
       },
@@ -792,6 +850,8 @@
             "Bash",
             "mcp__prospeccao__*",
             "mcp__equipe__perguntar_ao_agente",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch",
             "mcp__composio__*"
           ],
           "deny": []
@@ -862,7 +922,8 @@
       "composio",
       "prospeccao",
       "navegador",
-      "equipe"
+      "equipe",
+      "pesquisa"
     ],
     "ambiente": {
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
@@ -945,6 +1006,15 @@
               "BRAIN_MCP_AGENTE": "revy",
               "BRAIN_MCP_CHAVE": "agent:ana:explicit:3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
             }
+          },
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
           }
         }
       },
@@ -967,6 +1037,8 @@
             "mcp__navegador__*",
             "mcp__prospeccao__*",
             "mcp__equipe__perguntar_ao_agente",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch",
             "mcp__composio__*"
           ],
           "deny": [
@@ -1042,7 +1114,8 @@
     "ordemDoMcp": [
       "composio",
       "prospeccao",
-      "equipe"
+      "equipe",
+      "pesquisa"
     ],
     "ambiente": {
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
@@ -1112,6 +1185,15 @@
               "BRAIN_MCP_AGENTE": "revy",
               "BRAIN_MCP_CHAVE": "agent:ana:explicit:3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
             }
+          },
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
           }
         }
       },
@@ -1133,6 +1215,8 @@
             "Bash",
             "mcp__prospeccao__*",
             "mcp__equipe__perguntar_ao_agente",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch",
             "mcp__composio__*"
           ],
           "deny": []
@@ -1201,7 +1285,8 @@
     ],
     "ordemDoMcp": [
       "composio",
-      "equipe"
+      "equipe",
+      "pesquisa"
     ],
     "ambiente": {
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
@@ -1255,6 +1340,15 @@
               "BRAIN_MCP_AGENTE": "zk-comum-41",
               "BRAIN_MCP_CHAVE": "agent:ana--zk-comum-41:explicit:3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
             }
+          },
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
           }
         }
       },
@@ -1275,6 +1369,8 @@
             "Write",
             "Bash",
             "mcp__equipe__perguntar_ao_agente",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch",
             "mcp__composio__*"
           ],
           "deny": [
@@ -1347,7 +1443,8 @@
     "ordemDoMcp": [
       "composio",
       "memoria",
-      "equipe"
+      "equipe",
+      "pesquisa"
     ],
     "ambiente": {
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
@@ -1413,6 +1510,15 @@
               "BRAIN_MCP_AGENTE": "zk-comum-41",
               "BRAIN_MCP_CHAVE": "agent:ana--zk-comum-41:explicit:3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
             }
+          },
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
           }
         }
       },
@@ -1434,6 +1540,8 @@
             "Bash",
             "mcp__memoria__aprender",
             "mcp__equipe__perguntar_ao_agente",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch",
             "mcp__composio__*"
           ],
           "deny": [
@@ -1511,7 +1619,8 @@
     ],
     "ordemDoMcp": [
       "composio",
-      "equipe"
+      "equipe",
+      "pesquisa"
     ],
     "ambiente": {
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
@@ -1568,6 +1677,15 @@
               "BRAIN_MCP_AGENTE": "zk-comum-41",
               "BRAIN_MCP_CHAVE": "agent:ana--zk-comum-41:explicit:3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
             }
+          },
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
           }
         }
       },
@@ -1588,6 +1706,8 @@
             "Write",
             "Bash",
             "mcp__equipe__perguntar_ao_agente",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch",
             "mcp__composio__*"
           ],
           "deny": [
@@ -1666,7 +1786,8 @@
     "ordemDoMcp": [
       "composio",
       "rotina",
-      "equipe"
+      "equipe",
+      "pesquisa"
     ],
     "ambiente": {
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
@@ -1732,6 +1853,15 @@
               "BRAIN_MCP_AGENTE": "zk-comum-41",
               "BRAIN_MCP_CHAVE": "agent:ana--zk-comum-41:explicit:3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
             }
+          },
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
           }
         }
       },
@@ -1754,6 +1884,8 @@
             "mcp__rotina__propor_cron",
             "mcp__rotina__crons",
             "mcp__equipe__perguntar_ao_agente",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch",
             "Agent",
             "mcp__composio__*"
           ],
@@ -1859,7 +1991,8 @@
     ],
     "ordemDoMcp": [
       "composio",
-      "equipe"
+      "equipe",
+      "pesquisa"
     ],
     "ambiente": {
       "ANTHROPIC_API_KEY": "<segredo:OPENCODE_API_KEY>",
@@ -1924,6 +2057,15 @@
               "BRAIN_MCP_AGENTE": "zk-comum-41",
               "BRAIN_MCP_CHAVE": "agent:ana--zk-comum-41:explicit:3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
             }
+          },
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
           }
         }
       },
@@ -1949,6 +2091,8 @@
             "Write",
             "Bash",
             "mcp__equipe__perguntar_ao_agente",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch",
             "mcp__composio__*"
           ],
           "deny": [
@@ -2024,7 +2168,8 @@
     ],
     "ordemDoMcp": [
       "composio",
-      "equipe"
+      "equipe",
+      "pesquisa"
     ],
     "ambiente": {
       "ANTHROPIC_API_KEY": "<segredo:OPENCODE_API_KEY>",
@@ -2088,6 +2233,15 @@
               "BRAIN_MCP_AGENTE": "zk-comum-41",
               "BRAIN_MCP_CHAVE": "agent:ana--zk-comum-41:explicit:3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
             }
+          },
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
           }
         }
       },
@@ -2112,6 +2266,8 @@
             "Write",
             "Bash",
             "mcp__equipe__perguntar_ao_agente",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch",
             "mcp__composio__*"
           ],
           "deny": [
@@ -2184,7 +2340,8 @@
       "<raiz>/privado/ana/agentes/zk-dev-77"
     ],
     "ordemDoMcp": [
-      "equipe"
+      "equipe",
+      "pesquisa"
     ],
     "ambiente": {
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
@@ -2224,6 +2381,15 @@
               "BRAIN_MCP_AGENTE": "zk-dev-77",
               "BRAIN_MCP_CHAVE": "agent:ana--zk-dev-77:explicit:3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
             }
+          },
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
           }
         }
       },
@@ -2243,7 +2409,9 @@
             "Edit",
             "Write",
             "Bash",
-            "mcp__equipe__perguntar_ao_agente"
+            "mcp__equipe__perguntar_ao_agente",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch"
           ],
           "deny": [
             "Edit(/<raiz>/privado/ana/agentes/zk-dev-77/AGENTE.md)",
@@ -2289,7 +2457,8 @@
     ],
     "ordemDoMcp": [
       "memoria",
-      "equipe"
+      "equipe",
+      "pesquisa"
     ],
     "ambiente": {
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
@@ -2340,6 +2509,15 @@
               "BRAIN_MCP_AGENTE": "zk-dev-77",
               "BRAIN_MCP_CHAVE": "agent:ana--zk-dev-77:explicit:3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
             }
+          },
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
           }
         }
       },
@@ -2360,7 +2538,9 @@
             "Write",
             "Bash",
             "mcp__memoria__aprender",
-            "mcp__equipe__perguntar_ao_agente"
+            "mcp__equipe__perguntar_ao_agente",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch"
           ],
           "deny": [
             "Edit(/<raiz>/privado/ana/agentes/zk-dev-77/AGENTE.md)",
@@ -2407,7 +2587,8 @@
       "<raiz>/privado/ana/agentes/zk-dev-77"
     ],
     "ordemDoMcp": [
-      "equipe"
+      "equipe",
+      "pesquisa"
     ],
     "ambiente": {
       "ANTHROPIC_API_KEY": "<segredo:OPENCODE_API_KEY>",
@@ -2456,6 +2637,15 @@
               "BRAIN_MCP_AGENTE": "zk-dev-77",
               "BRAIN_MCP_CHAVE": "agent:ana--zk-dev-77:explicit:3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
             }
+          },
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
           }
         }
       },
@@ -2480,7 +2670,9 @@
             "Edit",
             "Write",
             "Bash",
-            "mcp__equipe__perguntar_ao_agente"
+            "mcp__equipe__perguntar_ao_agente",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch"
           ],
           "deny": [
             "Edit(/<raiz>/privado/ana/agentes/zk-dev-77/AGENTE.md)",
@@ -2505,6 +2697,8 @@
       "--include-partial-messages",
       "--restricted",
       "--strict-mcp-config",
+      "--mcp-config",
+      "<mcp>/mcp.json",
       "--tools",
       "Read,Edit,Write,Glob,Grep,Skill,ToolSearch,WebFetch,WebSearch",
       "--plugin-dir",
@@ -2522,7 +2716,9 @@
       "--add-dir",
       "<raiz>/privado/ana/agentes/zk-prosp-52"
     ],
-    "ordemDoMcp": null,
+    "ordemDoMcp": [
+      "pesquisa"
+    ],
     "ambiente": {
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
       "GH_CONFIG_DIR": "<gh-vazio>",
@@ -2547,7 +2743,19 @@
       "ferramentas": "Read,Edit,Write,Glob,Grep,Skill,ToolSearch,WebFetch,WebSearch",
       "leitura": false,
       "livre": false,
-      "mcpConfig": null,
+      "mcpConfig": {
+        "mcpServers": {
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
+          }
+        }
+      },
       "parciais": true,
       "pluginDirs": [
         "<motor>/vendor/superpowers"
@@ -2561,6 +2769,8 @@
             "Read",
             "Glob",
             "Grep",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch",
             "Edit(/<raiz>/privado/ana/agentes/zk-prosp-52/**)",
             "Write(/<raiz>/privado/ana/agentes/zk-prosp-52/**)",
             "WebFetch",
@@ -2657,7 +2867,8 @@
       "<raiz>/privado/ana/agentes/zk-prosp-52"
     ],
     "ordemDoMcp": [
-      "memoria"
+      "memoria",
+      "pesquisa"
     ],
     "ambiente": {
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
@@ -2696,6 +2907,15 @@
               "BRAIN_MCP_SO": "aprender",
               "BRAIN_MCP_AGENTE": "zk-prosp-52"
             }
+          },
+          "pesquisa": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/conexoes/pesquisa-web-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_RAIZ": "<raiz>"
+            }
           }
         }
       },
@@ -2713,6 +2933,8 @@
             "Glob",
             "Grep",
             "mcp__memoria__aprender",
+            "mcp__pesquisa__web_search",
+            "mcp__pesquisa__web_fetch",
             "Edit(/<raiz>/privado/ana/agentes/zk-prosp-52/**)",
             "Write(/<raiz>/privado/ana/agentes/zk-prosp-52/**)",
             "WebFetch",

@@ -14,6 +14,10 @@ Roda o `claude` oficial para o painel (Claude Code no chat), para a esteira e pa
   `tarefas` dá as `tarefa_*` ao chat com `esteira.chat` (`ops/esteira/tarefas-tools.mjs`): a sessão só lê (`configuracaoDoChatDeTarefas`),
   e com o chat ligado toda outra sessão desse agente no painel também (`travado`, em `site/servidor/claude-code.mjs`). O hook de aprovação recebe
   `--so-le`: "Age sozinho" não vale, e clicar, digitar ou rodar código na página pede o sim. A etapa do card não leva a marca.
+- `pesquisa-mcp.mjs`: `web_search` e `web_fetch` em toda conversa do chat, para todo agente e todo modelo, pelo provedor grátis do gateway
+  (`ops/conexoes/pesquisa-web.mjs`: resultado vazio é erro, endereço interno e segredo são recusados). A etapa do card, a rodada da
+  prospecção e a rotina de review não o levam. O WebSearch do próprio Claude Code só fica na Prospecção com o Claude de verdade: com
+  outro modelo ele volta "ok" e vazio.
 - `login.mjs`, `contas.mjs`: login e conta por assinatura. `repos.mjs`, `escopos.mjs`: repos citados e escopo de escrita.
 - `repo-qualquer.mjs`: o que o `ciclo.mjs` precisa para servir a qualquer repo: branch padrão perguntada ao GitHub, repo vazio (primeiro commit na padrão), submódulos, Git LFS, pastas de instalação fora do commit (no `info/exclude` do clone) e `criarRepoPrivado`. O clone é inteiro: o parcial buscaria arquivo no meio do trabalho, sem credencial.
 - `so-na-pasta.mjs` e `so-na-pasta-hook.mjs`: a etapa do card do chat antes do plano aprovado (`soNaPasta` do `rodar`): sem terminal nem rede, e só
