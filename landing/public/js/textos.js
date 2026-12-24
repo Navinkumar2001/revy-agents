@@ -22,7 +22,7 @@ const en = {
   precisa: "Needs your approval", aceitar: "Accept", recusar: "Decline", aprovado: "Approved by you", recusado: "Declined by you", nadaFeito: "Nothing was done",
   passos: (n) => (n === 1 ? "1 step" : `${n} steps`), trabalhando: "Working",
   semRoteiro: "In this demo I only know the ready-made chats below. In the real Revy Agents I answer whatever you write.",
-  somDoVideo: "Sound on", semSomDoVideo: "Sound off", verVideo: "Play the video",
+  somDoVideo: "Turn sound on", semSomDoVideo: "Turn sound off", verVideo: "Play the video",
   desligarSom: "Turn sounds off", ligarSom: "Turn sounds on", usa: (n, m) => `${n} now uses ${m}. The chat carries on.`,
   feitos: [["8:00", "revy", "Summed up 14 emails"], ["9:10", "prospeccao", "Wrote to 3 coffee shops"], ["10:25", "trabalho", "Opened PR 43"], ["12:00", "atendimento", "Replied to 6 customers"]],
   encomenda: "I want customers to sign in to the store with their Google account", voce: "You",
