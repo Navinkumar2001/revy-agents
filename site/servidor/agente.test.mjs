@@ -18,7 +18,7 @@ import { MARCA_DO_PAINEL, MARCA_DO_DONO } from '../publico/formato-do-painel.mjs
 const NOTA = '[Painel: pode usar markdown — títulos curtos, listas e tabelas para números. Comece pelo resumo em uma linha.]';
 const CONVERSA = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 async function fixture(t, { pessoas = { ana: { dono: true }, bia: {} } } = {}) {
- const raiz = await mkdtemp(join(tmpdir(), 'agente-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+ const raiz = await mkdtemp(join(tmpdir(), 'agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await mkdir(join(raiz, 'Skills/anotar'), { recursive: true });
  await writeFile(arquivoPessoas(raiz), JSON.stringify(pessoas));
  await writeFile(join(raiz, 'SKILLS.md'), '| Skill | Quando |\n|---|---|\n| `anotar` | anotar |\n');

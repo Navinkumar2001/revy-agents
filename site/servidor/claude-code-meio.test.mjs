@@ -438,7 +438,7 @@ test('rotina no chat (sem ouvirNoMeio): roda como antes, stdin fechado com o tex
 
 // ---------- rotas ----------
 async function subir(t, claudeCode, gravados) {
-  const raiz = await mkdtemp(join(tmpdir(), 'cc-meio-rota-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'cc-meio-rota-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } })); await writeFile(join(raiz, 'MEMORY.md'), '# F\n'); usarFila(raiz, filaEmMemoria());
   const { definirSenha } = await import('../../ops/pessoas/senha.mjs'); definirSenha(raiz, 'ana', 'senha-de-ana-123');

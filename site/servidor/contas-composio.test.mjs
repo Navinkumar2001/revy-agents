@@ -15,7 +15,7 @@ const AGORA = Date.parse('2026-11-11T15:00:00Z');
 const resp = o => ({ ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), text: async () => JSON.stringify(o) });
 
 async function subir(t, { ligado = true, salva } = {}) {
-  const raiz = await mkdtemp(join(tmpdir(), 'contas-painel-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'contas-painel-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   if (ligado) await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));
   if (salva) { await mkdir(join(raiz, 'estado', 'conexoes'), { recursive: true }); await writeFile(join(raiz, 'estado', 'conexoes', 'composio-contas.json'), JSON.stringify(salva)); } // lista de quando o módulo estava ligado

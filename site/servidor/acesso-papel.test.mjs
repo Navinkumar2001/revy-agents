@@ -15,7 +15,7 @@ const AGORA = Date.parse('2026-11-09T15:00:00Z');
 
 // Colaborador não tem senha (só dono entra, quemEntra). O caso real é o de quem perdeu o papel com a sessão aberta.
 async function subir(t, extra = {}) {
-  const raiz = await mkdtemp(join(tmpdir(), 'acesso-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'acesso-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true, telegramMultipessoa: true, rotinas: true, voz: true } })); // as rotas de contas e a do Telegram só existem com o módulo ligado
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { dono: true } }));

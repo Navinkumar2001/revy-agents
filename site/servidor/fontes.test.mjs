@@ -30,7 +30,7 @@ const rede = async (url, o = {}) => {
 };
 
 test('fontes: dono, CSRF, busca oficial, login OAuth, resumo e confirmação', async t => {
-  const raiz = await mkdtemp(join(tmpdir(), 'fontes-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  const raiz = await mkdtemp(join(tmpdir(), 'fontes-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } })); await writeFile(arquivoIntegracoes(raiz), '{}'); await writeFile(join(raiz, '.env'), '');
   const { criarServidor } = await import('./server.mjs');
   const s = criarServidor({ raiz, senha: 'segredo', agora: () => agora, buscar: saude, buscarFontes: rede });

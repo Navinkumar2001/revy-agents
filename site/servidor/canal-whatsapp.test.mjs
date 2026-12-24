@@ -26,7 +26,7 @@ const fora = () => Object.assign(new Error('Gateway not reachable at ws://127.0.
 const recusa = (mensagem) => Object.assign(new Error(mensagem), { tipo: 'pedido' });
 
 async function subir(t, respostas = {}, { relogio = () => Date.now() } = {}) {
-  const raiz = await mkdtemp(join(tmpdir(), 'whatsapp-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'whatsapp-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true, numero: '+5551933330000' } })); await writeFile(join(raiz, '.env'), ''); await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { whatsapp: true } }));
   const chamadas = [];
   const padrao = { 'channels.status': DESLIGADO, 'web.login.start': { qrDataUrl: QR, message: 'Scan this QR in WhatsApp → Linked Devices.', sessionKey: CHAVE }, 'web.login.wait': { connected: true, message: '✅ Linked! WhatsApp is ready.' }, 'channels.logout': { cleared: true, loggedOut: true } };

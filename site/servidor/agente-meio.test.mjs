@@ -18,7 +18,7 @@ const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 async function ate(cond, ms = 3000) { for (const fim = Date.now() + ms; Date.now() < fim; await esperar(5)) if (await cond()) return; throw new Error('não aconteceu a tempo'); }
 
 async function montar(t, { ouve = true } = {}) {
-  const raiz = await mkdtemp(join(tmpdir(), 'agente-meio-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'agente-meio-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   const estado = join(raiz, 'estado-gw');
