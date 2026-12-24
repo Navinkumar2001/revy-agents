@@ -18,16 +18,17 @@ Open the address in the line `to sign in, open:` and connect a model in **Settin
 Developer; Telegram and routines need an OpenCode Go key, which also runs the chat. The Claude program is downloaded in the
 background on the first start, and the dashboard works meanwhile. If the connection drops halfway, it tries again by itself.
 
-There is no password on this computer. That address opens the dashboard once, up to 15 minutes after the start. To sign in
-again, in another browser or later, this command gives you a new one, good for 60 seconds:
+That address opens the dashboard once, up to 15 minutes after the start. The first screen asks how you want to sign in: **Continue
+with Google**, **Create account** with an email and a password, or **Not now**, which carries on without an account on this computer.
+To sign in again, in another browser or later, this command gives you a new address, good for 60 seconds:
 
 ```sh
 docker compose exec -u root revy revy entrar
 ```
 
 `-u root` is the proof that it's you: only whoever controls Docker can enter the container as root, and the agents run as
-another user. If you want a password, create it in **My profile**. The dashboard also asks for one when you turn on Google or
-"Acts on its own", and it doesn't open on an internet address until it has an owner.
+another user. If you chose "Not now", create a password or turn on Google whenever you like, in **My profile**. The dashboard also asks
+for a password when you turn on "Acts on its own", and it doesn't open on an internet address until it has an owner.
 
 To choose things beforehand, put them in a `.env` file next to `compose.yml`:
 
@@ -180,16 +181,13 @@ run `docker compose up -d`.
 
 ### Sign in with Google (optional)
 
-Your password keeps working; Google is a second way into the same account. Each installation uses its own key, free of charge:
+Click **Continue with Google** when you create the account, or turn it on later in **My profile, Google**. There is nothing to set up.
+The account you connected is the only one that opens the dashboard. If you also have a password, both ways work.
 
-1. In [Google Cloud](https://console.cloud.google.com/auth/clients), create a project and a client of type **Web
-   application**. Under "Authorized redirect URIs", paste the address shown in the dashboard under **My profile, Google**
-   (`https://panel.example.com/entrar/google/retorno`).
-2. Download the client's JSON and choose the file in that same dashboard window, with your password.
-3. Sign in to Google with the account that will open the dashboard.
-
-While the app is "In testing" at Google, only the people on its test user list get through. The account you connected is the
-only one that opens the dashboard, even if the app is published.
+Google only sends people back to a registered address, so the trip goes through `entrar.revyapp.com.br`, an address of ours that hands
+the result to your dashboard and stores nothing ([the code](../../entrar/README.md)). The first time you use it with a dashboard on
+its own domain, it shows the address you are going to. Your dashboard is what checks that the sign-in is real, by Google's signature.
+To use your own address, fill in `REVY_GOOGLE_ENTRADA` and `REVY_GOOGLE_CLIENTE` in `.env`.
 
 ## Day to day
 

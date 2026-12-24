@@ -22,7 +22,7 @@ body{margin:0;min-height:100dvh;display:grid;grid-template-columns:minmax(0,1.08
 .lado{display:grid;grid-template-rows:1fr auto;justify-items:center;gap:20px;padding:32px 24px 20px;background:var(--bg) url(/fundo.svg)}
 .passo{align-self:center;width:min(400px,100%);display:flex;flex-direction:column}
 h1{margin:0 0 26px;font:700 34px/1.08 Sora,Manrope,sans-serif;letter-spacing:-.04em;text-wrap:balance}
-.google{display:flex;align-items:center;justify-content:center;gap:11px;min-height:52px;border-radius:12px;background:var(--accent);color:var(--on-accent);font-weight:700;text-decoration:none}
+.google{display:flex;align-items:center;justify-content:center;gap:11px;min-height:52px;padding:0;border:0;border-radius:12px;background:var(--accent);color:var(--on-accent);font:700 16px Manrope,system-ui,sans-serif;text-decoration:none;cursor:pointer}
 .google svg{width:20px;height:20px}
 .google:hover{background:var(--revy-fumaca)}
 .ou{display:flex;align-items:center;gap:14px;margin:20px 0;color:var(--text-muted);font-size:14px}
@@ -30,6 +30,7 @@ h1{margin:0 0 26px;font:700 34px/1.08 Sora,Manrope,sans-serif;letter-spacing:-.0
 form{display:flex;flex-direction:column}
 label{margin:0 0 7px;font-size:14px;font-weight:650}
 input + label{margin-top:16px}
+input + .google{margin-top:22px}
 .topo{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:16px}
 .topo a{padding:10px 0;margin:-10px 0;color:var(--text);font-size:14px;font-weight:650;text-underline-offset:3px;text-decoration-color:var(--revy-cinza)}
 .topo a:hover{text-decoration-color:currentColor}
@@ -48,15 +49,20 @@ input:-webkit-autofill{-webkit-box-shadow:0 0 0 100px var(--surface) inset;-webk
 /* Com o Google acima, o botão claro da tela é o dele. Sem ele, é este. */
 .acao{min-height:52px;margin-top:22px;border:0;border-radius:12px;background:var(--accent);color:var(--on-accent);font:700 16px Manrope,system-ui,sans-serif;cursor:pointer}
 .acao:hover{background:var(--revy-fumaca)}
-.google ~ form .acao{border:1px solid #3a3a3a;background:#1f1f1f;color:var(--text)}
-.google ~ form .acao:hover{background:#2a2a2a}
-.acao:disabled{opacity:.6;cursor:progress}
+:is(.google ~ form .acao,.google ~ .acao){border:1px solid #3a3a3a;background:#1f1f1f;color:var(--text)}
+:is(.google ~ form .acao,.google ~ .acao):hover{background:#2a2a2a}
+:is(.acao,.google):disabled{opacity:.6;cursor:progress}
+/* Seguir sem conta: está à mão, e não disputa com os dois botões de cima. */
+.depois{min-height:48px;margin-top:8px;border:0;border-radius:12px;background:none;color:var(--text-muted);font:650 15px Manrope,system-ui,sans-serif;cursor:pointer}
+.depois:hover{background:var(--surface);color:var(--text)}
 
 .voltar{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;min-height:44px;margin:0 0 10px -4px;color:var(--text-muted);font-size:14px;font-weight:650;text-decoration:none}
 .voltar:hover{color:var(--text)}
 .codigo{margin:0 0 20px;padding:16px;border:1px solid #333;border-radius:12px;background:var(--surface)}
 .codigo code{font:600 14px/1.5 "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere;user-select:all}
 .pelo-app{margin:0 0 20px}
+/* O endereço do painel, na página que confirma para onde se vai (entrar/). */
+.painel{display:block;overflow-wrap:anywhere}
 .idiomas{display:flex;gap:8px}
 .idiomas a{display:inline-flex;align-items:center;min-height:44px;padding:0 10px;color:var(--text-muted);font-size:14px;text-decoration:none}
 .idiomas a:hover,.idiomas a[aria-current]{color:var(--text)}

@@ -14,7 +14,8 @@ Preços vistos em 24 de dezembro de 2026, nas páginas da [Hostinger](https://ww
 
 ## No seu computador
 
-Não há conta nem senha: quem usa o computador já está dentro.
+Quem usa o computador já está dentro. Na primeira vez o painel oferece criar uma conta, com o Google ou com email e senha; **Agora não**
+segue sem conta.
 
 - **Pelo app**, no Windows e no Mac: baixe em https://github.com/gacherubini/revy-releases/releases/latest. No Mac o app só abre um
   Revy Agents que está num servidor; para rodar no próprio Mac, use o Docker.
@@ -46,11 +47,11 @@ primeira tela. Em outro provedor, o campo costuma se chamar *user data* ou *clou
 
 ## A sua conta
 
-O endereço já leva o código de instalação. Escolha usuário e senha e pronto: o código morre, e ninguém mais cria conta por ali. Ele
+O endereço já leva o código de instalação. Clique em **Continuar com Google**, ou escolha usuário e senha, e pronto: o código morre, e ninguém mais cria conta por ali. Ele
 vale 24 horas. Se passou, rode a mesma linha de novo no terminal do servidor: ela não troca nada do que já existe e mostra outro
 código.
 
-Para entrar com o Google também, ligue em **Meu perfil** depois de criar a conta ([como](docker.md#entrar-com-google-opcional)).
+Quem criou a conta com senha pode ligar o Google depois, em **Meu perfil** ([como](docker.md#entrar-com-google-opcional)).
 
 ## Um endereço seu
 

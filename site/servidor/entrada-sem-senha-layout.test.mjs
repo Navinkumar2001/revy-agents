@@ -11,6 +11,7 @@ import { emMemoria } from '../../ops/aprovacao/autonomia-banco.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { hashDaProva, normalizarCodigo, novoBilhete, novoCodigo } from '../../ops/docker/entrar.mjs';
 import { definirSenha, lerSenhas, quemEntra } from '../../ops/pessoas/senha.mjs';
+import { deixarParaDepois } from '../../ops/pessoas/conta.mjs';
 import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
 
 const CHROME = encontrarChrome(), sem = { skip: !CHROME, timeout: 60000 }, UID = process.getuid?.() ?? 0;
@@ -43,7 +44,7 @@ const sobra = (p) => p.evaluate(() => document.documentElement.scrollWidth - inn
 test('o endereço com bilhete abre o painel sozinho, e o bilhete não fica em lugar nenhum', sem, async (t) => {
   const { p, url, ctx, bilhete, foto } = await abrir(t), b = bilhete(), pedidos = [];
   p.on('request', (r) => pedidos.push(`${r.method()} ${r.url()} ${JSON.stringify(r.headers())}`));
-  await p.goto(`${url}/entrar/bilhete#${b}`); await p.waitForURL(`${url}/`);
+  await p.goto(`${url}/entrar/bilhete#${b}`); await p.waitForURL(`${url}/entrar/comecar`);
   assert.ok((await ctx.cookies()).some((c) => c.name === 'painel_sessao' && c.httpOnly));
   assert.ok(!pedidos.join('\n').includes(b), 'nem no endereço nem no Referer');
   await p.goBack(); await p.waitForURL((u) => !u.href.includes(b)); assert.ok(!p.url().includes(b));
@@ -89,11 +90,12 @@ for (const [largura, altura] of TELAS) test(`criar conta a ${largura}: o código
   }
 });
 
-const entrar = async ({ p, url, bilhete }) => { await p.goto(`${url}/entrar/bilhete#${bilhete()}`); await p.waitForURL(`${url}/`); };
+// A pergunta da primeira abertura já foi respondida: aqui interessa o que o painel sem senha pede depois (primeira-abertura-layout.test.mjs).
+const entrar = async ({ p, url, raiz, bilhete }) => { deixarParaDepois(raiz); await p.goto(`${url}/entrar/bilhete#${bilhete()}`); await p.waitForURL(`${url}/`); };
 for (const [largura, altura, tema] of [[1440, 900, 'claro'], [1440, 900, 'escuro'], [390, 844, 'claro'], [390, 844, 'escuro']]) test(`Meu perfil a ${largura}, ${tema}: sem senha, "Criar senha" não pede a atual`, sem, async (t) => {
   const c = await abrir(t, { largura, altura, tema }), { p, url, raiz, foto } = c; await entrar(c);
   await p.goto(`${url}/perfil`); await p.getByText('Criar senha', { exact: true }).first().waitFor();
-  await p.locator('#google-abrir').click(); await p.locator('#g-senha-2').waitFor(); assert.equal(await p.locator('#google-form label[for=g-senha]').textContent(), 'Crie uma senha'); assert.ok(await sobra(p) <= 0); await foto(`google-${largura}-${tema}`); await p.locator('#google-cancelar').click();
+  assert.equal(await p.locator('#google-abrir').isVisible(), false, 'sem Google configurado não há atalho');
   await p.locator('#senha-abrir').click(); assert.equal(await p.locator('#s-atual').isVisible(), false); assert.equal(await p.evaluate(() => document.activeElement.id), 's-nova'); await foto(`criar-senha-${largura}-${tema}`);
   await p.locator('#s-nova').fill('senha-da-ana-123'); await p.locator('#s-conf').fill('senha-da-ana-124'); await p.keyboard.press('Enter'); await p.getByText('não são iguais').waitFor();
   await p.locator('#s-conf').fill('senha-da-ana-123'); await p.keyboard.press('Enter'); await p.getByText('Senha criada. Para entrar, use o usuário ana.').waitFor();

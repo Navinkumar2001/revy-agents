@@ -21,9 +21,10 @@
 <main class="lado">
 <div class="passo">
 <h1>Criar conta</h1>
-<form method="post" action="/entrar/criar">
+<form id="conta" method="post" action="/entrar/criar">
 <label for="codigo">Código de instalação</label>
 <input id="codigo" name="codigo" autocomplete="off" autocapitalize="characters" spellcheck="false" required autofocus>
+<!--google--><!--ou-->
 <label for="usuario">Email ou usuário</label>
 <input id="usuario" name="usuario" autocomplete="username" autocapitalize="off" spellcheck="false" required>
 <label for="senha">Senha</label>
@@ -31,6 +32,7 @@
 <!--erro-->
 <button type="submit" class="acao"><span>Criar conta</span><span hidden>Criando…</span></button>
 </form>
+<!--ida-->
 </div>
 <nav class="idiomas" aria-label="Idioma"><a href="/entrar/criar?idioma=en" lang="en" hreflang="en">English</a><a href="/entrar/criar?idioma=pt" lang="pt-BR" hreflang="pt-BR">Português</a></nav>
 </main>

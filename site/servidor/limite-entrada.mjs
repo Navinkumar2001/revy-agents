@@ -30,6 +30,8 @@ export function criarLimites({ agora = () => Date.now() } = {}) {
       : [[`u:${usuario}|${lugarDe(ip)}`, 5, MINUTO], [`ip:${lugarDe(ip)}`, 20, MINUTO], [`u:${usuario}`, 30, MAIOR_JANELA], ...(lugarDe(ip, 48) ? [[`ip:${lugarDe(ip, 48)}`, 60, MINUTO]] : [])]),
     // O código de instalação tem 60 bits: ninguém o adivinha. Um teto só por lugar, para estranho nenhum impedir o dono de criar a conta.
     codigo: (ip) => [[`c:${lugarDe(ip)}`, 5, MINUTO]],
+    // A volta do Google que não passou na conferência: cada uma custa uma conta de assinatura.
+    google: (ip) => [[`g:${lugarDe(ip)}`, 10, MINUTO]],
     // A senha pedida de novo a quem já está dentro: a conta é da pessoa, e quem está de fora não mexe nela.
     dentro: (pessoa) => [[`s:${pessoa}`, 5, MINUTO]],
   };

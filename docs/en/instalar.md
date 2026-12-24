@@ -14,7 +14,8 @@ the Developer will run tests, prefer 8 GB. The model your agents use is paid sep
 
 ## On your computer
 
-There is no account and no password: whoever uses the computer is already in.
+Whoever uses the computer is already in. The first time, the dashboard offers to create an account, with Google or with an email and a
+password; **Not now** carries on without one.
 
 - **With the app**, on Windows and Mac: download it from https://github.com/gacherubini/revy-releases/releases/latest. On a Mac the app
   only opens a Revy Agents that runs on a server; to run it on the Mac itself, use Docker.
@@ -46,11 +47,11 @@ screen. On other providers the field is usually called *user data* or *cloud-ini
 
 ## Your account
 
-The address already carries the installation code. Choose a username and a password and you're done: the code dies, and nobody else can
+The address already carries the installation code. Click **Continue with Google**, or choose a username and a password, and you're done: the code dies, and nobody else can
 create an account there. It lasts 24 hours. If it expired, run the same line again in the server's terminal: it doesn't change
 anything that already exists, and it shows another code.
 
-To sign in with Google too, turn it on in **My profile** after creating the account ([how](docker.md#sign-in-with-google-optional)).
+If you created the account with a password, you can turn on Google later, in **My profile** ([how](docker.md#sign-in-with-google-optional)).
 
 ## Your own address
 

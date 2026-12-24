@@ -21,7 +21,7 @@ async function pedir(rota, corpo) {
   if (!r.ok) throw Object.assign(new Error(d.erro || tx('Não foi possível salvar. Tente de novo.')), { codigo: d.codigo });
   return d;
 }
-const google = montarGoogle({ pedir, avisar: mostrarAviso, semSenha: () => perfil.semSenha });
+const google = montarGoogle({ pedir, avisar: mostrarAviso, semSenha: () => Boolean(perfil.semSenha), desligou: (novo, criouSenha) => { perfil.google = novo; if (criouSenha) { perfil.temSenha = true; delete perfil.semSenha; } pintar(); } });
 function msg(id, texto, erro) { $(id).textContent = texto; $(id).classList.toggle('erro', !!erro); }
 
 function pintar(versao) {

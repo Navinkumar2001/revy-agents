@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Monta desktop/recursos/, o que o instalador do modo B leva em resources/ (o depois-de-empacotar.cjs copia):
-//   motor/     o motor deste repo (arquivos do git, sem testes, desktop/, docs/ e landing/) com o node_modules de produção
+//   motor/     o motor deste repo (arquivos do git, sem testes, desktop/, docs/, landing/ e entrar/) com o node_modules de produção
 //   mingit/    o Git para Windows mínimo, com uma cópia do sh.exe (bash 5) chamada bash.exe
 //   postgres/  os binários do embedded-postgres, sem as DLLs do pgAdmin, e o pg_dump e o pg_restore da mesma versão
 //   npm/       o npm que baixa o Claude Code na primeira abertura (o Electron não traz npm), e o OpenClaw se o de openclaw/ falhar
@@ -17,7 +17,7 @@ import { nomeDaFicha, nomeDoPacote, tarDoWindows } from "./local/openclaw-pronto
 const DESKTOP = dirname(fileURLToPath(import.meta.url));
 const REPO = join(DESKTOP, "..");
 const SAIDA = join(DESKTOP, "recursos");
-const FORA_DO_MOTOR = [/^desktop\//, /^docs\//, /^landing\//, /\.test\.mjs$/, /^\.github\//];
+const FORA_DO_MOTOR = [/^desktop\//, /^docs\//, /^landing\//, /^entrar\//, /\.test\.mjs$/, /^\.github\//];
 
 const passo = (t) => console.log(`recursos: ${t}`);
 

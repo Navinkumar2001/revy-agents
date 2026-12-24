@@ -98,19 +98,12 @@
 .janela input:focus{outline:2px solid var(--gelo);outline-offset:-1px;box-shadow:none}
 .janela input[aria-invalid=true]{border-color:var(--red)}
 .dica{margin:0;font-size:13px;color:var(--muted)}
-/* Ligar o Google: o que fazer lá, na ordem, e a senha. */
+/* Ligar e desligar o Google. */
+.janela [hidden]{display:none!important}
 .google-conta{margin:4px 0 0;font-size:16px;font-weight:650;overflow-wrap:anywhere}
-.google-passos{display:grid;gap:10px;margin:6px 0 4px;padding:0;list-style:none;counter-reset:passo}
-.google-passos li{counter-increment:passo;display:grid;grid-template-columns:26px minmax(0,1fr);gap:8px 12px;align-items:center;padding:12px 14px;border:1px solid var(--line);border-radius:14px}
-.google-passos li::before{content:counter(passo);display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--ink);color:var(--surface);font-weight:700}
-.google-passos li>:nth-child(2){grid-column:2}
-.google-passos .text-button{display:inline-flex;align-items:center;justify-self:start;min-height:44px;margin:0;padding:0 14px;border:1px solid var(--line-forte);border-radius:12px;color:var(--ink);font-size:14px;font-weight:650;text-decoration:none;cursor:pointer}
-.google-passos .text-button:hover{background:var(--hover)}
-.google-endereco{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
-.google-endereco code{padding:10px 12px;border-radius:10px;background:var(--raised);font:500 12.5px/1.4 "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere}
-.janela #g-chave{position:absolute;width:1px;min-height:1px;height:1px;padding:0;opacity:0;pointer-events:none}
-#g-chave:focus-visible~*,.google-passos li:has(#g-chave:focus-visible) .google-arquivo{outline:2px solid var(--gelo);outline-offset:2px}
-.janela .google-trocar{margin-inline-end:auto;padding-inline:0!important}
+#google-senha{display:grid;gap:8px}
+.google-ir{display:inline-flex;align-items:center;justify-content:center;gap:9px}
+.google-ir svg{width:18px;height:18px;stroke:none}
 .janela .botoes{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 .janela .botoes button{min-height:44px;padding:0 18px;border-radius:12px;font-size:14px}
 .primary-button{background:var(--acao)!important;border-color:var(--acao)!important;color:var(--on-accent)!important}

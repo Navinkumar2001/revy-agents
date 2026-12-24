@@ -49,6 +49,9 @@ if (location.protocol !== "file:") {
     prepararDesenvolvedor: () => ipcRenderer.invoke("revy:painel-desenvolvedor"),
     // Entra de novo como a pessoa, sem senha (site/publico/entrar.js e criar-senha.mjs). true = a janela já tem a sessão nova.
     entrar: () => ipcRenderer.invoke("revy:entrar"),
+    // "Continuar com Google" pelo navegador do computador (site/publico/google-no-app.mjs): a porta e a prova da volta; depois abre o
+    // endereço que o painel deu e espera o bilhete, ou null.
+    google: { preparar: () => ipcRenderer.invoke("revy:google-preparar"), abrir: (url) => ipcRenderer.invoke("revy:google-abrir", url) },
     // A linha "Abrir quando o computador ligar" dos Ajustes: sem argumento lê, com true/false grava.
     abrirComOComputador: (ligar) => ipcRenderer.invoke("revy:abrir-com-o-computador", ligar),
   });

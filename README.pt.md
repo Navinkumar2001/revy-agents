@@ -136,8 +136,8 @@ Achou uma falha? Siga o [SECURITY.md](SECURITY.md) e não abra issue pública.
 
 ## Privacidade
 
-O Revy Agents não tem telemetria nem servidor nosso que receba os seus dados. O que os agentes mandam para o modelo e para os apps que você
-conecta está na [política de privacidade](PRIVACY.pt.md).
+O Revy Agents não tem telemetria. O "Continuar com Google" é opcional e passa por um endereço nosso que não guarda nada. Isso, e o que os
+agentes mandam para o modelo e para os apps que você conecta, está na [política de privacidade](PRIVACY.pt.md).
 
 ## Aviso ao abrir o instalador
 

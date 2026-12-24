@@ -9,7 +9,8 @@ import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 import { arquivoConexao } from "../comum/caminhos.mjs";
 import { ambienteLocal } from "../comum/ambiente-local.mjs";
-import { criarConta } from "../pessoas/conta.mjs";
+import { criarConta, criarContaComGoogle } from "../pessoas/conta.mjs";
+import { noIdioma } from "./idioma.mjs";
 import { definirSenha, lerSenhas, quemEntra } from "../pessoas/senha.mjs";
 import { hashDaProva, normalizarCodigo } from "./entrar.mjs";
 import { PEDIDOS_DO_APP } from "../operacao/servico.mjs";
@@ -78,6 +79,14 @@ test("como se entra depois de subir: bilhete enquanto ninguém entrou, código c
   criarConta(ws, dono, { usuario: "Ana@Exemplo.com", senha: "uma-senha-boa" });
   for (const o of [{}, { dominio: "painel.exemplo.com" }]) { const c = ver(o); assert.deepEqual(c.provas, {}); assert.equal(c.linhas[0], "usuário: ana@exemplo.com"); assert.match(c.linhas[1], /^senha: a que você já tem/); }
   writeFileSync(arquivoConexao(ws, "senhas"), "{quebrado"); assert.throws(() => ver({ dominio: "painel.exemplo.com" }), "arquivo ilegível não vira instalação sem dono");
+});
+
+test("conta criada com o Google: a linha não fala de senha, que não existe", async (t) => {
+  const ws = join(pasta(t), "brain"), dono = await prepararWorkspace(ws, { env: {}, senhaDoBanco: "x" });
+  criarContaComGoogle(ws, dono, { sub: "1234567890", email: "ana@exemplo.com" });
+  assert.deepEqual(primeiraEntrada(ws, { dono, porta: "9000" }), { linhas: ["para entrar, use o Continuar com Google em http://localhost:9000   (sem ele: docker compose exec -u root revy revy entrar)"], provas: {} });
+  const [linha] = primeiraEntrada(ws, { dono, dominio: "painel.exemplo.com" }).linhas; assert.match(linha, / em https:\/\/painel\.exemplo\.com   \(/);
+  assert.match(noIdioma("en", linha), /^to sign in, use Continue with Google at https:\/\/painel\.exemplo\.com   \(without it: /);
 });
 
 test("instalação de antes, com a senha gerada: atualizar não muda como se entra", async (t) => {

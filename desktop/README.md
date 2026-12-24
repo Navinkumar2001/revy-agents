@@ -32,7 +32,13 @@ npm run mac         # dist/Revy-<versão>-{arm64,x64}-mac.{dmg,zip} e latest-mac
 ## Como funciona
 
 - Primeira abertura: pede o endereço do painel (`https://`, ou `http://` só para `localhost`). Fica em `config.json` na pasta de dados do app.
-- Navegação: o painel e o login (Cloudflare Access, Google, Microsoft, GitHub) ficam na janela; link de fora abre no navegador.
+- Navegação: o painel e o login do Cloudflare Access (que pode passar por Google, Microsoft ou GitHub) ficam na janela; link de fora
+  abre no navegador.
+- "Continuar com Google" do painel (`google.mjs`, nos dois modos): abre no navegador do computador, e não na janela. O Google proíbe
+  login em janela embutida de aplicativo, e o cliente é um só para todas as instalações. O app abre uma porta em `127.0.0.1` só
+  enquanto espera (10 min), guarda um segredo e manda ao painel o hash dele; o painel devolve o endereço que vai ao navegador e, na
+  volta, um bilhete de 60 s que só vale junto do segredo. A janela troca os dois pela sessão e o app vem para a frente. Por isso
+  `entrar.revyapp.com.br` **não** está em `LOGIN` (`logica.mjs`). App sem esta ponte num painel novo faz a ida dentro da janela, como antes.
 - Fechar a janela esconde; sair é pelo menu do ícone perto do relógio. "Trocar o servidor…" volta à primeira tela.
 - Avisos: o Electron não recebe Web Push. A cada 20 s o app pergunta ao painel (`/api/push/avisos`) o que saiu e mostra no Windows/Mac,
   menos quando a janela está na frente (a página já mostra). Clicar abre a tela do aviso.
@@ -45,6 +51,9 @@ npm run mac         # dist/Revy-<versão>-{arm64,x64}-mac.{dmg,zip} e latest-mac
   `Documentos\Revy`), sem senha: o app entra com um bilhete que vale uma vez, por 60 s, e "Abrir no navegador" também. O painel
   recebe só o hash dele, pela entrada padrão, que os agentes não alcançam (`local/modo-local.mjs`, `novoBilhete`;
   `site/servidor/bilhete.mjs`). A senha nasce no painel, quando a pessoa quer ou quando algo a pede.
+- Na primeira vez que abre o painel, ele mostra a tela das três saídas (`/entrar/comecar`): Continuar com Google, Criar conta ou "Agora
+  não" (`#agora-nao`). Respondida, não volta; as aberturas seguintes caem direto no painel. Quem automatiza a primeira abertura
+  clica em "Agora não" (em inglês, "Not now").
 - Depois o app abre as Configurações do painel (`/configuracoes`, o mesmo assistente da VPS) para conectar as contas **da própria pessoa**: chave do OpenCode Go ou da DeepSeek, o login do Claude dela (aqui o navegador
   alcança o CLI e o login termina sem código), a Composio dela e o GitHub. O GitHub CLI e o navegador dos testes, que só o
   app baixa, ficam na tela Preparar o Desenvolvedor, aberta por um botão do passo GitHub ou pelo ícone. Nenhuma chave vem

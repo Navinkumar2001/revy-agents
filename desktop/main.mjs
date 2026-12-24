@@ -11,6 +11,7 @@ import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, guardarN
 import { conferirPrimeiraAbertura, pastaPadrao, trocarDeModo, voltaAoLocal } from "./local/logica-local.mjs";
 import { criarModoLocal, limparSobrasDoLocal } from "./local/modo-local.mjs";
 import { entrarComBilhete } from "./local/sessao.mjs";
+import { criarGoogleDoApp } from "./google.mjs";
 import { criarAtualizacao, fonteDaAtualizacao } from "./atualizacao.mjs";
 import { criarAtualizadorMac, ioDoMac, PAGINA_DO_RELEASE } from "./atualizacao-mac.mjs";
 import atualizador from "electron-updater";
@@ -483,6 +484,13 @@ ipcMain.handle("revy:entrar", async (e) => {
   if (!daAtualizacao(e) || lerConfig().modo !== "local") return false;
   try { await entrarSozinho(lerConfig().endereco); return true; } catch (erro) { registrar(`entrar: ${erro.message}`); return false; }
 });
+
+// "Continuar com Google" do painel, no navegador do computador (google.mjs). Vale em qualquer janela do app, nos
+// dois modos, com o painel na origem que o app abriu.
+const doPainel = (e) => e.senderFrame === e.sender.mainFrame && naOrigemDoPainel(e.senderFrame?.url, lerConfig().endereco);
+const googleDoApp = criarGoogleDoApp({ abrirNoNavegador: (url) => shell.openExternal(url), voltou: mostrar });
+ipcMain.handle("revy:google-preparar", (e) => (doPainel(e) ? googleDoApp.preparar() : null));
+ipcMain.handle("revy:google-abrir", (e, url) => (doPainel(e) ? googleDoApp.abrir(url, lerConfig().endereco) : null));
 
 // O mesmo "Abrir quando o computador ligar" da bandeja, na tela Ajustes do painel. Mesma conferência da pílula (a janela
 // principal, com o painel na origem que o app abriu); sem ela, null e a linha nem aparece.

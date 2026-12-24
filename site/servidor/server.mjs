@@ -69,7 +69,6 @@ import { caminhoDaDecisao, confirmadosSemDono, daConversaDoZap, daSessao, decidi
 import { criarFontes } from './fontes.mjs';
 import { pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/pessoas/senha.mjs';
-import { desligarGoogle, guardarApp, lerChaveDoGoogle, lerGoogle } from '../../ops/pessoas/google.mjs';
 import { editarMemoria, ensinarMemoria, esquecerMemoria, listarMemoria } from './memoria-dono.mjs';
 import { fusoDe, gravarFuso, semFusoEscolhido } from '../../ops/comum/fuso.mjs';
 import { cookieDoIdioma, idiomaDoPedido, idiomaValido, traduzirFrase, traduzirHtml, traduzirResposta } from './idioma.mjs';
@@ -138,11 +137,11 @@ import { idDaConversa } from '../../ops/canal/historico.mjs';
 import { arquivoConexao, arquivoPessoas, relativo } from "../../ops/comum/caminhos.mjs";
 import { reiniciar as reiniciarServicos } from '../../ops/operacao/servico.mjs';
 import { criarSessoes } from './sessoes.mjs';
-import { comecarALigar, criarEntrada } from './entrada.mjs';
+import { COMECAR, comecarALigar, cookieDoDestino, criarEntrada, pedidoDoApp } from './entrada.mjs';
 import { criarBilhetes, criarCodigos, lerInicial, RECENTE_MS } from './bilhete.mjs';
 import { COMANDO as COMANDO_ENTRAR, PASTA_DO_ROOT } from '../../ops/docker/entrar.mjs';
-import { criarSenha, semConta as instalacaoSemConta, usuarioDaPessoa } from '../../ops/pessoas/conta.mjs';
-import { criarGoogleLogin, RETORNO_GOOGLE } from './google-login.mjs';
+import { criarSenha, emailDoGoogle, ficouParaDepois, semConta as instalacaoSemConta, tirarGoogle, usuarioDaPessoa } from '../../ops/pessoas/conta.mjs';
+import { configDoGoogle, criarGoogleLogin } from './google-login.mjs';
 import { criarAparelhos, criarLimites } from './limite-entrada.mjs';
 import { senhaDaTela } from './tela-vps.mjs';
 import { arquivoDoMarcador, criarOcupacao } from '../../ops/operacao/ocupado.mjs';
@@ -244,6 +243,7 @@ async function pagina(arquivo, caminho, dono = false, fila = false, rotinas = fa
 const PUBLICOS = {
   '/entrar.css': ['entrar.css', 'text/css; charset=utf-8'],
   '/entrar.js': ['entrar.js', 'text/javascript; charset=utf-8'],
+  '/google-no-app.mjs': ['google-no-app.mjs', 'text/javascript; charset=utf-8'],
   '/personagens/ideias.png': ['personagens/ideias.png', 'image/png'],
   '/fundo.svg': ['fundo.svg', 'image/svg+xml'],
   '/revy-tokens.css': ['revy-tokens.css', 'text/css; charset=utf-8'],
@@ -563,11 +563,10 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
   // Contas do Claude Code: lido a cada pedido. Desligado, a rota dos limites não existe.
   // O que o Meu perfil mostra além do nome e da foto. `telegram` só quando o canal vale para quem olha (o dono, ou o
   // colaborador com várias pessoas no Telegram); o id nunca sai.
-  // O segredo da chave nunca sai: a tela só sabe se há uma, qual conta está ligada e o endereço a cadastrar no Google.
+  // A conta do Google ligada, ou null para ligar. Sem conta e sem ter como ligar daqui, nada: o atalho não aparece.
   const googleDoPerfil = (eu, pedido) => {
-    const origem = origemDoPainel({ host: pedido.headers.host, dominio, doTunel: doTunel(pedido) });
-    if (!origem) return {};
-    try { const g = lerGoogle(raiz); return { google: { email: g.contas[eu]?.email ?? null, chave: Boolean(g.app), retorno: origem + RETORNO_GOOGLE } }; } catch { return {}; }
+    const email = emailDoGoogle(raiz, eu), pode = origemDoPainel({ host: pedido.headers.host, dominio, doTunel: doTunel(pedido) }) && google.config();
+    return email || pode ? { google: { email } } : {};
   };
   const perfilExtra = (eu, registro) => ({
     ...(!lerCliente(raiz).ocultar.includes('telegram') && (registro.dono === true || telegramMultipessoaLigado(raiz)) && { telegram: Number.isSafeInteger(registro.telegram?.id) && registro.telegram.id > 0 }),
@@ -582,6 +581,8 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
   // No app e no Docker a instalação pode não ter senha: entra-se com bilhete (bilhete.mjs). Arquivo de senhas ilegível não é "sem senha".
   const supervisor = (env ?? process.env).BRAIN_SUPERVISOR, noDocker = supervisor === 'docker';
   const semSenha = () => !senhaAntiga && !temSenhas();
+  // De uma pessoa: quem criou a conta com o Google entra sem ter senha nenhuma.
+  const semSenhaDe = pessoa => { const senhas = lerSenhas(raiz); return Object.keys(senhas).length ? !Object.hasOwn(senhas, pessoa) : !senhaAntiga; };
   const semConta = () => { try { return !senhaAntiga && instalacaoSemConta(raiz); } catch { return false; } };
   if (!['desktop', 'docker'].includes(supervisor) && semSenha()) throw new Error('painel: senha obrigatória');
   const csrf = randomBytes(32).toString('base64url');
@@ -594,10 +595,14 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
   const permitida = pedido => origemPermitida(pedido, dominio);
   // Sem senha nem Google, o painel só abre neste computador: de fora (domínio, túnel, IP da rede) nenhuma sessão vale, e sobra a porta.
   const deFora = pedido => !ehDesteComputador(pedido, { docker: noDocker });
+  // No computador da pessoa e sem conta: a primeira página que ela abre vira a de entrar, até ela criar a conta ou dizer "Agora não".
+  // A demonstração não pergunta: a empresa inventada não é de ninguém.
+  const noComputador = supervisor === 'desktop' || (noDocker && !dominio);
+  const primeiraVez = () => noComputador && semConta() && (env ?? process.env).REVY_DEMO !== '1' && !existsSync(resolve(raiz, 'config/demo.json')) && !ficouParaDepois(raiz);
   const trancado = pedido => deFora(pedido) && semConta();
   // O bilhete e a criação da conta só existem nos nomes da instalação (loopback.mjs). Sem conta, o painel inteiro: ali não há senha
   // que segure um site de fora. Com conta, não: o nome do Tailscale ou de um proxy da pessoa não está em configuração nenhuma.
-  const SO_NOS_NOSSOS = ['/entrar/bilhete', '/entrar/criar'];
+  const SO_NOS_NOSSOS = ['/entrar/bilhete', '/entrar/criar', COMECAR];
   const hostEstranho = (pedido, caminho) => !ehNomeDaInstalacao(pedido, dominio) && (SO_NOS_NOSSOS.includes(caminho) || (!chegouPorIp(pedido) && semConta()));
   // Sinais de aprendizado (ops/empresa/sinais.mjs): gravar nunca atrapalha a resposta.
   const sinalizar = sinal => { sinais.registrar(sinal).catch(() => {}); };
@@ -698,23 +703,27 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
     (certa ? limites.acertou : limites.errou)(regra);
     return certa;
   };
-  // O que pede a senha a quem já está dentro. Na instalação sem senha, a que vier aqui passa a ser a dela, mas só logo depois de um
-  // bilhete: quem copiou o cookie de uma sessão velha não vira dono da senha.
+  // Sem senha para pedir, vale ter acabado de entrar, com bilhete ou com o Google: quem copiou o cookie de uma sessão velha não passa.
+  const exigirRecente = (sessao, pessoa) => {
+    if (sessao.bilhete > agora() - RECENTE_MS) return;
+    throw Object.assign(erro(403, emailDoGoogle(raiz, pessoa) ? 'Por segurança, saia e entre de novo com o Google.' : supervisor === 'desktop' ? 'Por segurança, entre de novo: clique no ícone do Revy Agents perto do relógio e em Abrir no navegador.' : `Por segurança, entre de novo. No terminal: ${COMANDO_ENTRAR}`), { codigo: 'entre-de-novo' });
+  };
+  // O que pede a senha a quem já está dentro. De quem não tem senha, a que vier aqui passa a ser a dele.
   const provar = (sessao, token, pessoa, tentativa) => {
-    if (!semSenha()) return senhaConfere(pessoa, tentativa);
-    if (!(sessao.bilhete > agora() - RECENTE_MS)) throw Object.assign(erro(403, supervisor === 'desktop' ? 'Para criar a senha, entre de novo: clique no ícone do Revy Agents perto do relógio e em Abrir no navegador.' : `Para criar a senha, entre de novo. No terminal: ${COMANDO_ENTRAR}`), { codigo: 'entre-de-novo' });
+    if (!semSenhaDe(pessoa)) return senhaConfere(pessoa, tentativa);
+    exigirRecente(sessao, pessoa);
     criarSenha(raiz, pessoa, tentativa);
     sessoes.renovar(token, pessoa);
     void semAvisosDe(pessoa);
     return true;
   };
-  const google = criarGoogleLogin({ agora, buscar: buscarGoogle });
+  const google = criarGoogleLogin({ agora, buscar: buscarGoogle, config: () => configDoGoogle(env ?? process.env) });
   const entrada = criarEntrada({
-    raiz, publica: PUBLICA, env: env ?? process.env, google, limites, entrar, versao: VERSAO, semConta, bilhetes, codigos, dono: donoDaInstalacao,
+    raiz, publica: PUBLICA, env: env ?? process.env, google, limites, entrar, versao: VERSAO, semConta, bilhetes, codigos, dono: donoDaInstalacao, primeiraVez, noComputador, exigirRecente, paginas: PAGINAS,
     aparelhos: criarAparelhos({ arquivo: arquivoConexao(raiz, 'aparelhos'), marcaDe: marcaDaSenha }),
     // Pela internet o cookie só anda em https e nunca vai junto de pedido vindo de outro site.
-    abrirSessao: (nova, pessoa, seguro, { comBilhete = false } = {}) => {
-      sessoes.set(nova, { pessoa, validade: agora() + SESSAO_MS, ...(comBilhete && { bilhete: agora() }) });
+    abrirSessao: (nova, pessoa, seguro, { provou = false } = {}) => {
+      sessoes.set(nova, { pessoa, validade: agora() + SESSAO_MS, ...(provou && { bilhete: agora() }) });
       const fim = `Path=/; Max-Age=${SESSAO_MS / 1000}${seguro ? '; Secure' : ''}`;
       return [`${COOKIE}=${nova}; HttpOnly; SameSite=Lax; ${fim}`, `${COOKIE_VISTA}=${vistaDe(nova)}; SameSite=Lax; ${fim}`];
     },
@@ -781,7 +790,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
       if (caminho === '/entrar' || caminho.startsWith('/entrar/')) {
         const respondeu = await entrada({
           pedido, resposta, caminho, consulta, leitura, aberta, terminar, ir, publico, idioma, permitida: () => permitida(pedido), ip: () => ipDe(pedido), corpo: limite => corpo(pedido, limite),
-          cookie: nome => cookieSessao(pedido.headers.cookie, nome), origem: () => origemDoPainel({ host: pedido.headers.host, dominio, doTunel: doTunel(pedido) }),
+          json, sessao: sessaoAtual, cookie: nome => cookieSessao(pedido.headers.cookie, nome), origem: () => origemDoPainel({ host: pedido.headers.host, dominio, doTunel: doTunel(pedido) }),
           pessoaDaSessao: () => sessaoAtual.pessoa ?? agente.estado(undefined).dono, deFora: deFora(pedido), nomeNosso: ehNomeDaInstalacao(pedido, dominio),
           fecharSessao: () => { if (sessaoAtual) sairDaSessao(token); },
         });
@@ -842,6 +851,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
         return json(200,await rotasProspeccao.tool(rotaTool[1],bearer,dadosTool));
       }
       if (!aberta) return caminho.startsWith('/api/') ? json(401,{erro:'Sessão encerrada. Entre novamente no painel.'}) : ir(302, '/entrar');
+      if (leitura && Object.hasOwn(PAGINAS, caminho) && primeiraVez()) { resposta.setHeader('Set-Cookie', cookieDoDestino(caminho, publico())); return ir(302, COMECAR); }
       if (caminho === '/sair') {
         if (pedido.method !== 'POST') { resposta.setHeader('Allow','POST'); return terminar(405, 'Método não permitido.'); }
         if (!permitida(pedido)) return terminar(403, 'Origem não permitida.');
@@ -1094,7 +1104,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
             if (!eu) throw erro(503,'Nenhum dono cadastrado em config/pessoas.json.');
             const registro = lerPessoas(raiz)[eu] ?? {};
             resposta.setHeader('Cache-Control','no-store');
-            return json(200,{...lerPerfil(raiz,eu),...preferenciasDe(raiz,eu),idioma:idioma(),...(ehDono() && {fuso:fusoDe(raiz)}),papel:registro.dono === true ? 'dono' : 'colaborador',...perfilExtra(eu,registro),temSenha:Object.hasOwn(lerSenhas(raiz),eu),...(semSenha() && {semSenha:true}),...(ehDono() && googleDoPerfil(eu,pedido)),minSenha:MIN_SENHA,...(contasClaudeLigado() && ehDono() && {contasClaude:{padrao:lerContas(raiz).padrao,contas:await claudeCode.contas()}}),...(vozLigada() && ehDono() && {voz:{ajustes:lerVozDoCliente(raiz) ?? normalizarVoz(AJUSTES_PADRAO),opcoes:opcoesDaVoz()}}),csrf});
+            return json(200,{...lerPerfil(raiz,eu),...preferenciasDe(raiz,eu),idioma:idioma(),...(ehDono() && {fuso:fusoDe(raiz)}),papel:registro.dono === true ? 'dono' : 'colaborador',...perfilExtra(eu,registro),temSenha:Object.hasOwn(lerSenhas(raiz),eu),...(semSenhaDe(eu) && {semSenha:true}),...(ehDono() && googleDoPerfil(eu,pedido)),minSenha:MIN_SENHA,...(contasClaudeLigado() && ehDono() && {contasClaude:{padrao:lerContas(raiz).padrao,contas:await claudeCode.contas()}}),...(vozLigada() && ehDono() && {voz:{ajustes:lerVozDoCliente(raiz) ?? normalizarVoz(AJUSTES_PADRAO),opcoes:opcoesDaVoz()}}),csrf});
           }
           // "Sua semana": só as conversas de quem está na sessão, e só dos agentes que a pessoa ainda usa.
           if (caminho === '/api/perfil/semana') {
@@ -1553,24 +1563,28 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           if (caminho === '/api/perfil/salvar') return json(200,salvarNome(raiz,eu,dados.nome));
           if (caminho === '/api/perfil/foto') return json(200,definirFoto(raiz,eu,base64(dados.base64,MAX_FOTO)));
           if (caminho === '/api/perfil/remover-foto') return json(200,removerFoto(raiz,eu));
-          // "Entrar com Google": é mais uma chave da porta, então ligar e desligar pedem a senha, como trocar a senha.
+          // O Google é mais uma chave da porta: ligar e desligar pedem a senha, como trocar a senha. Quem não tem senha liga logo depois de
+          // entrar, e para desligar cria uma: sem ela ninguém mais entraria.
           if (caminho === '/api/perfil/google' || caminho === '/api/perfil/google-desligar') {
             if (!ehDono()) throw erro(403,'Só o dono.');
+            if (caminho === '/api/perfil/google-desligar') {
+              if (!emailDoGoogle(raiz,eu)) throw erro(400,'O Google já está desligado.');
+              if (!provar(sessaoAtual,token,eu,dados.senha)) throw erro(400,'A senha atual não confere.');
+              tirarGoogle(raiz,eu); sessoes.derrubar(eu,token); await semAvisosDe(eu);
+              return json(200,{google:null,...googleDoPerfil(eu,pedido),usuario:usuarioDaPessoa(raiz,eu)});
+            }
             const origem = origemDoPainel({ host: pedido.headers.host, dominio, doTunel: doTunel(pedido) });
             if (!origem) throw erro(400, dominio ? `Abra o painel por ${dominio} ou por localhost.` : 'Abra o painel por localhost ou 127.0.0.1.');
-            const chave = dados.chave === undefined ? null : lerChaveDoGoogle(dados.chave, origem + RETORNO_GOOGLE);
-            if (!provar(sessaoAtual, token, eu, dados.senha)) throw erro(400,'A senha atual não confere.');
-            if (caminho === '/api/perfil/google-desligar') { desligarGoogle(raiz,eu); sessoes.derrubar(eu,token); await semAvisosDe(eu); return json(200,googleDoPerfil(eu,pedido)); }
-            if (chave) guardarApp(raiz,chave);
-            const { app } = lerGoogle(raiz);
-            if (!app) throw erro(400,'Escolha o arquivo da chave do Google.');
-            const ida = comecarALigar({ google, app, origem, pessoa: eu, publico: publico() });
-            resposta.setHeader('Set-Cookie', ida.cookie);
-            return json(200,{url:ida.url});
+            if (!google.config()) throw erro(400,'O login com Google não está ligado neste painel.');
+            if (semSenhaDe(eu)) exigirRecente(sessaoAtual,eu);
+            else if (!senhaConfere(eu,dados.senha)) throw erro(400,'A senha atual não confere.');
+            const { cookie, ...ida } = comecarALigar({ google, origem, pessoa: eu, publico: publico(), idioma: idioma(), app: pedidoDoApp({ porta: dados.app_porta, prova: dados.app_prova }) });
+            if (cookie) resposta.setHeader('Set-Cookie', cookie);
+            return json(200,ida);
           }
           // Trocar a senha pede a atual; a primeira de uma instalação sem senha não tem atual. No login antigo, depois da troca o usuário
           // passa a ser o da pessoa.
-          if (semSenha()) { provar(sessaoAtual,token,eu,dados.nova); return json(200,{ok:true,usuario:usuarioDaPessoa(raiz,eu)}); }
+          if (semSenhaDe(eu)) { provar(sessaoAtual,token,eu,dados.nova); return json(200,{ok:true,usuario:usuarioDaPessoa(raiz,eu)}); }
           if (!senhaConfere(eu,String(dados.atual ?? ''))) throw erro(400,'A senha atual não confere.');
           try { definirSenha(raiz,eu,String(dados.nova ?? '')); } catch (e) { throw erro(400,e.message.replace(/^a senha/,'A senha nova')); }
           sessoes.renovar(token,eu);

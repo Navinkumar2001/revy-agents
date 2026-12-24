@@ -28,6 +28,7 @@
     "files": [
       "main.mjs",
       "logica.mjs",
+      "google.mjs",
       "preload.cjs",
       "icone.png",
       "atualizacao.mjs",

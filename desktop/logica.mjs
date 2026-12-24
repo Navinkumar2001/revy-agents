@@ -1,7 +1,8 @@
 // Regras do app de desktop que não dependem do Electron, para testar com node --test.
 
 // Hosts de login que precisam abrir dentro da janela: o painel fica atrás do Cloudflare Access,
-// e o Access pode mandar para o login do Google, da Microsoft ou do GitHub e voltar.
+// e o Access pode mandar para o login do Google, da Microsoft ou do GitHub e voltar. O "Continuar com Google" do painel não passa por
+// aqui: ele abre no navegador do computador (google.mjs).
 const LOGIN = ["cloudflareaccess.com", "accounts.google.com", "login.microsoftonline.com", "github.com"];
 
 const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);

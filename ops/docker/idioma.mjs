@@ -19,6 +19,7 @@ const EN = {
   "usuário: {0}": "username: {0}",
   "para entrar, abra: {0}   (vale uma vez, por 15 minutos; depois: {1})": "to sign in, open: {0}   (works once, for 15 minutes; after that: {1})",
   "para entrar: {0}": "to sign in: {0}",
+  "para entrar, use o Continuar com Google em {0}   (sem ele: {1})": "to sign in, use Continue with Google at {0}   (without it: {1})",
   "crie a sua conta: {0}   (vale 24 horas; para outro: {1})": "create your account: {0}   (good for 24 hours; for another one: {1})",
   "senha: a que você já tem (para trocar: docker compose exec revy revy senha)": "password: the one you already have (to change it: docker compose exec revy revy senha)",
   "agentes: prontos": "agents: ready",

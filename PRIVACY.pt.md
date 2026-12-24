@@ -2,8 +2,9 @@
 
 Atualizada em 24 de dezembro de 2026. [In English](PRIVACY.md).
 
-O Revy Agents é um programa livre que roda no seu computador ou no seu servidor. O projeto não tem servidor que receba os seus dados: não
-existe conta com a gente, nem telemetria, nem análise de uso, nem anúncio. Não conseguimos ver suas conversas, arquivos ou chaves.
+O Revy Agents é um programa livre que roda no seu computador ou no seu servidor. Não existe conta com a gente, nem
+telemetria, nem análise de uso, nem anúncio. Não conseguimos ver suas conversas, arquivos ou chaves. O único endereço nosso que ele
+usa é o que completa o "Continuar com Google", explicado abaixo, e só se você escolher entrar assim.
 
 ## O que fica com você
 
@@ -23,8 +24,14 @@ conecta ou quando a função que precisa deles é usada:
 | Pesquisa na internet (Parallel por padrão, ou Brave com a sua chave) e as páginas abertas | O que foi pesquisado e o endereço da página | Quando um agente pesquisa ou abre uma página |
 | Groq, com a sua chave | O áudio que você grava ou recebe | Quando o áudio vira texto |
 | Google Gemini, com a sua chave | O áudio e o texto da chamada | Quando você usa a conversa por voz |
+| Google e `entrar.revyapp.com.br`, o nosso endereço | O email e o número da sua conta Google, e o endereço do seu painel | Quando você usa o "Continuar com Google" |
 | O serviço de notificação do seu navegador | A notificação, cifrada | Quando você liga as notificações |
 | GitHub | O seu endereço IP e a versão do app | O app de computador procura atualização 30 segundos depois de abrir e a cada 4 horas; instalar e atualizar também baixam arquivos |
+
+O Google só devolve a pessoa para um endereço cadastrado antes, por isso o "Continuar com Google" passa por `entrar.revyapp.com.br`, que
+entrega a resposta ao seu painel. Esse endereço não guarda nada e não tem registro. Ele deixa um cookie no seu navegador, com um
+resumo dos painéis que você já confirmou. Ele roda na Cloudflare. Você pode entrar com senha, ou
+[usar um endereço seu](entrar/README.md).
 
 Algumas partes opcionais procuram outros serviços públicos só quando você as usa: o agente de vendas busca fotos no Unsplash e no
 Pexels, e a tela de conexões pesquisa o registro público de MCP e carrega os logos dos apps. A instalação também baixa pacotes do
