@@ -7,6 +7,7 @@ export const ICONES = {
   enviar: traco("M12 19V5M6 11l6-6 6 6"),
   nova: traco("M12 5v14M5 12h14"),
   seta: traco("M7 10l5 5 5-5"),
+  tocar: traco("M8 5.5v13l10.5-6.5z"),
   somSim: traco("M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"),
   somNao: traco("M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5"),
   claude: traco("M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"),
