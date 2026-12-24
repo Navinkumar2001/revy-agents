@@ -42,6 +42,18 @@ export async function listar(banco, pessoa, { limite = MAX_HIST, agente = null, 
   return montar(conversas, mensagens);
 }
 
+// As conversas da pessoa num projeto, de qualquer agente, sem as mensagens. Só as que a lista de cada agente ainda
+// mostra (as MAX_HIST mais novas dele): é por ela que o ?abrir= acha a conversa.
+export async function doProjeto(banco, pessoa, projeto) {
+  const { rows } = await banco.consultar(
+    `select id, titulo, agente, atualizada from (
+       select *, row_number() over (partition by agente order by atualizada desc) as n from conversas where pessoa = $1 and not oculta
+     ) x where projeto = $2 and n <= $3 order by atualizada desc`,
+    [pessoa, projeto, MAX_HIST],
+  );
+  return rows.map((c) => ({ id: c.id, titulo: c.titulo, agente: c.agente, quando: new Date(c.atualizada).toISOString() }));
+}
+
 // Prévia de uma linha da última mensagem: markdown simples sai, espaços colapsam, o texto é cortado aqui.
 export const MAX_PREVIA = 140;
 export function previa(texto) {
@@ -203,7 +215,7 @@ export async function registrar(banco, pessoa, entrada, { titulo = null } = {}) 
 // Uma conversa da pessoa (null se não for dela), com o agente dono: o agente nunca muda depois de criada.
 export async function daPessoa(banco, id, pessoa) {
   if (typeof id !== "string" || !UUID.test(id)) return null;
-  const { rows } = await banco.consultar("select id, titulo, projeto, canal, modelo, esforco, conta_claude, agente from conversas where id = $1 and pessoa = $2", [id.toLowerCase(), pessoa]);
+  const { rows } = await banco.consultar("select id, titulo, projeto, canal, modelo, esforco, conta_claude, agente, criada from conversas where id = $1 and pessoa = $2", [id.toLowerCase(), pessoa]);
   return rows[0] ? { ...rows[0], agente: rows[0].agente ?? null } : null;
 }
 
@@ -268,6 +280,7 @@ export async function trocarContaClaude(banco, de, para) {
 export function criarConversas(abrirBanco) {
   return {
     listar: async (pessoa, opcoes) => listar(await abrirBanco(), pessoa, opcoes),
+    doProjeto: async (pessoa, projeto) => doProjeto(await abrirBanco(), pessoa, projeto),
     salvar: async (pessoa, entrada) => salvar(await abrirBanco(), pessoa, entrada),
     registrar: async (pessoa, entrada, opcoes) => registrar(await abrirBanco(), pessoa, entrada, opcoes),
     ultimasPorAgente: async (pessoa) => ultimasPorAgente(await abrirBanco(), pessoa),

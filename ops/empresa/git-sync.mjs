@@ -62,13 +62,27 @@ function git(raiz, args, { env = {}, entrada } = {}) {
   return { ok: r.status === 0, saida: (r.stdout ?? "").trimEnd(), erro: (r.stderr ?? "").trim() };
 }
 
+// O brain tem cópia no GitHub? Lá estão todos os projetos (projetos-do-agente.mjs). Sem saber responder, vale que tem: git que
+// falhou e apelido de ssh (`git@pessoal:dono/repo`), que pode ser o GitHub. Remoto que é pasta e outro servidor com nome não contam.
+export function brainNoGithub(raiz) {
+  const r = git(raiz, ["remote", "-v"]);
+  if (!r.ok) return !/not a git repository/i.test(r.erro);
+  return r.saida.split("\n").filter(Boolean).some((l) => {
+    const url = l.split("\t")[1]?.replace(/ \((?:fetch|push)\).*$/, "") ?? "";
+    if (/^(?:file:|[/.~]|[A-Za-z]:[\\/])/.test(url)) return false;
+    const servidor = /^[a-z+]+:\/\/(?:[^@/]*@)?([^/:]+)/i.exec(url)?.[1] ?? /^(?:[^@/]*@)?([^/:]+):/.exec(url)?.[1] ?? "";
+    return /github/i.test(servidor) || !servidor.includes(".");
+  });
+}
+
 function exigir(raiz, args, opcoes) {
   const r = git(raiz, args, opcoes);
   if (!r.ok) throw new Error(`git ${args.join(" ")} falhou: ${r.erro}`);
   return r.saida;
 }
 
-export function pegarTrava(caminho, agora) {
+// `velha`: depois de quanto tempo a trava é de quem morreu com ela na mão.
+export function pegarTrava(caminho, agora, velha = TRAVA_VELHA_MS) {
   for (let tentativa = 0; tentativa < 2; tentativa++) {
     try {
       const fd = openSync(caminho, "wx");
@@ -83,7 +97,7 @@ export function pegarTrava(caminho, agora) {
       } catch {
         continue; // sumiu entre o open e o stat: tenta de novo
       }
-      if (idade < TRAVA_VELHA_MS) return false;
+      if (idade < velha) return false;
       rmSync(caminho, { force: true });
     }
   }

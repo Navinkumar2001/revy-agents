@@ -38,7 +38,7 @@ import { paginaDePrints, CSP_DOS_PRINTS } from './prints-do-card.mjs';
 import { claudeNoChat, lerCliente, moduloLigado } from '../../ops/comum/cliente.mjs';
 import { filaMultipessoa } from '../../ops/empresa/fila-multipessoa.mjs';
 import { whatsappAtivo, whatsappDoAgente, whatsappLigado } from '../../ops/canal/whatsapp.mjs';
-import { criarCanalWhatsapp, TEXTOS as TEXTOS_ZAP } from './canal-whatsapp.mjs';
+import { chamarGateway, criarCanalWhatsapp, TEXTOS as TEXTOS_ZAP } from './canal-whatsapp.mjs';
 import { estadoDoOpenClaw } from '../../ops/operacao/consumo.mjs';
 import { lerPassos, lerTurnoAtual, lerTurnos, registrarPasso as gravarPasso } from '../../ops/agente/passos.mjs';
 import { fimDaSaida } from '../publico/passos.mjs';
@@ -76,6 +76,9 @@ import { definirFoto, fotoDe, idiomaEscolhido, LIMITE_FOTO, lerPerfil, MAX_FOTO,
 import { base64 } from '../../ops/empresa/projetos.mjs';
 import { FORMATOS, INLINE, localizarArquivo } from './arquivos.mjs';
 import { MAX_ANEXO, salvarAnexo } from './anexos.mjs';
+import { estadoDoAcesso, mudarAcesso } from './projetos-acesso.mjs';
+import { anotarPerdas, exigirConversa, turnoTerminou } from '../../ops/empresa/projeto-perdido.mjs';
+import { ARQUIVO_PROJETOS_AGENTES, agenteVe } from '../../ops/empresa/projetos-do-agente.mjs';
 import { acaoProjeto, arquivoDeConhecimento, colheitaDe, estadoProjetos, hojeEmSaoPaulo, imagemDoProjeto, LIMITE_ARQUIVO_PROJETO, LIMITE_IMAGEM_PROJETO, memoriaDe, projetoDe, rotinasDe } from './projetos.mjs';
 import { memoriaProjetosLigada, coletaFontesLigada } from '../../ops/empresa/memoria-projetos.mjs';
 import { FONTES as FONTES_COLETA, coletaDisponivel, contaDaColeta, gravarChave, lerChaves } from '../../ops/conexoes/fontes-coleta.mjs';
@@ -121,7 +124,7 @@ import { nomeDaAcao } from '../../ops/aprovacao/autonomia.mjs';
 import { comAutonomia, liberarSempre, mudarAutonomia, naTabela, tirarSempre } from '../../ops/aprovacao/autonomia-banco.mjs';
 import { definirCor, idDaEntrada, idValido, lerAgentes, REVY, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
 import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDoAgente } from './apresentacao.mjs';
-import { entregaDoAmbiente, gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
+import { cuidarDasSessoesPeloGateway, entregaDoAmbiente, gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
 import { criarValidador } from '../../ops/operacao/validador.mjs';
 import { criarRotinasNoChat } from '../../ops/rotinas/no-chat.mjs';
 import { adicionarPessoa, definirTelegramPelaTela, definirTimesheet, estadoPessoas, pessoaValida, salvarAgentesDaPessoa, salvarPessoa } from './pessoas.mjs';
@@ -349,7 +352,7 @@ export function origemDoPainel({ host, dominio, doTunel }) {
 
 // `doRoot`: onde o terminal do dono deixa o bilhete e o código no container, e de quem tem de ser o arquivo (bilhete.mjs).
 export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, uid: 0 }, buscarGoogle = (...a) => fetch(...a), autonomia: autonomiaDada = null, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, validador = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env, agora }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
-  conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), deploy = criarLeitorDoDeploy({ motor: raizDoMotor() }), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, preferenciasDeAviso: preferenciasInjetadas = null, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados, turnosDoChat = criarTurnosEmCurso({ pasta: PASTA_DOS_TURNOS(raiz) }), lerGateway = null, pararUnidade = pararScopeDoChat, abortarNoGateway = (t) => abortarTurnoNoGateway({ raiz, entrada: t.entrada ?? t.dono, conversa: t.conversa.toLowerCase(), env: env ?? process.env }), matarOrfao = (t) => matarClaudeOrfao({ pid: t.processo.pid, marca: t.conversa }), esperasDaRetomada = {} }) {
+  conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), deploy = criarLeitorDoDeploy({ motor: raizDoMotor() }), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, preferenciasDeAviso: preferenciasInjetadas = null, recomecarSessoes = null, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados, turnosDoChat = criarTurnosEmCurso({ pasta: PASTA_DOS_TURNOS(raiz) }), lerGateway = null, pararUnidade = pararScopeDoChat, abortarNoGateway = (t) => abortarTurnoNoGateway({ raiz, entrada: t.entrada ?? t.dono, conversa: t.conversa.toLowerCase(), env: env ?? process.env }), matarOrfao = (t) => matarClaudeOrfao({ pid: t.processo.pid, marca: t.conversa }), esperasDaRetomada = {} }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
   const logosFalhas = new Map(); // logo de app do catálogo que não veio: slug -> hora da tentativa
@@ -380,6 +383,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
     try {
       await conversas.registrar(t.dono, { id: t.conversa, projeto: typeof t.projeto === 'string' ? t.projeto : null, modelo: t.motor === 'claude-code' ? (t.modelo ?? null) : (t.escolha?.modelo ?? null), esforco: (t.motor === 'claude-code' ? t.esforco : t.escolha?.esforco) ?? null, ...(t.agente && { agente: t.agente }), ...(comConta && { contaClaude: t.conta }), mensagens: [...horaDaTroca(t.agente, trocaDoTurno(pergunta, r, fala), t.comecou ?? t.desde), ...pendentesDoMeio(r)] });
     } catch (e) { if (!e?.status) console.error(`Painel: a conversa retomada não foi gravada: ${e?.message ?? e}`); }
+    if (t.agente) turnoTerminou(raiz, t.agente, t.conversa.toLowerCase(), t.comecou ?? t.desde, agora());
     // Resposta copiada do gateway: o turno não passou pelo agente.enviar, que diria ao outro motor o que ele perdeu.
     if (r.recuperada) criarVisto({ raiz }).respondeu('gateway', t.conversa, trocaDe(t.texto, r), segredosPadrao());
     if (t.motor === 'openclaw') {
@@ -391,9 +395,23 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
     // O aviso de agente de sempre: "Respondeu" só no Tudo do Me avisar; a resposta cortada pelo reinício pede o dono. Nunca lança.
     await avisoDeAgente.avisar({ pessoa: t.dono, agente: t.agente ?? null, evento: r.interrompido ? 'interrompida' : 'resposta', titulo: r.interrompido ? INTERROMPIDA : RESPONDEU, conversa: t.conversa });
   };
+  // A linha da conversa no banco: null se ela não existe, undefined se o banco não respondeu.
+  const gravadaDe = async (conversa, pessoa) => { try { return typeof conversa === 'string' ? await conversas.daPessoa?.(conversa.toLowerCase(), pessoa) ?? null : null; } catch { return undefined; } };
+  // Agente que perdeu um projeto: o turno dele no Claude Code para (a pasta em que ele trabalha tem o projeto) e as conversas no
+  // Telegram e no WhatsApp recomeçam. O gateway demora e pode estar fora: não segura a resposta, e o timer passa de novo.
+  const quemPerdeuProjeto = (desde) => {
+    let perderam = [];
+    try { perderam = Object.entries(anotarPerdas(raiz, desde)).filter(([, quando]) => quando >= desde).map(([id]) => id); } catch { /* regra ilegível: cada uso já fecha */ }
+    if (!perderam.length) return;
+    claudeCode?.pararQuemPerdeu?.(perderam);
+    Promise.resolve().then(() => recomecarSessoes?.()).catch((e) => console.error(`Painel: as conversas de ${perderam.join(', ')} no Telegram e no WhatsApp não recomeçaram; o timer tenta de novo: ${e?.message ?? e}`));
+  };
+  // A conversa segue com este agente? Não, se ele perdeu um projeto depois de ela começar (ops/empresa/projeto-perdido.mjs).
+  const exigirQueContinue = (agenteId, conversa, gravada, comecou = agora()) => exigirConversa(raiz, agenteId, { conversa, projeto: gravada?.projeto ?? null, desde: gravada === undefined ? undefined : gravada ? new Date(gravada.criada).getTime() : comecou, agora: agora() });
   // O envio de novo, pelo mesmo motor e com o mesmo pedido da rota. Agente apagado: 404, e a conversa fica com Continuar.
   const rodarRetomado = async (t, { nota, meioAntes, unidade, aoMeio, aoProcesso }) => {
     const motor = t.agente ? motorDoAgente(raiz, t.dono, t.agente) : null;
+    if (motor) exigirQueContinue(motor.agente, t.conversa.toLowerCase(), await gravadaDe(t.conversa, t.dono), t.comecou ?? t.desde);
     const texto = typeof t.texto === 'string' && t.texto.trim() ? comFormatoDoPainel(t.texto) : t.texto;
     if (t.motor === 'claude-code') {
       return claudeCode.enviar({ texto, conversa: t.conversa, esforco: t.esforco ?? undefined, pessoa: t.dono, conta: t.conta ?? undefined, anexos: t.anexos?.length ? t.anexos : undefined, modelo: t.modelo ?? undefined,
@@ -879,9 +897,9 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           if (!ehDono()) throw erro(403,'Só o dono.');
           const motor = motorDoAgente(raiz,quem,d.agente);
           // Banco fora: a conferência de agente é pulada de propósito (o mesmo recuo da conferência de dono), a conversa não existe para conferir.
-          let gravada = null;
-          try { gravada = typeof d.conversa === 'string' ? await conversas.daPessoa?.(d.conversa.toLowerCase(),quem) : null; } catch { /* banco fora */ }
+          const gravada = typeof d.conversa === 'string' ? await gravadaDe(d.conversa,quem) : null;
           if (gravada && !mesmoAgente(gravada.agente,motor.agente)) throw erro(404,'Conversa não encontrada.');
+          if (typeof d.conversa === 'string') exigirQueContinue(motor.agente,d.conversa.toLowerCase(),gravada);
           return motor;
         };
         const escolhaPermitida = d => ehDono() ? d : {...d,modelo:undefined,esforco:undefined};
@@ -1108,6 +1126,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
             return json(200,{...e,nomes:Object.fromEntries((e.pessoas ?? []).map(id=>[id,nomeOuId(id)])),...(contasClaudeLigado() && (!sessaoAtual.pessoa || ehDono()) && {contasClaude:lerContas(raiz)}),csrf});
           }
           if (caminho === '/api/projetos/colheita') return json(200,{...colheitaDe(raiz),csrf});
+          if (caminho === '/api/projetos/acesso') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoDoAcesso(raiz),csrf}); }
           if (caminho.startsWith('/api/projetos/')) {
             const [slug, sub, ...nomeParte] = caminho.slice(14).split('/');
             if (!sub) return json(200,{...projetoDe(raiz,slug),csrf});
@@ -1116,6 +1135,11 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
               if (!ehDono()) throw erro(403,'Só o dono.');
               resposta.setHeader('Cache-Control','no-store');
               return json(200,{...await memoriaDe(raiz,slug,hojeEmSaoPaulo(agora())),csrf});
+            }
+            if (sub === 'conversas' && !nomeParte.length) {
+              projetoDe(raiz,slug);
+              resposta.setHeader('Cache-Control','no-store');
+              return json(200,{conversas:await conversas.doProjeto(dono(),slug)});
             }
             if (sub === 'rotinas') return json(200,{rotinas:rotinasDe(raiz,slug),csrf});
             if (sub === 'imagem' && !nomeParte.length) {
@@ -1354,7 +1378,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
             return json(200,{pendentes:comHorario,multipessoa:true});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(whatsappLigado(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/parte','/api/agentes/autonomia','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/ajustes/skill','/api/ajustes/silencio','/api/ajustes/limite','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/fuso','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/google','/api/perfil/google-desligar','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(whatsappLigado(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/acesso','/api/projetos/acesso/projeto','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/parte','/api/agentes/autonomia','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/ajustes/skill','/api/ajustes/silencio','/api/ajustes/limite','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/fuso','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/google','/api/perfil/google-desligar','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
         // Voz: as cinco rotas só existem com o módulo ligado; desligado, caem no 404 de rota desconhecida.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
@@ -1460,11 +1484,22 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           const r = await melhoriaComModelo((escolha,sinal) => agente.melhorar({texto:dados.texto,escolha,sinal,pessoa:sessaoAtual.pessoa ?? undefined}));
           return json(200,{texto:r.texto});
         }
+        // Quem vê cada projeto: gravada, a regra já vale na próxima chamada. O commit fala com o remoto e segue sem segurar a resposta;
+        // o que ele não levar, o timer commita.
+        if (caminho === '/api/projetos/acesso' || caminho === '/api/projetos/acesso/projeto') {
+          if (!ehDono()) throw erro(403,'Só o dono.');
+          const quando = agora(), { arquivo, ...r } = mudarAcesso(raiz,dados,{doProjeto:caminho.endsWith('/projeto')});
+          if (arquivo) quemPerdeuProjeto(quando);
+          if (arquivo) gravarNoGit([arquivo]).then(c => { if (c === 'falhou') console.error('Painel: o commit de quem vê os projetos falhou; o timer tenta de novo.'); });
+          return json(200,r);
+        }
         if (caminho.startsWith('/api/projetos/')) {
           if (['fato','fato-acao'].includes(caminho.slice(14)) && !ehDono()) throw erro(403,'Só o dono.');
           // A conta padrão do projeto é do Claude Code do dono: quem não é dono, ou o módulo desligado, não mexe nela.
           if (dados && typeof dados === 'object' && 'contaClaude' in dados && !(contasClaudeLigado() && (!sessaoAtual.pessoa || ehDono()))) delete dados.contaClaude;
-          const r = acaoProjeto(raiz,caminho.slice(14),dados,hojeEmSaoPaulo(agora())), commit = await gravarNoGit(r.mexidos), { mexidos, ...resto } = r;
+          const quando = agora(), r = acaoProjeto(raiz,caminho.slice(14),dados,hojeEmSaoPaulo(quando));
+          if (r.mexidos.includes(ARQUIVO_PROJETOS_AGENTES)) quemPerdeuProjeto(quando);
+          const commit = await gravarNoGit(r.mexidos), { mexidos, ...resto } = r;
           return json(200,{...resto,commit});
         }
         if (caminho === '/api/rotinas/ligar' || caminho === '/api/rotinas/horario') {
@@ -1631,7 +1666,10 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           if (caminho === '/api/agentes/criar' && dados.escolha) { try { salvarPreferencias(raiz,eu(),{escolha:{...dados.escolha,agente:r.id}}); } catch (e) { console.warn(`agente ${r.id}: a escolha da IA não foi guardada: ${e.message}`); } }
           return json(200,proposta ? { ...r, proposta } : r);
         }
-        if (caminho === '/api/conversas/salvar') { const quem = dono(); if (dados.agente && !ehDono()) throw erro(403,'Só o dono.'); return json(200,await conversas.salvar(quem,dados)); }
+        if (caminho === '/api/conversas/salvar') { const quem = dono(); if (dados.agente && !ehDono()) throw erro(403,'Só o dono.');
+          // A conversa não passa para um projeto que o agente dela não vê; a que já era dele segue guardada.
+          if (dados.agente && typeof dados.projeto === 'string' && !agenteVe(raiz,dados.agente,dados.projeto) && (await gravadaDe(dados.id,quem))?.projeto !== dados.projeto) throw erro(400,'Projeto inválido.');
+          return json(200,await conversas.salvar(quem,dados)); }
         if (caminho === '/api/avisos/lidos') { if (!ehDono()) throw erro(403,'Só o dono vê os avisos.'); marcarLidos(raiz); return json(200,{ok:true}); }
         if (caminho === '/api/sino/dispensar' || caminho === '/api/sino/desfazer') {
           if (!ehDono()) throw erro(403,'Só o dono.');
@@ -1858,7 +1896,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
           // Conversa de card: só a esteira fala nela (o claude-code.mjs também recusa pela marca do ciclo).
           if (esteiraLigada() && await rotasEsteira.ehDeCard(dados.conversa)) throw erro(409,DO_CARD);
-          const quem = dono(), pedidoEm = agora();
+          const quem = dono(), pedidoEm = agora(), conversaDoTurno = typeof dados.conversa === 'string' ? dados.conversa.toLowerCase() : null;
           // Com `agente`: a entrada vem do registro; o modelo e o esforço são os da conversa, como na Revy.
           const motor = await motorDaConversa(dados,quem);
           // Claude Code com DeepSeek (OpenCode Go): só com a chave no ambiente; não usa conta, então não grava nem devolve conta.
@@ -1906,7 +1944,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
             await proporDaFala(quem,motor,r.mensagem);
             avisoDeAgente.avisar({pessoa:quem,agente:motor?.agente ?? null,evento:'resposta',titulo:RESPONDEU,conversa:dados.conversa}).catch(() => {});
             return r;
-          }).catch(e => { desfazerApresentacao?.(); throw e; }).finally(() => { turno?.fechar(); soltarConversa(); });
+          }).catch(e => { desfazerApresentacao?.(); throw e; }).finally(() => { if (motor && conversaDoTurno) turnoTerminou(raiz,motor.agente,conversaDoTurno,pedidoEm,agora()); turno?.fechar(); soltarConversa(); });
           resposta.setHeader('Cache-Control','no-store');
           return json(200,{...r,escolha:{modelo:modeloCC,esforco:dados.esforco ?? null,...(comConta && {conta,...(avisoConta && {avisoConta})})}});
         }
@@ -1932,7 +1970,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           const motor = await motorDaConversa(dados,quem);
           if (motor?.soClaudeCode) throw erro(409,'Esse modelo não roda neste agente. Escolha outro no seletor.');
           const { escolha, aviso } = await escolhaComTeto(escolhaPermitida(dados), quem);
-          const conversaDoSinal = typeof dados.conversa === 'string' ? dados.conversa.toLowerCase() : null;
+          const conversaDoSinal = typeof dados.conversa === 'string' ? dados.conversa.toLowerCase() : null, conversaDoTurno = conversaDoSinal, pedidoEm = agora();
           const refeita = typeof dados.texto === 'string' && dados.apresentacao !== true ? reformulou(quem, dados.texto, agora()) : null;
           if (refeita) sinalizar({pessoa:quem,tipo:'reformulada',conversa:conversaDoSinal,detalhe:refeita});
           if (typeof dados.conversa === 'string' && retomada.ocupada(quem,dados.conversa)) throw erro(503,RETOMANDO);
@@ -1967,7 +2005,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           // Resposta pronta com a aba fechada ou o celular bloqueado: push. O texto não vai na notificação (tela bloqueada).
           if (typeof dados.conversa === 'string') avisoDeAgente.avisar({pessoa:quem,agente:motor?.agente ?? null,evento:'resposta',titulo:RESPONDEU,conversa:dados.conversa}).catch(() => {});
           return r;
-          }).catch(e => { desfazerApresentacao?.(); throw e; }).finally(() => { turno?.fechar(); soltarConversa(); });
+          }).catch(e => { desfazerApresentacao?.(); throw e; }).finally(() => { if (motor && conversaDoTurno) turnoTerminou(raiz,motor.agente,conversaDoTurno,pedidoEm,agora()); turno?.fechar(); soltarConversa(); });
           return json(200,{...r,escolha,...(aviso && {aviso})});
         }
         // WhatsApp pessoal: só o dono, sempre o da própria sessão (whatsapp-pessoal.mjs).
@@ -2218,6 +2256,7 @@ function iniciar() {
       agente: criarAgente({ raiz: raizDoPainel, historico }),
       conversas: conversasDoBanco,
       banco,
+      recomecarSessoes: () => cuidarDasSessoesPeloGateway(raizDoPainel, { so: 'recomecar', chamar: chamarGateway(raizDoPainel), registro: registroNoBanco(banco) })(Date.now()),
       // Salvar agente valida a config do gateway num validador aberto (ops/operacao/validador.mjs), não pelo CLI a cada vez.
       validador,
     });

@@ -77,7 +77,7 @@ test('/api/projetos ligado traz o cartão _casa primeiro com o nome do cliente',
   const { g } = await subir(t, { modulos: ligado });
   const lista = await (await g.get('/api/projetos')).json();
   assert.equal(lista.memoria, true);
-  assert.deepEqual(lista.projetos[0], { slug: '_casa', nome: 'Teste', arquivos: 0, imagem: null, contagem: { atrasados: 0, sim: 0 } });
+  assert.deepEqual(lista.projetos[0], { slug: '_casa', nome: 'Teste', arquivos: 0, imagem: null, contagem: { atrasados: 0, sim: 0 }, abertas: 0 });
   assert.equal(lista.projetos[1].slug, 'alfa');
 });
 

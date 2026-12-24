@@ -216,15 +216,16 @@ test('editor de skill: os contadores +N −N só aparecem quando há mudança', 
   assert.equal(await contagem.isVisible(), false, 'salvo: os contadores somem');
 });
 
-test('projeto: salvar diz "Projeto salvo." no aviso, sem linha solta acima da trilha', sem, async (t) => {
+test('projeto: salvar diz "Salvo" no aviso', sem, async (t) => {
   const { p } = await abrir(t, '/projetos?projeto=projeto-alfa');
-  await p.locator('#form-tela:not([hidden]) #p-desc').waitFor();
-  await p.locator('#p-desc').fill('Outra descrição');
-  await p.locator('#salvar').click();
-  await p.locator('.toast', { hasText: 'Projeto salvo.' }).waitFor();
-  assert.equal(await p.locator('#proj-msg').isVisible(), false);
+  await p.locator('.titulo [data-a=editar]').click();
+  await p.locator('#janela input[name=descricao]').fill('Outra descrição');
   // As skills do projeto aparecem pelo nome (o "# " do SKILL.md), não pelo slug.
-  assert.deepEqual(await p.locator('#skills-proj label').allTextContents(), ['Relatório']);
+  await p.locator('#janela [data-a=sub-skills]').click();
+  assert.deepEqual(await p.locator('#janela .lista .t').allTextContents(), ['Relatório']);
+  await p.locator('#janela [data-a=sub-volta]').click();
+  await p.locator('#janela [form=f-editar]').click();
+  await p.locator('.toast', { hasText: 'Salvo' }).waitFor();
 });
 
 test('Mapa: salvar o código do navegador diz "Código salvo" no aviso, não numa linha da ficha; sem token, gateway nem .env', sem, async (t) => {

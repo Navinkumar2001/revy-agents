@@ -16,13 +16,12 @@ import { dirname } from "node:path";
 import { REVY, lerAgentes, tipoDoAgente } from "../agente/agentes.mjs";
 import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, temClaudeCodeDeepseek } from "../agente/modelo.mjs";
 import { contaEfetiva, lerContas } from "../claude-code/contas.mjs";
-import { PREAMBULO, eDeUmaVez, entregarResposta, lerCrons, notaDoProjeto, removerCron, rotinaLigada } from "../aprovacao/crons.mjs";
+import { PREAMBULO, eDeUmaVez, entregarResposta, lerCrons, notaDoProjeto, projetoDaRotina, removerCron, rotinaLigada } from "../aprovacao/crons.mjs";
 import { arquivoCronsLog } from "../comum/caminhos.mjs";
 import { moduloLigado } from "../comum/cliente.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { registrarAviso } from "../operacao/avisos.mjs";
 import { avisoDoAmbiente } from "../operacao/aviso-de-agente.mjs";
-import { lerProjeto } from "../empresa/projetos.mjs";
 import { CONTA_DA_PROSPECCAO } from "../prospeccao/config.mjs";
 import { fuso } from "../comum/fuso.mjs";
 import { noIdiomaDe, tx, txFrase } from "../comum/texto.mjs";
@@ -87,11 +86,9 @@ async function escolhaQueRoda(raiz, agente, { claudeCode, env }) {
   return { modelo: CLAUDE_CODE_DEEPSEEK.ref, esforco: CLAUDE_CODE_DEEPSEEK.padrao, conta: null };
 }
 
-// Rotina de projeto: a mesma nota que o timer põe no pedido do gateway (rodarDevidos). Projeto que sumiu: sem nota.
+// Rotina de projeto: a mesma nota que o timer põe no pedido do gateway (rodarDevidos). Projeto que sumiu, ou que o agente não vê: sem nota.
 function notaDaRotina(raiz, c) {
-  if (!c.projeto) return "";
-  let p = null;
-  try { p = lerProjeto(raiz, c.projeto); } catch { /* sem projeto */ }
+  const p = projetoDaRotina(raiz, c);
   return p ? `${notaDoProjeto(p)}\n` : "";
 }
 

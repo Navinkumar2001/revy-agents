@@ -167,7 +167,8 @@ export function enviarAvisoDaSessao(raiz, { ambiente = process.env, buscar, envi
 
 // Conversa parada há 2 h limpa na hora (com aviso) e conversa de mais de 150 mil tokens compacta
 // (ops/canal/sessoes.mjs). O aviso é da própria conversa, então não depende de BRAIN_ENTREGA: sai direto pelo canal dela.
-export function cuidarDasSessoesPeloGateway(raiz, { ambiente = process.env, buscar } = {}) {
+// `so`, `chamar` e `registro`: o painel, que recomeça as conversas de quem perdeu um projeto sem travar o processo dele.
+export function cuidarDasSessoesPeloGateway(raiz, { ambiente = process.env, buscar, so = null, chamar = null, registro } = {}) {
   return async (agora) => {
     const sqlite = await import("node:sqlite");
     const zlib = await import("node:zlib");
@@ -178,11 +179,11 @@ export function cuidarDasSessoesPeloGateway(raiz, { ambiente = process.env, busc
     const r = await cuidarDasSessoes({
       raiz, agora, pessoas: Object.keys(lerPessoas(raiz)), estado: estadoDoOpenClaw(),
       abrir: (a) => new sqlite.DatabaseSync(a, { readOnly: true }), descomprimir: zlib.zstdDecompressSync,
-      chamar: async (metodo, params) => gateway("gateway", "call", metodo, "--params", JSON.stringify(params), "--json"),
+      so, chamar: chamar ?? (async (metodo, params) => gateway("gateway", "call", metodo, "--params", JSON.stringify(params), "--json")),
       canais: canaisDoHistorico(raiz),
       enviar: enviarAvisoDaSessao(raiz, { ambiente, buscar }),
       telegramPorPessoa: telegramMultipessoaLigado(raiz),
-      registro: registroNoBanco(bancoPreguicoso({ raiz })),
+      registro: registro === undefined ? registroNoBanco(bancoPreguicoso({ raiz })) : registro,
     });
     // O que deu certo já foi feito; a falha vira alerta do passo (uma vez por dia), senão some no retorno.
     if (r.falhas.length) throw new Error(`${r.falhas.length} falha(s): ${r.falhas.map((f) => f.causa).join("; ").slice(0, 200)}`);

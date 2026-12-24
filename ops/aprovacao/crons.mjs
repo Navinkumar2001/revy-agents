@@ -14,6 +14,8 @@ import { erro, gravarAtomico } from "../comum/util.mjs";
 import { REVY, lerAgentes } from "../agente/agentes.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { lerProjeto } from "../empresa/projetos.mjs";
+import { agenteVe } from "../empresa/projetos-do-agente.mjs";
+import { turnoTerminou } from "../empresa/projeto-perdido.mjs";
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
 import { registrarAviso } from "../operacao/avisos.mjs";
 import { avisoDoAmbiente } from "../operacao/aviso-de-agente.mjs";
@@ -261,6 +263,12 @@ export function agenteDaRotina(raiz, cron) {
   try { return { agente: validarAgenteDaRotina(raiz, cron.agente, cron.pessoa) ?? REVY, perdido: false }; } catch { return { agente: REVY, perdido: true }; }
 }
 
+// O projeto da rotina, ou null: sumiu, foi arquivado, ou o agente dela não o vê (o mesmo que não existir).
+export function projetoDaRotina(raiz, cron) {
+  if (!cron?.projeto) return null;
+  try { const p = lerProjeto(raiz, cron.projeto); return p && agenteVe(raiz, agenteDaRotina(raiz, cron).agente, `Projects/${p.slug}`) ? p : null; } catch { return null; }
+}
+
 // Valida os campos de agente de uma rotina na criação e devolve a rotina sem `agente` quando ele é a Revy.
 export function validarCron(raiz, cron) {
   const { agente, ...resto } = cron;
@@ -478,12 +486,7 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
     // o pedido não faz sentido; falha fixa, como as outras, e o cron não roda.
     let nota = "";
     if (c.projeto) {
-      let projeto;
-      try {
-        projeto = lerProjeto(raiz, c.projeto);
-      } catch {
-        projeto = null;
-      }
+      const projeto = projetoDaRotina(raiz, c);
       if (!projeto) {
         registrar({ id: c.id, pessoa: c.pessoa, erro: "projeto não encontrado" });
         falhas.push({ id: c.id, erro: "projeto não encontrado", causa: "projeto não encontrado" });
@@ -516,10 +519,10 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
       }
       continue;
     }
-    const sessao = randomUUID();
+    const sessao = randomUUID(), comecou = Date.now();
     try {
       await rotinas?.marcar(sessao, c);
-      let texto = String(await perguntar(c.pessoa, PREAMBULO + nota + c.pedido, sessao, agente));
+      let texto = String(await perguntar(c.pessoa, PREAMBULO + nota + c.pedido, sessao, agente).finally(() => turnoTerminou(raiz, agente, sessao, comecou)));
       if (eLembrete(c.pedido) && (!texto.trim() || eNada(texto))) texto = c.pedido.trim();
       // Toda execução vira conversa no painel, com a sessão dela: no agente da rotina, ou na Revy (sem agente, ou agente
       // apagado). Falhar aqui não segura a entrega.

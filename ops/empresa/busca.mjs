@@ -8,6 +8,8 @@ import { lerDocumento } from "../arquivos/documentos.mjs";
 import { PERFIL_REFLEXAO, lerPessoas } from "../pessoas/pessoa.mjs";
 import { PASTAS_INTERNAS } from "../comum/caminhos.mjs";
 import { podeVer } from "./projetos.mjs";
+import { doAgenteNoPedido, restritoNoPedido } from "./projetos-do-agente.mjs";
+import { antesDaPerda } from "./projeto-perdido.mjs";
 import { RESPOSTA_COM_WHATSAPP } from "../conexoes/whatsapp-pessoal/rastro.mjs";
 import { semAcento as normalizar } from "../comum/util.mjs";
 import { fuso } from "../comum/fuso.mjs";
@@ -100,14 +102,19 @@ const CONSULTA_OU = "replace(plainto_tsquery('portuguese', $1)::text, ' & ', ' |
 
 async function nosArquivos({ raiz, pessoa, banco, texto }) {
   for (const consulta of [CONSULTA_E, CONSULTA_OU]) {
-    const { rows } = await banco.consultar(
-      `select caminho, texto from busca_arquivos where to_tsvector('portuguese', texto) @@ ${consulta}
-       order by ts_rank(to_tsvector('portuguese', texto), ${consulta}) desc, caminho limit ${CANDIDATOS}`,
-      [texto],
-    );
-    const vistos = rows.filter((r) => podeVer(raiz, pessoa, r.caminho)).slice(0, MAX_RESULTADOS);
+    // De cem em cem até encher o teto: o que a pessoa ou o agente não vê, na frente, não esconde o que ele vê.
+    const vistos = [];
+    for (let pulo = 0, cheia = true; cheia && vistos.length < MAX_RESULTADOS; pulo += CANDIDATOS) {
+      const { rows } = await banco.consultar(
+        `select caminho, texto from busca_arquivos where to_tsvector('portuguese', texto) @@ ${consulta}
+         order by ts_rank(to_tsvector('portuguese', texto), ${consulta}) desc, caminho limit ${CANDIDATOS} offset ${pulo}`,
+        [texto],
+      );
+      vistos.push(...rows.filter((r) => podeVer(raiz, pessoa, r.caminho)));
+      cheia = rows.length === CANDIDATOS;
+    }
     if (vistos.length) {
-      return vistos.map((r) => {
+      return vistos.slice(0, MAX_RESULTADOS).map((r) => {
         const { linha, trecho } = trechoDe(r.texto, texto);
         // Linha só onde ela existe no arquivo de verdade; num PDF o texto é extraído e a linha não diria nada.
         return `${r.caminho}${COM_LINHA.has(extensao(r.caminho)) ? ` (linha ${linha})` : ""}: ${trecho}`;
@@ -122,12 +129,20 @@ const dia = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: fuso() }).format
 
 async function nasConversas({ raiz, pessoa, banco, texto }) {
   const dono = ehDono(raiz, pessoa);
+  // Agente que não vê todos os projetos acha só conversa dele, e de projeto que vê: a de outro agente contaria o resto.
+  const pares = restritoNoPedido(raiz) ? (await banco.consultar("select distinct agente, projeto from conversas")).rows.filter((c) => doAgenteNoPedido(raiz, c)) : null;
+  if (pares && !pares.length) return [];
+  // E começada depois de ele perder um projeto: a de antes pode ter o que ele leu. Os pares são todos do mesmo agente.
+  let corte;
+  try { corte = pares ? antesDaPerda(raiz, pares[0].agente) : { perdeu: 0, cortadas: [] }; } catch { return []; }
   for (const consulta of [CONSULTA_E, CONSULTA_OU]) {
     const { rows } = await banco.consultar(
       `select m.texto, c.titulo, c.pessoa, c.atualizada from mensagens m join conversas c on c.id = m.conversa
        where to_tsvector('portuguese', m.texto) @@ ${consulta} and not c.oculta and ($2::boolean or c.pessoa = $3) and not ${RESPOSTA_COM_WHATSAPP}
+         and ($4::jsonb is null or $4::jsonb @> jsonb_build_array(jsonb_build_object('agente', c.agente, 'projeto', c.projeto)))
+         and c.criada > to_timestamp($5::float8 / 1000) and not c.id::text = any($6::text[])
        order by ts_rank(to_tsvector('portuguese', m.texto), ${consulta}) desc, c.atualizada desc limit ${MAX_RESULTADOS}`,
-      [texto, dono, pessoa],
+      [texto, dono, pessoa, pares && JSON.stringify(pares), corte.perdeu, corte.cortadas],
     );
     if (rows.length) {
       return rows.map((r) => `conversa "${r.titulo || "sem título"}" (${dia(r.atualizada)}${dono ? `, ${r.pessoa}` : ""}): ${trechoDe(r.texto, texto).trecho}`);

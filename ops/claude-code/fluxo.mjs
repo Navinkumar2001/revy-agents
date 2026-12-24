@@ -6,6 +6,7 @@
 import { alvoDaAcao } from "../aprovacao/destinos-do-cartao.mjs";
 import { anoteiDaSaida, MAX_TEXTO, rotuloDaTool, trilhaDaSaida, usoDe } from "../agente/passos.mjs";
 import { nomeDoModelo } from "../agente/ajudantes.mjs";
+import { semNotaDaResposta } from "../agente/fala-de-agente.mjs";
 import { DO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { janelaAteCompactar } from "../agente/modelo.mjs";
 import { BUSCAR, USAR } from "../conexoes/composio-busca.mjs";
@@ -235,7 +236,7 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
         const a = abertos.get(b.tool_use_id);
         if (!a) continue;
         abertos.delete(b.tool_use_id);
-        const conteudo = DO_WHATSAPP.test(a.nome) ? "" : saidaDe(b.content);
+        const conteudo = DO_WHATSAPP.test(a.nome) ? "" : EH_PERGUNTAR.test(a.nome) ? semNotaDaResposta(saidaDe(b.content)) : saidaDe(b.content);
         const anotei = b.is_error !== true ? anoteiDaSaida(a.nome, conteudo) : null;
         const fim = agora();
         if (!e.parent_tool_use_id) { ferramentas++; if (b.is_error === true) erros++; marco = fim; }

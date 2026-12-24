@@ -90,6 +90,7 @@
 .cv-proj-menu[hidden]{display:none}
 .cv-proj-item{display:flex;align-items:center;gap:calc(8*var(--u));padding:calc(8*var(--u)) calc(10*var(--u));border-radius:calc(9*var(--u));cursor:pointer;font-size:calc(13*var(--u));color:var(--ink)}
 .cv-proj-item .cv-projeto-icone{color:var(--cor,var(--muted))}
+.cv-projeto-icone svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.cv-projeto-icone svg.logo{fill:currentColor;stroke:none}
 .cv-proj-item:hover,.cv-proj-item.atual{background:var(--hover)}
 .cv-proj-item.atual::after{content:"✓";margin-left:auto;color:var(--muted)}
 .cv-proj-vazio{padding:calc(8*var(--u)) calc(10*var(--u)) calc(4*var(--u));font-size:calc(12*var(--u));color:var(--muted)}

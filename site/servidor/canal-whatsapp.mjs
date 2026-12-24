@@ -71,7 +71,7 @@ export function lerSaida(codigo, saida) {
 
 // Mesmo caminho do site/servidor/retomar.mjs: processo filho assíncrono por ops/agente/gateway.sh, que carrega o .env e o perfil.
 // O token do gateway fica no .env e no processo filho; a saída de erro é descartada, não lida.
-function chamarGateway(raiz) {
+export function chamarGateway(raiz) {
   return (metodo, params, { sinal, timeoutMs = 15_000 } = {}) => new Promise((ok, falha) => {
     const args = [scriptDoMotor('ops/agente/gateway.sh', { barra: true }), 'gateway', 'call', metodo, '--params', JSON.stringify(params), '--timeout', String(timeoutMs), '--json'];
     const filho = spawn('bash', args, { cwd: raiz, env: ambienteComRaizes(raiz), timeout: timeoutMs + 30_000, signal: sinal, stdio: ['ignore', 'pipe', 'ignore'] });

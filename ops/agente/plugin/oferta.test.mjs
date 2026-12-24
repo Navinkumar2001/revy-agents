@@ -83,7 +83,8 @@ const BANCO_FORA = { BRAIN_DB_URL: "postgres://x:y@127.0.0.1:1/z", BRAIN_DB_ESQU
 const DELEGADA = "66666666-7777-8888-9999-000000000000";
 const PROPOR = "brain_gustavo__propor_skill";
 
-// chamadas: [ctx, toolName, params]. Devolve, por chamada, o params final (o do último gancho que devolveu) ou null.
+// chamadas: [ctx, toolName, params]. Devolve, por chamada, o params final (o do último gancho que devolveu) ou null, sem o selo de
+// quem chamou (quem-chama.test.mjs).
 function rodarTools(t, chamadas, { ligado = true, banco = BANCO_FORA, motor = raizDoMotor() } = {}) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-oferta-tool-"));
   t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
@@ -102,6 +103,7 @@ function rodarTools(t, chamadas, { ligado = true, banco = BANCO_FORA, motor = ra
     for (const [ctx, toolName, params] of ${JSON.stringify(chamadas)}) {
       let juntos = null;
       for (const f of handlers.before_tool_call ?? []) { const x = await f({ toolName, params }, ctx); if (x?.params) juntos = x.params; } // como o OpenClaw 2026.9.6 (lastDefined): os do último gancho trocam os de antes, inteiros
+      if (juntos) delete juntos._quem;
       saidas.push(juntos);
     }
     console.log(JSON.stringify(saidas));
@@ -130,7 +132,7 @@ test("propor_skill com módulo ligado e banco: a chave da conversa vem do contex
   assert.equal(conversa.conversa, "agent:gustavo:explicit:c1");
   assert.equal(conversa.sessao, "c1");
   for (const [nome, x] of Object.entries({ rotina, delegada, job, cron, zap })) { assert.equal(x?.conversa, null, nome); assert.equal(x?.sessao, null, nome); }
-  assert.equal(outra, null, "outra tool: o gancho não mexe nos params");
+  assert.deepEqual(outra, forjada, "outra tool: o gancho não mexe nos params");
 });
 
 test("M2: quem escreve a skill, a linha e a edição vem do contexto; o agente que o modelo forjou não vale, nem com o módulo quebrado", (t) => {
@@ -170,7 +172,7 @@ test("módulo skill-na-conversa ilegível: outra tool sai sem params extras e pr
     [painel, PROPOR, forjada],
     [painel, "brain_gustavo__recusou_skill", forjada],
   ], { motor: vazio });
-  assert.equal(outra, null);
+  assert.deepEqual(outra, forjada);
   for (const x of [propor, recusou]) { assert.equal(x.conversa, null); assert.equal(x.sessao, null); }
 });
 

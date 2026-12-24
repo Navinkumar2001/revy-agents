@@ -1,4 +1,6 @@
 // Regras puras do vigia de PR: quando repetir o CI, quando devolver o card ao Dev e quem escreveu cada comentário.
+import { limpo } from "../comum/invisivel.mjs";
+
 export const FALHAS_DE_CI = Object.freeze(["failure", "timed_out", "startup_failure"]);
 
 // runs: do commit da cabeça, { id, nome, status, conclusao, tentativa }. rerun: Map id -> "ok"|"falhou" das tentativas novas já pedidas.
@@ -16,13 +18,15 @@ export function avaliarCI({ runs = [], rerun = new Map(), podeRodarDeNovo = true
 }
 
 // comentarios: { id, autor, bot, texto, url, local }. vistos: Set de ids. eu: login do gh do servidor (o dono).
+// O texto sai como a tela o mostra: o dono manda atender o que leu, e o Dev não recebe nada escondido.
 export function separarComentarios(comentarios = [], { vistos = new Set(), eu = "" } = {}) {
   const doDono = [];
   const deTerceiros = [];
   for (const c of comentarios) {
-    if (vistos.has(c.id) || !String(c.texto ?? "").trim()) continue;
+    const texto = limpo(c.texto).trim();
+    if (vistos.has(c.id) || !texto) continue;
     const meu = !c.bot && typeof eu === "string" && eu !== "" && typeof c.autor === "string" && c.autor !== "" && c.autor.toLowerCase() === eu.toLowerCase();
-    (meu ? doDono : deTerceiros).push(c);
+    (meu ? doDono : deTerceiros).push({ ...c, texto });
   }
   return { doDono, deTerceiros };
 }

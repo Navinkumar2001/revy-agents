@@ -284,6 +284,7 @@ test('memória do projeto: resumo, atrasada, proposta do cliente nos dois projet
  const lista = await (await fetch(url + '/api/projetos', { headers: auth })).json();
  assert.equal(lista.memoria, true);
  assert.equal(lista.projetos[0].slug, '_casa'); assert.deepEqual(lista.projetos.find(p => p.slug === 'p1').contagem, { atrasados: 1, sim: 1 });
+ assert.ok(lista.projetos.find(p => p.slug === 'p1').abertas >= 1, 'prazos e pendências por resolver');
  const esc = await memoria(url, auth, '_casa');
  assert.equal(esc.cliente, null);
  assert.equal((await fetch(url + '/api/projetos/nada/memoria', { headers: auth })).status, 404);

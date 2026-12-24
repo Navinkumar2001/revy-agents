@@ -8,7 +8,7 @@ export const ICONE = Object.fromEntries(Object.entries({
 }).map(([k, v]) => [k, `<svg class="cf-i" viewBox="0 0 24 24" aria-hidden="true">${v}</svg>`]));
 
 // `titulo` é HTML já escapado. `aoFechar` roda depois de a janela sair. Quem chama põe o conteúdo em `meio` e `pe`.
-export function criarJanela({ id, titulo = '', classe = '', rotulo = `${id}-t`, aoFechar = () => {} }) {
+export function criarJanela({ id, titulo = '', classe = '', rotulo = `${id}-t`, aoFechar = () => {}, antesDeFechar = () => true }) {
   const el = document.createElement('dialog');
   el.id = id; el.className = `cf-dlg ${classe}`.trim(); el.setAttribute('aria-labelledby', rotulo);
   el.innerHTML = `<div class="cf-d-topo"><h2 id="${id}-t">${titulo}</h2>${txHtml`<button type="button" class="cf-ico" data-fechar aria-label="Fechar">${ICONE.x}</button>`}</div><div class="cf-d-meio"></div><div class="cf-d-pe" hidden></div>`;
@@ -18,8 +18,10 @@ export function criarJanela({ id, titulo = '', classe = '', rotulo = `${id}-t`, 
   el.addEventListener('pointerdown', (ev) => { desceuFora = ev.target === el; });
   // `data-travado`: gravando; a janela espera o servidor responder.
   const travado = () => el.hasAttribute('data-travado');
-  el.addEventListener('cancel', (ev) => { if (travado()) ev.preventDefault(); });
-  el.addEventListener('click', (ev) => { if (travado()) return; if ((ev.target === el && desceuFora) || ev.target.closest('[data-fechar]')) el.close(); });
+  el.addEventListener('cancel', (ev) => { if (travado() || !antesDeFechar()) ev.preventDefault(); });
+  // O Chrome fecha no segundo Esc mesmo com o `cancel` barrado: barrando a tecla o pedido de fechar nem nasce.
+  el.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && (travado() || !antesDeFechar())) ev.preventDefault(); });
+  el.addEventListener('click', (ev) => { if (travado()) return; if (((ev.target === el && desceuFora) || ev.target.closest('[data-fechar]')) && antesDeFechar()) el.close(); });
   el.addEventListener('close', () => {
     aoFechar();
     // O botão que abriu pode ter sido redesenhado: o foco volta para o que está no lugar dele.

@@ -16,9 +16,11 @@ import { criarJanela, ICONE, ligarOpcoes, marcarOpcao, opcaoHtml } from '/agente
 import { casas, linhasDasContas, nomeDoServico, porServico } from '/agente-pecas.mjs';
 import { criarGravador } from '/gravar-na-hora.mjs';
 import { montarMelhorar } from '/melhorar-texto.mjs';
+import { pedir } from '/projetos-comum.mjs';
 import { NOMES_DO_ESFORCO, iconeDoModelo } from '/seletor-modelo.mjs';
 import { maiuscula } from '/chat-forma.mjs';
 import { escolhaLembrada } from '/preferencias.mjs';
+import { agenteVe, janelasDeAcesso, ROTA as ROTA_ACESSO } from '/acesso-projetos.mjs';
 
 const raiz = document.getElementById('config'), $ = (id) => document.getElementById(id);
 const id = new URLSearchParams(location.search).get('id') ?? '';
@@ -72,7 +74,7 @@ ${campo('faz', tx('O que faz'), 160, tx('Uma frase. Aparece no cartão da equipe
 <div class="cf-cresce"><div class="cf-rot"><label for="cf-instrucoes">Instruções</label><span class="cf-conta-letras" data-af="contador" hidden></span><button type="button" id="melhorar">${BRILHO}<span>Melhorar com IA</span></button></div><textarea id="cf-instrucoes" data-af="instrucoes" maxlength="${limiteInstrucoes}" placeholder="Como ele deve trabalhar: o que pode fazer sozinho, o que sempre pergunta antes, o tom das respostas."></textarea></div></section>
 <div class="cf-col"><section aria-labelledby="t-contas"><h2 class="cf-rot" id="t-contas">Contas que pode usar</h2><div class="cf-apps" id="apps"></div></section>
 <section class="cf-aut" aria-labelledby="t-aut"><h2 class="cf-rot" id="t-aut">Ajustes</h2><div class="cf-pilha" id="ajustes"><div class="cf-lin"><span id="r-apr">Aprende com você</span><a class="cf-elo" id="notas" href="/memoria?agente=${encodeURIComponent(id)}">Memória</a><button type="button" class="cf-chave" role="switch" data-aprende aria-labelledby="r-apr"></button></div>
-${primeira}${casa('abre-rotinas', tx('Rotinas'))}${casa('abre-pessoas', tx('Pessoas'))}</div></section></div></div></div>`;
+${primeira}${casa('abre-rotinas', tx('Rotinas'))}${casa('abre-projetos', tx('Projetos'))}${casa('abre-pessoas', tx('Pessoas'))}</div></section></div></div></div>`;
 
 // ---- o que grava na hora ----
 const parte = (dados, pedido) => enviar('/api/agentes/parte', csrf, { id, dados, ...(pedido && { pedido }) });
@@ -218,6 +220,18 @@ function pintarRotinas() {
 function receberRotinas(r) { rotinas = r; for (const x of minhas() ?? []) g.receber(`rotina:${x.id}`, x.ligada === true); pintarRotinas(); }
 $('rotinas').addEventListener('click', (ev) => { const b = ev.target.closest('[data-r]'); if (b) g.mudar(`rotina:${b.dataset.r}`, b.getAttribute('aria-checked') !== 'true'); });
 $('abre-rotinas').addEventListener('click', () => jRotinas.abrir());
+
+// ---- projetos: quais ele pode ver (a mesma lista de "Quem pode ver" no projeto) ----
+let acessoLido = null;
+function pintarProjetos(d) {
+  acessoLido = d;
+  const a = d.agentes.find((x) => x.id === id), n = a ? d.projetos.filter((p) => agenteVe(a, p.slug)).length : 0;
+  $('abre-projetos').querySelector('small').textContent = !a ? '' : a.fixo || a.modo === 'todos' ? tx('Todos') : tx`${n} de ${d.projetos.length}`;
+}
+const jProjetos = janelasDeAcesso({ csrf, aoLer: pintarProjetos, aoGravar: pintarProjetos });
+// Sem a rota (ou para quem não é o dono) a linha não aparece; outra falha deixa a linha, e a janela diz o erro.
+pedir(ROTA_ACESSO).then(pintarProjetos, (e) => { if (e.status === 403 || e.status === 404) $('abre-projetos').hidden = true; });
+$('abre-projetos').addEventListener('click', () => jProjetos.doAgente(id, acessoLido));
 
 // ---- pessoas: quem fala com ele ----
 // O dono e a Revy não têm chave: o dono usa todos os agentes e todos falam com a Revy.

@@ -8,10 +8,11 @@ import { bancoPreguicoso } from "../comum/banco.mjs";
 import { arquivoCronsLog } from "../comum/caminhos.mjs";
 import { estavel, registroNoBanco } from "../aprovacao/aprovacao.mjs";
 import { liberarAtrasados, pedidoDeAtrasados, perguntaDeAtrasados } from "../aprovacao/rotinas.mjs";
-import { SO_LE_NO_PAINEL, agenteDaRotina, entregarResposta, lerCrons, notaDoProjeto, rotinaAgora, rotinaLigada } from "../aprovacao/crons.mjs";
+import { semGithub } from "../conexoes/conexoes-da-entrada.mjs";
+import { SO_LE_NO_PAINEL, agenteDaRotina, entregarResposta, lerCrons, notaDoProjeto, projetoDaRotina, rotinaAgora, rotinaLigada } from "../aprovacao/crons.mjs";
 import { registrarErro } from "../comum/erros.mjs";
-import { lerProjeto } from "../empresa/projetos.mjs";
 import { ehDono } from "../conexoes/composio-donas.mjs";
+import { turnoTerminou } from "../empresa/projeto-perdido.mjs";
 import { registrarAviso } from "../operacao/avisos.mjs";
 import { CONSULTA_MS, dentroDoHorarioComercial, FALHAS_PARA_AVISO, LEITURA_MS, MAX_NOVOS_POR_LEITURA, MAX_TENTATIVAS, ORCAMENTO_AGENTE_MS, ORCAMENTO_EVENTOS_MS, TRAVADO_MS } from "./constantes.mjs";
 import { ehDeEvento, executorDe, validarEntrega, validarGatilho } from "./evento.mjs";
@@ -29,6 +30,9 @@ const comTeto = (promessa, ms) => {
   const teto = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("a leitura passou do tempo")), ms); });
   return Promise.race([promessa, teto]).finally(() => clearTimeout(timer));
 };
+
+// A fonte é o GitHub, e o agente da rotina está sem ele (semGithub): não se lê, e o que já está na fila espera ele voltar.
+const githubFechado = (raiz, c) => (c.gatilho?.tipo === "github" || c.gatilho?.toolkit === "GITHUB") && semGithub(raiz, agenteDaRotina(raiz, c).agente);
 
 // `ler(cron) → Item[]`; `aoBase(cron, n)` roda quando a leitura da base achou n > 0 itens (a pergunta "tem N esperando").
 // Cada leitura tem teto (`leituraMs`) e a rodada toda tem orçamento (`orcamentoMs`, no molde de rodarDevidos):
@@ -73,6 +77,10 @@ export async function consultarFontes({ raiz, agora = Date.now(), fila, ler, env
       // O GitHub é lido com o login `gh` do servidor (o do dono): fonte github de quem não é dono não é lida, mesmo que a fila tenha sido adulterada.
       if (hashGatilho && cron.gatilho?.tipo === "github" && !ehDono(raiz, cron.pessoa)) {
         log({ id: cron.id, pessoa: cron.pessoa, erro: "fonte do GitHub só do dono: não lida" });
+        continue;
+      }
+      if (githubFechado(raiz, cron)) {
+        log({ id: cron.id, pessoa: cron.pessoa, erro: "fonte do GitHub fechada para o agente dela: não lida" });
         continue;
       }
       consultadas.push(cron.id);
@@ -143,7 +151,7 @@ export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, pergu
   let rodados = 0;
   if (!moduloLigado("rotinasEvento", raiz)) return { rodados, falhas };
   const entregaValida = (c) => { try { validarEntrega({ entrega: c.entrega, gatilho: c.gatilho, executor: executorDe(c) }); return true; } catch { return false; } };
-  const doAgente = new Map(lerCrons(raiz).filter((c) => ehDeEvento(c) && rotinaLigada(c) && executorDe(c).tipo === "agente" && entregaValida(c)).map((c) => [c.id, c]));
+  const doAgente = new Map(lerCrons(raiz).filter((c) => ehDeEvento(c) && rotinaLigada(c) && executorDe(c).tipo === "agente" && entregaValida(c) && !githubFechado(raiz, c)).map((c) => [c.id, c]));
   if (!doAgente.size) return { rodados, falhas };
   const registrar = (linha) => { mkdirSync(dirname(arquivoCronsLog(raiz)), { recursive: true }); appendFileSync(arquivoCronsLog(raiz), JSON.stringify({ quando: new Date(agora).toISOString(), ...linha }) + "\n"); };
   const anotar = (c, erro) => registrarErro(raiz, { pessoa: /^[a-z][a-z0-9-]*$/.test(c.pessoa) ? c.pessoa : null, origem: "cron", tipo: "cron", frase: erro, agora });
@@ -183,8 +191,7 @@ export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, pergu
     // Rotina de projeto: o projeto pode ter sido arquivado desde a aprovação.
     let nota = "";
     if (c.projeto) {
-      let projeto;
-      try { projeto = lerProjeto(raiz, c.projeto); } catch { projeto = null; }
+      const projeto = projetoDaRotina(raiz, c);
       if (!projeto) {
         linha({ id: c.id, pessoa: c.pessoa, erro: "projeto não encontrado" });
         falhas.push({ id: c.id, erro: "projeto não encontrado", causa: "projeto não encontrado" });
@@ -208,7 +215,7 @@ export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, pergu
       if (perdido) registrarAviso(raiz, { tipo: "alerta", titulo: c.nome || c.pedido, texto: tx`A rotina "${c.nome || c.pedido}" era do agente ${c.agente}, que não existe mais. Ela rodou com a Revy.`, agora });
       await rotinas?.marcar(sessao, c);
       try {
-        const texto = String(await perguntar(c.pessoa, mensagemDoItem(c, prox.dados, nota), sessao, agente));
+        const comecou = Date.now(), texto = String(await perguntar(c.pessoa, mensagemDoItem(c, prox.dados, nota), sessao, agente).finally(() => turnoTerminou(raiz, agente, sessao, comecou)));
         // Toda execução vira conversa no painel, com a sessão dela (no agente da rotina, ou na Revy se ele sumiu).
         // Falhar ao registrar não segura a entrega.
         let conversa = null;

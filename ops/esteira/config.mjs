@@ -167,8 +167,12 @@ export function qaBarrado(repo, regras) {
 // nada é o brain (e avisa uma vez). `definirBrain(slug)` troca o valor (teste); `definirBrain()` volta a ler do git.
 let brainSlug;
 export function definirBrain(slug) { brainSlug = slug === undefined ? undefined : slug === null ? null : String(slug).toLowerCase(); }
+// Endereço do github.com em https ou ssh (a porta 443 do ssh.github.com também), ou o apelido de host do ssh: `git@github-x:dono/nome.git`,
+// um nome sem ponto, que o ~/.ssh/config troca pelo host de verdade. Letra sozinha é unidade do Windows, não host.
+const DO_GITHUB = /github\.com(?::\d+(?=\/))?[:/]+([^/\s:]+)\/([^/\s]+?)(?:\.git)?\/?$/i;
+const DE_APELIDO = /^(?:ssh:\/\/(?:[^@/\s]+@)?[\w-]{2,}(?::\d+)?\/+|(?:[^@/\s:]+@)?[\w-]{2,}:(?!\/))([^/\s:]+)\/([^/\s]+?)(?:\.git)?\/?$/i;
 export function slugDoRemote(url) {
-  const m = String(url ?? "").trim().match(/github\.com[:/]+([^/\s:]+)\/([^/\s]+?)(?:\.git)?\/?$/i);
+  const u = String(url ?? "").trim(), m = DO_GITHUB.exec(u) ?? DE_APELIDO.exec(u);
   return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
 }
 function brainDoWorkspace() {

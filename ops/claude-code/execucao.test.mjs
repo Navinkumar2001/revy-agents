@@ -1,3 +1,4 @@
+import { NOTA_DA_RESPOSTA } from '../agente/fala-de-agente.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -1213,6 +1214,20 @@ test('soNaPasta: o painel nega terminal e gravação fora da pasta do card, e as
   assert.ok(!comum.args.includes('--setting-sources'));
 });
 
+test('configDoRepo false: as settings do repo ficam de fora e o CLAUDE.md dele segue, pela pasta em --add-dir', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'r.jsonl');
+  const abrir = async (extra) => {
+    writeFileSync(registro, '');
+    await rodar({ bin: process.execPath, binArgs: [FALSO], cwd: dir, texto: 'x', sessao: 's', primeira: true, settings: {}, temSystemdRun: false, esteira: true, livre: true, extraDirs: ['/card'], ...extra, env: { FALSO_CLAUDE: JSON.stringify({ roteiro: [{ esperarStdin: 'user' }, { escrever: fimOk }], registro, ambiente: true }) } });
+    const { args, ambiente } = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n').pop());
+    return { fontes: args[args.indexOf('--setting-sources') + 1], tem: args.includes('--setting-sources'), pastas: args.filter((_, i) => args[i - 1] === '--add-dir'), claudeMd: ambiente.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD };
+  };
+  const deFora = await abrir({ configDoRepo: false });
+  assert.deepEqual([deFora.fontes, deFora.pastas, deFora.claudeMd], ['user', ['/card', dir, homedir()], '1']);
+  const daCasa = await abrir({});
+  assert.deepEqual([daCasa.tem, daCasa.pastas, daCasa.claudeMd], [false, ['/card', homedir()], undefined]);
+});
+
 test('fluxo: `falas` guarda a última fala de cada turno sem erro; o interrompido fica de fora', () => {
   const f = criarFluxo();
   for (const o of [
@@ -1300,7 +1315,7 @@ test('perguntar_ao_agente (MCP equipe): o passo diz a quem, o detalhe é o pedid
   const ini = f.linha(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'e1', name: 'mcp__equipe__perguntar_ao_agente', input: { agente: ' ZQ-B ', pedido: 'quanto falta?' } }] } })).filter((e) => e.tipo === 'passo');
   assert.deepEqual(ini.map((e) => [e.rotulo, e.detalhe]), [['Perguntei ao ZQ-B', 'quanto falta?']]);
   const resposta = 'ZQ-B: 3 dias\n\n(Pelo caminho: ZQ-B perguntou ao ZQ-C.)';
-  const fim = f.linha(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'e1', content: [{ type: 'text', text: resposta }] }] } })).filter((e) => e.tipo === 'passo');
+  const fim = f.linha(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'e1', content: [{ type: 'text', text: NOTA_DA_RESPOSTA + resposta }] }] } })).filter((e) => e.tipo === 'passo');
   assert.deepEqual(fim.map((e) => [e.rotulo, e.detalhe, e.saida]), [['Perguntei ao ZQ-B', 'quanto falta? · ZQ-B perguntou ao ZQ-C', resposta]]);
 });
 

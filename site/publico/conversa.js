@@ -3,6 +3,7 @@ import { tecnicoLigado, definirTecnico, escolhaLembrada, ehNomeCru, fontesVisive
 import { lerTabela, extrairMedia, nomeNoPainel, pedacosInline, separarFontes } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, comDecisao, duracao, falhou as passoFalhou, juntar, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
 import { PILULA, anoteiDoTurno, estadoDoCartao, fontesDoResumo, modeloDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
+import { miolo } from './projetos-comum.mjs';
 import { chamadasDoTrace, montarTrace, passosDoModelo, rotuloDaMemoria, traceParaGravar, traceValido } from './trace.mjs';
 import { abrirTrace } from './trace-janela.mjs';
 import { contaDoGrupo, ehFala, fraseViva, iconeDoPasso, linhaDeResultado, montarBloco, passoDeGente, resultadoBom, svgDoIcone, textoDasFalhas } from './bloco-trabalho.mjs';
@@ -788,7 +789,7 @@ function pintarProjeto() {
   chip.classList.toggle('arquivado', Boolean(projetoAtual) && !p);
   chip.style.removeProperty('--cor');
   if (!projetoAtual) return;
-  chip.querySelector('.cv-projeto-icone').textContent = p?.icone || '·'; chip.querySelector('.cv-projeto-nome').textContent = nome;
+  chip.querySelector('.cv-projeto-icone').innerHTML = p ? miolo(p, null) : '·'; chip.querySelector('.cv-projeto-nome').textContent = nome;
   if (p) chip.style.setProperty('--cor', p.cor);
 }
 // Botão "Projetos" do topo: liga a conversa aberta a um projeto (ou a nenhum). O contexto entra a partir da próxima mensagem.
@@ -799,7 +800,9 @@ function pintarMenuProjetos() {
     const li = elemento('li', undefined, `cv-proj-item${slug === projetoAtual ? ' atual' : ''}`);
     li.setAttribute('role', 'option');
     li.setAttribute('aria-selected', String(slug === projetoAtual));
-    li.append(elemento('span', p.icone || '·', 'cv-projeto-icone'), elemento('span', p.nome, 'cv-projeto-nome'));
+    const icone = elemento('span', slug ? undefined : p.icone, 'cv-projeto-icone');
+    if (slug) icone.innerHTML = miolo(p, null);
+    li.append(icone, elemento('span', p.nome, 'cv-projeto-nome'));
     if (p.cor) li.style.setProperty('--cor', p.cor);
     li.addEventListener('click', () => escolherProjeto(slug));
     ul.append(li);

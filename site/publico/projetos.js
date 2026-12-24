@@ -1,721 +1,752 @@
-import { idioma, locale, tx } from './idioma.mjs';
+// Projetos: a lista, o projeto aberto (sem abas) e as janelas. Quem vê o quê é do acesso-projetos.mjs.
+import { locale, tx } from './idioma.mjs';
+import { escapar as esc } from './personagens.mjs';
+import { criarJanela } from './agente-janelas.mjs';
+import { mostrarAviso } from './toast.mjs';
+import { anelHtml } from './espera.mjs';
+import { pastilhaDaConta } from './agente-form.mjs';
 import { dataDoTexto } from './fato-texto.mjs';
 import { nomeDoLogin } from './claude-code.mjs';
-import { mostrarAviso } from './toast.mjs';
-const $ = id => document.getElementById(id);
+import { seletorData } from './seletor-data.mjs';
+import { agenteVe, janelasDeAcesso, personagem, ROTA as ROTA_ACESSO } from './acesso-projetos.mjs';
+import { clara, CORES, corDe, desenhoDoNome, DESENHOS, emblema, figura, I, LOGOS, miolo, ocupar, pedir, pintarCores, svg } from './projetos-comum.mjs';
+
+const $ = (id) => document.getElementById(id);
+const main = $('conteudo');
 const EXT = ['pdf', 'docx', 'xlsx', 'pptx', 'csv', 'txt', 'md', 'png', 'jpg', 'jpeg'];
-const MAX = 20 * 1048576;
-const MAX_IMAGEM = 2 * 1048576, TIPOS_IMAGEM = ['image/png', 'image/jpeg', 'image/webp'];
-const MAX_INSTR = 20000;
-// Memória do projeto: `temMemoria` vem de /api/projetos (só o dono, com o módulo ligado); `mem` é a leitura de /memoria.
-let mem = null, aba = 'instrucoes', aberto = null, criando = null, temMemoria = false, nomeCasa = '';
-let csrf, atual = null, ocupado = false, pessoas = [], nomes = {}, skills = [], rotinas = [], contasClaude = null;
-// Imagem escolhida antes de o projeto existir: vai junto depois do Criar. `previa` é o blob: da tela.
-let imagemPendente = null, previa = null;
-function aviso(id, texto) { $(id).textContent = texto ?? ''; $(id).hidden = !texto; }
-async function resposta(r) {
-  if (r.status === 401) { location.href = '/entrar'; throw new Error(tx('Entre novamente.')); }
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.erro || tx('Não foi possível concluir. Tente de novo.'));
-  return d;
-}
-const pedir = (rota, corpo) => fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) }).then(resposta);
-const buscar = rota => fetch(rota, { cache: 'no-store' }).then(resposta);
-function el(tag, classe, texto) { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
-function h(tag, classe, ...filhos) { const e = el(tag, classe); for (const f of filhos.flat()) if (f != null && f !== false) e.append(f); return e; }
-const tamanho = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
-function travar(v) { ocupado = v; for (const b of [$('novo'), $('salvar'), $('enviar-arq'), $('arquivar'), $('arquivar-sim'), $('remover-imagem')]) b.disabled = v || !csrf; }
-// `proj-msg` só diz o que está em andamento; o "deu certo" vai no aviso (toast). Sem `ok`, quem chamou avisa depois.
-async function agir(fn, ok) {
-  if (ocupado) return null;
-  travar(true); aviso('proj-erro', null); aviso('proj-msg', tx('Salvando…'));
-  // O resultado do git (d.commit) não aparece para o dono: o aviso diz só o que aconteceu com o projeto.
-  try { const d = await fn(); aviso('proj-msg', null); if (ok) mostrarAviso(ok); return d; }
-  catch (e) { aviso('proj-msg', null); aviso('proj-erro', e.message); return null; }
-  finally { travar(false); }
-}
-function mostrar(tela) { if (tela === 'lista') { mem = null; criando = null; sincronizarPop(); } $('lista-tela').hidden = tela !== 'lista'; $('form-tela').hidden = tela !== 'form'; $('cabeca-lista').hidden = tela !== 'lista'; if (tela === 'form' && !atual) $('p-nome').focus(); }
-// Tons da paleta da Revy (revy-tokens.css) para o crachá; "Outra cor" abre o seletor do navegador.
-const AMOSTRAS = [['#FAFAFA', tx('Branco')], ['#D4D4D4', tx('Prata')], ['#A3A3A3', tx('Névoa')], ['#737373', tx('Cinza')], ['#525252', tx('Chumbo')], ['#262626', tx('Linha')], ['#0A0A0A', tx('Preto')]];
-function amostras() {
-  $('amostras').replaceChildren(...AMOSTRAS.map(([hex, nome]) => {
-    const b = el('button', 'amostra'); b.type = 'button'; b.style.setProperty('--c', hex); b.dataset.cor = hex;
-    b.setAttribute('aria-label', nome); b.title = nome;
-    b.addEventListener('click', () => { $('p-cor-hex').value = hex; $('p-cor').value = hex.toLowerCase(); cracha(); });
-    return b;
-  }));
-}
-const urlImagem = (slug, im) => im ? `/api/projetos/${encodeURIComponent(slug)}/imagem?v=${im.versao}` : null;
-function foto(src) { const i = el('img'); i.src = src; i.alt = ''; i.decoding = 'async'; return i; }
-// O crachá mostra o projeto como vai aparecer na lista enquanto a pessoa preenche.
-// A imagem, quando há, toma o lugar da letra; a cor continua sendo a do projeto.
-function cracha() {
-  const hex = /^#[0-9A-Fa-f]{6}$/.test($('p-cor-hex').value) ? $('p-cor-hex').value.toUpperCase() : '#A3A3A3';
-  const ico = $('cracha-ico'), nome = $('p-nome').value.trim();
-  const src = previa ?? (atual ? urlImagem(atual.slug, atual.imagem) : null);
-  if (src) $('cracha-letra').replaceChildren(foto(src));
-  else $('cracha-letra').textContent = nome ? [...nome][0].toUpperCase() : '?';
-  ico.classList.toggle('com-imagem', !!src);
-  ico.style.background = hex; ico.style.color = contraste(hex);
-  for (const b of $('amostras').children) b.setAttribute('aria-pressed', String(b.dataset.cor === hex));
-  const tem = !!src;
-  $('remover-imagem').hidden = !tem;
-  $('cracha-ico').setAttribute('aria-label', tem ? tx('Trocar a imagem do projeto') : tx('Pôr uma imagem no projeto'));
-}
-function limparPrevia() { if (previa) URL.revokeObjectURL(previa); previa = null; imagemPendente = null; }
-
-function contraste(hex) {
-  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? '#0A0A0A' : '#FAFAFA';
-}
-const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
-function contas(c) {
-  const itens = [
-    c.atrasados ? ['vencido', plural(c.atrasados, tx('atrasado'), tx('atrasados'))] : null,
-    c.sim ? ['sim', tx`${c.sim} ${c.sim === 1 ? tx('pede') : tx('pedem')} seu sim`] : null,
-  ].filter(Boolean);
-  return itens.length ? h('span', 'contas', itens.map(([k, t]) => h('span', 'conta ' + k, t))) : null;
-}
-function cartoes(projetos) {
-  const ul = $('cartoes'); ul.replaceChildren();
-  if (!projetos.length) ul.append(el('li', 'vazio', tx('Nenhum projeto ainda.')));
-  for (const p of projetos) {
-    const fixo = p.slug === '_casa';
-    const li = el('li'), b = el('button', 'cartao' + (fixo ? ' fixo' : '')); b.type = 'button';
-    const cor = p.cor ?? '#D4D4D4';
-    const ico = el('span', 'ico', p.imagem ? null : fixo ? '⌂' : [...p.nome][0].toUpperCase()); b.style.setProperty('--c', cor); ico.style.background = cor; ico.style.color = contraste(cor); ico.setAttribute('aria-hidden', 'true');
-    if (p.imagem) { ico.classList.add('com-imagem'); ico.append(foto(urlImagem(p.slug, p.imagem))); }
-    const n = (p.colaboradores || []).length;
-    b.append(ico, el('b', null, p.nome), el('span', 'desc', fixo ? tx('Regras e notas gerais') : p.descricao || (n ? tx`${n} ${n === 1 ? tx('pessoa') : tx('pessoas')} além do dono` : tx('Só o dono vê'))), ...[p.contagem && contas(p.contagem)].filter(Boolean));
-    b.addEventListener('click', () => abrir(p.slug));
-    li.append(b); ul.append(li);
-  }
-}
-async function lista() {
-  // A lista de skills sai junto com a dos projetos, não depois dela. Os dois da rede: a tela edita projeto em cima deles.
-  const lendoSkills = buscar('/api/skills/lista');
-  lendoSkills.catch(() => {});
-  const d = await buscar('/api/projetos');
-  csrf = d.csrf; pessoas = d.pessoas; nomes = d.nomes ?? {};
-  temMemoria = d.memoria === true; nomeCasa = d.projetos.find(p => p.slug === '_casa')?.nome ?? '';
-  contasClaude = d.contasClaude ?? null;
-  contasDoClaude();
-  try { skills = (await lendoSkills).skills ?? []; } catch { skills = []; }
-  cartoes(d.projetos); travar(false);
-}
-// Conta padrão do Claude: o campo só aparece com o módulo das contas ligado.
-function contasDoClaude() {
-  $('conta-caixa').hidden = !contasClaude;
-  if (!contasClaude) return;
-  const sem = el('option', null, tx('Sem padrão')); sem.value = '';
-  $('p-conta').replaceChildren(sem, ...contasClaude.contas.map(c => { const o = el('option', null, nomeDoLogin(c.nome)); o.value = c.nome; return o; }));
-}
-
-function colabs(marcados) {
-  $('colabs').replaceChildren(...(pessoas.length ? pessoas.map(p => {
-    const l = el('label'), c = el('input'); c.type = 'checkbox'; c.value = p; c.checked = marcados.includes(p);
-    l.append(c, document.createTextNode(nomes[p] ?? p)); return l;
-  }) : [el('span', 'ajuda', tx('Nenhuma outra pessoa cadastrada.'))]));
-}
-function skillsDoProjeto(marcados) {
-  $('skills-proj').replaceChildren(...(skills.length ? skills.map(s => {
-    const l = el('label'), c = el('input'); c.type = 'checkbox'; c.value = s.nome; c.checked = marcados.includes(s.nome);
-    if (s.descricao) l.title = s.descricao;
-    l.append(c, document.createTextNode(s.titulo || s.nome)); return l;
-  }) : [el('span', 'ajuda', tx('Nenhuma skill cadastrada.'))]));
-}
-function preencher(p) {
-  $('p-nome').value = p?.nome ?? ''; $('p-desc').value = p?.descricao ?? '';
-  const cor = p?.cor ?? '#A3A3A3'; $('p-cor').value = cor.toLowerCase(); $('p-cor-hex').value = cor.toUpperCase();
-  $('p-instr').value = p?.instrucoes ?? '';
-  colabs(p?.colaboradores ?? []);
-  skillsDoProjeto(p?.skills ?? []);
-  $('p-conta').value = p?.contaClaude ?? '';
-  limparPrevia(); fecharSugestao(); contar();
-  $('form-titulo').textContent = p ? p.nome : tx('Novo projeto');
-  $('salvar').textContent = p ? tx('Salvar alterações') : tx('Criar projeto');
-  cracha();
-  $('extras').hidden = !p;
-  $('confirma-arquivar').hidden = true; $('mais-proj-caixa').hidden = !p; abrirMais(false);
-  if (p) arquivos(p.arquivos);
-}
-function arquivos(lista) {
-  const ul = $('arquivos'); ul.replaceChildren();
-  if (!lista.length) ul.append(el('li', null, tx('Nenhum arquivo ainda.')));
-  for (const a of lista) {
-    const li = el('li'), nome = el('span', 'nome', `${a.nome} · ${tamanho(a.tamanho)}`), acoes = el('span', 'acoes');
-    const base = `/api/projetos/${atual.slug}/arquivo/${encodeURIComponent(a.nome)}`;
-    const baixar = el('a', 'botao', tx('Baixar')); baixar.href = base; baixar.setAttribute('download', a.nome);
-    const rem = el('button', null, tx('Remover')); rem.type = 'button';
-    const conf = el('span', null, tx('Remover? ')); conf.hidden = true;
-    const sim = el('button', null, tx('Sim')), nao = el('button', null, tx('Não')); sim.type = nao.type = 'button';
-    conf.append(sim, ' ', nao);
-    rem.addEventListener('click', () => { rem.hidden = true; conf.hidden = false; });
-    nao.addEventListener('click', () => { rem.hidden = false; conf.hidden = true; });
-    sim.addEventListener('click', async () => {
-      const d = await agir(() => pedir('/api/projetos/remover-arquivo', { slug: atual.slug, nome: a.nome }), tx('Arquivo removido.'));
-      if (d) recarregar(); else { rem.hidden = false; conf.hidden = true; }
-    });
-    acoes.append(baixar, rem, conf); li.append(nome, acoes); ul.append(li);
-  }
-}
-async function recarregar() { try { atual = await buscar('/api/projetos/' + atual.slug); arquivos(atual.arquivos); } catch (e) { aviso('proj-erro', e.message); } }
-async function abrir(slug) {
-  aviso('proj-erro', null); aviso('proj-msg', null);
-  rotinas = []; mem = null; aberto = null; criando = null; semAbas();
-  if (temMemoria && slug === '_casa') {
-    atual = { slug, nome: nomeCasa, casa: true };
-    try { await carregarMem(); } catch (e) { atual = null; aviso('proj-erro', e.message); return; }
-    $('form-titulo').textContent = nomeCasa; $('casa-cab').querySelector('h1').textContent = nomeCasa; $('mais-proj-caixa').hidden = true; $('confirma-arquivar').hidden = true;
-    mostrar('form'); trocarAba('memoria');
-    history.replaceState(null, '', '/projetos?projeto=' + encodeURIComponent(slug));
-    return;
-  }
-  try { atual = await buscar('/api/projetos/' + slug); } catch (e) { aviso('proj-erro', e.message); return; }
-  try { rotinas = (await buscar('/api/projetos/' + slug + '/rotinas')).rotinas ?? []; } catch { rotinas = []; }
-  if (temMemoria) { try { await carregarMem(); } catch { mem = null; } }
-  preencher(atual); mostrar('form');
-  if (mem) trocarAba(mem.pendencias.length ? 'pendencias' : 'memoria');
-  history.replaceState(null, '', '/projetos?projeto=' + encodeURIComponent(slug));
-}
-function dados() {
-  return { nome: $('p-nome').value.trim(), descricao: $('p-desc').value.trim(), icone: '', cor: $('p-cor-hex').value.trim(), colaboradores: [...$('colabs').querySelectorAll('input:checked')].map(c => c.value), skills: [...$('skills-proj').querySelectorAll('input:checked')].map(c => c.value), ...(contasClaude ? { contaClaude: $('p-conta').value || null } : {}) };
-}
-$('novo').addEventListener('click', () => { history.replaceState(null, '', '/projetos'); atual = null; mem = null; semAbas(); aviso('proj-erro', null); aviso('proj-msg', null); preencher(null); mostrar('form'); });
-$('voltar').addEventListener('click', async () => { history.replaceState(null, '', '/projetos'); aviso('proj-erro', null); aviso('proj-msg', null); mostrar('lista'); try { await lista(); } catch (e) { aviso('proj-erro', e.message); } });
-$('p-cor').addEventListener('input', () => { $('p-cor-hex').value = $('p-cor').value.toUpperCase(); cracha(); });
-$('p-cor-hex').addEventListener('input', () => { if (/^#[0-9A-Fa-f]{6}$/.test($('p-cor-hex').value)) $('p-cor').value = $('p-cor-hex').value.toLowerCase(); cracha(); });
-$('p-nome').addEventListener('input', cracha);
-amostras();
-$('form-proj').addEventListener('submit', async e => {
-  e.preventDefault();
-  if (atual) {
-    const d = await agir(() => pedir('/api/projetos/salvar', { slug: atual.slug, ...dados(), instrucoes: $('p-instr').value }), tx('Projeto salvo.'));
-    if (d) { atual = { ...atual, ...dados(), instrucoes: $('p-instr').value }; $('form-titulo').textContent = atual.nome; }
-  } else {
-    const pendente = imagemPendente;
-    const d = await agir(() => pedir('/api/projetos/criar', { ...dados(), instrucoes: $('p-instr').value }));
-    if (d) {
-      let msg = tx('Projeto criado.'), falhou = null;
-      // O projeto já existe; se a imagem falhar, ele fica sem ela e o aviso diz o porquê.
-      if (pendente) try { await enviarImagem(d.slug, pendente); msg = tx('Projeto criado com a imagem.'); } catch (e) { falhou = tx`O projeto foi criado, mas a imagem não: ${e.message}`; }
-      await abrir(d.slug); if (falhou) aviso('proj-erro', falhou); else mostrarAviso(msg);
-    }
-  }
-});
-// O aviso descreve o que removerProjeto (ops/empresa/projetos.mjs) faz de fato: move a pasta inteira para
-// Archives/projetos/, passa a linha do índice para Encerrados e não mexe em config/crons.json, então
-// as rotinas do projeto ficam cadastradas e falham ("projeto não encontrado") a cada horário.
-function efeitosDoArquivo(p) {
-  const n = rotinas.length, col = p.colaboradores ?? [];
-  const itens = [
-    tx`A pasta Projects/${p.slug}/ vai inteira para Archives/projetos/${p.slug}/: instruções, memória, arquivos e imagem. Nada é apagado.`,
-    tx('O projeto sai desta lista e, no índice de projetos, passa de Ativos para Encerrados. Conversas novas neste projeto deixam de abrir.'),
-    n ? tx`${n === 1 ? tx('A rotina deste projeto continua cadastrada') : tx`As ${n} rotinas deste projeto continuam cadastradas`}, mas ${n === 1 ? 'para' : 'param'} de rodar: cada horário vira uma falha "projeto não encontrado". Apague-${n === 1 ? 'a' : 'as'} em Rotinas antes, se não quiser esses avisos.` : tx('O projeto não tem rotinas, então nenhuma tarefa agendada é afetada.'),
-    col.length ? tx`Quem vê continua igual: além do dono, ${col.join(', ')} ainda ${col.length === 1 ? tx('lê') : tx('leem')} a pasta arquivada pelo agente.` : tx('Só o dono continua com acesso à pasta arquivada.'),
-    tx`Não há botão para desfazer. Para voltar, alguém precisa mover a pasta de Archives/projetos/${p.slug}/ de volta para Projects/ e a linha do índice de Encerrados para Ativos.`,
-  ];
-  return itens.map(t => el('li', null, t));
-}
-function confirmarArquivo(abrir) {
-  $('confirma-arquivar').hidden = !abrir; abrirMais(false);
-  if (!abrir) { $('mais-proj').focus(); return; }
-  $('arquivar-titulo').textContent = tx`Você vai arquivar ${atual.nome}.`;
-  $('arquivar-sim').textContent = tx`Arquivar ${atual.nome}`;
-  $('arquivar-efeitos').replaceChildren(...efeitosDoArquivo(atual));
-  $('confirma-arquivar').focus();
-}
-// Arquivar fica guardado no menu "⋯" ao lado do caminho: é raro e não tem volta.
-function abrirMais(aberto) { $('mais-menu').hidden = !aberto; $('mais-proj').setAttribute('aria-expanded', String(aberto)); if (aberto) $('arquivar').focus(); }
-$('mais-proj').addEventListener('click', () => abrirMais($('mais-menu').hidden));
-$('mais-menu').addEventListener('keydown', e => { if (e.key === 'Escape') { abrirMais(false); $('mais-proj').focus(); } });
-document.addEventListener('click', e => { if (!$('mais-menu').hidden && !e.target.closest('.mais-proj')) abrirMais(false); });
-$('arquivar').addEventListener('click', () => confirmarArquivo(true));
-$('arquivar-nao').addEventListener('click', () => confirmarArquivo(false));
-$('confirma-arquivar').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); confirmarArquivo(false); } });
-$('arquivar-sim').addEventListener('click', async () => {
-  const nome = atual.nome;
-  const d = await agir(() => pedir('/api/projetos/remover', { slug: atual.slug }));
-  if (d) { atual = null; mostrar('lista'); try { await lista(); } catch (e) { aviso('proj-erro', e.message); } mostrarAviso(`${nome} arquivado.`, { ms: 4000 }); }
-  else confirmarArquivo(false);
-});
-
-// Imagem do projeto. Projeto já criado: envia na hora. Projeto novo: guarda e envia depois do Criar.
-function conferirImagem(a) {
-  if (!TIPOS_IMAGEM.includes(a.type)) return tx('Use uma imagem png, jpg ou webp.');
-  if (a.size > MAX_IMAGEM) return tx('Imagem acima de 2 MB. Reduza e tente de novo.');
-  return null;
-}
-async function enviarImagem(slug, a) {
-  const d = await pedir('/api/projetos/imagem', { slug, base64: await ler(a) });
-  if (atual?.slug === slug) atual = { ...atual, imagem: d.imagem };
-  return d;
-}
-async function escolherImagem(a) {
-  if (!a) return;
-  const ruim = conferirImagem(a);
-  if (ruim) { aviso('proj-msg', null); aviso('proj-erro', ruim); return; }
-  if (!atual) {
-    limparPrevia(); imagemPendente = a; previa = URL.createObjectURL(a); cracha();
-    aviso('proj-erro', null); mostrarAviso(tx('Imagem pronta. Ela vai junto quando você criar o projeto.'), { ms: 4000 });
-    return;
-  }
-  const d = await agir(() => enviarImagem(atual.slug, a), tx('Imagem do projeto salva.'));
-  if (d) cracha();
-}
-$('cracha-ico').addEventListener('click', () => $('p-imagem').click());
-// Arrastar a imagem até o crachá faz o mesmo que clicar nele.
-const crachaIco = $('cracha-ico');
-for (const t of ['dragenter', 'dragover']) crachaIco.addEventListener(t, e => { e.preventDefault(); crachaIco.classList.add('sobre'); });
-for (const t of ['dragleave', 'drop']) crachaIco.addEventListener(t, () => crachaIco.classList.remove('sobre'));
-crachaIco.addEventListener('drop', e => { e.preventDefault(); escolherImagem(e.dataTransfer.files[0]); });
-$('p-imagem').addEventListener('change', () => { const a = $('p-imagem').files[0]; $('p-imagem').value = ''; escolherImagem(a); });
-$('remover-imagem').addEventListener('click', async () => {
-  if (!atual) { limparPrevia(); cracha(); mostrarAviso(tx('Imagem retirada.')); return; }
-  const d = await agir(() => pedir('/api/projetos/remover-imagem', { slug: atual.slug }), tx('Imagem tirada.'));
-  if (d) { atual = { ...atual, imagem: null }; cracha(); $('cracha-ico').focus(); }
-});
-
-// Contador das instruções: o teto do servidor é 20.000 caracteres.
-function contar() {
-  const n = $('p-instr').value.length;
-  $('instr-conta').textContent = `${n.toLocaleString(locale)} / ${MAX_INSTR.toLocaleString(locale)}`;
-  $('instr-conta').classList.toggle('perto', n > MAX_INSTR * 0.9);
-}
-$('p-instr').addEventListener('input', contar);
-
-// "Melhorar com IA": o texto sugerido aparece ao lado e só troca o campo se a pessoa aceitar.
-// Depois de usar, o "Desfazer" devolve o texto de antes (o Ctrl+Z do navegador não pega troca por código).
-let sugerido = null, anterior = null, melhorando = false;
-function avisoMelhorar(texto, erro = false) { aviso('melhorar-msg', texto); $('melhorar-msg').classList.toggle('erro', erro); }
-function fecharSugestao() { sugerido = null; anterior = null; $('sugestao').hidden = true; avisoMelhorar(null); }
-$('melhorar').addEventListener('click', async () => {
-  if (melhorando) return;
-  const texto = $('p-instr').value;
-  if (!texto.trim()) { avisoMelhorar(tx('Escreva as instruções primeiro; a IA melhora o que já está ali.'), true); $('p-instr').focus(); return; }
-  melhorando = true; fecharSugestao();
-  const b = $('melhorar'); b.disabled = true; b.setAttribute('aria-busy', 'true'); b.querySelector('span').textContent = tx('Melhorando…');
-  $('p-instr').readOnly = true;
-  avisoMelhorar(tx('A IA está reescrevendo. Pode levar até um minuto.'));
-  try {
-    const d = await pedir('/api/projetos/melhorar', { texto });
-    if (d.texto.trim() === texto.trim()) { avisoMelhorar(tx('A IA não sugeriu mudanças.')); return; }
-    sugerido = d.texto; avisoMelhorar(null);
-    $('sugestao-texto').textContent = sugerido; $('sugestao').hidden = false;
-    $('sugestao-usar').textContent = tx('Usar este texto');
-    $('sugestao-texto').focus();
-  } catch (e) { avisoMelhorar(e.message, true); }
-  finally { melhorando = false; b.disabled = false; b.removeAttribute('aria-busy'); b.querySelector('span').textContent = tx('Melhorar com IA'); $('p-instr').readOnly = false; }
-});
-$('sugestao-usar').addEventListener('click', () => {
-  if (sugerido === null) return;
-  anterior = $('p-instr').value; $('p-instr').value = sugerido; sugerido = null; contar();
-  $('sugestao').hidden = true;
-  aviso('melhorar-msg', null);
-  const m = $('melhorar-msg'); m.classList.remove('erro'); m.replaceChildren(tx('Texto trocado. Salve para gravar. '));
-  const desfazer = el('button', 'text-button', tx('Desfazer')); desfazer.type = 'button';
-  desfazer.addEventListener('click', () => { if (anterior === null) return; $('p-instr').value = anterior; anterior = null; contar(); avisoMelhorar(tx('Voltou o texto de antes.')); $('p-instr').focus(); });
-  m.append(desfazer); m.hidden = false;
-  $('p-instr').focus();
-});
-$('sugestao-descartar').addEventListener('click', () => { fecharSugestao(); avisoMelhorar(tx('Sugestão descartada. O texto continua o seu.')); $('melhorar').focus(); });
-
-function ler(arquivo) {
-  return new Promise((ok, falha) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => falha(new Error(tx('Não foi possível ler o arquivo.'))); r.readAsDataURL(arquivo); });
-}
-async function enviar(a) {
-  if (!a || !atual) return;
-  const ext = a.name.includes('.') ? a.name.split('.').pop().toLowerCase() : '';
-  if (!EXT.includes(ext)) { aviso('proj-msg', null); aviso('proj-erro', tx`Formato .${ext || '?'} não aceito. Use ${EXT.join(', ')}.`); return; }
-  if (a.size > MAX) { aviso('proj-msg', null); aviso('proj-erro', tx('Arquivo acima de 20 MB.')); return; }
-  const d = await agir(async () => { aviso('proj-msg', tx`Enviando ${a.name}…`); return pedir('/api/projetos/arquivo', { slug: atual.slug, nome: a.name, base64: await ler(a) }); }, tx('Arquivo enviado.'));
-  if (d) recarregar();
-}
-$('enviar-arq').addEventListener('click', () => $('arq').click());
-$('arq').addEventListener('change', () => { const a = $('arq').files[0]; $('arq').value = ''; enviar(a); });
-const alvo = $('soltar');
-alvo.addEventListener('dragover', e => { e.preventDefault(); alvo.classList.add('sobre'); });
-alvo.addEventListener('dragleave', () => alvo.classList.remove('sobre'));
-alvo.addEventListener('drop', e => { e.preventDefault(); alvo.classList.remove('sobre'); enviar(e.dataTransfer.files[0]); });
-// ---- Memória e Pendências (peça 5): só com memoria na lista de projetos e quando /api/projetos/<slug>/memoria responde;
-// desligado, a página não pede nada novo e é a de antes.
+const MAX = 20 * 1048576, MAX_IMAGEM = 2 * 1048576, TIPOS_IMAGEM = ['image/png', 'image/jpeg', 'image/webp'];
+const MAX_INSTR = 20000, CASA = '_casa';
+const COM_DATA = ['prazo', 'pendência'];
 const ROT = { 'responsável': tx('Responsável'), etapa: tx('Etapa'), prazo: tx('Prazo'), 'pendência': tx('Pendência'), 'decisão': tx('Decisão'), contato: tx('Contato'), contrato: tx('Contrato'), regra: tx('Regra'), nota: tx('Nota') };
-const DO_CLIENTE = ['contato', 'contrato'], COM_DATA = ['prazo', 'pendência'];
-const CRIAVEIS = ['decisão', 'pendência', 'prazo', 'contato', 'contrato', 'responsável', 'etapa'];
-const MESES = [tx('jan'), tx('fev'), tx('mar'), tx('abr'), tx('mai'), tx('jun'), tx('jul'), tx('ago'), tx('set'), tx('out'), tx('nov'), tx('dez')];
-const curta = s => { const d = new Date(s + 'T12:00:00'); return `${d.getDate()} ${MESES[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''}`; };
-const vivos = lista => (lista ?? []).filter(f => !f.substituido && !f.resolvido);
-const atrasado = f => f.situacao.classe === 'atrasado';
-async function carregarMem() { const d = await buscar(`/api/projetos/${encodeURIComponent(atual.slug)}/memoria`); csrf = d.csrf ?? csrf; mem = d; }
-async function recarregarMem() { try { await carregarMem(); } catch (e) { aviso('proj-erro', e.message); } pintar(); }
-// Mexer no fato: o servidor devolve 409 se a linha mudou; de qualquer jeito a aba é relida.
-async function mexer(fn, ok) { const d = await agir(fn, ok); await recarregarMem(); return d; }
-const mini = (rotulo, fn, principal) => { const b = h('button', 'mini' + (principal ? ' principal' : ''), rotulo); b.type = 'button'; b.addEventListener('click', fn); return b; };
+const EXEMPLO = { 'responsável': tx('Quem responde pelo projeto'), etapa: tx('Em que etapa o projeto está'), 'decisão': tx('O que foi decidido'), contato: tx('Nome, telefone ou e-mail'), contrato: tx('O que vale no contrato') };
 
-function situacaoDe(f) {
-  const { classe, dias } = f.situacao;
-  if (classe === 'atrasado') return ['atrasado', tx`atrasado ${plural(-dias, tx('dia'), tx('dias'))}`];
-  if (classe === 'visto') return ['visto', tx`visto em ${curta(f.data)}`];
-  return [classe, dias === 0 ? tx('é hoje') : tx`até ${curta(f.ate)}${dias <= 30 ? tx`, faltam ${plural(dias, tx('dia'), tx('dias'))}` : ''}`];
-}
-const quandoEl = f => { const [c, t] = situacaoDe(f); return h('span', 'quando-fato ' + c, t); };
-function fonteEl(f) {
-  if (f.fonte === 'você') return h('span', 'estado nao', tx`você, ${curta(f.data)}`);
-  const t = f.fonte ?? (f.autor ? `via ${f.autor}` : null);
-  if (!t) return null;
-  if (!/^https:\/\//.test(f.link ?? '')) return h('span', 'fonte', `${t}, ${curta(f.data)}`);
-  const a = h('a', null, t); a.href = f.link; a.target = '_blank'; a.rel = 'noopener noreferrer';
-  return h('span', 'fonte', a, `, ${curta(f.data)}`);
-}
-const seloEl = f => f.conferido || f.fonte === 'você' ? null : h('span', 'estado nao', tx('não conferido'));
-const acharFato = (caminho, linha) => [...(mem.fatos ?? []), ...(mem.cliente?.fatos ?? [])].find(f => f.caminho === caminho && f.linha === linha);
+// D: a lista (/api/projetos). acesso: null enquanto lê, 'sem' para quem não é o dono, ou a lista de agentes.
+let D = null, csrf = '', acesso = null, skills = [];
+let V = { slug: null }, P = null, M = null, conversas = null, rotinas = [], nasceu = null;
+// Apagado na tela e esperando o aviso sair para gravar (o Desfazer).
+const escondidos = new Set();
+let gravando = 0;
 
-function acaoFato(f, acao) {
-  const ok = { conferir: tx('Conferido.'), resolver: f.tipo === 'prazo' ? tx('Prazo entregue.') : tx('Pendência resolvida.'), adiar: tx('Adiado em uma semana.'), apagar: tx('Fato apagado.') }[acao];
-  return mexer(() => pedir('/api/projetos/fato-acao', { slug: atual.slug, caminho: f.caminho, linha: f.linha, acao }), ok);
-}
-function botoesDe(f) {
-  if (f.substituido || f.resolvido) return [];
-  const comData = COM_DATA.includes(f.tipo);
-  const apagar = mini(tx('Apagar'), () => acaoFato(f, 'apagar')); apagar.classList.add('discreto');
-  return [
-    ...(!f.conferido ? [mini(tx('Conferir'), () => acaoFato(f, 'conferir'))] : []),
-    ...(comData ? [mini(f.tipo === 'prazo' ? tx('Entregue') : tx('Resolvida'), () => acaoFato(f, 'resolver'), atrasado(f))] : []),
-    ...(comData && f.ate ? [mini(tx('Adiar 1 semana'), () => acaoFato(f, 'adiar'))] : []),
-    apagar,
-  ];
-}
-function linhaFato(f) {
-  return h('li', 'fato' + (atrasado(f) ? ' pede' : ''), h('div', null, h('div', 'texto', f.texto), h('div', 'meta', fonteEl(f), seloEl(f))), quandoEl(f), h('div', 'botoes', botoesDe(f)));
-}
-
-// Novo fato: uma linha; o tipo e a data saem do texto ("até 15/12") e as pílulas trocam o tipo.
-function adivinharTipo(texto) {
-  if (/\baté\s+\d{1,2}\/\d{1,2}/i.test(texto)) return 'prazo';
-  if (/@|\(\d{2}\)|\bcontato\b|telefone/i.test(texto)) return 'contato';
-  if (/\b(esperando|aguardando|falta|pendente)\b/i.test(texto)) return 'pendência';
-  if (/\bcontrato\b/i.test(texto)) return 'contrato';
-  return null;
-}
-// Seletor de data do painel, no lugar do calendário do navegador. O botão guarda AAAA-MM-DD em .value e
-// dispara "input" ao mudar. O calendário flutua colado ao campo, sem empurrar o formulário: abre para baixo,
-// ou para cima se não couber, e fecha ao clicar fora.
-const MESES_CAL = [tx('janeiro'), tx('fevereiro'), tx('março'), tx('abril'), tx('maio'), tx('junho'), tx('julho'), tx('agosto'), tx('setembro'), tx('outubro'), tx('novembro'), tx('dezembro')];
-const isoDe = (a, m, d) => `${a}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-const porExtenso = iso => { const [a, m, d] = iso.split('-').map(Number); return tx`${d} de ${MESES_CAL[m - 1]} de ${a}`; };
-function seletorData() {
-  const agora = new Date(), hoje = isoDe(agora.getFullYear(), agora.getMonth(), agora.getDate());
-  let valor = '', ano = agora.getFullYear(), mes = agora.getMonth(), foco = null;
-  const texto = h('span', 'pop-data-texto'), botao = h('button', 'pop-entrada pop-data', texto);
-  botao.type = 'button'; botao.setAttribute('aria-expanded', 'false');
-  const titulo = h('span', 'cal-mes'); titulo.setAttribute('aria-live', 'polite');
-  const seta = (rotulo, passo, d) => {
-    const b = h('button', 'cal-seta'); b.type = 'button'; b.setAttribute('aria-label', rotulo);
-    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-    b.addEventListener('click', () => irPara(ano, mes + passo));
-    return b;
-  };
-  const dias = h('div', 'cal-dias');
-  const semana = h('div', 'cal-semana', ...[tx('dom'), tx('seg'), tx('ter'), tx('qua'), tx('qui'), tx('sex'), tx('sáb')].map(s => h('span', null, s)));
-  const limpar = h('button', 'cal-pe', tx('Limpar')), botaoHoje = h('button', 'cal-pe', tx('Hoje'));
-  limpar.type = botaoHoje.type = 'button';
-  limpar.addEventListener('click', () => escolher(''));
-  botaoHoje.addEventListener('click', () => escolher(hoje));
-  const cal = h('div', 'cal', h('div', 'cal-cabeca', titulo, seta(tx('Mês anterior'), -1, 'm15 6-6 6 6 6'), seta(tx('Próximo mês'), 1, 'm9 6 6 6-6 6')), semana, dias, h('div', 'cal-rodape', limpar, botaoHoje));
-  cal.setAttribute('role', 'group'); cal.setAttribute('aria-label', tx('Calendário')); cal.hidden = true;
-  const mostrarTexto = () => { texto.textContent = valor ? porExtenso(valor) : tx('Escolher data'); texto.classList.toggle('vazio', !valor); };
-  function irPara(a, m, focar) {
-    const d = new Date(a, m, 1); ano = d.getFullYear(); mes = d.getMonth();
-    titulo.textContent = idioma === 'en' ? `${MESES_CAL[mes]} ${ano}` : `${MESES_CAL[mes]} de ${ano}`;
-    const inicio = new Date(ano, mes, 1 - d.getDay());
-    const alvo = focar ?? (valor.startsWith(isoDe(ano, mes, 1).slice(0, 7)) ? valor : hoje.startsWith(isoDe(ano, mes, 1).slice(0, 7)) ? hoje : isoDe(ano, mes, 1));
-    dias.replaceChildren(...Array.from({ length: Math.ceil((d.getDay() + new Date(ano, mes + 1, 0).getDate()) / 7) * 7 }, (_, i) => {
-      const x = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + i), iso = isoDe(x.getFullYear(), x.getMonth(), x.getDate());
-      const b = h('button', 'cal-dia' + (x.getMonth() !== mes ? ' fora' : ''), String(x.getDate()));
-      b.type = 'button'; b.dataset.iso = iso; b.tabIndex = iso === alvo ? 0 : -1; b.setAttribute('aria-label', porExtenso(iso));
-      if (iso === valor) b.setAttribute('aria-pressed', 'true');
-      if (iso === hoje) b.setAttribute('aria-current', 'date');
-      b.addEventListener('click', () => escolher(iso));
-      return b;
-    }));
-    foco = alvo;
-    if (focar) dias.querySelector(`[data-iso="${alvo}"]`)?.focus();
-  }
-  function abrir(aberto) {
-    cal.hidden = !aberto; botao.setAttribute('aria-expanded', String(aberto));
-    if (!aberto) { document.removeEventListener('pointerdown', clicouFora, true); window.removeEventListener('resize', posicionar); return; }
-    const base = (valor || hoje).split('-').map(Number); irPara(base[0], base[1] - 1);
-    posicionar();
-    document.addEventListener('pointerdown', clicouFora, true); window.addEventListener('resize', posicionar);
-    dias.querySelector('[tabindex="0"]')?.focus();
-  }
-  function posicionar() {
-    const b = botao.getBoundingClientRect(), altura = cal.offsetHeight, largura = cal.offsetWidth, folga = 8;
-    const cabeAbaixo = b.bottom + 6 + altura <= innerHeight - folga, cabeAcima = b.top - 6 - altura >= folga;
-    const topo = cabeAbaixo || !cabeAcima ? Math.min(b.bottom + 6, innerHeight - altura - folga) : b.top - 6 - altura;
-    cal.style.top = Math.max(folga, topo) + 'px';
-    cal.style.left = Math.max(folga, Math.min(b.left, innerWidth - largura - folga)) + 'px';
-  }
-  function clicouFora(e) { if (!cal.contains(e.target) && !botao.contains(e.target)) abrir(false); }
-  function escolher(iso) { botao.value = iso; botao.dispatchEvent(new Event('input', { bubbles: true })); abrir(false); botao.focus(); }
-  botao.addEventListener('click', () => abrir(cal.hidden));
-  dias.addEventListener('keydown', e => {
-    const passo = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
-    if (!passo) return;
-    e.preventDefault();
-    const [a, m, d] = foco.split('-').map(Number), x = new Date(a, m - 1, d + passo);
-    irPara(x.getFullYear(), x.getMonth(), isoDe(x.getFullYear(), x.getMonth(), x.getDate()));
-  });
-  // Esc fecha só o calendário; o pop-up continua aberto.
-  cal.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); abrir(false); botao.focus(); } });
-  Object.defineProperty(botao, 'value', { get: () => valor, set: v => { valor = v || ''; mostrarTexto(); } });
-  mostrarTexto();
-  return { botao, cal };
-}
-// O que perguntar em cada tipo, em vez de um campo genérico.
-const PERGUNTA = {
-  'responsável': [tx('Quem responde pelo projeto'), tx('Nome da pessoa')],
-  etapa: [tx('Em que etapa o projeto está'), tx('Ex.: Projeto legal')],
-  prazo: [tx('O que precisa ser entregue'), tx('Ex.: Projeto executivo')],
-  'pendência': [tx('O que está faltando'), tx('Ex.: Medidas do terreno')],
-  'decisão': [tx('O que foi decidido'), tx('Ex.: Piso em porcelanato')],
-  contato: [tx('Contato do cliente'), tx('Nome, telefone ou e-mail')],
-  contrato: [tx('O que vale no contrato'), tx('Ex.: Assinado em março, 3 parcelas')],
-  regra: [tx('Regra'), tx('Ex.: Resumo para o cliente sai às sextas')],
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+const tamanho = (n) => (n >= 1048576 ? `${(n / 1048576).toLocaleString(locale, { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const post = (rota, corpo, extra) => pedir(rota, { corpo, csrf, ...extra });
+const urlProjeto = (slug) => `/api/projetos/${encodeURIComponent(slug)}`;
+const ico = (a, i, nome, classe = '', extra = '') => `<button type="button" class="cf-ico ${classe}" data-a="${a}" aria-label="${esc(nome)}" title="${esc(nome)}"${extra}>${svg(I[i])}</button>`;
+const bt = (a, dentro, classe = '', extra = '') => `<button type="button" class="cf-bt ${classe}" data-a="${a}"${extra}>${dentro}</button>`;
+const rosto = (a, t) => `<span class="rosto tom-${personagem(a)}" data-t="${t}"><img src="/personagens/${personagem(a)}-rosto.png" alt="" width="${t}" height="${t}"></span>`;
+const folha = (nome) => {
+  const e = nome.split('.').pop().toLowerCase(), r = { jpeg: 'jpg' }[e] ?? e;
+  return `<svg class="folha f-${esc(r)}" viewBox="0 0 30 36" aria-hidden="true"><path class="p" d="M4 0h16l10 10v22a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4Z"/><path class="d" d="M20 0v6a4 4 0 0 0 4 4h6Z"/><text x="15" y="27" text-anchor="middle">${esc(r.toUpperCase())}</text></svg>`;
 };
-// Pop-up de novo fato: uma tela só. Vindo de "+ adicionar" o tipo já está escolhido e as pílulas nem aparecem.
-function formNovo({ tipos, tipoInicial, textoInicial, nomeProjeto, nomeCliente, aoCriar, aoFechar }) {
-  let tipo = tipoInicial ?? tipos?.[0] ?? 'regra', tocou = !!tipoInicial;
-  const regra = !tipos, escolhe = tipos && !tipoInicial;
-  const titulo = h('h2', 'pop-titulo', regra ? tx('Nova regra da casa') : tipoInicial ? tx`Adicionar ${ROT[tipoInicial].toLowerCase()}` : tx('Novo fato'));
-  titulo.id = 'pop-titulo';
-  const destino = h('p', 'pop-destino');
-  const rotulo = h('span', 'pop-rotulo');
-  const campo = h('input', 'pop-entrada'); campo.type = 'text'; campo.autocomplete = 'off'; campo.maxLength = 500; if (textoInicial) campo.value = textoInicial;
-  const { botao: data, cal } = seletorData();
-  const rotuloData = h('span', 'pop-rotulo'); rotuloData.id = 'pop-rotulo-data'; data.setAttribute('aria-labelledby', 'pop-rotulo-data pop-data-valor');
-  const caixaData = h('div', 'pop-campo', rotuloData, data, cal); data.firstChild.id = 'pop-data-valor';
-  const erroEl = h('p', 'pop-erro'); erroEl.setAttribute('role', 'alert'); erroEl.hidden = true;
-  const botoes = escolhe ? tipos.map(t => { const b = h('button', null, ROT[t]); b.type = 'button'; b.setAttribute('role', 'radio'); b.addEventListener('click', () => { tipo = t; tocou = true; atualizar(); campo.focus(); }); b.dataset.tipo = t; return b; }) : [];
-  const pilulas = escolhe ? h('div', 'pop-tipos', ...botoes) : null;
-  if (pilulas) { pilulas.setAttribute('role', 'radiogroup'); pilulas.setAttribute('aria-label', tx('Tipo')); }
-  // Contrato pode levar o arquivo: vai para os arquivos do projeto e o fato cita o nome.
-  let anexo = null;
-  const entradaArq = h('input'); entradaArq.type = 'file'; entradaArq.hidden = true; entradaArq.accept = EXT.map(e => '.' + e).join(',');
-  const nomeArq = h('span', 'pop-anexo-nome'), tirarArq = h('button', 'cal-pe', tx('Tirar')), pegarArq = h('button', 'pop-anexar', tx('Arraste o contrato aqui ou clique para escolher'));
-  tirarArq.type = pegarArq.type = 'button';
-  const caixaAnexo = h('div', 'pop-anexo', entradaArq, pegarArq, nomeArq, tirarArq);
-  const pintarAnexo = () => { nomeArq.textContent = anexo?.name ?? ''; nomeArq.hidden = tirarArq.hidden = !anexo; pegarArq.hidden = !!anexo; };
-  pegarArq.addEventListener('click', () => entradaArq.click());
-  tirarArq.addEventListener('click', () => { anexo = null; pintarAnexo(); pegarArq.focus(); });
-  const aceitarArq = f => {
-    limparErro(); if (!f) return;
-    const ext = f.name.includes('.') ? f.name.split('.').pop().toLowerCase() : '';
-    if (!EXT.includes(ext)) return mostrarErro(tx`Formato .${ext || '?'} não aceito. Use ${EXT.join(', ')}.`);
-    if (f.size > MAX) return mostrarErro(tx('Arquivo acima de 20 MB.'));
-    anexo = f; pintarAnexo();
-  };
-  entradaArq.addEventListener('change', () => { const f = entradaArq.files[0]; entradaArq.value = ''; aceitarArq(f); });
-  // Vale soltar em qualquer ponto do pop-up. Em "Novo fato", soltar um arquivo já escolhe Contrato.
-  const aceitaSoltar = () => tipo === 'contrato' || (escolhe && tipos.includes('contrato'));
-  const enviar = h('button', 'pop-enviar'); enviar.type = 'submit';
-  const cancelar = h('button', 'pop-cancelar', tx('Cancelar')); cancelar.type = 'button'; cancelar.addEventListener('click', aoFechar);
-  function atualizar() {
-    const [pergunta, exemplo] = PERGUNTA[tipo];
-    rotulo.textContent = pergunta; campo.placeholder = exemplo;
-    for (const b of botoes) b.setAttribute('aria-checked', String(b.dataset.tipo === tipo));
-    caixaData.hidden = !COM_DATA.includes(tipo);
-    caixaAnexo.hidden = tipo !== 'contrato';
-    rotuloData.textContent = tipo === 'prazo' ? tx('Até quando') : tx('Até quando (opcional)');
-    destino.textContent = DO_CLIENTE.includes(tipo) && nomeCliente ? tx`Vai para a ficha de ${nomeCliente}` : nomeProjeto;
-    enviar.textContent = regra ? tx('Adicionar regra') : tx`Adicionar ${ROT[tipo].toLowerCase()}`;
-  }
-  const limparErro = () => { erroEl.hidden = true; campo.removeAttribute('aria-invalid'); data.removeAttribute('aria-invalid'); };
-  const mostrarErro = (texto, alvo) => { erroEl.textContent = texto; erroEl.hidden = false; if (alvo) { alvo.setAttribute('aria-invalid', 'true'); alvo.focus(); } };
-  campo.addEventListener('input', () => {
-    limparErro();
-    if (escolhe && !tocou) { const t = adivinharTipo(campo.value); if (t && tipos.includes(t) && t !== tipo) { tipo = t; atualizar(); } }
-    const d = dataDoTexto(campo.value); if (d) data.value = d;
-  });
-  data.addEventListener('input', limparErro);
-  const form = h('form', 'pop-form', h('div', 'pop-cabeca', titulo, destino), pilulas, h('label', 'pop-campo', rotulo, campo), caixaData, caixaAnexo, erroEl, h('div', 'pop-acoes', cancelar, enviar));
-  form.addEventListener('submit', async e => {
-    e.preventDefault();
-    const texto = campo.value.trim().replace(/\s*\baté\s+\d{1,2}\/\d{1,2}\b/i, '');
-    const comAnexo = tipo === 'contrato' ? anexo : null;
-    if (!texto && !comAnexo) return mostrarErro(tx('Preencha este campo para adicionar.'), campo);
-    if (tipo === 'prazo' && !data.value) return mostrarErro(tx('Escolha a data do prazo.'), data);
-    enviar.disabled = true;
-    try { await aoCriar({ tipo, texto, ate: COM_DATA.includes(tipo) ? data.value || undefined : undefined, anexo: comAnexo }, mostrarErro); } finally { enviar.disabled = false; }
-  });
-  form.addEventListener('dragover', e => { if (!aceitaSoltar()) return; e.preventDefault(); form.classList.add('soltando'); });
-  form.addEventListener('dragleave', e => { if (!form.contains(e.relatedTarget)) form.classList.remove('soltando'); });
-  form.addEventListener('drop', e => {
-    form.classList.remove('soltando');
-    if (!aceitaSoltar()) return;
-    e.preventDefault(); tipo = 'contrato'; tocou = true; atualizar(); aceitarArq(e.dataTransfer.files[0]);
-  });
-  pintarAnexo(); atualizar();
-  return { form, campo };
-}
-let enviadoDe = null;
-function formDoProjeto() {
-  const c = mem.cliente, casa = atual.casa;
-  return formNovo({
-    tipos: casa ? null : CRIAVEIS.filter(t => c || !DO_CLIENTE.includes(t)), tipoInicial: criando.tipo, textoInicial: criando.texto, nomeProjeto: atual.nome, nomeCliente: c?.nome,
-    aoCriar: async ({ anexo, ...d }, mostrarErro) => {
-      const ok = await mexer(async () => {
-        // Se o arquivo subiu e o fato falhou, tentar de novo não reenvia (daria "já existe").
-        if (anexo && enviadoDe?.arquivo !== anexo) enviadoDe = { arquivo: anexo, nome: (await pedir('/api/projetos/arquivo', { slug: atual.slug, nome: anexo.name, base64: await ler(anexo) })).nome };
-        const citado = anexo ? enviadoDe.nome : null;
-        const texto = citado ? (d.texto ? `${d.texto} (arquivo: ${citado})` : tx`Contrato: ${citado}`) : d.texto;
-        return pedir('/api/projetos/fato', { slug: atual.slug, ...d, texto });
-      }, casa ? tx('Regra adicionada.') : tx('Fato adicionado.'));
-      if (ok && anexo) { const p = await buscar(`/api/projetos/${encodeURIComponent(atual.slug)}`); atual.arquivos = p.arquivos; arquivos(p.arquivos); }
-      if (ok) { criando = null; pintar(); } else mostrarErro($('proj-erro').textContent || tx('Não foi possível adicionar. Tente de novo.'));
-    },
-    aoFechar: () => { criando = null; pintar(); },
-  });
-}
-// O pop-up vive fora do painel que pintar() redesenha, para não perder o que a pessoa digitou.
-let popNovo = null;
-function sincronizarPop() {
-  // Fecha na hora: o evento close do navegador pode atrasar e chegar depois de um novo clique.
-  if (!criando && popNovo) { const velho = popNovo; popNovo = null; velho.close(); velho.remove(); }
-  if (!criando || popNovo) return;
-  const { form, campo } = formDoProjeto();
-  const d = h('dialog', 'pop-novo', form); d.setAttribute('aria-labelledby', 'pop-titulo');
-  const fechar = () => { if (popNovo === d) { criando = null; pintar(); } };
-  d.addEventListener('click', e => { if (e.target === d) fechar(); });
-  d.addEventListener('close', fechar); // Esc
-  document.body.append(d); popNovo = d; d.showModal(); campo.focus();
-}
-function botaoNovo(rotulo) {
-  const b = mini('', () => { criando = {}; pintar(); });
-  b.classList.add('novo-botao'); b.setAttribute('aria-haspopup', 'dialog');
-  const mais = h('span', null, '+'); mais.setAttribute('aria-hidden', 'true'); b.append(mais, rotulo);
-  return b;
+// A CSP barra style="": os tamanhos vão em data-t e entram pelo CSSOM, como as cores.
+function vestir(raiz) {
+  pintarCores(raiz);
+  for (const e of raiz.querySelectorAll('[data-t]')) e.style.setProperty('--t', `${e.dataset.t}px`);
 }
 
-// Resumo: uma linha por item, rótulo e valor; clicar abre o histórico, vazio abre o Novo fato.
-function linhaResumo(tipo, rotulo, valor) {
-  const b = h('button', 'linha-resumo', h('span', 'rot', rotulo), h('span', 'val', valor ?? h('span', 'adicionar', tx('+ adicionar')))); b.type = 'button';
-  b.setAttribute('aria-expanded', String(aberto === tipo));
-  b.addEventListener('click', () => { if (valor == null) criando = { tipo }; else aberto = aberto === tipo ? null : tipo; pintar(); });
-  return b;
+// ---- quem vê ----
+const agentes = () => (acesso && acesso !== 'sem' ? acesso.agentes : []);
+const quemVe = (slug) => agentes().filter((a) => agenteVe(a, slug));
+function pilha(lista, max = 6) {
+  if (!lista.length) return '<span></span>';
+  const mostra = lista.slice(0, lista.length > max ? max - 1 : max);
+  return `<span class="pilha" role="img" aria-label="${esc(lista.map((a) => a.nome).join(', '))}">${mostra.map((a) => rosto(a, 28)).join('')}${lista.length > max ? `<b>+${lista.length - max + 1}</b>` : ''}</span>`;
 }
-const maisNovo = lista => [...lista].sort((a, b) => b.data.localeCompare(a.data))[0];
-function resumoEl() {
-  const r = mem.resumo, c = mem.cliente, p = r.proximoPrazo;
-  return h('div', 'resumo',
-    h('div', 'resumo-bloco', linhaResumo(tx('responsável'), tx('Responsável'), r.responsavel), linhaResumo('etapa', tx('Etapa'), r.etapa), linhaResumo('prazo', tx('Próximo prazo'), p ? `${p.texto}, ${curta(p.ate)}` : null)),
-    c ? h('div', 'resumo-bloco', linhaResumo('contato', tx('Contato'), maisNovo(r.contato)?.texto.split(',').slice(0, 2).join(',') ?? null), linhaResumo('contrato', tx('Contrato'), r.contrato)) : null);
+async function lerAcesso() {
+  try { acesso = await pedir(ROTA_ACESSO); } catch (e) { if (e.status === 403 || e.status === 404) acesso = 'sem'; else if (!acesso) acesso = 'sem'; }
+  desenhar();
+  if (J?.tipo === 'comquem') desenharJanela();
 }
-function historicoEl() {
-  if (!aberto) return null;
-  const c = mem.cliente, doCli = DO_CLIENTE.includes(aberto);
-  const todos = (doCli ? c.fatos : mem.fatos).filter(f => f.tipo === aberto).sort((a, b) => b.data.localeCompare(a.data));
-  return h('section', 'historico', h('h3', null, `${ROT[aberto]}${doCli ? tx`, ficha de ${c.nome}` : ''}`),
-    h('ul', 'lista-limpa', todos.map(f => h('li', null, h('span', 'quando', curta(f.data)),
-      h('div', null, h('div', f.substituido || f.resolvido ? 'riscado' : null, f.texto), h('div', 'meta', fonteEl(f), f.substituido ? h('span', 'estado nao', tx`até ${curta(f.substituido)}`) : seloEl(f))),
-      h('div', 'botoes', botoesDe(f))))));
+const janelasAcesso = janelasDeAcesso({ csrf: () => csrf, aoLer: (d) => { acesso = d; desenhar(); }, aoGravar: (d) => { acesso = d; desenhar(); } });
+
+// ---- a lista ----
+const projetos = () => (D?.projetos ?? []).filter((p) => p.slug !== CASA && !escondidos.has(`projeto:${p.slug}`));
+const casaDe = () => D?.projetos.find((p) => p.slug === CASA);
+function telaLista() {
+  const l = projetos(), casa = casaDe();
+  const regras = casa ? bt('casa', `${svg(I.regra)}${esc(tx('Regras da casa'))}${casa.contagem?.atrasados || casa.contagem?.sim ? `<i></i><span class="so-leitor">${esc(tx('Há algo esperando você.'))}</span>` : ''}`) : '';
+  const novo = (classe) => bt('criar', `${svg(I.mais)}${esc(tx('Novo projeto'))}`, classe);
+  if (!l.length) return `<div class="pagina"><header class="cabeca"><h1>${esc(tx('Projetos'))}</h1>${regras}</header><section class="primeiro"><div><h2>${esc(tx('Qual é o primeiro projeto?'))}</h2>${novo('')}</div><img src="/personagens/revy.png" alt="" width="512" height="512"></section></div>`;
+  const marca = (p) => {
+    const n = p.abertas ?? 0, sim = p.contagem?.sim ?? 0;
+    if (n) return `<span class="abertas">${n}<i>${esc(n === 1 ? tx('pendência') : tx('pendências'))}</i></span>`;
+    return sim ? `<span class="abertas">${sim}<i>${esc(sim === 1 ? tx('pede seu sim') : tx('pedem seu sim'))}</i></span>` : '';
+  };
+  return `<div class="pagina"><header class="cabeca"><h1>${esc(tx('Projetos'))}</h1>${regras}${novo('cheio')}</header>
+  <div class="grade">${l.map((p) => `<button type="button" class="proj${nasceu === p.slug ? ' nasceu' : ''}" data-a="abrir" data-v="${esc(p.slug)}">${emblema(p)}${marca(p)}<h2>${esc(p.nome)}</h2><span class="pe">${pilha(quemVe(p.slug))}</span></button>`).join('')}</div></div>`;
 }
-const GRUPOS = [['prazo', tx('Prazos')], ['pendência', tx('Pendências')], ['decisão', tx('Decisões')], ['regra', tx('Regras')], ['nota', tx('Notas')]];
-function pintarMemoria() {
-  const painel = $('painel-memoria');
-  if (atual.casa) {
-    // Linha antiga sem etiqueta (nota) também é da casa.
-    const regras = vivos(mem.fatos).filter(f => f.tipo === 'regra' || f.tipo === 'nota');
-    painel.replaceChildren(h('div', 'cliente',
-      mem.pendencias.length ? pendenciasEl() : null,
-      h('div', 'cab-cliente' + (mem.pendencias.length ? ' cab-fatos' : ''), h('h2', null, tx('Regras da casa')), h('span', null, plural(regras.length, tx('regra'), tx('regras'))), botaoNovo(tx('Nova regra'))),
-      h('ul', 'lista-limpa', regras.map(linhaFato))));
+const ossos = (n, um) => Array.from({ length: n }, () => um).join('');
+const esqueletoLista = () => `<div class="pagina esqueleto" aria-busy="true" aria-label="${esc(tx('Carregando'))}"><header class="cabeca"><h1>${esc(tx('Projetos'))}</h1></header><div class="grade">${ossos(8, '<div class="proj"><span class="osso o-emb"></span><span class="osso o-nome"></span><span class="osso o-pe"></span></div>')}</div></div>`;
+const esqueletoProjeto = () => `<div class="tela esqueleto" aria-busy="true" aria-label="${esc(tx('Carregando'))}"><header class="topo"><button type="button" class="volta" data-a="voltar">${svg(I.volta)}${esc(tx('Projetos'))}</button><div class="titulo"><span class="osso o-emb p"></span><span class="osso o-titulo"></span></div></header><div class="aberto"><div class="cena"></div><div class="quadros">${ossos(D?.memoria === false ? 2 : 4, '<div class="quadro"><span class="osso"></span><span class="osso"></span><span class="osso"></span></div>')}</div></div></div>`;
+const erroNaTela = (texto) => `<div class="pagina deu-errado"><p role="alert">${esc(texto)}</p>${bt('reler', esc(tx('Tentar de novo')))}${V.slug ? bt('voltar', esc(tx('Projetos')), 'nu') : ''}</div>`;
+
+// ---- a memória do projeto aberto ----
+const chaveFato = (f) => `${f.caminho}|${f.linha}`;
+const vivos = (lista) => (lista ?? []).filter((f) => !f.substituido && !f.resolvido && !escondidos.has(chaveFato(f)));
+const atrasado = (f) => f.situacao?.classe === 'atrasado';
+const porPrazo = (a, b) => atrasado(b) - atrasado(a) || (a.ate ?? '9999').localeCompare(b.ate ?? '9999') || b.data.localeCompare(a.data);
+const pendencias = () => vivos(M?.fatos).filter((f) => COM_DATA.includes(f.tipo)).sort(porPrazo);
+const todosFatos = () => [...(M?.fatos ?? []), ...(M?.cliente?.fatos ?? [])];
+const fatos = () => vivos(todosFatos()).filter((f) => !COM_DATA.includes(f.tipo)).sort((a, b) => b.data.localeCompare(a.data));
+const antigos = () => todosFatos().filter((f) => f.substituido || f.resolvido).sort((a, b) => b.data.localeCompare(a.data));
+const pedidos = () => (M?.pendencias ?? []).filter((x) => x.tipo === 'sim' && !escondidos.has(`pedido:${x.propostaId}`));
+const comRotulo = (f) => (['responsável', 'etapa', 'contato', 'contrato'].includes(f.tipo) ? `${ROT[f.tipo]}: ${f.texto}` : f.texto);
+const dia = (s) => new Date(`${s}T12:00:00`);
+const curta = (s) => dia(s).toLocaleDateString(locale, { day: 'numeric', month: 'short', ...(Math.abs(dia(s) - Date.now()) > 200 * 86400000 && { year: 'numeric' }) }).replace(/\./g, '').replace(/ de /g, ' ');
+function quando(ate) {
+  if (!ate) return '';
+  const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
+  const n = Math.round((dia(ate) - hoje) / 86400000);
+  return n === 0 ? tx('hoje') : n === 1 ? tx('amanhã') : n === -1 ? tx('ontem') : n > 1 && n < 7 ? dia(ate).toLocaleDateString(locale, { weekday: 'long' }).replace('-feira', '') : curta(ate);
+}
+const quandoHtml = (f) => (f.ate ? `<time class="${atrasado(f) ? 'atraso' : ''}" datetime="${esc(f.ate)}">${esc(quando(f.ate))}</time>` : '');
+function fonte(f) {
+  if (!f.fonte && !f.autor) return '';
+  if (f.fonte === 'você') return '';
+  const t = f.fonte ?? tx`via ${f.autor}`, nome = /^https:\/\//.test(f.link ?? '') ? `<a href="${esc(f.link)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>` : esc(t);
+  return `${nome}${f.data ? `, ${esc(curta(f.data))}` : ''}`;
+}
+const linhaDe = (l) => {
+  const m = /^- \d{4}-\d{2}-\d{2}(?: \[(.*?)\])?:\s*(.*)$/.exec(l);
+  if (!m) return { tipo: 'nota', texto: l };
+  return { tipo: (m[1] ?? '').split(' · ').find((t) => ROT[t]) ?? 'nota', texto: m[2].replace(/\s*\(conf\. [\d-]+\)$/, '').replace(/\s*\(via [^)]*\)$/, '') };
+};
+// O que um agente aprendeu (ou quer mudar) e espera o sim.
+function pedidoHtml(x) {
+  const l = linhaDe(x.texto), a = agentes().find((g) => g.nome === x.fonte || g.id === x.fonte);
+  const antes = x.contradiz?.texto ?? x.antigo;
+  const quem = x.fonte ? (/^https:\/\//.test(x.link ?? '') ? `<a href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">${esc(x.fonte)}</a>` : esc(x.fonte)) : '';
+  return `<div class="pedido">${a ? rosto(a, 32) : svg(I.fato)}<span class="texto">${esc(l.texto)}${x.ate ? ` <small>${esc(tx`até ${curta(x.ate)}`)}</small>` : ''}${antes ? `<small>${esc(tx`Hoje: ${antes}`)}</small>` : ''}${quem && !a ? `<small>${quem}</small>` : ''}</span>${ico('recusar', 'x', antes ? tx('Ficar com o de hoje') : tx('Não guardar'), '', ` data-v="${esc(x.propostaId)}"`)}${ico('guardar', 'certo', antes ? tx('Ficar com o novo') : tx('Guardar'), 'sim', ` data-v="${esc(x.propostaId)}"`)}</div>`;
+}
+
+// ---- o projeto aberto ----
+/* A turma do projeto, de pé na cor dele: [centro, chão, tamanho] de trás para a frente. A Revy fica na frente. */
+const LUGARES = { 1: [[50, 2, 132]], 2: [[32, 33, 90], [67, 0, 100]], 3: [[28, 44, 80], [72, 44, 80], [50, 0, 102]], 4: [[28, 46, 76], [72, 46, 76], [28, 0, 86], [72, 0, 86]], 5: [[19, 50, 64], [81, 50, 64], [50, 56, 64], [28, 0, 86], [72, 0, 86]], 6: [[19, 55, 60], [81, 55, 60], [50, 60, 60], [27, 27, 72], [73, 27, 72], [50, 0, 84]] };
+function turma(lista) {
+  const seis = lista.slice(0, 6), ordem = [...seis.filter((a) => a.fixo !== 'revy'), ...seis.filter((a) => a.fixo === 'revy')];
+  return ordem.map((a, i) => `<img src="/personagens/${personagem(a)}.png" alt="${esc(a.nome)}" data-lugar="${LUGARES[seis.length][i].join(',')}">`).join('');
+}
+const vazio = (a, i, texto, classe = '') => `<button type="button" class="sem-nada ${classe}" data-a="${a}"><span>${svg(I[i])}</span>${esc(texto)}</button>`;
+const quadro = (id, titulo, n, acao, dentro) => `<section class="quadro" data-quadro="${id}"><header><h2><button type="button" data-a="${id}">${esc(titulo)}${n ? `<b>${n}</b>` : ''}</button></h2>${acao}</header>${dentro}</section>`;
+function quadros() {
+  const pend = pendencias(), f = fatos(), ped = pedidos(), arq = P.arquivos.filter((a) => !escondidos.has(`arquivo:${a.nome}`));
+  const instrucoes = quadro('instrucoes', tx('Instruções'), 0, P.instrucoes ? ico('instrucoes', 'lapis', tx('Editar as instruções')) : '', P.instrucoes ? `<button type="button" class="texto-c" data-a="instrucoes">${esc(P.instrucoes)}</button>` : vazio('instrucoes', 'lapis', tx('Dizer como trabalhar aqui')));
+  const doArquivo = quadro('arquivos', tx('Arquivos'), arq.length, arq.length ? ico('arquivos', 'mais', tx('Adicionar arquivo')) : '', arq.length ? `<ul class="itens">${arq.map((a) => `<li>${folha(a.nome)}<button type="button" class="abre" data-a="arquivos">${esc(a.nome)}</button><small>${tamanho(a.tamanho)}</small></li>`).join('')}</ul>` : vazio('arquivos', 'soltar', tx('Soltar arquivos aqui'), 'pousa'));
+  if (!M) return `<div class="quadros dois">${instrucoes}${doArquivo}</div>`;
+  const pendencia = quadro('pendencias', tx('Pendências'), pend.length, pend.length ? ico('pendencias', 'mais', tx('Nova pendência')) : '', pend.length ? `<ul class="itens">${pend.map((x) => `<li><button type="button" class="bola" data-a="resolver" data-v="${esc(chaveFato(x))}" aria-label="${esc(tx`Resolver: ${x.texto}`)}">${svg(I.certo)}</button><button type="button" class="abre" data-a="pendencias">${esc(x.texto)}</button>${quandoHtml(x)}</li>`).join('')}</ul>` : vazio('pendencias', 'certo', tx('Anotar uma pendência')));
+  const memoria = quadro('memoria', tx('Memória'), f.length, f.length + ped.length ? ico('memoria', 'mais', tx('Guardar um fato')) : '', f.length + ped.length ? `${ped.slice(0, 1).map(pedidoHtml).join('')}<ul class="itens">${f.map((x) => `<li>${svg(I.fato)}<button type="button" class="abre" data-a="memoria">${esc(comRotulo(x))}</button></li>`).join('')}</ul>` : vazio('memoria', 'fato', tx('Guardar um fato')));
+  return `<div class="quadros">${instrucoes}${pendencia}${memoria}${doArquivo}</div>`;
+}
+function telaProjeto() {
+  const dono = acesso && acesso !== 'sem', ags = quemVe(P.slug), n = conversas?.lista?.length;
+  const nova = !dono || ags.length === 1 ? `<a class="nova-c" data-a="conversar" href="${esc(urlConversa(dono ? ags[0] : null))}">${svg(I.mais)}${esc(tx('Nova conversa'))}</a>`
+    : `<button type="button" class="nova-c" data-a="comquem">${svg(I.mais)}${esc(tx('Nova conversa'))}</button>`;
+  return `<div class="tela"><header class="topo"><button type="button" class="volta" data-a="voltar">${svg(I.volta)}${esc(tx('Projetos'))}</button>
+  <div class="titulo">${emblema(P)}<h1>${esc(P.nome)}</h1>${bt('editar', `${svg(I.lapis)}${esc(tx('Editar'))}`, 'nu claro')}</div></header>
+  <div class="aberto"><section class="cena" data-cor="${corDe(P)}" aria-label="${esc(tx('Agentes do projeto'))}">${dono ? `<button type="button" class="trocar" data-a="acesso">${svg(I.olho)}${esc(tx('Quem pode ver'))}</button>` : ''}<${dono ? 'button type="button" data-a="acesso" tabindex="-1" aria-hidden="true"' : 'div'} class="turma"><span>${turma(ags)}</span></${dono ? 'button' : 'div'}>
+  <div class="acoes">${nova}<button type="button" class="outra" data-a="conversas">${svg(I.conversa)}${esc(tx('Conversas'))}<b>${n || ''}</b></button></div></section>
+  ${quadros()}</div></div>`;
+}
+const urlConversa = (a) => `/conversa?${new URLSearchParams({ ...(a && a.fixo !== 'revy' && a.id !== 'revy' && { agente: a.id }), projeto: V.slug })}`;
+
+/* Só linhas inteiras dentro de cada quadro: a que não cabe some, e o número do título conta todas. */
+function caber() {
+  const estreito = matchMedia('(max-width:1040px)').matches, texto = main.querySelector('.texto-c');
+  texto?.classList.toggle('curto', texto.scrollHeight <= texto.clientHeight + 1);
+  for (const ul of main.querySelectorAll('.quadro .itens')) {
+    for (const li of ul.children) li.hidden = false;
+    const n = estreito ? 5 : Math.max(1, Math.floor(ul.clientHeight / 46));
+    [...ul.children].forEach((li, i) => { li.hidden = i >= n; });
+  }
+}
+addEventListener('resize', caber);
+document.fonts?.ready.then(caber);
+
+// Redesenha a tela sem perder o foco nem a rolagem.
+let desenhado = '';
+function desenhar() {
+  if (!D || (V.slug && V.slug !== CASA && !P)) return;
+  const html = V.slug && V.slug !== CASA ? telaProjeto() : telaLista();
+  document.title = P && V.slug === P.slug ? `${P.nome} · Revy Agents` : tx('Projetos · Revy Agents');
+  if (html === desenhado) return;
+  const foco = main.contains(document.activeElement) ? document.activeElement : null;
+  const qual = foco?.dataset?.a ? `[data-a="${foco.dataset.a}"]${foco.dataset.v ? `[data-v="${CSS.escape(foco.dataset.v)}"]` : ''}` : null, rolagem = main.scrollTop;
+  main.innerHTML = desenhado = html;
+  vestir(main);
+  for (const img of main.querySelectorAll('[data-lugar]')) {
+    const [x, chao, largura] = img.dataset.lugar.split(',');
+    img.style.left = `${x}%`; img.style.bottom = `${chao}%`; img.style.width = `${largura}%`;
+  }
+  caber();
+  main.scrollTop = rolagem;
+  if (qual) (main.querySelector(qual) ?? main.querySelector('button'))?.focus({ preventScroll: true });
+}
+const colocar = (html) => { main.innerHTML = html; desenhado = ''; vestir(main); };
+
+// ---- ler ----
+async function lerLista() {
+  const d = await pedir('/api/projetos');
+  D = d; csrf = d.csrf;
+}
+let vez = 0;
+async function irLista() {
+  const meu = ++vez;
+  V = { slug: null }; P = null; M = null;
+  if (D) desenhar(); else colocar(esqueletoLista());
+  try { await lerLista(); } catch (e) { if (meu === vez) { if (D) mostrarAviso(e.message, { ms: 8000 }); else colocar(erroNaTela(e.message)); } return; }
+  if (meu !== vez) return;
+  desenhar(); lerAcesso();
+}
+async function lerProjeto(slug) {
+  const [p, m] = await Promise.all([pedir(urlProjeto(slug)), D.memoria ? pedir(`${urlProjeto(slug)}/memoria`).catch((e) => { if (e.status === 404 || e.status === 403) return null; throw e; }) : null]);
+  return { p, m };
+}
+async function recarregar() {
+  const slug = V.slug;
+  if (!slug) { await lerLista(); desenhar(); return; }
+  if (slug === CASA) { M = await pedir(`${urlProjeto(CASA)}/memoria`); await lerLista(); }
+  else { const r = await lerProjeto(slug); if (V.slug !== slug) return; P = r.p; M = r.m; }
+  desenhar();
+  if (J) desenharJanela();
+}
+async function lerConversas(slug) {
+  conversas = null;
+  try { const r = await pedir(`${urlProjeto(slug)}/conversas`); if (V.slug === slug) conversas = { lista: r.conversas }; }
+  catch (e) { if (V.slug === slug) conversas = { erro: e.message }; }
+  desenhar(); if (J?.tipo === 'conversas') desenharJanela();
+}
+async function irProjeto(slug) {
+  const meu = ++vez;
+  V = { slug }; P = null; M = null; rotinas = []; conversas = null;
+  colocar(esqueletoProjeto()); main.scrollTop = 0; scrollTo(0, 0); // no celular quem rola é a página
+  try {
+    if (!D) { await lerLista(); if (meu !== vez) return; colocar(esqueletoProjeto()); }
+    if (acesso === null) lerAcesso();
+    const r = await lerProjeto(slug);
+    if (meu !== vez) return;
+    P = r.p; M = r.m;
+  } catch (e) { if (meu === vez) colocar(erroNaTela(e.message)); return; }
+  desenhar();
+  main.focus({ preventScroll: true });
+  lerConversas(slug);
+  pedir(`${urlProjeto(slug)}/rotinas`).then((r) => { if (meu === vez) rotinas = r.rotinas ?? []; }, () => {});
+}
+function ir(slug) {
+  history.pushState(null, '', slug ? `/projetos?projeto=${encodeURIComponent(slug)}` : '/projetos');
+  return slug ? irProjeto(slug) : irLista();
+}
+
+// ---- apagar com Desfazer: sai da tela agora e grava quando o aviso vai embora ----
+function adiar(chave, texto, gravar) {
+  escondidos.add(chave);
+  const redesenhar = () => { desenhar(); if (J) desenharJanela(); };
+  redesenhar();
+  mostrarAviso(texto, {
+    ms: 5000, focar: true, acao: { texto: tx('Desfazer'), fazer: () => { escondidos.delete(chave); redesenhar(); } },
+    aoSumir: async () => {
+      const onde = V.slug;
+      gravando++;
+      let falhou = null;
+      try { await gravar(); } catch (e) { falhou = e.message; }
+      try { if (V.slug === onde) await recarregar(); } catch (e) { falhou ??= e.message; }
+      gravando--; escondidos.delete(chave); redesenhar();
+      if (falhou) mostrarAviso(falhou, { ms: 8000 });
+    },
+  });
+}
+
+// ---- as janelas ----
+let J = null;
+const j = criarJanela({ id: 'janela', antesDeFechar, aoFechar: () => { J = null; devolverAvisos(); } });
+// O aviso entra na janela enquanto ela está aberta. Mudar de lugar fecha o popover dele: reabre, senão o Desfazer some.
+function devolverAvisos() {
+  const a = $('avisos');
+  if (!a || !j.el.contains(a)) return;
+  document.body.append(a);
+  if (a.popover && a.querySelector('.toast')) a.showPopover();
+}
+// Na hora, e não só no evento close (que vem depois): o aviso de quem acabou de salvar já nasce fora.
+function fecharJanela() { devolverAvisos(); j.el.close(); }
+const sujo = () => Boolean(J?.sujo?.());
+function antesDeFechar() {
+  if (!J) return true;
+  if (j.el.hasAttribute('data-travado')) return false;
+  if (J.sair || !sujo()) return true;
+  J.sair = true; desenharJanela();
+  j.el.querySelector('[data-a=ficar]').focus();
+  return false;
+}
+const peSair = () => `<span class="aviso" role="alert">${esc(tx('Fechar sem salvar?'))}</span>${bt('ficar', esc(tx('Continuar')))}${bt('fechar-mesmo', esc(tx('Fechar')), 'risco')}`;
+const falha = () => `<p class="falha" role="alert"${J.falha ? '' : ' hidden'}>${esc(J.falha ?? '')}</p>`;
+function abrirJanela(tipo, dados = {}) {
+  J = { tipo, ...dados };
+  desenharJanela();
+  j.abrir('[data-fechar]');
+  // Dentro da janela modal, senão o Desfazer do aviso não recebe o clique.
+  const a = $('avisos'); if (a) j.el.append(a);
+  if (matchMedia('(pointer:fine)').matches) j.el.querySelector('[autofocus], .nova input')?.focus();
+}
+function desenharJanela() {
+  if (!J || j.el.hasAttribute('data-travado')) return;
+  const foco = j.el.contains(document.activeElement) ? document.activeElement : null;
+  const qual = foco && ['data-a', 'data-v', 'data-m', 'name'].filter((k) => foco.hasAttribute(k)).map((k) => `[${k}="${CSS.escape(foco.getAttribute(k))}"]`).join('');
+  const rolagem = j.meio.scrollTop, cursor = foco?.selectionStart;
+  const { titulo, corpo, pe = '', classe = '', voltar, montar } = JANELAS[J.tipo]();
+  j.el.classList.remove('media', 'grande');
+  if (classe) j.el.classList.add(classe);
+  j.el.querySelector('.voltar')?.remove();
+  if (voltar) j.titulo.insertAdjacentHTML('beforebegin', ico('sub-volta', 'volta', tx('Voltar'), 'voltar'));
+  j.titulo.textContent = titulo;
+  j.meio.innerHTML = corpo;
+  j.pe.innerHTML = J.sair ? peSair() : pe; j.pe.hidden = !j.pe.innerHTML;
+  vestir(j.meio); montar?.();
+  j.meio.scrollTop = rolagem;
+  if (qual) {
+    const alvo = j.el.querySelector(qual);
+    alvo?.focus({ preventScroll: true });
+    if (cursor != null && alvo?.setSelectionRange) alvo.setSelectionRange(cursor, cursor);
+  }
+  if (foco && !j.el.contains(document.activeElement)) j.el.querySelector('[data-fechar]').focus({ preventScroll: true });
+}
+// Enquanto grava, a janela não fecha nem aceita outro clique.
+async function travando(botao, frase, fazer) {
+  if (j.el.hasAttribute('data-travado')) return false;
+  j.el.setAttribute('data-travado', '');
+  J.falha = null;
+  const outros = [...j.el.querySelectorAll('button, input, textarea, select')].filter((b) => b !== botao && !b.disabled);
+  for (const b of outros) b.disabled = true;
+  const soltar = () => { j.el.removeAttribute('data-travado'); for (const b of outros) b.disabled = false; };
+  gravando++;
+  try { const r = botao ? await ocupar(botao, frase, fazer) : await fazer(); soltar(); return r ?? true; }
+  catch (e) { soltar(); if (J) { J.falha = e.message; J.sair = false; desenharJanela(); } else mostrarAviso(e.message, { ms: 8000 }); return false; }
+  finally { gravando--; }
+}
+
+const chave = (a, v, ligada, nome) => `<button type="button" class="chave" role="switch" aria-checked="${ligada}" aria-label="${esc(nome)}" data-a="${a}" data-v="${esc(v)}"></button>`;
+const paleta = (d) => {
+  const desenho = figura(d.icone) ? d.icone : d.icone ? '' : desenhoDoNome(d.nome);
+  return `<div class="paleta" role="radiogroup" aria-label="${esc(tx('Cor'))}">${CORES.map((c, i) => `<button type="button" class="cor" role="radio" aria-checked="${c === d.cor.toLowerCase()}" aria-label="${esc(tx`Cor ${i + 1}`)}" data-a="cor" data-v="${c}" data-cor="${c}"></button>`).join('')}<label class="outra-cor" title="${esc(tx('Outra cor'))}"><input type="color" data-m="cor" aria-label="${esc(tx('Outra cor'))}" value="${esc(d.cor.toLowerCase())}"></label></div>
+  <div class="paleta icones" role="radiogroup" aria-label="${esc(tx('Ícone'))}">${[...Object.keys(DESENHOS), ...Object.keys(LOGOS)].map((k) => `<button type="button" role="radio" aria-checked="${k === desenho}" aria-label="${k}" data-a="icone" data-v="${k}">${figura(k)}</button>`).join('')}</div>
+  <div class="imagem-acoes">${bt('imagem', `${svg(I.foto)}${esc(d.imagemSrc ? tx('Trocar a imagem') : tx('Usar uma imagem'))}`)}${d.imagemSrc ? bt('sem-imagem', esc(tx('Tirar imagem')), 'nu') : ''}<input type="file" data-imagem accept="image/png,image/jpeg,image/webp" hidden></div>`;
+};
+const cara = (d) => `<div class="cara" data-cor="${esc(d.cor)}">${emblema(d, '', d.imagemSrc)}<button type="button" class="trocar" data-a="trocar-cara" aria-expanded="${Boolean(d.trocando)}">${svg(I.troca)}${esc(d.trocando ? tx('Pronto') : tx('Trocar'))}</button></div>${d.trocando ? paleta(d) : ''}`;
+const imagemAtual = () => (P.imagem ? `${urlProjeto(P.slug)}/imagem?v=${P.imagem.versao}` : null);
+const campoTexto = (m, rotulo, valor, max, extra = '') => `<label class="campo"><span>${esc(rotulo)}</span><input type="text" data-m="${m}" name="${m}" value="${esc(valor)}" maxlength="${max}" autocomplete="off"${extra}></label>`;
+const nomeSkill = (s) => s.titulo || s.nome;
+const rascunhoDe = (p) => ({ nome: p.nome, descricao: p.descricao ?? '', icone: p.icone ?? '', cor: corDe(p), skills: [...p.skills ?? []], colaboradores: [...p.colaboradores ?? []], contaClaude: p.contaClaude ?? '' });
+const CAMPOS = ['nome', 'descricao', 'icone', 'cor', 'skills', 'colaboradores', 'contaClaude'];
+const foto = (r) => JSON.stringify(CAMPOS.map((c) => r[c]));
+const linha = (a, desenho, nome, valor) => `<button type="button" class="lin" data-a="${a}">${desenho}<span>${esc(nome)}</span><small>${esc(valor)}</small>${svg(I.seta)}</button>`;
+const nomePessoa = (p) => D.nomes?.[p] ?? p;
+
+const JANELAS = {
+  criar: () => ({ titulo: tx('Novo projeto'), corpo: `<form class="pilha-v" data-f="criar" id="f-criar" novalidate>${cara(J)}${campoTexto('nome', tx('Nome'), J.nome, 80, ' autofocus')}${falha()}</form>`, pe: `<button type="submit" form="f-criar" class="cf-bt cheio larga"${J.nome.trim() ? '' : ' disabled'}>${esc(tx('Criar projeto'))}</button>` }),
+  editar: () => {
+    const d = J;
+    if (d.sub === 'skills') return { titulo: tx('Skills'), voltar: true, corpo: skills.length ? `<ul class="lista">${skills.map((s) => `<li><span class="t">${esc(nomeSkill(s))}</span>${chave('skill', s.nome, d.skills.includes(s.nome), nomeSkill(s))}</li>`).join('')}</ul>` : `<p>${esc(tx('Nenhuma skill cadastrada.'))}</p>` };
+    if (d.sub === 'pessoas') return { titulo: tx('Pessoas'), voltar: true, corpo: `<ul class="lista">${D.pessoas.map((p) => `<li><span class="t">${esc(nomePessoa(p))}</span>${chave('pessoa', p, d.colaboradores.includes(p), nomePessoa(p))}</li>`).join('')}</ul>` };
+    const contas = D.contasClaude?.contas ?? [];
+    const escolhidas = d.skills.length, gente = d.colaboradores.length;
+    return {
+      titulo: tx('Editar projeto'),
+      corpo: `<form class="pilha-v" data-f="editar" id="f-editar" novalidate>${cara(d)}${campoTexto('nome', tx('Nome'), d.nome, 80)}${campoTexto('descricao', tx('Em uma frase'), d.descricao, 300, ` placeholder="${esc(tx('Os agentes usam para achar o projeto certo'))}"`)}
+      <div class="linhas">${linha('sub-skills', svg(I.brilho), tx('Skills'), escolhidas ? String(escolhidas) : tx('Nenhuma'))}
+      ${contas.length > 1 ? `<label class="lin escolhe">${pastilhaDaConta({ toolkit: 'claude' })}<span>${esc(tx('Conta do Claude'))}</span><small>${esc(d.contaClaude ? nomeDoLogin(d.contaClaude) : tx('Sem padrão'))}</small>${svg(I.seta)}<select data-m="contaClaude" aria-label="${esc(tx('Conta do Claude'))}"><option value="">${esc(tx('Sem padrão'))}</option>${contas.map((c) => `<option value="${esc(c.nome)}"${c.nome === d.contaClaude ? ' selected' : ''}>${esc(nomeDoLogin(c.nome))}</option>`).join('')}</select></label>` : ''}
+      ${D.pessoas?.length ? linha('sub-pessoas', svg('<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m3 9v-2a6 6 0 0 0-3-5"/>'), tx('Pessoas'), gente ? d.colaboradores.map(nomePessoa).join(', ') : tx('Só o dono')) : ''}</div>${falha()}</form>`,
+      pe: `${bt('arquivar', esc(tx('Arquivar projeto')), 'ruim')}<span class="vao"></span><button type="submit" form="f-editar" class="cf-bt cheio">${esc(tx('Salvar'))}</button>`,
+    };
+  },
+  arquivar: () => {
+    const n = rotinas.length, col = P.colaboradores ?? [];
+    return {
+      titulo: tx`Arquivar ${P.nome}?`,
+      corpo: `<p>${esc(tx('Ele sai da lista e os agentes param de ver. Nada é apagado.'))}</p>${n ? `<p>${esc(n === 1 ? tx('A rotina deste projeto para de funcionar: apague-a em Rotinas.') : tx`As ${n} rotinas deste projeto param de funcionar: apague-as em Rotinas.`)}</p>` : ''}${col.length ? `<p>${esc(tx`Quem já via continua lendo a pasta arquivada: ${col.map(nomePessoa).join(', ')}.`)}</p>` : ''}`,
+      pe: `${bt('fechar', esc(tx('Cancelar')), 'larga')}${bt('arquivar-sim', esc(tx('Arquivar')), 'risco larga')}`,
+    };
+  },
+  texto: () => {
+    const titulo = J.casa ? tx('Regras da casa') : tx('Instruções');
+    if (J.sugestao != null) return { titulo, classe: 'grande', corpo: `<section class="sugestao"><h3>${esc(tx('Sugestão da IA'))}</h3><div class="texto" tabindex="0" role="region" aria-label="${esc(tx('Texto sugerido'))}">${esc(J.sugestao)}</div></section>`, pe: `<span class="vao"></span>${bt('descartar', esc(tx('Descartar')))}${bt('usar', esc(tx('Usar este texto')), 'cheio')}` };
+    const perto = J.texto.length > MAX_INSTR * 0.9;
+    return {
+      titulo, classe: 'grande',
+      corpo: `${J.casa ? pedidos().map(pedidoHtml).join('') : ''}<textarea class="escrever" data-m="texto" aria-label="${esc(titulo)}" autofocus${J.casa ? '' : ` maxlength="${MAX_INSTR}"`} placeholder="${esc(J.casa ? tx('Uma regra por linha. Vale em todos os projetos, para todos os agentes.') : tx('O que é este projeto, como você gosta do resultado e o que sempre perguntar antes.'))}">${esc(J.texto)}</textarea>${perto && !J.casa ? `<p class="contador">${J.texto.length.toLocaleString(locale)} / ${MAX_INSTR.toLocaleString(locale)}</p>` : ''}${J.aviso ? `<p class="contador" role="status">${esc(J.aviso)} ${J.anterior != null ? bt('desfazer-ia', esc(tx('Desfazer')), 'nu') : ''}</p>` : ''}${falha()}`,
+      pe: `${bt('melhorar', `${svg(I.brilho)}${esc(tx('Melhorar com IA'))}`, 'nu')}<span class="vao"></span>${bt('salvar-texto', esc(tx('Salvar')), 'cheio', J.texto === J.antes ? ' disabled' : '')}`,
+    };
+  },
+  pendencias: () => ({
+    titulo: tx('Pendências'), classe: 'media',
+    corpo: `<form class="nova" data-f="pendencia"><span class="entrada"><input type="text" name="t" autocomplete="off" maxlength="500" value="${esc(J.entrada ?? '')}" placeholder="${esc(tx('Enviar o contrato até sexta'))}" aria-label="${esc(tx('Nova pendência'))}"><span data-calendario></span></span><button type="submit" class="cf-bt cheio">${esc(tx('Anotar'))}</button></form>${falha()}<ul class="lista">${pendencias().map((f) => `<li><button type="button" class="bola" data-a="resolver" data-v="${esc(chaveFato(f))}" aria-label="${esc(tx`Resolver: ${f.texto}`)}">${svg(I.certo)}</button><span class="t">${esc(f.texto)}${f.tipo === 'prazo' || fonte(f) ? `<small>${[f.tipo === 'prazo' ? esc(tx('Prazo')) : '', fonte(f)].filter(Boolean).join(' · ')}</small>` : ''}</span>${!f.conferido && f.fonte !== 'você' ? bt('conferir', esc(tx('Conferir')), 'nu', ` data-v="${esc(chaveFato(f))}"`) : ''}${quandoHtml(f)}${f.ate ? ico('adiar', 'adiar', tx`Adiar 1 semana: ${f.texto}`, '', ` data-v="${esc(chaveFato(f))}"`) : ''}${ico('apagar', 'lixo', tx`Apagar: ${f.texto}`, '', ` data-v="${esc(chaveFato(f))}"`)}</li>`).join('')}</ul>`,
+    montar: () => {
+      const onde = j.meio.querySelector('[data-calendario]'), { botao, cal } = J.calendario ??= seletorData();
+      botao.setAttribute('aria-label', tx('Escolher data'));
+      const marcar = () => { botao.classList.toggle('cheia', Boolean(botao.value)); botao.closest('.entrada')?.classList.toggle('com-data', Boolean(botao.value)); };
+      if (!botao.querySelector('svg')) { botao.insertAdjacentHTML('afterbegin', svg(I.calendario)); botao.addEventListener('input', marcar); }
+      onde.replaceWith(botao); botao.after(cal); marcar();
+    },
+  }),
+  memoria: () => {
+    const c = M.cliente, tipo = J.tipoFato ?? adivinhar(J.entrada ?? ''), tipos = ['decisão', 'responsável', 'etapa', ...(c ? ['contato', 'contrato'] : [])];
+    const item = (f) => `<li>${svg(I.fato)}<span class="t">${esc(comRotulo(f))}${fonte(f) ? `<small>${fonte(f)}</small>` : ''}</span>${!f.conferido && f.fonte !== 'você' ? bt('conferir', esc(tx('Conferir')), 'nu', ` data-v="${esc(chaveFato(f))}"`) : ''}${ico('apagar', 'lixo', tx`Esquecer: ${f.texto}`, '', ` data-v="${esc(chaveFato(f))}"`)}</li>`;
+    const meus = fatos().filter((f) => !f.caminho.startsWith('Spaces/')), dele = fatos().filter((f) => f.caminho.startsWith('Spaces/')), velhos = antigos();
+    return {
+      titulo: tx('Memória'), classe: 'media',
+      corpo: `<form class="nova" data-f="fato"><input type="text" name="t" autocomplete="off" maxlength="500" value="${esc(J.entrada ?? '')}" placeholder="${esc(EXEMPLO[J.tipoFato] ?? tx('O domínio vence em março'))}" aria-label="${esc(tx('Guardar um fato'))}"><button type="submit" class="cf-bt cheio">${esc(tx('Guardar'))}</button></form>
+      <div class="tipos" role="radiogroup" aria-label="${esc(tx('Tipo'))}"${J.entrada ? '' : ' hidden'}>${tipos.map((t) => `<button type="button" role="radio" aria-checked="${t === tipo}" data-a="tipo" data-v="${t}">${esc(ROT[t])}</button>`).join('')}</div>
+      ${tipo === 'contrato' && c ? `<div class="anexo">${bt('anexar', esc(J.anexo ? J.anexo.name : tx('Anexar o contrato')))}${J.anexo ? ico('desanexar', 'x', tx('Tirar')) : ''}<input type="file" data-anexo hidden accept="${EXT.map((e) => `.${e}`).join(',')}"></div>` : ''}
+      ${falha()}${pedidos().map(pedidoHtml).join('')}<ul class="lista">${meus.map(item).join('')}</ul>${dele.length ? `<h3>${esc(tx`Do cliente ${c.nome}`)}</h3><ul class="lista">${dele.map(item).join('')}</ul>` : ''}
+      ${velhos.length ? `<button type="button" class="antigos" data-a="antigos" aria-expanded="${Boolean(J.antigos)}">${esc(J.antigos ? tx('Esconder o que já mudou') : tx`Ver o que já mudou (${velhos.length})`)}</button>${J.antigos ? `<ul class="lista">${velhos.map((f) => `<li>${svg(I.fato)}<span class="t feita">${esc(comRotulo(f))}</span><small>${esc(curta(f.substituido || f.data))}</small></li>`).join('')}</ul>` : ''}` : ''}`,
+    };
+  },
+  arquivos: () => ({
+    titulo: tx('Arquivos'), classe: 'media',
+    corpo: `<button type="button" class="pouso" data-a="escolher-arquivo">${svg(I.soltar)}${esc(tx('Soltar aqui ou escolher'))}</button><input type="file" data-arquivos multiple hidden accept="${EXT.map((e) => `.${e}`).join(',')}" aria-label="${esc(tx('Enviar arquivo'))}">${falha()}
+    ${(J.enviando ?? []).map((n) => `<div class="enviando" role="status">${anelHtml(24)}<span>${esc(tx`Enviando ${n}…`)}</span></div>`).join('')}
+    <ul class="lista">${P.arquivos.filter((a) => !escondidos.has(`arquivo:${a.nome}`)).map((a) => `<li>${folha(a.nome)}<a class="t" href="${urlProjeto(P.slug)}/arquivo/${encodeURIComponent(a.nome)}" download="${esc(a.nome)}" title="${esc(tx`Baixar ${a.nome}`)}">${esc(a.nome)}</a><small>${tamanho(a.tamanho)}</small>${ico('apagar-arquivo', 'lixo', tx`Apagar: ${a.nome}`, '', ` data-v="${esc(a.nome)}"`)}</li>`).join('')}</ul>`,
+  }),
+  conversas: () => {
+    const l = conversas?.lista;
+    const corpo = !conversas ? `<div class="enviando" role="status">${anelHtml(24)}<span>${esc(tx('Carregando'))}</span></div>`
+      : conversas.erro ? `<div class="deu-errado"><p role="alert">${esc(conversas.erro)}</p>${bt('reler-conversas', esc(tx('Tentar de novo')))}</div>`
+        : l.length ? `<ul class="lista">${l.map((c) => {
+          const a = agentes().find((x) => x.id === (c.agente ?? 'revy'));
+          const link = `/conversa?${new URLSearchParams({ ...(c.agente && c.agente !== 'revy' && { agente: c.agente }), abrir: c.id })}`;
+          return `<li><a class="toda" href="${esc(link)}">${rosto(a ?? { personagem: 'revy' }, 36)}<span class="t">${esc(c.titulo || tx('Conversa'))}</span>${c.quando ? `<time>${esc(quando(new Date(c.quando).toLocaleDateString('en-CA')))}</time>` : ''}</a></li>`;
+        }).join('')}</ul>` : `<p>${esc(tx('Nenhuma conversa ainda.'))}</p>`;
+    return { titulo: tx('Conversas'), classe: 'media', corpo, pe: acesso && acesso !== 'sem' ? bt('comquem', `${svg(I.mais)}${esc(tx('Nova conversa'))}`, 'cheio larga') : `<a class="cf-bt cheio larga" data-a="conversar" href="${esc(urlConversa(null))}">${svg(I.mais)}${esc(tx('Nova conversa'))}</a>` };
+  },
+  comquem: () => ({
+    titulo: tx('Conversar com quem?'), classe: 'media',
+    corpo: quemVe(P.slug).length ? `<div class="elenco">${quemVe(P.slug).map((a) => `<a class="ag tom-${personagem(a)}" data-a="conversar" href="${esc(urlConversa(a))}"><img class="b" src="/personagens/${personagem(a)}.png" alt=""><b>${esc(a.nome)}</b></a>`).join('')}</div>` : `<p>${esc(tx('Nenhum agente vê este projeto. Mude em Quem pode ver.'))}</p>`,
+  }),
+};
+// "até 5/10" é prazo; um dia solto no fim ("até sexta", "amanhã") dá a data de uma pendência.
+const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+export function pendenciaDoTexto(texto, hoje = new Date()) {
+  const t = texto.trim(), exata = dataDoTexto(t, hoje);
+  if (exata) return { tipo: 'prazo', ate: exata, texto: t.replace(/\s*\baté\s+\d{1,2}\/\d{1,2}(?!\d)/i, '').trim() || t };
+  const m = /\s+(?:(?:até|para|no|na)\s+)?(hoje|amanhã|amanha|domingo|segunda|terça|terca|quarta|quinta|sexta|sábado|sabado)(?:-feira)?$/i.exec(t);
+  if (!m) return { tipo: 'pendência', texto: t };
+  const palavra = m[1].toLowerCase().replace('amanha', 'amanhã').replace('terca', 'terça').replace('sabado', 'sábado');
+  const n = palavra === 'hoje' ? 0 : palavra === 'amanhã' ? 1 : (DIAS.indexOf(palavra) - hoje.getDay() + 7) % 7 || 7;
+  const d = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + n);
+  return { tipo: 'pendência', ate: d.toLocaleDateString('en-CA'), texto: t.slice(0, m.index).trim() };
+}
+const adivinhar = (t) => (M?.cliente && /@|\(\d{2}\)|\bcontato\b|telefone/i.test(t) ? 'contato' : M?.cliente && /\bcontrato\b/i.test(t) ? 'contrato' : 'decisão');
+
+const ler64 = (arquivo) => new Promise((ok, falhou) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => falhou(new Error(tx('Não foi possível ler o arquivo.'))); r.readAsDataURL(arquivo); });
+function recusaArquivo(a) {
+  const ext = a.name.includes('.') ? a.name.split('.').pop().toLowerCase() : '';
+  if (!EXT.includes(ext)) return tx`Formato .${ext || '?'} não aceito. Use ${EXT.join(', ')}.`;
+  return a.size > MAX ? tx('Arquivo acima de 20 MB.') : null;
+}
+async function enviarArquivos(lista) {
+  const slug = P.slug, l = [...lista];
+  if (!l.length) return;
+  if (J?.tipo !== 'arquivos') abrirJanela('arquivos');
+  const erros = [];
+  J.falha = null;
+  J.enviando = [...J.enviando ?? [], ...l.map((a) => a.name)];
+  desenharJanela();
+  const tirar = (nome) => { if (J?.enviando) { const i = J.enviando.indexOf(nome); if (i >= 0) J.enviando.splice(i, 1); } };
+  gravando++;
+  for (const a of l) {
+    const ruim = recusaArquivo(a);
+    try {
+      if (ruim) throw new Error(ruim);
+      await post('/api/projetos/arquivo', { slug, nome: a.name, base64: await ler64(a) }, { ms: 120000 });
+      if (V.slug === slug) P = await pedir(urlProjeto(slug));
+    } catch (e) { erros.push(`${a.name}: ${e.message}`); }
+    tirar(a.name);
+    desenhar();
+    if (J?.tipo === 'arquivos') { J.falha = erros.join(' ') || null; desenharJanela(); }
+  }
+  gravando--;
+  if (!erros.length) mostrarAviso(l.length === 1 ? tx('Arquivo enviado.') : tx('Arquivos enviados.'));
+  else if (J?.tipo !== 'arquivos') mostrarAviso(erros.join(' '), { ms: 8000 });
+}
+
+// A imagem do projeto: num projeto que já existe vale na hora; num novo vai junto com o Criar.
+async function escolherImagem(a, botao) {
+  if (!a) return;
+  const ruim = !TIPOS_IMAGEM.includes(a.type) ? tx('Use uma imagem png, jpg ou webp.') : a.size > MAX_IMAGEM ? tx('Imagem acima de 2 MB. Reduza e tente de novo.') : null;
+  if (ruim) { J.falha = ruim; desenharJanela(); return; }
+  if (J.tipo === 'criar') { J.imagem = a; J.imagemSrc = URL.createObjectURL(a); J.falha = null; desenharJanela(); return; }
+  const slug = P.slug;
+  if (!await travando(botao, tx('Enviando'), async () => { await post('/api/projetos/imagem', { slug, base64: await ler64(a) }, { ms: 60000 }); P = await pedir(urlProjeto(slug)); })) return;
+  J.imagemSrc = imagemAtual(); desenharJanela(); desenhar();
+  mostrarAviso(tx('Imagem do projeto salva.'));
+}
+
+async function criar(botao) {
+  const nome = J.nome.trim();
+  if (!nome) return;
+  if (projetos().some((p) => p.nome.toLowerCase() === nome.toLowerCase())) { J.falha = tx('Já existe um projeto com esse nome.'); desenharJanela(); return; }
+  const { icone, cor, imagem } = J;
+  let slug = null, semImagem = null;
+  if (!await travando(botao, tx('Criando'), async () => {
+    ({ slug } = await post('/api/projetos/criar', { nome, descricao: '', icone: icone || desenhoDoNome(nome), cor, colaboradores: [], skills: [], instrucoes: '' }));
+    // O projeto já existe: se a imagem falhar, ele fica sem ela e o aviso diz o porquê.
+    if (imagem) try { await post('/api/projetos/imagem', { slug, base64: await ler64(imagem) }, { ms: 60000 }); } catch (e) { semImagem = e.message; }
+    await lerLista().catch(() => {});
+  })) return;
+  nasceu = slug;
+  fecharJanela();
+  await ir(slug);
+  mostrarAviso(semImagem ? tx`O projeto foi criado, mas a imagem não: ${semImagem}` : tx('Projeto criado.'), semImagem ? { ms: 8000 } : {});
+}
+async function salvarProjeto(botao) {
+  if (!J.nome.trim()) { J.falha = tx('Escreva o nome.'); desenharJanela(); return; }
+  const slug = P.slug, r = J;
+  const corpo = { slug, nome: r.nome.trim(), descricao: r.descricao.trim(), icone: r.icone, cor: r.cor, colaboradores: r.colaboradores, skills: r.skills, ...(D.contasClaude && { contaClaude: r.contaClaude || null }) };
+  if (!await travando(botao, tx('Salvando'), async () => { await post('/api/projetos/salvar', corpo); P = await pedir(urlProjeto(slug)); await lerLista().catch(() => {}); })) return;
+  fecharJanela(); desenhar(); mostrarAviso(tx('Salvo'));
+}
+function arquivar() {
+  const { slug, nome } = P;
+  J.sair = false; J.sujo = null;
+  fecharJanela();
+  escondidos.add(`projeto:${slug}`);
+  ir(null);
+  mostrarAviso(tx`${nome} arquivado.`, {
+    ms: 5000, focar: true, acao: { texto: tx('Desfazer'), fazer: () => { escondidos.delete(`projeto:${slug}`); desenhar(); } },
+    aoSumir: async () => {
+      gravando++;
+      try { await post('/api/projetos/remover', { slug }, { keepalive: true }); if (D) D.projetos = D.projetos.filter((p) => p.slug !== slug); }
+      catch (e) { mostrarAviso(e.message, { ms: 8000 }); }
+      gravando--; escondidos.delete(`projeto:${slug}`); desenhar();
+    },
+  });
+}
+
+async function salvarTexto(botao) {
+  const texto = J.texto;
+  if (!J.casa) {
+    const slug = P.slug;
+    if (!await travando(botao, tx('Salvando'), async () => { await post('/api/projetos/salvar', { slug, instrucoes: texto.trim() }); P = await pedir(urlProjeto(slug)); })) return;
+    fecharJanela(); desenhar(); mostrarAviso(tx('Salvo'));
     return;
   }
-  // Conta só o que a lista abaixo mostra: responsável, etapa, contato e contrato ficam no resumo.
-  const total = vivos(mem.fatos).filter(f => GRUPOS.some(([tipo]) => tipo === f.tipo)).length;
-  painel.replaceChildren(h('div', 'cliente', resumoEl(), historicoEl(),
-    h('div', 'cab-cliente cab-fatos', h('h2', null, tx('Fatos')), h('span', null, plural(total, tx('fato'), tx('fatos'))), botaoNovo(tx('Novo fato'))),
-    GRUPOS.map(([tipo, titulo]) => {
-      const fatos = vivos(mem.fatos).filter(f => f.tipo === tipo).sort((a, b) => atrasado(b) - atrasado(a) || (a.ate && b.ate ? a.ate.localeCompare(b.ate) : b.data.localeCompare(a.data)));
-      return fatos.length ? h('section', 'grupo', h('h3', null, titulo), h('ul', 'lista-limpa', fatos.map(linhaFato))) : null;
-    })));
+  // As regras da casa são linhas da memória: o que saiu do texto é apagado, o que entrou é guardado.
+  const linhas = texto.split('\n').map((l) => l.trim()).filter(Boolean), tinha = regras();
+  if (linhas.some((l) => l.length > 500)) { J.falha = tx('Cada regra vai até 500 caracteres.'); desenharJanela(); return; }
+  if (!await travando(botao, tx('Salvando'), async () => {
+    try {
+      for (const f of tinha.filter((f) => !linhas.includes(f.texto))) await post('/api/projetos/fato-acao', { slug: CASA, caminho: f.caminho, linha: f.linha, acao: 'apagar' });
+      for (const l of new Set(linhas.filter((l) => !tinha.some((f) => f.texto === l)))) await post('/api/projetos/fato', { slug: CASA, tipo: 'regra', texto: l });
+    } finally { M = await pedir(`${urlProjeto(CASA)}/memoria`).catch(() => M); }
+  })) return;
+  fecharJanela(); mostrarAviso(tx('Salvo'));
+}
+const regras = () => vivos(M?.fatos).filter((f) => f.tipo === 'regra' || f.tipo === 'nota');
+async function abrirCasa(botao) {
+  const abrir = async () => {
+    const m = await pedir(`${urlProjeto(CASA)}/memoria`);
+    V = { slug: CASA }; M = m;
+    const texto = regras().map((f) => f.texto).join('\n');
+    abrirJanela('texto', { casa: true, texto, antes: texto, sujo: () => J.texto !== J.antes });
+    j.el.addEventListener('close', () => { V = { slug: null }; M = null; lerLista().then(desenhar, () => {}); }, { once: true });
+  };
+  try { if (botao) await ocupar(botao, '', abrir); else await abrir(); }
+  catch (e) { mostrarAviso(e.message, { ms: 8000 }); }
 }
 
-// Pendências: atrasados e propostas esperando o sim.
-function lerLinha(linha) {
-  const m = /^- \d{4}-\d{2}-\d{2}(?: \[(.*?)\])?:\s*(.*)$/.exec(linha);
-  if (!m) return { tipo: 'nota', texto: linha };
-  const tipo = (m[1] ?? '').split(' · ').find(t => ROT[t]) ?? 'nota';
-  return { tipo, texto: m[2].replace(/\s*\(conf\. [\d-]+\)$/, '').replace(/\s*\(via [^)]*\)$/, '') };
+async function guardarFato(botao) {
+  const slug = P.slug, pend = J.tipo === 'pendencias', entrada = (J.entrada ?? '').trim();
+  if (!entrada && !J.anexo) return;
+  let fato;
+  if (pend) {
+    fato = pendenciaDoTexto(entrada);
+    const escolhida = J.calendario?.botao.value;
+    if (escolhida) fato.ate = escolhida;
+  } else fato = { tipo: J.tipoFato ?? adivinhar(entrada), texto: entrada };
+  const anexo = !pend && fato.tipo === 'contrato' ? J.anexo : null;
+  if (!await travando(botao, '', async () => {
+    if (anexo) {
+      const ruim = recusaArquivo(anexo); if (ruim) throw new Error(ruim);
+      // Se o arquivo subiu e o fato falhou, tentar de novo não reenvia (daria "já existe").
+      if (J.subiu?.de !== anexo) J.subiu = { de: anexo, nome: (await post('/api/projetos/arquivo', { slug, nome: anexo.name, base64: await ler64(anexo) }, { ms: 120000 })).nome };
+      fato.texto = fato.texto ? `${fato.texto} (arquivo: ${J.subiu.nome})` : tx`Contrato: ${J.subiu.nome}`;
+    }
+    await post('/api/projetos/fato', { slug, ...fato });
+    const r = await lerProjeto(slug); P = r.p; M = r.m;
+  })) return;
+  J.entrada = ''; J.tipoFato = null; J.anexo = null; J.calendario = null;
+  desenhar(); desenharJanela();
+  j.el.querySelector('.nova input')?.focus();
 }
-const ateEl = ate => ate ? h('span', 'ate-fato', tx` · até ${curta(ate)}`) : null;
-function linhaPend(x) {
-  const doCli = x.caminho.startsWith('Spaces/');
-  const deQuem = tipo => `${ROT[tipo]}${doCli && mem.cliente ? tx` de ${mem.cliente.nome}` : ''} `;
-  if (x.tipo === 'sim' && x.contradiz) {
-    const l = lerLinha(x.texto);
-    const lado = (rotulo, texto, f, botao) => h('div', 'lado', h('span', tx('porque mudou'), rotulo), h('div', 'texto', texto, ateEl(f.ate)), h('div', 'meta', fonteEl(f)), botao);
-    return h('li', 'fato pede conflito',
-      lado(tx('Hoje'), x.contradiz.texto, x.contradiz, mini(tx('Ficar com este'), () => mexer(() => pedir('/api/fila/recusar', { id: x.propostaId }), tx('Recusado.')))),
-      lado(tx('Proposto'), [h('span', 'tipo-rot', deQuem(l.tipo)), l.texto], { fonte: x.fonte, link: x.link, ate: x.ate, data: /^- (\d{4}-\d{2}-\d{2})/.exec(x.texto)?.[1] ?? x.contradiz.data },
-        mini(tx('Ficar com este'), () => mexer(() => pedir('/api/fila/aprovar', { id: x.propostaId }), tx('Aprovado.')), true)));
+const acharFato = (chaveDele) => todosFatos().find((f) => chaveFato(f) === chaveDele);
+const agirNoFato = (f, acao, extra) => post('/api/projetos/fato-acao', { slug: V.slug, caminho: f.caminho, linha: f.linha, acao }, extra);
+function apagarOuResolver(chaveDele, acao) {
+  const f = acharFato(chaveDele), slug = V.slug;
+  if (!f) return;
+  const texto = acao === 'apagar' ? (COM_DATA.includes(f.tipo) ? tx('Apagado') : tx('Esquecido')) : f.tipo === 'prazo' ? tx('Prazo entregue') : tx('Resolvida');
+  adiar(chaveDele, texto, () => post('/api/projetos/fato-acao', { slug, caminho: f.caminho, linha: f.linha, acao }, { keepalive: true }));
+}
+// Conferir, adiar, guardar e recusar gravam na hora, com o botão esperando.
+async function gravarNaHora(botao, fazer, certo) {
+  const rodar = async () => { try { await fazer(); } finally { await recarregarSemErro(); } };
+  if (j.el.open) { if (!await travando(botao, '', rodar)) return; desenharJanela(); }
+  else { gravando++; try { await ocupar(botao, '', rodar); } catch (e) { mostrarAviso(e.message, { ms: 8000 }); gravando--; return; } gravando--; }
+  desenhado = ''; desenhar();
+  mostrarAviso(certo);
+}
+async function recarregarSemErro() {
+  if (V.slug === CASA) { M = await pedir(`${urlProjeto(CASA)}/memoria`).catch(() => M); return; }
+  try { const r = await lerProjeto(V.slug); P = r.p; M = r.m; } catch { /* fica o que está na tela */ }
+}
+
+async function melhorar(botao) {
+  const texto = J.texto;
+  J.aviso = null; J.anterior = null;
+  if (!texto.trim()) { J.falha = tx('Escreva as instruções primeiro; a IA melhora o que já está ali.'); desenharJanela(); j.el.querySelector('textarea').focus(); return; }
+  let r;
+  if (!await travando(botao, tx('Melhorando…'), async () => { r = await post('/api/projetos/melhorar', { texto }, { ms: 90000 }); })) return;
+  if (r.texto.trim() === texto.trim()) J.aviso = tx('A IA não sugeriu mudanças.'); else J.sugestao = r.texto;
+  desenharJanela();
+  j.el.querySelector('.sugestao .texto')?.focus();
+}
+
+// A Nova conversa troca de página: o anel diz que o clique valeu e o segundo clique não repete.
+function indo(link) {
+  if (link.getAttribute('aria-busy') === 'true') return false;
+  link.setAttribute('aria-busy', 'true');
+  setTimeout(() => { if (link.getAttribute('aria-busy') !== 'true') return; const s = link.querySelector('svg:not(.anel)'); if (s) s.outerHTML = anelHtml(20); else link.insertAdjacentHTML('beforeend', anelHtml(24)); }, 150);
+  return true;
+}
+addEventListener('pageshow', (e) => { if (e.persisted) { desenhado = ''; desenhar(); if (j.el.open) fecharJanela(); } });
+
+const FAZER = {
+  abrir: (b) => { nasceu = null; ir(b.dataset.v); },
+  voltar: () => { nasceu = null; ir(null); },
+  reler: () => (V.slug ? irProjeto(V.slug) : irLista()),
+  criar: () => {
+    const usadas = new Set(projetos().map((p) => p.cor?.toLowerCase())), livres = CORES.filter((c) => !usadas.has(c)), de = livres.length ? livres : CORES;
+    abrirJanela('criar', { nome: '', icone: '', cor: de[Math.floor(Math.random() * de.length)] });
+  },
+  casa: (b) => abrirCasa(b),
+  editar: () => {
+    const r = rascunhoDe(P), antes = foto(r);
+    abrirJanela('editar', { ...r, imagemSrc: imagemAtual(), sujo: () => foto(J) !== antes });
+  },
+  instrucoes: () => abrirJanela('texto', { texto: P.instrucoes, antes: P.instrucoes, sujo: () => J.texto !== J.antes }),
+  pendencias: () => abrirJanela('pendencias'),
+  memoria: () => abrirJanela('memoria'),
+  arquivos: () => abrirJanela('arquivos'),
+  conversas: () => { abrirJanela('conversas'); if (conversas?.erro) { lerConversas(P.slug); desenharJanela(); } },
+  'reler-conversas': () => { lerConversas(P.slug); desenharJanela(); },
+  comquem: () => abrirJanela('comquem'),
+  acesso: () => janelasAcesso.quemVe(P.slug, acesso),
+  fechar: () => { if (antesDeFechar()) fecharJanela(); },
+  'fechar-mesmo': () => fecharJanela(),
+  ficar: () => { J.sair = false; desenharJanela(); j.el.querySelector('textarea, input[type=text]')?.focus(); },
+  'trocar-cara': () => { J.trocando = !J.trocando; desenharJanela(); },
+  cor: (b) => { J.cor = b.dataset.v; desenharJanela(); j.el.querySelector('.cara .emb')?.classList.add('pula'); },
+  icone: (b) => { J.icone = b.dataset.v; J.meu = true; desenharJanela(); j.el.querySelector('.cara .emb')?.classList.add('pula'); },
+  imagem: () => j.el.querySelector('[data-imagem]').click(),
+  'sem-imagem': async (b) => {
+    if (J.tipo === 'criar') { J.imagem = null; J.imagemSrc = null; desenharJanela(); return; }
+    const slug = P.slug;
+    if (!await travando(b, '', async () => { await post('/api/projetos/remover-imagem', { slug }); P = await pedir(urlProjeto(slug)); })) return;
+    J.imagemSrc = null; desenharJanela(); desenhar(); mostrarAviso(tx('Imagem tirada.'));
+  },
+  'sub-skills': () => { J.sub = 'skills'; desenharJanela(); j.el.querySelector('.voltar').focus(); },
+  'sub-pessoas': () => { J.sub = 'pessoas'; desenharJanela(); j.el.querySelector('.voltar').focus(); },
+  'sub-volta': () => { const de = J.sub; J.sub = null; desenharJanela(); j.el.querySelector(`[data-a=sub-${de}]`)?.focus(); },
+  skill: (b) => { const v = b.dataset.v; J.skills = J.skills.includes(v) ? J.skills.filter((x) => x !== v) : [...J.skills, v]; desenharJanela(); },
+  pessoa: (b) => { const v = b.dataset.v; J.colaboradores = J.colaboradores.includes(v) ? J.colaboradores.filter((x) => x !== v) : [...J.colaboradores, v]; desenharJanela(); },
+  arquivar: () => { J = { tipo: 'arquivar', sujo: null }; desenharJanela(); j.el.querySelector('[data-a=fechar]').focus(); },
+  'arquivar-sim': () => arquivar(),
+  'salvar-texto': (b) => salvarTexto(b),
+  melhorar: (b) => melhorar(b),
+  usar: () => { J.anterior = J.texto; J.texto = J.sugestao; J.sugestao = null; J.aviso = tx('Texto trocado. Salve para gravar.'); desenharJanela(); j.el.querySelector('textarea').focus(); },
+  descartar: () => { J.sugestao = null; J.aviso = tx('Sugestão descartada. O texto continua o seu.'); desenharJanela(); j.el.querySelector('[data-a=melhorar]').focus(); },
+  'desfazer-ia': () => { J.texto = J.anterior; J.anterior = null; J.aviso = tx('Voltou o texto de antes.'); desenharJanela(); j.el.querySelector('textarea').focus(); },
+  resolver: (b) => apagarOuResolver(b.dataset.v, 'resolver'),
+  apagar: (b) => apagarOuResolver(b.dataset.v, 'apagar'),
+  conferir: (b) => { const f = acharFato(b.dataset.v); if (f) gravarNaHora(b, () => agirNoFato(f, 'conferir'), tx('Conferido.')); },
+  adiar: (b) => { const f = acharFato(b.dataset.v); if (f) gravarNaHora(b, () => agirNoFato(f, 'adiar'), tx('Adiado em uma semana.')); },
+  guardar: (b) => gravarNaHora(b, () => post('/api/fila/aprovar', { id: idDoPedido(b.dataset.v) }), tx('Guardado na memória.')),
+  recusar: (b) => gravarNaHora(b, () => post('/api/fila/recusar', { id: idDoPedido(b.dataset.v) }), tx('Recusado.')),
+  tipo: (b) => { J.tipoFato = b.dataset.v; desenharJanela(); },
+  antigos: () => { J.antigos = !J.antigos; desenharJanela(); },
+  anexar: () => j.el.querySelector('[data-anexo]').click(),
+  desanexar: () => { J.anexo = null; desenharJanela(); j.el.querySelector('[data-a=anexar]').focus(); },
+  'escolher-arquivo': () => j.el.querySelector('[data-arquivos]').click(),
+  'apagar-arquivo': (b) => {
+    const nome = b.dataset.v, slug = P.slug;
+    adiar(`arquivo:${nome}`, tx('Arquivo removido.'), () => post('/api/projetos/remover-arquivo', { slug, nome }, { keepalive: true }));
+  },
+};
+const idDoPedido = (v) => pedidos().find((x) => String(x.propostaId) === v)?.propostaId;
+
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-a]');
+  if (!b || b.disabled || !(main.contains(b) || j.el.contains(b))) return;
+  if (b.dataset.a === 'conversar') { if (!ev.ctrlKey && !ev.metaKey && !indo(b)) ev.preventDefault(); return; }
+  FAZER[b.dataset.a]?.(b);
+});
+document.addEventListener('submit', (ev) => {
+  const f = ev.target.closest('[data-f]');
+  if (!f) return;
+  ev.preventDefault();
+  if (j.el.hasAttribute('data-travado')) return;
+  const botao = j.el.querySelector(f.id ? `[form="${f.id}"]` : `[data-f="${f.dataset.f}"] [type=submit]`);
+  if (f.dataset.f === 'criar') criar(botao);
+  else if (f.dataset.f === 'editar') salvarProjeto(botao);
+  else guardarFato(botao);
+});
+j.el.addEventListener('input', (ev) => {
+  if (!J) return;
+  const campo = ev.target;
+  if (campo.name === 't') {
+    const antes = Boolean(J.entrada), tipoAntes = J.tipoFato ?? adivinhar(J.entrada ?? '');
+    J.entrada = campo.value;
+    if (J.tipo === 'memoria' && (antes !== Boolean(J.entrada) || tipoAntes !== (J.tipoFato ?? adivinhar(J.entrada)))) desenharJanela();
+    return;
   }
-  if (x.tipo === 'sim') {
-    const l = lerLinha(x.texto);
-    return h('li', 'fato pede', h('div', null, h('span', 'porque ' + (x.antigo ? 'mudou' : 'sim'), x.antigo ? tx('Mudou') : tx('Espera seu sim')),
-      h('div', 'texto', h('span', 'tipo-rot', deQuem(l.tipo)), x.antigo ? [h('span', 'riscado', x.antigo), ' → '] : null, l.texto, ateEl(x.ate)), h('div', 'meta', h('span', 'fonte', x.fonte))), h('span'),
-      h('div', 'botoes', mini(tx('Aprovar'), () => mexer(() => pedir('/api/fila/aprovar', { id: x.propostaId }), tx('Aprovado.')), true), mini(tx('Recusar'), () => mexer(() => pedir('/api/fila/recusar', { id: x.propostaId }), tx('Recusado.')))));
+  const m = campo.dataset.m;
+  if (!m) return;
+  const antes = J[m];
+  J[m] = campo.value; J.falha = null;
+  if (m === 'contaClaude' || m === 'cor') { desenharJanela(); return; }
+  if (m === 'nome' && (J.tipo === 'criar' || J.tipo === 'editar')) {
+    j.el.querySelector('.cara .emb').innerHTML = miolo(J, J.imagemSrc);
+    const botao = j.el.querySelector('[form=f-criar]');
+    if (botao) botao.disabled = !J.nome.trim();
+    const erro = j.el.querySelector('.cf-d-meio .falha'); if (erro) erro.hidden = true;
   }
-  const f = acharFato(x.caminho, x.linha);
-  return h('li', 'fato pede', h('div', null, h('div', 'texto', h('span', 'tipo-rot', deQuem(f?.tipo ?? 'pendência')), x.texto), h('div', 'meta', f ? fonteEl(f) : null)),
-    f ? quandoEl(f) : h('span'), h('div', 'botoes', f ? botoesDe(f) : []));
-}
-function pendenciasEl() { return h('ul', 'lista-limpa bloco-proj', mem.pendencias.map(linhaPend)); }
-function pintarPend() {
-  $('painel-pend').replaceChildren(h('div', 'simples', mem.pendencias.length ? pendenciasEl() : h('p', 'vazio-caixa', tx('Nada esperando você neste projeto.'))));
-}
+  if (J.tipo === 'texto') {
+    if ((antes === J.antes) !== (J.texto === J.antes)) j.el.querySelector('[data-a=salvar-texto]').disabled = J.texto === J.antes;
+    if (J.texto.length > MAX_INSTR * 0.9) desenharJanela();
+  }
+});
+j.el.addEventListener('change', (ev) => {
+  const campo = ev.target;
+  if (campo.matches('[data-imagem]')) { const a = campo.files[0]; campo.value = ''; escolherImagem(a, j.el.querySelector('[data-a=imagem]')); }
+  else if (campo.matches('[data-arquivos]')) { const l = [...campo.files]; campo.value = ''; enviarArquivos(l); }
+  else if (campo.matches('[data-anexo]')) { const a = campo.files[0]; campo.value = ''; const ruim = a && recusaArquivo(a); J.falha = ruim || null; J.anexo = ruim ? null : a; desenharJanela(); }
+});
+// Arquivo solto em cima do quadro Arquivos ou da área da janela; imagem solta em cima da cara do projeto.
+for (const tipo of ['dragover', 'dragleave', 'drop']) document.addEventListener(tipo, (ev) => {
+  const q = ev.target.closest?.('[data-quadro="arquivos"], .pouso, .cara');
+  if (!q || !P || !ev.dataTransfer?.types?.includes('Files')) return;
+  ev.preventDefault();
+  q.classList.toggle('solta', tipo === 'dragover');
+  if (tipo !== 'drop') return;
+  if (q.classList.contains('cara')) escolherImagem(ev.dataTransfer.files[0], j.el.querySelector('.cara .trocar'));
+  else enviarArquivos(ev.dataTransfer.files);
+});
+addEventListener('popstate', () => {
+  if (j.el.open) { if (J) { J.sair = false; J.sujo = null; } fecharJanela(); }
+  const slug = new URLSearchParams(location.search).get('projeto');
+  if (slug && slug !== CASA) irProjeto(slug); else irLista();
+});
+const ocupado = () => gravando > 0 || sujo() || j.el.open || janelasAcesso.el.open;
+window.painelOcupado = ocupado;
+if (!window.revyApp) addEventListener('beforeunload', (ev) => { if (sujo() || j.el.hasAttribute('data-travado')) ev.preventDefault(); });
 
-// Abas do projeto: Instruções e Arquivos são do formulário de sempre; Memória e Pendências só com a memória lida.
-function abasDoProjeto() {
-  return [['instrucoes', tx('Instruções')], ...(mem ? [['memoria', tx('Memória')], ['pendencias', tx`Pendências${mem.pendencias.length ? ` (${mem.pendencias.length})` : ''}`]] : []), ['arquivos', tx('Arquivos')]];
-}
-function desenharAbas() {
-  $('abas').replaceChildren(...abasDoProjeto().map(([id, rotulo]) => {
-    const b = h('button', null, rotulo); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(aba === id));
-    b.addEventListener('click', () => { criando = null; aberto = null; trocarAba(id); });
-    return b;
-  }));
-}
-function crachaMeta() {
-  const c = mem?.cliente, m = $('cracha-meta');
-  m.replaceChildren(...(c ? [h('b', null, c.nome)] : []));
-  m.hidden = !m.childNodes.length;
-}
-function pintar() {
-  sincronizarPop();
-  if (!atual || !mem) return;
-  if (!atual.casa) { desenharAbas(); crachaMeta(); pintarPend(); }
-  pintarMemoria();
-}
-// A página sem abas: o desenho de antes da memória. Chamada ao abrir qualquer projeto e ao criar um novo.
-function semAbas() {
-  $('abas').hidden = true; $('casa-cab').hidden = true; $('cracha-meta').hidden = true;
-  $('form-proj').hidden = false; $('colunas').hidden = false; $('barra').hidden = false; $('form-proj').removeAttribute('data-aba');
-  $('painel-memoria').hidden = true; $('painel-pend').hidden = true;
-  $('form-proj').insertBefore($('extras'), $('barra'));
-}
-function trocarAba(nome) {
-  aba = nome; const casa = atual?.casa;
-  $('form-proj').hidden = !!casa; $('casa-cab').hidden = !casa;
-  $('abas').hidden = false; $('form-proj').dataset.aba = nome;
-  $('colunas').hidden = nome !== 'instrucoes';
-  $('extras').hidden = !['instrucoes', 'arquivos'].includes(nome);
-  if (nome === 'arquivos') $('form-proj').insertBefore($('extras'), $('barra')); else $('col-principal').append($('extras'));
-  $('barra').hidden = nome === 'memoria' || nome === 'pendencias';
-  $('painel-memoria').hidden = !(casa || nome === 'memoria'); $('painel-pend').hidden = casa || nome !== 'pendencias';
-  if (!casa) { desenharAbas(); crachaMeta(); }
-  if (mem && atual) pintar();
-}
-
-lista().then(() => { const q = new URLSearchParams(location.search).get('projeto'); if (q) return abrir(q); }).catch(e => aviso('proj-erro', e.message));
+pedir('/api/skills/lista').then((r) => { skills = r.skills ?? []; if (J?.tipo === 'editar') desenharJanela(); }, () => {});
+const inicial = new URLSearchParams(location.search).get('projeto');
+if (inicial && inicial !== CASA) irProjeto(inicial);
+else irLista().then(() => { if (inicial === CASA && D?.memoria) abrirCasa(); });

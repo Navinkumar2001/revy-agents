@@ -1,7 +1,7 @@
 // Claude Code no Chat: o que o painel chama em /api/claude-code/*. Junta o login (ops/claude-code/login.mjs), o repo citado,
 // a worktree da conversa (ciclo.mjs), as permissões (permissoes.mjs) e a execução do `claude` oficial (execucao.mjs).
 // Os passos vão para o mesmo arquivo que o agente usa (ops/agente/passos.mjs), então o painel os mostra ao vivo sem tela nova.
-import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { homedir, tmpdir, userInfo } from 'node:os';
@@ -14,12 +14,14 @@ import { estadoDoClaude, executarSimples, BINARIO, DICA_LOGIN_APP } from '../../
 import { lerContas, pastaDaConta, prepararPasta, prepararPastaDoOpencode } from '../../ops/claude-code/contas.mjs';
 import { PASTA_SUPERPOWERS } from '../../ops/claude-code/superpowers.mjs';
 import { gravarLimites, lerLimites } from '../../ops/claude-code/limites.mjs';
-import { acharRepo, atualizarSoLeitura, ehBaseDeRotina, garantirClone, listarLocais, pastaDeRepos, pastaDoRepo } from '../../ops/claude-code/repos.mjs';
+import { acharRepo, atualizarSoLeitura, ehBaseDeRotina, ehDaCasa, garantirClone, listarLocais, pastaDeRepos, pastaDoRepo } from '../../ops/claude-code/repos.mjs';
 import { listaSoLeitura, nomeDaPasta, remotoSoLeitura, slugSoLeitura } from '../../ops/claude-code/so-leitura.mjs';
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
+import { nodeDaHome, temSandbox } from '../../ops/claude-code/sandbox.mjs';
+import { ehCloneDoBrain, recorteDe, tirarLinksParaFora } from '../../ops/claude-code/recorte.mjs';
 import { REGRA_DO_CHAT, chatLigado } from '../../ops/esteira/tarefas-tools.mjs';
-import { configuracaoDaConferencia, configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspeccao, configuracaoDoChatDeTarefas, configuracaoDoPlano, configuracaoRestrita, semReescreverOAgente, soLeituraEm } from '../../ops/claude-code/permissoes.mjs';
+import { configuracaoDaConferencia, configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspeccao, configuracaoDoChatDeTarefas, configuracaoDoPlano, configuracaoDoRestrito, configuracaoRestrita, semReescreverOAgente, soLeituraEm } from '../../ops/claude-code/permissoes.mjs';
 import { contaSemOModelo, fraseDaFalhaDefinitiva, nomeDoModelo } from './falha-do-modelo.mjs';
 import { skillsForaDoAgente } from '../../ops/skills/quem-usa.mjs';
 import { PEDIDO_DE_RESUMO, conferirResumo, notaDaSkill, notaDoProjeto, notaDoResumo, pastasDoContexto, projetoDaConversa, resumoDaResposta } from './contexto-da-conversa.mjs';
@@ -61,6 +63,7 @@ import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PROVEDORES_CLAUDE_CODE, SEM_CHAVE_DO
 import { erro, validarTexto } from './skills.mjs';
 import { MAX_ANEXOS, NOME_GERADO, levarFotosAoAgente } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
+import { exigirSemResumo } from '../../ops/empresa/projeto-perdido.mjs';
 import { TICKETS_JUNTOS_MAX, aliasAntigo, ehOBrain, repoValido } from '../../ops/esteira/config.mjs';
 import { DA_REVISAO, semRelatorio } from '../../ops/esteira/etapas.mjs';
 import { pastaDeTrabalho } from '../../ops/esteira/pasta.mjs';
@@ -140,6 +143,15 @@ const NOTA = (cwd, branch, livre, brain, container) => livre
 // Sem shell (app de desktop sem Acesso completo): escreve só na worktree e na pasta dele, sem Bash; o servidor commita como no modo comum.
 const NOTA_SEM_SHELL = (branch) => `[Painel: conversa do Claude Code SEM TERMINAL. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""} e só tem Read, Edit, Write, Glob e Grep nela e na sua pasta, mais as conexões; não há Bash nem comandos. Se a tarefa precisar rodar algo neste computador, diga que isso pede o Acesso completo (menu da Revy perto do relógio). O servidor commita ao fim da mensagem; se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres>.${NOTA_SUPERPOWERS}]`;
 
+// Agente que não vê todos os projetos: a worktree dele só tem o que ele vê, e o terminal roda na caixa (ou não existe). A nota não
+// diz o que ficou de fora.
+const SEM_O_BRAIN = 'Este agente não vê todos os projetos, então não abre o repositório do brain.';
+const NOTA_DO_RESTRITO = (branch, { caixa, brain }) => `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""}${brain ? " com a parte do brain que é sua" : ""}. ${caixa
+  ? "O Bash roda numa caixa: lê e grava só na worktree, na sua pasta e em $TMPDIR (o que gravar em outro lugar some quando o comando acaba), e a internet passa por um proxy; os serviços deste computador (localhost) não respondem ali."
+  : "Aqui não há Bash nem comandos: use Read, Edit, Write, Glob e Grep na worktree e na sua pasta, mais as conexões."} ${brain
+  ? "O git daqui é um repositório vazio, sem o histórico do brain: quem commita é o servidor, ao fim da mensagem, e só o que estiver em Projects/<projeto>/, Resources/ e Spaces/. Memória, skill, rotina e o resto do brain vão pelas tools do brain."
+  : "Não commite nem rode git push: o servidor commita ao fim da mensagem e envia para a main do repo (ou abre um PR rascunho se não der)."} Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres>.${NOTA_SUPERPOWERS}]`;
+
 // A pasta da entrada é a mesma no OpenClaw (o workspace dela), no Claude Code e nas rotinas: sem isto o agente guardava na
 // worktree, o commit levava para a raiz do brain e o outro motor não achava. Vai no sistema de todo turno, para qualquer agente.
 export const notaDaPasta = (pasta) => `## Sua pasta
@@ -207,7 +219,7 @@ const CAMPOS_DO_ERRO = ['cancelado', 'limite', 'janelas', 'gasto'];
 
 // `historico(pessoa, conversa, { limite })`: as últimas mensagens da conversa no banco do painel (conversas.historico), para a
 // sessão que recomeça sem a de antes (historico-da-conversa.mjs). Sem ele, o recomeço segue sem histórico, como antes.
-export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar: rodarDeFora = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null, historico = null }) {
+export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar: rodarDeFora = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), sandbox: temCaixa = temSandbox, binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null, historico = null }) {
   const bin = binario ?? BINARIO(env);
   // Todo `claude` daqui (chat, resumo, etapa de card, rotina) conta como uso das contas; a leitura dos limites, não (leitura-do-uso.mjs).
   const usoRecente = criarUsoRecente({ agora }), rodar = (pedido) => usoRecente.durante(() => rodarDeFora(pedido));
@@ -488,7 +500,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (!ehClaudeCode(modelo)) throw erro(400, 'Modelo indisponível para o Claude.');
     // Projeto fechado para a pessoa, skill ou projeto que não existem e resumo torto: recusa antes de rodar, como no gateway.
     if (resumo !== null && resumo !== undefined) conferirResumo(resumo);
-    const doProjeto = projeto !== null && projeto !== undefined ? projetoDaConversa(raiz, projeto, pessoa) : null;
+    exigirSemResumo(raiz, agente, resumo);
+    const doProjeto = projeto !== null && projeto !== undefined ? projetoDaConversa(raiz, projeto, pessoa, agente) : null;
     const notasDoContexto = [
       ...(doProjeto ? [notaDoProjeto(doProjeto, { base: raiz })] : []),
       ...(resumo ? [notaDoResumo(resumo)] : []),
@@ -569,7 +582,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     const { passo, aoEvento: gravarEvento } = passosDoTurno(id);
     const aoEvento = (e) => { trabalhou ||= ehTrabalho(e); if ((e?.tipo === 'parcial' || e?.tipo === 'texto') && String(e.texto ?? '').trim()) escrevendo = true; const antes = meio.evento(e); if (antes) gravarEvento(antes); gravarEvento(e); };
     // Execução do agente de Prospecção (token do MCP): fecha logo que o claude acaba e, sem falta, no finally.
-    let execProsp = null, notaDoCartao = null, doTurno = null;
+    let execProsp = null, notaDoCartao = null, doTurno = null, tmpDaCaixa = null, pastaDoRestrito = null;
     const gasto = gastoDoTurno({ pessoa, conversa: id, modelo });
     const soltarExecucao = async (estado) => { if (execProsp) { const e = execProsp; execProsp = null; try { await fecharExecucao(prospeccaoDoPainel.banco, e.id, estado); } catch (err) { console.error(`Painel: não fechei a execução da prospecção: ${err?.message ?? err}`); } } };
     try {
@@ -627,13 +640,17 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const outro = tarefas && !semClone ? await outroRepo(doDono, repo, { soLeitura, donos }) : null;
       if (outro?.pasta) pastasLidas.push(outro.pasta);
       const titulo = doDono.split('\n')[0];
+      // Quem não vê todos os projetos: lido com a trava da conversa já posta, então uma mudança daqui em diante para o turno
+      // (pararQuemPerdeu). O clone do brain tem todos.
+      const restrito = recorteDe(raiz, { pessoa, agente: agente || REVY });
+      if (restrito && repo && ehCloneDoBrain(raiz, join(reposDir, repo.nome), repo.slug)) throw erro(403, SEM_O_BRAIN);
       let p;
-      try { p = await ciclo.preparar({ conversa: id, repo, titulo, pr }); }
+      try { p = await ciclo.preparar({ conversa: id, repo, titulo, pr, restrito }); }
       catch (e) {
         if (!pr) throw e;
         avisoPR = `Não vou trabalhar na PR #${pr.numero}: ${e.message} Segui na branch da conversa.`;
         pr = null;
-        p = await ciclo.preparar({ conversa: id, repo, titulo, pr: null });
+        p = await ciclo.preparar({ conversa: id, repo, titulo, pr: null, restrito });
       }
       passo({ tipo: 'inicio' });
       // Toda conversa escreve (acesso completo, decisão do dono de 19 dez 2026). A Revy tem shell livre, sem sandbox
@@ -653,6 +670,11 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const pastaPropria = pastaDaEntrada(raiz, pessoa, agente || REVY);
       mkdirSync(pastaPropria, { recursive: true });
       const pastaProspeccao = ehProspeccao ? pastaPropria : null;
+      const caixa = Boolean(restrito) && !semShell && !travado && !ehProspeccao && temCaixa();
+      if (restrito) pastaDoRestrito = pastaPropria;
+      // Na caixa as temporárias do servidor somem: esta é a do turno, e sai com ele.
+      if (caixa) tmpDaCaixa = mkdtempSync(join(tmpdir(), 'revy-caixa-'));
+      const envDaCaixa = caixa ? { TMPDIR: tmpDaCaixa, CLAUDE_CODE_TMPDIR: tmpDaCaixa, npm_config_cache: join(tmpDaCaixa, 'npm'), NODE_USE_ENV_PROXY: '1' } : null;
       // Módulo `subagentes`: o chat abre ajudantes (Agent), com a escolha de modelo da assinatura ou o mesmo do provedor.
       const ajudantes = moduloLigado('subagentes', raiz);
       // Navegador escolhido na conversa: fora do ar, a mensagem roda sem ele, e o Claude e o dono são avisados. As conexões
@@ -686,9 +708,10 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const settingsDoTurno = soLeituraEm(settingsDaEntrada({ p, soLeitura, pessoa, agente, id, extras, rotina, vigiaNavegador: true,
         ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: pastaDosAjudantes(raiz) } : null,
         prospeccaoDoAgente: ehProspeccao ? { pastaDoAgente: pastaProspeccao, raiz, mcp: execProsp !== null, webNativa: !provedor } : null }), pastasLidas);
-      const settings = ehAgente ? semReescreverOAgente(settingsDoTurno, pastaPropria) : settingsDoTurno;
+      const doAgente = ehAgente ? semReescreverOAgente(settingsDoTurno, pastaPropria) : settingsDoTurno;
+      const settings = !restrito ? doAgente : configuracaoDoRestrito(doAgente, { cwd: p.cwd, pasta: pastaPropria, tmp: tmpDaCaixa, raiz, reposDir, caixa, lidas: pastasLidas, gitDoClone: repo ? join(reposDir, repo.nome, '.git') : null, extras: [nodeDaHome()] });
       // O agente de Prospecção não tem a nota de commit: escreve na pasta dele e o commit não é dele.
-      const nota = ehProspeccao || travado ? null : semShell ? NOTA_SEM_SHELL(p.branch) : NOTA(p.cwd, p.branch, livre, !repo, env.BRAIN_SUPERVISOR === 'docker');
+      const nota = ehProspeccao || travado ? null : restrito ? NOTA_DO_RESTRITO(p.branch, { caixa, brain: !repo }) : semShell ? NOTA_SEM_SHELL(p.branch) : NOTA(p.cwd, p.branch, livre, !repo, env.BRAIN_SUPERVISOR === 'docker');
       const avisos = [...((p.nota ?? p.primeira) && nota ? [nota] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
       if (ciclo.consumirParado(id)) avisos.unshift(NOTA_PARADO);
       if (typeof notaDeFora === 'string' && notaDeFora) avisos.unshift(notaDeFora);
@@ -710,7 +733,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // O turno anterior desta conversa já fechou (Parar, painel reiniciado): os ajudantes dele que o hook ainda conta não existem.
       esquecerAjudantes(raiz, id);
       let r, recomecou = false, retomou = Boolean(doBanco), semResposta = [];
-      const rodarCom = (primeira, pedido, troca = {}) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(travado && { ferramentas: `${TOOLS_LEITURA}${ajudantes ? ',Agent' : ''}` }), ...(!ehProspeccao && !travado && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${toolsDaProspeccao({ webNativa: !provedor })}${ajudantes ? ',Agent' : ''}` }), extraDirs: [pastaPropria, ...pastasLidas], pluginDirs: tarefas ? [] : [PASTA_SUPERPOWERS], ...(versao && { modelo: versao }), provedor, parciais: true, sinal: parar.signal, aoEvento, ...(envConta && { env: envConta }),
+      const rodarCom = (primeira, pedido, troca = {}) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(travado && { ferramentas: `${TOOLS_LEITURA}${ajudantes ? ',Agent' : ''}` }), ...(!ehProspeccao && !travado && (semShell || (restrito && !caixa)) && { ferramentas: toolsDoChat({ semShell: true, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${toolsDaProspeccao({ webNativa: !provedor })}${ajudantes ? ',Agent' : ''}` }), extraDirs: [pastaPropria, ...(caixa ? [tmpDaCaixa] : []), ...pastasLidas], pluginDirs: tarefas ? [] : [PASTA_SUPERPOWERS], ...(versao && { modelo: versao }), provedor, parciais: true, sinal: parar.signal, aoEvento, ...((envConta || envDaCaixa) && { env: { ...envConta, ...envDaCaixa } }),
         ...(ouvirNoMeio && { entradaAberta: true, aoControle: lerNoMeio, aoLida: leu }),
         ...(typeof aoProcesso === 'function' && { aoProcesso }),
         // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
@@ -781,6 +804,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         if (e?.cancelado) {
           ciclo.parou(id);
           const g = await ciclo.guardar({ conversa: id });
+          if (entrada.perdeu) return comMeio({ mensagem: fraseEm(idiomaDaPessoa(raiz, pessoa), g.guardou ? `_Os projetos deste agente mudaram, então parei aqui. O que já estava feito ficou salvo num commit na branch \`${g.branch}\`._` : '_Os projetos deste agente mudaram, então parei aqui._'), parado: true, custo: null, modelo, ...(conta && { conta }), ...(p.branch && { branch: p.branch }) });
           const nota = g.guardou
             ? `_Parado a pedido. O que já estava feito ficou salvo num commit na branch \`${g.branch}\`; a próxima mensagem continua dali e junta tudo._`
             : g.erro ? `_Parado a pedido. Não consegui salvar o que já estava feito (${g.erro}); os arquivos seguem na worktree ${p.cwd}._`
@@ -833,6 +857,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       if (avisoPR) notaPronta(motivoEm(lingua, avisoPR));
       if (semPull) notaNossa(`_Não consegui atualizar o repo só leitura (${semPull}): li o que já estava no disco._`);
       if (f.foraDoCommit?.length) notaNossa(`_Imagens novas ficaram fora do commit (navegador ligado): ${f.foraDoCommit.slice(0, 5).join(', ')}${f.foraDoCommit.length > 5 ? (lingua === 'en' ? ` and ${f.foraDoCommit.length - 5} more` : ` e mais ${f.foraDoCommit.length - 5}`) : ''}. Estão na worktree ${p.cwd}; peça para commitar se forem de propósito._`);
+      if (f.recusados?.length) notaNossa(`_Ficou fora do commit o que este agente não pode gravar: ${f.recusados.slice(0, 5).join(', ')}${f.recusados.length > 5 ? (lingua === 'en' ? ` and ${f.recusados.length - 5} more` : ` e mais ${f.recusados.length - 5}`) : ''}._`);
       if (f.mudou) {
         if (f.juntou && f.deploy) notaNossa(`_Juntado em \`${f.em}\`: lint e testes passaram. Sobe na VPS em até 1 min._`);
         else if (f.juntou) notaNossa(`_Juntado em \`${f.em}\`: lint e testes passaram._`);
@@ -850,7 +875,10 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       falhas.anotar(pessoa, id, e?.message ?? String(e));
       if (trabalhou) visto.leu('claude', id);
       throw e;
-    } finally { doTurno?.fechar(); entrada.ouvindo = false; passo({ tipo: 'fim' }); soltarTrava(trava, entrada); soltarVaga(); await soltarExecucao('interrompida').catch(() => {}); await gasto.gravar(); }
+    } finally {
+      if (tmpDaCaixa) try { rmSync(tmpDaCaixa, { recursive: true, force: true }); } catch { /* fica na temporária */ }
+      if (pastaDoRestrito) try { tirarLinksParaFora(pastaDoRestrito); } catch (e) { console.error(`Painel: não conferi os links da pasta do agente: ${e?.message ?? e}`); }
+      doTurno?.fechar(); entrada.ouvindo = false; passo({ tipo: 'fim' }); soltarTrava(trava, entrada); soltarVaga(); await soltarExecucao('interrompida').catch(() => {}); await gasto.gravar(); }
   }
 
   // Mensagem do dono com o turno do Claude Code em curso nesta conversa: vai ao stdin do processo e entra na próxima pausa entre
@@ -968,6 +996,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       if (repo) await clonar({ nome: repo.nome, repo: card.repo, reposDir, executar, repoTravado: repo.repoTravado, card: true, soLeitura });
       return ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero, ...(etapa !== 'resposta' && { etapa }), ...(repo === null && { slug: card.repo }) });
     });
+    // O repo é código de quem o escreveu: fora das contas da casa, os hooks e as permissões do .claude/ dele não valem aqui.
+    const doRepo = repo && !ehDaCasa(card.repo, cliente.repos?.donos) ? { configDoRepo: false } : {};
     const agente = card.agente;
     const proprio = (etapa === 'qa' || etapa === 'dev') && navegador?.saida && navegador?.perfil ? navegador : null;
     // O perfil é apagado no fim: só vale dentro de estado/esteira/ da raiz, nunca um caminho qualquer.
@@ -1049,7 +1079,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     try {
       // Texto ao vivo (`parciais`), como no chat: só vai aos passos da conversa do card (passosDoTurno), nunca à esteira.
       let r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: !semPlano, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS, ...pluginDirs.filter((d) => dentroDe(pastaEsteira(raiz), d))], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, parciais: true, sinal,
-        ...(semPlano && { ferramentas: TOOLS_DO_PLANO, soNaPasta: pastaDoCard }),
+        ...doRepo, ...(semPlano && { ferramentas: TOOLS_DO_PLANO, soNaPasta: pastaDoCard }),
         // A resposta a card parado só lê: não edita, não roda comando, não chama ajudante.
         ...(etapa === 'resposta' && { ferramentas: TOOLS_LEITURA }), ...(soConfere && { ferramentas: TOOLS_CONFERENCIA }),
         aoEvento: aoEventoComMeio, aoPergunta, aoControle: aoControleDaEtapa, aoLida, ...(aoProcesso && { aoProcesso }), ...(envConta && { env: envConta }),
@@ -1064,7 +1094,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       if (caladas.length) {
         try {
           const so = (e) => { if (e?.tipo === 'pensamento' || e?.tipo === 'passo') passo(e); };
-          const r2 = await rodar({ bin, binArgs, cwd: p.cwd, texto: RESPONDA_O_MEIO(caladas.map((m) => m.texto.trim())), sessao, primeira: false, settings, esteira: true, livre: !semPlano, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, sinal, ferramentas: TOOLS_LEITURA, ...(semPlano && { soNaPasta: pastaDoCard }), aoEvento: so, ...(envConta && { env: envConta }) });
+          const r2 = await rodar({ bin, binArgs, cwd: p.cwd, texto: RESPONDA_O_MEIO(caladas.map((m) => m.texto.trim())), sessao, primeira: false, settings, esteira: true, livre: !semPlano, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, sinal, ferramentas: TOOLS_LEITURA, ...doRepo, ...(semPlano && { soNaPasta: pastaDoCard }), aoEvento: so, ...(envConta && { env: envConta }) });
           guardarUso(r2?.janelas);
           const resposta = r2?.erro ? '' : resumoDoTurno(r2?.textos?.length ? r2.textos : [r2?.texto ?? '']).resposta.trim();
           if (resposta) aoEvento?.({ tipo: 'texto', texto: resposta, respostaAoMeio: true, ids: caladas.map((m) => m.id) });
@@ -1146,6 +1176,11 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     t.parar.abort();
     return true;
   }
+  // Agentes que perderam um projeto (server.mjs): o turno deles para, porque a worktree em que trabalham tem o que não é mais deles.
+  // O que já está fechando termina: o commit relê a regra (recorte.mjs).
+  function pararQuemPerdeu(ids) {
+    for (const t of ocupados.values()) if (ids.includes(t.agente) && t.fase === 'rodando') { t.perdeu = true; t.parar.abort(); }
+  }
   // Com modelo, esforço e conta: a página recarregada no meio do turno reabre a conversa como estava.
   // As etapas da esteira entram com o card e a etapa: a conversa do card adota o turno como qualquer outro.
   // `meio`: as mensagens do meio do turno, para a página que abre com ele rodando (F5) pô-las no lugar em que ele as leu.
@@ -1186,5 +1221,5 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     return promessa;
   }
 
-  return { ciclo, vagas, contarGasto, estado, enviar, mensagemNoMeio, naFrente, resumir, rodarEtapa, rodarRotina, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, usoRecente, limpar: () => ciclo.limparParadas() };
+  return { ciclo, vagas, contarGasto, estado, enviar, mensagemNoMeio, naFrente, resumir, rodarEtapa, rodarRotina, cancelar, pararQuemPerdeu, andamento, falhas: (pessoa) => falhas.de(pessoa), navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, usoRecente, limpar: () => ciclo.limparParadas() };
 }

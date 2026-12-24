@@ -191,7 +191,7 @@ export async function abrirCard(banco, { raiz, agente, pessoa, repo, pedido, env
 const lerEstado = (arquivo) => lerJson(arquivo, {}) ?? {};
 
 // O dono/nome do origin do motor, como o painel lê para o "Está no ar": vale também o apelido de host do ssh
-// (git@github-motor:dono/nome.git, o da VPS), que o slugDoRemote da esteira não aceita.
+// (git@github-motor:dono/nome.git, o da VPS).
 async function slugDoMotor(motor) {
   try { return await criarLeitorDoDeploy({ motor }).repo(); } catch { return null; }
 }

@@ -580,7 +580,10 @@ const SED_COMANDO = new RegExp(String.raw`^\s*(?:${SED_ENDERECO}(?:\s*,\s*(?:${S
 const GREP_CURTO = { grep: "efmABCdD", rg: "efmABCgtTjMEr" };
 const GREP_LONGO = new Set(["--regexp", "--file", "--max-count", "--after-context", "--before-context", "--context", "--directories", "--devices",
   "--include", "--exclude", "--exclude-dir", "--exclude-from", "--label", "--binary-files", "--glob", "--iglob", "--type", "--type-not",
-  "--threads", "--max-columns", "--encoding", "--replace", "--max-depth", "--max-filesize", "--type-add", "--sort", "--sortr"]);
+  "--threads", "--max-columns", "--encoding", "--replace", "--max-depth", "--max-filesize", "--type-add", "--sort", "--sortr", "--ignore-file"]);
+// O grep do GNU aceita a opção longa pela metade (`--regex=x`). Sem reconhecer a que dá o padrão, o arquivo lido passaria por padrão.
+const DAO_O_PADRAO = ["--regexp", "--file"];
+const opcaoInteira = (nome, op) => (nome === "grep" ? DAO_O_PADRAO.find((o) => o.startsWith(op)) : null) ?? op;
 function padroesDoGrep(nome, args) {
   const isentos = new Set();
   let temPadrao = false, primeiro = -1;
@@ -589,9 +592,10 @@ function padroesDoGrep(nome, args) {
     if (a === "--") { if (primeiro < 0 && k + 1 < args.length) primeiro = k + 1; break; }
     if (a.startsWith("--")) {
       const eq = a.indexOf("=");
-      const op = eq < 0 ? a : a.slice(0, eq);
+      const op = opcaoInteira(nome, eq < 0 ? a : a.slice(0, eq));
+      if (nome === "rg" && (op === "--files" || op === "--type-list")) temPadrao = true; // não têm padrão: o que sobra é caminho
       if (!GREP_LONGO.has(op)) continue;
-      if (op === "--regexp" || op === "--file") temPadrao = true;
+      if (DAO_O_PADRAO.includes(op)) temPadrao = true;
       if (eq < 0) k++;
       if (op === "--regexp") isentos.add(k);
       continue;

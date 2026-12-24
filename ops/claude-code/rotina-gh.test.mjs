@@ -217,6 +217,15 @@ test('A9: caminho absoluto só nas pastas da rotina; .. e a raiz pedem', () => {
     ['grep -rm1 x /', 'pedir'],
     ['grep -r -e x /', 'pedir'],
     ['grep -r --regexp=x /home', 'pedir'],
+    // o grep aceita a opção longa pela metade: o que vem depois é caminho, não padrão
+    ['grep --regex=. /home/u/.env', 'pedir'],
+    ['grep -r --reg=x /home', 'pedir'],
+    ['grep --fil=padroes /etc/hosts', 'pedir'],
+    ['grep --regex=x src', 'passa'],
+    // o rg com --files não tem padrão, e --ignore-file lê um arquivo
+    ['rg --files /home', 'pedir'],
+    ['rg --files src', 'passa'],
+    ['rg --ignore-file /home/u/x TODO', 'pedir'],
     ['rg -g "*.env" KEY /home', 'pedir'],
     ['grep -rn x ../..', 'pedir'],
     ['grep -f /tmp/padroes src', 'pedir'],
