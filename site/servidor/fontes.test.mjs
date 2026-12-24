@@ -467,6 +467,15 @@ test('catálogo: "Conectar" entra direto pelo id do app da lista, sem busca; app
   await assert.rejects(fontes.entrar({ id: '../x', catalogo: true }), /saiu do catálogo/);
 });
 
+test('app sem login pronto na Composio: a busca avisa antes, e o login recusado diz o que falta', async t => {
+  const { raiz, fontes } = await fontesComposio(t, { ligado: true, recusa: true });
+  await mkdir(pastaConexoes(raiz), { recursive: true });
+  await writeFile(join(pastaConexoes(raiz), 'composio-apps.json'), JSON.stringify({ em: Date.now(), apps: [{ slug: 'gmail', nome: 'Gmail', descricao: '', categorias: [], gerenciado: false, semLogin: true }] }));
+  assert.equal((await fontes.procurar({ nome: 'Gmail' })).semLogin, true);
+  for (const pedido of [{ id: 'gmail' }, { id: 'gmail', catalogo: true }]) await assert.rejects(fontes.entrar(pedido), e => e.status === 409 && /app de desenvolvedor do Gmail/.test(e.message));
+  assert.deepEqual(lerDonas(raiz).pendentes, []);
+});
+
 test('fontes: o app conectado não toma o arquivo do painel que mora na mesma pasta', async t => {
   const raiz = await mkdtemp(join(tmpdir(), 'fontes-nome-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, relativo.conexoes), { recursive: true });

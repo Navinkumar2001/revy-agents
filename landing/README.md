@@ -10,6 +10,10 @@ Rodar aqui: `npx serve public -l 5174`.
 
 ## Publicar
 
-De dentro desta pasta: `npx wrangler deploy`. O projeto é `revy-agents` e só `public/` vai para o ar.
+De dentro desta pasta: `npx wrangler pages deploy public --project-name revyapp --branch main`. Só `public/` vai para o ar.
 
-Endereço: https://revy-agents.g-cherubini.workers.dev
+Endereço: https://revyapp.com.br
+
+- `public/_redirects`: as páginas legais do produto que morava neste domínio continuam abrindo.
+- O endereço antigo (`revy-agents.g-cherubini.workers.dev`) só leva para o novo: `npx wrangler deploy`, que publica `endereco-antigo/`.
+- Voltar atrás: no painel da Cloudflare, Pages, `revyapp`, Deployments, Rollback.

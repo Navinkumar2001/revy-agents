@@ -100,7 +100,7 @@ export function validarAgente(dados) {
 
 const DOIS_TIPOS = "Um agente não pode ser de dois tipos: Desenvolvedor e Prospecção.";
 
-// Raiz do arquivo: { agentes: { id: agente } }. Ausente = vazio; quebrado ou de forma errada lança.
+// Raiz do arquivo: { agentes: { id: agente }, apagados: [id] }. Ausente = vazio; quebrado ou de forma errada lança.
 function lerRaiz(raiz) {
   const arquivo = arquivoAgentes(raiz);
   let texto;
@@ -151,8 +151,8 @@ export function lerAgentes(raiz) {
   return { [REVY]: revyFinal, ...outros };
 }
 
-function gravar(raiz, agentes) {
-  gravarAtomico(arquivoAgentes(raiz), JSON.stringify({ ...lerRaiz(raiz), agentes }, null, 2) + "\n");
+function gravar(raiz, agentes, resto = {}) {
+  gravarAtomico(arquivoAgentes(raiz), JSON.stringify({ ...lerRaiz(raiz), agentes, ...resto }, null, 2) + "\n");
   return relativo.agentes;
 }
 
@@ -166,14 +166,23 @@ function conferirContaDaProspeccao(raiz, novo, antigo) {
   if (novo.conta === null && !existentes.includes(CONTA_DA_PROSPECCAO)) throw erro(400, `A conta da prospecção padrão (${CONTA_DA_PROSPECCAO}) não existe: escolha uma conta do Claude.`);
 }
 
-export function criarAgente(raiz, dados, agora = Date.now()) {
+// Os ids que já foram de um agente. O id é o que liga a conversa, a pasta e a sessão ao agente: reusado, o novo abriria com as
+// conversas do antigo na lista. `apagados` é anotado ao apagar; a pasta é a que a sincronização não tirou (sem AGENTE.md, ou de
+// quem saiu do registro).
+function idsUsados(raiz) {
+  const pastas = (p) => { try { return readdirSync(p); } catch { return []; } }, privado = join(raiz, "privado");
+  const { agentes = {}, apagados } = lerRaiz(raiz);
+  return [REVY, ...Object.keys(agentes), ...(Array.isArray(apagados) ? apagados : []), ...pastas(privado).flatMap((pessoa) => pastas(join(privado, pessoa, "agentes")))];
+}
+
+// `usados`: outros ids que não podem voltar (os que têm conversa no banco, que daqui não se lê).
+export function criarAgente(raiz, dados, agora = Date.now(), usados = []) {
   // `faltaSeApresentar`: só o agente criado agora se apresenta na primeira conversa; a Revy e os que já existem ficam sem a marca.
   const agente = { ...validarAgente(dados), criadoEm: new Date(agora).toISOString(), faltaSeApresentar: true };
   // Desenvolvedor novo já nasce com o chat das tarefas; o que já existia só muda se o dono ligar.
   if (agente.esteira && dados.esteira.chat === undefined) agente.esteira = { ...agente.esteira, chat: true };
   conferirContaDaProspeccao(raiz, agente.prospeccao, null);
-  const todos = lerAgentes(raiz);
-  const id = slugDoNome(agente.nome, Object.keys(todos));
+  const id = slugDoNome(agente.nome, [...idsUsados(raiz), ...usados]);
   const arquivo = gravar(raiz, { ...lerArquivo(raiz), [id]: agente });
   return { id, agente, arquivo };
 }
@@ -311,6 +320,6 @@ export function apagarAgente(raiz, id) {
   if (id === REVY) throw erro(400, "A Revy não se apaga.");
   const gravado = lerArquivo(raiz);
   if (!Object.hasOwn(gravado, id)) throw erro(404, `Agente não encontrado: ${id}.`);
-  const { [id]: _fora, ...resto } = gravado;
-  return { arquivo: gravar(raiz, resto) };
+  const { [id]: _fora, ...resto } = gravado, { apagados } = lerRaiz(raiz);
+  return { arquivo: gravar(raiz, resto, { apagados: [...new Set([...(Array.isArray(apagados) ? apagados : []), id])] }) };
 }

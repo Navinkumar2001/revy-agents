@@ -2,6 +2,7 @@
 // aplicativos) e Atividade (o que fez por último e o que confirmou sozinha).
 // O rascunho fica na aba até Salvar; trocar de pessoa com mudança pendente pede para salvar ou descartar.
 import { locale, tx } from './idioma.mjs';
+import { lerJson } from './resposta.mjs';
 import { marcaFonte } from '/galaxia.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
 import { porEmail, miolo, linhaDoApp, separarConexoes, pastilha, nomeDoApp } from '/contas-lista.mjs';
@@ -17,7 +18,7 @@ let csrf = null, dados = null, sel = null, rascunho = null, original = '', salva
 function el(tag, classe, texto) { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
 async function resposta(r) {
   if (r.status === 401) { location.href = '/entrar'; throw new Error(tx('Entre novamente.')); }
-  const d = await r.json().catch(() => ({}));
+  const d = await lerJson(r);
   if (!r.ok) throw Object.assign(new Error(d.erro || tx('Não foi possível concluir. Tente de novo.')), { status: r.status });
   return d;
 }

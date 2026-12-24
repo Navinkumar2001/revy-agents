@@ -11,6 +11,7 @@ A ligação com o **gateway OpenClaw**: quem gera a config dele, quais agentes e
   `bash ops/agente/gateway.sh config validate` valida a config gerada. Pré-requisito: plugin `@openclaw/parallel-plugin`.
 - `agentes.mjs`: registro `config/agentes.json`. A Revy sempre existe; entrada no gateway é `pessoa` (a Revy), `pessoa--agente`
   ou `pessoa--revy` (a Revy chamada por outro agente, `entradaDaRevyChamada`).
+  O id nunca volta: `apagados` anota quem saiu, e criar pula também os ids com pasta em `privado/` ou conversa no banco.
 - `delegacao.mjs`: `perguntar_ao_agente`. Qualquer agente da pessoa (a Revy inclusive) pergunta a outro a que ela tem acesso
   (`agentesDaPessoa` + a Revy; nunca a si mesmo), em processo à parte; resposta acima de 45 s volta pelo canal da conversa
   de origem (pelo bot do agente, se a conversa era com ele).

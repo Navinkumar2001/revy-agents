@@ -712,14 +712,15 @@ test("aprovar skill sem tabela no SKILLS.md lança e não grava nada", async () 
   assert.deepEqual((await pendentes(r)).map((x) => x.id), [p.id]);
 });
 
-test("aprovar linha devolve mexidos: o destino e, se acrescentou, o índice", async () => {
+test("aprovar linha devolve mexidos: o destino e os índices que ganharam linha ou nasceram", async () => {
   const r = raiz();
   const existente = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fecha às 18h", agora: T0 });
   assert.deepEqual((await aprovar(r, existente.id, { por: "dono", agora: T0 })).mexidos, ["MEMORY.md"]);
   const nova = await propor(r, { pessoa: "ana", caminho: "Spaces/acme/decisoes.md", texto: "contrato renovado", agora: T0 });
   assert.deepEqual((await aprovar(r, nova.id, { por: "dono", agora: T0 })).mexidos, ["Spaces/acme/decisoes.md", "Spaces/acme/_indice.md"]);
   const semIndice = await propor(r, { pessoa: "ana", caminho: "Spaces/novo/MEMORY.md", texto: "cliente novo", agora: T0 });
-  assert.deepEqual((await aprovar(r, semIndice.id, { por: "dono", agora: T0 })).mexidos, ["Spaces/novo/MEMORY.md"]);
+  assert.deepEqual((await aprovar(r, semIndice.id, { por: "dono", agora: T0 })).mexidos, ["Spaces/novo/MEMORY.md", "Spaces/_indice.md", "Spaces/novo/_indice.md"], "pasta nova nasce com índice, e a de cima ganha a linha");
+  assert.match(readFileSync(join(r, "Spaces/_indice.md"), "utf8"), /- `acme\/` — cliente\n- `novo\/`\n$/);
 });
 
 test("rascunho de linha mostra quem pediu, o destino, a linha e o que já existe", async () => {

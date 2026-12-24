@@ -97,7 +97,7 @@ test('.git da worktree trocado pelo modelo: o git do servidor não lê a config 
     const alvo = gitdirFalso(c, p.cwd);
     const r = await cl.fechar({ conversa: CONVERSA });
     assert.ok(!existsSync(alvo), 'o fsmonitor da config falsa não rodou');
-    assert.match(String(r.erro), /\.git da worktree/, JSON.stringify(r));
+    assert.match(String(r.detalhe ?? r.erro), /\.git da worktree/, JSON.stringify(r));
     assert.ok(!chamadas.some((x) => x.cmd === 'git' && x.args.includes('commit')), 'nada commitado');
   }
 });
@@ -594,7 +594,7 @@ test('.git da worktree que não é arquivo pequeno (pasta, arquivo enorme): recu
     writeFileSync(join(p.cwd, 'm.md'), '1');
     trocar(join(p.cwd, '.git'));
     const r = await cl.fechar({ conversa: CONVERSA });
-    assert.match(String(r.erro), /\.git da worktree foi alterado/, JSON.stringify(r));
+    assert.match(String(r.detalhe), /\.git da worktree foi alterado/, JSON.stringify(r));
   }
 });
 

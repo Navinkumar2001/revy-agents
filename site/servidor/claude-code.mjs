@@ -61,6 +61,7 @@ import { executar } from '../../ops/claude-code/proc.mjs';
 import { custoDaChamada } from '../../ops/operacao/consumo.mjs';
 import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PROVEDORES_CLAUDE_CODE, SEM_CHAVE_DO_DEEPSEEK, ehClaudeCode, ehClaudeCodeOpencode, versaoDoClaude } from '../../ops/agente/modelo.mjs';
 import { erro, validarTexto } from './skills.mjs';
+import { preferenciasDe } from './perfil.mjs';
 import { MAX_ANEXOS, NOME_GERADO, levarFotosAoAgente } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
 import { exigirSemResumo } from '../../ops/empresa/projeto-perdido.mjs';
@@ -111,7 +112,7 @@ export const doProduto = (status, frase) => Object.assign(erro(status, frase), {
 // `brain`: a conversa é do próprio brain (sem repo citado). A nota vai na primeira mensagem e de novo quando o modo muda
 // (conversa antiga que rodava só leitura ganha a nota uma vez).
 const DEPOIS_DO_COMMIT = (brain) => brain
-  ? " No brain, o painel roda lint, skills:teste e npm test e só junta na main se passarem; depois de juntar, o deploy automático sobe em até 1 min. Não diga que está pronto ou no ar: o painel acrescenta à resposta se juntou ou por que não juntou."
+  ? " No brain, o painel roda lint, skills:teste e npm test e só junta na main se passarem; depois de juntar, o deploy automático sobe em até 1 min. Não diga que está pronto ou no ar: se algo não entrar, o painel avisa na resposta."
   : " O servidor envia para a main do repo (ou abre um PR rascunho se não der). Não diga que está pronto ou no ar: o painel acrescenta à resposta o que aconteceu.";
 // --resume de uma sessão que o Claude Code não acha (histórico apagado, pasta de conta sem o link `projects`): a mensagem
 // roda de novo como conversa nova, com a nota da primeira mensagem, e o dono é avisado.
@@ -859,13 +860,16 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       if (f.foraDoCommit?.length) notaNossa(`_Imagens novas ficaram fora do commit (navegador ligado): ${f.foraDoCommit.slice(0, 5).join(', ')}${f.foraDoCommit.length > 5 ? (lingua === 'en' ? ` and ${f.foraDoCommit.length - 5} more` : ` e mais ${f.foraDoCommit.length - 5}`) : ''}. Estão na worktree ${p.cwd}; peça para commitar se forem de propósito._`);
       if (f.recusados?.length) notaNossa(`_Ficou fora do commit o que este agente não pode gravar: ${f.recusados.slice(0, 5).join(', ')}${f.recusados.length > 5 ? (lingua === 'en' ? ` and ${f.recusados.length - 5} more` : ` e mais ${f.recusados.length - 5}`) : ''}._`);
       if (f.mudou) {
-        if (f.juntou && f.deploy) notaNossa(`_Juntado em \`${f.em}\`: lint e testes passaram. Sobe na VPS em até 1 min._`);
-        else if (f.juntou) notaNossa(`_Juntado em \`${f.em}\`: lint e testes passaram._`);
+        // Deu certo no brain: nada a dizer. A linha técnica é de quem ligou os detalhes técnicos em Ajustes.
+        let tecnico = false;
+        try { tecnico = preferenciasDe(raiz, pessoa).tecnico; } catch { /* sem perfil: vale o de fábrica, desligado */ }
+        if (f.juntou && tecnico) notaNossa(f.deploy ? `_Juntado em \`${f.em}\`: lint e testes passaram. Sobe na VPS em até 1 min._` : `_Juntado em \`${f.em}\`: lint e testes passaram._`);
         if (f.main) notaNossa(`_Enviado para \`${f.main}\` (${f.commit})._`);
         if (f.aviso) notaPronta(motivoEm(lingua, f.aviso));
         if (f.pr) notaNossa(`_PR rascunho: ${f.pr}_`);
         // Só o motivo, numa linha: o relatório do lint ou dos testes não é resposta ao que o dono pediu e fica no log do painel.
         if (f.erro) notaPronta(motivoEm(lingua, f.erro));
+        if (f.tecnico && tecnico) notaPronta(motivoEm(lingua, f.tecnico));
         if (f.detalhe) console.error(`Painel: a conversa ${id} não entrou no brain: ${mascarar(f.detalhe, segredos())}`);
       }
       // A resposta final também passa pela máscara: nem o banco, nem a resposta, nem o push levam segredo.

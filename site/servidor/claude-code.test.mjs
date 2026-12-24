@@ -21,6 +21,7 @@ import { configuracaoDaRotina } from '../../ops/claude-code/permissoes.mjs';
 import { PASTA_SUPERPOWERS } from '../../ops/claude-code/superpowers.mjs';
 import { TEMPO_MAX_CLAUDE_MS } from '../../ops/rotinas/constantes.mjs';
 import { raizDoMotor } from '../../ops/comum/raizes.mjs';
+import { salvarPreferencias } from './perfil.mjs';
 import { gravarLimites, lerLimites } from '../../ops/claude-code/limites.mjs';
 import { criarServidor } from './server.mjs';
 import { comFormatoDoPainel } from './apresentacao.mjs';
@@ -77,13 +78,18 @@ test('login expirado ou binário ausente: 503 com a dica, e nada roda', async (t
   assert.equal(rodou, 0);
 });
 
+const FORA = 'O que escrevi está guardado, mas ainda não entrou nos seus arquivos: um texto aponta para um arquivo que não existe. Tento de novo na próxima mensagem desta conversa.';
 test('portão do brain vermelho: a resposta leva uma linha com o motivo; o relatório fica no log, com segredo mascarado', async (t) => {
   const raiz = pasta(t), log = t.mock.method(console, 'error', () => {});
   const detalhe = 'lint falhou:\n[erro] Caminhos citados que não existem (28)\n  - ROADMAP.md:100: token segredo-xyz-123';
-  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: ok, segredos: () => ['segredo-xyz-123'], ciclo: cicloFalso({ fechar: { mudou: true, juntou: false, erro: 'Não juntei no brain: lint falhou. O trabalho está salvo na branch x/y.', detalhe } }) });
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: ok, segredos: () => ['segredo-xyz-123'], ciclo: cicloFalso({ fechar: { mudou: true, juntou: false, erro: FORA, tecnico: 'Detalhe técnico: lint: ROADMAP.md:100. O trabalho está na branch x/y.', detalhe } }) });
   const r = await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
-  assert.match(r.mensagem, /\n\n_Não juntei no brain: lint falhou\. O trabalho está salvo na branch x\/y\._$/);
-  assert.doesNotMatch(r.mensagem, /\[erro\]|ROADMAP/);
+  assert.equal(r.mensagem, `feito\n\n_${FORA}_`, 'sem branch nem arquivo para quem não ligou os detalhes técnicos');
+  salvarPreferencias(raiz, 'ana', { tecnico: true });
+  const s = await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(s.mensagem, `feito\n\n_${FORA}_\n\n_Detalhe técnico: lint: ROADMAP.md:100. O trabalho está na branch x/y._`);
+  salvarPreferencias(raiz, 'ana', { idioma: 'en' });
+  assert.equal((await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' })).mensagem, "feito\n\n_What I wrote is kept, but it isn't in your files yet: one of the texts points to a file that doesn't exist. I'll try again on the next message in this chat._\n\n_Technical detail: lint: ROADMAP.md:100. The work is on branch x/y._");
   const saida = log.mock.calls.map((c) => c.arguments.join(' ')).join('\n');
   assert.match(saida, /ROADMAP\.md:100/); assert.doesNotMatch(saida, /segredo-xyz-123/);
 });
@@ -93,7 +99,7 @@ test('primeira mensagem cria a sessão, a segunda retoma; passos vão ao arquivo
   const rodar = async (o) => { chamadas.push(o); o.aoEvento({ tipo: 'passo', fase: 'inicio', id: 'a', tool: 'Read', rotulo: 'Lendo arquivos' }); return ok(o); };
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar, segredos: () => [], ciclo: cicloFalso({ fechar: { mudou: true, juntou: true, em: 'feat/vps-telegram' } }) });
   const r = await cc.enviar({ texto: 'cria uma skill', conversa: CONVERSA, pessoa: 'ana', esforco: 'high' });
-  assert.match(r.mensagem, /feito/); assert.match(r.mensagem, /Juntado em `feat\/vps-telegram`/); assert.equal(r.modelo, 'claude-code');
+  assert.equal(r.mensagem, 'feito', 'deu certo: nada a dizer sobre a junção'); assert.equal(r.modelo, 'claude-code');
   assert.equal(chamadas[0].primeira, true); assert.equal(chamadas[0].sessao, CONVERSA); assert.equal(chamadas[0].esforco, 'high');
   assert.match(chamadas[0].texto, /Painel: conversa do Claude Code/);
   assert.equal(chamadas[0].parciais, true, 'o chat mostra a resposta sendo escrita');
@@ -324,7 +330,7 @@ test('a nota da conversa liberada diz que o shell é livre, sem sandbox; no brai
   }
   const comum = `[Painel: conversa do Claude Code. Você trabalha numa worktree própria (branch claude/7d4c1f0e) e tem shell livre na VPS como o usuário ${userInfo().username}, sem sandbox: systemctl --user, logs, .env, qualquer pasta pelo Bash (Read/Edit/Write só na worktree, na sua pasta e na home). O servidor commita ao fim da mensagem; se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres>.`;
   assert.ok(textos.brain.startsWith(comum), textos.brain);
-  assert.ok(textos.brain.includes(' No brain, o painel roda lint, skills:teste e npm test e só junta na main se passarem; depois de juntar, o deploy automático sobe em até 1 min. Não diga que está pronto ou no ar: o painel acrescenta à resposta se juntou ou por que não juntou. As skills do superpowers valem, menos os passos de criar worktree, juntar branch ou abrir PR: isso é do painel.]'));
+  assert.ok(textos.brain.includes(' No brain, o painel roda lint, skills:teste e npm test e só junta na main se passarem; depois de juntar, o deploy automático sobe em até 1 min. Não diga que está pronto ou no ar: se algo não entrar, o painel avisa na resposta. As skills do superpowers valem, menos os passos de criar worktree, juntar branch ou abrir PR: isso é do painel.]'));
   assert.match(textos.outro, /As skills do superpowers valem, menos os passos de criar worktree, juntar branch ou abrir PR: isso é do painel\.\]$/m);
   assert.ok(textos.outro.startsWith(comum), textos.outro);
   assert.doesNotMatch(textos.outro, /No brain|deploy automático/);
@@ -517,14 +523,16 @@ test('parar sem nada a salvar, ou com o commit falhando, diz isso', async (t) =>
   assert.match((await parar({ guardou: false, erro: 'git travou' })).mensagem, /Não consegui salvar o que já estava feito \(git travou\); os arquivos seguem na worktree \/w/);
 });
 
-test('brain: Commit: numa fala anterior do turno vira o resumo; código juntado avisa do deploy', async (t) => {
+test('brain: Commit: numa fala anterior do turno vira o resumo; código juntado avisa do deploy só com os detalhes técnicos', async (t) => {
   const raiz = pasta(t); let resumoVisto = null;
   const ciclo = cicloFalso(); ciclo.fechar = async ({ resumo }) => { resumoVisto = resumo; return { mudou: true, juntou: true, deploy: true, em: 'main' }; };
   const rodar = async (o) => ({ ...(await ok(o)), texto: 'último aviso', textos: ['feito\nCommit: Add auto deploy', 'último aviso'] });
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar, ciclo });
   const r = await cc.enviar({ texto: 'muda', conversa: CONVERSA, pessoa: 'ana' });
   assert.equal(resumoVisto, 'Add auto deploy');
-  assert.match(r.mensagem, /Juntado em `main`: lint e testes passaram\. Sobe na VPS em até 1 min\./);
+  assert.doesNotMatch(r.mensagem, /Juntado|lint|VPS/);
+  salvarPreferencias(raiz, 'ana', { tecnico: true });
+  assert.match((await cc.enviar({ texto: 'muda', conversa: CONVERSA, pessoa: 'ana' })).mensagem, /Juntado em `main`: lint e testes passaram\. Sobe na VPS em até 1 min\./);
 });
 
 test('instalação em inglês: as notas do painel no fim da resposta saem em inglês; a de parar fica como a tela a procura', async (t) => {
@@ -535,6 +543,8 @@ test('instalação em inglês: as notas do painel no fim da resposta saem em ing
     const ciclo = cicloFalso(); ciclo.fechar = async () => ({ mudou: true, em: 'main', ...fecho });
     return (await criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: ok, ciclo }).enviar({ texto: 'change it', conversa: randomUUID(), pessoa: 'ana' })).mensagem;
   };
+  assert.equal(await fala({ juntou: true, deploy: true }), 'feito');
+  salvarPreferencias(raiz, 'ana', { tecnico: true });
   assert.match(await fala({ juntou: true, deploy: true }), /_Merged into `main`: lint and tests passed\. It goes live on the server within 1 min\._/);
   assert.match(await fala({ main: 'main', commit: 'abc1234', pr: 'https://github.com/a/b/pull/1' }), /_Pushed to `main` \(abc1234\)\._\n\n_Draft PR: https:\/\/github\.com\/a\/b\/pull\/1_/);
   const comErro = await fala({ foraDoCommit: ['a.png', 'b.png', 'c.png', 'd.png', 'e.png', 'f.png'] });
@@ -593,7 +603,7 @@ test('parar com a junção já em curso: ela termina e o turno acaba normal', as
   liberar();
   const r = await turno;
   assert.equal(r.parado, undefined);
-  assert.match(r.mensagem, /Juntado em `main`/);
+  assert.equal(r.mensagem, 'feito');
   assert.equal(ciclo.chamadas.some((c) => c[0] === 'guardar'), false);
 });
 

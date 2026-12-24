@@ -3,6 +3,7 @@
 // ligar-app.mjs num diálogo. O que já está conectado (GET /api/estado) só marca o app como "Conectado": quem usa cada
 // conta, renomear e remover ficam no Mapa. O WhatsApp pessoal é o app "WhatsApp" do catálogo e abre no seu diálogo.
 import { tx } from './idioma.mjs';
+import { lerJson } from './resposta.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
 import { esperarTela } from '/espera.mjs';
 import { criarPassoComposio } from '/composio-passo.mjs';
@@ -17,7 +18,7 @@ async function api(rota, corpo) {
   const token = await csrfDaRede();
   const r = await fetch(rota, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': token }, body: JSON.stringify(corpo || {}) });
   if (r.status === 401) { location.href = '/entrar'; throw new Error(tx('Sessão encerrada.')); }
-  const j = await r.json().catch(() => ({}));
+  const j = await lerJson(r);
   if (!r.ok) throw new Error(j.erro);
   return j;
 }

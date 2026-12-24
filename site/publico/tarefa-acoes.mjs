@@ -1,6 +1,7 @@
 // O que o quadro por agente e o popup da tarefa têm em comum: montar elemento, ícone, ler e mandar ao servidor, e o menu "…" da tarefa.
 // Todo texto entra por textContent: o que vem de card, arquivo ou modelo nunca é lido como HTML.
 import { tx } from './idioma.mjs';
+import { semJson } from './resposta.mjs';
 import { csrfDaRede } from './pegar-rapido.mjs';
 import { NIVEIS_TELA } from './esteira-conversa.mjs';
 import { nomeDoLogin, usoDaConta } from './claude-code.mjs';
@@ -42,7 +43,7 @@ async function resposta(chamada) {
   try { r = await chamada; } catch { throw falha(tx('Sem conexão com o painel.'), { semRede: true }); }
   if (r.status === 401) { location.assign('/entrar'); throw falha(tx('Sessão encerrada.'), { status: 401 }); }
   const corpo = await r.json().catch(() => null);
-  if (!r.ok || !corpo) throw falha(typeof corpo?.erro === 'string' ? corpo.erro : tx`O painel respondeu ${r.status}.`, { status: r.status, codigo: corpo?.codigo });
+  if (!r.ok || !corpo) throw falha(typeof corpo?.erro === 'string' ? corpo.erro : corpo ? tx`O painel respondeu ${r.status}.` : semJson(r.status), { status: r.status, codigo: corpo?.codigo });
   return corpo;
 }
 export const ler = (url) => resposta(fetch(url, { cache: 'no-store' }));

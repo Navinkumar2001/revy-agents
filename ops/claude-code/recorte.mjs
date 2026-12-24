@@ -47,6 +47,9 @@ export function podeGravar(raiz, { pessoa, agente }, caminho) {
   return onde && agenteVe(raiz, agente, caminho) && podeVer(raiz, pessoa, caminho);
 }
 
+/** O agente e a pessoa veem este arquivo do brain? */
+export const veDoRecorte = (raiz, { pessoa, agente }, caminho) => agenteVe(raiz, agente, caminho) && podeVer(raiz, pessoa, caminho);
+
 /** O terminal dele grava na própria pasta: um link dali para fora seria seguido depois por quem lê a pasta sem caixa. */
 export function tirarLinksParaFora(pasta) {
   let base;

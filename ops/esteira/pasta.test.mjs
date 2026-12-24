@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarCard, eventos, mudar } from "./cards.mjs";
+import { lint } from "../skills/lint.mjs";
 import { apagarPerfilQueSobrou, instrucoesDoProjeto, lerComandos, limpar, pastaDeTrabalho, pastaNoBrain, pastasDoNavegador, projetoDoRepo, publicar } from "./pasta.mjs";
 
 const DIA = 24 * 3600 * 1000;
@@ -46,7 +47,18 @@ test("publicar copia só o que existe e commita exatamente esses caminhos", asyn
   const rel = "Projects/loja/esteira/7-botao-de-pagar";
   assert.equal(readFileSync(join(raiz, rel, "spec.md"), "utf8"), "S");
   assert.equal(existsSync(join(raiz, rel, "design.html")), false);
-  assert.deepEqual(sincronizar.chamadas.map((c) => c.apenas), [[`${rel}/decisoes.md`, `${rel}/spec.md`]]);
+  // O índice de cada pasta do caminho vai no mesmo commit: sem ele a pasta do card é um erro de lint na main do dono.
+  const indices = ["Projects/_indice.md", "Projects/loja/_indice.md", "Projects/loja/esteira/_indice.md", `${rel}/_indice.md`];
+  assert.deepEqual(sincronizar.chamadas.map((c) => c.apenas), [[`${rel}/decisoes.md`, `${rel}/spec.md`, ...indices]]);
+  assert.equal(readFileSync(join(raiz, rel, "_indice.md"), "utf8"), "# 7-botao-de-pagar\n\n- `decisoes.md`\n- `spec.md`\n");
+  const doIndice = () => lint(raiz).categorias.find((c) => c.id === "indices").achados.filter((a) => /^Projects/.test(a.arquivo));
+  assert.deepEqual(doIndice(), []);
+  // Outra etapa grava mais um arquivo, e outro card entra: só as linhas que faltam, e o que a pessoa escreveu fica.
+  writeFileSync(join(raiz, "Projects/loja/esteira/_indice.md"), "# esteira\n\n- `7-botao-de-pagar/` — o botão da loja\n");
+  writeFileSync(join(pasta, "design.html"), "<!doctype html><html></html>"); await publicar(raiz, card, { sincronizar });
+  writeFileSync(join(pastaDeTrabalho(raiz, 8), "spec.md"), "S"); await publicar(raiz, { ...card, numero: 8, titulo: "Frete" }, { sincronizar });
+  assert.equal(readFileSync(join(raiz, "Projects/loja/esteira/_indice.md"), "utf8"), "# esteira\n\n- `7-botao-de-pagar/` — o botão da loja\n- `8-frete/`\n");
+  assert.deepEqual(doIndice(), []);
   assert.equal(sincronizar.chamadas[0].mensagem, "Update card 7 decisions and spec");
   assert.equal(r.commit, "feito");
 });
@@ -61,13 +73,13 @@ test("publicar pula o design.html fora do formato (maior que 1 MB ou não HTML) 
     const r = await publicar(raiz, card, { sincronizar });
     assert.deepEqual(r.pulados, [{ arquivo: "design.html", motivo }]);
     assert.equal(existsSync(join(raiz, rel, "design.html")), false);
-    assert.deepEqual(sincronizar.chamadas.map((c) => c.apenas), [[`${rel}/spec.md`]]);
+    assert.deepEqual(sincronizar.chamadas.map((c) => c.apenas.filter((x) => !x.endsWith("_indice.md"))), [[`${rel}/spec.md`]]);
   }
   writeFileSync(join(pasta, "design.html"), "<!doctype html><html></html>");
   const sincronizar = falso();
   const r = await publicar(raiz, card, { sincronizar });
   assert.deepEqual(r.pulados, []);
-  assert.deepEqual(sincronizar.chamadas.map((c) => c.apenas), [[`${rel}/spec.md`, `${rel}/design.html`]]);
+  assert.deepEqual(sincronizar.chamadas.map((c) => c.apenas), [[`${rel}/spec.md`, `${rel}/design.html`, `${rel}/_indice.md`]]);
 });
 
 test("publicar tenta de novo 3 vezes quando o git está ocupado", async () => {
@@ -174,8 +186,12 @@ test("limpar apaga só o card feito há 8 dias, mantém o INSTRUCOES.md e não r
     writeFileSync(join(raiz, pastaNoBrain(c), "spec.md"), "S");
   }
   writeFileSync(join(raiz, "Projects/loja/INSTRUCOES.md"), "# loja\n");
+  const nome = (c) => pastaNoBrain(c).split("/").pop();
+  writeFileSync(join(raiz, "Projects/loja/esteira/_indice.md"), `# esteira\n\n- \`${nome(velho)}/\`\n- \`${nome(recente)}/\` — nota\n`);
   const sincronizar = falso();
   assert.deepEqual(await limpar(raiz, banco, agora, { sincronizar }), { apagados: 1 });
+  assert.equal(readFileSync(join(raiz, "Projects/loja/esteira/_indice.md"), "utf8"), `# esteira\n\n- \`${nome(recente)}/\` — nota\n`, "a linha da pasta que saiu sai junto");
+  assert.deepEqual(sincronizar.chamadas[0].apenas, [`${pastaNoBrain(velho)}/`, "Projects/loja/esteira/_indice.md"]);
   assert.equal(existsSync(join(raiz, pastaNoBrain(velho))), false);
   assert.equal(existsSync(join(raiz, "estado/esteira", String(velho.numero))), false);
   assert.ok(existsSync(join(raiz, pastaNoBrain(recente))));

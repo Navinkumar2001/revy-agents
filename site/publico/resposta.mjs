@@ -8,3 +8,8 @@ export function semJson(status) {
   if (status === 502 || status === 503 || status === 504) return tx('O painel ou o agente está reiniciando. Tente de novo em um minuto.');
   return tx('O painel não respondeu. Confira o servidor e atualize esta aba.');
 }
+// O corpo da resposta. Sem JSON, o erro já traz a frase acima e o status: lido como objeto vazio, a tela só sabia dizer
+// "Não foi possível concluir". O pedido cancelado pela própria tela segue como cancelado.
+export async function lerJson(r) {
+  try { return await r.json(); } catch (e) { throw e?.name === 'AbortError' ? e : Object.assign(new Error(semJson(r.status)), { status: r.status }); }
+}

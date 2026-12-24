@@ -1,6 +1,7 @@
 // O que a página Projetos, a conversa e as janelas de acesso repetem: a cara do projeto (cor e desenho) e o pedido ao
 // servidor com prazo.
 import { tx } from './idioma.mjs';
+import { lerJson } from './resposta.mjs';
 import { escapar as esc } from './personagens.mjs';
 export { ocupar } from './espera.mjs';
 
@@ -59,14 +60,15 @@ export const semResposta = () => tx('O servidor não respondeu. Tente de novo.')
 // Todo pedido tem prazo: sem resposta, a tela diz e deixa tentar de novo, em vez de girar para sempre.
 export async function pedir(rota, { corpo, csrf, ms = corpo ? 30000 : 15000, keepalive = false } = {}) {
   const corta = new AbortController(), prazo = setTimeout(() => corta.abort(), ms);
-  let r, d;
+  let r, d, falha;
   try {
     r = await fetch(rota, corpo ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo), signal: corta.signal, keepalive } : { cache: 'no-store', signal: corta.signal });
-    d = await r.json().catch(() => (corta.signal.aborted ? Promise.reject(new Error('prazo')) : {}));
+    d = await lerJson(r).catch((e) => { if (corta.signal.aborted) throw e; falha = e; });
   } catch {
     throw new Error(semResposta());
   } finally { clearTimeout(prazo); }
   if (r.status === 401) { location.href = '/entrar'; throw new Error(tx('Entre novamente.')); }
+  if (falha) throw falha;
   if (!r.ok) throw Object.assign(new Error(d.erro || tx('Não foi possível concluir. Tente de novo.')), { status: r.status });
   return d;
 }

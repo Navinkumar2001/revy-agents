@@ -1,6 +1,7 @@
 import net from 'node:net';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { statusNaCloudflare } from './status-na-cloudflare.mjs';
 
 // Proxy da tela da VPS: repassa o noVNC (HTTP) e o WebSocket para o websockify local.
 // Só valida caminho e repassa; auth e Origin ficam no server.mjs.
@@ -12,7 +13,7 @@ const SEM_REPASSE = new Set(['cookie', 'authorization', 'origin']);
 const PERMITIDO = /^[A-Za-z0-9._/-]+$/;
 
 function responder(resposta, status, texto) {
-  resposta.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Security-Policy': CSP });
+  resposta.writeHead(statusNaCloudflare(resposta.req, status), { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Security-Policy': CSP });
   resposta.end(texto);
 }
 

@@ -10,7 +10,7 @@ const LOCAIS = ['localhost', '127.0.0.1', '[::1]'];
 const ALEATORIO = /^[\w-]{43}$/; // 32 bytes em base64url
 const MAX_VOLTA = 300, MAX_CORPO = 16_384, MAX_TOKEN = 8192;
 // Os dois links que o Google mostra na tela dele: o site e a política de privacidade.
-const SITE = 'https://revy-agents.g-cherubini.workers.dev', REPO = 'https://github.com/gacherubini/revy-agents/blob/main';
+const SITE = 'https://revyapp.com.br', REPO = 'https://github.com/gacherubini/revy-agents/blob/main';
 const LINKS = { '/': { pt: `${SITE}/`, en: `${SITE}/en/` }, '/privacidade': { pt: `${REPO}/PRIVACY.pt.md`, en: `${REPO}/PRIVACY.md` } };
 const COOKIE = '__Host-paineis', MAX_PAINEIS = 20, UM_ANO_S = 365 * 86_400;
 

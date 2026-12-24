@@ -18,6 +18,21 @@ test("arquivo com forma errada também lança", () => { const r = tmp(); escreve
 test("criar deriva o id do nome, sem acento, e não repete", () => {
   const r = tmp(); const d = { nome: "Finanças", personagem: "financas", faz: "x", instrucoes: "y", contas: [] };
   assert.equal(criarAgente(r, d).id, "financas"); assert.equal(criarAgente(r, d).id, "financas-2"); assert.equal(criarAgente(r, d).id, "financas-3"); });
+test("id que já foi de alguém não volta: agente apagado, conversa antiga e pasta que sobrou", () => {
+  const r = tmp(), novo = (nome, usados) => criarAgente(r, { ...ok, nome }, Date.now(), usados).id;
+  assert.equal(novo("Divulgação"), "divulgacao"); apagarAgente(r, "divulgacao");
+  assert.equal(novo("Divulgação"), "divulgacao-2"); apagarAgente(r, "divulgacao-2");
+  assert.equal(novo("Divulgação"), "divulgacao-3");
+  assert.equal(novo("Loja", ["loja", "loja-2"]), "loja-3");
+  mkdirSync(join(r, "privado", "ana", "agentes", "viagem"), { recursive: true });
+  assert.equal(novo("Viagem"), "viagem-2");
+  assert.equal(novo("Livre", ["loja"]), "livre"); });
+test("o apagado que volta ao registro volta com o id dele", () => {
+  const r = tmp(), { id } = criarAgente(r, ok), ficha = lerAgentes(r)[id]; apagarAgente(r, id);
+  const cru = JSON.parse(readFileSync(join(r, "config/agentes.json"), "utf8"));
+  escrever(r, "config/agentes.json", JSON.stringify({ ...cru, agentes: { [id]: ficha } }));
+  assert.equal(salvarAgente(r, id, { ...ok, nome: "De volta" }).id, id);
+  assert.equal(lerAgentes(r)[id].nome, "De volta"); });
 test("criar devolve o arquivo relativo e grava", () => {
   const r = tmp(); const res = criarAgente(r, ok, 123);
   assert.equal(res.arquivo, "config/agentes.json"); assert.equal(res.agente.criadoEm, new Date(123).toISOString());

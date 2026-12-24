@@ -308,6 +308,27 @@ test('apagar recusado: só as rotinas movidas voltam; o que foi escrito nesse me
   assert.deepEqual(JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8')), [{ id: 'a', agente: 'financas' }, { id: 'b' }, { id: 'c', ligada: false, agente: 'financas' }, { id: 'nova' }]);
 });
 
+test('criar com o nome de um agente apagado não herda as conversas dele: o id é novo, e o nome repetido segue recusado', async (t) => {
+  const raiz = await oficina(t), criar = (usados) => aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera(), usados });
+  // Apagado antes de o registro anotar os apagados: só a conversa conta.
+  assert.equal((await criar(async () => ['financas'])).id, 'financas-2');
+  await assert.rejects(criar(async () => ['financas']), (e) => e.status === 409 && e.message === 'Já existe um agente com esse endereço (financas-2).');
+  await aplicarAgente({ raiz, acao: 'apagar', id: 'financas-2', regenerar: regenera() });
+  // Banco fora: cria do mesmo jeito, com o que o registro sabe.
+  assert.equal((await criar(async () => { throw new Error('banco fora'); })).id, 'financas');
+});
+
+test('POST /api/agentes/criar pergunta às conversas quais ids já foram usados', async (t) => {
+  const raiz = await oficina(t);
+  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, regenerarConfig: regenera(), conversas: { agentes: async () => ['financas'] } });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => { s.closeAllConnections(); s.close(r); }));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'gustavo', senha: 'senha-do-gustavo-1' }) });
+  const cookie = entrada.headers.get('set-cookie').split(';')[0], { csrf } = await (await fetch(url + '/api/agentes', { headers: { cookie } })).json();
+  const r = await fetch(url + '/api/agentes/criar', { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ dados: novo }) });
+  assert.equal(r.status, 200); assert.equal((await r.json()).id, 'financas-2');
+});
+
 test('criar com nome que vira um id já usado diz o endereço', async (t) => {
   const raiz = await oficina(t);
   await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
@@ -581,10 +602,11 @@ test('apagar valida antes da pasta; com bot do Telegram passa por "Reiniciando o
   const sem = anotar();
   await aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: regenera(), gravar: gravarFalso, aoEtapa: sem });
   assert.deepEqual(sem.lista, ['guardar', 'validar', 'pasta', 'historico']);
-  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
-  await writeFile(join(raiz, '.env'), 'TELEGRAM_BOT_TOKEN_FINANCAS=x\n');
+  const { id } = await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  assert.equal(id, 'financas-2', 'o id do apagado não volta');
+  await writeFile(join(raiz, '.env'), 'TELEGRAM_BOT_TOKEN_FINANCAS_2=x\n');
   const com = anotar(), pedido = 'pedido-apagar-1'; let texto;
-  await aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: regenera(), reiniciar: async () => { texto = etapaDoPedido(pedido).texto; return []; }, gravar: gravarFalso, pedido, aoEtapa: com });
+  await aplicarAgente({ raiz, acao: 'apagar', id, regenerar: regenera(), reiniciar: async () => { texto = etapaDoPedido(pedido).texto; return []; }, gravar: gravarFalso, pedido, aoEtapa: com });
   assert.deepEqual(com.lista, ['guardar', 'validar', 'pasta', 'reiniciar', 'historico']);
   assert.equal(texto, 'Reiniciando o gateway…');
 });
