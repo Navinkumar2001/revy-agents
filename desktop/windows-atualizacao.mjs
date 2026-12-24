@@ -177,7 +177,7 @@ try {
     console.log("dados:", readdirSync(dados).join(" "), "| recursos:", readdirSync(r).join(" "));
     const p = pastasDeDados(dados), ambiente = ambienteDosServicos(AMBIENTE, { ...p, node: achar("**/node.exe", dados) ?? exe(), motor: join(r, "motor"), workspace: WS, mingit: join(r, "mingit") });
     const x = spawnSync(join(r, "mingit", "usr", "bin", "bash.exe"), ["-x", join(r, "motor", "ops", "agente", "gateway.sh").replaceAll("\\", "/")], { env: { ...ambiente, BRAIN_RAIZ: WS }, encoding: "utf8", timeout: 60_000 });
-    console.log(`gateway.sh à mão: saiu com ${x.status}\n${(x.stdout + x.stderr).split("\n").filter((l) => !/KEY|SENHA|TOKEN|SEGREDO|DB_URL/i.test(l)).slice(-60).map((l) => l.slice(0, 220)).join("\n")}`);
+    console.log(`gateway.sh à mão (com o do app ainda de pé, a recusa por gateway-lifecycle é esperada): saiu com ${x.status}\n${(x.stdout + x.stderr).split("\n").filter((l) => !/KEY|SENHA|TOKEN|SEGREDO|DB_URL/i.test(l)).slice(-60).map((l) => l.slice(0, 220)).join("\n")}`);
   }
   process.exitCode = 1;
 }

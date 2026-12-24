@@ -177,7 +177,9 @@ O mesmo modo B, com estas diferenças (o resto do código é um só; a plataform
 
 Antes da tag, provar que quem já tem o app recebe a versão nova sem perder nada: rodar `desktop-release` à mão (só monta) e,
 com o número dessa rodada, `gh workflow run windows-atualizacao-teste.yml -f rodada=<id>`. Ele instala a versão publicada num
-Windows limpo, cria conta, agente e conversa, atualiza pelo próprio app e confere (`windows-atualizacao.mjs`).
+Windows limpo, cria conta, agente e conversa, atualiza pelo próprio app e confere (`windows-atualizacao.mjs`). Sem `rodada` e com
+`--ref <ramo>`, monta ali mesmo o instalador do ramo. Com `-f interromper=true`, também corta a primeira subida do gateway em vários
+instantes e confere que a seguinte sobe em menos de um minuto (`windows-gateway-interrompido.mjs`).
 
 A tag tem de bater com a `version` do `package.json`: o job `versao` recusa se não bater ou se a versão já foi publicada.
 
@@ -195,6 +197,8 @@ and write" (Metadata read-only vem junto).
 
 ## Problemas que já aconteceram
 
+- **O gateway fica 5 minutos sem subir, calado, depois de uma queda no meio da primeira subida.** O OpenClaw 2026.9.6 não anota quem
+  tomou a trava de plugins e espera o prazo dela; o `gateway.sh` a solta antes de subir (`ops/agente/trava-dos-plugins.mjs`).
 - **Painel local não sobe no app instalado** ("o painel não respondeu em 90 s"). O motor empacotado não tem `.git`;
   qualquer código que rode `git` na pasta do motor ao subir o painel quebra só no app instalado, nunca nas builds de teste
   que rodam de dentro do repositório. Teste o motor de `resources/motor` de um app instalado, não só o `npm start`.

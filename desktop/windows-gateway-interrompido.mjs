@@ -15,7 +15,7 @@ import { DatabaseSync } from "node:sqlite";
 if (process.platform !== "win32" || !process.env.CI) throw new Error("só num Windows descartável, com CI=1");
 const [NOVA, LIBS] = process.argv.slice(2, 4).map((p) => resolve(p)), ATRASO = Number(process.argv[4] ?? 0);
 const { chromium } = createRequire(join(LIBS, "x.js"))("playwright-core");
-const CORTES = Array.from({ length: 15 }, (_, i) => 1000 * (i + 1) + ATRASO), RAPIDO_S = 60, LIMITE_S = 330, DEPURACAO = 9333;
+const CORTES = Array.from({ length: 15 }, (_, i) => 2500 + 500 * i + ATRASO), RAPIDO_S = 60, LIMITE_S = 330, DEPURACAO = 9333;
 
 const inicio = Date.now();
 const dizer = (t) => console.log(`[${((Date.now() - inicio) / 1000).toFixed(0).padStart(4)} s] ${t}`);
@@ -126,6 +126,7 @@ await navegador.close().catch(() => {});
 appendFileSync(join(WS, ".env"), "\nOPENCLAW_GATEWAY_STARTUP_TRACE=1\nOPENCLAW_LOG_LEVEL=debug\n");
 
 const lentos = [];
+let presos = 0;
 for (const corte of CORTES) {
   await cortar();
   await ate("o estado zerado", () => { rmSync(ESTADO, { recursive: true, force: true }); return !existsSync(ESTADO); }, 30);
@@ -142,6 +143,7 @@ for (const corte of CORTES) {
   await subiu(antes);
   const t = Date.now(), tempo = () => ((Date.now() - t) / 1000).toFixed(1);
   let de = true;
+  if (/core:plugin-lifecycle/.test(presas)) presos++;
   try { await ate("rápido", escuta, RAPIDO_S); } catch {
     de = false;
     dizer(`corte aos ${corte} ms: ${RAPIDO_S} s e nada. Antes do corte: ${ultima}; travas: ${presas}`);
@@ -149,9 +151,9 @@ for (const corte of CORTES) {
     try { await ate("no limite", escuta, LIMITE_S - RAPIDO_S); de = true; } catch { /* nem assim */ }
     lentos.push(corte);
   }
-  dizer(`corte aos ${corte} ms${chegou ? " (já estava de pé)" : ""}: ${de ? `de pé em ${tempo()} s` : `não subiu em ${LIMITE_S} s`} | parou em: ${ultima} | travas: ${presas.length > 300 ? `${presas.slice(0, 300)}…` : presas}`);
+  dizer(`corte aos ${corte} ms${chegou ? " (já estava de pé)" : ""}: ${/trava de plugins .* foi solta/.test(doGateway().slice(log)) ? "trava solta, " : ""}${de ? `de pé em ${tempo()} s` : `não subiu em ${LIMITE_S} s`} | parou em: ${ultima} | travas: ${presas.length > 300 ? `${presas.slice(0, 300)}…` : presas}`);
 }
 await cortar();
 if (lentos.length) { console.error(`FALHOU: o gateway demorou depois dos cortes aos ${lentos.join(", ")} ms`); process.exit(1); }
-dizer("PASSOU");
+dizer(`PASSOU; ${presos} dos ${CORTES.length} cortes deixaram a trava de plugins presa`);
 process.exit();
