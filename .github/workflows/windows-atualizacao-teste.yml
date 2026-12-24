@@ -1,0 +1,48 @@
+# Quem já tem o app instalado recebe a versão nova sozinho: prova isso num Windows limpo antes de publicar. Instala a versão
+# publicada, cria dados, atualiza pelo próprio app e confere (desktop/windows-atualizacao.mjs). Não publica nada.
+#   gh workflow run windows-atualizacao-teste.yml -f rodada=<id de uma rodada do desktop-release com publicar=false>
+name: windows-atualizacao-teste
+on:
+  workflow_dispatch:
+    inputs:
+      rodada:
+        description: Rodada do desktop-release que montou o instalador novo
+        required: true
+  push:
+    branches: [prova-atualizacao]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: nova
+          run-id: ${{ inputs.rodada || '51563745981' }}
+          github-token: ${{ github.token }}
+      - name: A versão publicada e as bibliotecas do teste
+        run: |
+          gh release download --repo gacherubini/revy-releases --pattern '*-instalador.exe' --dir antiga
+          npm install --prefix libs --no-audit --no-fund playwright-core pg
+          find nova antiga -type f | xargs ls -l
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: node desktop/windows-atualizacao.mjs antiga/*-instalador.exe "$(dirname "$(find nova -name latest.yml)")" libs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-atualizacao
+          path: desktop/dist/teste-windows
+          if-no-files-found: ignore
+          retention-days: 7
