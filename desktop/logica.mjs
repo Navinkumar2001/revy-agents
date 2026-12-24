@@ -134,11 +134,11 @@ export function podeFalarDaAtualizacao({ remetente, janela, principal, url, orig
   return Boolean(remetente) && remetente === janela && principal === true && naOrigemDoPainel(url, origem);
 }
 
-// O modo local (MinGit, Postgres e Claude Code do Windows) só existe no Windows. No Mac, por enquanto, só o servidor.
-export const temModoLocal = (plataforma) => plataforma === "win32";
+// O modo local (git, Postgres e OpenClaw dentro do app) existe no Windows e no Mac.
+export const temModoLocal = (plataforma) => plataforma === "win32" || plataforma === "darwin";
 
 // O que abrir ao ligar, pelo config.json: { local } liga o modo B; { painel } abre o painel; { tela } abre uma página
-// do app. `limpar`: o config veio de um modo que esta plataforma não tem (o local no Mac), então ele volta à escolha do
+// do app. `limpar`: o config veio de um modo que esta plataforma não tem (o local no Linux), então ele volta à escolha do
 // servidor, sem o endereço 127.0.0.1 de lá.
 export function primeiraTela({ modo, endereco } = {}, plataforma) {
   if (modo === "local") return temModoLocal(plataforma) ? { local: true } : { tela: "primeira", limpar: true };

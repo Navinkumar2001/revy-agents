@@ -1,3 +1,4 @@
+import { juntarYml } from "./juntar-yml-mac.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -227,4 +228,14 @@ test("atualizador: sem permissão de escrever (ou no dmg), não baixa e vira Bai
   await doDmg.checkForUpdates();
   assert.equal(doDmg.acao, "baixar");
   assert.deepEqual(noDmg.pedidos, [URL_DO_YML]);
+});
+
+test("um latest-mac.yml de cada Mac vira um só, e cada arquitetura acha o zip dela", () => {
+  const de = (arch, versao = "0.4.0") => `version: ${versao}\nfiles:\n  - url: Revy-${versao}-${arch}-mac.zip\n    sha512: zip-${arch}\n    size: 10\n  - url: Revy-${versao}-${arch}-mac.dmg\n    sha512: dmg-${arch}\n    size: 20\npath: Revy-${versao}-${arch}-mac.zip\nsha512: zip-${arch}\nreleaseDate: '2026-12-23T00:00:00.000Z'\n`;
+  const { versao, arquivos } = lerYml(juntarYml([de("arm64"), de("x64")]));
+  assert.equal(versao, "0.4.0");
+  assert.equal(arquivos.length, 4);
+  for (const arch of ["arm64", "x64"]) assert.equal(escolherArquivo(arquivos, arch).sha512, `zip-${arch}`);
+  assert.throws(() => juntarYml([de("arm64"), de("x64", "0.4.1")]), /versões diferentes/);
+  assert.throws(() => juntarYml(["outra coisa"]), /formato/);
 });

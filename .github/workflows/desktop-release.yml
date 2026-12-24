@@ -80,9 +80,15 @@ jobs:
             desktop/dist/latest.yml
             desktop/dist/Revy-${{ needs.versao.outputs.versao }}-codigo-fonte-de-terceiros.tar
 
+  # Cada dmg leva Node, Postgres, git e OpenClaw só da própria arquitetura, e sai de um Mac dela.
   mac:
     needs: versao
-    runs-on: macos-latest
+    strategy:
+      matrix:
+        include:
+          - { arch: arm64, maquina: macos-latest }
+          - { arch: x64, maquina: macos-15-intel }
+    runs-on: ${{ matrix.maquina }}
     defaults:
       run:
         working-directory: desktop
@@ -91,46 +97,55 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      # O Postgres do modo local é só do Windows (os: win32): o npm ci no Mac recusa. Sai do package.json só aqui.
+      # Este pacote é o Postgres do Windows (os: win32): o npm ci no Mac recusa. Sai do package.json só aqui; o do Mac é do recursos.mjs.
       - name: Dependências (sem o Postgres do Windows)
         run: |
           npm pkg delete "devDependencies.@embedded-postgres/windows-x64"
           npm install --no-audit --no-fund
-      # Os testes do que o Mac roda (os do modo local são do Windows).
-      - run: node --test logica.test.mjs atualizacao.test.mjs atualizacao-mac.test.mjs
-      # dmg + zip para arm64 e x64, assinatura ad-hoc (identity "-"), e o latest-mac.yml que o atualizador do Mac lê.
-      - run: npx electron-builder --mac --publish never
+      - run: npm run recursos
+      - run: npm test
+      # dmg + zip desta arquitetura, assinatura ad-hoc (identity "-"), e o latest-mac.yml dela (o job publicar junta os dois).
+      - run: npm run mac -- --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - run: node fontes.mjs
+        if: matrix.arch == 'arm64' # o código-fonte é o mesmo nas duas
       - name: Conferir os arquivos do atualizador
         run: |
           set -euo pipefail
           v=${{ needs.versao.outputs.versao }}
-          for a in "Revy-${v}-arm64-mac.zip" "Revy-${v}-x64-mac.zip" "Revy-${v}-arm64-mac.dmg" "Revy-${v}-x64-mac.dmg" latest-mac.yml; do
+          for a in "Revy-${v}-${{ matrix.arch }}-mac.zip" "Revy-${v}-${{ matrix.arch }}-mac.dmg" latest-mac.yml; do
             test -f "dist/${a}" || { echo "::error::faltou dist/${a}"; ls dist; exit 1; }
           done
-          grep -q "Revy-${v}-arm64-mac.zip" dist/latest-mac.yml
-          grep -q "Revy-${v}-x64-mac.zip" dist/latest-mac.yml
-          codesign --verify --deep --strict dist/mac-arm64/Revy.app
+          grep -q "Revy-${v}-${{ matrix.arch }}-mac.zip" dist/latest-mac.yml
+          codesign --verify --deep --strict dist/mac*/Revy.app
+          mv dist/latest-mac.yml "dist/latest-mac-${{ matrix.arch }}.yml"
       - uses: actions/upload-artifact@v4
         with:
-          name: mac
+          name: mac-${{ matrix.arch }}
           if-no-files-found: error
           path: |
             desktop/dist/Revy-${{ needs.versao.outputs.versao }}-*-mac.zip
             desktop/dist/Revy-${{ needs.versao.outputs.versao }}-*-mac.dmg
             desktop/dist/*.blockmap
-            desktop/dist/latest-mac.yml
+            desktop/dist/latest-mac-*.yml
+            desktop/dist/Revy-*-codigo-fonte-de-terceiros-mac.tar
 
   publicar:
     needs: [versao, windows, mac]
     if: github.ref_type == 'tag' || inputs.publicar
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: saida
           merge-multiple: true
+      - name: Um latest-mac.yml para as duas arquiteturas
+        run: |
+          node desktop/juntar-yml-mac.mjs saida/latest-mac.yml saida/latest-mac-arm64.yml saida/latest-mac-x64.yml
+          rm saida/latest-mac-arm64.yml saida/latest-mac-x64.yml
+          cat saida/latest-mac.yml
       - name: Rascunho com tudo, depois publicado
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
@@ -141,6 +156,7 @@ jobs:
           test -f saida/latest.yml
           test -f "saida/Revy-${V}-codigo-fonte-de-terceiros.tar"
           test -f saida/latest-mac.yml
+          test -f "saida/Revy-${V}-codigo-fonte-de-terceiros-mac.tar"
           # Rascunho que sobrou de uma rodada que caiu no meio: sai antes do novo.
           for id in $(gh api "repos/${REPO_DOS_INSTALADORES}/releases?per_page=100" -q ".[] | select(.draft and .tag_name == \"v${V}\") | .id"); do
             gh api -X DELETE "repos/${REPO_DOS_INSTALADORES}/releases/${id}"
@@ -154,7 +170,7 @@ jobs:
 
           Depois disso o app se atualiza sozinho nos dois.
 
-          O arquivo \`Revy-${V}-codigo-fonte-de-terceiros.tar\` é o código-fonte do Git, do bash e dos outros programas livres que vão no instalador do Windows. Você não precisa dele para usar o Revy Agents.
+          Os arquivos \`codigo-fonte-de-terceiros\` são o código-fonte do Git, do bash e dos outros programas livres que vão no app. Você não precisa deles para usar o Revy Agents.
 
           ---
 

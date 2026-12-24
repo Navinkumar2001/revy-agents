@@ -14,7 +14,7 @@ test("código do gh: as duas falas que ele usa", () => {
 });
 
 test("ambiente do gh: nunca abre o navegador sozinho e não leva token de fora", () => {
-  const e = ambienteDoGh({ PATH: "x", GH_TOKEN: "t", GITHUB_TOKEN: "t" });
+  const e = ambienteDoGh({ PATH: "x", GH_TOKEN: "t", GITHUB_TOKEN: "t" }, "win32");
   assert.equal(e.GH_TOKEN, undefined);
   assert.equal(e.GITHUB_TOKEN, undefined);
   assert.equal(e.GH_BROWSER, "cmd /c rem");
@@ -28,7 +28,7 @@ test("baixar o gh: confere o sha256; zip errado não deixa nada; o certo fica co
   assert.equal(existsSync(pasta), false);
   const conteudo = new TextEncoder().encode("zip");
   const fonte = { versao: "9.9.9", url: "https://x/gh.zip", sha256: createHash("sha256").update(conteudo).digest("hex") };
-  const extrair = (_zip, destino) => { mkdirSync(join(destino, "bin"), { recursive: true }); writeFileSync(join(destino, "bin", "gh.exe"), ""); return { status: 0 }; };
+  const extrair = (_zip, destino) => { mkdirSync(join(destino, "bin"), { recursive: true }); writeFileSync(ghDaPasta(destino), ""); return { status: 0 }; };
   assert.deepEqual(await baixarGh({ pasta, fonte, buscar: async () => ({ ok: true, arrayBuffer: async () => conteudo.buffer }), extrair }), { baixou: true });
   assert.ok(existsSync(join(pasta, "versao-9.9.9")));
   assert.equal(existsSync(`${pasta}.baixando`), false);

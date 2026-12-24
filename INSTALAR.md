@@ -381,15 +381,14 @@ Conte à pessoa antes de terminar:
 
 ## 12. Sem terminal: o app Revy Agents
 
-Quem só quer abrir o painel de um servidor (ou, no Windows, rodar tudo no computador) não precisa deste arquivo: o app fica
+Quem só quer abrir o painel de um servidor (ou rodar tudo no próprio computador, Windows ou Mac) não precisa deste arquivo: o app fica
 em https://github.com/gacherubini/revy-releases/releases/latest. O app não é assinado pela Apple nem pela Microsoft, então
 a primeira abertura pede um passo da pessoa:
 
 - **Windows** (`Revy-<versão>-instalador.exe`): "O Windows protegeu o computador", "Mais informações", "Executar assim mesmo".
 - **Mac** (`Revy-<versão>-arm64-mac.dmg` para chip Apple, `-x64-mac.dmg` para Intel): abrir o dmg e arrastar o app Revy para
   Aplicativos. No macOS 14 ou anterior, **clique direito** no app Revy em Aplicativos, **Abrir**, e **Abrir** de novo. No macOS 15
-  em diante: abrir uma vez (ele recusa), Ajustes do Sistema, Privacidade e Segurança, **Abrir Mesmo Assim**. No Mac o app
-  só abre o painel de um servidor; o modo "neste computador" é só do Windows por enquanto.
+  em diante: abrir uma vez (ele recusa), Ajustes do Sistema, Privacidade e Segurança, **Abrir Mesmo Assim**.
 
 Depois disso as atualizações chegam sozinhas nos dois (pílula "Atualização pronta · Reiniciar" no pé da barra). No Mac, se
 o app estiver rodando de dentro do dmg ou numa pasta sem permissão, a pílula diz "Nova versão · Baixar" e abre a página.

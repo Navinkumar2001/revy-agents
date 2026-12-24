@@ -40,7 +40,7 @@ test("ambiente dos serviços: o app vira o node, o bash e o git são os do MinGi
   const e = ambienteDosServicos({ Path: "C:\\Windows", ELECTRON_NO_ATTACH_CONSOLE: "1", BRAIN_RAIZ: "C:\\outro", BRAIN_PERFIL: "outro" }, {
     node: "C:\\Revy\\node.exe", motor: "C:\\M", workspace: "C:\\W", mingit: "C:\\G", runtime: "C:\\D\\openclaw", claude: "C:\\D\\claude-code\\claude.exe", bin: "C:\\D\\bin",
     gh: "C:\\D\\gh\\bin", ghConfig: "C:\\D\\gh-config", navegadores: "C:\\D\\navegadores", perfilNavegador: "C:\\D\\navegador-perfil",
-  });
+  }, "win32");
   assert.equal(e.GH_CONFIG_DIR, "C:\\D\\gh-config");
   assert.equal(e.PLAYWRIGHT_BROWSERS_PATH, "C:\\D\\navegadores");
   assert.equal(e.BRAIN_NAVEGADOR_PERFIL, "C:\\D\\navegador-perfil");
@@ -107,7 +107,7 @@ test("dono da porta do painel: livre, painel órfão do app (pode morrer) ou out
 });
 
 test("npm e npx pelo nome: o node do app rodando o npm de dentro dele, no cmd e no bash", () => {
-  const a = atalhosDoNpm({ node: "C:\\Revy\\node.exe", npm: "C:\\Revy\\resources\\npm\\bin\\npm-cli.js" });
+  const a = atalhosDoNpm({ node: "C:\\Revy\\node.exe", npm: "C:\\Revy\\resources\\npm\\bin\\npm-cli.js" }, "win32");
   assert.deepEqual(Object.keys(a).sort(), ["npm", "npm.cmd", "npx", "npx.cmd"]);
   assert.equal(a["npm.cmd"], '@"C:\\Revy\\node.exe" "C:\\Revy\\resources\\npm\\bin\\npm-cli.js" %*\r\n');
   assert.match(a["npx.cmd"], /npx-cli\.js" %\*/);

@@ -1,21 +1,22 @@
 #!/usr/bin/env node
 // Junta o código-fonte dos programas GPL e LGPL que o instalador do Windows leva (Git, bash e os que vêm com eles), na versão
-// exata, em dist/Revy-<versão>-codigo-fonte-de-terceiros.tar. As licenças pedem que ele fique ao lado do instalador.
-// Roda depois do recursos.mjs, só no Windows. Um endereço que não responde para tudo: sem os fontes não se publica.
+// exata, em dist/Revy-<versão>-codigo-fonte-de-terceiros.tar. As licenças pedem que ele fique ao lado do instalador. No Mac,
+// o do git e da libiconv que vão no dmg, em ...-codigo-fonte-de-terceiros-mac.tar. Roda depois do recursos.mjs. Um endereço que não responde para tudo: sem os fontes não se publica.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { tarDoWindows } from "./local/openclaw-pronto.mjs";
-import { enderecosDosFontes } from "./de-fora.mjs";
+import { tarDoSistema } from "./local/openclaw-pronto.mjs";
+import { FONTES_DO_MAC, enderecosDosFontes } from "./de-fora.mjs";
 
+const MAC = process.platform === "darwin";
 const DESKTOP = dirname(fileURLToPath(import.meta.url)), MINGIT = join(DESKTOP, "recursos", "mingit");
 const { version } = JSON.parse(readFileSync(join(DESKTOP, "package.json"), "utf8"));
-const enderecos = enderecosDosFontes({
+const enderecos = MAC ? FONTES_DO_MAC : enderecosDosFontes({
   pacotes: readFileSync(join(MINGIT, "etc", "package-versions.txt"), "utf8"),
   runtime: execFileSync(join(MINGIT, "usr", "bin", "uname.exe"), ["-r"], { encoding: "utf8" }),
 });
-const pasta = join(DESKTOP, "dist", "fontes"), saida = join(DESKTOP, "dist", `Revy-${version}-codigo-fonte-de-terceiros.tar`);
+const pasta = join(DESKTOP, "dist", "fontes"), saida = join(DESKTOP, "dist", `Revy-${version}-codigo-fonte-de-terceiros${MAC ? "-mac" : ""}.tar`);
 rmSync(pasta, { recursive: true, force: true });
 mkdirSync(pasta, { recursive: true });
 
@@ -38,7 +39,7 @@ async function baixar(url) {
 }
 const fila = [...enderecos];
 await Promise.all(Array.from({ length: 4 }, async () => { while (fila.length) await baixar(fila.shift()); }));
-writeFileSync(join(pasta, "README.txt"), `Source code of the GPL, LGPL and MPL programs inside Revy ${version} for Windows (Git for Windows, bash and what comes with\nthem), exactly the versions shipped. Revy does not change any of them. Where each file came from:\n\n${enderecos.join("\n")}\n`);
-execFileSync(tarDoWindows(), ["-cf", saida, "-C", pasta, "."]);
+writeFileSync(join(pasta, "README.txt"), `Source code of the GPL, LGPL and MPL programs inside Revy ${version} for ${MAC ? "macOS (Git and\nlibiconv)" : "Windows (Git for Windows, bash and what comes with\nthem)"}, exactly the versions shipped. Revy does not change any of them. Where each file came from:\n\n${enderecos.join("\n")}\n`);
+execFileSync(tarDoSistema(), ["-cf", saida, "-C", pasta, "."]);
 rmSync(pasta, { recursive: true, force: true });
 console.log(`fontes: ${enderecos.length} arquivos em ${saida}`);

@@ -3,8 +3,8 @@
 App de desktop com dois modos, escolhidos na primeira abertura:
 
 - **A, no meu servidor**: abre o painel que roda na VPS. As telas vêm do servidor: deploy do painel não pede app novo.
-- **B, neste computador**: tudo roda dentro do app, sem Docker, Node, Git nem terminal. Ver "Modo B" abaixo. Só no
-  Windows: no Mac o app abre direto a tela do servidor, e um `config.json` com `modo: "local"` (vindo de outro lugar) cai nela.
+- **B, neste computador**: tudo roda dentro do app, sem Docker, Node, Git nem terminal. Ver "Modo B" abaixo. Windows e
+  Mac (chip Apple e Intel; o que muda está em "No Mac"). Quem já usava o app do Mac num servidor continua nele.
 
 Nos dois, o app cuida da janela, do ícone perto do relógio, do atalho `Ctrl+Alt+R` e de abrir quando o computador liga.
 
@@ -13,12 +13,15 @@ Nos dois, o app cuida da janela, do ícone perto do relógio, do atalho `Ctrl+Al
 ```sh
 cd desktop
 npm install
-npm test            # regras de endereço e navegação, e o modo B (banco e passos de verdade no Windows)
-npm run recursos    # recursos/: motor, MinGit, Postgres, npm e o OpenClaw que vão dentro do instalador (o modo B no `npm start` também usa)
+npm test            # regras de endereço e navegação, e o modo B (banco e passos de verdade no Windows e no Mac)
+npm run recursos    # recursos/: motor, git (MinGit no Windows), Postgres, npm e o OpenClaw que vão dentro do instalador (o modo B no `npm start` também usa)
 npm start           # roda sem instalar
 npm run windows     # recursos + dist/Revy-<versão>-instalador.exe
-npm run mac         # dist/Revy-<versão>-{arm64,x64}-mac.{dmg,zip} e latest-mac.yml (rodar num Mac; o recursos não faz nada lá)
+npm run mac         # recursos + dist/Revy-<versão>-<arquitetura>-mac.{dmg,zip} e latest-mac.yml, só da arquitetura do Mac que roda
 ```
+
+O `npm install` no Mac recusa o `@embedded-postgres/windows-x64` (`os: win32`): antes, só na cópia local,
+`npm pkg delete "devDependencies.@embedded-postgres/windows-x64"`.
 
 ## Assinatura
 
@@ -90,8 +93,30 @@ npm run mac         # dist/Revy-<versão>-{arm64,x64}-mac.{dmg,zip} e latest-mac
   há medida: as entradas que o tar já extraiu (ou o log silly do npm, na reserva) para o OpenClaw
   (`local/openclaw-pronto.mjs`, `local/progresso-npm.mjs`) e o tamanho do binário do Claude Code no disco
   contra o `unpackedSize` do registro.
-- Fora por enquanto: backup, Mac (o modo B) e assinatura.
+- Fora por enquanto: backup e assinatura paga (Apple e Microsoft).
 - Testar sem mexer na Revy instalada nem no seu `~`: `REVY_DADOS=<pasta> REVY_CASA=<pasta> npm start`.
+
+### No Mac
+
+O mesmo modo B, com estas diferenças (o resto do código é um só; a plataforma entra como parâmetro, e os testes rodam no Windows):
+
+- Pasta padrão: `~/Revy`, não Documentos. Documentos pede permissão do macOS, que volta a cada versão sem assinatura paga,
+  e costuma ir para o iCloud. Dados em `~/Library/Application Support/Revy`.
+- Node: `Contents/MacOS/node`, uma cópia do executável pequeno do app, feita no `depois-de-empacotar.cjs`, antes da
+  assinatura. Nada escreve dentro do `Revy.app` depois de assinado.
+- Postgres (`resources/postgres`): do zip oficial da EDB, só os programas usados e as bibliotecas que eles pedem
+  (`macho.mjs`), cortados para a arquitetura com `lipo`. Escuta só em `127.0.0.1`: sem socket Unix, que tem limite de 104
+  letras no caminho. Sobe com `LC_ALL=C`.
+- git (`resources/git`): o dugite-native, sem o gerenciador de senhas e o LFS. O `/usr/bin/git` de um Mac limpo é um
+  atalho que abre a instalação das ferramentas da Apple, então o app nunca conta com ele. O `bin/git` é um roteiro que acha
+  a pasta sozinho. O bash é o do sistema (3.2).
+- Assinatura: `assinar-mac.mjs` assina ad-hoc cada binário que não tem assinatura válida (no chip Apple, sem ela o processo
+  morre), e o `signIgnore` do `package.json` impede o electron-builder de refazer.
+- Quarentena: ao preparar, o app tira a marca `com.apple.quarantine` dele mesmo, depois que a pessoa já o liberou. Aberto do
+  dmg ou da cópia temporária do macOS, oferece mover para Aplicativos.
+- Processos: achados por `ps` e `lsof` (o OpenClaw troca o próprio título); encerrados com SIGTERM e, 5 s depois, SIGKILL.
+- Teste de verdade: workflow `mac-local-teste` (à mão). Monta o dmg num Mac do GitHub e roda `mac-de-ponta-a-ponta.mjs`:
+  cria a conta pela tela, grava agente e conversa, fecha, troca o app, derruba, reabre. O minuto de macOS custa dez vezes o de Linux.
 
 ## Atualizar
 
@@ -109,7 +134,7 @@ npm run mac         # dist/Revy-<versão>-{arm64,x64}-mac.{dmg,zip} e latest-mac
   permissão na pasta do app, não baixa: a pílula vira "Nova versão · Baixar" e abre a página do release.
 - Publicar uma versão (Windows e Mac juntos): subir `version` no `package.json`, fazer merge e empurrar a tag
   `desktop-v<versão>` (à mão, o workflow `desktop-release` só monta; publica com a opção `publicar`). O `.github/workflows/desktop-release.yml` monta o
-  NSIS no Windows e os dmg/zip no Mac, cria o release `v<versão>` em `revy-releases` como rascunho com tudo (o `.exe`,
+  NSIS no Windows e os dmg/zip em dois Macs (um de cada arquitetura; o `juntar-yml-mac.mjs` faz um `latest-mac.yml` só), cria o release `v<versão>` em `revy-releases` como rascunho com tudo (o `.exe`,
   o `latest.yml`, os dmg, os zip, o `latest-mac.yml` e os `.blockmap`) e só então publica. Usa o segredo
   `RELEASES_TOKEN` (fine-grained PAT com Contents read/write só no `revy-releases`).
 
@@ -134,11 +159,11 @@ npm run mac         # dist/Revy-<versão>-{arm64,x64}-mac.{dmg,zip} e latest-mac
    git fetch origin && git tag desktop-v0.3.7 origin/main && git push origin desktop-v0.3.7
    ```
 
-4. Acompanhar em Actions › `desktop-release` (uns 15 min). Os quatro jobs (`versao`, `windows`, `mac`, `publicar`) têm de
+4. Acompanhar em Actions › `desktop-release` (uns 15 min). Os jobs (`versao`, `windows`, `mac` arm64 e x64, `publicar`) têm de
    ficar verdes. Se algum falha, o release fica em rascunho em `revy-releases` e nenhum app recebe nada: corrigir, apagar
    o rascunho e a tag (`git push origin :desktop-v0.3.7`) e repetir.
 5. Conferir o release `v0.3.7` em `revy-releases`: `Revy-<v>-instalador.exe`, `Revy-<v>-{arm64,x64}-mac.{dmg,zip}`,
-   `latest.yml`, `latest-mac.yml` e os `.blockmap`.
+   `latest.yml`, `latest-mac.yml`, os `.blockmap` e os dois `codigo-fonte-de-terceiros` (Windows e Mac).
 6. Os apps instalados recebem sozinhos (até 4 h, ou "Procurar atualização" no menu do ícone).
 
 A tag tem de bater com a `version` do `package.json`: o job `versao` recusa se não bater ou se a versão já foi publicada.

@@ -139,16 +139,21 @@ test("atualização pelo IPC: só a janela principal, no quadro principal, na or
   assert.equal(podeFalarDaAtualizacao({ ...base, origem: null }), false, "sem painel configurado");
 });
 
-test("primeira tela: no Windows, a escolha do modo; no Mac, só o servidor, e o local de outro computador cai nele", () => {
+test("primeira tela: no Windows e no Mac, a escolha do modo; quem já usava um servidor segue nele", () => {
   assert.equal(temModoLocal("win32"), true);
-  assert.equal(temModoLocal("darwin"), false);
+  assert.equal(temModoLocal("darwin"), true);
+  assert.equal(temModoLocal("linux"), false);
   assert.deepEqual(primeiraTela({}, "win32"), { tela: "modo" });
   assert.deepEqual(primeiraTela({ modo: "remoto" }, "win32"), { tela: "primeira" });
   assert.deepEqual(primeiraTela({ modo: "local", endereco: "http://127.0.0.1:8787" }, "win32"), { local: true });
   assert.deepEqual(primeiraTela({ endereco: "https://painel.exemplo.com" }, "win32"), { painel: "https://painel.exemplo.com" });
-  assert.deepEqual(primeiraTela({}, "darwin"), { tela: "primeira" });
-  assert.deepEqual(primeiraTela({ modo: null }, "darwin"), { tela: "primeira" });
-  assert.deepEqual(primeiraTela({ modo: "local", endereco: "http://127.0.0.1:8787" }, "darwin"), { tela: "primeira", limpar: true });
+  assert.deepEqual(primeiraTela({}, "darwin"), { tela: "modo" });
+  // As versões de antes no Mac não gravavam o modo: só o endereço, ou nulo depois do "Trocar o servidor…".
+  assert.deepEqual(primeiraTela({ endereco: "https://painel.exemplo.com" }, "darwin"), { painel: "https://painel.exemplo.com" });
+  assert.deepEqual(primeiraTela({ modo: null, endereco: "https://painel.exemplo.com" }, "darwin"), { painel: "https://painel.exemplo.com" });
+  assert.deepEqual(primeiraTela({ modo: null }, "darwin"), { tela: "modo" });
+  assert.deepEqual(primeiraTela({ modo: "local", endereco: "http://127.0.0.1:8787" }, "darwin"), { local: true });
+  assert.deepEqual(primeiraTela({ modo: "local", endereco: "http://127.0.0.1:8787" }, "linux"), { tela: "primeira", limpar: true });
   assert.deepEqual(primeiraTela({ modo: "remoto", endereco: "https://painel.exemplo.com" }, "darwin"), { painel: "https://painel.exemplo.com" });
 });
 
