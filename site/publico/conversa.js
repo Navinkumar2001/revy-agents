@@ -1,4 +1,4 @@
-import { comNotas, locale, tx, txDado, txHtml, txData, txPergunta } from './idioma.mjs';
+import { comNotas, locale, tx, txDado, txHtml, txData, txPergunta, txMotivo } from './idioma.mjs';
 import { tecnicoLigado, definirTecnico, escolhaLembrada, ehNomeCru, fontesVisiveis, semCaminhoDoServidor } from './preferencias.mjs';
 import { lerTabela, extrairMedia, nomeNoPainel, pedacosInline, separarFontes } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, comDecisao, duracao, falhou as passoFalhou, juntar, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
@@ -43,6 +43,7 @@ import { alvoDoSim, ehSim } from './sim-do-chat.mjs';
 import { paraDesenhar } from './texto-ao-vivo.mjs';
 import { itensDosPassos, partesDoTurno, semRespostaAoParar } from './partes-do-turno.mjs';
 import { CIDADE } from './fuso.mjs';
+import { abrirContas } from './tarefa-acoes.mjs';
 import { chatLigadoNa, criarChatDeTarefas } from './chat-tarefas.mjs';
 import { calarQuando, jaVisto, tocar } from './sons.mjs';
 import { resumoCurto } from './sino-dispensa.mjs';
@@ -582,7 +583,7 @@ function recalcularConta() {
   // A conversa já está fixa numa conta e a skill do chip pede outra: segue na da conversa, mas diz.
   const daSkill = skills.find(s => s.nome === skillEscolhida)?.contaClaude;
   if (!avisoConta && contaFixa && daSkill && daSkill !== contaAtual && estadoClaudeCode.contas.some(c => c.nome === daSkill)) {
-    avisoConta = tx`A skill ${skillEscolhida} usa a conta ${daSkill}; esta conversa está na ${contaAtual}.`;
+    avisoConta = tx`A skill ${skillEscolhida} usa a conta ${nomeDoLogin(daSkill)}; esta conversa está na ${nomeDoLogin(contaAtual)}.`;
   }
 }
 // O login que vale é o da conta escolhida; sem as contas, o estado único de sempre.
@@ -591,7 +592,8 @@ function pintarConta() {
   const aviso = $('cc-conta-aviso'), usa = usaConta(modeloAtual), visivel = usa && contasLigadas();
   aviso.hidden = !visivel || !avisoConta;
   if (!visivel) { seletor.pintarContas(usa && estadoClaudeCode?.contasLigadas ? 'carregando' : null); return; }
-  const sel = $('escolher-conta'), fixa = Boolean(cardAtual), contas = estadoClaudeCode.contas;
+  // No card, a conta troca quando o servidor deixa (mais de uma, tarefa viva): a troca vai para o card, não para a conversa.
+  const sel = $('escolher-conta'), fixa = Boolean(cardAtual) && !cardAtual.card?.podeTrocarConta, contas = estadoClaudeCode.contas;
   // No card, só a conta dele (a que saiu do registro ainda aparece pelo nome); fora dele, todas.
   const doCard = contaAtual ?? 'pessoal', mostradas = fixa ? [contas.find(c => c.nome === doCard) ?? { nome: doCard }] : contas;
   sel.replaceChildren(...mostradas.map(c => new Option(nomeDoLogin(c.nome), c.nome)));
@@ -616,7 +618,7 @@ document.addEventListener('limites', ({ detail }) => {
 });
 function relerUso() {
   if (!seletor.aberto() || !usaConta(modeloAtual) || !contasLigadas()) return;
-  const contas = estadoClaudeCode.contas.filter(c => c.estado === 'logado' && (!cardAtual || c.nome === contaAtual)).map(c => c.nome);
+  const contas = estadoClaudeCode.contas.filter(c => c.estado === 'logado' && (!cardAtual || cardAtual.card?.podeTrocarConta || c.nome === contaAtual)).map(c => c.nome);
   document.dispatchEvent(new CustomEvent('limites-reler', { detail: { contas } }));
 }
 // Bolinha do Claude Code (logado / login expirou / binário ausente): só aparece com ele escolhido.
@@ -2872,6 +2874,12 @@ function desenharEsteira() {
   if (pensando && (!pensando.isConnected || fase || espera?.tipo === 'volta' || temPerguntaAberta(conversa))) tirarPensandoDoCard(conversa);
   const comPensando = pensandoDoCard.has(conversa);
   if (fase) poe('fase', falaDaFase(fase)); else if (espera && !(comPensando && espera.tipo === 'trabalhando')) poe(`espera:${espera.tipo}`, falaDeEspera(espera));
+  // Parada pela conta (limite ou login vencido): a troca fica logo abaixo do aviso.
+  if (card.contaParada && card.podeTrocarConta) {
+    const linha = elemento('div', undefined, 'es-acoes es-troca-conta');
+    const troca = botaoDeAcao(tx('Trocar a conta'), 'primary-button', () => abrirContas(troca, card, (rota, corpo) => agirNoCard(`/api/esteira/${rota}`, corpo)));
+    troca.setAttribute('aria-haspopup', 'menu'); linha.append(troca); poe('troca-conta', linha);
+  }
   // A pergunta já respondida fica onde as falas dela vão entrar (antes dos passos ao vivo, que seguem trabalhando), até elas
   // chegarem à conversa.
   const eco = respondida?.numero === card.numero ? respondida : null, aberta = temPerguntaAberta(conversa) && perguntaAberta.id !== eco?.aberta.id ? perguntaAberta : null;
@@ -4608,7 +4616,7 @@ function pintarMandar(falas) {
   for (let i = falas.length - 1; i >= 0 && falas[i]._m?.naoLida; i--) doFim.unshift(falas[i]);
   const ultima = doFim.at(-1), motivo = doFim.findLast(d => d._m.motivo)?._m.motivo;
   const pe = elemento('div', undefined, 'cv-continuar cv-mandar');
-  const dica = motivo ? `${doFim.length === 1 ? tx('Sem resposta') : tx('Sem resposta para estas')}: ${motivo}` : doFim.length === 1 ? tx('Esta mensagem não chegou ao agente.') : tx('Estas mensagens não chegaram ao agente.');
+  const dica = motivo ? `${doFim.length === 1 ? tx('Sem resposta') : tx('Sem resposta para estas')}: ${txMotivo(motivo)}` : doFim.length === 1 ? tx('Esta mensagem não chegou ao agente.') : tx('Estas mensagens não chegaram ao agente.');
   pe.append(elemento('p', dica, `cv-nao-lida-dica${motivo ? ' sem-resposta' : ''}`));
   const encerrada = doFim.some(d => d._m.encerrada);
   const botao = elemento('button', encerrada ? tx('Nova conversa') : motivo ? tx('Tentar de novo') : tx('Mandar'), 'cv-continuar-botao');
@@ -4873,7 +4881,7 @@ $('chip-projeto').querySelector('button').addEventListener('click', () => { esco
 $('usar-skill').addEventListener('click', () => { menuMais.fechar(); if (!$('pedido').value.startsWith('/')) $('pedido').value = `/${$('pedido').value}`; $('pedido').focus(); controles(); atualizarSlash(); });
 $('anexar').addEventListener('click', () => menuMais.fechar());
 // Escolher a conta à mão fixa a conta na conversa: skill e projeto não mudam mais o seletor.
-$('escolher-conta').addEventListener('change', e => { contaFixa = e.target.value; pintarEstadoClaudeCode(); persistir({ escolha: true }); });
+$('escolher-conta').addEventListener('change', e => { if (cardAtual?.card) { agirNoCard('/api/esteira/conta', { conta: e.target.value }); return; } contaFixa = e.target.value; pintarEstadoClaudeCode(); persistir({ escolha: true }); });
 $('escolher-versao').addEventListener('change', e => {
   if (!comEsteira()) { pedirTroca(e.target.value); return; }
   escolhaDoPedido = { modelo: e.target.value, esforco: esforcoAtual }; pintarModeloDaEsteira(); lembrarEscolha();

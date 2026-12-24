@@ -7,6 +7,8 @@ import enDoAgente, { partes } from '../publico/idiomas/en-agente.mjs';
 import EN_SERVIDOR from './idioma-en.mjs';
 import { criarTxDado, traduzirCom, trocarTextosDoHtml } from '../publico/idioma.mjs';
 import { FASES, LI, LINHAS, comecoDaRapida } from '../../ops/esteira/voz.mjs';
+import { fraseDoLimite } from '../../ops/claude-code/fluxo.mjs';
+import { limiteEmIngles } from '../publico/idiomas/en-agente.mjs';
 import { cookieDoIdioma, idiomaDoPedido, traduzirFrase, traduzirHtml, traduzirResposta } from './idioma.mjs';
 
 const traduzDado = criarTxDado(enDoAgente, partes);
@@ -157,4 +159,45 @@ test('a fala do agente volta como foi escrita, nos dois motores, mesmo igual a u
   // O salvar da conversa acha a mensagem no banco pelo texto: traduzida no caminho, ela entraria repetida.
   const frase = Object.keys(EN_SERVIDOR).find((f) => !f.includes('{'));
   for (const rota of ['/api/agente/mensagem', '/api/claude-code/mensagem']) assert.equal(traduzirResposta('en', rota, { mensagem: frase }).mensagem, frase, rota);
+});
+
+test('o aviso de limite da assinatura sai em inglês em toda variação, com a data junto', () => {
+  const voltaEm = Date.UTC(2026, 11, 24, 20, 40), fuso = 'America/Sao_Paulo';
+  const limites = { five_hour: '5-hour limit', seven_day: 'weekly limit', seven_day_opus: 'weekly Opus limit', seven_day_sonnet: 'weekly Sonnet limit', outro: 'usage limit' };
+  for (const [tipo, nome] of Object.entries(limites)) for (const conta of ['pessoal', undefined]) for (const volta of [voltaEm, null]) {
+    const pt = fraseDoLimite({ tipo, voltaEm: volta, conta }, { fuso });
+    const ingles = `Claude hit the ${nome} on ${conta ? 'the personal account' : 'your subscription'}.${volta ? ' It resets Dec 24, 5:40 PM.' : ''} Until then, switch ${conta ? 'the account or ' : ''}the model for this chat.`;
+    assert.equal(traduzirFrase('en', pt), ingles, pt);
+    assert.equal(traduzirResposta('en', '/api/claude-code/mensagem', { erro: pt }).erro, ingles);
+    assert.deepEqual(traduzirResposta('en', '/api/agente/andamento', { falhas: [{ conversa: 'c', motivo: pt }] }).falhas, [{ conversa: 'c', motivo: ingles }]);
+    // Já gravado na conversa em português: quem traduz é a tela.
+    assert.equal(limiteEmIngles(pt), ingles, pt);
+    assert.equal(traduzirFrase('pt', pt), pt);
+  }
+  const hora = (h, m) => limiteEmIngles(fraseDoLimite({ tipo: 'five_hour', voltaEm: Date.UTC(2026, 0, 3, h, m) }, { fuso: 'UTC' })).match(/resets (.*?)\. Until/)[1];
+  assert.deepEqual([hora(0, 0), hora(12, 5), hora(19, 0)], ['Jan 3, 12:00 AM', 'Jan 3, 12:05 PM', 'Jan 3, 7:00 PM']);
+  assert.equal(limiteEmIngles('outra frase'), 'outra frase');
+});
+
+test('o que o servidor responde e a tela mostra, das rotinas, do brain, das conversas, da memória e do WhatsApp, tem inglês', () => {
+  for (const pt of [
+    'agente da rotina inválido: use o id de um agente', 'agente da rotina desconhecido: x9', 'só o dono tem agentes: a rotina de outra pessoa roda na Revy dela',
+    'O checkout do brain está sem branch (HEAD solto): não juntei. O trabalho está na branch painel/x.', 'O git do brain está ocupado (sincronização em andamento). Tente de novo; o trabalho está na branch painel/x.',
+    'repo inválido', 'o gh não devolveu o nome do repo',
+    'Faltou memória para os testes, e o sistema encerrou um processo deles. Isso não é um teste que falhou. Feche o que não usa no computador e retome o card.',
+    'Só o dono conecta o WhatsApp dele.', 'A conexão com o WhatsApp está desligada nesta instalação.', 'O WhatsApp está sem conexão agora. Não mandei.', 'O WhatsApp conectado mudou. Não mandei.',
+    'Conversa inválida.', 'Título inválido.', 'Conta do Claude inválida.', 'Mensagens inválidas.', 'Escreva um título de 1 a 120 caracteres.', 'Conversas inválidas.',
+    'a linha mudou ou não existe mais', 'ação desconhecida: voar', 'a linha não é um fato', 'nome: texto de 2 a 80 caracteres, em uma linha.',
+    'A conta a foi renomeada para b, mas a troca nas skills e projetos parou no meio (x). Confira os que ainda citam a.',
+    'A conta a foi removida, mas a troca nas skills e projetos parou no meio (x). Confira os que ainda citam a.',
+  ]) assert.notEqual(traduzirFrase('en', pt), pt, pt);
+});
+
+test('a conta que vem com a instalação tem o mesmo nome em toda frase; a nomeada pela pessoa não muda', () => {
+  const en = (frase) => traduzirFrase('en', frase);
+  assert.match(en('O Claude bateu o limite de 5 horas da conta pessoal. Até lá, troque a conta ou o modelo da conversa.'), /on the personal account\./);
+  assert.equal(en('O login da conta pessoal expirou. x'), 'The sign-in for the personal account expired. x');
+  assert.equal(en('limite da conta pessoal'), 'limit reached on account personal');
+  assert.equal(en('O login da conta pessoal1 expirou. x'), 'The sign-in for the pessoal1 account expired. x');
+  assert.equal(traduzirFrase('pt', 'limite da conta pessoal'), 'limite da conta pessoal');
 });

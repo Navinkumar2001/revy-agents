@@ -158,6 +158,18 @@ const NIVEL_FECHADO = "A mudança já está pronta. O nível não muda mais.";
 // Card fechado (feito, no ar esperando a conferência, cancelado): o esforço não muda mais. Nos outros estados ele muda.
 export const ESTADOS_COM_ESFORCO = Object.freeze(["grill", "spec-para-aprovar", "na-fila", "fazendo", "travou", "pr-pronta"]);
 const ESFORCO_FECHADO = "Este card já terminou. O esforço não muda mais.";
+const CONTA_FECHADA = "Este card já terminou. A conta não muda mais.";
+const SEM_CONTA = "Esta tarefa não usa conta do Claude.";
+const CONTA_SUMIU = "Essa conta não existe.";
+
+// Por que a conta do card o segura: 'limite', 'login' ou null. Na fila o motivo diz; no card que travou, o evento `travou`
+// guarda de qual conta era o login.
+export function contaParada(card, lidos = []) {
+  if (ehClaudeCodeOpencode(card.modelo)) return null;
+  const conta = card.conta ?? "pessoal";
+  if (card.estado === "na-fila") return card.motivo === `limite da conta ${conta}` ? "limite" : card.motivo === `login da conta ${conta} expirado` ? "login" : null;
+  return card.estado === "travou" && lidos.findLast((e) => e.tipo === "travou")?.dados?.semLogin === conta ? "login" : null;
+}
 const NIVEL_SENSIVEL = (assunto) => `Este card mexe em ${assunto}. Ele precisa da conferência completa.`;
 const NIVEL_SEM_LISTA = "Não consegui ver tudo o que este card mudou. Ele precisa pelo menos da conferência normal.";
 const MAX_SENSIVEIS = 20;
@@ -802,9 +814,10 @@ export function criarEsteira({
   }
 
   // `calado`: sem o aviso de "Travou" (quem trava manda outro aviso no lugar, como a pergunta de desfazer).
-  async function travar(numero, motivo, despacho, extra = {}, { calado = false } = {}) {
+  // `semLogin`: a conta cujo login venceu, para a tela oferecer a troca (contaParada).
+  async function travar(numero, motivo, despacho, extra = {}, { calado = false, semLogin = null } = {}) {
     const c = await mudar(banco, numero, { ...extra, estado: "travou", motivo }, { despacho, calado });
-    if (c) await anotar(numero, "travou", { motivo });
+    if (c) await anotar(numero, "travou", { motivo, ...(semLogin && { semLogin }) });
     return c;
   }
 
@@ -835,7 +848,21 @@ export function criarEsteira({
     } catch { /* o limite segue: o que ficou na worktree continua lá */ }
   }
 
-  async function porLimite(card, limite, despacho) {
+  // O dono trocou a conta com a etapa rodando na outra: o limite e o login da antiga não seguram o card. Volta à fila na hora,
+  // na mesma sessão (o histórico é um só para todas as contas, ops/claude-code/contas.mjs). null: a conta é a mesma.
+  async function seTrocouDeConta(numero, usada, despacho) {
+    const c = await lerCard(banco, numero);
+    if (!c || c.despacho !== despacho || noDeepseek(c) || contaDe(c) === usada) return null;
+    await guardarWip(c, despacho);
+    const na = await mudar(banco, numero, { estado: "na-fila", retomarEm: null, motivo: null, retomar: true }, { despacho });
+    if (na) await anotar(numero, "andamento", { texto: trocadaJa(contaDe(c)) });
+    return na;
+  }
+
+  // `usada`: a conta em que o processo que parou rodava.
+  async function porLimite(card, limite, despacho, usada = contaDe(card)) {
+    const trocado = await seTrocouDeConta(card.numero, usada, despacho);
+    if (trocado) return trocado;
     await guardarWip(card, despacho);
     const voltaEm = quandoVolta(card, limite);
     const motivo = noDeepseek(card) ? "limite do OpenCode" : `limite da conta ${card.conta ?? "pessoal"}`;
@@ -976,7 +1003,8 @@ export function criarEsteira({
         if (entrada.encerrada) return;
         await entrada.gravando;
         if (e?.limite) { await porLimite(card, e.limite, entrada.despacho); return; }
-        await travar(card.numero, e?.message ?? String(e), entrada.despacho);
+        if (e?.semLogin && await seTrocouDeConta(card.numero, contaDe(card), entrada.despacho)) return;
+        await travar(card.numero, e?.message ?? String(e), entrada.despacho, {}, { semLogin: e?.semLogin ? contaDe(card) : null });
         return;
       }
       fecharPerguntas(entrada);
@@ -1228,9 +1256,13 @@ export function criarEsteira({
     if (!dono) return null;
     // A marca de respondida entra antes de o card mudar de estado: quem olhar o card parado já a vê.
     await entrada?.gravando;
-    if (resultado?.limite) return porLimite(dono, resultado.limite, despacho);
+    if (resultado?.limite) return porLimite(dono, resultado.limite, despacho, contaDe(card));
+    if (resultado?.semLogin) {
+      const trocado = await seTrocouDeConta(numero, contaDe(card), despacho);
+      if (trocado) return trocado;
+    }
     // `fraseDoPainel` (login expirado, chave recusada): o rodarEtapa já traz a frase do chat, que vai como está.
-    if (resultado?.erro) return travar(numero, resultado.fraseDoPainel ? resultado.erro : `O Claude terminou com erro: ${resultado.erro}`, despacho);
+    if (resultado?.erro) return travar(numero, resultado.fraseDoPainel ? resultado.erro : `O Claude terminou com erro: ${resultado.erro}`, despacho, {}, { semLogin: resultado.semLogin ? contaDe(card) : null });
     const resposta = textoDoResultado(resultado);
     // A fala que já entrou na hora não entra de novo. A final responde às mensagens que ele recebeu e ainda não tinha respondido.
     if (resposta && !entrada?.ditas.has(resposta)) {
@@ -1926,8 +1958,11 @@ export function criarEsteira({
     if (!dono) return null;
     const limite = fins.find((f) => f.limite);
     const caiu = fins.find((f) => f.erro && !f.limite);
-    if (caiu) return travar(numero, caiu.erro, despacho, { etapa: caiu.etapa });
-    if (limite) return porLimite(dono, limite.limite, despacho);
+    if (caiu) {
+      const trocado = caiu.semLogin ? await seTrocouDeConta(numero, contaDe(card), despacho) : null;
+      return trocado ?? travar(numero, caiu.erro, despacho, { etapa: caiu.etapa }, { semLogin: caiu.semLogin ? contaDe(card) : null });
+    }
+    if (limite) return porLimite(dono, limite.limite, despacho, contaDe(card));
     const parou = await limparDepoisDa(dono, entrada.etapa, despacho);
     if (parou !== undefined) return parou;
     return seguir(dono, despacho, entrada);
@@ -3259,6 +3294,30 @@ export function criarEsteira({
     throw erro(409, MUDOU);
   }
 
+  // O dono do card troca a conta do Claude dele. A etapa que roda termina como começou; o que a conta antiga segurava (o limite
+  // ou o login vencido) anda na hora, na mesma sessão. `pessoa`: quem pede; card de outra pessoa responde como card sumido.
+  async function trocarConta({ numero, conta, pessoa } = {}) {
+    const n = numeroDoCard(numero);
+    for (let i = 0; i < 5; i++) {
+      const card = await lerCard(banco, n);
+      if (!card || (pessoa !== undefined && card.pessoa !== pessoa)) throw erro(404, "Card não encontrado.");
+      if (noDeepseek(card)) throw erro(409, SEM_CONTA);
+      if (!ESTADOS_COM_ESFORCO.includes(card.estado)) throw erro(409, card.estado === "cancelado" ? CARD_CANCELADO : CONTA_FECHADA);
+      if (!lerContas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, CONTA_SUMIU);
+      if (contaDe(card) === conta) return card;
+      const parada = contaParada(card, await eventos(banco, n));
+      semLogin.delete(conta); // o dono a escolheu: tenta já, e a espera recomeça se ela falhar
+      const c = await mudar(banco, n, { conta, ...(card.estado === "na-fila" && parada && { retomarEm: null, motivo: null }) }, { de: [card.estado] });
+      if (!c) continue; // andou depois da leitura: confere de novo
+      await anotar(n, "andamento", { texto: parada ? trocadaJa(conta) : `Conta trocada para ${conta}; vale a partir da próxima etapa.`, de: contaDe(card), para: conta });
+      if (parada && c.estado === "travou") return retomar({ numero: n, mesmaSessao: true });
+      if (parada) despertar();
+      return c;
+    }
+    throw erro(409, MUDOU);
+  }
+  const trocadaJa = (conta) => `Conta trocada para ${conta}; sigo agora.`;
+
   async function gravarNivel(numero, nivel) {
     for (let i = 0; i < 5; i++) {
       const card = await lerCard(banco, numero);
@@ -3450,7 +3509,8 @@ export function criarEsteira({
 
   // [Retomar] de um card travado: os freios zeram. Etapa em segundo plano volta à fila (o tique a começa); com o dono, abre
   // na hora. Com discordância aberta, o dono decide os achados antes.
-  async function retomar({ numero, texto = "", fala = null, anexos = [], mostrar = true }) {
+  // `mesmaSessao`: a troca de conta segue a conversa da etapa (trocarConta).
+  async function retomar({ numero, texto = "", fala = null, anexos = [], mostrar = true, mesmaSessao = false }) {
     numero = numeroDoCard(numero);
     if (texto == null) texto = "";
     if (typeof texto !== "string" || (fala ?? texto).length > LIMITE_MENSAGEM) throw erro(400, "Texto inválido.");
@@ -3466,7 +3526,7 @@ export function criarEsteira({
     const campos = comDono || pr
       ? { ...ZERADOS, despacho, ...(pr && { estado: "fazendo", motivo: null }) }
       // Parado pelo dono no meio da etapa: volta na mesma sessão (o `retomar` que o parar guardou). Travado, começa de novo.
-      : { ...ZERADOS, despacho, estado: "na-fila", etapa, motivo: null, retomar: card.motivo === PARADO_PELO_DONO && card.retomar === true, retomarEm: null };
+      : { ...ZERADOS, despacho, estado: "na-fila", etapa, motivo: null, retomar: mesmaSessao ? Boolean(card.sessao) : card.motivo === PARADO_PELO_DONO && card.retomar === true, retomarEm: null };
     const c = await mudar(banco, numero, campos, { despacho: card.despacho ?? undefined, de: ["travou"] });
     if (!c) throw erro(409, MUDOU);
     // A volta do vigia que a checagem verde já dava por atendida (o Dev não mudou nada): vai de novo, para o Dev recebê-la.
@@ -3562,6 +3622,6 @@ export function criarEsteira({
 
   return {
     criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, reordenar, parar, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
-    mandarNaMain, arrumarSobras, conferido, trocarNivel, trocarEsforco, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora, arquivosMudados,
+    mandarNaMain, arrumarSobras, conferido, trocarNivel, trocarEsforco, trocarConta, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora, arquivosMudados,
   };
 }

@@ -10,9 +10,9 @@ import { segredosPadrao, mascarar } from "../../ops/comum/mascara.mjs";
 import { erro } from "../../ops/comum/util.mjs";
 import { cardDaConversa, cardsDaOrigem, cardsTerminados, evento, eventos, eventosDosCards, lerCard, listarCards, lugarNaFila, nasceuNoChat } from "../../ops/esteira/cards.mjs";
 import { ESTEIRA_PADRAO, TICKETS_JUNTOS, esforcosDoCard, podeMandarNaMain, modelosDaEsteira, nomeDoModeloDoCard } from "../../ops/esteira/config.mjs";
-import { CLAUDE_CODE } from "../../ops/agente/modelo.mjs";
+import { CLAUDE_CODE, ehClaudeCodeOpencode } from "../../ops/agente/modelo.mjs";
 import { lerContas } from "../../ops/claude-code/contas.mjs";
-import { sobrasDaPR, ESTADOS_COM_ESFORCO, PARADO_PELO_DONO, comentariosAbertos, discordanciasAbertas, perguntaDeDesfazer } from "../../ops/esteira/esteira.mjs";
+import { sobrasDaPR, ESTADOS_COM_ESFORCO, PARADO_PELO_DONO, contaParada, comentariosAbertos, discordanciasAbertas, perguntaDeDesfazer } from "../../ops/esteira/esteira.mjs";
 import { MAX_ANEXOS, NOME_GERADO } from "./anexos.mjs";
 import { ROTAS_POST_DO_APP } from "./apps-da-esteira.mjs";
 import { localizarArquivo } from "./arquivos.mjs";
@@ -37,7 +37,7 @@ import { TIPOS_DO_HISTORICO, perfilDoCard, pesosDe, tempoDoCard } from "../../op
 export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/parar", "/api/esteira/aprovar", "/api/esteira/mudar",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/arrumar", "/api/esteira/decidir", "/api/esteira/retomar",
-  "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco", "/api/esteira/ordem", "/api/esteira/confirmacao", "/api/esteira/plano-visto",
+  "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco", "/api/esteira/conta", "/api/esteira/ordem", "/api/esteira/confirmacao", "/api/esteira/plano-visto",
   ...ROTAS_POST_DO_APP,
 ]);
 const NADA_ESPERANDO = "Não há nada esperando.";
@@ -54,7 +54,7 @@ const LIMITE_PRINT = 20 * 1024 * 1024;
 const SEM_TELA = "Este card não tem tela.";
 // Os eventos que a lista lê de cada card aberto: a pergunta, os comentários, o progresso, o modo e o tempo.
 const DA_LISTA = ["pergunta", "pergunta-expirou", "resposta", "etapa", "retomado", "comentario-terceiro", "comentario-atendido", "comentario-ignorado",
-  "concluida", "aprovado", "entregas", "subcard", "checagem", "gasto", "barrou", "reprovou", "qa", "review", "seguranca", "volta", "mudou", "nivel", "pr", "discordancia", "decisao"];
+  "concluida", "aprovado", "entregas", "subcard", "checagem", "gasto", "barrou", "reprovou", "qa", "review", "seguranca", "volta", "mudou", "nivel", "pr", "discordancia", "decisao", "travou"];
 const VALE_O_HISTORICO = 10 * 60_000;
 const FECHADOS = ["feito", "cancelado"];
 
@@ -290,6 +290,15 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       tempo: pergunta || respondendo ? null : tempoDoCard({ card: c, eventos: lidos, ligadas, partes, historico: perfis }),
     };
   };
+  // Trocar a conta do Claude: só com mais de uma, em tarefa que a usa e que ainda não fechou. O DeepSeek e o Ember não usam.
+  const usaConta = (c) => !ehClaudeCodeOpencode(c.modelo);
+  const podeTrocarConta = (c) => usaConta(c) && ESTADOS_COM_ESFORCO.includes(c.estado) && lerContas(raiz).contas.length > 1;
+  // O que o menu "Trocar a conta" mostra: as contas, o login e o uso guardado de cada uma, como o seletor do chat.
+  const contasDoCard = async (numero, dono) => {
+    const c = /^[1-9]\d{0,8}$/.test(numero) ? await lerCard(banco, Number(numero)) : null;
+    if (!c || c.pessoa !== dono || !usaConta(c)) throw erro(404, "Card não encontrado.");
+    return { atual: c.conta ?? "pessoal", contas: (await claudeCode.contas()).map(({ nome, estado, limites }) => ({ nome, estado, limites })) };
+  };
   // `lidos`: os eventos do card, já lidos (todos, ou os DA_LISTA). `comentarios`: os de terceiros que esperam o dono.
   const resumo = (c, lidos, { comentarios, ...mais }) => {
     const pergunta = perguntaDo(c, lidos), parado = c.estado === "travou" && c.motivo === PARADO_PELO_DONO;
@@ -297,6 +306,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       numero: c.numero, titulo: c.titulo, repo: c.repo, projeto: c.projeto ?? null, modelo: c.modelo ?? null, modeloNome: nomeDoModeloDoCard(c.modelo), esforco: c.esforco ?? null,
       // O esforço muda no meio do card (o modelo não): os do modelo do card, enquanto ele não fechou.
       esforcos: esforcosDoCard(c.modelo), podeTrocarEsforco: ESTADOS_COM_ESFORCO.includes(c.estado), estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
+      // `contaParada` ('limite' | 'login' | null): o aviso ganha o botão da troca.
+      podeTrocarConta: podeTrocarConta(c), contaParada: contaParada(c, lidos),
       motivo: c.motivo, retomarEm: c.retomarEm ?? null, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado, agente: c.agente, origem: c.origem ?? null, noChat: nasceuNoChat(c), lugar: lugarNaFila(c),
       // Na fila atrás de um card que mexe nos mesmos arquivos: o número dele.
       esperandoCard: c.estado === "na-fila" ? cardDaEspera(c.motivo) : null,
@@ -576,6 +587,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
         return { arquivos: await esteira.arquivosMudados(Number(n)) };
       }
       if (caminho === "/api/esteira/conversa") return conversa(consulta, dono);
+      if (caminho === "/api/esteira/contas") return contasDoCard(consulta.get("numero") ?? "", dono);
       if (caminho === "/api/esteira/esperando") return esperando();
       if (caminho === "/api/esteira/app") return apps?.ler(consulta.get("numero"), dono);
       if (caminho === "/api/esteira/vps") return vps(dono);
@@ -658,6 +670,11 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
         case "/api/esteira/nivel": return { card: await esteira.trocarNivel({ numero: d.numero, nivel: d.nivel }) };
         // Só o dono do card: card de outra pessoa responde 404, como card sumido.
         case "/api/esteira/esforco": return { card: await esteira.trocarEsforco({ numero: d.numero, esforco: d.esforco, pessoa: dono }) };
+        case "/api/esteira/conta": {
+          const card = await esteira.trocarConta({ numero: d.numero, conta: d.conta, pessoa: dono });
+          tiqueSeLigado(esteira, raiz);
+          return { card };
+        }
         case "/api/esteira/retomar": return { card: await esteira.retomar({ numero: d.numero, texto: d.texto }) };
         case "/api/esteira/publicar": return publicar(d.numero);
         // O dono decidiu uma confirmação do chat: { id, sim, conversa }. O que vale é o que está gravado; do corpo só sai qual, se sim e a conversa

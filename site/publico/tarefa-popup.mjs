@@ -12,23 +12,16 @@
 // O módulo põe o próprio CSS na página (a que já o cita não baixa de novo). Texto de card, arquivo ou modelo entra por textContent; a tela
 // do Designer fica num iframe isolado, como na conversa.
 import { comMarcas, locale, tx, txDado, txPergunta } from './idioma.mjs';
-import { fraseDasSobras, fraseDosAchados, linhasDeAndamento, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, urlDoCommit } from './esteira-conversa.mjs';
+import { esperaDoCard, fraseDasSobras, fraseDosAchados, linhasDeAndamento, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, urlDoCommit } from './esteira-conversa.mjs';
 import { anelHtml } from './espera.mjs';
 import { tempoEmPalavras } from './passos-trilho.mjs';
 import { tecnicoLigado } from './preferencias.mjs';
-import { abrirMenu, chatDaTarefa, el, fecharMenu, icone, itensDaTarefa, itensDeModo, ler, mandar, menuAbertoEm, rosto } from './tarefa-acoes.mjs';
+import { abrirContas, abrirMenu, chatDaTarefa, el, fecharMenu, icone, itensDaTarefa, itensDeModo, ler, mandar, menuAbertoEm, rosto, cssDaTarefa } from './tarefa-acoes.mjs';
 import { FECHADAS, agoraNaTrilha, colunaDaTarefa, decisoesEmLista, desdeQuando, faixaDeTempo, fotosDaTarefa, fraseDaTarefa, nomeDoModo, nomeDoPapel, nomesDosPapeis, papeisDaTarefa, perguntaCurta, prDaTarefa, tamanhoDaTarefa, tokensDaTarefa, trilhaDaTarefa } from './tarefa-forma.mjs';
 import { classeDoPapel } from './time-do-dev.mjs';
 
 const PERIODO = 4000;
 const FALTA = locale.startsWith('en') ? 'Left' : 'Falta'; // o tempo que falta; no dicionário, "Falta" é a parte por fazer ("To do")
-const cssPronto = (() => {
-  if (typeof document === 'undefined') return Promise.resolve();
-  const jaTem = [...document.querySelectorAll('link[rel=stylesheet]')].find((l) => new URL(l.href).pathname === '/tarefa-popup.css');
-  const link = jaTem ?? el('link', { rel: 'stylesheet', href: '/tarefa-popup.css' });
-  if (!jaTem) document.head.append(link);
-  return link.sheet ? Promise.resolve() : new Promise((ok) => { link.addEventListener('load', ok); link.addEventListener('error', ok); });
-})();
 // Clique ou teclado: quem abriu com o mouse não vê moldura de foco no X.
 let comTeclado = false;
 if (typeof document !== 'undefined') { document.addEventListener('keydown', () => { comTeclado = true; }, true); document.addEventListener('pointerdown', () => { comTeclado = false; }, true); }
@@ -63,7 +56,7 @@ export async function abrirTarefa(numero, opcoes = {}) {
   if (t) { clearTimeout(t.relogio); fecharMenu(); }
   const { cartao = null, aba = null, ...resto } = opcoes;
   const esta = t = { numero: Number(numero), opcoes: { ...resto, volta: resto.volta ?? document.activeElement }, c: cartao, completa: false, aba, falha: null, campo: null, rascunho: new Map(), marcadas: new Map(), erro: '', enviando: false, arquivos: null, relogio: null, vez: 0 };
-  await Promise.race([cssPronto, new Promise((ok) => setTimeout(ok, 1500))]);
+  await Promise.race([cssDaTarefa(), new Promise((ok) => setTimeout(ok, 1500))]);
   if (t !== esta) return;
   pintar();
   if (!dialogo.open) { document.documentElement.classList.add('tarefa-aberta'); dialogo.showModal(); }
@@ -190,14 +183,24 @@ const fechar = () => el('button', { class: 'ta-ico', 'data-k': 'fecha', 'aria-la
 function pintarTopo(c) {
   const papeis = papeisDaTarefa(c), curta = perguntaCurta(c.acao), onde = ondeDoCard(c), frase = fraseDaTarefa(c);
   const travou = c.estado === 'travou' && !c.parado && c.motivo;
-  const quem = el('span', { class: 'ta-quem' }, papeis[0] && rosto(papeis[0], 28), papeis.length > 0 && el('b', {}, nomesDosPapeis(papeis)), el('span', {}, travou ? c.progresso?.frase ?? '' : frase));
+  const esperaDaConta = c.estado === 'na-fila' && c.contaParada && c.podeTrocarConta;
+  const quem = el('span', { class: 'ta-quem' }, papeis[0] && rosto(papeis[0], 28), papeis.length > 0 && el('b', {}, nomesDosPapeis(papeis)), el('span', {}, travou || esperaDaConta ? c.progresso?.frase ?? '' : frase));
   const mais = t.completa && el('button', { class: 'ta-ico', 'data-k': 'mais', 'aria-label': tx('Opções'), title: tx('Opções'), 'aria-haspopup': 'menu', 'aria-expanded': 'false', on: { click: (e) => abrirMenu(e.currentTarget, itensDaTarefa(t.c, { agir, falar: falar(t.c) })) } }, icone('pontos'));
   const pede = travou ? c.motivo : curta?.pergunta;
   trocar(partes.topo, [el('div', { class: 'ta-l1' }, quem, mais, fechar()), el('h2', { id: 'tarefa-titulo' }, c.titulo ?? ''),
     el('p', { class: 'ta-repo', title: onde.dica || null }, onde.texto && icone('github'), el('span', {}, onde.texto ?? tx('Onde: a escolher'))),
     pede && el('p', { class: 'ta-pede', tabindex: pede.length > 240 ? '0' : null }, pede),
+    avisoDaConta(c),
     ...(c.avisos ?? []).filter((a) => !a.interno).slice(0, 3).map((a) => el('p', { class: 'ta-aviso' }, a.texto)),
     t.falha && el('p', { class: 'ta-aviso', role: 'status' }, t.falha.texto)]);
+}
+
+// A tarefa parada pela conta: o aviso e, ali mesmo, a troca. No card que travou, o motivo já está em cima.
+function avisoDaConta(c) {
+  if (!c.contaParada || !c.podeTrocarConta) return null;
+  const espera = c.estado === 'na-fila' ? esperaDoCard(c)?.texto : null;
+  return el('div', { class: 'ta-conta' }, espera && el('p', { class: 'ta-pede' }, espera),
+    botao(tx('Trocar a conta'), (e) => abrirContas(e.currentTarget, t.c, agir), { cheio: true, k: 'trocar-conta', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }));
 }
 
 function trilha(c) {

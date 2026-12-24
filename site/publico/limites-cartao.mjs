@@ -137,7 +137,7 @@ function pintarIcones() {
     const conta = contaDoMenu(p), pior = maisApertada(conta?.janelas), l = pior ? linhaDaJanela(pior, Date.now()) : null;
     const b = el('button', 'lim-botao'); b.type = 'button'; b.dataset.provedor = p.id;
     b.setAttribute('aria-expanded', String(aberto === p.id)); b.setAttribute('aria-controls', 'lim-cartao');
-    const deQuem = p.contas.length > 1 && conta?.conta ? tx`, conta ${conta.conta}` : '';
+    const deQuem = p.contas.length > 1 && conta?.conta ? tx`, conta ${nomeDoLogin(conta.conta)}` : '';
     b.setAttribute('aria-label', l ? tx`${nomeDe(p)}${deQuem}: ${l.usado}% usado (${l.nome.toLowerCase()})${ESTADO[l.estado] ?? ''}. Ver limites` : tx`${nomeDe(p)}${deQuem}: sem leitura recente. Ver limites`);
     b.dataset.estado = l?.estado ?? 'sem';
     if (leitura[p.id]) b.setAttribute('aria-busy', 'true');
@@ -204,7 +204,7 @@ async function atualizarProvedor(id, { todas, so = null }) {
     if (!r.ok) falhas.push({ conta, erro: r.erro });
   }
   leitura.claude = null;
-  if (falhas.length === 1 && falhas[0].erro) erroDe.claude = tx`Conta ${falhas[0].conta}: ${falhas[0].erro}`;
+  if (falhas.length === 1 && falhas[0].erro) erroDe.claude = tx`Conta ${nomeDoLogin(falhas[0].conta)}: ${falhas[0].erro}`;
   else if (falhas.length && falhas[0].erro && falhas.every((f) => f.erro === falhas[0].erro)) erroDe.claude = tx`Contas ${falhas.map((f) => f.conta).join(', ')}: ${falhas[0].erro}`;
   else if (falhas.length) erroDe.claude = tx`Não consegui ler ${falhas.length === 1 ? tx('a conta') : tx('as contas')} ${falhas.map((f) => f.conta).join(', ')} agora. Tente de novo.`;
   pintarIcones();
