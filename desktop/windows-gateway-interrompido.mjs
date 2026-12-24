@@ -112,7 +112,7 @@ await pagina.waitForSelector("#nome");
 WS = await ate("a pasta padrão", () => pagina.inputValue("#pasta"), 10);
 await pagina.fill("#nome", "Pessoa de Teste");
 await pagina.fill("#email", "teste@example.com");
-await dormir(15_000); // a varredura da abertura mata o que é do app: quem digita o nome e o e-mail demora mais que ela
+// De propósito sem esperar: a limpeza da abertura (limparSobras, main.mjs) ainda roda, e matava o que o Criar acabou de abrir.
 await pagina.click("#criar");
 await subiu(0).catch(async (e) => {
   console.log(await pagina.evaluate(() => `${location.href}\n${document.body.innerText.slice(0, 1500)}`).catch((x) => x.message));

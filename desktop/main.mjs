@@ -298,14 +298,15 @@ function abrirPainelOuPrimeiraTela() {
 // ---- modo B ----
 // Fora do modo local, nada dele pode estar de pé: serviços, OpenClaw e banco que sobraram de uma troca de modo ou de uma
 // queda são encerrados (só os do app: local/logica-local.mjs, processosDoApp).
-let limpando = false;
+// `limpando`: a limpeza em curso. Quem vai subir o modo local espera por ela: ela mataria o que ele acabou de abrir (num PC lento,
+// quem clica em Criar logo depois de abrir o app).
+let limpando = null;
 function limparSobras() {
   if (limpando || local || lerConfig().modo === "local") return;
-  limpando = true;
-  limparSobrasDoLocal({ dados: app.getPath("userData"), workspace: lerConfig().workspace, log: registrar })
+  limpando = limparSobrasDoLocal({ dados: app.getPath("userData"), workspace: lerConfig().workspace, log: registrar })
     .then((pids) => { if (pids.length) registrar(`sobras do modo local: ${pids.length} processo(s) encerrado(s)`); })
     .catch((e) => registrar(`sobras do modo local: ${e.message}`))
-    .finally(() => { limpando = false; });
+    .finally(() => { limpando = null; });
 }
 function registrar(linha) {
   try {
@@ -330,6 +331,7 @@ async function ligarLocal({ continuar = false } = {}) {
   const { workspace } = lerConfig();
   if (!continuar) abrirPagina("preparando");
   try {
+    await limpando;
     const { origem } = await modoLocal().ligar({ workspace }, avisarProgresso);
     await new Promise((r) => setTimeout(r, 600)); // os 100% ficam na tela um instante antes do painel
     gravarConfig({ endereco: origem });
@@ -411,6 +413,7 @@ ipcMain.handle("revy:comecar-local", async (_e, dados) => {
   const workspace = dados.pasta.trim();
   abrirPagina("preparando");
   try {
+    await limpando;
     const { dono } = await modoLocal().preparar({ workspace, nome: dados.nome.trim(), email: dados.email.trim(), acessoCompleto: dados.acessoCompleto === true }, avisarProgresso);
     gravarConfig({ modo: "local", workspace, dono, endereco: null, conectarVisto: false });
     montarMenu();
