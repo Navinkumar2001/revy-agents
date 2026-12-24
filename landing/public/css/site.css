@@ -3,7 +3,7 @@
 @font-face{font-family:Sora;src:url(../assets/fonts/sora.woff2) format("woff2");font-weight:100 800;font-display:swap}
 @font-face{font-family:Manrope;src:url(../assets/fonts/manrope.woff2) format("woff2");font-weight:200 800;font-display:swap}
 :root{color-scheme:light;--tinta:#0a0a0a;--papel:#fff;--suave:#4c4c4c;--linha:#e6e6e6;--raio:28px}
-[data-cor=revy],.cor-revy{--tom:#ffd451;--forte:#7a5600}
+[data-cor=revy],.cor-revy{--tom:#ffe28c;--forte:#7a5600}
 [data-cor=financas],.cor-financas{--tom:#8fdba9;--forte:#11572f}
 [data-cor=agenda],.cor-agenda{--tom:#ffb566;--forte:#7d3f00}
 [data-cor=trabalho],.cor-trabalho{--tom:#ff9d7c;--forte:#8a2c0a}
@@ -154,7 +154,7 @@ main>.fabrica{max-width:none;padding:0}.oficina{background:var(--tom);padding:cl
 
 .abas{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px}.abas button{min-height:52px;padding:0 23px;border-radius:17px;background:#f1f1f1;font-weight:700}.abas button[aria-pressed=true]{background:var(--tinta);color:#fff}
 .placar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:16px}.placar .cab{border-radius:var(--raio) var(--raio) 0 0;overflow:hidden}.placar>:nth-last-child(-n+2){border-radius:0 0 var(--raio) var(--raio);padding-bottom:26px}
-.placar>*{padding:19px 32px;display:flex;flex-direction:column;gap:2px;border-top:1px solid rgb(0 0 0/.12)}.placar .nos{background:#ffd451}.placar .deles{background:#f1f1f1}
+.placar>*{padding:19px 32px;display:flex;flex-direction:column;gap:2px;border-top:1px solid rgb(0 0 0/.12)}.placar .nos{background:#ffe28c}.placar .deles{background:#f1f1f1}
 .placar .cab{border:0;flex-direction:row;align-items:flex-end;justify-content:space-between;font:700 clamp(26px,3vw,40px)/1 Sora;padding-top:28px;padding-bottom:24px;letter-spacing:-.04em;min-height:132px;position:relative}.placar .cab img{position:absolute;right:14px;bottom:-5px;width:128px;height:128px}
 .placar small{font-size:14.5px;font-weight:650;color:#3d3d3d}.placar span{font-weight:650}
 .escolha{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}.escolha div{border:2px solid var(--linha);border-radius:var(--raio);padding:26px 30px 28px}.escolha h3{font-size:21px;margin-bottom:9px}.fontes{margin-top:18px;padding:0 32px;font-size:15px;color:var(--suave)}

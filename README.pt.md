@@ -37,7 +37,7 @@
 - **Rotinas.** “Todo dia às 8, resuma o meu email.” “Quando abrirem uma PR neste repo, revise.” Um calendário mostra o que
   rodou, o que falhou e o que vem depois.
 - **Memória que dá para ler.** O que ele aprende sobre você fica em arquivos Markdown, numa pasta que é sua.
-- **O modelo que você tiver.** Claude com o seu plano Pro ou Max, DeepSeek com uma chave, e outros pelo OpenCode. Escolha o
+- **O modelo que você tiver.** Claude com o seu plano Pro ou Max, ou o DeepSeek e outros pelo OpenCode. Escolha o
   modelo e o esforço de cada agente.
 - **Você escolhe quanto ele faz sozinho.** De fábrica, um agente pergunta antes de mandar um email, criar um evento ou abrir
   uma PR. Ligue “Age sozinho” nos que você confia: eles ainda perguntam antes de gastar dinheiro, apagar algo para sempre ou
@@ -73,7 +73,7 @@ Você precisa de Git, Docker com Compose 2 (no Windows e no Mac, deixe o Docker 
 no disco e um modelo:
 
 - uma **conta do Claude** (Pro ou Max) basta para o chat no painel e para o Desenvolvedor;
-- uma **chave do DeepSeek** também basta para o chat, e é nela que rodam o Telegram e as rotinas.
+- uma **chave do OpenCode Go** também basta para o chat, e é nela que rodam o Telegram e as rotinas.
 
 Com uma das duas já dá para começar. A Composio e o GitHub, os outros dois passos de Configurações, podem ficar para depois.
 

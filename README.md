@@ -37,7 +37,7 @@
 - **Routines.** “Every day at 8, summarize my email.” “When someone opens a PR in this repo, review it.” A calendar shows
   what ran, what failed and what comes next.
 - **Memory you can read.** What it learns about you is kept in Markdown files, in a folder that is yours.
-- **Any model you have.** Claude with your Pro or Max plan, DeepSeek with a key, and others through OpenCode. Pick the model
+- **Any model you have.** Claude with your Pro or Max plan, or DeepSeek and others through OpenCode. Pick the model
   and the effort for each agent.
 - **You choose how much it does alone.** Out of the box, an agent asks before it sends an email, creates an event or opens a
   PR. Turn on “Acts on its own” for the ones you trust: they still ask before spending money, deleting something for good or
@@ -71,7 +71,7 @@ You need Git, Docker with Compose 2 (keep Docker Desktop running on Windows and 
 a model:
 
 - a **Claude account** (Pro or Max) is enough for the chat in the dashboard and for the Developer;
-- a **DeepSeek key** is enough for the chat too, and it is what Telegram and routines run on.
+- an **OpenCode Go key** is enough for the chat too, and it is what Telegram and routines run on.
 
 Either one gets you started. Composio and GitHub, the other two steps in Settings, can wait.
 
