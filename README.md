@@ -1,6 +1,6 @@
 <h1 align="center">
   <img src="site/publico/personagens/revy.png" alt="" width="132"><br>
-  Revy
+  Revy Agents
 </h1>
 
 <p align="center">
@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/midia/revy.gif" alt="Revy: the team, a chat about the day, the routines calendar and a new agent" width="900">
+  <img src="docs/midia/revy.gif" alt="Revy Agents: the team, a chat about the day, the routines calendar and a new agent" width="900">
 </p>
 
 > [!WARNING]
@@ -104,7 +104,7 @@ It runs next to your own Revy. To delete it: `docker compose -p revy-demo down -
 The installers are in [revy-releases](https://github.com/gacherubini/revy-releases/releases/latest). They aren't signed yet, so
 the system warns you the first time.
 
-| | Runs on this computer | Opens a Revy on your server |
+| | Runs on this computer | Opens a Revy Agents on your server |
 | --- | --- | --- |
 | Windows | Yes | Yes |
 | Mac | Use Docker for now; the app is being tested | Yes |
@@ -127,7 +127,7 @@ Telegram / dashboard ──► gateway (OpenClaw) ──► agent ──► tool
 ```
 
 - **Engine** (this repo): gateway, MCP servers, dashboard, timer and approvals.
-- **Workspace** (a folder on your computer): memory, people, skills, projects and `.env`. Revy creates it on the first start.
+- **Workspace** (a folder on your computer): memory, people, skills, projects and `.env`. Revy Agents creates it on the first start.
   Backing it up to a private repo of yours is optional.
 
 It is Node 24 with no build step, Postgres, OpenClaw and MCP, with plain HTML, CSS and JS in the dashboard. More in
@@ -150,7 +150,7 @@ and `docker compose restart revy`; what changes is in
 
 ## Privacy
 
-Revy has no telemetry and no server of ours that receives your data. What the agents send to the model and to the apps you connect
+Revy Agents has no telemetry and no server of ours that receives your data. What the agents send to the model and to the apps you connect
 is in the [privacy policy](PRIVACY.md).
 
 ## Code signing policy
@@ -174,4 +174,4 @@ Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE). What comes from others, and under which license, is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The name "Revy" isn't part of the license: forks need another name.
+[MIT](LICENSE). What comes from others, and under which license, is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The names "Revy Agents" and "Revy" aren't part of the license: forks need another name.

@@ -1,6 +1,6 @@
 <h1 align="center">
   <img src="site/publico/personagens/revy.png" alt="" width="132"><br>
-  Revy
+  Revy Agents
 </h1>
 
 <p align="center">
@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/midia/revy.gif" alt="Revy: a equipe, uma conversa sobre o dia, o calendário de rotinas e um agente novo" width="900">
+  <img src="docs/midia/revy.gif" alt="Revy Agents: a equipe, uma conversa sobre o dia, o calendário de rotinas e um agente novo" width="900">
 </p>
 
 > [!WARNING]
@@ -110,7 +110,7 @@ Ela roda ao lado da sua Revy. Para apagar: `docker compose -p revy-demo down -v`
 Os instaladores estão em [revy-releases](https://github.com/gacherubini/revy-releases/releases/latest). Ainda não são assinados,
 então o sistema avisa na primeira vez.
 
-| | Roda neste computador | Abre uma Revy no seu servidor |
+| | Roda neste computador | Abre um Revy Agents no seu servidor |
 | --- | --- | --- |
 | Windows | Sim | Sim |
 | Mac | Use o Docker por enquanto; o app está em teste | Sim |
@@ -133,7 +133,7 @@ Achou uma falha? Siga o [SECURITY.md](SECURITY.md) e não abra issue pública.
 
 ## Privacidade
 
-A Revy não tem telemetria nem servidor nosso que receba os seus dados. O que os agentes mandam para o modelo e para os apps que você
+O Revy Agents não tem telemetria nem servidor nosso que receba os seus dados. O que os agentes mandam para o modelo e para os apps que você
 conecta está na [política de privacidade](PRIVACY.pt.md).
 
 ## Política de assinatura de código
@@ -153,4 +153,4 @@ for aprovado, isto vale para toda versão assinada:
 
 ## Licença
 
-[MIT](LICENSE). O que vem de outros projetos, e com que licença, está em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). O nome "Revy" não faz parte da licença: forks usam outro nome.
+[MIT](LICENSE). O que vem de outros projetos, e com que licença, está em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Os nomes "Revy Agents" e "Revy" não fazem parte da licença: forks usam outro nome.

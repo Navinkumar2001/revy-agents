@@ -178,8 +178,8 @@ $("pessoas").append(...PESSOAS.map((p) => { const b = el("button", "", `<b>${p.n
 /* ---- Comparar ---- */
 function comparar(id) {
   const r = RIVAIS[id]; for (const b of $("rivais").children) b.setAttribute("aria-pressed", String(b.dataset.id === id));
-  $("placar").innerHTML = `<div class="placar"><div class="nos cab">Revy<img src="${ASSETS}turma/revy.webp" alt="" width="512" height="512"></div><div class="deles cab">${r.nome}</div>${r.linhas.map(([t, a, b]) => `<div class="nos"><small>${t}</small><span>${a}</span></div><div class="deles"><small>${t}</small><span>${b}</span></div>`).join("")}</div>
-  <div class="escolha"><div><h3>${T.escolha("Revy")}</h3><p>${r.nos}</p></div><div><h3>${T.escolhaO(r.nome)}</h3><p>${r.eles}</p></div></div>
+  $("placar").innerHTML = `<div class="placar"><div class="nos cab">Revy Agents<img src="${ASSETS}turma/revy.webp" alt="" width="512" height="512"></div><div class="deles cab">${r.nome}</div>${r.linhas.map(([t, a, b]) => `<div class="nos"><small>${t}</small><span>${a}</span></div><div class="deles"><small>${t}</small><span>${b}</span></div>`).join("")}</div>
+  <div class="escolha"><div><h3>${T.escolha("Revy Agents")}</h3><p>${r.nos}</p></div><div><h3>${T.escolhaO(r.nome)}</h3><p>${r.eles}</p></div></div>
   <p class="fontes">${T.conferido} ${r.fontes.map(([n, u]) => `<a href="${u}">${n}</a>`).join(", ")}.</p>`;
 }
 $("rivais").append(...Object.entries(RIVAIS).map(([id, r]) => { const b = el("button", "", r.nome); b.type = "button"; b.dataset.id = id; b.addEventListener("click", () => comparar(id)); return b; })); comparar("openbot");
