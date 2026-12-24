@@ -131,6 +131,7 @@ export function criarChatDeTarefas(d) {
   const partes = (t) => (t?.plano?.partes?.length ? [el('ol', '', ...t.plano.partes.map((p) => el('li', '', p)))] : []);
   const acoes = (...bs) => el('div', 'ch-acoes', ...bs);
   function corpoDaConfirmacao(c, t) {
+    const doPlano = t ?? c; // a tarefa que nasceu noutra conversa não está em `tarefas`: o plano dela vem na confirmação
     const diz = [c.vale === 'geral' ? tx('Vale para todos os agentes.') : c.vale === 'agente' ? tx('Vale só para este agente.') : '',
       c.parte === 'tela' ? tx('A mudança é na tela.') : c.parte === 'plano' ? tx('A mudança é no plano.') : '', c.retoma ? tx('A tarefa volta a andar.') : ''].filter(Boolean);
     return [
@@ -139,9 +140,9 @@ export function criarChatDeTarefas(d) {
       ...(c.tarefas?.length ? [el('ul', 'ch-novas', ...c.tarefas.map((n, i) => el('li', '', el('b', '', n.titulo),
         el('small', '', [n.repo, NIVEIS_TELA.find((x) => x.valor === n.modo)?.rotulo].filter(Boolean).join(', ')),
         ...(n.pedido && n.pedido.trim() !== n.titulo.trim() ? [mais(tx('Ver o pedido inteiro'), el('div', 'ch-texto', n.pedido), `pedido-${i}`)] : []))))] : []),
-      ...(c.tipo === 'aprovar' ? partes(t) : []),
+      ...(c.tipo === 'aprovar' ? partes(doPlano) : []),
       ...(diz.length ? [linha(diz.join(' '), 'ch-vale')] : []),
-      acoes(...(c.tipo === 'aprovar' ? [botaoDeAprovar(t), verOPlano(c.numero, c.sim)] : [botao(c.sim, 'sim', () => decidir(c, true), 'cheio')]), botao(c.nao, 'nao', () => decidir(c, false))),
+      acoes(...(c.tipo === 'aprovar' ? [botaoDeAprovar(doPlano), verOPlano(c.numero, c.sim)] : [botao(c.sim, 'sim', () => decidir(c, true), 'cheio')]), botao(c.nao, 'nao', () => decidir(c, false))),
     ];
   }
   const respostaDe = (p) => { if (!respostas.has(p.id)) respostas.set(p.id, { textos: [], marcadas: new Set() }); return respostas.get(p.id); };
@@ -185,7 +186,11 @@ export function criarChatDeTarefas(d) {
   // O sim vale para a versão que veio com as partes deste cartão: plano novo volta ao primeiro toque. Sem versão não há texto para aprovar.
   function botaoDeAprovar(t) {
     const versao = t?.plano?.versao; if (!versao) return null;
-    return emDoisToques(`aprovar-${t.numero}-${versao}`, 'aprovar', tx('Aprovar'), tx('Confirmar: aprovar o plano?'), () => { if (cedo()) return; desarmar(); mandar('/api/esteira/aprovar', { numero: t.numero, versao }); });
+    return emDoisToques(`aprovar-${t.numero}-${versao}`, 'aprovar', tx('Aprovar'), tx('Confirmar: aprovar o plano?'), async () => {
+      if (cedo()) return;
+      const daqui = tarefa(t.numero); desarmar();
+      if (await enviarUmaVez(mostrado, '/api/esteira/aprovar', { numero: t.numero, versao }) && !daqui) d.avisar(tx('Plano aprovado.')); // a nota fica na conversa da tarefa
+    });
   }
   const desarmar = () => { clearTimeout(desarma); armado = null; };
   async function mandarNaMain(numero) {
@@ -337,7 +342,8 @@ export function criarChatDeTarefas(d) {
       const novas = chaves.filter((k) => !vistas?.has(k));
       if (novas.length) d.tocar('aviso', { conversa: id, chaves: novas });
       // A que ele estava lendo saiu sem ele decidir: a tela diz por quê.
-      const aprovou = naTela?.tipo === 'aprovar' && tarefa(naTela.numero)?.acao?.tipo !== 'aprovar'; // pelo popup: está respondido
+      // Aprovado no popup: está respondido. Sem a tarefa aqui não dá para saber, e só avisa quem estava no meio dos dois toques.
+      const t = tarefa(naTela?.numero), aprovou = naTela?.tipo === 'aprovar' && (t ? t.acao?.tipo !== 'aprovar' : !armado);
       if (naTela && !aprovou && !recado && !chaves.includes(mostrado) && !resolvidas.has(mostrado)) recado = Date.parse(naTela.vence) <= Date.now() ? tx('Este pedido venceu. Peça de novo no chat.') : tx('Este pedido não vale mais: a tarefa mudou ou ele já foi respondido.');
     }
     // O id da confirmação não volta. A tarefa pode pedir o mesmo de novo: a leitura nova é que diz.

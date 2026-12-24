@@ -339,7 +339,9 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     const id = consulta.get("conversa") ?? "";
     if (!UUID.test(id)) throw erro(400, "Conversa inválida.");
     const lista = await cardsDaOrigem(banco, id.toLowerCase(), { pessoa: dono });
-    const esperando = await confirmacoes.abertas({ pessoa: dono, conversa: id.toLowerCase() });
+    // A de aprovar pode ser de uma tarefa que nasceu noutra conversa: ela não vem em `tarefas`, e o plano vai na própria confirmação.
+    const esperando = await Promise.all((await confirmacoes.abertas({ pessoa: dono, conversa: id.toLowerCase() })).map(async (x) => (
+      x.tipo !== "aprovar" || lista.some((c) => c.numero === x.numero) ? x : { ...x, plano: planoNoChat(await lerCard(banco, x.numero), await eventos(banco, x.numero)) })));
     // `deCard`: a conversa é a de um card, com a tela dela.
     if (!lista.length) return { tarefas: [], avisos: [], confirmacoes: esperando, ...((await cardDaConversa(banco, id.toLowerCase())) && { deCard: true }) };
     const [lidos, perfis] = await Promise.all([eventosDosCards(banco, lista.map((c) => c.numero), [...DA_LISTA, "fato", "main"], { manter: ["perguntas", "respostas", "achados"] }), historico()]);

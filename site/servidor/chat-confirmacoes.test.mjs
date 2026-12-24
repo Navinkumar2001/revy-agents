@@ -249,6 +249,21 @@ comBanco("aprovar pelo cartão do chat, sem abrir o plano: a versão velha é re
   await ate(() => p.chamadas.some((x) => x.etapa === "dev"));
 });
 
+comBanco("pedido noutra conversa, a confirmação leva o plano: a tarefa não está na lista dali, com ou sem outras tarefas", async (t, banco) => {
+  const p = await painelDoChat(t, banco), VAZIA = S(2), COM_OUTRA = S(3);
+  await comPlano(banco, { origem: COM_OUTRA });
+  for (const conversa of [VAZIA, COM_OUTRA]) {
+    const c = await comPlano(banco, { exigePlano: true });
+    writeFileSync(join(pastaDeTrabalho(p.raiz, c.numero), "spec.md"), "# Spec\n\n## Entregas\n\n1. Rota nova\n2. Botão\n");
+    await p.dizer(`aprova o plano da tarefa #${c.numero}`, conversa, async (_, usar) => (await usar("aprovar_plano", { numero: c.numero })).texto);
+    const { tarefas, confirmacoes: [conf] } = await p.get(`/api/esteira/conversa?conversa=${conversa}`), popup = (await p.get(`/api/esteira/card?numero=${c.numero}`)).plano;
+    assert.ok(!tarefas.some((x) => x.numero === c.numero));
+    assert.deepEqual([conf.numero, conf.plano], [c.numero, { partes: ["Rota nova", "Botão"], versao: popup.versao }]);
+    assert.equal((await p.post("/api/esteira/aprovar", { numero: c.numero, versao: conf.plano.versao })).status, 200);
+    assert.deepEqual(await abertas(p, conversa), []);
+  }
+});
+
 comBanco("sem o número da tarefa a ordem curta pede confirmação, mesmo logo depois do aviso dela", async (t, banco) => {
   const p = await painelDoChat(t, banco), OUTRA = S(2);
   const tentar = async (fala, conversa, c, nome = "aprovar_plano") => { await p.dizer(fala, conversa, async (_, usar) => (await usar(nome, { numero: c.numero })).texto); const e = (await p.ler(c)).estado; for (const x of await abertas(p, conversa)) await p.post("/api/esteira/confirmacao", { id: x.id, sim: false, conversa }); return e; };

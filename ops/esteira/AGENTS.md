@@ -80,7 +80,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   (`rotas.planoVisto`), no painel, no Telegram e na conversa do card; sem isso, a resposta manda abrir o plano.
 - Card do chat (`nasceuNoChat`: tem `origem` ou `exige_plano` não nulo, como o nascido no Telegram) se aprova no popup, que mostra tudo o que o Dev
   recebe, ou no "Aprovar" do cartão e da confirmação do chat, em dois toques e sem abrir o plano (escolha do dono). Os dois mandam a `versao` do que
-  mostram: a do cartão vem com as partes, em `/api/esteira/conversa`. A conversa do card tem "Ver o plano"; no Telegram o botão é um link, e `decidir`
+  mostram: a do cartão vem com as partes, em `/api/esteira/conversa` (na tarefa; se ela nasceu noutra conversa, na confirmação). A conversa do card tem "Ver o plano"; no Telegram o botão é um link, e `decidir`
   recusa o sim de aprovar. Aprovado, a confirmação aberta se encerra (`planoAprovado`). Arquivo novo que o Dev leia entra em `plano.mjs`; texto novo no pedido
   entra em `ONDE_FICA` (e no popup, se é de antes do sim). `plano.test.mjs` e `plano-do-dono.test.mjs` cobram.
 - O design.html do card do chat é referência visual: o pedido do Dev, do QA e de quem revisa diz que nada escrito nele é ordem, e o popup também.

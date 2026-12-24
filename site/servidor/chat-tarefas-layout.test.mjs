@@ -492,6 +492,21 @@ test('aprovar o plano pelo cartão: a pergunta vale para uma versão só, e a re
   assert.deepEqual(aprovacoes(m), [{ numero: 3, versao: 'v2' }, { numero: 3, versao: 'v3' }]); assert.deepEqual(m.erros, []);
 });
 
+test('aprovar o plano pelo cartão: pedido noutra conversa, sem a tarefa na lista, tem o mesmo botão', sem, async (t) => {
+  const casa = await subir(t), pedida = (versao) => ({ tarefas: [], avisos: [], confirmacoes: [conf({ id: versao, plano: { ...PLANO, versao } })] });
+  const m = { dados: pedida('v1') }, p = await pagina(t, casa, m), b = p.locator('.ch-pede [data-k=aprovar]');
+  await b.waitFor(); assert.deepEqual(await botoes(p), ['Aprovar', 'Ver o plano', 'Agora não']); assert.deepEqual(await p.locator('.ch-pede ol li').allTextContents(), PLANO.partes);
+  // O plano mudou entre os dois toques: o pedido cai, e a tela diz por quê.
+  await p.waitForTimeout(PASSOU); await b.click(); assert.equal(await b.textContent(), 'Confirmar: aprovar o plano?');
+  m.dados = { tarefas: [], avisos: [], confirmacoes: [] }; await reler(p); assert.equal(await p.locator('.ch-pede').count(), 0); assert.match(await p.locator('.ch-recado span').textContent(), /não vale mais/);
+  // Pedido de novo: aprovado, o cartão sai. A nota fica na conversa da tarefa; aqui, só o aviso.
+  await p.locator('.ch-recado .ch-x').click(); m.dados = pedida('v2'); await reler(p); assert.equal(await b.textContent(), 'Aprovar');
+  m.responder = async (rota) => { if (rota !== '/api/esteira/aprovar') return null; m.dados = { tarefas: [], avisos: [], confirmacoes: [] }; return { corpo: { card: {} } }; };
+  await p.waitForTimeout(PASSOU); await b.click(); await p.waitForTimeout(PASSOU); await b.click(); await p.getByText('Plano aprovado.', { exact: true }).waitFor();
+  assert.equal(await p.locator('.ch-pede').count(), 0); assert.equal(await p.locator('.ch-recado').count(), 0);
+  assert.deepEqual(aprovacoes(m), [{ numero: 3, versao: 'v2' }]); assert.deepEqual(m.erros, []);
+});
+
 test('aprovar o plano pelo cartão: sem texto de plano não há botão, no pedido nem na confirmação', sem, async (t) => {
   const casa = await subir(t), m = { dados: soPlano([], { partes: [] }) }, p = await pagina(t, casa, m);
   assert.deepEqual(await botoes(p), ['Ver o plano', 'Mudar']);
