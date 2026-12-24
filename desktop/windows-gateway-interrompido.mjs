@@ -4,16 +4,17 @@
 // Quando demora, mostra por quê: processos, travas no banco de estado, o que o gateway estava fazendo.
 // Só para um Windows descartável (.github/workflows/windows-atualizacao-teste.yml): usa as pastas da conta que roda.
 //   node windows-gateway-interrompido.mjs <pasta com o instalador> <pasta com playwright-core> [atraso do 1º corte, em ms]
+//   … diario      em vez dos cortes, monta o banco de estado cortado na criação e confere que o gateway volta dele
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { appendFileSync, copyFileSync, existsSync, globSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 if (process.platform !== "win32" || !process.env.CI) throw new Error("só num Windows descartável, com CI=1");
-const [NOVA, LIBS] = process.argv.slice(2, 4).map((p) => resolve(p)), ATRASO = Number(process.argv[4] ?? 0);
+const [NOVA, LIBS] = process.argv.slice(2, 4).map((p) => resolve(p)), DIARIO = process.argv[4] === "diario", ATRASO = Number(DIARIO ? 0 : process.argv[4] ?? 0);
 const { chromium } = createRequire(join(LIBS, "x.js"))("playwright-core");
 const CORTES = Array.from({ length: 15 }, (_, i) => 2500 + 500 * i + ATRASO), RAPIDO_S = 60, LIMITE_S = 330, DEPURACAO = 9333;
 
@@ -124,6 +125,60 @@ await ate("o gateway escutar", escuta, 240);
 dizer(`sem corte, o gateway sobe em ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 await navegador.close().catch(() => {});
 appendFileSync(join(WS, ".env"), "\nOPENCLAW_GATEWAY_STARTUP_TRACE=1\nOPENCLAW_LOG_LEVEL=debug\n");
+
+// O que o corte aos 5000 ms da rodada 51681571076 deixou, no mesmo tamanho: um banco de uma página (4096) e o diário com o
+// original dela (4616), gravado antes de o SQLite terminar a transação.
+function meiaCriacao() {
+  const banco = join(ESTADO, "state", "openclaw.sqlite"), nonce = 0x5eed;
+  rmSync(ESTADO, { recursive: true, force: true });
+  mkdirSync(join(ESTADO, "state"), { recursive: true });
+  const db = new DatabaseSync(banco);
+  db.exec("pragma user_version = 1; pragma user_version = 0");
+  db.close();
+  const pagina1 = readFileSync(banco), diario = Buffer.alloc(4616);
+  Buffer.from("d9d505f920a163d7", "hex").copy(diario);
+  [1, nonce, 1, 512, 4096].forEach((n, i) => diario.writeUInt32BE(n, 8 + 4 * i)); // registros, semente, páginas de antes, setor, página
+  diario.writeUInt32BE(1, 512);
+  pagina1.copy(diario, 516);
+  let soma = nonce;
+  for (let i = 4096 - 200; i > 0; i -= 200) soma += pagina1[i];
+  diario.writeUInt32BE(soma >>> 0, 4612);
+  pagina1[18] = pagina1[19] = 2; // a troca para WAL, interrompida
+  writeFileSync(banco, pagina1);
+  writeFileSync(`${banco}-journal`, diario);
+  const tamanhos = () => ["", "-journal"].map((s) => (existsSync(banco + s) ? statSync(banco + s).size : "sem"));
+  if (tamanhos().join() !== "4096,4616") throw new Error(`o estado saiu diferente: ${tamanhos()}`);
+  return tamanhos;
+}
+if (DIARIO) {
+  const auxiliar = join(dirname(exe()), "resources", "motor", "ops", "agente", "trava-dos-plugins.mjs"), original = readFileSync(auxiliar);
+  await cortar();
+  const tamanhos = meiaCriacao();
+  const passo = async (segundos) => {
+    const antes = ler(REGISTRO).length, log = doGateway().length;
+    abrir();
+    await subiu(antes);
+    const t = Date.now(), de = await ate("o gateway escutar", escuta, segundos).catch(() => false);
+    return { de, s: ((Date.now() - t) / 1000).toFixed(1), log, texto: semCor(doGateway().slice(log)), subidas: ler(REGISTRO).slice(antes).match(/servico gateway: subiu/g)?.length };
+  };
+  // Primeiro sem o conserto, para saber que este é mesmo o estado que derruba o gateway, e que ele não se cura sozinho.
+  writeFileSync(auxiliar, "");
+  const sem = await passo(150);
+  await cortar();
+  writeFileSync(auxiliar, original);
+  dizer(`sem o conserto: ${sem.de ? "de pé" : "fora do ar"} depois de ${sem.s} s, ${sem.subidas} subida(s), ${sem.texto.split("attempt to write a readonly database").length - 1} menção(ões) do erro; banco / diário: ${tamanhos()}`);
+  if (sem.de || !/attempt to write a readonly database/.test(sem.texto)) { console.error(`FALHOU: o estado montado não derruba o gateway\n${sem.texto.slice(-3000)}`); process.exit(1); }
+  const com = await passo(RAPIDO_S);
+  dizer(`com o conserto, no mesmo estado: ${com.de ? "de pé" : "fora do ar"} em ${com.s} s; banco / diário: ${tamanhos()}`);
+  if (!com.de || !/o SQLite desfez a gravação pela metade/.test(com.texto)) { console.error("FALHOU: o gateway não voltou do banco cortado na criação"); await porQue(com.log); process.exit(1); }
+  await cortar();
+  const outra = await passo(RAPIDO_S);
+  dizer(`mais uma subida, já com o banco são: ${outra.de ? "de pé" : "fora do ar"} em ${outra.s} s`);
+  if (!outra.de || /gravação pela metade/.test(outra.texto)) { console.error("FALHOU: a subida seguinte não foi normal"); await porQue(outra.log); process.exit(1); }
+  await cortar();
+  dizer("PASSOU");
+  process.exit();
+}
 
 const lentos = [];
 let presos = 0;
