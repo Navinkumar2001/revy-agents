@@ -52,7 +52,7 @@ async function pagina(t, { modulos, largura = 1440, fonte = 'email' }) {
   await p.waitForSelector('.grade .proj');
   return { p, raiz, pedidos };
 }
-const abrirAlfa = async (p) => { await p.click('.proj[data-v=projeto-alfa]'); await p.waitForSelector('.quadros'); };
+const abrirAlfa = async (p) => { await p.click('.proj[data-v=projeto-alfa]'); await p.waitForSelector('.tela:not(.esqueleto) .quadros'); };
 const memoriaAlfa = raiz => readFile(join(raiz, 'Projects/projeto-alfa/MEMORY.md'), 'utf8');
 const fechada = (p) => p.waitForFunction(() => !document.querySelector('dialog[open]'));
 

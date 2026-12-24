@@ -17,7 +17,7 @@ const atrasar = (p, padrao, ms) => p.route(padrao, async (r) => { await new Prom
 const erro500 = (p, padrao) => p.route(padrao, (r) => r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ erro: 'O servidor tropeçou.' }) }));
 const fechada = (p) => p.waitForFunction(() => !document.querySelector('dialog[open]'));
 const esperar = async (vale, ms = 9000) => { for (const fim = Date.now() + ms; !(await vale());) { assert.ok(Date.now() < fim, 'não aconteceu a tempo'); await new Promise((ok) => setTimeout(ok, 50)); } };
-const abrirProjeto = async (p, slug = 'revy') => { await p.click(`.proj[data-v="${slug}"]`); await p.waitForSelector('.quadros'); };
+const abrirProjeto = async (p, slug = 'revy') => { await p.click(`.proj[data-v="${slug}"]`); await p.waitForSelector('.tela:not(.esqueleto) .quadros'); };
 
 // Nada passa da largura da tela, nem na página nem dentro da janela aberta.
 async function cabe(p, onde) {
@@ -356,7 +356,7 @@ test('espera ao abrir: esqueleto do tamanho do que vem, só depois de 150 ms, e 
   await foto(p, 'erro-abrir');
   await p.unroute(/\/api\/projetos\/faculdade$/);
   await p.click('[data-a=reler]');
-  await p.waitForSelector('.quadros');
+  await p.waitForSelector('.tela:not(.esqueleto) .quadros');
 });
 
 test('sem permissão para o acesso (não é o dono): sem Quem pode ver e Nova conversa direto na Revy', opcoes, async (t) => {

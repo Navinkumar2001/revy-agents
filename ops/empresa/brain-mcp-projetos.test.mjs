@@ -208,7 +208,8 @@ test("varredura: toda tool do MCP está classificada, e nenhuma mostra o projeto
   assert.ok(deTarefa.length > 5);
   for (const n of deTarefa) assert.match(await como("ana--zelador")(n, { titulo: "x", tarefa: 1, texto: "x", numero: 1, resposta: "x" }), /aqui as tarefas não aparecem|falta "/, n);
   assert.deepEqual(novas, [], "tool nova no MCP do brain: ponha em TOOLS o que ela devolve de projeto, e passe-a pela regra (projetos-do-agente.mjs)");
-  assert.deepEqual(Object.keys(TOOLS).filter((n) => !nomes.includes(n)), [], "tool que saiu do MCP");
+  // As da prospecção não existem em toda instalação.
+  assert.deepEqual(Object.keys(TOOLS).filter((n) => !nomes.includes(n) && !n.startsWith("prospeccao_")), [], "tool que saiu do MCP");
   for (const [nome, o] of Object.entries(TOOLS)) {
     if (o === "fora") continue;
     const saida = await como("ana--zelador")(nome, o.regra);

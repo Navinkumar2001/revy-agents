@@ -88,6 +88,6 @@ export async function subir(t, { largura = 1440, altura = 900, tema = 'dark', id
   const pedidos = [];
   p.on('request', (r) => { if (r.method() === 'POST') pedidos.push({ rota: new URL(r.url()).pathname, corpo: r.postDataJSON() }); });
   await p.goto(url + rota);
-  if (pronto) await p.waitForSelector('.grade, .primeiro, .quadros');
+  if (pronto) await p.waitForFunction(() => [...document.querySelectorAll('.grade, .primeiro, .quadros')].some((x) => !x.closest('.esqueleto'))); // o esqueleto tem as mesmas classes
   return { p, raiz, url, ctx, erros, pedidos, semErros: () => assert.deepEqual(erros, []) };
 }
