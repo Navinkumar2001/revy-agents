@@ -11,7 +11,7 @@ import {
   criarGarantia, iniciarPorteiro, noApp, portaAtiva,
 } from "./navegador-local.mjs";
 
-const pasta = (t) => { const p = mkdtempSync(join(tmpdir(), "nav-local-")); t.after(() => rmSync(p, { recursive: true, force: true })); return p; };
+const pasta = (t) => { const p = mkdtempSync(join(tmpdir(), "nav-local-")); t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); return p; };
 const ouvir = (srv) => new Promise((ok) => srv.listen(0, "127.0.0.1", () => ok(srv.address().port)));
 const fechar = (srv) => new Promise((ok) => srv.close(() => ok()));
 

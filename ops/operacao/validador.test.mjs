@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { criarValidador } from "./validador.mjs";
 import { gerarConfigPeloGatewayAssincrono } from "./timer.mjs";
 
-const pastaTemp = (t, prefixo) => { const d = mkdtempSync(join(tmpdir(), prefixo)); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
+const pastaTemp = (t, prefixo) => { const d = mkdtempSync(join(tmpdir(), prefixo)); t.after(() => rmSync(d, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); return d; };
 
 // Fala o protocolo do ops/agente/validador-config.mjs; o modo diz o que responde.
 const FALSO = `

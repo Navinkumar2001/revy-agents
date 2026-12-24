@@ -14,7 +14,7 @@ const PLUGIN = pathToFileURL(join(raizDoMotor(), "ops", "agente", "plugin", "ind
 
 test("turno no gateway: inicio, modelo por volta, desde no fim da tool, resumo e fim, nessa ordem", (t) => {
   const ws = mkdtempSync(join(tmpdir(), "plugin-trace-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const p of ["config", "estado", "estado-perfil"]) mkdirSync(join(ws, p), { recursive: true });
   writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: {} }));
   writeFileSync(join(ws, "config", "pessoas.json"), "{}");
@@ -54,7 +54,7 @@ test("turno no gateway: inicio, modelo por volta, desde no fim da tool, resumo e
 // traz o da tentativa. O turno sai com a chamada medida, o resumo e o fim, sem nada por nome de agente ou de modelo.
 test("oi sem ferramenta, agente novo: inicio, a chamada com tempo e tokens do llm_output, resumo e fim", (t) => {
   const ws = mkdtempSync(join(tmpdir(), "plugin-trace-oi-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const p of ["config", "estado", "estado-perfil"]) mkdirSync(join(ws, p), { recursive: true });
   writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: {} }));
   writeFileSync(join(ws, "config", "pessoas.json"), "{}");
@@ -87,7 +87,7 @@ test("oi sem ferramenta, agente novo: inicio, a chamada com tempo e tokens do ll
 // tinha inicio, modelo inicio, resumo e fim, sem o fim da chamada: o agent_end apagava o medidor antes do llm_output.
 function rodarPlugin(t, passos, { espera = 300, comPensamento = false } = {}) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-trace-ordem-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const p of ["config", "estado", "estado-perfil"]) mkdirSync(join(ws, p), { recursive: true });
   writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: {} }));
   writeFileSync(join(ws, "config", "pessoas.json"), "{}");

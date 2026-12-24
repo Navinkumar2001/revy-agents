@@ -10,7 +10,7 @@ import { iconeFonte } from '../publico/galaxia.mjs';
 const buscar = async () => ({ json: async () => ({ ready: true, failing: [] }) });
 async function raizVazia(t) {
   const raiz = await mkdtemp(join(tmpdir(), 'locais-'));
-  t.after(() => rm(raiz, { recursive: true, force: true }));
+  t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true });
   await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ gustavo: { dono: true } }));

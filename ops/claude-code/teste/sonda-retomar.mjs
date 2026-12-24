@@ -46,5 +46,5 @@ try {
     console.log(`  => ${achou ? "o --resume achou a sessão" : "O --RESUME NÃO ACHOU A SESSÃO"}`);
   }
 } finally {
-  rmSync(pasta, { recursive: true, force: true });
+  rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
 }

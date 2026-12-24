@@ -11,7 +11,7 @@ const HERO = `<html><head></head><body><span class="brand__name">Frontão</span>
 
 function raizTemporaria(t) {
   const raiz = mkdtempSync(join(tmpdir(), "print-"));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   return raiz;
 }
 function moldeEm(raiz, nome, html = HERO) {
@@ -81,7 +81,7 @@ test("moldeDe devolve a pasta e recusa nome fora do padrão, .. e symlink", (t) 
   }
   assert.throws(() => moldeDe(raiz, "nao-existe"), /molde/i);
   const fora = mkdtempSync(join(tmpdir(), "fora-"));
-  t.after(() => rmSync(fora, { recursive: true, force: true }));
+  t.after(() => rmSync(fora, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   writeFileSync(join(fora, "index.html"), HERO);
   try {
     symlinkSync(fora, join(raiz, "config", "prospeccao", "moldes", "ligado"), "junction");

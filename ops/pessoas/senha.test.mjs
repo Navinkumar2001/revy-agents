@@ -8,7 +8,7 @@ import { arquivoPessoas } from "../comum/caminhos.mjs";
 
 function raiz(t, pessoas = { gustavo: { dono: true }, vanusa: { dono: true }, ana: {} }) {
   const r = mkdtempSync(join(tmpdir(), "senha-"));
-  t.after(() => rmSync(r, { recursive: true, force: true }));
+  t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(dirname(arquivoPessoas(r)), { recursive: true });
   writeFileSync(arquivoPessoas(r), JSON.stringify(pessoas));
   return r;

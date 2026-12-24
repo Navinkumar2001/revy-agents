@@ -26,7 +26,7 @@ const SITES = {
 function pastas(t) {
   const raiz = mkdtempSync(join(tmpdir(), "busca-raiz-"));
   const home = mkdtempSync(join(tmpdir(), "busca-home-"));
-  t.after(() => { rmSync(raiz, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); });
+  t.after(() => { rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); rmSync(home, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); });
   return { raiz, home };
 }
 

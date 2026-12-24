@@ -92,7 +92,7 @@ test('mover b.mjs leva o teste junto e recalcula os imports de dentro e de fora'
     // string de caminho não é reescrita, mas aparece em "conferir à mão"
     assert.match(ler(raiz, 'ops/gw.mjs'), /join\(RAIZ, "ops", "b\.mjs"\)/);
     assert.ok(res.conferir.some((l) => l.startsWith('ops/gw.mjs:') && l.includes('"ops", "b.mjs"')));
-  } finally { rmSync(raiz, { recursive: true, force: true }); }
+  } finally { rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });
 
 test('mover dois arquivos que se importam mutuamente de uma vez', async () => {
@@ -113,7 +113,7 @@ test('mover dois arquivos que se importam mutuamente de uma vez', async () => {
     const ma = await importar(raiz, 'ops/m/a.mjs');
     assert.equal(ma.usa, 5);
     assert.equal((await (await importar(raiz, 'ops/n/b.mjs')).dinamico()).a, 1);
-  } finally { rmSync(raiz, { recursive: true, force: true }); }
+  } finally { rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });
 
 test('dry-run não muda nada e mostra as linhas alteradas', async () => {
@@ -129,7 +129,7 @@ test('dry-run não muda nada e mostra as linhas alteradas', async () => {
     assert.match(r.stdout, /ops\/gw\.mjs:2:/);
     const st = spawnSync('git', ['status', '--porcelain'], { cwd: raiz, encoding: 'utf8' }).stdout;
     assert.ok(!/^R/m.test(st), 'nenhum rename no índice');
-  } finally { rmSync(raiz, { recursive: true, force: true }); }
+  } finally { rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });
 
 test('URL absoluta do navegador não é tocada, mas é listada quando o nome bate', async () => {
@@ -142,7 +142,7 @@ test('URL absoluta do navegador não é tocada, mas é listada quando o nome bat
     assert.match(ler(raiz, 'ops/a.mjs'), /'\.\.\/site\/js\/c\.mjs'/);
     assert.ok(res.urls.some((u) => u.arquivo === 'site/js/c.mjs' && u.texto === "'/c.mjs'"));
     assert.equal((await importar(raiz, 'site/js/c.mjs')).c, 1);
-  } finally { rmSync(raiz, { recursive: true, force: true }); }
+  } finally { rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });
 
 test('recusa destino existente e origem inexistente', async () => {
@@ -151,5 +151,5 @@ test('recusa destino existente e origem inexistente', async () => {
     const { mover } = await import('./mover.mjs');
     assert.throws(() => mover({ raiz, pares: [['ops/b.mjs', 'ops/a.mjs']] }), /já existe/);
     assert.throws(() => mover({ raiz, pares: [['ops/nada.mjs', 'ops/z.mjs']] }), /não existe/);
-  } finally { rmSync(raiz, { recursive: true, force: true }); }
+  } finally { rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });

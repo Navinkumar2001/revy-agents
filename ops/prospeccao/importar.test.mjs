@@ -29,7 +29,7 @@ const CONTAGENS = {
 // Workspace, home, origem e textos descartáveis. `mexer(estado, guarda)` muda a cópia da origem antes de importar.
 function cenario(t, mexer) {
   const pasta = mkdtempSync(join(tmpdir(), "importar-"));
-  t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const [raiz, home, origem, textos] = ["ws", "home", "origem", "references"].map((n) => join(pasta, n));
   for (const p of [join(raiz, "config"), home, textos]) mkdirSync(p, { recursive: true });
   writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ pastaDados: ".local/share/prospeccao-teste" }));

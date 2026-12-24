@@ -195,7 +195,7 @@ test('socket: abortar o turno que sobrou na sessão (retomada) manda o chat.abor
 // Pelo agente inteiro: o botão de parar continua virando "Parado a pedido" com o turno pelo socket.
 test('socket: pelo criarAgente, cancelar aborta no gateway e a resposta volta como parada', async (t) => {
   const raiz = mkdtempSync(join(tmpdir(), 'socket-raiz-'));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(raiz, 'config'), { recursive: true });
   writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   const g = gatewayFalso((method, params, opcoes) => {

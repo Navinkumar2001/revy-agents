@@ -10,7 +10,7 @@ import { comandoDeParar, comandoDeSubir } from "./banco-compose.mjs";
 import { bancoDeTeste, semBanco, URL_TESTE } from "../testes/banco-teste.mjs";
 
 test("URL: ambiente primeiro; senão só a linha BRAIN_DB_URL do .env", (t) => {
-  const raiz = mkdtempSync(join(tmpdir(), "banco-")); t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  const raiz = mkdtempSync(join(tmpdir(), "banco-")); t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   assert.equal(urlDoBanco({ raiz, env: {} }), null);
   writeFileSync(join(raiz, ".env"), 'OUTRA=x\r\nBRAIN_DB_URL="postgres://a@b/c"\r\n');
   assert.equal(urlDoBanco({ raiz, env: {} }), "postgres://a@b/c");
@@ -27,7 +27,7 @@ test("sem URL e banco desligado respondem 503 com a frase fixa", async () => {
 
 test("migrar aplica uma vez, em ordem, e a segunda rodada não faz nada", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t);
-  const pasta = mkdtempSync(join(tmpdir(), "migr-")); t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  const pasta = mkdtempSync(join(tmpdir(), "migr-")); t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   writeFileSync(join(pasta, "002-b.sql"), "insert into a values (2);");
   writeFileSync(join(pasta, "001-a.sql"), "create table a (n int);");
   writeFileSync(join(pasta, "leia-me.txt"), "ignorado");
@@ -39,7 +39,7 @@ test("migrar aplica uma vez, em ordem, e a segunda rodada não faz nada", { skip
 
 test("código anterior num banco com migração mais nova: abre e não aplica nada (é o que deixa o deploy voltar sozinho)", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t), novo = mkdtempSync(join(tmpdir(), "migracoes-")), velho = mkdtempSync(join(tmpdir(), "migracoes-"));
-  t.after(() => { for (const p of [novo, velho]) rmSync(p, { recursive: true, force: true }); });
+  t.after(() => { for (const p of [novo, velho]) rmSync(p, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); });
   for (const p of [novo, velho]) writeFileSync(join(p, "001-a.sql"), "create table a (n int);");
   writeFileSync(join(novo, "002-b.sql"), "alter table a add column m int;");
   await migrar(banco, novo);
@@ -49,7 +49,7 @@ test("código anterior num banco com migração mais nova: abre e não aplica na
 
 test("migração com erro não deixa nada pela metade", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t);
-  const pasta = mkdtempSync(join(tmpdir(), "migr-")); t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  const pasta = mkdtempSync(join(tmpdir(), "migr-")); t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   writeFileSync(join(pasta, "001-a.sql"), "create table a (n int);");
   writeFileSync(join(pasta, "002-b.sql"), "isto não é sql;");
   await assert.rejects(migrar(banco, pasta));
@@ -66,7 +66,7 @@ test("as migrações do repositório aplicam num schema vazio", { skip: semBanco
 test("bancoPreguicoso acha as migrações pelo motor quando o banco.mjs roda de uma cópia", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t);
   const raiz = join(import.meta.dirname, "..", "..");
-  const copia = mkdtempSync(join(raiz, ".copia-plugin-")); t.after(() => rmSync(copia, { recursive: true, force: true }));
+  const copia = mkdtempSync(join(raiz, ".copia-plugin-")); t.after(() => rmSync(copia, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   copyFileSync(join(import.meta.dirname, "banco.mjs"), join(copia, "banco.mjs"));
   const { bancoPreguicoso } = await import(pathToFileURL(join(copia, "banco.mjs")).href);
   const aberto = await bancoPreguicoso({ raiz, motor: raiz, env: { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema } })();
@@ -99,9 +99,9 @@ test("parar: stop por padrão, down -v só ao apagar o volume, com o projeto do 
 // 21/12/2026: um `npm test` com a BRAIN_DB_URL de produção no ambiente gravou conversas falsas no banco de verdade.
 test("sob o runner de testes, a BRAIN_DB_URL herdada de produção não é usada nem o .env de uma raiz real", async (t) => {
   const BANCO = pathToFileURL(new URL("./banco.mjs", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")).href;
-  const real = mkdtempSync(join(process.cwd(), ".raiz-real-")); t.after(() => rmSync(real, { recursive: true, force: true }));
+  const real = mkdtempSync(join(process.cwd(), ".raiz-real-")); t.after(() => rmSync(real, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   writeFileSync(join(real, ".env"), "BRAIN_DB_URL=postgres://prod:x@127.0.0.1:1/producao\n");
-  const temp = mkdtempSync(join(tmpdir(), "banco-")); t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const temp = mkdtempSync(join(tmpdir(), "banco-")); t.after(() => rmSync(temp, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   writeFileSync(join(temp, ".env"), "BRAIN_DB_URL=postgres://tmp:x@127.0.0.1:1/tmp\n");
   const ler = (env, raiz) => JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e",
     `import { urlDoBanco } from ${JSON.stringify(BANCO)}; console.log(JSON.stringify(urlDoBanco({ raiz: ${JSON.stringify(raiz)} })))`],
@@ -155,7 +155,7 @@ test("consulta presa numa tabela travada tem prazo e devolve a conexão; as outr
 test("o prazo das consultas não vale para a migração", { skip: semBanco }, async (t) => {
   const dono = await bancoDeTeste(t);
   const banco = abrir(URL_TESTE, { esquema: dono.esquema, prazoMs: 300 }); t.after(() => banco.fechar());
-  const pasta = mkdtempSync(join(tmpdir(), "migr-")); t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  const pasta = mkdtempSync(join(tmpdir(), "migr-")); t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   writeFileSync(join(pasta, "001-a.sql"), "create table a (n int); select pg_sleep(1); insert into a values (1);");
   assert.deepEqual(await migrar(banco, pasta), ["001-a.sql"]);
   // A conexão volta ao pool com o prazo de sempre.
@@ -164,7 +164,7 @@ test("o prazo das consultas não vale para a migração", { skip: semBanco }, as
 
 test("migração com erro não se passa por banco fora do ar: diz qual foi, no log e na frase", { skip: semBanco }, async (t) => {
   const dono = await bancoDeTeste(t);
-  const pasta = mkdtempSync(join(tmpdir(), "migr-")); t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  const pasta = mkdtempSync(join(tmpdir(), "migr-")); t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   writeFileSync(join(pasta, "001-boa.sql"), "create table boa (n int);");
   writeFileSync(join(pasta, "002-ruim.sql"), "alter table nao_existe add column x int;");
   const log = t.mock.method(console, "error", () => {});

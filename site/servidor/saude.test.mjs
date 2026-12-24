@@ -15,7 +15,7 @@ const EMAIL = { ...TG, ALERTA_PARA: 'gustavo@exemplo.com', ALERTA_SMTP_HOST: 'sm
 // Pasta com git e a última rodada das rotinas `haMin` minutos atrás (null: nunca rodaram).
 function raiz(t, haMin = 3) {
   const r = mkdtempSync(join(tmpdir(), 'saude-'));
-  t.after(() => rmSync(r, { recursive: true, force: true }));
+  t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   execFileSync('git', ['init', '-q', r]);
   mkdirSync(dirname(arquivoPessoas(r)), { recursive: true });
   if (haMin !== null) writeFileSync(join(r, '.git/brain-crons-estado.json'), JSON.stringify({ ultimaRodada: AGORA - haMin * MIN }));
@@ -95,7 +95,7 @@ test('saúde: rotinas que nunca rodaram', async t => {
   assert.equal(s.estado, 'atencao');
   // Pasta sem git: não há onde ler a última rodada, e isso não derruba o snapshot.
   const semGit = mkdtempSync(join(tmpdir(), 'saude-sem-git-'));
-  t.after(() => rmSync(semGit, { recursive: true, force: true }));
+  t.after(() => rmSync(semGit, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const e = await snapshot({ raiz: semGit, agora: AGORA, buscar: pronto, ambiente: EMAIL });
   assert.equal(item(e.saude, 'rotinas').texto, 'Ainda não foram ligadas.');
 });
@@ -214,7 +214,7 @@ test('saúde: Telegram conectado mas sem o ID do dono cadastrado fica em atenç�
   const i = (await snapshot({ raiz: raizSemId, buscar: pronto, ambiente: TG, telegram: { conectado: true, bot: 'gustavo_bot', ultimoEnvio: null } })).saude.itens.find(x => x.id === 'telegram');
   assert.equal(i.estado, 'atencao');
   assert.equal(i.texto, 'Conectado, mas falta parear o Telegram do dono em Configurações.');
-  rmSync(raizSemId, { recursive: true, force: true });
+  rmSync(raizSemId, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
 });
 
 // ---- Canal WhatsApp na Saúde (peça 3 da fase 2) ----

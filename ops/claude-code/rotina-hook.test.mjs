@@ -12,7 +12,7 @@ import { decidirComando, cartaoDoComando, lerArgumentos } from './rotina-decisao
 const HOOK = fileURLToPath(new URL('./rotina-hook.mjs', import.meta.url));
 const SESSAO = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 
-function pasta(t) { const p = mkdtempSync(join(tmpdir(), 'rot-')); t.after(() => rmSync(p, { recursive: true, force: true })); return p; }
+function pasta(t) { const p = mkdtempSync(join(tmpdir(), 'rot-')); t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); return p; }
 const argv = (dir, extra = {}) => {
   const a = { raiz: dir, entrada: 'gustavo', sessao: SESSAO, cron: 'rev-1', cwd: dir, repo: 'AcmeLabs/caixa-de-ferramentas', pr: '530', ...extra };
   return Object.entries(a).filter(([, v]) => v !== undefined).flatMap(([k, v]) => [`--${k}`, String(v)]);

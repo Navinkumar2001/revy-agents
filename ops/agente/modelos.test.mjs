@@ -16,7 +16,7 @@ const CHAVE = "sk-teste-1234567890";
 
 function montar(t) {
   const raiz = mkdtempSync(join(tmpdir(), "modelos-"));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const reinicios = [];
   const linhas = [];
   return { raiz, reinicios, linhas, reiniciar: async (n) => { reinicios.push(n); }, log: (l) => linhas.push(l) };

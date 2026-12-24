@@ -21,7 +21,7 @@ let navegador;
 test.after(async () => { await navegador?.close(); });
 
 async function abrir(t, { largura = 1440, dono = true, vazio = false, rota = '/memoria' } = {}) {
-  const raiz = await mkdtemp(join(tmpdir(), 'memoria-perfil-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'memoria-perfil-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const d of ['config', 'estado', 'Projects/revy', 'Spaces/casa-nova']) await mkdir(join(raiz, d), { recursive: true });
   await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'Casa Teste', modulos: {} }));

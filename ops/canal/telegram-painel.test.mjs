@@ -9,7 +9,7 @@ import { ROTA_CANAL_TELEGRAM, abrirCanalInterno, contextoDoPainel, entradaDoPain
 
 function raiz(t, { modulos = { desenvolvedor: true, prospeccao: true } } = {}) {
   const r = mkdtempSync(join(tmpdir(), "tg-painel-"));
-  t.after(() => rmSync(r, { recursive: true, force: true }));
+  t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(r, "config"), { recursive: true });
   writeFileSync(join(r, "config", "pessoas.json"), JSON.stringify({ dona: { dono: true, telegram: { id: 111 } }, bia: { telegram: { id: 222 } } }));
   writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos }));

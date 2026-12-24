@@ -8,7 +8,7 @@ import { APAGAR, casoQuePergunta } from "./tres-casos.mjs";
 import { perguntaALer } from "./tres-casos-comando.mjs";
 
 function montar(t) {
-  const base = mkdtempSync(join(tmpdir(), "trabalho-")); t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = mkdtempSync(join(tmpdir(), "trabalho-")); t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const cwd = join(base, "repos", "site"), cabeca = join(base, "brain", "estado", "cabeca"), raiz = join(base, "brain");
   for (const p of [join(cwd, "src"), join(cwd, ".git"), join(cwd, "config"), cabeca, join(raiz, "config"), join(base, "fora")]) mkdirSync(p, { recursive: true });
   for (const f of [join(cwd, "NOTAS.md"), join(cwd, "src", "a.txt"), join(cwd, ".env"), join(cwd, "servidor.pem"), join(cwd, ".git", "config"), join(cabeca, "pr.diff"), join(raiz, "config", "pessoas.json"), join(base, "fora", "id_rsa")]) writeFileSync(f, "x\n");

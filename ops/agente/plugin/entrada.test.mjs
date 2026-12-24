@@ -15,7 +15,7 @@ const PLUGIN = pathToFileURL(join(raizDoMotor(), "ops", "agente", "plugin", "ind
 
 function rodar(t, passos, agentes, extra = {}, cliente = null) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-entrada-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(ws, "config"), { recursive: true });
   mkdirSync(join(ws, "estado-perfil"), { recursive: true });
   writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true }, bia: {} }));
@@ -111,7 +111,7 @@ async function rodarComPainel(t, passos, responder, preparo = "") {
   await new Promise((r) => painel.listen(0, "127.0.0.1", r));
   t.after(() => new Promise((r) => painel.close(r)));
   const ws = mkdtempSync(join(tmpdir(), "plugin-painel-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const p of ["config", "estado", "estado-perfil"]) mkdirSync(join(ws, p), { recursive: true });
   writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ dona: { dono: true, telegram: { id: 111 } }, bia: { telegram: { id: 222 } } }));
   writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: { desenvolvedor: true, prospeccao: true } }));

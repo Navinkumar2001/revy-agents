@@ -74,7 +74,7 @@ test('arquivos ausentes, entradas inválidas e novas tarefas não derrubam a lei
  const {snapshot}=await import('./estado.mjs');const {raiz,gravar}=await fixture(t);
  await gravar(relativo.pessoas,[null]);await gravar(relativo.crons,[null,{},false,{id:'nova',pessoa:'ana',horario:'30 9 * * 1-5',pedido:'SEGREDO_NOVO'}]);
  const e=await snapshot({raiz,agora,buscar});assert.equal(e.pessoas.length,0);assert.equal(e.crons.length,1);assert.equal(e.crons[0].id,'nova');assert.equal(e.crons[0].proxima,'2026-10-09T12:30:00.000Z');assert.ok(e.avisos.includes('pessoas: arquivo inválido'));
- const vazia=await mkdtemp(join(tmpdir(),'painel-vazio-'));t.after(()=>rm(vazia,{recursive:true,force:true}));const empty=await snapshot({raiz:vazia,agora,buscar});assert.deepEqual(empty.atividade,[]);assert.deepEqual(empty.skills,[]);assert.deepEqual(empty.crons,[]);
+ const vazia=await mkdtemp(join(tmpdir(),'painel-vazio-'));t.after(()=>rm(vazia, { recursive:true,force:true, maxRetries: 9, retryDelay: 50 }));const empty=await snapshot({raiz:vazia,agora,buscar});assert.deepEqual(empty.atividade,[]);assert.deepEqual(empty.skills,[]);assert.deepEqual(empty.crons,[]);
 });
 test('credencial incorreta não abre sessão nem revela senha; API HEAD sem corpo',async t=>{
  const {raiz}=await fixture(t);const {url,entrar,sessao}=await subir(t,raiz,'nao-revelar');
@@ -280,7 +280,7 @@ test('erros repetidos agrupam por origem e tipo na janela de 7 dias, cruzando do
 });
 // Bloco "consumo": o banco de um perfil no formato do OpenClaw, só com as colunas que a leitura usa.
 async function estadoDoOpenClaw(t, perfis) {
- const {DatabaseSync}=await import('node:sqlite'); const estado=await mkdtemp(join(tmpdir(),'openclaw-')); t.after(()=>rm(estado,{recursive:true,force:true}));
+ const {DatabaseSync}=await import('node:sqlite'); const estado=await mkdtemp(join(tmpdir(),'openclaw-')); t.after(()=>rm(estado, { recursive:true,force:true, maxRetries: 9, retryDelay: 50 }));
  for(const [pessoa,eventos] of Object.entries(perfis)){const pasta=join(estado,'agents',pessoa,'agent');await mkdir(pasta,{recursive:true});
   if(eventos===null){await writeFile(join(pasta,'openclaw-agent.sqlite'),'quebrado');continue;}
   const db=new DatabaseSync(join(pasta,'openclaw-agent.sqlite'));db.exec('create table transcript_events (session_id text, seq integer, event_json text, created_at integer, event_zstd blob)');
@@ -418,7 +418,7 @@ test('arquivos do agente: sessão, só o dono, inline só PDF e imagem, sem fuga
 
 test('passos do agente: só o dono logado lê, por conversa, desde o byte pedido', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
- const {registrarPasso}=await import('../../ops/agente/passos.mjs'); const estado=await mkdtemp(join(tmpdir(),'estado-')); t.after(()=>rm(estado,{recursive:true,force:true}));
+ const {registrarPasso}=await import('../../ops/agente/passos.mjs'); const estado=await mkdtemp(join(tmpdir(),'estado-')); t.after(()=>rm(estado, { recursive:true,force:true, maxRetries: 9, retryDelay: 50 }));
  const conversa='11111111-2222-3333-4444-555555555555';
  const {url,sessao}=await subir(t,raiz,'uma-senha',undefined,{estadoOpenClaw:estado}); const headers=await sessao();
  assert.equal((await fetch(`${url}/api/agente/passos?conversa=${conversa}`)).status,401);
@@ -431,7 +431,7 @@ test('passos do agente: só o dono logado lê, por conversa, desde o byte pedido
 
 test('turnos do agente: só o dono logado lê; vêm os turnos acabados, sem o pensamento; saída só do passo que falhou, cortada no fim', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
- const {registrarPasso}=await import('../../ops/agente/passos.mjs'); const estado=await mkdtemp(join(tmpdir(),'estado-')); t.after(()=>rm(estado,{recursive:true,force:true}));
+ const {registrarPasso}=await import('../../ops/agente/passos.mjs'); const estado=await mkdtemp(join(tmpdir(),'estado-')); t.after(()=>rm(estado, { recursive:true,force:true, maxRetries: 9, retryDelay: 50 }));
  const conversa='11111111-2222-3333-4444-555555555555';
  const {url,sessao}=await subir(t,raiz,'uma-senha',undefined,{estadoOpenClaw:estado}); const headers=await sessao();
  assert.equal((await fetch(`${url}/api/agente/turnos?conversa=${conversa}`)).status,401);
@@ -455,7 +455,7 @@ test('turnos do agente: só o dono logado lê; vêm os turnos acabados, sem o pe
 test('turnos de conversa do Telegram: vêm da sessão do gateway só quando o id da conversa, refeito, bate com ela', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
  const {registrarPasso}=await import('../../ops/agente/passos.mjs'); const {idDaConversa}=await import('../../ops/canal/historico.mjs');
- const estado=await mkdtemp(join(tmpdir(),'estado-')); t.after(()=>rm(estado,{recursive:true,force:true}));
+ const estado=await mkdtemp(join(tmpdir(),'estado-')); t.after(()=>rm(estado, { recursive:true,force:true, maxRetries: 9, retryDelay: 50 }));
  const conversa=idDaConversa('ana','sess-tg-1',0,'telegram'), outra=idDaConversa('ana','sess-tg-2',0,'telegram');
  const {url,sessao}=await subir(t,raiz,'uma-senha',undefined,{estadoOpenClaw:estado}); const headers=await sessao();
  for (const s of ['sess-tg-1','sess-tg-2']) { registrarPasso(estado,s,{tipo:'inicio'},{agora:1}); registrarPasso(estado,s,{tipo:'fim'},{agora:2}); }
@@ -607,7 +607,7 @@ test('túnel: com PAINEL_DOMINIO aceita a origem pública, cookie Secure e Stric
 test('passos ao vivo: a conversa fica de quem a usou primeiro; outra pessoa não lê nem escreve nela', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true},bia:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
  const {definirSenha}=await import('../../ops/pessoas/senha.mjs'); definirSenha(raiz,'ana','senha-da-ana-123'); definirSenha(raiz,'bia','senha-da-bia-123');
- const estado=await mkdtemp(join(tmpdir(),'estado-')); t.after(()=>rm(estado,{recursive:true,force:true}));
+ const estado=await mkdtemp(join(tmpdir(),'estado-')); t.after(()=>rm(estado, { recursive:true,force:true, maxRetries: 9, retryDelay: 50 }));
  const {url,entrar}=await subir(t,raiz,undefined,undefined,{estadoOpenClaw:estado,agente:(await import('./agente.mjs')).criarAgente({raiz,perguntar:async()=>'oi',env:{}})});
  const sessao=async(u,s)=>({cookie:(await entrar(u,s)).headers.get('set-cookie').split(';')[0]});
  const ana=await sessao('ana','senha-da-ana-123'), bia=await sessao('bia','senha-da-bia-123');
@@ -641,7 +641,7 @@ async function conversasFalsas() {
 test('conversas: cada pessoa lista, grava e esconde só as dela; a dona no banco vale para passos e mensagem', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true},bia:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
  const {definirSenha}=await import('../../ops/pessoas/senha.mjs'); definirSenha(raiz,'ana','senha-da-ana-123'); definirSenha(raiz,'bia','senha-da-bia-123');
- const estado=await mkdtemp(join(tmpdir(),'estado-')); t.after(()=>rm(estado,{recursive:true,force:true}));
+ const estado=await mkdtemp(join(tmpdir(),'estado-')); t.after(()=>rm(estado, { recursive:true,force:true, maxRetries: 9, retryDelay: 50 }));
  const conversas=await conversasFalsas();
  const {url,entrar}=await subir(t,raiz,undefined,undefined,{estadoOpenClaw:estado,conversas});
  const sessao=async(u,s)=>{const headers={cookie:(await entrar(u,s)).headers.get('set-cookie').split(';')[0]}; const {csrf}=await (await fetch(`${url}/api/agente`,{headers})).json(); return {headers,csrf};};

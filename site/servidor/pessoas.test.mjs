@@ -327,7 +327,7 @@ test('timesheet: quem não é dono leva recusa, nada é gravado nem reiniciado',
 
 test('apps da Composio vêm do toolkit guardado, também os custom_*', async t => {
   const { estadoPessoas } = await import('./pessoas.mjs');
-  const raiz = await mkdtemp(join(tmpdir(), 'apps-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  const raiz = await mkdtemp(join(tmpdir(), 'apps-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', toolkits: { custom_rd_station_crm: ['CUSTOM_RD_STATION_CRM_DEALS_LIST'], gmail: ['GMAIL_FETCH_EMAILS'] } } }));
   const apps = estadoPessoas(raiz).apps;
@@ -336,7 +336,7 @@ test('apps da Composio vêm do toolkit guardado, também os custom_*', async t =
 
 test('pessoas ligado: a lista de exceções não oferece apps da Composio', async t => {
   const { estadoPessoas } = await import('./pessoas.mjs');
-  const raiz = await mkdtemp(join(tmpdir(), 'apps-lig-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  const raiz = await mkdtemp(join(tmpdir(), 'apps-lig-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] } }, linear: { url: 'https://mcp.linear.app/mcp', login: 'oauth', tools: ['list_issues'] } }));
@@ -347,7 +347,7 @@ test('pessoas ligado: a lista de exceções não oferece apps da Composio', asyn
 
 // /api/estado (só do dono): com o canal WhatsApp ativo cada pessoa diz se tem número válido; sem ele, nenhuma chave nova.
 async function estadoComModulos(t, modulos) {
- const raiz = await mkdtemp(join(tmpdir(), 'pessoas-zap-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+ const raiz = await mkdtemp(join(tmpdir(), 'pessoas-zap-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: { numero: '+5551900000002' }, caio: { numero: 'sem-formato' } }));
  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos }));
@@ -369,7 +369,7 @@ test('/api/estado: pessoa ganha whatsapp só com o canal ativo', async t => {
 
 // /api/pessoas é o que a ficha lê: mesma regra do /api/estado, e o número nunca sai.
 test('/api/pessoas: pessoa ganha whatsapp só com o canal ativo, lido a cada pedido', async t => {
- const raiz = await mkdtemp(join(tmpdir(), 'pessoas-zap-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+ const raiz = await mkdtemp(join(tmpdir(), 'pessoas-zap-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: { numero: '+5551900000002' }, caio: { numero: 'sem-formato' } }));
  const { url, auth } = await subir(t, raiz);

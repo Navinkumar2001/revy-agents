@@ -12,7 +12,7 @@ const ate = async (conferir) => { for (let i = 0; i < 100 && !conferir(); i++) a
 
 test("sair só vale quando a árvore inteira saiu: o neto que demora a fechar segura o aviso", { skip: pular }, async (t) => {
   const pasta = mkdtempSync(join(tmpdir(), "grupo-"));
-  t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const neto = join(pasta, "neto.sh"), pronto = join(pasta, "pronto"), fechou = join(pasta, "fechou");
   writeFileSync(neto, `trap 'sleep 0.6; touch "${fechou}"; exit 0' TERM\ntouch "${pronto}"\nwhile :; do sleep 0.05; done\n`);
   const p = abrirGrupo("bash", ["-c", `bash "${neto}" & wait`]);

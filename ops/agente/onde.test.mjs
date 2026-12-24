@@ -9,7 +9,7 @@ import { scriptDoMotor } from "../comum/raizes.mjs";
 
 const pastaTemp = (t, prefixo) => {
   const dir = mkdtempSync(join(tmpdir(), prefixo));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   return dir;
 };
 const workspace = (t, cliente) => {

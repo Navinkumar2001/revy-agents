@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { preferenciasDe, salvarPreferencias, salvarNome, nomeDe } from './perfil.mjs';
 
 test('preferências da pessoa: detalhes técnicos desligados por padrão e escolha por agente', async (t) => {
-  const raiz = await mkdtemp(join(tmpdir(), 'perfil-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'perfil-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   assert.deepEqual(preferenciasDe(raiz, 'ana'), { tecnico: false, escolhas: {} });
   assert.equal(salvarPreferencias(raiz, 'ana', { tecnico: true }).tecnico, true);
   salvarPreferencias(raiz, 'ana', { escolha: { agente: 'agente-x', modelo: 'modelo-a', esforco: 'high' } });

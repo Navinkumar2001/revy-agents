@@ -8,7 +8,7 @@ import { esquecerAjudantes, pastaDosAjudantes } from "./ajudantes-pasta.mjs";
 
 function raizDeTeste(t) {
   const raiz = mkdtempSync(join(tmpdir(), "ajudantes-pasta-"));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   return raiz;
 }
 const comArquivos = (dir, ...nomes) => { mkdirSync(dir, { recursive: true }); for (const n of nomes) writeFileSync(join(dir, n), ""); return dir; };

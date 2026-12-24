@@ -131,7 +131,7 @@ test("ciclo.criarRepo: se o gh trocou de conta depois do sim, nada nasce", async
 });
 
 test("dois cards clonando o mesmo repo: um clone só; clone que falha não deixa pasta pela metade", async (t) => {
-  const reposDir = mkdtempSync(join(tmpdir(), "clones-")); t.after(() => rmSync(reposDir, { recursive: true, force: true }));
+  const reposDir = mkdtempSync(join(tmpdir(), "clones-")); t.after(() => rmSync(reposDir, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   let clones = 0, status = 0;
   const exe = async (cmd, a, o) => { if (cmd !== "gh") return { status: 0, stdout: "https://github.com/acme/a.git\n", stderr: "" }; clones++; assert.ok(o.tempo >= 600_000); mkdirSync(join(a[3], ".git"), { recursive: true }); await new Promise((r) => setTimeout(r, 30)); return { status, stdout: "", stderr: "" }; };
   const um = (nome) => garantirClone({ nome, repo: `acme/${nome}`, reposDir, executar: exe, card: true, donos: [], soLeitura: [] });

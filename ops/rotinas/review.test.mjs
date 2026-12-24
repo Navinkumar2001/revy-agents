@@ -90,7 +90,7 @@ function montarExecutor(t, { github, token = `ghp_${"a1B2".repeat(9)}`, rodar = 
     if (cmd === "gh" && args[1] === "clone") { mkdirSync(args[3], { recursive: true }); return { status: 0, stdout: "", stderr: "" }; }
     if (cmd === "git" && args.includes("--get")) return { status: 0, stdout: "https://github.com/acme/app.git\n", stderr: "" };
     if (cmd === "git" && args.includes("add")) { mkdirSync(args[args.indexOf("--detach") + 1], { recursive: true }); return { status: 0, stdout: "", stderr: "" }; }
-    if (cmd === "git" && args.includes("remove")) { rmSync(args[args.indexOf("--force") + 1], { recursive: true, force: true }); return { status: 0, stdout: "", stderr: "" }; }
+    if (cmd === "git" && args.includes("remove")) { rmSync(args[args.indexOf("--force") + 1], { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); return { status: 0, stdout: "", stderr: "" }; }
     return { status: 0, stdout: "", stderr: "" };
   };
   const fila = filaEmMemoria();
@@ -368,7 +368,7 @@ test("aviso que não sai faz a entrega falhar", async (t) => {
 
 test("caminho de arquivo com .. não é gravado", async (t) => {
   const fora = mkdtempSync(join(tmpdir(), "review-fora-"));
-  t.after(() => rmSync(fora, { recursive: true, force: true }));
+  t.after(() => rmSync(fora, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const ruins = ["../fora.txt", "a/../../fora.txt", "/etc/passwd", "a\\..\\b.txt", "a\u0007b.txt", "a\nb.txt", "", "a//b.txt", "./a.txt", "a/./b.txt"];
   const conteudos = { "ok/b.txt": "bom\n" };
   for (const r of ruins) conteudos[r] = "ruim\n";
@@ -384,7 +384,7 @@ test("caminho de arquivo com .. não é gravado", async (t) => {
 
 test("link dentro da cabeça não é seguido", async (t) => {
   const fora = mkdtempSync(join(tmpdir(), "review-fora-"));
-  t.after(() => rmSync(fora, { recursive: true, force: true }));
+  t.after(() => rmSync(fora, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const github = falsoGitHub({ conteudos: { "src/a.ts": "x\n", "lib/b.ts": "y\n" } });
   const { ctx, cabeca } = contexto(t, { github });
   mkdirSync(join(cabeca, "arquivos"), { recursive: true });

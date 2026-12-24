@@ -20,7 +20,7 @@ const BANCO_FORA = { BRAIN_DB_URL: "postgres://x:y@127.0.0.1:1/z", BRAIN_DB_ESQU
 
 function montar(t, modulos = { subagentes: true }) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-ajudantes-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const p of ["config", "estado", "estado-perfil", "estado/delegacoes/bia/agentes/pesquisa/sessoes"]) mkdirSync(join(ws, p), { recursive: true });
   writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos }));
   writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ bia: { dono: true } }));

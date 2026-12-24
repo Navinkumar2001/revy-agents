@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { carregar, pacoteDoOpenclaw } from "./validador-config.mjs";
 
-const pastaTemp = (t, prefixo) => { const d = mkdtempSync(join(tmpdir(), prefixo)); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
+const pastaTemp = (t, prefixo) => { const d = mkdtempSync(join(tmpdir(), prefixo)); t.after(() => rmSync(d, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); return d; };
 
 // O config.js falso lê o OPENCLAW_CONFIG_PATH a cada chamada: JSON com "invalido" ou quebrado é recusado.
 function pacoteFalso(raiz) {

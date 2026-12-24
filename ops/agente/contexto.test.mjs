@@ -7,7 +7,7 @@ import { ARQUIVOS_DO_CONTEXTO, avisoDeQueda, contextoExtra, linhaDeData, permiss
 
 function pasta(t, arquivos) {
   const p = mkdtempSync(join(tmpdir(), "contexto-"));
-  t.after(() => rmSync(p, { recursive: true, force: true }));
+  t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const [nome, texto] of Object.entries(arquivos)) writeFileSync(join(p, nome), texto);
   return p;
 }

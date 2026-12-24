@@ -10,7 +10,7 @@ import { reiniciarSondaSystemd } from "../claude-code/execucao.mjs";
 // Pasta vazia, não a do repositório: com preparo, rodarChecagem tira o atalho de node_modules da pasta (o de uma worktree
 // ligada ao motor sumia no meio da suíte, e todo arquivo de teste seguinte quebrava sem o pg).
 const cwd = mkdtempSync(join(tmpdir(), "checagem-"));
-test.after(() => rmSync(cwd, { recursive: true, force: true }));
+test.after(() => rmSync(cwd, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
 
 test("checagem que passa", async () => {
   assert.equal((await rodarChecagem({ cwd, checagem: 'node -e "process.exit(0)"' })).ok, true);
@@ -28,7 +28,7 @@ test("preparo que falha impede a checagem", async () => {
 });
 test("comando que trava: mata a árvore e dá tempo esgotado", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "chec-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const arq = join(dir, "pid.txt");
   const ini = Date.now();
   const r = await rodarChecagem({
@@ -44,7 +44,7 @@ test("comando que trava: mata a árvore e dá tempo esgotado", async (t) => {
 });
 test("checagem abortada pelo sinal: mata a árvore e volta como interrompida", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "chec-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const arq = join(dir, "pid.txt");
   const parar = new AbortController();
   const rodando = rodarChecagem({
@@ -84,7 +84,7 @@ test("checagemDoBrain com o Parar: o sinal chega ao portão e o parado volta com
 });
 
 test("node_modules por atalho: o preparo não esvazia o alvo", async (t) => {
-  const base = mkdtempSync(join(tmpdir(), "atalho-")); t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = mkdtempSync(join(tmpdir(), "atalho-")); t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const motor = join(base, "motor"), cwd = join(base, "card");
   mkdirSync(join(motor, "node_modules", "pg"), { recursive: true }); mkdirSync(cwd);
   writeFileSync(join(motor, "node_modules", "pg", "index.js"), "");

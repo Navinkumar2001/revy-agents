@@ -210,7 +210,7 @@ test('modo local: transcript sumido entre os turnos (o caso relatado) recomeça 
     historico: async (pessoa, conversa) => (pessoa === 'ana' && conversa === CONVERSA ? HIST.slice(0, 2) : []),
     rodar: (o) => rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, HOME: casa, USERPROFILE: casa, FALSO_CLAUDE: JSON.stringify({ registro, sessoes: true }) } }) });
   await cc.enviar({ texto: 'Me inscreve nas vagas', conversa: CONVERSA, pessoa: 'ana', ouvirNoMeio: true });
-  rmSync(join(casa, '.claude', 'projects'), { recursive: true, force: true });
+  rmSync(join(casa, '.claude', 'projects'), { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
   const r = await cc.enviar({ texto: 'Tentar de novo quando o navegador voltar', conversa: CONVERSA, pessoa: 'ana', ouvirNoMeio: true });
   const turnos = readFileSync(registro, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(turnos.map((x) => (x.args.includes('--resume') ? 'resume' : 'nova')), ['nova', 'resume', 'nova']);

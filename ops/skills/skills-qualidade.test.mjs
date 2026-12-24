@@ -100,7 +100,7 @@ function fixture({ casos = [CASO("roteamento", { ferramentas: ["brain__ler"] }),
 }
 
 function limpar(t, raiz) {
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
 }
 
 // Roda contra um fixture: as skills reais do Gustavo entram na Fase 4 do plano de paridade.
@@ -168,7 +168,7 @@ test("avaliarCaso normaliza tools pelo sufixo e trata fonte como caminho literal
 
 test("aplicarArquivosDoCaso grava fixtures só dentro do staging", (t) => {
   const raiz = mkdtempSync(join(tmpdir(), "skills-fixtures-"));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const escritos = aplicarArquivosDoCaso(raiz, { arquivos: { "Spaces/acme/MEMORY.md": "- 2026-10-01: fato\n" } });
   assert.deepEqual(escritos, ["Spaces/acme/MEMORY.md"]);
   assert.equal(readFileSync(join(raiz, "Spaces/acme/MEMORY.md"), "utf8"), "- 2026-10-01: fato\n");
@@ -182,7 +182,7 @@ test("aplicarArquivosDoCaso grava fixtures só dentro do staging", (t) => {
 
 test("restaurarArquivos devolve a cópia ao estado de antes do caso", (t) => {
   const raiz = mkdtempSync(join(tmpdir(), "skills-fixtures-"));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(raiz, "Spaces/acme"), { recursive: true });
   writeFileSync(join(raiz, "Spaces/acme/MEMORY.md"), "original\n");
   const caso = { arquivos: { "Spaces/acme/MEMORY.md": "do caso\n", "Spaces/acme/novo.md": "novo\n" } };
@@ -263,7 +263,7 @@ test("staging copia o workspace mínimo e deixa privado, .env, .git, node_module
   const raiz = fixture();
   limpar(t, raiz);
   const staging = prepararWorkspace(raiz);
-  t.after(() => rmSync(staging, { recursive: true, force: true }));
+  t.after(() => rmSync(staging, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
 
   assert.ok(existsSync(join(staging, "SKILLS.md")));
   assert.ok(existsSync(join(staging, "Skills/demo/SKILL.md")));
@@ -330,7 +330,7 @@ test("perfil do caso e config local: modelo completo e tools só de leitura", (t
   const raiz = fixture();
   limpar(t, raiz);
   const staging = prepararWorkspace(raiz);
-  t.after(() => rmSync(staging, { recursive: true, force: true }));
+  t.after(() => rmSync(staging, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
 
   const caso = { perfil: "colaborador", espera: { ferramentas: ["brain__ler"] } };
   const alvo = prepararPerfilDoCaso({ raiz, staging, caso, perfil: "skills-teste", modelo: "opencode-go/deepseek-v4.1-flash" });

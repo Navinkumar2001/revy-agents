@@ -174,7 +174,7 @@ const dubleBusca = (contador = { n: 0 }) => async (nome) => {
   assert.equal(nome, 'COMPOSIO_SEARCH_TOOLS');
   return { structuredContent: { data: { tool_schemas: Object.fromEntries([esquema('GMAIL_FETCH_EMAILS'), esquema('GMAIL_LIST_LABELS'), esquema('GMAIL_SEND_EMAIL'), esquema('GMAIL_CREATE_EMAIL_DRAFT')]) } } };
 };
-const raizVazia = async t => { const raiz = await mkdtemp(join(tmpdir(), 'garantir-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'estado'), { recursive: true }); await mkdir(join(raiz, 'config'), { recursive: true }); return raiz; };
+const raizVazia = async t => { const raiz = await mkdtemp(join(tmpdir(), 'garantir-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); await mkdir(join(raiz, 'estado'), { recursive: true }); await mkdir(join(raiz, 'config'), { recursive: true }); return raiz; };
 
 test('garantirCatalogo descobre leitura e escrita do app sem catálogo e não refaz o que já tem', async t => {
   const raiz = await raizVazia(t), c = { n: 0 };

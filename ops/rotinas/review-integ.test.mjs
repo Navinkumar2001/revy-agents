@@ -66,7 +66,7 @@ test("PR com review pedido, de ponta a ponta", { timeout: 120_000 }, async (t) =
     }
     if (cmd === "git" && args.includes("--get")) return ok("https://github.com/acme/app.git\n");
     if (cmd === "git" && args.includes("worktree") && args.includes("add")) { st.worktreeAdd = args; mkdirSync(args[args.indexOf("--detach") + 1], { recursive: true }); return ok(); }
-    if (cmd === "git" && args.includes("worktree") && args.includes("remove")) { rmSync(args[args.indexOf("--force") + 1], { recursive: true, force: true }); return ok(); }
+    if (cmd === "git" && args.includes("worktree") && args.includes("remove")) { rmSync(args[args.indexOf("--force") + 1], { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); return ok(); }
     return ok();
   };
   const github = criarGitHub({ executar });

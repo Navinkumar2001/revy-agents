@@ -8,7 +8,7 @@ import { FORA, soEmPrints } from './caminho.mjs'
 // Uma raiz descartável com prospeccao/prints/, uma pasta vizinha prints-evil/ e um segredo fora.
 function montar(t) {
   const raiz = mkdtempSync(join(tmpdir(), 'caminho-'))
-  t.after(() => rmSync(raiz, { recursive: true, force: true }))
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }))
   const dados = join(raiz, 'prospeccao', 'prints')
   mkdirSync(join(dados, 'msg'), { recursive: true })
   mkdirSync(join(raiz, 'prints-evil'))

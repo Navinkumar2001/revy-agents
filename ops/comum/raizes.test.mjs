@@ -7,7 +7,7 @@ import { arquivoDaInstalacao, lerInstalacao, raizDoMotor, raizDoWorkspace, mesma
 
 const motorTemp = (t, instalacao) => {
   const motor = mkdtempSync(join(tmpdir(), "motor-"));
-  t.after(() => rmSync(motor, { recursive: true, force: true }));
+  t.after(() => rmSync(motor, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   if (instalacao !== undefined) { mkdirSync(join(motor, "estado")); writeFileSync(join(motor, "estado", "instalacao.json"), instalacao); }
   return motor;
 };
@@ -61,7 +61,7 @@ test("scriptDoMotor com barra normal serve ao bash do Git no Windows", () => {
 
 test("mesmaPasta segue link: workspace que aponta para o motor é a mesma pasta", (t) => {
   const tmp = mkdtempSync(join(tmpdir(), "raizes-"));
-  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  t.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const link = join(tmp, "ws");
   symlinkSync(raizDoMotor(), link, "junction");
   assert.equal(mesmaPasta({ env: { BRAIN_WORKSPACE: link } }), true);

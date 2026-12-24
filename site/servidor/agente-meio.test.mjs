@@ -239,7 +239,7 @@ async function subirServidor(t, agente, gravados) {
   const { usarFila } = await import('../../ops/empresa/brain.mjs');
   const { filaEmMemoria } = await import('../../ops/empresa/fila.mjs');
   const { definirSenha } = await import('../../ops/pessoas/senha.mjs');
-  const raiz = await mk(join(tmpdir(), 'agente-meio-rota-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mk(join(tmpdir(), 'agente-meio-rota-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } })); await writeFile(join(raiz, 'MEMORY.md'), '# F\n'); usarFila(raiz, filaEmMemoria());
   definirSenha(raiz, 'ana', 'senha-de-ana-123');

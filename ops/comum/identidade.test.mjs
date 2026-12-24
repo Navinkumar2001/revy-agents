@@ -8,7 +8,7 @@ import { raizDoWorkspace } from "./raizes.mjs";
 
 function raiz(t, conteudo) {
   const r = mkdtempSync(join(tmpdir(), 'identidade-'));
-  t.after(() => rmSync(r, { recursive: true, force: true }));
+  t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   if (conteudo !== undefined) { mkdirSync(join(r, 'config')); writeFileSync(join(r, 'config', 'identidade-git.json'), conteudo); }
   return r;
 }
