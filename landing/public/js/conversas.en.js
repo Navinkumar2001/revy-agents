@@ -83,8 +83,8 @@ export const FABRICA = [
 <em>+   return startSession(user);</em>
 <em>+ }</em>
 <q>- // TODO: social login</q></pre>` },
-  { quem: 'vendas', papel: 'QA', faz: 'Tests it', titulo: 'Uses it the way a person would', texto: 'It runs the tests and opens the screen on desktop and phone.', peca: `<ul class="p-lista ok"><li>148 tests passed</li><li>Screen checked at 1440 px</li><li>Screen checked at 390 px</li></ul>` },
   { quem: 'prospeccao', papel: 'Reviewer', faz: 'Reviews it', titulo: 'A second pair of eyes on the code', texto: 'It looks for bugs and security holes. What it finds goes back to the Dev.', peca: `<ul class="p-lista ok"><li>Token wasn’t validated: fixed</li><li>No security holes</li></ul>` },
+  { quem: 'vendas', papel: 'QA', faz: 'Tests it', titulo: 'Uses it the way a person would', texto: 'It runs the tests and opens the screen on desktop and phone.', peca: `<ul class="p-lista ok"><li>148 tests passed</li><li>Screen checked at 1440 px</li><li>Screen checked at 390 px</li></ul>` },
   { quem: 'revy', papel: 'PR', faz: 'Delivers', titulo: 'The PR arrives finished', texto: 'With what changed, screenshots and test results.', peca: `<div class=p-pr><b>Sign in with Google</b><span>PR 44, 6 files, 148 tests passed</span><u>Ready for review</u></div>` },
 ];
 // The factory's board: one task in each pair of hands, like the Developer's board.

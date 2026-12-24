@@ -105,7 +105,7 @@ img{display:block}[hidden]{display:none!important}
 .semana button{background:var(--tom);border-radius:15px;padding:11px 12px;text-align:left;display:grid;gap:2px;font-weight:600;line-height:1.3;font-size:14.5px}.semana button b{font:700 17px Sora;display:flex;justify-content:space-between;align-items:center}.semana .rosto{width:30px;height:30px;background:rgb(255 255 255/.5)}
 
 main>section{max-width:1288px;margin:auto;padding:clamp(72px,9vw,124px) 24px 0}
-main h2{margin-bottom:clamp(28px,3.4vw,46px)}
+main h2{margin-bottom:clamp(28px,3.4vw,46px)}.simples{font-size:19px;max-width:34em;margin:calc(-1*clamp(12px,1.6vw,26px)) 0 clamp(28px,3.4vw,46px)}
 .grade{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px}
 .bloco{background:var(--tom);border-radius:var(--raio);padding:32px;position:relative;overflow:hidden;display:flex;flex-direction:column;gap:12px;min-height:400px;grid-column:span 2}
 .bloco h3{max-width:16em}.bloco p{max-width:34em}
@@ -140,6 +140,7 @@ main>.fabrica{max-width:none;padding:0}.oficina{background:var(--tom);padding:cl
 .p-codigo{margin:0;background:var(--tinta);color:#fff;border-radius:18px;padding:20px 22px;font:500 14.5px/1.75 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}.p-codigo em{font-style:normal;color:#8fdba9}.p-codigo q{quotes:none;color:#ff9d7c}
 .p-tela{justify-self:center;width:210px;border:2px solid var(--tinta);border-radius:26px;padding:20px 18px;display:grid;gap:9px;text-align:center;font-size:14px;font-weight:700}.p-tela b{font:650 18px Sora}.p-tela i{height:28px;border-radius:9px;background:#efefef}.p-tela :is(u,s){text-decoration:none;border-radius:10px;padding:7px;background:var(--tinta);color:#fff}.p-tela s{background:var(--tom);color:var(--tinta)}
 .p-pr{border:2px solid var(--linha);border-radius:20px;padding:22px 24px;display:grid;gap:6px;justify-items:start}.p-pr b{font:650 20px Sora}.p-pr u{text-decoration:none;margin-top:8px;background:#157f3d;color:#fff;font-weight:700;border-radius:20px;padding:6px 16px}
+.filme{margin:16px 0 0;background:#fff;border-radius:24px;padding:32px}.filme h3{margin-bottom:10px}.filme video{display:block;width:100%;height:auto;margin-top:24px;border-radius:16px;border:1px solid var(--linha);background:#f4f4f4}
 .obra{margin-top:16px;background:#fff;border-radius:24px;padding:32px}.obra h3{margin-bottom:10px}
 .colunas{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:24px}.colunas>div{background:#f4f4f4;border-radius:20px;padding:12px;display:flex;flex-direction:column;gap:10px}
 .colunas p{display:flex;align-items:center;gap:10px;padding:0 6px}.colunas p img{width:36px;height:36px}.colunas p b{font:650 17px/1.3 Sora}
@@ -175,7 +176,7 @@ footer{max-width:1288px;margin:auto;padding:36px 24px;display:flex;align-items:c
 .placar{column-gap:8px}.placar>*{padding:15px;font-size:15.5px}.placar .cab{min-height:104px}.placar .cab img{width:76px;height:76px;right:0;bottom:-4px}.escolha,.grade3,.perguntas{grid-template-columns:minmax(0,1fr)}.grade3 article{min-height:0;padding:24px}.perguntas>div{grid-column:auto}.escolha div{padding:22px}.comando{padding:20px 24px}.fontes{padding:0 24px}.faixa li{padding:0 24px}#regras div,.chamada{padding:20px 24px}footer{padding-left:16px;padding-right:16px}.grade3 svg{margin-bottom:26px}
 .dizer,#regras,.faixa ul{grid-template-columns:minmax(0,1fr)}.dizer h2{grid-column:auto}.pessoas button{padding:8px;font-size:15px;flex-direction:column;align-items:center;gap:0}.pessoas,.liberados{gap:8px}.liberados{grid-template-columns:repeat(3,minmax(0,1fr))}#regras{gap:8px;margin-top:8px}.pessoas{margin-bottom:8px}.liberados>div{border-radius:20px;padding:10px 4px 13px}.liberados b{font-size:17px}.liberados small{font-size:13px}main>.empresas{padding-left:0;padding-right:0}.faixa{padding-left:16px;padding-right:16px}
 .oficina{padding-left:16px;padding-right:16px}.linha{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.linha button{border-radius:20px;padding:8px 4px 12px}.linha b{font-size:16px}.linha small{font-size:12.5px}.linha button+button::before{display:none}.peca{margin-top:8px;padding:24px}.peca>div{grid-template-columns:minmax(0,1fr);align-content:start}
-.obra{margin-top:8px;padding:24px 16px 16px}.obra>div:first-child{padding:0 8px}.colunas{grid-template-columns:minmax(0,1fr);gap:8px}.oficina>ul{grid-template-columns:minmax(0,1fr)}.oficina>ul li{padding:0 24px}
+.filme{margin-top:8px;padding:24px 16px 16px}.filme figcaption{padding:0 8px}.obra{margin-top:8px;padding:24px 16px 16px}.obra>div:first-child{padding:0 8px}.colunas{grid-template-columns:minmax(0,1fr);gap:8px}.oficina>ul{grid-template-columns:minmax(0,1fr)}.oficina>ul li{padding:0 24px}
 .turma i{flex:0 0 27%}main>section:not(.empresas,.fabrica){padding-left:16px;padding-right:16px}
 }
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}html{scroll-behavior:auto}}
