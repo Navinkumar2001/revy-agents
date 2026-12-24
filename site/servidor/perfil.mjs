@@ -1,12 +1,15 @@
 // Meu perfil: nome de exibição e foto de cada pessoa, em config/perfis/<pessoa>.json e config/perfis/<pessoa>.<ext>.
-// Sem arquivo, o nome sai do slug ("joao-pedro" -> "Joao Pedro") e o avatar mostra a inicial.
+// Sem ele, o nome digitado na instalação ("João da Silva": config/pessoas.json, ou o dos commits, que o app grava na primeira
+// abertura), se é o do slug; senão sai do próprio slug
+// ("joao-pedro" -> "Joao Pedro"). Sem foto, o avatar mostra a inicial.
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MAGIC } from '../../ops/empresa/projetos.mjs';
 import { erro } from './skills.mjs';
 import { idiomaValido } from './idioma.mjs';
 import { lerJson } from '../../ops/comum/util.mjs';
-import { pastaPerfis } from "../../ops/comum/caminhos.mjs";
+import { arquivoPessoas, pastaPerfis } from "../../ops/comum/caminhos.mjs";
+import { slugDaPessoa } from "../../ops/pessoas/pessoa-base.mjs";
 import { PERSONAGENS } from '../publico/personagens.mjs';
 
 export const MAX_FOTO = 2 * 1024 * 1024;
@@ -35,7 +38,9 @@ export function fotoDe(raiz, id) {
 
 export function nomeDe(raiz, id) {
   const nome = lerPerfilJson(raiz, conferir(id)).nome;
-  return typeof nome === 'string' && nome.trim() ? nome.trim() : nomePadrao(id);
+  if (typeof nome === 'string' && nome.trim()) return nome.trim();
+  const digitados = [lerJson(arquivoPessoas(raiz), {})?.[id]?.nome, lerJson(join(raiz, 'config', 'identidade-git.json'), {})?.padrao?.nome];
+  return digitados.find((n) => typeof n === 'string' && slugDaPessoa(n) === id)?.trim() ?? nomePadrao(id);
 }
 
 // Preferências da pessoa, no mesmo arquivo do perfil: `tecnico` (mostrar detalhes técnicos; padrão desligado) e
