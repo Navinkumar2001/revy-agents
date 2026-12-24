@@ -12,30 +12,74 @@
 <link rel="apple-touch-icon" href="/icone-apple.png">
 <link rel="stylesheet" href="/casca.css">
 <link rel="stylesheet" href="/perfil.css">
+<link rel="stylesheet" href="/enquadrar.css">
 <script type="module" src="/perfil.js"></script>
 </head>
 <body class="editor-page">
 <a class="skip" href="#p-nome">Ir para o perfil</a>
 <!--trilho-->
-<main class="perfil vidro carrega" aria-busy="true">
-<div class="osso-tela" aria-hidden="true"><div class="osso-pilha"><span class="osso osso-av grande"></span><span class="osso osso-titulo"></span></div><div class="osso-pilha"><span class="osso osso-titulo"></span><span class="osso osso-campo"></span><span class="osso osso-campo"></span><span class="osso osso-campo"></span></div></div>
-<h1 class="visually-hidden">Meu perfil</h1>
+<main class="perfil carrega" aria-busy="true">
+<div class="osso-tela" aria-hidden="true"><div class="osso-pilha"><span class="osso osso-av grande"></span><span class="osso osso-titulo"></span></div><div class="osso-pilha"><span class="osso osso-titulo"></span><span class="osso osso-campo"></span><span class="osso osso-campo"></span></div></div>
+<h1>Meu perfil</h1>
 <p id="erro" class="aviso erro" role="alert" hidden></p>
-<section class="cracha" aria-label="Nome e foto">
-<label class="foto" id="foto" for="p-foto" aria-hidden="true"><span class="eu-av foto-av" id="foto-av"></span></label>
+<section class="cena tom-revy" id="cena" aria-label="Nome e foto">
+<div class="quem">
+<label class="foto" id="foto" for="p-foto" title="Trocar foto"><span class="eu-av foto-av" id="foto-av"></span></label>
 <div class="cracha-texto">
 <div class="nome-campo"><label class="visually-hidden" for="p-nome">Seu nome</label>
-<input id="p-nome" class="nome" maxlength="60" autocomplete="name" placeholder="Seu nome">
+<input id="p-nome" class="nome" maxlength="60" autocomplete="name" placeholder="Seu nome" spellcheck="false">
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 1-4.5L16 4.5l3.5 3.5L8.5 19ZM13.5 7l3.5 3.5"/></svg></div>
 <p class="papel" id="p-papel"></p>
-</div>
-<div class="foto-botoes"><button id="trocar-foto" type="button">Trocar foto</button><button id="tirar-foto" class="text-button" type="button" hidden>Tirar foto</button></div>
+<div class="foto-botoes"><button id="trocar-foto" type="button">Trocar foto</button><button id="ajustar-foto" type="button" hidden>Ajustar</button><button id="tirar-foto" type="button" hidden>Tirar foto</button></div>
 <input id="p-foto" type="file" accept="image/png,image/jpeg,image/webp" hidden>
 <p id="cracha-msg" class="msg" role="status"></p>
+</div>
+</div>
+<div class="par"><p class="fala" id="fala"></p><button type="button" class="boneco" id="boneco" aria-label="Seu personagem"><img id="boneco-img" alt="" width="512" height="512"></button></div>
 </section>
 
-<div class="grupos">
-<section class="grupo" aria-labelledby="pref-titulo">
+<section class="cartao companhia" aria-labelledby="companhia-titulo">
+<div class="linha"><svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m3 9v-2a6 6 0 0 0-3-5"/></svg><div class="linha-texto"><h2 id="companhia-titulo">Quem fica com você</h2><p class="estado">Dá a cor do seu perfil e da sua foto.</p></div>
+<div class="rostos" id="rostos" role="group" aria-labelledby="companhia-titulo"></div></div>
+<p id="companhia-msg" class="msg" role="status"></p>
+</section>
+
+<div class="cartoes">
+<section class="cartao" id="seg-bloco" aria-labelledby="senha-titulo">
+<div class="bloco">
+<div class="linha larga">
+<svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+<div class="linha-texto"><h2 id="senha-titulo">Senha do painel</h2><p class="estado">A que você digita para entrar aqui.</p></div>
+<button id="senha-abrir" type="button" aria-expanded="false" aria-controls="senha-form">Trocar senha</button>
+</div>
+<form id="senha-form" class="senha" aria-labelledby="senha-titulo" novalidate hidden>
+<label for="s-atual">Senha atual</label><input id="s-atual" type="password" autocomplete="current-password" aria-describedby="senha-msg" required>
+<label for="s-nova">Senha nova</label><input id="s-nova" type="password" autocomplete="new-password" aria-describedby="senha-minimo senha-msg" required>
+<p id="senha-minimo" class="dica"></p>
+<label for="s-conf">Repita a senha nova</label><input id="s-conf" type="password" autocomplete="new-password" aria-describedby="senha-msg" required>
+<p id="senha-msg" class="msg" role="status"></p>
+<div class="botoes"><button class="primary-button" type="submit">Salvar senha</button><button id="senha-cancelar" class="text-button" type="button">Cancelar</button></div>
+</form>
+</div>
+</section>
+<section class="cartao" id="tg-bloco" aria-labelledby="tg-titulo" hidden>
+<div class="linha"><svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 4-3 16-6-4-3 3v-5L3 11Zm-12 10 8-6"/></svg><div class="linha-texto"><h2 id="tg-titulo">Telegram</h2><p class="estado" id="tg-estado"></p></div>
+<a class="botao" id="tg-ligar" href="/configuracoes?passo=telegram" hidden></a></div>
+</section>
+<section class="cartao" id="sobre-bloco" aria-labelledby="sobre-titulo" hidden>
+<div class="linha"><svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6ZM6 3v18M10 8h5M10 12h5"/></svg><div class="linha-texto"><h2 id="sobre-titulo">Sobre você</h2><p class="estado">O que os agentes leem sobre você.</p></div>
+<a class="botao" href="/memoria">Ver na Memória</a></div>
+<ul id="sobre-lista"></ul>
+</section>
+</div>
+
+<section class="cartao" id="semana" aria-labelledby="semana-titulo" hidden>
+<div class="semana-cabeca"><h2 id="semana-titulo">Sua semana</h2><p class="estado">Conversas com os agentes nos últimos 7 dias.</p></div>
+<ul id="semana-lista"></ul>
+</section>
+
+<div class="grupos" id="grupos">
+<section class="grupo cartao" aria-labelledby="pref-titulo">
 <h2 id="pref-titulo">Preferências</h2>
 
 <div class="bloco">
@@ -81,25 +125,7 @@
 <p id="tec-msg" class="msg" role="status"></p>
 </div>
 </section>
-
-<section class="grupo" aria-labelledby="seg-titulo">
-<h2 id="seg-titulo">Segurança</h2>
-<div class="bloco">
-<div class="linha larga">
-<svg class="linha-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-<div class="linha-texto"><h3 id="senha-titulo">Senha do painel</h3><p class="estado">A que você digita para entrar aqui.</p></div>
-<button id="senha-abrir" type="button" aria-expanded="false" aria-controls="senha-form">Trocar senha</button>
-</div>
-<form id="senha-form" class="senha" aria-labelledby="senha-titulo" novalidate hidden>
-<label for="s-atual">Senha atual</label><input id="s-atual" type="password" autocomplete="current-password" aria-describedby="senha-msg" required>
-<label for="s-nova">Senha nova</label><input id="s-nova" type="password" autocomplete="new-password" aria-describedby="senha-minimo senha-msg" required>
-<p id="senha-minimo" class="dica"></p>
-<label for="s-conf">Repita a senha nova</label><input id="s-conf" type="password" autocomplete="new-password" aria-describedby="senha-msg" required>
-<p id="senha-msg" class="msg" role="status"></p>
-<div class="botoes"><button class="primary-button" type="submit">Salvar senha</button><button id="senha-cancelar" class="text-button" type="button">Cancelar</button></div>
-</form>
-</div>
-</section>
+<span id="contas-aqui" hidden></span>
 </div>
 </main>
 <div id="avisos" role="status" aria-live="polite"></div>

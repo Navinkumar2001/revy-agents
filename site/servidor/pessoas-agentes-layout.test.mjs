@@ -40,43 +40,66 @@ async function subir(t, { caminho, largura = 1920, altura = 1000, ana }) {
   return { p, posts };
 }
 
-test('Pessoas: ligar Finanças na ficha da Ana manda a lista; "Todos" manda "todos"; o dono tem texto fixo', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Pessoas: tocar no Finanças da Ana manda a lista; "Todos" manda "todos"; o dono tem texto fixo', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/pessoas?pessoa=ana', ana: {} });
-  await p.waitForSelector('#agentes-pessoa .troca');
-  assert.deepEqual(await p.locator('#agentes-pessoa li b').allTextContents(), ['Finanças', 'Vendas'], 'sem a Revy');
-  assert.equal(await p.locator('#agentes-pessoa li .troca[aria-checked=true]').count(), 0);
-  assert.equal(await p.locator('#agentes-pessoa li .ag-av').first().evaluate(e => e.getBoundingClientRect().width), 34);
-  await p.locator('#agentes-pessoa li', { hasText: 'Finanças' }).locator('.troca').click();
-  await p.waitForFunction(() => document.querySelector('#agentes-pessoa li .troca[aria-checked=true]'));
-  assert.equal(await p.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Finanças', 'o foco volta à mesma troca');
+  await p.waitForSelector('#agentes-pessoa .boneco');
+  assert.deepEqual(await p.locator('#agentes-pessoa .boneco b').allTextContents(), ['Revy', 'Finanças', 'Vendas']);
+  // A Revy é de todos: não é botão.
+  assert.deepEqual(await p.locator('#agentes-pessoa [role=switch]').evaluateAll(l => l.map(e => [e.dataset.agente, e.getAttribute('aria-checked')])), [['financas', 'false'], ['vendas', 'false']]);
+  const financas = p.locator('#agentes-pessoa [data-agente=financas]');
+  await financas.click();
+  await p.waitForSelector('#agentes-pessoa [data-agente=financas][aria-checked=true]');
+  assert.equal(await p.evaluate(() => document.activeElement?.dataset.agente), 'financas', 'o foco volta ao mesmo personagem');
   assert.deepEqual(posts, [{ pessoa: 'ana', agentes: ['financas'] }]);
   if (process.env.TELA_PESSOA) await p.screenshot({ path: process.env.TELA_PESSOA });
   await p.locator('#agentes-todos').click();
-  await p.waitForFunction(() => document.querySelector('#agentes-todos[aria-checked=true]'));
+  await p.waitForSelector('#agentes-todos[aria-checked=true]');
   assert.deepEqual(posts[1], { pessoa: 'ana', agentes: 'todos' });
-  assert.equal(await p.locator('#agentes-pessoa li .troca:disabled').count(), 2, 'individuais travados com Todos ligado');
-  await p.locator('#agentes-todos').click();
-  await p.waitForFunction(() => !document.querySelector('#agentes-todos[aria-checked=true]'));
-  assert.deepEqual(posts[2], { pessoa: 'ana', agentes: ['financas', 'vendas'] });
+  assert.equal(await p.locator('#agentes-pessoa [role=switch][aria-checked=true]').count(), 2);
+  // Com "Todos" ligado, tocar num personagem tira só ele.
+  await financas.click();
+  await p.waitForSelector('#agentes-todos[aria-checked=false]');
+  assert.deepEqual(posts[2], { pessoa: 'ana', agentes: ['vendas'] });
   await p.goto(p.url().replace('ana', 'gustavo'));
-  await p.waitForSelector('#agentes-pessoa');
-  assert.equal(await p.locator('#agentes-pessoa .troca').count(), 0);
-  assert.match(await p.locator('#agentes-pessoa').textContent(), /Todos os agentes/);
+  await p.waitForSelector('#agentes-pessoa .boneco');
+  assert.equal(await p.locator('#agentes-todos, #agentes-pessoa [role=switch]').count(), 0);
+  assert.match(await p.locator('#aba-lado').textContent(), /O dono usa todos os agentes/);
 });
 
 // O botão da casca (.editor-page) tem 44 px de altura mínima e fundo próprio no hover: a chave não pode herdar nenhum dos dois.
-test('Pessoas: as chaves de agente são interruptores de 44x26, a 1920 e a 390, e o hover não troca a cor', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Pessoas: "Todos os agentes" é um interruptor de 44x26, a 1920 e a 390, sem rolagem para o lado', { skip: !CHROME, timeout: 60000 }, async t => {
   for (const largura of [1920, 390]) {
     const { p } = await subir(t, { caminho: '/pessoas?pessoa=ana', ana: {}, largura, altura: 900 });
-    await p.waitForSelector('#agentes-pessoa .troca');
-    const caixas = await p.locator('#agentes-pessoa .troca').evaluateAll(l => l.map(e => { const r = e.getBoundingClientRect(); return [r.width, r.height]; }));
-    assert.equal(caixas.length, 3);
-    for (const c of caixas) assert.deepEqual(c, [44, 26], `chave a ${largura}: ${c}`);
+    await p.waitForSelector('#agentes-todos');
+    assert.deepEqual(await p.locator('#agentes-todos').evaluate(e => { const r = e.getBoundingClientRect(); return [r.width, r.height]; }), [44, 26]);
     const fundo = () => p.locator('#agentes-todos').evaluate(e => getComputedStyle(e).backgroundColor);
-    const antes = await fundo();
-    await p.locator('#agentes-todos').hover();
-    assert.equal(await fundo(), antes, 'hover mantém a cor da chave desligada');
+    const antes = await fundo(); await p.locator('#agentes-todos').hover(); assert.equal(await fundo(), antes);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   }
+});
+
+test('Pessoas: as abas trocam o painel, as setas andam entre elas e o endereço guarda a escolhida', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/pessoas?pessoa=ana', ana: {} });
+  await p.waitForSelector('#agentes-pessoa .boneco');
+  await p.click('#aba-acesso');
+  assert.equal(await p.locator('#painel-acesso').isVisible(), true);
+  assert.equal(await p.locator('#painel-agentes').isVisible(), false);
+  assert.match(p.url(), /aba=acesso/);
+  await p.keyboard.press('ArrowRight');
+  assert.equal(await p.locator('#painel-atividade').isVisible(), true);
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'aba-atividade');
+});
+
+test('Pessoas: adicionar já com os agentes escolhidos grava pela mesma rota da ficha', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/pessoas?pessoa=ana', ana: {} });
+  await p.waitForSelector('#agentes-pessoa .boneco');
+  await p.click('#abrir-novo');
+  await p.fill('#novo-nome', 'Bia'); await p.fill('#novo-cel', '51 98000-1234');
+  await p.locator('#novo-agentes [data-agente=vendas]').click();
+  await p.locator('#novo [type=submit]').click();
+  await p.waitForFunction(() => !document.getElementById('novo-janela').open);
+  assert.deepEqual(posts.map(x => x.agentes), [['vendas']]);
+  assert.equal(posts[0].pessoa, 'bia');
 });
 
 test('Configurar: a linha da Ana aparece ligada, a do dono fica fixa e o link leva a /pessoas', { skip: !CHROME, timeout: 60000 }, async t => {

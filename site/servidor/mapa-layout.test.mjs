@@ -216,22 +216,18 @@ test('/mapa#pessoas: escolher uma pessoa mantém a ficha aberta depois da leitur
   assert.equal(await p.locator('#ficha.on').count(), 1);
 });
 
-test('Mapa sem barra de abas: Consumo, Saúde, Erros e Atividade seguem no menu do usuário e os endereços antigos abrem a seção', { skip: !CHROME, timeout: 90000 }, async t => {
+test('Mapa sem barra de abas: os endereços de Consumo, Saúde, Erros e Atividade abrem a seção; o menu leva a Ajustes', { skip: !CHROME, timeout: 90000 }, async t => {
   const p = await subir(t, { agentes: 3, largura: 1440, altura: 900 });
   assert.equal(await p.locator('#abas').count(), 0);
   assert.equal(await p.locator('nav[aria-label="Abas do painel"]').count(), 0);
   if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, 'mapa-1440.png') });
-  // Cada uma continua a um clique no menu do usuário (grupo "Acompanhar"), com o mesmo endereço de antes.
+  // O menu do dono ficou curto: as quatro seções saíram dele (vão para a página Ajustes).
   await p.locator('#eu-botao').click();
-  for (const [id, rotulo] of [['consumo', 'Consumo'], ['saude', 'Saúde'], ['erros', 'Erros'], ['atividade', 'Atividade']]) {
-    const link = p.locator(`#eu-menu .eu-grade a[data-s="${id}"]`);
-    assert.equal(await link.getAttribute('href'), '/mapa#' + id);
-    assert.match(await link.textContent(), new RegExp(rotulo));
-    assert.equal(await link.isVisible(), true, rotulo + ' visível no menu');
-  }
-  await p.locator('#eu-menu .eu-grade a[data-s="saude"]').click();
+  assert.equal(await p.locator('#eu-menu a[href="/ajustes"]').isVisible(), true);
+  assert.equal(await p.locator('#eu-menu a[href^="/mapa#"]').count(), 0);
+  await p.keyboard.press('Escape');
+  await p.goto(p.url().replace(/#.*$/, '') + '#saude'); await p.reload();
   await p.waitForSelector('#painel.on');
-  assert.equal(await p.locator('#secao-titulo').textContent(), 'Saúde');
   // Endereço direto (favorito antigo) abre a seção sem passar por nenhuma aba.
   for (const [id, titulo] of [['consumo', 'Consumo de hoje'], ['erros', 'Erros da semana'], ['atividade', 'Atividade recente'], ['saude', 'Saúde']]) {
     await p.goto(p.url().replace(/#.*$/, '') + '#' + id); await p.reload();

@@ -17,7 +17,7 @@ import { executorDe } from '../../ops/rotinas/evento.mjs';
 import { filaDe, pendentes, aprovar, recusar, mensagemDaProposta, linhasDoEvento, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
 import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/aprovacao/rotinas.mjs';
 import { descreverHorario, HORARIO_PERSONALIZADO, lerCrons, pastaDeEstado, removerCron } from '../../ops/aprovacao/crons.mjs';
-import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
+import { agentesDaPessoa, lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { agentesDoRegistro, dadosDosAjustes, gravarLimite, gravarQuemUsa, limitesDosAgentes } from './ajustes.mjs';
 import { definirQuemUsa, lerQuemUsa } from '../../ops/skills/quem-usa.mjs';
 import { gravarSilencio } from '../../ops/operacao/silencio.mjs';
@@ -527,6 +527,13 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
   // desktop o peça sem shell (claudeSemTerminal; claudeNoChat). O nome ficou: é o portão do Claude Code no Chat.
   const terminalLigado = () => claudeNoChat(lerCliente(raiz));
   // Contas do Claude Code: lido a cada pedido. Desligado, a rota dos limites não existe.
+  // O que o Meu perfil mostra além do nome e da foto. `telegram` só quando o canal vale para quem olha (o dono, ou o
+  // colaborador com várias pessoas no Telegram); o id nunca sai. `ajustes`: com a página Ajustes publicada, as
+  // preferências saem do perfil e ficam só lá.
+  const perfilExtra = (eu, registro) => ({
+    ...(!lerCliente(raiz).ocultar.includes('telegram') && (registro.dono === true || telegramMultipessoaLigado(raiz)) && { telegram: Number.isSafeInteger(registro.telegram?.id) && registro.telegram.id > 0 }),
+    ...(existsSync(resolve(PUBLICA, 'ajustes.html')) && { ajustes: true }),
+  });
   const contasClaudeLigado = () => moduloLigado('contasClaude', raiz);
   const contasComposio = criarContasComposio({ raiz, env: env ?? process.env, buscar: buscarContas, buscarMarcas, ligado: pessoasLigado });
   const atualizarContas = contasComposio.atualizar;
@@ -1015,7 +1022,17 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
             if (!eu) throw erro(503,'Nenhum dono cadastrado em config/pessoas.json.');
             const registro = lerPessoas(raiz)[eu] ?? {};
             resposta.setHeader('Cache-Control','no-store');
-            return json(200,{...lerPerfil(raiz,eu),...preferenciasDe(raiz,eu),idioma:idioma(),...(ehDono() && {fuso:fusoDe(raiz)}),papel:registro.dono === true ? 'dono' : 'colaborador',temSenha:Object.hasOwn(lerSenhas(raiz),eu),minSenha:MIN_SENHA,...(contasClaudeLigado() && ehDono() && {contasClaude:{padrao:lerContas(raiz).padrao,contas:await claudeCode.contas()}}),...(vozLigada() && ehDono() && {voz:{ajustes:lerVozDoCliente(raiz) ?? normalizarVoz(AJUSTES_PADRAO),opcoes:opcoesDaVoz()}}),csrf});
+            return json(200,{...lerPerfil(raiz,eu),...preferenciasDe(raiz,eu),idioma:idioma(),...(ehDono() && {fuso:fusoDe(raiz)}),papel:registro.dono === true ? 'dono' : 'colaborador',...perfilExtra(eu,registro),temSenha:Object.hasOwn(lerSenhas(raiz),eu),minSenha:MIN_SENHA,...(contasClaudeLigado() && ehDono() && {contasClaude:{padrao:lerContas(raiz).padrao,contas:await claudeCode.contas()}}),...(vozLigada() && ehDono() && {voz:{ajustes:lerVozDoCliente(raiz) ?? normalizarVoz(AJUSTES_PADRAO),opcoes:opcoesDaVoz()}}),csrf});
+          }
+          // "Sua semana": só as conversas de quem está na sessão, e só dos agentes que a pessoa ainda usa.
+          if (caminho === '/api/perfil/semana') {
+            const eu = sessaoAtual.pessoa ?? estadoDoAgente().dono;
+            if (!eu) throw erro(503,'Nenhum dono cadastrado em config/pessoas.json.');
+            let linhas;
+            try { linhas = await conversas.semana(eu,agora() - 7 * 864e5); } catch { throw erro(503,'A semana não está disponível agora.'); }
+            const registro = lerAgentes(raiz), meus = new Set(['revy',...agentesDaPessoa(lerPessoas(raiz)[eu],registro)]);
+            resposta.setHeader('Cache-Control','no-store');
+            return json(200,{agentes:linhas.filter(l => meus.has(l.agente) && registro[l.agente]).map(l => ({ id:l.agente, nome:registro[l.agente].nome, personagem:registro[l.agente].personagem, conversas:l.conversas, ultima:l.ultima }))});
           }
           // O que o agente sabe do dono (USER.md, MEMORY.md): só o dono lê.
           if (caminho === '/api/perfil/memoria') {

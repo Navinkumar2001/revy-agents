@@ -13,29 +13,21 @@
 <div class="sb-pe">
 <div class="sb-atualizar" id="sb-atualizar" data-versao="" role="status" hidden><span class="sb-atualizar-texto"></span><button type="button" class="sb-atualizar-botao"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/></svg><span></span></button></div>
 <div class="limites sb-limites" id="limites" aria-label="Limites das assinaturas" role="group" hidden></div>
+<div class="sb-cartao">
 <button type="button" class="sb-eu" id="eu-botao" data-s="eu" aria-haspopup="menu" aria-expanded="false" aria-controls="eu-menu"><span class="eu-av" id="eu-av" aria-hidden="true"></span><span class="sb-eu-nome"><b class="eu-nome" id="eu-nome">Você</b><small id="eu-papel"></small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 9 4-4 4 4M8 15l4 4 4-4"/></svg></button>
+<button type="button" class="sb-tema" data-tema><svg class="so-claro" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg><svg class="so-escuro" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg><span class="visually-hidden so-claro">Tema escuro</span><span class="visually-hidden so-escuro">Tema claro</span></button>
+</div>
 </div>
 </aside>
 <div class="sb-fundo" id="sb-fundo"></div>
 <button type="button" class="sb-abrir" id="sb-abrir" aria-controls="sb" aria-expanded="false" aria-label="Abrir o menu" title="Abrir o menu"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
-<div class="eu-menu grande vidro" id="eu-menu" role="menu" aria-labelledby="eu-botao" hidden>
-<div class="eu-quem"><span class="eu-av" aria-hidden="true"></span><span><b id="eu-menu-nome">Você</b><small id="eu-menu-papel"></small></span></div>
+<div class="eu-menu vidro" id="eu-menu" role="menu" aria-labelledby="eu-botao" hidden>
 <a role="menuitem" href="/perfil" data-s="perfil"><svg viewBox="0 0 24 24" aria-hidden="true"><circle data-m="pula" cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Meu perfil</a>
 <a role="menuitem" href="/pessoas" data-s="pessoas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle data-m="pula" cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m3 9v-2a6 6 0 0 0-3-5"/></svg>Pessoas</a>
 <a role="menuitem" href="/memoria" data-s="memoria" data-dono hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6Z"/><path data-m="lombada" d="M6 3v18"/><path data-m="traca" pathLength="1" d="M10 8h5M10 12h5"/></svg>Memória</a>
-<button type="button" role="menuitem" data-tema><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path data-m="volta" d="M12 4v16m0-12h4m-4 4h6m-6 4h4"/></svg><span class="so-escuro">Tema claro</span><span class="so-claro">Tema escuro</span></button>
-<div class="eu-grupo">O que os agentes fazem</div>
-<a href="/mapa#skills" data-s="skills"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-m="gira-90" d="m12 3 8 9-8 9-8-9Z"/></svg>Skills</a>
-<a href="/projetos" data-s="projetos"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-m="inclina" d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>Projetos</a>
-<div class="eu-grupo">Acompanhar</div>
-<div class="eu-grade">
-<a href="/mapa#consumo" data-s="consumo"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-m="cresce" d="M4 20V10"/><path data-m="cresce" data-d="1" d="M9 20V4"/><path data-m="cresce" data-d="2" d="M14 20v-7"/><path data-m="cresce" data-d="3" d="M19 20v-4"/></svg>Consumo</a>
-<a href="/mapa#saude" data-s="saude"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-m="traca" pathLength="1" d="M3 12h4l2-5 4 10 2-5h6"/></svg>Saúde<i class="eu-ok" id="eu-saude" hidden></i></a>
-<a href="/mapa#erros" data-s="erros"><svg viewBox="0 0 24 24" aria-hidden="true"><g data-m="treme"><path d="M12 3 2 20h20Z"/><path d="M12 10v4m0 3h.01"/></g></svg>Erros<span class="eu-n" id="eu-erros" hidden></span></a>
-<a href="/mapa#atividade" data-s="atividade"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path data-m="volta" d="M12 7v5l3 2"/></svg>Atividade</a>
-</div>
-<div class="eu-grupo">Avançado</div>
-<a href="/configuracoes" data-s="configuracoes" data-dono hidden><svg viewBox="0 0 24 24" aria-hidden="true"><g data-m="gira"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></g></svg>Configurações</a>
+<a role="menuitem" href="/projetos" data-s="projetos"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-m="inclina" d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>Projetos</a>
+<a role="menuitem" href="/ajustes" data-s="ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle data-m="pula" cx="15.5" cy="7" r="2.5"/><circle data-m="pula" cx="8.5" cy="17" r="2.5"/></svg>Ajustes</a>
+<a href="/configuracoes" data-s="configuracoes" data-dono hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path data-m="empurra" d="M9 3v5m6-5v5M6 8h12v3a6 6 0 0 1-12 0ZM12 17v4"/></svg>Configuração</a>
 <a href="/vps" data-s="tela" data-dono hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect data-m="pula" x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/></svg>Tela</a>
 <a href="/mapa?fila" data-s="fila" data-fila hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path data-m="afunda" d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 5h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Z"/></svg>Propostas</a>
 <hr>

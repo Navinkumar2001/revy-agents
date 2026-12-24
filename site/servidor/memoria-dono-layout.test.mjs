@@ -73,12 +73,13 @@ test('colaborador: a página recusa, o menu não tem Memória e o perfil não pe
   assert.ok(!pedidos.some((x) => x.includes('/api/perfil/memoria')));
 });
 
-test('o perfil não mostra mais a memória, nem para o dono', sem, async (t) => {
-  const { p, pedidos } = await abrir(t, { rota: '/perfil' });
-  await p.waitForTimeout(600);
+test('o perfil não mostra mais a memória inteira: só o resumo "Sobre você", com o caminho para ela', sem, async (t) => {
+  const { p } = await abrir(t, { rota: '/perfil' });
+  await p.locator('#sobre-bloco:not([hidden])').waitFor();
   assert.equal(await p.locator('#mem').count(), 0);
   assert.doesNotMatch(await p.locator('main').innerText(), /O que sei de você/);
-  assert.ok(!pedidos.some((x) => x.includes('/api/perfil/memoria')));
+  assert.equal(await p.locator('#sobre-bloco a[href="/memoria"]').count(), 1);
+  assert.ok(await p.locator('#sobre-lista li').count() <= 3);
 });
 
 for (const largura of [1440, 390]) {

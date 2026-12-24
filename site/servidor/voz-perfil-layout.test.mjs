@@ -155,8 +155,10 @@ test('perfil: sucesso vira aviso (toast) com role=status; erro e "Enviando" fica
   await p.locator('.toast').waitFor();
   assert.equal(await p.locator('.toast').textContent(), 'Nome salvo.');
   assert.equal(await p.locator('#cracha-msg').innerText(), '');
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
+  const png = Buffer.from(await p.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 8; return c.toDataURL().split(',')[1]; }), 'base64'); // o enquadrar decodifica: precisa ser imagem de verdade
   await p.locator('#p-foto').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
+  // A foto passa pelo enquadrar; só o quadrado recortado sobe.
+  await p.locator('#enquadrar[open] #enq-salvar').click();
   await p.waitForFunction(() => document.querySelector('.toast')?.textContent === 'Foto trocada.');
   assert.equal(await p.locator('#cracha-msg').innerText(), '');
   await p.locator('#tirar-foto').click();
@@ -223,7 +225,7 @@ test('avisos no celular: ativar que falha diz isso e deixa o botão para tentar 
 test('Idioma: é a primeira preferência, e trocar deixa o painel em inglês', sem, async (t) => {
   const { p } = await abrir(t, { voz: VOZ });
   await p.locator('#voz-bloco').waitFor();
-  assert.deepEqual(await p.locator('main h3').allTextContents(), ['Idioma', 'Fuso horário', 'Avisos no celular', 'Sons', 'Conversa por voz', 'Detalhes técnicos', 'Senha do painel']);
+  assert.deepEqual(await p.locator('main h3').allTextContents(), ['Idioma', 'Fuso horário', 'Avisos no celular', 'Sons', 'Conversa por voz', 'Detalhes técnicos']);
   await p.selectOption('#idioma', 'en');
   await p.locator('h2', { hasText: 'Preferences' }).waitFor();
   assert.equal(await p.locator('#idioma').inputValue(), 'en');

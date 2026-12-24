@@ -54,6 +54,17 @@ export function previa(texto) {
 
 // A última mensagem de cada agente da pessoa (da conversa não oculta mais recente que tenha mensagem), numa consulta só.
 // A Revy é o agente null do banco. Devolve { [agente]: { quando, texto, minha } }; nada mais da conversa sai.
+// "Sua semana" no Meu perfil: por agente (null é a Revy), quantas conversas da pessoa tiveram movimento desde `desde` e o
+// título da mais nova.
+export async function semana(banco, pessoa, desde) {
+  const { rows } = await banco.consultar(
+    `select agente, count(*)::int as conversas, (array_agg(titulo order by atualizada desc))[1] as ultima, max(atualizada) as quando
+     from conversas where pessoa = $1 and not oculta and atualizada >= $2 group by agente order by max(atualizada) desc`,
+    [pessoa, new Date(desde)],
+  );
+  return rows.map((r) => ({ agente: r.agente ?? "revy", conversas: r.conversas, ultima: r.ultima ?? "" }));
+}
+
 export async function ultimasPorAgente(banco, pessoa) {
   const { rows } = await banco.consultar(
     `select distinct on (coalesce(c.agente, 'revy')) coalesce(c.agente, 'revy') as agente, c.atualizada, m.papel, left(m.texto, 1000) as texto
@@ -259,6 +270,7 @@ export function criarConversas(abrirBanco) {
     salvar: async (pessoa, entrada) => salvar(await abrirBanco(), pessoa, entrada),
     registrar: async (pessoa, entrada, opcoes) => registrar(await abrirBanco(), pessoa, entrada, opcoes),
     ultimasPorAgente: async (pessoa) => ultimasPorAgente(await abrirBanco(), pessoa),
+    semana: async (pessoa, desde) => semana(await abrirBanco(), pessoa, desde),
     ocultar: async (pessoa, ids) => ocultar(await abrirBanco(), pessoa, ids),
     renomear: async (pessoa, id, titulo, opcoes) => renomear(await abrirBanco(), pessoa, id, titulo, opcoes),
     daPessoa: async (id, pessoa) => daPessoa(await abrirBanco(), id, pessoa),

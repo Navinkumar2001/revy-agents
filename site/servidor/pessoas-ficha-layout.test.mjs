@@ -33,7 +33,7 @@ const USO = [
   { tipo: 'tool', alvo: 'brain__ler', modo: 'leitura', resultado: 'ok', quando: iso('03', '12:00') },
 ];
 
-async function subir(t, { env = {}, largura = 1440, tema, pessoa = 'ana', aprovacoes, pessoas } = {}) {
+async function subir(t, { env = {}, largura = 1440, tema, pessoa = 'ana', aba = 'acesso', aprovacoes, pessoas } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'pessoas-ficha-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));
@@ -63,7 +63,7 @@ async function subir(t, { env = {}, largura = 1440, tema, pessoa = 'ana', aprova
   await Promise.all([page.waitForURL(url + '/'), page.click('button[type=submit]')]);
   const csrf = (await (await page.request.get(url + '/api/agente')).json()).csrf;
   await page.request.post(url + '/api/composio/atualizar', { headers: { 'x-painel-csrf': csrf }, data: {} });
-  await page.goto(`${url}/pessoas?pessoa=${pessoa}`);
+  await page.goto(`${url}/pessoas?pessoa=${pessoa}&aba=${aba}`);
   await page.waitForSelector('#ficha:not([hidden]) #ficha-nome:not(:empty)');
   page.raiz = raiz;
   return page;
@@ -114,7 +114,7 @@ test('colaborador: sem a lista de contas do escritório', { skip: !CHROME, timeo
 });
 
 test('o registro de uso: por dia, recolhido, com as seguidas juntas e o detalhe na linha', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, { pessoa: 'ana' });
+  const p = await subir(t, { pessoa: 'ana', aba: 'atividade' });
   const linhas = p.locator('#uso .uso-linha');
   assert.match(await linhas.nth(1).innerText(), /Fez algo em \S+ · agiu sozinho/);
   assert.equal(await linhas.nth(1).locator('.uso-destino').textContent(), 'maria@x.com · Pessoal');
@@ -149,12 +149,16 @@ test('o registro de uso: por dia, recolhido, com as seguidas juntas e o detalhe 
 test('celular de 390 px: a ficha não rola para o lado, com contas e registro abertos', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { largura: 390, pessoa: 'chefe' });
   await p.locator('#contas-pessoa .linha-conta').first().waitFor();
+  const medir = () => p.evaluate(() => ({ rolagem: document.documentElement.scrollWidth, largura: document.documentElement.clientWidth }));
+  const acesso = await medir();
+  assert.ok(acesso.rolagem <= acesso.largura, `acesso: scrollWidth ${acesso.rolagem} > ${acesso.largura}`);
+  await p.click('#aba-atividade');
   await p.locator('#uso .uso-linha').first().waitFor();
   await p.locator('#uso-mais').click();
   for (const s of await p.locator('#uso .uso-linha summary').all()) await s.click();
   const { rolagem, largura } = await p.evaluate(() => ({ rolagem: document.documentElement.scrollWidth, largura: document.documentElement.clientWidth }));
   assert.ok(rolagem <= largura, `scrollWidth ${rolagem} > ${largura}`);
-  const fora = await p.evaluate(() => [...document.querySelectorAll('.ficha *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest('.elenco')).map(e => e.tagName + '.' + e.className).slice(0, 5));
+  const fora = await p.evaluate(() => [...document.querySelectorAll('.ficha *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 ).map(e => e.tagName + '.' + e.className).slice(0, 5));
   assert.deepEqual(fora, []);
 });
 
@@ -250,7 +254,7 @@ test('colaborador com "agir sem aprovação": a ficha lista, só para ler, o que
   const a = await avaliarChamada(aprovacoes, { entrada: 'ana', pessoas, agentes: {}, chamada: { chave: 'k1', sessao: 's', ...envio('A') } }, agora - 120_000);
   await decidir(aprovacoes, { id: a.aprovacao.id, pessoa: 'ana', decisao: 'aceitar' }, agora - 110_000);
   await avaliarChamada(aprovacoes, { entrada: 'ana', pessoas, agentes: {}, chamada: { chave: 'k2', sessao: 's', ...envio('B') } }, agora - 60_000);
-  const p = await subir(t, { pessoa: 'ana', aprovacoes, pessoas });
+  const p = await subir(t, { pessoa: 'ana', aba: 'atividade', aprovacoes, pessoas });
   const linhas = p.locator('#sozinha-lista .pedido');
   await linhas.first().waitFor();
   assert.equal(await linhas.count(), 2);
@@ -258,6 +262,18 @@ test('colaborador com "agir sem aprovação": a ficha lista, só para ler, o que
   assert.match(await linhas.first().textContent(), /pela Revy/);
   assert.equal(await p.locator('#sozinha button:not(#sozinha-atualizar)').count(), 0, 'só leitura: sem Aceitar nem Recusar');
   assert.match(await p.locator('#agir-explica').textContent(), /scripts que rodam um programa no computador onde a Revy está/);
-  const dono = await subir(t, { pessoa: 'chefe', aprovacoes, pessoas });
+  const dono = await subir(t, { pessoa: 'chefe', aba: 'atividade', aprovacoes, pessoas });
   assert.equal(await dono.locator('#sozinha').isVisible(), false);
+});
+
+test('Atividade: a linha começa com o rosto do agente, na cor dele, e o selo diz o tipo; sem agente anotado, fica a marca do app', { skip: !CHROME, timeout: 60000 }, async t => {
+  USO.unshift({ tipo: 'tool', alvo: 'composio__GMAIL_SEND_EMAIL', modo: 'escrita', resultado: 'ok', agente: 'revy', quando: iso('10', '14:50') });
+  t.after(() => { USO.shift(); });
+  const p = await subir(t, { pessoa: 'ana', aba: 'atividade' });
+  const linhas = p.locator('#uso .uso-linha');
+  await linhas.first().waitFor();
+  assert.equal(await linhas.first().locator('.rosto.tom-revy img').getAttribute('src'), '/personagens/revy-rosto.png');
+  assert.equal(await linhas.first().locator('.tipo-escrita').count(), 1);
+  assert.match(await linhas.first().textContent(), /Fez algo em Gmail/);
+  assert.equal(await linhas.nth(1).locator('.brand-chip').count(), 1);
 });

@@ -904,4 +904,6 @@ export default {
   "_Enviado para `{0}` ({1})._": "_Pushed to `{0}` ({1})._",
   "_PR rascunho: {0}_": "_Draft PR: {0}_",
   "Pergunta: {0}: {1}": "Question: {0}: {1}",
+  "Escolha um personagem da lista.": "Choose a character from the list.",
+  "A semana não está disponível agora.": "Your week isn’t available right now.",
 };

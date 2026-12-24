@@ -4,7 +4,7 @@
 import { agentesDaPessoa, definirAgentesDaPessoa, definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, registrar, sincronizar } from '../../ops/pessoas/pessoa.mjs';
 import { slugDaPessoa, variavelDoToken } from '../../ops/pessoas/pessoa-base.mjs';
 import { definirVariavel, lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
-import { fotoDe, nomeDe, salvarNome } from './perfil.mjs';
+import { fotoDe, nomeDe, preferenciasDe, salvarNome } from './perfil.mjs';
 import { hojeEmSaoPaulo, vigente } from '../../ops/aprovacao/permissoes.mjs';
 import { lerIntegracoesAtivas } from '../../ops/conexoes/integracoes.mjs';
 import { erro } from './skills.mjs';
@@ -40,6 +40,7 @@ const daPessoa = (raiz, id, perfil, agora, registro) => ({
   id,
   nome: nomeDe(raiz, id),
   foto: Boolean(fotoDe(raiz, id)),
+  companheiro: preferenciasDe(raiz, id).companheiro ?? 'revy',
   papel: perfil.dono === true ? 'dono' : 'colaborador',
   desenvolvedor: perfil.desenvolvedor === true,
   timesheet: perfil.timesheet?.usuario ? { usuario: perfil.timesheet.usuario } : null,
