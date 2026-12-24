@@ -24,7 +24,7 @@ const APP_PRONTO = () => {
 };
 
 async function subir(t, { viewport = { width: 1280, height: 900 }, antes } = {}) {
-  const raiz = await mkdtemp(join(tmpdir(), 'pilula-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'pilula-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');

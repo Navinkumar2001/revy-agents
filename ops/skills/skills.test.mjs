@@ -260,7 +260,7 @@ test("marca velha volta a disparar e gateway desligado não dispara", () => {
 
 test("anotarLog: skill do motor grava o LOGS.md no workspace", (t) => {
   const r = mkdtempSync(join(tmpdir(), "log-motor-")); const pasta = mkdtempSync(join(tmpdir(), "motor-skills-"));
-  t.after(() => { rmSync(r, { recursive: true, force: true }); rmSync(pasta, { recursive: true, force: true }); });
+  t.after(() => { rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); });
   mkdirSync(join(pasta, "lint"), { recursive: true }); writeFileSync(join(pasta, "lint", "SKILL.md"), "---\nname: lint\n---\n");
   usarSkillsDoMotor(r, pasta);
   assert.equal(anotarLog(r, { pessoa: "ana", skill: "lint", texto: "rodou", agora: Date.parse("2026-12-06T12:00:00Z") }), "Skills/lint/LOGS.md");
@@ -271,7 +271,7 @@ test("anotarLog: skill do motor grava o LOGS.md no workspace", (t) => {
 
 test("anotarLog: o limite do dia conta só as linhas de quem anota, não as que citam a pessoa", (t) => {
   const r = mkdtempSync(join(tmpdir(), "log-autor-"));
-  t.after(() => rmSync(r, { recursive: true, force: true }));
+  t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(r, "Skills", "demo"), { recursive: true });
   writeFileSync(join(r, "Skills", "demo", "SKILL.md"), "---\nname: demo\n---\n");
   const agora = Date.parse("2026-12-06T15:00:00Z"); // 12:00 em São Paulo

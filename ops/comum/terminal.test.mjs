@@ -48,7 +48,7 @@ test("a CLI sai com 2 sem terminal e 1 para erro comum", async () => {
     assert.equal(SAIDA_CANCELADO, 130);
     assert.equal(roda("definir", "ana").status, 2);
     assert.equal(roda("definir", "zed").status, 1);
-  } finally { rmSync(r, { recursive: true, force: true }); }
+  } finally { rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });
 
 test("devolve o terminal ao normal e solta os ouvintes depois de Enter e de Ctrl-C", async () => {

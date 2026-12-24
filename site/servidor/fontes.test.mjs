@@ -82,7 +82,7 @@ test('fontes: dono, CSRF, busca oficial, login OAuth, resumo e confirmação', a
 });
 
 test('fontes: sem MCP oficial, cai na Composio e devolve o endereço de login dela', async t => {
-  const raiz = await mkdtemp(join(tmpdir(), 'fontes-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  const raiz = await mkdtemp(join(tmpdir(), 'fontes-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } })); await writeFile(join(raiz, '.env'), '');
   await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, tools: ['GMAIL_FETCH_EMAILS'] } }));
   const rede2 = async (url, o = {}) => {
@@ -106,7 +106,7 @@ test('fontes: sem MCP oficial, cai na Composio e devolve o endereço de login de
 });
 
 test('fontes: registro fora do ar, a Composio em paralelo responde no lugar', async t => {
-  const raiz = await mkdtemp(join(tmpdir(), 'fontes-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  const raiz = await mkdtemp(join(tmpdir(), 'fontes-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } })); await writeFile(join(raiz, '.env'), '');
   await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, tools: ['GMAIL_FETCH_EMAILS'] } }));
   const rede2 = async (url, o = {}) => {
@@ -131,7 +131,7 @@ test('fontes: registro fora do ar, a Composio em paralelo responde no lugar', as
 
 // Busca com dois catálogos falsos: a Composio responde pelo endereço fake; o registro, pelo endereço do registro. Conta o que foi chamado.
 async function subirBusca(t, { integracoes, env, chamadas, naComposio }) {
-  const raiz = await mkdtemp(join(tmpdir(), 'fontes-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  const raiz = await mkdtemp(join(tmpdir(), 'fontes-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } })); await writeFile(join(raiz, '.env'), '');
   await writeFile(arquivoIntegracoes(raiz), JSON.stringify(integracoes));
   const rede3 = async (url, o = {}) => {
@@ -187,7 +187,7 @@ test('humanizarTool: título do app ou nome em frase', () => {
 });
 
 test('fontes/remover: só oauth, só o dono com CSRF, tira só essa entrada e os arquivos, revoga se der', async t => {
-  const raiz = await mkdtemp(join(tmpdir(), 'rem-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'rem-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, relativo.conexoes), { recursive: true }); await mkdir(join(raiz, 'estado/marcas/fontes'), { recursive: true });
   const oauth = u => ({ ativa: true, login: 'oauth', nome: 'X', url: u, tools: ['a'] });
   const outras = { composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', tools: ['GMAIL_FETCH_EMAILS'] }, linear: oauth('https://mcp.linear.app/mcp'), notion: oauth('https://mcp.notion.com/mcp') };
@@ -222,7 +222,7 @@ test('fontes/remover: só oauth, só o dono com CSRF, tira só essa entrada e os
 });
 
 test('fontes/remover composio e integracao: lista, remove só o toolkit, recusa mantém, núcleo rejeitado, dono+CSRF', async t => {
-  const raiz = await mkdtemp(join(tmpdir(), 'remc-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'remc-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   const integ = { composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', tools: ['GMAIL_FETCH_EMAILS'] }, plaud: { ativa: true, url: '${PLAUD_MCP_URL}', tools: ['a'] } };
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } })); await writeFile(arquivoIntegracoes(raiz), JSON.stringify(integ, null, 2) + '\n'); await writeFile(join(raiz, '.env'), '');
@@ -277,7 +277,7 @@ test('fontes/remover composio e integracao: lista, remove só o toolkit, recusa 
 });
 
 test('fontes/navegador: fonte fixa do dono, token colado fica fora do git por perfil, troca e remoção', async t => {
-  const raiz = await mkdtemp(join(tmpdir(), 'nav-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  const raiz = await mkdtemp(join(tmpdir(), 'nav-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: {}, gustavo: { dono: true } })); await writeFile(arquivoIntegracoes(raiz), '{}'); await writeFile(join(raiz, '.env'), '');
   const { criarServidor } = await import('./server.mjs');
   const religou = []; let falhar = false;
@@ -321,7 +321,7 @@ test('fontes/navegador: fonte fixa do dono, token colado fica fora do git por pe
 
 test('fontes/navegador: token só no .env aparece como configurado, sem remoção pelo painel; sem dono, não há fonte', async t => {
   const { snapshot } = await import('./estado.mjs');
-  const raiz = await mkdtemp(join(tmpdir(), 'nav-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  const raiz = await mkdtemp(join(tmpdir(), 'nav-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true } }));
   const f = (await snapshot({ raiz, agora, buscar: saude, ambiente: { PLAYWRIGHT_MCP_EXTENSION_TOKEN: 'do-env-123' } })).conexoes.find(c => c.id === 'navegador');
   assert.deepEqual([f.estado, !!f.removivel], ['configurado', false]); assert.match(f.nota, /instalação/); assert.doesNotMatch(f.nota, /token|\.env/);
@@ -331,7 +331,7 @@ test('fontes/navegador: token só no .env aparece como configurado, sem remoçã
 
 test('fontes/navegador: diz quando o token foi salvo e se o gateway já subiu com ele', async t => {
   const raiz = await mkdtemp(join(tmpdir(), 'nav-')), oc = await mkdtemp(join(tmpdir(), 'oc-'));
-  t.after(() => Promise.all([rm(raiz, { recursive: true, force: true }), rm(oc, { recursive: true, force: true })]));
+  t.after(() => Promise.all([rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }), rm(oc, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })]));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, relativo.conexoes), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true } })); await writeFile(arquivoIntegracoes(raiz), '{}');
   const { snapshot } = await import('./estado.mjs');
@@ -372,7 +372,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { criarFontes } from './fontes.mjs';
 import { lerDonas } from '../../ops/conexoes/composio-donas.mjs';
 async function fontesComposio(t, { ligado, recusa = false, estragar = false }) {
-  const raiz = await mkdtemp(join(tmpdir(), 'fcc-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'fcc-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', tools: ['GMAIL_FETCH_EMAILS'] } }));
   if (ligado) await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));

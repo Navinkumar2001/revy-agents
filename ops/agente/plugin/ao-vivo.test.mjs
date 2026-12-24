@@ -20,7 +20,7 @@ const PASSOS = pathToFileURL(join(raizDoMotor(), "ops", "agente", "passos.mjs"))
 // ["cru", runId, pedaço]: o pedaço cru que o stream remendado do modelo entrega (TEXTO_CRU). ["dormir", ms] espera.
 function rodar(t, roteiro) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-ao-vivo-"));
-  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const p of ["config", "estado", "estado-perfil"]) mkdirSync(join(ws, p), { recursive: true });
   writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: {} }));
   writeFileSync(join(ws, "config", "pessoas.json"), "{}");

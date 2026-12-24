@@ -24,7 +24,7 @@ const TOKEN_FALSO = "gh" + "p_" + "a1B2".repeat(9);
 
 // Testes antigos: sem skill do motor. Os da peça 8 trocam pela pasta deles (motorDeSkills).
 const SEM_SKILLS_DO_MOTOR = mkdtempSync(join(tmpdir(), "sem-skills-motor-"));
-after(() => rmSync(SEM_SKILLS_DO_MOTOR, { recursive: true, force: true }));
+after(() => rmSync(SEM_SKILLS_DO_MOTOR, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
 
 function raiz(extra = {}) {
   const r = mkdtempSync(join(tmpdir(), "brain-")); mkdirSync(join(r, "config"), { recursive: true }); mkdirSync(join(r, "estado"), { recursive: true });
@@ -1083,7 +1083,7 @@ test("aprovar cron cujo projeto sumiu falha e a proposta continua pendente", asy
   writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { dono: true } }));
   projetoDeTeste(r);
   const p = await proporCron(r, { ...CRON, projeto: "obra-alfa" });
-  rmSync(join(r, "Projects", "obra-alfa"), { recursive: true });
+  rmSync(join(r, "Projects", "obra-alfa"), { recursive: true, maxRetries: 9, retryDelay: 50 });
   await assert.rejects(async () => aprovar(r, p.id, { por: "dono", agora: T0 + 5 }), /projeto não encontrado/);
   assert.equal(filaDe(r).linhas.get(p.id).estado, "pendente");
   assert.equal(existsSync(arquivoCrons(r)), false);
@@ -1668,7 +1668,7 @@ test("MCP: falha de leitura responde sem confirmar e preserva conexão", async (
     const res = await s.chamar("registrar_falha", { frase: "informação ausente" });
     assert.match(res.texto, /Não consegui consultar o registro; não anotei/);
     assert.deepEqual((await s.pedir("ping")).result, {});
-  } finally { s.fechar(); rmSync(r, { recursive: true, force: true }); }
+  } finally { s.fechar(); rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });
 
 test("MCP: leitura funciona mas append falha, sem confirmar e preservando conexão", { skip: process.getuid?.() === 0 ? "root ignora permissões de escrita" : false }, async () => {
@@ -1687,7 +1687,7 @@ test("MCP: leitura funciona mas append falha, sem confirmar e preservando conex�
   } finally {
     s.fechar();
     chmodSync(arquivo, 0o644);
-    rmSync(r, { recursive: true, force: true });
+    rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
   }
 });
  test("MCP: frase arbitrária persiste somente categoria fixa", async () => {
@@ -2825,7 +2825,7 @@ test("peça 8: o mesmo na listagem sem skill do motor visível (ramo sem união)
 });
 
 test("peça 8: workspace sem Skills/ mostra a pasta na raiz quando o motor traz skill", (t) => {
-  const r = raiz(); rmSync(join(r, "Skills"), { recursive: true, force: true }); motorDeSkills(t, r);
+  const r = raiz(); rmSync(join(r, "Skills"), { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); motorDeSkills(t, r);
   assert.match(listar(r, "ana", ""), /^Skills\/$/m);
   assert.equal(listar(r, "ana", "Skills"), "lint");
 });

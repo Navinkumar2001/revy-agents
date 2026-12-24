@@ -23,7 +23,7 @@ exit 0
 
 function cenario(t, { imagem = PUBLICADA, baixada = "nova", parada = "", falha = "", saude = "healthy", idioma = "pt" } = {}) {
   const base = mkdtempSync(join(tmpdir(), "atualizar-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const origem = join(base, "origem"), motor = join(base, "motor da pessoa"), bin = join(base, "bin"), anotado = join(base, "anotado");
   const env = { PATH: `${bin}:${process.env.PATH}`, HOME: base, GIT_CONFIG_NOSYSTEM: "1", ANOTADO: anotado, IMAGEM: imagem, BAIXADA: baixada, PARADA: parada, FALHA: falha, SAUDE: saude };
   const git = (cwd, ...args) => { const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, env, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); };

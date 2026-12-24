@@ -8,7 +8,7 @@ import { lerVozDoCliente, gravarVozNoCliente } from './voz-ajustes.mjs';
 import { AJUSTES_PADRAO } from './voz.mjs';
 
 async function raizCom(t, conteudo) {
-  const raiz = await mkdtemp(join(tmpdir(), 'voz-ajustes-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'voz-ajustes-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true });
   if (conteudo !== undefined) await writeFile(join(raiz, 'config', 'cliente.json'), typeof conteudo === 'string' ? conteudo : JSON.stringify(conteudo));
   return raiz;

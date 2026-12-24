@@ -1162,7 +1162,7 @@ test('entrouNaPadrao: diz o commit quando a branch do card está na main do orig
   git(origem, 'update-ref', 'refs/heads/main', head);
   assert.deepEqual(await cl.entrouNaPadrao({ conversa: CONVERSA }), { commit: head, main: 'main' });
   assert.equal(await cl.entrouNaPadrao({ conversa: '99999999-8a52-4b7e-9d3a-1c2b3a4d5e6f' }), null);
-  rmSync(origem, { recursive: true, force: true });
+  rmSync(origem, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
   await assert.rejects(cl.entrouNaPadrao({ conversa: CONVERSA }));
 });
 

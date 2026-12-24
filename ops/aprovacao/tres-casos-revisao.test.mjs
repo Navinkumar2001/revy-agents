@@ -33,7 +33,7 @@ test("G1: palavra comum que só parece ter um tema dentro passa em minúsculas",
   for (const n of lista("republicar desenhar_tela createfolder updatedescription sendmessage createpost keyboard_shortcut payload_echo createdocument addcomment secretaria_avisar marcarreuniao enviarrelatorio loadpage readaddress updatethread createheadset setaddress sendbroadcast postupload startprocess spreadupdate updateroadmap uploadimage bandwidthset turnkeysetup monkeypatch clearlynamed multipageexport tipografia keywordset createtooltip updatehistory setdisk createdevice launchsurvey criartarefa forwardmessage updatestatus appendrow")) assert.equal(casoQuePergunta(`loja__acao_${n}`, {}), null, n);
 });
 test("G1: o nome com a caixa certa volta da lista que o adaptador guarda, também cortado pelo OpenClaw", (t) => {
-  const raiz = mkdtempSync(join(tmpdir(), "dicas-")); t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  const raiz = mkdtempSync(join(tmpdir(), "dicas-")); t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const longo = `${"syncAllTheThings".repeat(3)}ThenWipeXyzItems`; // 64 no total: o fim do nome não chega ao gancho
   gravarDicas(raiz, "loja", [{ name: "zapQvtWipe", description: "x" }, { name: longo, description: "x" }]);
   const dica = dicaDaTool(raiz);

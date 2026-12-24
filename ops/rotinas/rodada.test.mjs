@@ -414,7 +414,7 @@ test("rotina de projeto: a nota do projeto entra e projeto arquivado falha o ite
   assert.ok(msgs[0].indexOf("Rotina do projeto") < msgs[0].indexOf("revisar"));
   writeFileSync(join(raiz, "Projects/obra-alfa/projeto.json"), "{");
   const { rmSync } = await import("node:fs");
-  rmSync(join(raiz, "Projects/obra-alfa"), { recursive: true });
+  rmSync(join(raiz, "Projects/obra-alfa"), { recursive: true, maxRetries: 9, retryDelay: 50 });
   const r = await rodarItensDoAgente({ raiz, ...base, fila, perguntar: async () => { msgs.push("x"); return "ok"; }, enviar: async () => {} });
   assert.equal(r.falhas[0].causa, "projeto não encontrado");
   assert.equal(msgs.length, 1);

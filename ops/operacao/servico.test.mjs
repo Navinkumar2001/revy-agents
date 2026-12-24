@@ -585,11 +585,11 @@ test("app de desktop: subir deixa o pedido na pasta que o app vigia, sem chamar 
   assert.equal(subir("whatsapp-pessoal", { raiz, plataforma: "win32", executar: n.executar, ambiente: { BRAIN_SUPERVISOR: "desktop" } }), true);
   assert.equal(n.chamadas.length, 0);
   assert.deepEqual(readdirSync(join(raiz, PEDIDOS_DO_APP)), ["whatsapp-pessoal"]);
-  rmSync(raiz, { recursive: true, force: true });
+  rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
 });
 
 const DOCKER = { BRAIN_SUPERVISOR: "docker" };
-const raizNoDocker = (t) => { const raiz = mkdtempSync(join(tmpdir(), "servico-docker-")); t.after(() => rmSync(raiz, { recursive: true, force: true })); return raiz; };
+const raizNoDocker = (t) => { const raiz = mkdtempSync(join(tmpdir(), "servico-docker-")); t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); return raiz; };
 
 test("no Docker, reiniciar deixa o pedido, espera o supervisor atender e nunca chama o systemctl", (t) => {
   const raiz = raizNoDocker(t), n = sistema(), pedido = join(raiz, PEDIDOS_DO_APP, "gateway.reiniciar");
@@ -615,7 +615,7 @@ test("no Docker, subir deixa o pedido para o supervisor", (t) => {
 
 test("rodar: o Caddy do container roda com o Caddyfile da imagem e o domínio do .env do workspace", (t) => {
   const r = mkdtempSync(join(tmpdir(), "servico-dominio-"));
-  t.after(() => rmSync(r, { recursive: true, force: true }));
+  t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(r, "config"), { recursive: true });
   execFileSync("git", ["init", "-q", r]);
   writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ local: true }));

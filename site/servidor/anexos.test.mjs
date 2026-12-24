@@ -37,7 +37,7 @@ test('nomeSeguro tira caminho, acento e extensão fora da lista', () => {
 });
 
 test('salvarAnexo: magic bytes, limite, sem sobrescrever', async t => {
- const raiz = await mkdtemp(join(tmpdir(), 'anexos-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+ const raiz = await mkdtemp(join(tmpdir(), 'anexos-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
  const dia = new Date('2026-10-18T12:00:00Z');
  const a = salvarAnexo(raiz, 'ana', { nome: 'foto.png', base64: b64(PNG) }, dia), b = salvarAnexo(raiz, 'ana', { nome: 'foto.png', base64: b64(PNG) }, dia);
  assert.equal(a.nome, 'recebido-2026-10-18-foto.png'); assert.equal(b.nome, 'recebido-2026-10-18-foto-2.png');
@@ -90,7 +90,7 @@ test('nome salvo nunca tem espaço nem parênteses (cabe no formato estrito do a
 });
 
 test('cota do dia: passou de 200 MB recebidos hoje, recusa; outro dia e outra pessoa seguem', async t => {
- const raiz = await mkdtemp(join(tmpdir(), 'anexos-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+ const raiz = await mkdtemp(join(tmpdir(), 'anexos-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
  const dia = new Date('2026-10-18T12:00:00Z');
  salvarAnexo(raiz, 'ana', { nome: 'foto.png', base64: b64(PNG) }, dia);
  // Um arquivo do dia que já ocupa quase toda a cota (truncate não escreve os bytes).
@@ -103,7 +103,7 @@ test('cota do dia: passou de 200 MB recebidos hoje, recusa; outro dia e outra pe
 
 // O agente criado (pessoa--agente) roda preso a privado/<pessoa>/agentes/<agente>/: a foto tem de estar lá, no caminho que a nota diz.
 async function montarAgente(t) {
- const raiz = await mkdtemp(join(tmpdir(), 'anexos-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+ const raiz = await mkdtemp(join(tmpdir(), 'anexos-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
  await mkdir(join(raiz, 'config'), { recursive: true }); await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
  const foto = salvarAnexo(raiz, 'ana', { nome: 'prato.png', base64: b64(PNG) }).nome, doc = salvarAnexo(raiz, 'ana', { nome: 'dieta.pdf', base64: b64(PDF) }).nome;
  return { raiz, foto, doc, doAgente: (id) => join(raiz, 'privado/ana/agentes', id, 'arquivos') };

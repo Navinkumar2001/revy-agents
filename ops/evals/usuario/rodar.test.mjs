@@ -55,7 +55,7 @@ test("Ctrl+C: apaga a pasta temporária, mata os filhos e sai com 130", async (t
   let saiu = null, filho;
   const fim = comFilhos(async (registrar, aoInterromper) => {
     filho = registrar(spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" }));
-    aoInterromper(() => rmSync(pasta, { recursive: true, force: true }));
+    aoInterromper(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
     await new Promise((ok) => setTimeout(ok, 150));
     process.emit("SIGINT");
     await new Promise((ok) => setTimeout(ok, 150));

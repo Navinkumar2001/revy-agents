@@ -186,7 +186,7 @@ test("tool sem frase própria: o nome dela vai no detalhe, antes do argumento", 
 });
 
 test("lerTurnoAtual: devolve os eventos desde o último inicio e a posição do fim, para retomar um turno depois do F5", (t) => {
-  const estado = mkdtempSync(join(tmpdir(), "passos-turno-")); t.after(() => rmSync(estado, { recursive: true, force: true }));
+  const estado = mkdtempSync(join(tmpdir(), "passos-turno-")); t.after(() => rmSync(estado, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   assert.deepEqual(lerTurnoAtual(estado, "s1"), { pos: 0, eventos: [] });
   registrarPasso(estado, "s1", { tipo: "inicio" }, { agora: 1 });
   registrarPasso(estado, "s1", { tipo: "passo", fase: "inicio", id: "a", rotulo: "velho" }, { agora: 2 });
@@ -202,7 +202,7 @@ test("lerTurnoAtual: devolve os eventos desde o último inicio e a posição do 
 });
 
 test("parcial: só o último fica guardado, sai no fim de cada leitura e some quando chega outro evento", (t) => {
-  const estado = mkdtempSync(join(tmpdir(), "passos-parcial-")); t.after(() => rmSync(estado, { recursive: true, force: true }));
+  const estado = mkdtempSync(join(tmpdir(), "passos-parcial-")); t.after(() => rmSync(estado, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   registrarPasso(estado, "s1", { tipo: "inicio" }, { agora: 1 });
   const marca = lerPassos(estado, "s1", -1).pos;
   registrarPasso(estado, "s1", { tipo: "parcial", texto: "Olá" }, { agora: 2 });
@@ -216,7 +216,7 @@ test("parcial: só o último fica guardado, sai no fim de cada leitura e some qu
 });
 
 test("parcial: resposta de 20 mil caracteres não passa de MAX_TEXTO nem faz o arquivo do turno passar de MAX_ARQUIVO; segredo sai mascarado", (t) => {
-  const estado = mkdtempSync(join(tmpdir(), "passos-parcial-")); t.after(() => rmSync(estado, { recursive: true, force: true }));
+  const estado = mkdtempSync(join(tmpdir(), "passos-parcial-")); t.after(() => rmSync(estado, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const segredo = "Zq9XkL2mNp7RvT4wYb8H";
   registrarPasso(estado, "s1", { tipo: "inicio" });
   let texto = segredo;
@@ -248,7 +248,7 @@ test("registrarPasso mascara e corta a linha Anotei", () => {
   try {
     registrarPasso(estado, "s1", { tipo: "passo", fase: "fim", anotei: "x".repeat(500) });
     assert.equal(lerPassos(estado, "s1", 0).eventos[0].anotei.length, 300);
-  } finally { rmSync(estado, { recursive: true, force: true }); }
+  } finally { rmSync(estado, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });
 
 test("ajudante no OpenClaw: abrir é 'Delegando uma parte' com o modelo na frente da tarefa", () => {
@@ -342,7 +342,7 @@ test("criarMedidor: cada volta do modelo com tempo e tokens; o resumo soma, cont
 });
 
 test("lerTurnos: os turnos acabados da conversa, cada um com os eventos do inicio ao fim, do mais velho ao mais novo", (t) => {
-  const estado = mkdtempSync(join(tmpdir(), "passos-turnos-")); t.after(() => rmSync(estado, { recursive: true, force: true }));
+  const estado = mkdtempSync(join(tmpdir(), "passos-turnos-")); t.after(() => rmSync(estado, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   assert.deepEqual(lerTurnos(estado, "s1"), []);
   registrarPasso(estado, "s1", { tipo: "inicio" }, { agora: 10 });
   registrarPasso(estado, "s1", { tipo: "etapa", etapa: "dev" }, { agora: 11 });
@@ -387,7 +387,7 @@ test("registrarPasso: o raciocínio ao vivo do parcial passa pela máscara de se
     registrarPasso(dir, "s1", { tipo: "parcial", texto: "", pensamento: "a chave é sk-zqteste1234567890abcdef" }, { segredos: ["sk-zqteste1234567890abcdef"] });
     const parcial = lerPassos(dir, "s1", 0).eventos.find((e) => e.tipo === "parcial");
     assert.ok(parcial && !parcial.pensamento.includes("sk-zqteste1234567890abcdef"), JSON.stringify(parcial));
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });
 
 // O turno de 21 dez 2026 no gateway: o envio barrado esperando o "sim" (e o tool_call que o envolve) voltava ok:false e o painel
@@ -443,7 +443,7 @@ test("perguntar_ao_agente: quando o chamado perguntou a outros, o caminho vai no
 });
 
 test("lerTurnoAtual: o turno curto depois de `mais` (resposta à mensagem do meio) volta junto do turno de antes", (t) => {
-  const estado = mkdtempSync(join(tmpdir(), "passos-mais-")); t.after(() => rmSync(estado, { recursive: true, force: true }));
+  const estado = mkdtempSync(join(tmpdir(), "passos-mais-")); t.after(() => rmSync(estado, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   registrarPasso(estado, "s1", { tipo: "inicio" }, { agora: 1 });
   registrarPasso(estado, "s1", { tipo: "lida", id: "m1" }, { agora: 2 });
   registrarPasso(estado, "s1", { tipo: "fim" }, { agora: 3 });

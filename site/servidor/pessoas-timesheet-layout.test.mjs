@@ -18,7 +18,7 @@ test.after(async () => { await navegador?.close(); });
 const AGORA = Date.parse('2026-11-11T15:00:00Z');
 
 async function subir(t, env) {
-  const raiz = await mkdtemp(join(tmpdir(), 'pessoas-timesheet-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'pessoas-timesheet-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true, numero: '+5551900000009' }, ana: { numero: '+5551900000001' } }));
   definirSenha(raiz, 'gustavo', 'senha-do-gustavo-123');

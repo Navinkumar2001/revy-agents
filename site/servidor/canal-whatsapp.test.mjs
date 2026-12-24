@@ -283,7 +283,7 @@ const itemDoMenu = (html, s) => { const m = html.match(new RegExp(`<a [^>]*data-
 
 // Painel com a configuração pedida: `modulos` no cliente.json e, com `numero`, a dona com número cadastrado.
 async function subirPainel(t, { modulos, numero, extras = {} }) {
-  const raiz = await mkdtemp(join(tmpdir(), 'canal-painel-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'canal-painel-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true, ...(numero ? { numero: '+5551900000001' } : {}) } }));
@@ -340,7 +340,7 @@ test('colaborador: com o predicado verdadeiro, página e API dão 403 e o gatewa
 test('a prospecção não muda: /whatsapp e /api/whatsapp/estado respondem como antes com o canal ligado', async (t) => {
   const prospeccao = { estado: async () => ({ whatsapp: 'conectado' }), qr: async () => null };
   const sob = async (modulos, numero) => {
-    const raiz = await mkdtemp(join(tmpdir(), 'canal-prosp-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+    const raiz = await mkdtemp(join(tmpdir(), 'canal-prosp-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
     await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
     await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos }));
     await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true, ...(numero ? { numero: '+5551900000001' } : {}) } }));

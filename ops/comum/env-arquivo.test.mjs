@@ -15,7 +15,7 @@ test("troca só a linha certa, mantém o comentário e as outras", () => {
     definirVariavel(r, "TS_TOKEN_ANA", "novo");
     assert.equal(readFileSync(join(r, ".env"), "utf8"), "# chaves\nA=1\nTS_TOKEN_ANA=novo\nB=2\n");
     assert.ok(!existsSync(join(r, ".env.tmp")));
-  } finally { rmSync(r, { recursive: true, force: true }); }
+  } finally { rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });
 
 test("null remove a linha; sem a linha entra no fim; sem arquivo cria", () => {
@@ -32,7 +32,7 @@ test("null remove a linha; sem a linha entra no fim; sem arquivo cria", () => {
     definirVariavel(r, "X", "1");
     assert.equal(readFileSync(join(r, ".env"), "utf8"), "X=1\n");
     if (process.platform !== "win32") assert.equal(statSync(join(r, ".env")).mode & 0o777, 0o600);
-  } finally { rmSync(r, { recursive: true, force: true }); }
+  } finally { rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });
 
 test("recusa nome fora de [A-Z_][A-Z0-9_]* e valor com quebra de linha", () => {
@@ -42,7 +42,7 @@ test("recusa nome fora de [A-Z_][A-Z0-9_]* e valor com quebra de linha", () => {
     assert.throws(() => definirVariavel(r, "A", "x\ny"), /quebra de linha/);
     assert.throws(() => definirVariavel(r, "A", "x\ry"), /quebra de linha/);
     assert.ok(!existsSync(join(r, ".env")));
-  } finally { rmSync(r, { recursive: true, force: true }); }
+  } finally { rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });
 
 test("lerVariaveis lê nome=valor, tira aspas externas e ignora comentário; sem arquivo devolve {}", () => {

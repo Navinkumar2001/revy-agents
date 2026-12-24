@@ -10,7 +10,7 @@ import { TEMPO_MAX_DO_TURNO_MS } from './tempo-do-turno.mjs';
 const HOOK = fileURLToPath(new URL('./ajudantes-hook.mjs', import.meta.url));
 const SESSAO = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 
-function pasta(t) { const p = mkdtempSync(join(tmpdir(), 'ajud-')); t.after(() => rmSync(p, { recursive: true, force: true })); return p; }
+function pasta(t) { const p = mkdtempSync(join(tmpdir(), 'ajud-')); t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); return p; }
 const chamar = (dir, entrada, extra = []) => {
   const r = spawnSync(process.execPath, [HOOK, '--pasta', dir, ...extra], { input: typeof entrada === 'string' ? entrada : JSON.stringify(entrada), encoding: 'utf8' });
   return { negou: r.status === 2, motivo: r.stderr.trim(), status: r.status };

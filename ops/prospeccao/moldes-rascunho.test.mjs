@@ -23,7 +23,7 @@ const VITRINE = { ...TOKENS_PADRAO, dark: "#2A1F24", destaque: "#D9A5B3" };
 function cenario(t) {
   const raiz = mkdtempSync(join(tmpdir(), "molde-raiz-"));
   const agente = mkdtempSync(join(tmpdir(), "molde-agente-"));
-  t.after(() => { rmSync(raiz, { recursive: true, force: true }); rmSync(agente, { recursive: true, force: true }); });
+  t.after(() => { rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); rmSync(agente, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); });
   const base = join(raiz, "config", "prospeccao", "moldes", "moveis");
   mkdirSync(join(base, "assets"), { recursive: true });
   writeFileSync(join(base, "index.html"), HTML);

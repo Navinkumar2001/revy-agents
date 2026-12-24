@@ -22,7 +22,7 @@ test('editor restringe índice, links e revisão antes de gravar', (t) => {
   assert.throws(()=>salvarSkill(raiz,{skill:'anotar',nome:'SKILL.md',conteudo:'sk-'+ 'a'.repeat(30),revisao:novo.revisao}),{status:400});
   if (!linkOuPular(t, () => symlinkSync(join(raiz,'SKILLS.md'),join(raiz,'Skills/anotar/privado.md')))) return;
   assert.throws(()=>listarSkill(raiz,'anotar'),{status:403});
- } finally {rmSync(raiz,{recursive:true,force:true});}
+ } finally {rmSync(raiz, { recursive:true,force:true, maxRetries: 9, retryDelay: 50 });}
 });
 
 test('salvar SKILL.md desfaz gravação fora do contrato', () => {
@@ -42,7 +42,7 @@ test('salvar SKILL.md desfaz gravação fora do contrato', () => {
    assert.throws(()=>salvarSkill(raiz,{skill:'anotar',nome:'SKILL.md',conteudo:'# Terceiro\n',revisao:lerSkill(raiz,'anotar','SKILL.md').revisao}),{status:400});
    assert.equal(lerSkill(raiz,'anotar','SKILL.md').conteudo,'# Depois\n');
   }
- } finally {rmSync(raiz,{recursive:true,force:true});}
+ } finally {rmSync(raiz, { recursive:true,force:true, maxRetries: 9, retryDelay: 50 });}
 });
 
 test('trocarContaDaSkill acrescenta, troca e tira só a linha do frontmatter', () => {
@@ -64,7 +64,7 @@ test('resumirSkills devolve contaClaude só quando o frontmatter tem a linha', (
   const lista=resumirSkills(raiz);
   assert.equal('contaClaude' in lista.find(s=>s.nome==='a'),false);
   assert.equal(lista.find(s=>s.nome==='b').contaClaude,'trabalho');
- } finally {rmSync(raiz,{recursive:true,force:true});}
+ } finally {rmSync(raiz, { recursive:true,force:true, maxRetries: 9, retryDelay: 50 });}
 });
 
 test('resumirSkills dá o título da skill: o # do SKILL.md; sem ele, o nome em palavras', () => {
@@ -77,7 +77,7 @@ test('resumirSkills dá o título da skill: o # do SKILL.md; sem ele, o nome em 
   const lista=resumirSkills(raiz);
   assert.equal(lista.find(s=>s.nome==='relatorio').titulo,'Relatório da semana');
   assert.equal(lista.find(s=>s.nome==='fechar-mes').titulo,'Fechar mes');
- } finally {rmSync(raiz,{recursive:true,force:true});}
+ } finally {rmSync(raiz, { recursive:true,force:true, maxRetries: 9, retryDelay: 50 });}
 });
 
 import { criarServidor } from './server.mjs';
@@ -105,7 +105,7 @@ test('HTTP autentica editor, bloqueia CSRF e origem, grava com revisão e chat s
   assert.equal((await post('/api/skills/salvar',headers)).status,409);
   assert.equal((await post('/api/skills/chat',headers)).status,404);
   assert.equal(listarSkill(raiz,'anotar')[0].conteudo,'# Salvo');
- } finally {await new Promise(r=>servidor.close(r));rmSync(raiz,{recursive:true,force:true});}
+ } finally {await new Promise(r=>servidor.close(r));rmSync(raiz, { recursive:true,force:true, maxRetries: 9, retryDelay: 50 });}
 });
 
 test('painel mostra o script de nível 3 e o dono revoga', async () => {
@@ -131,7 +131,7 @@ test('painel mostra o script de nível 3 e o dono revoga', async () => {
   const r=await fetch(base+'/api/skills/revogar-script',{method:'POST',headers:{...auth,'content-type':'application/json','x-painel-csrf':estado.csrf},body:JSON.stringify({skill:'anotar',acao:'subir'})});
   assert.equal(r.status,200);
   assert.match((await r.json()).scripts[0].bloqueio,/revogado por @ana/);
- } finally {await new Promise(r=>servidor.close(r));rmSync(raiz,{recursive:true,force:true});}
+ } finally {await new Promise(r=>servidor.close(r));rmSync(raiz, { recursive:true,force:true, maxRetries: 9, retryDelay: 50 });}
 });
 
 test('rota da conta só existe com o módulo ligado, troca só a linha e commita', async () => {
@@ -169,5 +169,5 @@ test('rota da conta só existe com o módulo ligado, troca só a linha e commita
   assert.deepEqual(await sem.json(),{contaClaude:null,commit:'ok'});
   assert.equal(readFileSync(join(raiz,'Skills/anotar/SKILL.md'),'utf8'),original);
   assert.deepEqual(commits,[['Skills/anotar/SKILL.md'],['Skills/anotar/SKILL.md']]);
- } finally {await new Promise(r=>servidor.close(r));rmSync(raiz,{recursive:true,force:true});}
+ } finally {await new Promise(r=>servidor.close(r));rmSync(raiz, { recursive:true,force:true, maxRetries: 9, retryDelay: 50 });}
 });

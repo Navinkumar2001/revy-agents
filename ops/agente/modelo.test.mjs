@@ -9,7 +9,7 @@ import { arquivoModelo, arquivoPessoas } from '../comum/caminhos.mjs';
 
 test('a escolha do painel permanece na config após uma nova geração', t => {
   const raiz = mkdtempSync(join(tmpdir(), 'modelo-'));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(dirname(arquivoPessoas(raiz)), { recursive: true });
   assert.equal(lerModelo(raiz).primary, 'opencode-go/deepseek-v4.1-flash');
   salvarModelo(raiz, { primary: 'anthropic/claude-sonnet-5-5', fallbacks: [] });
@@ -33,7 +33,7 @@ test('só os seis modelos aprovados e seus esforços são aceitos', () => {
 
 test('esforço do principal e da reserva persistem fora do objeto nativo model', t => {
   const raiz = mkdtempSync(join(tmpdir(), 'modelo-esforco-'));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(dirname(arquivoPessoas(raiz)), { recursive: true });
   salvarModelo(raiz, { primary: 'opencode-go/deepseek-v4.1-flash', fallbacks: ['anthropic/claude-sonnet-5-5'], thinking: { 'opencode-go/deepseek-v4.1-flash': 'max', 'anthropic/claude-sonnet-5-5': 'xhigh' } });
   const config = montarConfig({}, {}, lerModelo(raiz));
@@ -106,7 +106,7 @@ test('Ember: id num lugar só, no catálogo do gateway como modelo próprio com 
 
 test("a reserva padrão é o DeepSeek direto: a API dele chama o modelo de deepseek-flash e recusa o nome antigo", t => {
   const raiz = mkdtempSync(join(tmpdir(), "modelo-"));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   assert.deepEqual(MODELO_PADRAO.fallbacks, ["deepseek/deepseek-flash"]);
   assert.ok(!MODELO_PADRAO.fallbacks.includes("deepseek/deepseek-v4.1-flash"));
   assert.equal(lerModelo(raiz).primary, "opencode-go/deepseek-v4.1-flash");
@@ -168,7 +168,7 @@ test("no app de desktop o pedido para conectar um modelo aponta para o app, não
 });
 test("credencial do primário: ok, nenhuma (o gateway sobe) ou falta a variável do escolhido", async (t) => {
   const { credencialDoPrimario } = await import('./modelo.mjs');
-  const raiz = mkdtempSync(join(tmpdir(), 'cred-')); t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  const raiz = mkdtempSync(join(tmpdir(), 'cred-')); t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   assert.deepEqual(credencialDoPrimario(raiz, {}), { estado: 'nenhuma' });
   assert.deepEqual(credencialDoPrimario(raiz, { OPENCODE_API_KEY: 'x' }), { estado: 'ok' });
   salvarModelo(raiz, { primary: 'anthropic/claude-sonnet-5-5', fallbacks: [] });

@@ -229,7 +229,7 @@ test("corrente: aprovado o pedido do agente chamado, quem começou a corrente pe
   await retomarPedido({ raiz, aprovacao: { ...r, agente: "dono--zq-b", via: undefined }, decisao: "aceitar", rodar: async (argv) => { chamadas.push(argv); } });
   assert.match(chamadas[0][chamadas[0].indexOf("--message") + 1], /Peça de novo a ZQ-B com perguntar_ao_agente/);
   // O próprio agente do pedido na conversa (pedido da Revy chamada pelo zq-a numa conversa da Revy) continua sozinho.
-  rmSync(raiz, { recursive: true });
+  rmSync(raiz, { recursive: true, maxRetries: 9, retryDelay: 50 });
 });
 
 test("corrente: a Revy chamada por um agente pede o sim na conversa dele, e depois dele o agente pede de novo à Revy", async () => {
@@ -239,7 +239,7 @@ test("corrente: a Revy chamada por um agente pede o sim na conversa dele, e depo
   await retomarPedido({ raiz, aprovacao: r, decisao: "aceitar", rodar: async (argv) => { chamadas.push(argv); } });
   assert.equal(chamadas[0][chamadas[0].indexOf("--agent") + 1], "dono--zq-a");
   assert.match(chamadas[0][chamadas[0].indexOf("--message") + 1], /Peça de novo a Revy com perguntar_ao_agente/);
-  rmSync(raiz, { recursive: true });
+  rmSync(raiz, { recursive: true, maxRetries: 9, retryDelay: 50 });
 });
 
 test("bot do agente desligado: a conversa dele falha fechada, com erro, e nada sai pelo bot da Revy", async () => {

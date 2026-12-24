@@ -276,7 +276,7 @@ test("tetos.json inválido não desliga a guarda: vale o padrão", () => {
 test("um tetos.json válido passa e o plugin aponta os ganchos que a guarda atende", (t) => {
   const aqui = new URL(".", import.meta.url);
   // Arquivo próprio numa pasta temporária: o teste não lê o workspace de ninguém.
-  const pasta = mkdtempSync(join(tmpdir(), "tetos-")); t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  const pasta = mkdtempSync(join(tmpdir(), "tetos-")); t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   writeFileSync(join(pasta, "tetos.json"), JSON.stringify({}));
   assert.doesNotThrow(() => validarTetos(JSON.parse(readFileSync(join(pasta, "tetos.json"), "utf8"))));
   const plugin = readFileSync(new URL("../agente/plugin/index.js", aqui), "utf8");
@@ -318,7 +318,7 @@ test("liberar mais: hoje soma ao teto só no dia; teto troca o diário de vez", 
 });
 
 test("estadoDoOpenClaw lê o perfil do cliente.json quando BRAIN_PERFIL falta", (t) => {
-  const ws = mkdtempSync(join(tmpdir(), "consumo-ws-")); t.after(() => rmSync(ws, { recursive: true, force: true }));
+  const ws = mkdtempSync(join(tmpdir(), "consumo-ws-")); t.after(() => rmSync(ws, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(ws, "config")); writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ perfil: "revy" }));
   assert.equal(estadoDoOpenClaw({ BRAIN_WORKSPACE: ws }), join(homedir(), ".openclaw-revy"));
   assert.equal(estadoDoOpenClaw({ BRAIN_WORKSPACE: ws, BRAIN_PERFIL: "x" }), join(homedir(), ".openclaw-x"));

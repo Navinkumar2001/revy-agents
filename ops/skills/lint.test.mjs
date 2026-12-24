@@ -13,7 +13,7 @@ const caminhos = (r) => r.categorias.find((c) => c.id === 'caminhos').achados.ma
 
 test('citação de estado/ não conta como caminho que não existe (estado vive fora do git e fora da worktree)', (t) => {
   const raiz = mkdtempSync(join(tmpdir(), 'lint-'));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   writeFileSync(join(raiz, 'nota.md'), 'Veja `estado/emails-recrutamento.json` e `docs/nao-existe.md`.\n');
   const msgs = caminhos(lint(raiz));
   assert.ok(!msgs.some((m) => m.includes('estado/')));
@@ -23,7 +23,7 @@ test('citação de estado/ não conta como caminho que não existe (estado vive 
 // Workspace de teste sem ops/: o código mora no motor, e a citação a ele não pode virar erro.
 function workspaceTempSemOps(t, arquivos) {
   const raiz = mkdtempSync(join(tmpdir(), 'lint-ws-'));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const [rel, texto] of Object.entries(arquivos)) writeFileSync(join(raiz, rel), texto);
   return raiz;
 }
@@ -80,7 +80,7 @@ test('peça 8: pasta só com LOGS.md de skill do motor passa, ligada ou não; de
 
 test('tools: nome de ferramenta da Composio que não existe é erro; variável do .env.example e nome certo não', (t) => {
   const raiz = mkdtempSync(join(tmpdir(), 'lint-tools-'));
-  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(raiz, 'config'));
   mkdirSync(join(raiz, 'Skills', 'rotina'), { recursive: true });
   writeFileSync(join(raiz, 'config', 'integracoes.json'), JSON.stringify({ composio: { url: 'https://x', modo: 'leitura', toolkits: { gmail: ['GMAIL_FETCH_EMAILS'], github: ['GITHUB_FIND_PULL_REQUESTS'] }, tools: ['GMAIL_FETCH_EMAILS', 'GITHUB_FIND_PULL_REQUESTS'] } }));

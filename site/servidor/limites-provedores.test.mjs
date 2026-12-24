@@ -139,5 +139,5 @@ test('gravarContaDoMenu e lerContaDoMenu usam estado/claude-code/limites-menu.js
     assert.equal(lerContaDoMenu(raiz), null);
     gravarContaDoMenu(raiz, 'pessoal1');
     assert.equal(lerContaDoMenu(raiz), 'pessoal1');
-  } finally { rmSync(raiz, { recursive: true, force: true }); }
+  } finally { rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });

@@ -16,7 +16,7 @@ const CONVERSA = "3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
 function montar(t) {
   const r = mkdtempSync(join(tmpdir(), "brain-mcp-equipe-"));
-  t.after(() => rmSync(r, { recursive: true, force: true }));
+  t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(r, "config"), { recursive: true });
   writeFileSync(arquivoPessoas(r), JSON.stringify({ dono1: { dono: true }, bia: { agentes: ["zq-a", "zq-b"] } }));
   writeFileSync(arquivoAgentes(r), JSON.stringify({ agentes: {

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { anotarNumero, CONTA_PADRAO, contaDoZap, contaDoZapDaEntrada, contasDeAgente, enviarWhatsapp, formasDoNumero, numeroParaEnvio, whatsappAtivo, whatsappDoAgente, whatsappLigado, zapNaFicha } from "./whatsapp.mjs";
 
 const temporarias = [];
-after(() => { for (const r of temporarias) rmSync(r, { recursive: true, force: true }); });
+after(() => { for (const r of temporarias) rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); });
 
 function raiz({ modulos, pessoas, pessoasTexto } = {}) {
   const r = mkdtempSync(join(tmpdir(), "whatsapp-"));
@@ -21,7 +21,7 @@ function raiz({ modulos, pessoas, pessoasTexto } = {}) {
 const lerLinhas = (arquivo) => readFileSync(arquivo, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
 
 const pessoas = { ana: { numero: "+5551900000001" }, bia: { numero: "+5551900000002" } };
-const pasta = (t) => { const d = mkdtempSync(join(tmpdir(), "numero-")); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
+const pasta = (t) => { const d = mkdtempSync(join(tmpdir(), "numero-")); t.after(() => rmSync(d, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); return d; };
 
 test("sem anotação, o envio vai para o número do cadastro", (t) => {
   assert.equal(numeroParaEnvio(pasta(t), "+5551900000001"), "+5551900000001");

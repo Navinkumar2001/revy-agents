@@ -38,7 +38,7 @@ test("frases montadas em pedaços saem inteiras em inglês, com os valores no lu
 });
 
 test("o idioma: o do workspace que existe; na primeira vez REVY_IDIOMA, senão inglês", (t) => {
-  const raiz = mkdtempSync(join(tmpdir(), "inst-idioma-")); t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  const raiz = mkdtempSync(join(tmpdir(), "inst-idioma-")); t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   assert.equal(idiomaDoInstalador(raiz, {}), "en");
   assert.equal(idiomaDoInstalador(raiz, { REVY_IDIOMA: "pt" }), "pt");
   mkdirSync(join(raiz, "config")); writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ idioma: "pt" }));

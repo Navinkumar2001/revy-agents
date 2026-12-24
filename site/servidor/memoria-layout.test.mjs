@@ -23,7 +23,7 @@ const ATRASADO = '- 2026-10-01 [prazo · até 2026-10-15]: Entrega do estudo';
 const NOTA = '- 2026-10-02: Cliente prefere resumo curto';
 
 async function pagina(t, { modulos, largura = 1440, fonte = 'email' }) {
-  const raiz = await mkdtemp(join(tmpdir(), 'memoria-layout-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'memoria-layout-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const d of ['config', 'estado', 'Projects/projeto-alfa', 'Spaces/cliente-alfa']) await mkdir(join(raiz, d), { recursive: true });
   await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'Casa Teste', modulos }));

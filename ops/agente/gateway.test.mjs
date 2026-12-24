@@ -17,7 +17,7 @@ const PULAR = !BASH ? "sem Git Bash" : maior < 24 || (maior === 24 && menor < 16
 
 const pastaTemp = (t, prefixo) => {
   const dir = mkdtempSync(join(tmpdir(), prefixo));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   return dir;
 };
 
@@ -182,7 +182,7 @@ test("local com BRAIN_RUNTIME: usa o OpenClaw dessa pasta, mesmo com o motor sem
   const motor = motorComRuntimeFalso(t);
   const fora = join(pastaTemp(t, "dados-app-"), "openclaw");
   cpSync(join(motor, "runtime"), fora, { recursive: true });
-  rmSync(join(motor, "runtime"), { recursive: true, force: true });
+  rmSync(join(motor, "runtime"), { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
   const r = rodarGateway(t, { cliente: { local: true, perfil: "teste-x" }, args: ["config", "validate"], motor, ambienteExtra: { BRAIN_RUNTIME: fora.replaceAll("\\", "/") } });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /OPENCLAW-FALSO --profile teste-x config validate/);

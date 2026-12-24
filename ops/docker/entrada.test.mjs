@@ -13,7 +13,7 @@ import { idiomaDaInstalacao, ambienteDosServicos, atenderPedidos, criarSegredos,
 
 function pasta(t) {
   const base = mkdtempSync(join(tmpdir(), "docker-"));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   return base;
 }
 
