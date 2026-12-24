@@ -66,6 +66,12 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `fala-do-dono.mjs`: o atalho, quando a mensagem inteira do dono é uma ordem curta (`ordemCurta`). Função pura.
 - `conversa-do-chat.mjs`: o que a conversa mostra de cada card: papel (`papeisDe`), ação aberta (`acaoDe`), desde quando (`desdeQuando`, que a
   troca de etapa não muda) e avisos (`avisosDoCard`). Funções puras.
+- `abrir-app.mjs`: o botão "Abrir o app" do card que entrou na main (`criarAbridor`). Um checkout por repo em `estado/apps/<dono>__<nome>/codigo`,
+  na ponta da branch padrão; `preparo` quando o commit mudou, `comando` numa porta livre em 127.0.0.1. Pede memória a `recursos.mjs`.
+- `app-receita.mjs`: a receita (`app.json`), do QA (`pedirReceita`) ao arquivo por repo (`guardarReceita`, no merge). `validarReceita` é a
+  fronteira: o arquivo veio de um agente. Sem receita, `detectarReceita` só reconhece `index.html` e o `dev`/`start` do package.json;
+  o `index.html` sai por `servir-pasta.mjs`.
+- Quem leva o navegador até o app é `site/servidor/porta-dos-apps.mjs`; as rotas são `site/servidor/apps-da-esteira.mjs` (`/api/esteira/app/*`).
 - Rotas do painel: `site/servidor/esteira.mjs` (`/api/esteira/*`), só montam respostas; quem decide é `criarEsteira`.
 
 ## Invariantes
@@ -192,6 +198,20 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   Tipo de evento que a lista passe a usar entra em `DA_LISTA` (`site/servidor/esteira.mjs`); campo pesado, em `PESADOS` (`cards.mjs`).
 - O motivo do nível é o evento `nivel`: do Grill (`porque` no bloco esteira, `por: "grill"`), do dono, de arquivo sensível ou sem a lista.
 - Frase nova do progresso leva `tx` e a tradução em `site/publico/idiomas/en.mjs`; quem traduz é a resposta da API (`traduzirResposta`).
+- **O app aberto nunca responde na origem do painel**: ali o código dele agiria com o login do dono. Ele sai pela porta dos apps
+  (`PAINEL_APPS_PORT`), com outro nome de host que o painel (`localhost` troca com `127.0.0.1`; na internet, `PAINEL_APPS_DOMINIO`). Todo pedido,
+  WebSocket também, precisa do cookie daquela abertura, trocado por um bilhete de 60 s que vale uma vez, e o proxy tira os do painel.
+- O cookie não separa porta. Por isso, neste computador, o app recebe o Host de fora e nenhum cabeçalho dele leva a `localhost:<porta dele>`:
+  ali o navegador entregaria o cookie do painel. App que navega para lá de propósito não tem conserto, e `docs/docker.md` diz isso.
+- App que atende fora do 127.0.0.1 fecha com o motivo `naRede`: pela porta dele a rede entraria sem bilhete.
+- Por https a sessão do painel é `__Host-painel_sessao` (`tokenDaSessao`, `site/servidor/server.mjs`); sem esse prefixo o app num subdomínio
+  punha outra por cima. O nome antigo só é lido na falta do novo.
+- Um app por instalação: abrir outro fecha o primeiro. Fecha em Parar, em Cancelar, com 30 min sem pedido e com o painel, e não segura o
+  deploy. O que sobrou de um painel que caiu é achado pela marca `REVY_APP` no ambiente do processo (`fecharOQueFicou`), nunca pela porta.
+- O checkout de `estado/apps` só anda com `git-seguro.mjs` e guarda o que está fora do git: é onde o app grava os dados do dono. Falha no fetch
+  usa o que já está ali.
+- Receita ruim ou ausente nunca reprova o QA. Trava, erro e pedido ao Desenvolvedor ficam presos ao número do card.
+- A saída do app que falhou vai ao Desenvolvedor pelo chat como dado, mascarada e cercada, nunca como instrução.
 
 ## Testar
 

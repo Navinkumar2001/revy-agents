@@ -8,6 +8,7 @@ import { fraseDasSobras, NIVEIS_TELA, respostasEmOrdem } from './esteira-convers
 import { ajustarAvatares, avatarHtml } from './personagens.mjs';
 import { FECHADAS, nomesDosPapeis, papeisDaTarefa, quemEntregou } from './tarefa-forma.mjs';
 import { classeDoPapel, rostoDoPapel } from './time-do-dev.mjs';
+import { criarAppsNoChat } from './abrir-app.mjs';
 
 const ANDANDO = ['grill', 'produto', 'fazendo'];
 // O que trava a tarefa vem antes do que só espera ele olhar.
@@ -91,7 +92,8 @@ export const EXEMPLOS = [['conserta', tx('Conserta um erro que eu achei')], ['qu
 
 /**
  * `d` são os encaixes de conversa.js: $ (por id), pedir(url, dados), agente() (a ficha), conversa() (o id), turno() (o turno desta conversa ou
- * null), vivo() (o balão ao vivo), cortada(), lendoNoLugar(fazer), tocar, jaVisto, avisar(texto), aoLer(tarefas, abriu), aoLigar(), focar().
+ * null), vivo() (o balão ao vivo), cortada(), lendoNoLugar(fazer), tocar, jaVisto, avisar(texto), aoLer(tarefas, abriu), aoLigar(), focar(),
+ * mandar(texto, tarefa) (a mensagem ao agente que um botão do cartão escreve pelo dono).
  */
 export function criarChatDeTarefas(d) {
   const $ = d.$, vazio = () => ({ id: null, tarefas: [], avisos: [], confirmacoes: [] });
@@ -100,6 +102,7 @@ export function criarChatDeTarefas(d) {
   let armado = null, desarma = null; // o botão de dois toques em que ele já tocou uma vez: `main-5`, `aprovar-3-<versão>`
   const enviando = new Set(), resolvidas = new Set(), respostas = new Map(), ligadas = new Map(), marcos = new Map(), lugares = new Map();
   const tarefa = (n) => dados.tarefas.find((t) => t.numero === n) ?? null;
+  const apps = criarAppsNoChat({ pedir: d.pedir, mandar: d.mandar, rosto, reler: () => ler() });
 
   // O pedido e a linha do que anda ficam na conversa, na hora em que aconteceram: o que se escreve depois vem embaixo. `m.quando` nunca
   // volta: responder um pedido não puxa o outro para cima, e a tarefa que muda de etapa não sai do lugar.
@@ -308,22 +311,25 @@ export function criarChatDeTarefas(d) {
   }
   const naMain = (t) => t?.estado === 'feito' && dados.avisos.some((a) => a.tipo === 'na-main' && a.numero === t.numero);
   const notaDo = (m) => el('p', 'ch-nota', rosto(m.papel, 22), nomeDaTarefa(m.numero, tarefa(m.numero)?.titulo ?? m.titulo, `nota-${m.id}`), el('span', '', m.texto));
+  // Duas PRs da mesma tarefa dão dois cartões: o app fica no último.
+  const temApp = (m) => m.tipo === 'na-main' && apps.tem(m.numero) && dados.avisos.findLast((a) => a.tipo === 'na-main' && a.numero === m.numero)?.id === m.id;
   // O agente conta que a tarefa entrou na main, na hora em que entrou. Fica na conversa.
   function cartaoDaMain(m) {
     const ficha = d.agente(), cara = deHtml(avatarHtml(ficha, 28, 'deco')), pr = prDe(m.pr), [antes, depois] = tx`Pronto, ${'\0'} entrou na main.`.split('\0');
     ajustarAvatares(el('i', '', cara));
     const s = el('section', 'ch-main', el('div', 'ch-quem', cara, el('b', '', ficha.nome)), el('p', '', antes, nomeDaTarefa(m.numero, tarefa(m.numero)?.titulo ?? m.titulo, `main-${m.id}`), depois, m.noAr ? ` ${tx('Já está no ar.')}` : ''));
-    if (pr) { const a = el('a', '', tx`Abrir a PR ${pr.numero}`); a.href = pr.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; s.append(a); }
+    if (temApp(m)) { s.classList.add('com-app'); s.append(apps.para(m.numero, pr?.url)); }
+    else if (pr) { const a = el('a', '', tx`Abrir a PR ${pr.numero}`); a.href = pr.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; s.append(a); }
     return s;
   }
   function pintarMarcos() {
     const lista = marcosDaConversa(dados.avisos), vivos = new Set(lista.map((m) => m.id));
     for (const [id, x] of marcos) if (!vivos.has(id)) { x.no.remove(); marcos.delete(id); }
     for (const m of lista) {
-      const t = tarefa(m.numero), ass = JSON.stringify([m.texto, m.pr, m.noAr, t?.titulo ?? m.titulo, m.tipo === 'criada' && [quemEsta(t ?? {}), t?.entregou, t?.etapa, naMain(t)]]), ja = marcos.get(m.id);
+      const t = tarefa(m.numero), ass = JSON.stringify([m.texto, m.pr, m.noAr, t?.titulo ?? m.titulo, m.tipo === 'criada' && [quemEsta(t ?? {}), t?.entregou, t?.etapa, naMain(t)], temApp(m)]), ja = marcos.get(m.id);
       if (ja?.ass === ass) continue;
-      const no = m.tipo === 'criada' ? cartaoDaCriada(m) : m.tipo === 'na-main' ? cartaoDaMain(m) : notaDo(m), focado = ja?.no.contains(document.activeElement);
-      if (ja) { ja.no.replaceWith(no); if (focado) (no.matches('button') ? no : no.querySelector('button')).focus({ preventScroll: true }); }
+      const no = m.tipo === 'criada' ? cartaoDaCriada(m) : m.tipo === 'na-main' ? cartaoDaMain(m) : notaDo(m), foco = document.activeElement, focado = ja?.no.contains(foco);
+      if (ja) { ja.no.replaceWith(no); if (focado) (no.contains(foco) ? foco : no.matches('button') ? no : no.querySelector('button')).focus({ preventScroll: true }); }
       marcos.set(m.id, { ...ja, m, no, ass });
     }
   }
@@ -377,10 +383,10 @@ export function criarChatDeTarefas(d) {
 
   // ---------- ler ----------
 
-  function receber(id, r) {
+  function receber(id, r, desde) {
     if (id !== d.conversa()) return;
     const primeira = dados.id !== id, naTela = dados.confirmacoes.find((c) => `conf-${c.id}` === mostrado);
-    dados = { id, tarefas: r.tarefas ?? [], avisos: r.avisos ?? [], confirmacoes: r.confirmacoes ?? [] }; lidoEm = performance.now();
+    dados = { id, tarefas: r.tarefas ?? [], avisos: r.avisos ?? [], confirmacoes: r.confirmacoes ?? [] }; lidoEm = performance.now(); apps.receber(r.apps, desde);
     if (Number.isFinite(Date.parse(r.agora))) desvio = Date.parse(r.agora) - Date.now();
     if (!ligado) return;
     const chaves = dados.confirmacoes.filter((c) => !resolvidas.has(`conf-${c.id}`)).map((c) => `conf-${c.id}`);
@@ -400,12 +406,13 @@ export function criarChatDeTarefas(d) {
   }
   async function ler() {
     const id = d.conversa(); if (!ligado || !id) return;
-    const minha = ++vez; let r;
+    const minha = ++vez, desde = performance.now(); let r;
     try { r = await d.pedir(`/api/esteira/conversa?conversa=${encodeURIComponent(id)}`); } catch { return; /* fica o que está na tela */ }
-    if (minha === vez) receber(id, r);
+    if (minha === vez) receber(id, r, desde);
   }
   function tique() {
-    if (!ligado || document.hidden || enviando.size) return;
+    if (!ligado || document.hidden) return;
+    apps.tique(); if (enviando.size) return;
     const agora = Boolean(d.turno()), acabou = noTurno && !agora; noTurno = agora;
     if (acabou || (performance.now() - lidoEm > (agora ? RELER_NO_TURNO : RELER_PARADO) && (agora || temAberta(dados)))) { lidoEm = performance.now(); ler(); }
   }
@@ -467,11 +474,11 @@ export function criarChatDeTarefas(d) {
   function limpar() {
     for (const x of marcos.values()) x.no.remove();
     for (const g of document.querySelectorAll('#conversa > .ch-criadas')) g.remove();
-    desarmar(); marcos.clear(); dados = vazio(); mostrado = escolhido = vistas = null; recado = assPedido = assAnda = ''; vez++; noTurno = false;
+    desarmar(); marcos.clear(); apps.limpar(); dados = vazio(); mostrado = escolhido = vistas = null; recado = assPedido = assAnda = ''; vez++; noTurno = false;
     for (const x of pontas) { x.no.replaceChildren(); acertarHora(x); }
   }
   document.addEventListener('tarefa-falar', (e) => { if (ligado) ligar(e.detail.numero, e.detail.titulo); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && ligado && dados.id) ler(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) apps.saiu(); else if (ligado && dados.id) ler(); });
 
   return {
     modo, receber, ler, encaixar, ligar, soltar, ligada, marcarFala, pintarQuantos, pintarExemplos,

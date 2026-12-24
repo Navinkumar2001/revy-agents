@@ -12,11 +12,11 @@ const compose = ler("compose.yml");
 const servicos = Object.fromEntries(compose.split(/^services:$/m)[1].split(/^volumes:$/m)[0]
   .split(/^  (?=[a-z]+:$)/m).slice(1).map((b) => [b.slice(0, b.indexOf(":")), b]));
 
-test("a única porta aberta é a do painel, e só para o próprio computador", () => {
+test("só abrem a porta do painel e a dos apps, e só para o próprio computador", () => {
   assert.deepEqual(Object.keys(servicos), ["preparar", "banco", "revy"]);
   assert.equal(compose.match(/^\s+ports:/gm).length, 1);
   const portas = servicos.revy.split("ports:\n")[1].split("volumes:")[0].match(/- "[^"]+"/g);
-  assert.deepEqual(portas, ['- "127.0.0.1:${REVY_PORTA:-8787}:8787"']);
+  assert.deepEqual(portas, ['- "127.0.0.1:${REVY_PORTA:-8787}:8787"', '- "127.0.0.1:${REVY_PORTA_APPS:-8788}:8788"']);
 });
 
 test("com domínio: só as portas do HTTPS a mais, e o Caddy diz ao painel o IP de quem acessa", () => {
@@ -28,6 +28,8 @@ test("com domínio: só as portas do HTTPS a mais, e o Caddy diz ao painel o IP 
   assert.match(caddy, /header_up CF-Connecting-IP \{remote_host\}/);
   assert.match(caddy, /reverse_proxy 127\.0\.0\.1:8787/);
   assert.match(caddy, /admin off/);
+  // O endereço dos apps é outro site, e sem ele o arquivo continua valendo.
+  assert.match(caddy, /^\{\$PAINEL_APPS_DOMINIO:http:\/\/apps\.invalid\} \{\n\treverse_proxy 127\.0\.0\.1:8788\n\}$/m);
 });
 
 test("o container não alcança o Docker nem ganha privilégio", () => {

@@ -48,13 +48,16 @@ services:
       REVY_DEMO: ${REVY_DEMO:-}      # 1 sobe com uma empresa inventada (docs/docker.md)
       REVY_NAVEGADOR: ${REVY_NAVEGADOR:-1} # 0 desliga o navegador da Revy, para máquina com pouca memória
       REVY_PORTA: ${REVY_PORTA:-8787}
+      REVY_PORTA_APPS: ${REVY_PORTA_APPS:-8788} # onde abrem os apps que o Desenvolvedor faz
       REVY_DOMINIO: ${REVY_DOMINIO:-} # endereço na internet, com o túnel abaixo ou com o compose.dominio.yml
+      REVY_DOMINIO_APPS: ${REVY_DOMINIO_APPS:-} # o endereço dos apps na internet; com o compose.dominio.yml, sai sozinho
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:-} # token do Cloudflare Tunnel
       REVY_GOOGLE_ENTRADA: ${REVY_GOOGLE_ENTRADA:-} # só para quem roda o próprio endereço do Google (entrar/README.md)
       REVY_GOOGLE_CLIENTE: ${REVY_GOOGLE_CLIENTE:-}
       TZ: ${TZ:-America/Sao_Paulo}
     ports:
       - "127.0.0.1:${REVY_PORTA:-8787}:8787" # só este computador; nunca tire o 127.0.0.1 sem HTTPS na frente
+      - "127.0.0.1:${REVY_PORTA_APPS:-8788}:8788" # idem
     volumes:
       - casa:/home/revy
       - segredos:/segredos:ro

@@ -117,6 +117,10 @@ configurar() {
   elif [ -n "$ip" ] && ! grep -q "^$ip " <<< "$(getent ahostsv4 "$dominio")"; then
     fala "   $dominio ainda não aponta para cá: crie o registro A com o IP $ip" "   $dominio doesn't point here yet: create an A record with the IP $ip"
   fi
+  if [ -n "$ip" ] && [[ $dominio != *.sslip.io ]] && ! grep -q "^$ip " <<< "$(getent ahostsv4 "app.$dominio")"; then
+    fala "   para abrir daqui os apps que o Desenvolvedor faz, crie também o registro A app.$dominio com o IP $ip e depois rode: cd $PASTA && docker compose restart revy" \
+      "   to open the apps the Developer builds, also create the A record app.$dominio with the IP $ip, then run: cd $PASTA && docker compose restart revy"
+  fi
   if [ -f .env ]; then
     sed -i '/^REVY_DOMINIO=/d' .env
     printf '\nREVY_DOMINIO=%s\n' "$dominio" >> .env

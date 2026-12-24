@@ -84,6 +84,7 @@ async function pagina(t, casa, mundo, { largura = 1440, altura = 900, tema = 'da
     const c = u.searchParams.get('conversa') ?? u.searchParams.get('id');
     const daConversa = () => (c === CHAT ? mundo.dados : c === DO_CARD || c === DA_TAREFA ? { ...vazio, deCard: true } : vazio);
     if (rota === '/api/esteira/conversa') return json({ agora: new Date().toISOString(), ...daConversa() });
+    if (rota === '/api/esteira/app') return json({ app: mundo.dados.apps.find((x) => x.numero === Number(u.searchParams.get('numero'))) ?? null });
     if (rota === '/api/esteira/cards') return json({ cards: mundo.cards ?? [...mundo.dados.tarefas.map((x) => ({ ...x, origem: CHAT })), { ...T(9, 'Um card antigo', { estado: 'feito' }), conversa: DO_CARD }] });
     if (rota === '/api/esteira/card' && u.searchParams.get('numero')) return json(mundo.card);
     if (rota === '/api/esteira/card' && c === DA_TAREFA) return json({ card: { ...tarefas[0], origem: CHAT, agente: 'dev' }, etapas: [], respostas: 1 });
@@ -769,6 +770,90 @@ for (const idioma of ['pt', 'en']) for (const tema of ['dark', 'light']) test(`o
   assert.ok(await contraste(p.locator('.ch-main')) >= 7); await foto(p, `na-main-${idioma}-${tema}-1440`);
   for (const largura of [320, 390, 1440]) { await p.setViewportSize({ width: largura, height: 844 }); await p.waitForTimeout(60); assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }, String(largura)); }
   await p.setViewportSize({ width: 390, height: 844 }); await p.locator('.ch-main').scrollIntoViewIfNeeded(); await p.waitForTimeout(100); await foto(p, `na-main-${idioma}-${tema}-390`);
+  assert.deepEqual(m.erros, []);
+});
+
+// O "Abrir o app" do cartão verde (site/publico/abrir-app.mjs). O servidor de teste anda sozinho: `m.app` é o que ele responderia agora.
+const APP_FORA = 'http://localhost:8788/__revy/entrar#bilhete';
+const comApp = (x = {}) => {
+  const m = { dados: { ...conversaDoDono(), apps: [{ numero: 2, estado: 'pronto' }] }, abas: [] }; Object.defineProperty(m, 'app', { get: () => m.dados.apps[0], set: (v) => { m.dados.apps = v ? [{ numero: 2, ...v }] : []; } });
+  if (x.app) m.app = x.app;
+  m.responder = (rota, corpo) => {
+    if (!rota.startsWith('/api/esteira/app/')) return undefined;
+    assert.equal(corpo.numero, 2); const qual = rota.split('/').pop();
+    if (x.falta) return { corpo: { app: m.app, falta: x.falta, guia: 'https://github.com/acme/revy/blob/main/docs/docker.md#a' } };
+    if (x.recusa) return { status: 409, corpo: { erro: x.recusa } };
+    if (qual === 'abrir') m.app = { estado: 'abrindo', passo: 0, progresso: 0.05, faltaS: 42 }; if (qual === 'parar') m.app = { estado: 'pronto' }; if (qual === 'pedir') m.app = { ...m.app, pedido: true };
+    return { corpo: { app: m.app, ...(qual === 'entrar' && { url: APP_FORA }) } };
+  };
+  return m;
+};
+const doApp = (p) => p.locator('.ap-acoes').evaluate((n) => [...n.children].map((c) => c.textContent));
+const rotasDoApp = (m) => m.posts.filter(([r]) => r.startsWith('/api/esteira/app/')).map(([r]) => r.split('/').pop());
+async function paginaDoApp(t, casa, m, o = {}) {
+  const p = await pagina(t, casa, m, { abrir: false, ...o }); p.context().on('page', (n) => m.abas.push(n));
+  await p.context().route('http://localhost:8788/**', (r) => r.fulfill({ contentType: 'text/html', body: '<title>o app</title><script>document.title = opener ? "alcança o painel" : "o app"</script>' }));
+  if (o.barra) await p.addInitScript(() => { window.open = () => null; });
+  await m.ir(); await p.waitForSelector('.ch-main'); return p;
+}
+
+test('abrir o app: o botão, o andamento, a aba nova, o login para copiar, abrir de novo e parar', sem, async (t) => {
+  const casa = await subir(t), m = comApp(), p = await paginaDoApp(t, casa, m); await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  assert.deepEqual(await doApp(p), ['Abrir o app', 'Abrir a PR']); assert.equal(await p.locator('.ap-acoes a').getAttribute('href'), PR_2);
+  await p.locator('[data-k=app-abrir]').click(); await p.waitForSelector('.ap-b.indo');
+  assert.deepEqual(await doApp(p), ['Cancelar', 'Abrir a PR']); assert.equal(await p.locator('.ap-falta').innerText(), 'Falta cerca de 45 segundos'); assert.equal(await p.locator('[aria-current=step]').innerText(), 'Pegando o que o Dev fez');
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.k), 'app-parar', 'o foco segue no lugar do botão tocado');
+  // O andamento muda sem trocar os elementos, e a barra não volta.
+  await p.evaluate(() => { window.mesma = document.querySelector('.ap-barra'); }); m.app = { estado: 'abrindo', passo: 2, progresso: 0.6, faltaS: 12 }; await p.waitForFunction(() => document.querySelector('[aria-current=step]').textContent === 'Ligando o app');
+  assert.deepEqual(await p.locator('.ap-passos li').evaluateAll((l) => l.map((x) => x.className)), ['feito', 'feito', 'agora', 'depois']); m.app = { estado: 'abrindo', passo: 2, progresso: 0.4, faltaS: null }; await p.waitForFunction(() => document.querySelector('.ap-falta').textContent === '');
+  assert.equal(await p.locator('.ap-barra').getAttribute('aria-valuenow'), '60'); assert.equal(await p.evaluate(() => window.mesma.isConnected), true);
+  m.app = { estado: 'aberto', acesso: [{ usuario: 'helena', senha: 'exemplo-2026' }, { usuario: 'só o nome' }] }; await p.waitForSelector('.ap-b.aberto'); await p.waitForFunction(() => document.querySelector('.ap-acoes button:not(:disabled)')); const naAba = async (i) => { await espera(() => m.abas.length > i); await m.abas[i].waitForFunction(() => /^(o app|alcança o painel)$/.test(document.title)); return [m.abas[i].url(), await m.abas[i].title()]; };
+  assert.deepEqual(await naAba(0), [APP_FORA, 'o app'], 'a aba do app não alcança o painel'); assert.deepEqual(await doApp(p), ['Abrir de novo', 'Parar', 'Abrir a PR']);
+  const copias = p.locator('.ap-copia'); assert.deepEqual(await copias.locator('b').allTextContents(), ['helena', 'exemplo-2026', 'só o nome']); await p.bringToFront(); await copias.nth(1).click(); await p.waitForFunction(() => document.querySelectorAll('.ap-copia span')[1].textContent === 'Copiado'); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'exemplo-2026');
+  await p.locator('[data-k=app-entrar]').click(); await p.waitForFunction(() => document.querySelector('[data-k=app-entrar]:not(:disabled)')); assert.deepEqual(await naAba(1), [APP_FORA, 'o app']); await p.bringToFront();
+  // Fechou sozinho (30 minutos parado, ou outro app): o botão volta.
+  m.app = { estado: 'pronto' }; await p.waitForFunction(() => document.querySelector('[data-k=app-abrir]'), null, { timeout: 8000 }); m.app = { estado: 'aberto', acesso: [] }; await reler(p); await p.waitForSelector('.ap-b.aberto');
+  await p.locator('[data-k=app-parar]').click(); await p.waitForSelector('[data-k=app-abrir]:not(:disabled)'); assert.deepEqual(rotasDoApp(m), ['abrir', 'entrar', 'entrar', 'parar']); assert.equal(m.abas.length, 2, 'ler que está aberto não abre aba'); assert.deepEqual(m.erros, []);
+});
+const espera = async (f) => { for (let i = 0; i < 200; i++) { if (await f()) return; await new Promise((ok) => setTimeout(ok, 25)); } throw new Error('não aconteceu a tempo'); };
+
+test('abrir o app: o navegador barra a aba, a página recarrega no meio, e Cancelar', sem, async (t) => {
+  const casa = await subir(t), m = comApp(), p = await paginaDoApp(t, casa, m, { barra: true });
+  await p.locator('[data-k=app-abrir]').click(); await p.waitForSelector('.ap-b.indo'); m.app = { estado: 'aberto', acesso: [] }; await p.waitForSelector('[data-k=app-entrar]:not(:disabled)');
+  assert.equal(await p.locator('.ap-b.aberto').innerText(), 'O app está aberto'); assert.deepEqual(await doApp(p), ['Abrir o app', 'Parar', 'Abrir a PR'], 'barrada: o botão fica');
+  m.app = { estado: 'abrindo', passo: 1, progresso: 0.3, faltaS: 90 }; await m.ir(); await p.waitForSelector('.ap-b.indo'); assert.equal(await p.locator('.ap-falta').innerText(), 'Falta cerca de 2 minutos'); const entradas = rotasDoApp(m).length;
+  m.app = { estado: 'aberto', acesso: [] }; await p.waitForSelector('.ap-b.aberto'); await p.waitForTimeout(200); assert.equal(rotasDoApp(m).length, entradas, 'quem recarregou toca no botão: nenhuma aba salta sozinha');
+  m.app = { estado: 'pronto' }; await m.ir(); await p.waitForSelector('[data-k=app-abrir]'); await p.locator('[data-k=app-abrir]').click(); await p.waitForSelector('[data-k=app-parar]'); await p.locator('[data-k=app-parar]').click(); await p.waitForSelector('[data-k=app-abrir]:not(:disabled)'); assert.equal(await p.locator('.ap-b').count(), 0); assert.deepEqual(m.erros, []);
+});
+
+test('abrir o app: o que deu errado, o pedido ao Desenvolvedor pelo chat, e o que falta neste computador', sem, async (t) => {
+  const casa = await subir(t), m = comApp({ app: { estado: 'erro', motivo: 'parou', arrumar: true } }), p = await paginaDoApp(t, casa, m);
+  assert.equal(await p.locator('.ap-b.erro > div').innerText(), 'O app não abriu\n\nEle ligou e parou em seguida.'); assert.deepEqual(await doApp(p), ['Pedir para o Desenvolvedor arrumar', 'Tentar de novo', 'Abrir a PR']);
+  await p.locator('#pedido').fill('um rascunho meu'); await p.locator('[data-k=app-pedir]').click(); await p.waitForSelector('.ap-b.pedido'); assert.equal(await p.locator('.ap-b.pedido p').innerText(), 'Pedido mandado. O Desenvolvedor está arrumando e avisa aqui quando der para abrir.'); assert.deepEqual(await doApp(p), ['Tentar de novo', 'Abrir a PR']);
+  await espera(() => m.posts.some(([r]) => r === '/api/claude-code/mensagem')); const [, envio] = m.posts.find(([r]) => r === '/api/claude-code/mensagem'); assert.equal(envio.tarefa, 2); assert.match(JSON.stringify(envio), /O app não abriu\. Arruma para ele abrir pelo botão Abrir o app\./); assert.equal(await p.locator('#pedido').inputValue(), 'um rascunho meu');
+  m.app = { estado: 'erro', motivo: 'ferramenta', detalhe: 'python3', arrumar: false }; await reler(p); assert.match(await p.locator('.ap-b.erro').innerText(), /Falta neste computador um programa que o app usa: python3\./); assert.deepEqual(await doApp(p), ['Tentar de novo', 'Abrir a PR']);
+  m.app = { estado: 'descobrir' }; await reler(p); assert.deepEqual(await doApp(p), ['Pedir para o Desenvolvedor descobrir como abrir', 'Abrir a PR']); assert.equal(await p.locator('.ap-b').count(), 0);
+  // Card velho do mesmo repo, ou o que não abre em navegador: só a PR, como antes.
+  m.app = null; await reler(p); assert.equal(await p.locator('.ap').count(), 0); assert.equal(await p.locator('.ch-main a').innerText(), 'Abrir a PR 2'); assert.deepEqual(m.erros, []); await p.close();
+  const sem1 = comApp({ falta: 'dominio' }), q = await paginaDoApp(t, casa, sem1); await q.locator('[data-k=app-abrir]').click(); await q.waitForSelector('.ap-b.erro'); assert.match(await q.locator('.ap-b.erro').innerText(), /Falta um endereço para abrir apps neste servidor\. Como configurar$/); assert.match(await q.locator('.ap-b.erro a').getAttribute('href'), /docker\.md#/); assert.deepEqual(await doApp(q), ['Tentar de novo', 'Abrir a PR']); await q.close();
+  const sem2 = comApp({ recusa: 'O Desenvolvedor precisa do Acesso completo.' }), r = await paginaDoApp(t, casa, sem2); await r.locator('[data-k=app-abrir]').click(); await r.waitForSelector('.ap-b.erro'); assert.match(await r.locator('.ap-b.erro').innerText(), /precisa do Acesso completo\.$/);
+});
+
+const TELAS_DO_APP = {
+  pronto: { estado: 'pronto' }, abrindo: { estado: 'abrindo', passo: 1, progresso: 0.42, faltaS: 38 }, aberto: { estado: 'aberto', acesso: [{ usuario: 'helena', senha: 'exemplo-2026' }] }, erro: { estado: 'erro', motivo: 'parou', arrumar: true },
+  pedido: { estado: 'erro', motivo: 'parou', arrumar: true, pedido: true }, descobrir: { estado: 'descobrir' },
+};
+for (const idioma of ['pt', 'en']) for (const tema of ['dark', 'light']) test(`o app no cartão se lê e cabe (${idioma}, ${tema})`, sem, async (t) => {
+  const casa = await subir(t), m = comApp(), p = await paginaDoApp(t, casa, m, { idioma, tema, largura: 1280, altura: 800 });
+  for (const [nome, app] of Object.entries(TELAS_DO_APP)) {
+    m.app = app; await reler(p); await p.waitForSelector(`.ap[data-estado=${app.estado}]`); await p.waitForFunction(() => [...document.querySelectorAll('.ch-main img')].every((i) => i.complete && i.naturalWidth));
+    for (const b of await p.locator('.ap-b, .ap-acoes .cheio').all()) assert.ok(await contraste(b) >= 7, nome);
+    for (const [w, h] of [[320, 844], [390, 844], [1280, 800]]) {
+      await p.setViewportSize({ width: w, height: h }); await p.locator('#conversa').evaluate((c) => c.scrollTo({ top: c.scrollHeight, behavior: 'instant' })); await p.waitForTimeout(120); assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }, `${nome} ${w}`);
+      if (w < 600) for (const b of await p.locator('.ap-acoes > *, .ap-copia').all()) assert.ok((await b.boundingBox()).height >= 43.5, `${nome}: alvo do dedo`);
+      if (w > 320 && idioma === 'pt') await foto(p, `${nome}-${tema}-${w}x${h}`);
+    }
+  }
   assert.deepEqual(m.erros, []);
 });
 

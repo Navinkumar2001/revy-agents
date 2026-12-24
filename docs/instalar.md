@@ -57,7 +57,8 @@ Quem criou a conta com senha pode ligar o Google depois, em **Meu perfil** ([com
 
 Sem domínio, o endereço é o IP do servidor com `.sslip.io` no fim, um serviço gratuito de outra pessoa. Para uso de todo dia,
 prefira um seu: crie um registro `A` para o IP do servidor, sem `AAAA`, e acrescente `--dominio painel.exemplo.com` no fim da linha. Pode ser
-depois; rodar de novo só troca o endereço.
+depois; rodar de novo só troca o endereço. Para o botão **Abrir o app** do Desenvolvedor funcionar nele, crie também o registro `A` de
+`app.painel.exemplo.com` ([docker.md](docker.md#abrir-os-apps-que-o-desenvolvedor-faz)); com `.sslip.io` não precisa.
 
 ## O que o instalador faz
 

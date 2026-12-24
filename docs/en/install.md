@@ -80,6 +80,7 @@ Revy is an AI agent that knows its owner, reads their systems and asks for a yes
 | Services `revy-gateway`, `revy-painel`, `revy-timer`, `revy-timer-lento`, `revy-vigia` | Task Scheduler on Windows, launchd on macOS, the user's systemd on Linux |
 | Service `revy-whatsapp-pessoal`, registered but stopped | Only starts when the person connects their own WhatsApp in Connections ([whatsapp-pessoal.md](whatsapp-pessoal.md)) |
 | The dashboard | `http://127.0.0.1:<port>` (8787 or the next free one), on this machine only |
+| The apps the Developer builds, when you press **Open the app** | the dashboard's port + 1, on this machine only; if it is taken, `PAINEL_APPS_PORT` in the workspace's `.env` |
 
 The gateway uses port 18800 or the next free one. On Windows the services run while the person is signed in.
 

@@ -28,7 +28,7 @@ async function pedir(porta, caminho, { metodo = 'GET', cabecalhos = {}, corpo } 
     r.on('error', falha); r.end(corpo);
   });
 }
-const pote = (cookies, nome) => cookies.map((c) => c.split(';')[0]).find((c) => c.startsWith(`${nome}=`));
+const pote = (cookies, nome) => cookies.map((c) => c.split(';')[0]).find((c) => c.startsWith(`${nome}=`) || c.startsWith(`__Host-${nome}=`));
 const doHtml = (html) => /http-equiv="refresh" content="0;url=([^"]+)"/.exec(html)?.[1].replace(/&#38;|&amp;/g, '&');
 
 async function subir(t, env = {}) {

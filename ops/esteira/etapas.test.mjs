@@ -400,6 +400,11 @@ test("pedidoDaEtapa qa abre com ABERTURA_DO_QA e a nota cita run e o formato", (
   assert.ok(t.includes("skill run") && t.includes("browser_take_screenshot") && t.includes("npm ci") && t.includes("8787"));
   assert.ok(!pedidoDaEtapa({ card: { pedido: "x" }, etapa: "qa", pasta: "/p", mensagens: [] }).includes("browser_take_screenshot"));
 });
+test("a receita do Abrir o app é pedida ao QA do card com tela, e do sem tela só quando o dono pediu", () => {
+  const qa = (card, mais) => pedidoDaEtapa({ card: { pedido: "x", ...card }, etapa: "qa", pasta: "/p", mensagens: [], ...mais });
+  assert.match(qa({ tela: true }), /app\.json[\s\S]*Antes de terminar, pare o que você subiu/); assert.doesNotMatch(qa({}), /app\.json/); assert.match(qa({}, { abrirApp: true }), /app\.json/);
+  assert.doesNotMatch(pedidoDaEtapa({ card: { pedido: "x", tela: true }, etapa: "dev", pasta: "/p", mensagens: [], abrirApp: true }), /app\.json/);
+});
 test("pedidoDaEtapa review cuidadosa: /code-review, ponto fixo, sem a segurança que é da outra etapa, e descartados", () => {
   const card = { pedido: "x", nivel: "cuidadosa" };
   const t = pedidoDaEtapa({ card, etapa: "review", pasta: "/p", mensagens: [], padrao: "main", descartados: ["R2: a.mjs:1 — x"] });

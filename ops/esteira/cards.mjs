@@ -37,6 +37,16 @@ export const nasceuNoChat = (c) => c?.exigePlano != null || Boolean(c?.origem);
 export const cardsDaOrigem = async (banco, origem, { pessoa } = {}) =>
   (await banco.consultar("select * from esteira_cards where origem = $1 and ($2::text is null or pessoa = $2) order by numero", [origem, pessoa ?? null])).rows.map(card);
 
+// O card desta pessoa que entrou por último na main de cada repo: Map do repo em minúsculas para o número.
+export async function ultimosNaMain(banco, repos, { pessoa }) {
+  const lista = [...new Set(repos.filter(Boolean).map((r) => r.toLowerCase()))];
+  if (!lista.length) return new Map();
+  const { rows } = await banco.consultar(
+    `select distinct on (lower(c.repo)) lower(c.repo) as repo, c.numero from esteira_cards c join esteira_eventos e on e.card = c.numero
+     where lower(c.repo) = any($1::text[]) and c.pessoa = $2 and e.tipo in ('entrou', 'main') order by lower(c.repo), e.id desc`, [lista, pessoa]);
+  return new Map(rows.map((r) => [r.repo, Number(r.numero)]));
+}
+
 // Repos dos cards do agente, sem repetir, do card mais novo para o mais velho.
 export async function reposUsados(banco, { agente, limite = 8 }) {
   const { rows } = await banco.consultar(

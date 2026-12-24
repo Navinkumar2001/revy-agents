@@ -12,3 +12,9 @@
 		header_up CF-Connecting-IP {remote_host}
 	}
 }
+
+# Os apps que o Desenvolvedor faz, num nome só deles (dominioDosApps em entrada.mjs). Sem ele, um nome que não existe: nada
+# responde ali e nenhum certificado é pedido. O padrão só vale com a variável ausente, e entrada.mjs nunca a grava vazia.
+{$PAINEL_APPS_DOMINIO:http://apps.invalid} {
+	reverse_proxy 127.0.0.1:8788
+}

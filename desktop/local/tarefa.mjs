@@ -188,6 +188,8 @@ async function migrar({ motor, url }) {
 async function parar({ motor, workspace: ws, nomes }) {
   const S = await doMotor(motor, "ops/operacao/servico.mjs");
   const mortos = S.parar(nomes, { raiz: ws }).flatMap((r) => r.mortos);
+  // O app aberto pelo "Abrir o app" fecha com o painel, também quando ele é mais um que o `exec` soltou da árvore.
+  if (nomes.includes("painel")) await (await doMotor(motor, "ops/esteira/abrir-app.mjs")).fecharOQueFicou(ws);
   dizer({ ok: true, mortos });
 }
 

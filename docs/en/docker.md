@@ -39,6 +39,7 @@ To choose things beforehand, put them in a `.env` file next to `compose.yml`:
 | `REVY_EMAIL` | signs the workspace history | `<username>@revy.local` |
 | `REVY_SENHA` | dashboard password, 10 characters or more | none: you sign in with the address above |
 | `REVY_PORTA` | port on your computer | `8787` |
+| `REVY_PORTA_APPS` | port of the apps the Developer builds | `8788` |
 | `REVY_NAVEGADOR` | `0` turns off Revy's browser, for machines short on memory | on |
 | `TZ` | time zone of the container; routines use the one in Settings | `America/Sao_Paulo` |
 
@@ -61,6 +62,39 @@ the Developer downloads a repository, works on a separate copy and opens the PR 
 
 Its code runs inside the container, with the reach described right below. The image has Node 24, Python 3 and git. It can read and edit a project in another language, but it can only
 test it if you add that language to the image.
+
+### Open the apps the Developer builds
+
+When a task reaches main, the green card in the chat gets an **Open the app** button. Revy Agents starts the app and opens it in a
+tab, with the sample login when there is one. One app is open at a time, and it closes by itself after 30 minutes without use. What
+you save in it is still there next time.
+
+The app opens at an address separate from the dashboard, and the dashboard doesn't pass your login to it:
+
+| Where Revy Agents runs | What to do |
+| --- | --- |
+| On this computer | nothing: it opens on port 8788. If another program already uses it, put `REVY_PORTA_APPS=8790` in `.env` and run `docker compose up -d` |
+| On a server with an `.sslip.io` address | nothing: it opens at `app.<address>` |
+| On a server with your own domain and Revy Agents' own certificate | create an `A` record from `app.panel.example.com` to the same IP and run `docker compose restart revy` |
+| Behind Cloudflare Tunnel | the three steps below |
+| On a server you open over SSH | carry port 8788 through the tunnel too: `ssh -L 8787:127.0.0.1:8787 -L 8788:127.0.0.1:8788 user@your-vps` |
+
+With Cloudflare Tunnel:
+
+1. In the dashboard's own tunnel, create another public address, such as `panel-app.example.com`, pointing to `http://localhost:8788`.
+   Keep the name one level deep: Cloudflare's free certificate doesn't cover `app.panel.example.com`.
+2. If the dashboard has an Access application, add that name to the same application.
+3. In `.env`, `REVY_DOMINIO_APPS=panel-app.example.com`, then `docker compose up -d`. On an installation without Docker the line is
+   `PAINEL_APPS_DOMINIO=panel-app.example.com`, in the workspace's `.env`, and the service to restart is the dashboard.
+
+Only whoever opened the app from the dashboard gets in: the address alone shows a notice. People with an account who aren't the owner
+don't see the button. The app runs with the Developer's own reach, described just below.
+
+On this computer, the separate address protects you from accidents, not from an app built to steal. The browser sends the cookies of
+`localhost` to every port on it, and such an app can take the tab to its own port and receive the dashboard login. Don't open an app
+you don't trust here. On a server where the apps have their own address, the app's page can't reach the login.
+
+A tab left open from an earlier app can read the app you open next. Close it first if one shouldn't see the other.
 
 ## What the agents can reach
 
@@ -102,19 +136,19 @@ leaves the chat and the Developer doesn't run. You then need the OpenCode Go key
 ## See it with made-up data
 
 ```sh
-REVY_DEMO=1 REVY_PORTA=8788 docker compose -p revy-demo up -d
+REVY_DEMO=1 REVY_PORTA=8797 REVY_PORTA_APPS=8798 docker compose -p revy-demo up -d
 docker compose -p revy-demo logs -f revy
 ```
 
 In PowerShell, on Windows:
 
 ```powershell
-$env:REVY_DEMO="1"; $env:REVY_PORTA="8788"; docker compose -p revy-demo up -d
-Remove-Item Env:REVY_DEMO, Env:REVY_PORTA    # otherwise your own Revy would start as a demo in this terminal
+$env:REVY_DEMO="1"; $env:REVY_PORTA="8797"; $env:REVY_PORTA_APPS="8798"; docker compose -p revy-demo up -d
+Remove-Item Env:REVY_DEMO, Env:REVY_PORTA, Env:REVY_PORTA_APPS    # otherwise your own Revy would start as a demo in this terminal
 docker compose -p revy-demo logs -f revy
 ```
 
-This is a separate installation, at http://localhost:8788, with the story in [`demo.md`](demo.md). To delete only it:
+This is a separate installation, at http://localhost:8797, with the story in [`demo.md`](demo.md). To delete only it:
 `docker compose -p revy-demo down -v`.
 
 ## On a VPS

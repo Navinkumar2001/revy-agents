@@ -14,6 +14,7 @@ import { CLAUDE_CODE } from "../../ops/agente/modelo.mjs";
 import { lerContas } from "../../ops/claude-code/contas.mjs";
 import { sobrasDaPR, ESTADOS_COM_ESFORCO, PARADO_PELO_DONO, comentariosAbertos, discordanciasAbertas, perguntaDeDesfazer } from "../../ops/esteira/esteira.mjs";
 import { MAX_ANEXOS, NOME_GERADO } from "./anexos.mjs";
+import { ROTAS_POST_DO_APP } from "./apps-da-esteira.mjs";
 import { localizarArquivo } from "./arquivos.mjs";
 import { CONFERENCIAS, DA_REVISAO, MAX_DESIGN, ehFecho, lerQa, lerReview, lerTickets, precisa } from "../../ops/esteira/etapas.mjs";
 import { fraseDoAviso } from "../../ops/esteira/ferramentas.mjs";
@@ -37,6 +38,7 @@ export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/parar", "/api/esteira/aprovar", "/api/esteira/mudar",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/arrumar", "/api/esteira/decidir", "/api/esteira/retomar",
   "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco", "/api/esteira/ordem", "/api/esteira/confirmacao", "/api/esteira/plano-visto",
+  ...ROTAS_POST_DO_APP,
 ]);
 const NADA_ESPERANDO = "Não há nada esperando.";
 
@@ -205,7 +207,7 @@ export function ligarDespachante(esteira, raiz, { intervalo = 60_000 } = {}) {
 }
 
 // `deploy`: o leitor do deploy do motor ({ repo, situacao, publicarAgora }, ops/operacao/estado-do-deploy.mjs); sem ele não há "Publicar agora".
-export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = null, env = process.env }) {
+export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = null, env = process.env, apps = null }) {
   // O commit do card que entrou na main do motor e ainda não está no ar; senão null (outro repo passa por outro deploy).
   const commitNoDeploy = async (c, todos) => {
     const i = todos.findLastIndex((e) => e.tipo === "entrou");
@@ -362,7 +364,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
         sobras: sobrasNaTela(c, doCard, agentes[c.agente]?.esteira) });
       avisos.push(...dela);
     }
-    return { agora, tarefas, avisos: avisos.sort((a, b) => new Date(a.quando) - new Date(b.quando)), confirmacoes: esperando };
+    return { agora, tarefas, avisos: avisos.sort((a, b) => new Date(a.quando) - new Date(b.quando)), confirmacoes: esperando, ...(apps && { apps: await apps.dosCards(lista, dono) }) };
   }
   // O que sobrou da revisão na PR pronta (sobrasDaPR): só a conta e o commit; o texto dos achados já vai no relatório do card.
   function sobrasNaTela(c, lidos, bloco) {
@@ -510,6 +512,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
 
   const rotas = {
     confirmacoes,
+    /** O que os apps pedidos pelo dono têm a dizer ao Desenvolvedor (apps-da-esteira.mjs, paraANota). */
+    notaDosApps: (cards) => apps?.paraANota(cards) ?? [],
     /** A última versão do plano que o popup mostrou a esta pessoa, se é a de agora; senão null. */
     async planoVisto({ pessoa, numero }) {
       const c = await lerCard(banco, numero);
@@ -573,6 +577,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       }
       if (caminho === "/api/esteira/conversa") return conversa(consulta, dono);
       if (caminho === "/api/esteira/esperando") return esperando();
+      if (caminho === "/api/esteira/app") return apps?.ler(consulta.get("numero"), dono);
       if (caminho === "/api/esteira/vps") return vps(dono);
       if (caminho === "/api/esteira/opcoes") {
         const registro = lerContas(raiz);
@@ -581,8 +586,11 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       return undefined;
     },
     // `doChat`: só o servidor o passa (tarefas-do-chat.mjs), nunca o corpo do pedido: a conversa de origem, o modo do card e a marca de quem pediu.
-    async escrever(caminho, d, { dono, doChat = null }) {
-      if (!comAcesso(raiz)) throw erro(409, SEM_ACESSO);
+    // `pedinte`: por onde o pedido chegou, para o endereço do app (apps-da-esteira.mjs).
+    async escrever(caminho, d, { dono, doChat = null, pedinte = null }) {
+      // Abrir o app também roda comando neste computador; fechar pode sempre.
+      if (!comAcesso(raiz) && caminho !== "/api/esteira/app/parar") throw erro(409, SEM_ACESSO);
+      if (ROTAS_POST_DO_APP.includes(caminho)) return pedinte ? apps?.escrever(caminho, d, { dono, pedinte }) : undefined;
       switch (caminho) {
         case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...(doChat && { exigePlano: true, origem: doChat.origem ?? null, nivel: doChat.nivel ?? null, marca: doChat.marca ?? null }), ...comAnexos(dono, d.anexos) }) };
         case "/api/esteira/responder": {

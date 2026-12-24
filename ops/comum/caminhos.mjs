@@ -24,6 +24,7 @@ export const relativo = {
   backups: "estado/backups",
   claudeCode: "estado/claude-code",
   esteira: "estado/esteira",
+  apps: "estado/apps",
 };
 export const relErros = (mes) => `estado/erros-${mes}.log`;
 export const relConexao = (nome) => `${relativo.conexoes}/${nome}.json`;
@@ -51,6 +52,7 @@ export const arquivoSessoesGuarda = em("sessoesGuarda");
 export const pastaBackups = em("backups");
 export const pastaClaudeCode = em("claudeCode");
 export const pastaEsteira = em("esteira");
+export const pastaApps = em("apps");
 export const arquivoErros = (raiz, mes) => join(raiz, relErros(mes));
 // Tokens e caches de conexão: <pastaConexoes>/<nome>.json (composio-contas, senhas, vapid, navegador, tokens OAuth...).
 export const arquivoConexao = (raiz, nome) => join(pastaConexoes(raiz), nome + ".json");

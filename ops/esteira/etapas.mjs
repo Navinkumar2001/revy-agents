@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { JANELA_DE_COMPACTACAO } from "../agente/modelo.mjs";
+import { pedirReceita } from "./app-receita.mjs";
 import { nasceuNoChat } from "./cards.mjs";
 import { ESTEIRA_PADRAO } from "./config.mjs";
 import { NIVEIS, enxuto, nivelDo } from "./nivel.mjs";
@@ -399,6 +400,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       `Use \`[pending]\` no lugar de \`[pass]\` só no critério cujo "${L.verificar}" exige o ambiente no ar (bot no Telegram, rotina agendada, site publicado) e que você não consegue conferir daqui; na evidence diga o que verificou localmente e o que falta conferir no ar. Nunca use \`[pending]\` por preguiça: o que dá para verificar aqui é \`[pass]\` ou \`[fail]\`.`,
       "Critério que só vale em parte é `[fail]`: se você achou um caso em que ele não acontece como o spec diz, não o aprove com ressalva. Defeito que nenhum critério cobre vai no Summary.",
       "Quando algo falhar, veja primeiro se a falha é da app ou do seu próprio teste. Se for do teste, refaça uma vez; se ainda houver dúvida, confira de outro jeito, como um usuário faria, diga na evidence o que ficou sem prova e siga. Não passe de uns 5 minutos num critério só.",
+      ...(card.tela || extras.abrirApp ? [pedirReceita(pasta)] : []),
       "Antes de terminar, pare o que você subiu.",
       NADA_DEPOIS,
       CONTE_O_QUE_FAZ(L),
@@ -643,16 +645,17 @@ const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario", "conflito
 // `diff`, `segurancaAParte`, `codigoAParte` (Review e Segurança): os mesmos da NOTA_DA_ESTEIRA.
 // `naoRodou` (QA, revisão): as frases do que a última checagem não rodou neste computador (oQueNaoRodouNaChecagem).
 // `passaram` (QA): o que a checagem verde rodou neste mesmo commit (passouNaChecagem); null sem ela.
+// `abrirApp` (QA): o dono pediu que o app abra pelo botão; a receita vale mesmo em card sem tela (app-receita.mjs).
 // `idioma`: o do dono (idiomaDaPessoa), para o que ele lê.
 // `falasDoDono` (Dev, QA, revisão): o que o dono disse depois de o plano fechar (falasDoDono); vence o critério antigo do spec.
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior, diff, segurancaAParte = false, codigoAParte = false, testes = null, estado = "", ate = null, falasDoDono: falas = [], naoRodou = [], passaram = null, idioma, ligadas }) {
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior, diff, segurancaAParte = false, codigoAParte = false, testes = null, estado = "", ate = null, falasDoDono: falas = [], naoRodou = [], passaram = null, abrirApp = false, idioma, ligadas }) {
   if (soResponde({ etapa, retorno, conflitos })) return pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao, estado, idioma });
   const partes = [];
   const { abertura } = skillsDaEtapa(etapa, card);
   const skill = abertura && ABERTURA[etapa];
   const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
   const cardInteiro = etapa === "dev" && (inteiro ?? [volta?.origem, volta?.pendente?.origem].some((o) => DA_CONFERENCIA.includes(o)));
-  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, descartados, cardInteiro, designAnterior, padrao, anterior, diff, segurancaAParte, codigoAParte, testes, ate, idioma, ligadas });
+  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, descartados, cardInteiro, designAnterior, padrao, anterior, diff, segurancaAParte, codigoAParte, testes, ate, abrirApp, idioma, ligadas });
   if (etapa === "qa") {
     partes.push(SONDA.qaAbre ? ABERTURA_DO_QA : "Abra a skill verification-before-completion e siga o corpo dela.");
   } else if (etapa === "review" && abertura) {

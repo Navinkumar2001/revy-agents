@@ -43,6 +43,44 @@
 .ch-main p{margin:calc(6*var(--p)) 0 0;overflow-wrap:anywhere}
 .editor-page .ch-main .ch-alvo{display:inline;padding:0;color:var(--ink);font-size:inherit;font-weight:650;line-height:inherit}
 .ch-main a{display:inline-flex;align-items:center;min-height:calc(30*var(--p));color:var(--ink);font-size:calc(15*var(--p));text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--ok) 70%,var(--bg));text-underline-offset:3px}
+/* o app do cartão "entrou na main" (abrir-app.mjs). Os blocos têm a mesma cor nos dois temas, com o texto preto: o azul de quem trabalha, o
+   amarelo do app aberto, o rosa do erro e o pêssego do pedido mandado. */
+.ch-main.com-app{width:100%}
+.ap{margin-top:calc(12*var(--p));outline:none}
+.ap-b{margin-bottom:calc(12*var(--p));padding:calc(18*var(--p)) calc(20*var(--p));border-radius:calc(14*var(--p));color:#0a0a0a}
+.ch-main .ap-b p{margin:calc(4*var(--p)) 0 0;text-wrap:pretty}
+.ch-main .ap-b a{min-height:0;margin:0;color:inherit;font-size:inherit;font-weight:650;text-decoration-color:currentColor}
+.ap-t{font-size:calc(20*var(--p));font-weight:700;line-height:1.25;letter-spacing:-.025em}
+.ap-b.indo{background:#dbe8ff}.ap-b.aberto{background:#ffe28c}.ap-b.erro{background:#fde2df}.ap-b.pedido{background:#ffe0cc;font-weight:650}
+.ap-topo{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:calc(4*var(--p)) calc(12*var(--p))}
+.ap-falta{font-weight:700;font-variant-numeric:tabular-nums}
+.ap-barra{height:calc(10*var(--p));margin:calc(12*var(--p)) 0 calc(14*var(--p));border-radius:99px;background:#fff;overflow:hidden}
+.ap-barra i{display:block;width:0;height:100%;border-radius:99px;background:#1f55c4;transition:width 1s linear}
+.ap-passos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:calc(10*var(--p)) calc(16*var(--p));margin:0;padding:0;list-style:none}
+.ap-passos li{position:relative;display:flex;align-items:center;gap:calc(10*var(--p));font-weight:600;line-height:1.3}
+.ap-passos li::before{content:"";box-sizing:border-box;flex:none;width:calc(18*var(--p));height:calc(18*var(--p));border-radius:50%;background:#fff}
+.ap-passos li.feito::before{background:#157f3d}
+.ap-passos li.feito::after{content:"";position:absolute;left:calc(6.5*var(--p));top:50%;width:calc(3.5*var(--p));height:calc(7.5*var(--p));border:solid #fff;border-width:0 2px 2px 0;translate:0 -60%;rotate:42deg}
+.ap-passos li.agora::before{border:3px solid #1f55c4;border-right-color:transparent;background:none;animation:ap-gira 1s linear infinite}
+.ap-passos li.depois{font-weight:500;opacity:.68}
+@keyframes ap-gira{to{rotate:1turn}}
+.ap-b:is(.erro,.pedido){display:flex;align-items:center;gap:calc(14*var(--p))}
+.ap-b.erro>div{flex:1;min-width:0}
+.ap-b:is(.erro,.pedido)>.ag-av{flex:none;display:block;width:calc(76*var(--p));height:calc(76*var(--p));border-radius:0;background:none}
+.ap-b.pedido{padding-block:calc(14*var(--p))}.ch-main .ap-b.pedido p{margin:0}.ap-b.pedido>.ag-av{width:calc(64*var(--p));height:calc(64*var(--p))}
+.ap-b>.ag-av img{display:block;width:100%;height:100%;object-fit:contain}
+.ap-acessos{display:grid;gap:calc(10*var(--p));margin-top:calc(14*var(--p))}
+.ap-acesso{display:grid;grid-template-columns:repeat(auto-fit,minmax(calc(200*var(--p)),1fr));gap:calc(10*var(--p))}
+.editor-page .ap-copia{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 calc(12*var(--p));min-height:calc(58*var(--p));padding:calc(8*var(--p)) calc(16*var(--p));border:0;border-radius:calc(12*var(--p));background:#fff;color:#0a0a0a;font-size:calc(17*var(--p));text-align:left}
+.editor-page .ap-copia:hover{background:#fff7dc}
+.editor-page .ap-copia:focus-visible{outline-color:#0a0a0a;border-radius:calc(12*var(--p))}
+.ap-copia span{grid-column:1;font-size:calc(14*var(--p));font-weight:550;line-height:1.3}
+.ap-copia b{grid-column:1;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.ap-copia svg{grid-area:1/2/3/3;width:calc(20*var(--p));height:calc(20*var(--p));fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+.ap-acoes{display:flex;flex-wrap:wrap;align-items:center;gap:calc(8*var(--p)) calc(10*var(--p))}
+.editor-page .ap-acoes .ch-bt{min-height:calc(46*var(--p));padding-inline:calc(24*var(--p));border-color:var(--ink);font-weight:700}
+.editor-page .ap-acoes .ch-bt:not(.cheio):hover{background:color-mix(in srgb,var(--ink) 9%,transparent)}
+.ap-acoes a{margin-inline:calc(6*var(--p))}
 .cv-msg.user.com-tarefa{flex-wrap:wrap}
 .ch-de{flex:1 0 100%;margin:0 4px calc(4*var(--p));color:var(--muted);font-size:calc(14.5*var(--p));line-height:1.35;text-align:right;overflow-wrap:anywhere}
 
@@ -159,6 +197,11 @@
   .ch-main{width:auto}
   .editor-page .ch-main .ch-alvo{min-height:0}
   .ch-main a{min-height:44px;margin-bottom:-8px}
+  .ap-b{padding:calc(16*var(--p))}
+  .ap-passos{grid-template-columns:minmax(0,1fr)}
+  .ap-acoes{gap:calc(8*var(--p))}
+  .editor-page .ap-acoes .ch-bt{flex:1 1 auto;padding-inline:calc(18*var(--p))}
+  .ap-acoes a{flex:1 0 100%;justify-content:center;margin:0}
   .editor-page .ch-liga .ch-x,.editor-page .ch-recado .ch-x{width:44px;height:36px;min-height:36px}
   .com-tarefas #chat-inicio .ag-av{width:calc(84*var(--p));height:calc(84*var(--p))}
   .editor-page .com-tarefas .cv-inicio h2{font-size:calc(27*var(--p))}
@@ -166,4 +209,4 @@
 }
 /* Sem lugar para o nome ao lado do Quadro: ele fica só para o leitor de tela, como no chat de todo agente no celular. */
 @media (max-width:359px){.editor-page .com-tarefas .cv-topo h1{position:absolute;width:1px;height:1px;clip-path:inset(50%)}}
-@media (prefers-reduced-motion:reduce){.ch-ponta summary svg,.ch-ct::before,.ch-pede::before{transition:none}}
+@media (prefers-reduced-motion:reduce){.ap-passos li.agora::before{animation:none}.ap-barra i{transition:none}.ch-ponta summary svg,.ch-ct::before,.ch-pede::before{transition:none}}
