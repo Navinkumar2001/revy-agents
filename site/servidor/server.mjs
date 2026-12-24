@@ -18,6 +18,9 @@ import { filaDe, pendentes, aprovar, recusar, mensagemDaProposta, linhasDoEvento
 import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/aprovacao/rotinas.mjs';
 import { descreverHorario, HORARIO_PERSONALIZADO, lerCrons, pastaDeEstado, removerCron } from '../../ops/aprovacao/crons.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
+import { agentesDoRegistro, dadosDosAjustes, gravarLimite, gravarQuemUsa, limitesDosAgentes } from './ajustes.mjs';
+import { definirQuemUsa, lerQuemUsa } from '../../ops/skills/quem-usa.mjs';
+import { gravarSilencio } from '../../ops/operacao/silencio.mjs';
 import { listarCards } from '../../ops/esteira/cards.mjs';
 import { snapshot } from './estado.mjs';
 import { acaoRotina, canalDaRotina, estadoEventos, estadoRotinas, rotinasLigado } from './rotinas-tela.mjs';
@@ -145,7 +148,7 @@ const PUBLICA = resolve(PASTA, '../publico');
 const COMUM = resolve(PASTA, '../../ops/comum');
 // Páginas html: rota -> arquivo em site/publico/. Passam por pagina(), que encaixa o trilho.
 export const PAGINAS = {
-  '/': 'equipe.html', '/mapa': 'index.html', '/conexoes': 'conexoes.html', '/configuracoes': 'configuracoes.html', '/perfil': 'perfil.html', '/memoria': 'memoria.html', '/projetos': 'projetos.html', '/pessoas': 'pessoas.html',
+  '/': 'equipe.html', '/mapa': 'index.html', '/conexoes': 'conexoes.html', '/configuracoes': 'configuracoes.html', '/ajustes': 'ajustes.html', '/perfil': 'perfil.html', '/memoria': 'memoria.html', '/projetos': 'projetos.html', '/pessoas': 'pessoas.html',
   '/skill': 'skill.html', '/conversa': 'conversa.html', '/vps': 'vps.html', '/whatsapp': 'whatsapp.html',
   // Tela de rotinas (peça 11): só com o módulo rotinas, lido a cada pedido, e só o dono.
   '/rotinas': 'rotinas.html',
@@ -202,7 +205,7 @@ const ESPECULACAO = JSON.stringify({
 // A barra lateral (trilho.html) é uma só: cada página traz a marca <!--trilho--> e o servidor a encaixa,
 // acendendo o item da página pedida. O item Tela já sai pronto daqui: visível para o dono, fora do HTML
 // para os outros. Decidir no navegador fazia o trilho pular a cada página e sumir com o item quando a checagem demorava.
-const TRILHO_ATIVO = { '/': 'equipe', '/mapa': 'mapa', '/conexoes': 'conexoes', '/configuracoes': 'configuracoes', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/memoria': 'memoria', '/vps': 'tela', '/whatsapp': 'whatsapp', '/rotinas': 'rotinas', '/quadro': 'equipe', '/prospeccao': 'equipe', '/agentes/novo': 'equipe', '/agente': 'equipe' };
+const TRILHO_ATIVO = { '/': 'equipe', '/mapa': 'mapa', '/conexoes': 'conexoes', '/configuracoes': 'configuracoes', '/ajustes': 'ajustes', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/memoria': 'memoria', '/vps': 'tela', '/whatsapp': 'whatsapp', '/rotinas': 'rotinas', '/quadro': 'equipe', '/prospeccao': 'equipe', '/agentes/novo': 'equipe', '/agente': 'equipe' };
 async function pagina(arquivo, caminho, dono = false, fila = false, rotinas = false, ocultar = [], idioma = 'pt', raiz = null, { consulta = '', navegador = '' } = {}) {
   // O fuso vai no <html>, como o idioma; `data-fuso-vazio` pede à página o do aparelho (instalação nova, só com o dono).
   const html = (await readFile(resolve(PUBLICA, arquivo), 'utf8')).replace('<html lang="pt-BR"', `$& data-fuso="${fusoDe(raiz)}"${dono && semFusoEscolhido(raiz) ? ' data-fuso-vazio' : ''}`);
@@ -797,7 +800,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê a tela da VPS.');
         return await telaVps.http(pedido, resposta, caminho);
       }
-      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|sino|rotinas|agentes|esteira|prospeccao|pessoas|perfil|consumo|canal-whatsapp|whatsapp-pessoal|limites|configuracoes|banco)(\/|$)/.test(caminho)) {
+      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|sino|rotinas|agentes|esteira|prospeccao|pessoas|perfil|consumo|canal-whatsapp|whatsapp-pessoal|limites|configuracoes|ajustes|banco)(\/|$)/.test(caminho)) {
         // O dono edita a pasta da Revy direto: não passa pela fila, mas o git acompanha como nas aprovações.
         // Quem está no painel: a pessoa da sessão; o login antigo (pessoa null) cai no único dono ou em PAINEL_DONO.
         const estadoDoAgente = () => agente.estado(sessaoAtual.pessoa ?? undefined);
@@ -1213,6 +1216,8 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
           // O que o dono tirou do sino (só esconde; decidir continua onde o item mora). Vale em todo aparelho.
           if (caminho === '/api/sino/dispensados') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); let dispensados; try { dispensados = await sino.listar(eu()); } catch { throw erro(503,'O registro do sino não está disponível agora.'); } return json(200,{dispensados}); }
           if (caminho === '/api/push') { dono(); return json(200,{chave:push.chavePublica()}); }
+          // Ajustes: os agentes com o "Me avisar" do dono que pede. De colaborador vai vazio.
+          if (caminho === '/api/ajustes') { resposta.setHeader('Cache-Control','no-store'); return json(200,{...await dadosDosAjustes({raiz,dono:ehDono() ? dono() : null,preferenciasDeAviso,estado:estadoOpenClaw ?? estadoDoOpenClaw()}),versao:VERSAO.geral().slice(0,7),csrf}); }
           if (caminho === '/api/avisos/me-avisar') {
             const id = new URL(pedido.url,'http://localhost').searchParams.get('agente') || 'revy';
             if (!idValido(id) || !Object.hasOwn(lerAgentes(raiz), id)) throw erro(404,'Esse agente não existe mais.');
@@ -1279,7 +1284,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
             return json(200,{pendentes:comHorario,multipessoa:true});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(whatsappLigado(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/parte','/api/agentes/autonomia','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/fuso','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(whatsappLigado(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/parte','/api/agentes/autonomia','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/ajustes/skill','/api/ajustes/silencio','/api/ajustes/limite','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/fuso','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
         // Voz: as cinco rotas só existem com o módulo ligado; desligado, caem no 404 de rota desconhecida.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
@@ -1449,6 +1454,12 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
           return json(200,{ok:true,usuario:eu});
         }
         // Liberar mais no Consumo: só o dono. "hoje" vale até a meia-noite; "teto" muda o teto do dia de vez.
+        // Quem usa cada skill: só o dono (vale nos dois motores, ops/skills/quem-usa.mjs).
+        if (caminho === '/api/ajustes/skill') { dono(); const arquivo = gravarQuemUsa(raiz,dados); return json(200,{ok:true,commit:await gravarNoGit([arquivo])}); }
+        // Horário de silêncio dos avisos: o de quem pede (o push é do dono).
+        if (caminho === '/api/ajustes/silencio') { const arquivo = gravarSilencio(raiz,dono(),dados); return json(200,{ok:true,commit:await gravarNoGit([arquivo])}); }
+        // Limite de gasto por dia de um agente: só o dono.
+        if (caminho === '/api/ajustes/limite') { dono(); gravarLimite(raiz,dados); return json(200,{limites:await limitesDosAgentes({raiz,agentes:agentesDoRegistro(raiz),estado:estadoOpenClaw ?? estadoDoOpenClaw()}),commit:await gravarNoGit([relativo.tetos])}); }
         if (caminho === '/api/consumo/liberar') {
           dono(); const pessoa = pessoaValida(raiz,dados.pessoa);
           let teto; try { teto = liberarMais(raiz,pessoa,{modo:dados.modo,usd:Number(dados.usd)},agora()); } catch (e) { throw erro(400,'Valor inválido: use um número entre 0,01 e 1000.'); }
@@ -1605,7 +1616,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
           return json(200,{contaClaude:dados.conta,commit:await gravarNoGit([relative(realpathSync(raiz),arquivo).split(sep).join('/')])});
         }
         // Apagar skill ou rotina: só o dono, pela confirmação da ficha. Grava direto e o git acompanha.
-        if (caminho === '/api/skills/remover') { dono(); const r = removerSkill(raiz,dados.skill); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
+        if (caminho === '/api/skills/remover') { dono(); const r = removerSkill(raiz,dados.skill); if (lerQuemUsa(raiz)[dados.skill]) r.mexidos.push(definirQuemUsa(raiz,dados.skill,null)); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
         // Revogar script de nível 3: só o dono. Volta a rodar só com nova proposta aprovada.
         if (caminho === '/api/skills/revogar-script') {
           const por = sessaoAtual.pessoa ?? dono(), pessoas = lerPessoas(raiz);
@@ -1929,6 +1940,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
         renovarCanal(); renovarZap();
         const estado = await snapshot({ raiz, agora: agora(), buscar, ambiente: env ?? process.env, telegram: canal.estado, canalWhatsapp: zap.estado, estadoOpenClaw, contasComposio: contasComposio.vistas(sessaoAtual.pessoa ?? agente.estado(undefined).dono), pessoa: sessaoAtual.pessoa ?? agente.estado(undefined).dono, claudeLogado: await claudeLogado() });
         if (typeof estado.saude?.resumo === 'string') estado.saude = { ...estado.saude, resumo: traduzirFrase(idioma(), estado.saude.resumo), itens: (estado.saude.itens ?? []).map((i) => ({ ...i, nome: traduzirFrase(idioma(), i.nome), texto: traduzirFrase(idioma(), i.texto) })) };
+        if (estado.consumo?.provedores) estado.consumo = { ...estado.consumo, provedores: estado.consumo.provedores.map((p) => ({ ...p, ...(p.motivo && { motivo: traduzirFrase(idioma(), p.motivo) }), ...(p.falha && { falha: traduzirFrase(idioma(), p.falha) }) })) };
         // Nome só das fontes nossas: o das outras é o que a pessoa ligou.
         const daCasa = new Set(['brain', 'modelo', 'navegador']);
         if (Array.isArray(estado.conexoes)) estado.conexoes = estado.conexoes.map((c) => ({ ...c, ...(daCasa.has(c.id) && { nome: traduzirFrase(idioma(), c.nome) }), ...(c.nota && { nota: traduzirFrase(idioma(), c.nota) }) }));

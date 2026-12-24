@@ -5,6 +5,7 @@
 import { tx } from './idioma.mjs';
 import { nomeDoLogin, textoDoLimite } from './claude-code.mjs';
 import { esperarLoginDoClaude } from './claude-login-espera.mjs';
+import { usado } from './limites-formato.mjs';
 
 const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };
 const botao = (texto, classe) => { const b = el('button', classe, texto); b.type = 'button'; return b; };
@@ -134,7 +135,14 @@ export function montarContas({ dados, pedir, antes, avisar = () => {} }) {
       }
       topo.append(botoes);
       const uso = el('div', 'cc-uso');
-      for (const t of r.uso) uso.append(el('span', null, t));
+      // Cada janela com o texto de sempre e a barra: verde, âmbar a partir de 80% e vermelha no limite.
+      r.uso.forEach((t, i) => {
+        const medidor = el('div', 'cc-medidor'), barra = el('i', 'cc-barra'), b = el('b');
+        const gasto = usado(c.limites?.janelas?.[i ? 'seteDias' : 'cincoHoras']?.uso);
+        medidor.append(el('span', null, t));
+        if (gasto !== null) { barra.classList.toggle('quase', gasto >= 80 && gasto < 100); barra.classList.toggle('cheio', gasto >= 100); b.style.setProperty('--p', `${gasto}%`); barra.append(b); medidor.append(barra); }
+        uso.append(medidor);
+      });
       if (r.logada) { const b = botao(tx('Atualizar'), 'cc-atualizar'); b.title = tx('Lê o uso agora (uma chamada mínima ao Claude)'); b.addEventListener('click', () => atualizar(b, c.nome)); uso.append(b); }
       li.append(topo, uso);
       return li;

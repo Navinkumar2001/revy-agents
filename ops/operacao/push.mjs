@@ -13,6 +13,7 @@ import { gravarAtomico } from "../comum/util.mjs";
 import { filaMultipessoa } from "../empresa/fila-multipessoa.mjs";
 import { lerFato } from "../empresa/fatos.mjs";
 import { memoriaProjetosLigada } from "../empresa/memoria-projetos.mjs";
+import { emSilencio } from "./silencio.mjs";
 
 // Só quando há o que mandar: o instalador e o gateway.sh importam este arquivo (pelo timer) antes de o node_modules existir.
 const webpush = () => createRequire(import.meta.url)("web-push");
@@ -94,6 +95,8 @@ export function criarPush({ raiz, abrirBanco, env = process.env, enviar = (i, co
         await q("insert into push_avisos (pessoa, aviso, quando) values ($1, $2, $3)", [pessoa, JSON.stringify(aviso), agora]);
         await q("delete from push_avisos where pessoa = $1 and quando < $2", [pessoa, agora - GUARDA_AVISOS_MS]);
       } catch { /* banco sem a migração 036 */ }
+      // Horário de silêncio (Ajustes): guardado para o sino, mas nada toca.
+      if (emSilencio(raiz, pessoa, agora)) return 0;
       let todas;
       try { ({ rows: todas } = await q("select endpoint, chaves, visto, vendo from push_inscricoes where pessoa = $1", [pessoa])); }
       catch { ({ rows: todas } = await q("select endpoint, chaves, visto from push_inscricoes where pessoa = $1", [pessoa])); } // sem a migração 038
@@ -119,7 +122,7 @@ export function criarPush({ raiz, abrirBanco, env = process.env, enviar = (i, co
       const { rows: [{ ultimo }] } = await q("select coalesce(max(id), 0)::bigint as ultimo from push_avisos where pessoa = $1", [pessoa]);
       const ponto = /^\d{1,18}$/.test(String(desde ?? "")) ? String(desde) : null;
       // Ponto à frente do banco (banco recriado): recomeça do último que existe.
-      if (ponto === null || BigInt(ponto) > BigInt(ultimo)) return { ultimo: String(ultimo), avisos: [] };
+      if (ponto === null || BigInt(ponto) > BigInt(ultimo) || emSilencio(raiz, pessoa, agora)) return { ultimo: String(ultimo), avisos: [] };
       const { rows } = await q("select id, aviso from push_avisos where pessoa = $1 and id > $2 and quando >= $3 order by id limit $4", [pessoa, ponto, agora - RECENTE_MS, MAX_AVISOS]);
       return {
         ultimo: String(ultimo),

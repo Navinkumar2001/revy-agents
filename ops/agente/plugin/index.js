@@ -101,10 +101,18 @@ export default {
       const c = await contextoDaConversa(ctx);
       return c ? (await oferta).regraDaOferta(c.pessoa) : "";
     };
+    // Quem usa cada skill (Ajustes): a linha some do prompt e a leitura é barrada para o agente que não a tem.
+    const semSkills = async (ctx) => { try { return (await modulo("skills/quem-usa.mjs")).skillsForaDoAgente(WORKSPACE, (await modulo("agente/agentes.mjs")).agenteDaEntrada(String(entradaDoCtx(ctx) ?? ""))); } catch { return []; } };
+    api.on("before_tool_call", async (ev = {}, ctx = {}) => {
+      try { return (await modulo("skills/quem-usa.mjs")).barrarSkill(WORKSPACE, (await modulo("agente/agentes.mjs")).agenteDaEntrada(String(ctx.agentId ?? "")), ev.toolName, ev.params); } catch {
+        // Sem conseguir conferir, não abre arquivo de skill.
+        return /skills[\\/]/i.test(String(ev.params?.caminho ?? ev.params?.path ?? ev.params?.file_path ?? "")) ? { block: true, blockReason: "Não consegui conferir quem usa esta skill, então não abri." } : undefined;
+      }
+    });
     api.on("before_prompt_build", async (ev, ctx) => {
       try {
         const doZap = /^agent:[^:]+:whatsapp:/.test(String(ctx?.sessionKey ?? "")) && !ctx?.jobId;
-        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir), await nomeDoTurno(ctx), await regraDoTurno(ctx, ev), (await guia)?.guiaDoPerfil({ estado: ESTADO(), raiz: WORKSPACE, entrada: entradaDoCtx(ctx), chave: ctx?.sessionKey }) ?? "", doZap ? await notaNarracao : "", await preferenciasDoTurno(ctx), await idiomaDoTurno(ctx), await avisoDeQuedaDoTurno(ctx)].filter(Boolean).join("\n\n");
+        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir, { semSkills: await semSkills(ctx) }), await nomeDoTurno(ctx), await regraDoTurno(ctx, ev), (await guia)?.guiaDoPerfil({ estado: ESTADO(), raiz: WORKSPACE, entrada: entradaDoCtx(ctx), chave: ctx?.sessionKey }) ?? "", doZap ? await notaNarracao : "", await preferenciasDoTurno(ctx), await idiomaDoTurno(ctx), await avisoDeQuedaDoTurno(ctx)].filter(Boolean).join("\n\n");
         return texto ? { appendSystemContext: texto } : undefined;
       } catch { return undefined; }
     });

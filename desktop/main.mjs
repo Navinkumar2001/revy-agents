@@ -493,6 +493,17 @@ function abrirNoNavegador() {
   else registrar(`abrir no navegador: endereço recusado (${lerConfig().endereco})`);
 }
 
+// O mesmo "Abrir quando o computador ligar" da bandeja, na tela Ajustes do painel. Mesma conferência da pílula (a janela
+// principal, com o painel na origem que o app abriu); sem ela, null e a linha nem aparece.
+ipcMain.handle("revy:abrir-com-o-computador", (e, ligar) => {
+  if (!daAtualizacao(e)) return null;
+  if (typeof ligar === "boolean") {
+    app.setLoginItemSettings({ openAtLogin: ligar, args: ["--escondido"] });
+    if (bandeja) montarMenu();
+  }
+  return abreNoLogin();
+});
+
 function abreNoLogin() {
   return app.getLoginItemSettings({ args: ["--escondido"] }).openAtLogin;
 }

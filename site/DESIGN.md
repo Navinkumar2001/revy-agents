@@ -502,3 +502,7 @@ em `prospeccao-trabalho.css`). Da família da peça Passos: painel `--raised`, r
   sinal vai escondido para leitor de tela. Sem cor sozinha: a frase diz o que houve.
 - **Ao vivo:** relê a cada 20 s com a aba visível e na volta à aba. Não avisa nada: o que pede o dono segue no sino e no Telegram.
 - Nome do lead e prévia da mensagem dele entram por textContent; telefone não chega à tela.
+
+## Cor nos Ajustes (23 dez 2026)
+
+O dono pediu um pouco de cor onde estava tudo preto e branco. Em `/ajustes` (`site/publico/ajustes.css`) a cor é pouca e sempre ao lado de um nome: um tom por aba e por linha no ícone (`--t-*`, escuros no claro e claros no escuro), o rosto do agente na cor dele, a marca do serviço nas cores oficiais e o estado em verde, âmbar ou vermelho. Texto e botões continuam neutros; cor nunca é o único sinal.

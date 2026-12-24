@@ -18,8 +18,10 @@ import { pastaDeEstado, PREAMBULO } from "../aprovacao/crons.mjs";
 import { perfilDoOpenClaw } from "../comum/cliente.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { diaDe, registrarErro } from "../comum/erros.mjs";
+import { fraseEm } from "../comum/texto.mjs";
+import { idiomaDaPessoa } from "../agente/idioma.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
-import { entradasDasPessoas, pessoaDaEntrada } from "../agente/agentes.mjs";
+import { agenteDaEntrada, entradasDasPessoas, pessoaDaEntrada } from "../agente/agentes.mjs";
 import { arquivoTetos } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 
@@ -51,6 +53,7 @@ export const TETOS_PADRAO = { toolsPorTurno: 20, usdPorDia: 0.5, claudeUsdPorMes
 export const PISO_PADRAO = { USD: 2, CNY: 15 };
 
 export const FRASE_TETO_DIA = "Seu limite de uso de hoje acabou. Amanhã eu volto a responder.";
+export const FRASE_TETO_AGENTE = "Cheguei ao meu limite de gasto de hoje. Libere mais em Ajustes, Agentes, ou fale comigo amanhã.";
 export const FRASE_TETO_TOOLS = "Limite de chamadas de tool deste turno atingido. Não chame mais nenhuma tool: responda agora com o que já tem e diga o que faltou.";
 // Como o pedido agendado começa (ops/aprovacao/crons.mjs): cron não é barrado pelo teto do dia.
 // Lido na hora: crons.mjs -> ... -> modelo.mjs -> consumo.mjs fecha um ciclo, e quem entra por
@@ -78,7 +81,7 @@ function validarTeto(t, onde) {
 // Recusa o arquivo inteiro se uma linha estiver errada: teto pela metade é pior que o padrão.
 export function validarTetos(bruto) {
   if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) throw new Error("tetos: o arquivo deve ser um objeto");
-  for (const k of Object.keys(bruto)) if (!["padrao", "pessoas", "pisoSaldo", "extras"].includes(k)) throw new Error(`tetos: campo desconhecido: ${k}`);
+  for (const k of Object.keys(bruto)) if (!["padrao", "pessoas", "pisoSaldo", "extras", "agentes", "extrasAgentes"].includes(k)) throw new Error(`tetos: campo desconhecido: ${k}`);
   const padrao = { ...TETOS_PADRAO, ...validarTeto(bruto.padrao ?? {}, "padrao") };
   const pessoas = {};
   const lista = bruto.pessoas ?? {};
@@ -104,7 +107,44 @@ export function validarTetos(bruto) {
     if (!e || typeof e !== "object" || !/^\d{4}-\d{2}-\d{2}$/.test(e.dia ?? "") || !valor(e.usd, 1000)) throw new Error(`tetos: extras.${p} deve ter dia e usd`);
     extras[p] = { dia: e.dia, usd: e.usd };
   }
-  return { padrao, pessoas, pisoSaldo: piso, extras };
+  // Limite por dia de um agente (Ajustes, Agentes) e o "Liberar mais" dele. Só aparecem quando há algum.
+  const porAgente = {};
+  for (const [campo, conferir] of [["agentes", (e) => valor(e?.usdPorDia, 1000) && { usdPorDia: e.usdPorDia }], ["extrasAgentes", (e) => /^\d{4}-\d{2}-\d{2}$/.test(e?.dia ?? "") && valor(e.usd, 1000) && { dia: e.dia, usd: e.usd }]]) {
+    const linhas = bruto[campo] ?? {};
+    if (typeof linhas !== "object" || Array.isArray(linhas)) throw new Error(`tetos: ${campo} deve ser objeto`);
+    for (const [a, e] of Object.entries(linhas)) {
+      const lido = SLUG.test(a) && conferir(e);
+      if (!lido) throw new Error(`tetos: ${campo}.${a} inválido`);
+      (porAgente[campo] ??= {})[a] = lido;
+    }
+  }
+  return { padrao, pessoas, pisoSaldo: piso, extras, ...porAgente };
+}
+
+// O limite do dia de um agente, já com o que foi liberado hoje. Sem limite: null.
+export function tetoDoAgente(tetos, agente, agora = Date.now()) {
+  const base = tetos.agentes && Object.hasOwn(tetos.agentes, agente) ? tetos.agentes[agente].usdPorDia : null;
+  if (base === null) return null;
+  const extra = tetos.extrasAgentes?.[agente], hoje = extra?.dia === diaDe(agora) ? extra.usd : 0;
+  return { usdPorDia: Math.round((base + hoje) * 100) / 100, base, ...(hoje && { extraHoje: hoje }) };
+}
+
+// Grava o limite do agente (`usd` null tira) ou, com `liberar`, soma um valor só para hoje.
+export function definirTetoDoAgente(raiz, agente, { usd, liberar = false }, agora = Date.now()) {
+  if (!SLUG.test(agente ?? "")) throw new Error("agente inválido");
+  if (usd !== null && !valor(usd, 1000)) throw new Error("valor inválido");
+  const arquivo = arquivoTetos(raiz);
+  const bruto = existsSync(arquivo) ? JSON.parse(readFileSync(arquivo, "utf8")) : {};
+  if (liberar) {
+    const dia = diaDe(agora), antes = bruto.extrasAgentes?.[agente]?.dia === dia ? bruto.extrasAgentes[agente].usd : 0;
+    bruto.extrasAgentes = { ...bruto.extrasAgentes, [agente]: { dia, usd: Math.round((antes + usd) * 100) / 100 } };
+  } else {
+    bruto.agentes = { ...bruto.agentes };
+    if (usd === null) delete bruto.agentes[agente]; else bruto.agentes[agente] = { usdPorDia: Math.round(usd * 100) / 100 };
+    if (bruto.extrasAgentes) delete bruto.extrasAgentes[agente];
+  }
+  validarTetos(bruto);
+  gravarAtomico(arquivo, JSON.stringify(bruto, null, 2) + "\n");
 }
 
 // Sem arquivo vale o padrão. Arquivo inválido lança: quem chama decide (a guarda cai no padrão).
@@ -304,7 +344,12 @@ export async function usoDoDia({ raiz, estado, pessoas, agora = Date.now(), maxI
     }
     porPessoa[p] = { ...soma, porModelo };
   }
-  return { dia: hoje, quando: diario.quando, motivo: null, pessoas: porPessoa, ultimo, falhas: [...falhasDe] };
+  // O gasto de hoje por agente, somando as pessoas: é o que o limite por agente olha.
+  const porAgente = {};
+  for (const e of entradas) {
+    for (const s of Object.values(diario.pessoas[e]?.sessoes ?? {})) porAgente[agenteDaEntrada(e)] = (porAgente[agenteDaEntrada(e)] ?? 0) + numero(s?.custoUsd);
+  }
+  return { dia: hoje, quando: diario.quando, motivo: null, agentes: porAgente, pessoas: porPessoa, ultimo, falhas: [...falhasDe] };
 }
 
 // A guarda que o plugin do gateway chama. `antesDaResposta` roda antes de o modelo ser chamado
@@ -322,6 +367,15 @@ export function criarGuarda({ raiz, estado = estadoDoOpenClaw(), agora = () => D
         const agentId = typeof entrada === "string" ? pessoaDaEntrada(entrada) : entrada;
         const pessoas = lerPessoas(raiz);
         if (typeof agentId !== "string" || !Object.hasOwn(pessoas, agentId)) return undefined;
+        // O limite do agente vale para qualquer pessoa, o dono também: foi ele quem pôs. A rotina segue.
+        const agente = agenteDaEntrada(String(entrada)), doAgente = tetoDoAgente(tetos(), agente, agora());
+        if (doAgente && !(typeof corpo === "string" && corpo.includes(marcaDeCron()))) {
+          const gasto = (await usoDoDia({ raiz, estado, pessoas: Object.keys(pessoas), agora: agora(), maxIdadeMs, diario })).agentes?.[agente] ?? 0;
+          if (gasto >= doAgente.usdPorDia) {
+            registrarErro(raiz, { pessoa: agentId, origem: "agente", tipo: "teto-dia", frase: "limite de gasto do dia atingido", agora: agora(), unico: true });
+            return { handled: true, reply: { text: fraseEm(idiomaDaPessoa(raiz, agentId), FRASE_TETO_AGENTE) } };
+          }
+        }
         // O dono é contado, nunca bloqueado.
         if (pessoas[agentId].dono === true) return undefined;
         // Cron roda sempre: o teto do dia corta a conversa, não a rotina do escritório.

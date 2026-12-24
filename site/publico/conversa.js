@@ -294,6 +294,12 @@ function abrirCriacao(tipo) {
   $('criar-nome').maxLength = tipo === 'skill' ? 64 : 60;
   $('criar-nome').placeholder = tipo === 'skill' ? 'ata-de-reuniao' : tx('Resumo da manhã');
   $('criar-nome').value = '';
+  // Vindo de Ajustes, Skills, Nova skill: o nome e o que ela faz já preenchidos, uma vez só.
+  if (tipo === 'skill') try {
+    const nova = JSON.parse(sessionStorage.getItem('revy-skill-nova'));
+    sessionStorage.removeItem('revy-skill-nova');
+    if (nova) { $('criar-nome').value = String(nova.nome); if (!$('pedido').value) $('pedido').value = String(nova.faz); }
+  } catch { /* segue em branco */ }
   inicio(); notaDaCriacao(); controles();
   if (agente?.disponivel) $('criar-nome').focus();
 }

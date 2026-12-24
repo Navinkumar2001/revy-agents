@@ -21,6 +21,7 @@ import { remotoDe } from '../../ops/claude-code/trava.mjs';
 import { REGRA_DO_CHAT, chatLigado } from '../../ops/esteira/tarefas-tools.mjs';
 import { configuracaoDaConferencia, configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspeccao, configuracaoDoChatDeTarefas, configuracaoDoPlano, configuracaoRestrita, semReescreverOAgente, soLeituraEm } from '../../ops/claude-code/permissoes.mjs';
 import { contaSemOModelo, fraseDaFalhaDefinitiva, nomeDoModelo } from './falha-do-modelo.mjs';
+import { skillsForaDoAgente } from '../../ops/skills/quem-usa.mjs';
 import { PEDIDO_DE_RESUMO, conferirResumo, notaDaSkill, notaDoProjeto, notaDoResumo, pastasDoContexto, projetoDaConversa, resumoDaResposta } from './contexto-da-conversa.mjs';
 import { NAVEGADORES, SOB_DEMANDA, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao, navegadoresDoLugar } from '../../ops/claude-code/navegadores.mjs';
 import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
@@ -349,6 +350,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const memoria = contextoParaClaudeCode(raiz, pessoa, agente || REVY);
       if (memoria) sistema = [sistema, memoria].filter(Boolean).join('\n\n');
     }
+    // Quem usa cada skill (Ajustes): o que não é deste agente vai dito no prompt e barrado em settingsDaEntrada.
+    const fora = skillsForaDoAgente(raiz, agente || REVY);
+    if (fora.length) sistema = [sistema, `Estas skills não são suas, não as leia nem siga: ${fora.join(', ')}.`].filter(Boolean).join('\n\n');
     const nome = notaDoNome(raiz, agente);
     if (nome) sistema = [sistema, nome].filter(Boolean).join('\n\n');
     const noIdioma = regraDeIdioma(raiz, pessoa);
@@ -378,9 +382,12 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     // Turno de rotina: o hook confere a ação contra o que a pessoa aprovou nela. Id ou versão fora do formato: segue pedindo o "sim".
     const daRotina = /^[a-z0-9-]{1,80}$/i.test(rotina?.id ?? '') && /^[0-9a-f]{1,64}$/.test(rotina?.versao ?? '') ? ['--rotina', rotina.id, '--rotina-versao', rotina.versao] : [];
     const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(extras.mcpConfig?.mcpServers.navegador), vigiaNavegador, prospeccao: extras.prospeccao, aprende: extras.aprende, rotina: extras.rotina, equipe: extras.equipe, pesquisa: extras.pesquisa, conexoes: extras.conexoes, aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id, ...(extras.travado ? ['--so-le'] : []), ...daRotina] }, ajudantes, node: process.execPath, script: HOOK, reposDir };
-    if (extras.travado) return configuracaoDoChatDeTarefas({ ...sessao, raiz });
-    return prospeccaoDoAgente ? configuracaoDoAgenteProspeccao({ ...sessao, ...prospeccaoDoAgente }) : configuracaoDaSessao({ ...sessao, escrita: true });
+    const feitas = extras.travado ? configuracaoDoChatDeTarefas({ ...sessao, raiz }) : prospeccaoDoAgente ? configuracaoDoAgenteProspeccao({ ...sessao, ...prospeccaoDoAgente }) : configuracaoDaSessao({ ...sessao, escrita: true });
+    return semAsSkillsDeFora(feitas, skillsForaDoAgente(raiz, agente || REVY));
   }
+
+  // A skill que não é do agente: nem pela leitura nem pelo terminal (o `deny` vale também nos ajudantes).
+  const semAsSkillsDeFora = (s, fora) => (fora.length ? { ...s, permissions: { ...s.permissions, deny: [...(s.permissions?.deny ?? []), ...fora.flatMap((x) => [`Read(//**/Skills/${x}/**)`, `Edit(//**/Skills/${x}/**)`, `Bash(*Skills/${x}*)`])] } } : s);
 
   // Falha de um turno do Claude Code, lida do mesmo jeito no chat e na etapa do card (o limite fica com quem chama: 429 no
   // chat, volta à fila no card). `lancou`: o `rodar` lançou (`falha` é o erro) ou voltou com `erro` (`falha` é o resultado);
@@ -485,7 +492,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     const notasDoContexto = [
       ...(doProjeto ? [notaDoProjeto(doProjeto, { base: raiz })] : []),
       ...(resumo ? [notaDoResumo(resumo)] : []),
-      ...(skill !== null && skill !== undefined ? [notaDaSkill(raiz, skill, { chamada, base: raiz })] : []),
+      ...(skill !== null && skill !== undefined ? [notaDaSkill(raiz, skill, { chamada, base: raiz, agente: agente || REVY })] : []),
     ];
     const pastasLidas = pastasDoContexto(raiz, { skill, projeto: doProjeto });
     // DeepSeek: a chave do OpenCode no lugar do login; sem conta, sem limite de assinatura e com pasta própria (contas.mjs).
