@@ -14,7 +14,7 @@ const PDF = Buffer.from('%PDF-1.4 teste');
 const b64 = b => b.toString('base64');
 const CONVERSA = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 async function subir(t) {
- const raiz = await mkdtemp(join(tmpdir(), 'anexos-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+ const raiz = await mkdtemp(join(tmpdir(), 'anexos-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
  const chamadas = [];
  const agente = criarAgente({ raiz, perguntar: async (...a) => { chamadas.push(a); return 'ok'; }, env: {} });

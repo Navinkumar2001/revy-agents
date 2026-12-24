@@ -11,7 +11,7 @@ import { definirSenha } from '../../ops/pessoas/senha.mjs';
 const AGORA = Date.parse('2026-10-29T15:00:00Z');
 
 async function subir(t, { pessoas = { dono: { dono: true }, bia: { dono: true } }, usuario = 'dono' } = {}) {
-  const raiz = await mkdtemp(join(tmpdir(), 'memoria-dono-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'memoria-dono-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const d of ['config', 'estado', 'Projects/alfa', 'Projects/vazio', 'Spaces/acme-ltda']) await mkdir(join(raiz, d), { recursive: true });
   await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'Teste', modulos: {} }));

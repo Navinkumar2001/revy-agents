@@ -53,7 +53,8 @@ jobs:
           git config --global user.email tests@users.noreply.github.com
           export CHROME_PATH="$(node -p "require('playwright').chromium.executablePath()")"
           mapfile -t files < <(node ops/operacao/suite-noturna.mjs arquivos inteira)
-          timeout 17m node --test --test-concurrency=2 --test-timeout=180000 --test-shard="${{ matrix.part }}/${{ strategy.job-total }}" \
+          # --test-force-exit: a file whose cleanup failed must not hold the whole part until the time limit.
+          timeout 17m node --test --test-force-exit --test-concurrency=2 --test-timeout=180000 --test-shard="${{ matrix.part }}/${{ strategy.job-total }}" \
             --test-reporter=dot --test-reporter-destination=stdout \
             --test-reporter=tap --test-reporter-destination="$RUNNER_TEMP/saida.tap" "${files[@]}"
       - name: Tests that failed

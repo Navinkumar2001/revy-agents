@@ -339,7 +339,9 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     const id = consulta.get("conversa") ?? "";
     if (!UUID.test(id)) throw erro(400, "Conversa inválida.");
     const lista = await cardsDaOrigem(banco, id.toLowerCase(), { pessoa: dono });
-    const esperando = await confirmacoes.abertas({ pessoa: dono, conversa: id.toLowerCase() });
+    // A de aprovar pode ser de uma tarefa que nasceu noutra conversa: ela não vem em `tarefas`, e o plano vai na própria confirmação.
+    const esperando = await Promise.all((await confirmacoes.abertas({ pessoa: dono, conversa: id.toLowerCase() })).map(async (x) => (
+      x.tipo !== "aprovar" || lista.some((c) => c.numero === x.numero) ? x : { ...x, plano: planoNoChat(await lerCard(banco, x.numero), await eventos(banco, x.numero)) })));
     // `deCard`: a conversa é a de um card, com a tela dela.
     if (!lista.length) return { tarefas: [], avisos: [], confirmacoes: esperando, ...((await cardDaConversa(banco, id.toLowerCase())) && { deCard: true }) };
     const [lidos, perfis] = await Promise.all([eventosDosCards(banco, lista.map((c) => c.numero), [...DA_LISTA, "fato", "main"], { manter: ["perguntas", "respostas", "achados"] }), historico()]);
@@ -350,13 +352,17 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       const comentarios = c.estado === "pr-pronta" ? comentariosAbertos(doCard) : [];
       const r = resumo(c, doCard, { bloco: agentes[c.agente]?.esteira ?? null, perfis, comentarios });
       tarefas.push({ ...r, motivo: r.motivo ? limpar(r.motivo) : null, podeMandarNaMain: c.estado === "pr-pronta" && podeMandarNaMain(c.repo, regras), indoParaMain: esteira.fase?.(c.numero)?.nome === "main",
-        ...(c.estado === "spec-para-aprovar" && { plano: planoNoChat(c) }) });
+        ...(c.estado === "spec-para-aprovar" && { plano: planoNoChat(c, await eventos(banco, c.numero)) }) });
       avisos.push(...avisosDoCard(c, doCard, { pergunta, limpar }));
     }
     return { tarefas, avisos: avisos.sort((a, b) => new Date(a.quando) - new Date(b.quando)), confirmacoes: esperando };
   }
-  // O cartão do chat mostra só as partes do plano que espera o dono: quem aprova é o popup, com o plano inteiro.
-  const planoNoChat = (c) => ({ partes: lerTickets(lerArquivo(join(pastaEsteira(raiz), String(c.numero)), "spec.md")) });
+  // O cartão do chat mostra só as partes do plano que espera o dono. A `versao`, a mesma do popup, é a que o Aprovar do cartão manda de volta:
+  // sai da mesma leitura das partes e de todos os eventos da tarefa (`lidos`). Sem texto de plano na pasta não há versão, nem o que aprovar.
+  function planoNoChat(c, lidos) {
+    const p = planoDoDono({ raiz, card: c, lidos }), { spec, decisoes } = p.arquivos;
+    return { partes: lerTickets(spec ?? ""), ...((spec || decisoes) && { versao: versaoDoPlano(p) }) };
+  }
   // O que o chat propôs e espera o dono confirmar. Cumprir usa as mesmas rotas de baixo.
   const confirmacoes = criarConfirmacoes({ raiz, banco, duvidaDe: async (c) => perguntaDo(c, await eventos(banco, c.numero)), escrever: (...a) => rotas.escrever(...a) });
 
@@ -368,7 +374,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     return { versao: versaoDoPlano(p), pedido: p.pedido, decisoes: p.arquivos.decisoes ?? "", spec: p.arquivos.spec ?? "", anexos: p.anexos.map((a) => ({ nome: soVisivel(a.nome), tamanho: a.tamanho })), comentariosNaTela: comentariosDoHtml(p.arquivos.design),
       instrucoes: p.instrucoes ?? "", falas: p.falas, voltas: p.voltas };
   }
-  // O sim vale para o plano que o popup mostrou, venha de onde vier. Sem versão, só passa a tarefa que não nasceu do chat.
+  // O sim vale para a versão do plano que estava na tela, no popup ou no cartão do chat. Sem versão, só passa a tarefa que não nasceu do chat.
   async function conferirPlano(d) {
     const n = Number(d.numero), c = Number.isSafeInteger(n) && n > 0 ? await lerCard(banco, n) : null;
     if (!c || c.estado !== "spec-para-aprovar" || (d.versao === undefined && !nasceuNoChat(c))) return;

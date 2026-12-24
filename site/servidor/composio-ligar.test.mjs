@@ -15,7 +15,7 @@ const ENV_ANTES = '# chaves\nOUTRA=1\n';
 const INTEG_ANTES = JSON.stringify({ linear: { url: 'https://mcp.linear.app/mcp', login: 'oauth', tools: ['list_issues'] } });
 
 async function fixture(t, { integracoes = INTEG_ANTES } = {}) {
-  const raiz = await mkdtemp(join(tmpdir(), 'ligar-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'ligar-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(join(raiz, '.env'), ENV_ANTES);
   if (integracoes !== null) await writeFile(arquivoIntegracoes(raiz), integracoes);

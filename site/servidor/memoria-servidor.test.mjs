@@ -15,7 +15,7 @@ const AGORA = Date.parse('2026-10-29T15:00:00Z');
 const ligado = { memoriaProjetos: true };
 
 async function subir(t, { modulos, pessoas = { dono: { dono: true }, bia: { dono: true } }, usuario = 'dono' }) {
-  const raiz = await mkdtemp(join(tmpdir(), 'memoria-painel-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  const raiz = await mkdtemp(join(tmpdir(), 'memoria-painel-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await mkdir(join(raiz, 'Projects/alfa'), { recursive: true }); await mkdir(join(raiz, 'Spaces/acme'), { recursive: true });
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'Teste', modulos }));

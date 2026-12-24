@@ -9,7 +9,7 @@ const buscar = async () => ({ json: async () => ({ ready: true, failing: [] }) }
 
 async function montar(t, prospeccao) {
   const raiz = await mkdtemp(join(tmpdir(), 'zap-srv-'));
-  t.after(() => rm(raiz, { recursive: true, force: true }));
+  t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true });
   await mkdir(join(raiz, 'estado'), { recursive: true });
   const gravar = (p, v) => writeFile(join(raiz, p), JSON.stringify(v));
