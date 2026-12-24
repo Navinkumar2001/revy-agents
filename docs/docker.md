@@ -15,7 +15,7 @@ docker compose logs -f revy    # endereço, usuário e a primeira senha
 ```
 
 Abra http://localhost:8787, entre e conecte um modelo em **Configurações**. A sua conta do Claude basta para o chat e o
-Desenvolvedor; o Telegram e as rotinas precisam de uma chave do DeepSeek, que também serve para o chat. O programa do Claude é baixado na primeira subida, em segundo plano; o painel funciona enquanto isso.
+Desenvolvedor; o Telegram e as rotinas precisam de uma chave do OpenCode Go, que também serve para o chat. O programa do Claude é baixado na primeira subida, em segundo plano; o painel funciona enquanto isso.
 Se a internet cair no meio, ela tenta de novo sozinha.
 
 A primeira senha fica guardada nesse registro do Docker. Entre e troque: `docker compose exec revy revy senha`.
@@ -86,7 +86,7 @@ docker compose restart revy
 ```
 
 Sem terminal, a sua Revy continua com as ferramentas, o navegador e o Telegram, mas só lê e grava arquivos na área dela; o
-Claude sai do chat e o Desenvolvedor não roda. Precisa então da chave do DeepSeek para conversar.
+Claude sai do chat e o Desenvolvedor não roda. Precisa então da chave do OpenCode Go para conversar.
 
 ## Ver com dados fictícios
 

@@ -15,7 +15,7 @@ docker compose logs -f revy    # address, username and the first password
 ```
 
 Open http://localhost:8787, sign in and connect a model in **Settings**. Your Claude account is enough for the chat and the
-Developer; Telegram and routines need a DeepSeek key, which also runs the chat. The Claude program is downloaded in the
+Developer; Telegram and routines need an OpenCode Go key, which also runs the chat. The Claude program is downloaded in the
 background on the first start, and the dashboard works meanwhile. If the connection drops halfway, it tries again by itself.
 
 The first password stays in that Docker log. Sign in and change it: `docker compose exec revy revy senha`.
@@ -86,7 +86,7 @@ docker compose restart revy
 ```
 
 Without the shell, your Revy keeps its tools, browser and Telegram, but only reads and writes files in its own area; Claude
-leaves the chat and the Developer doesn't run. You then need the DeepSeek key to chat.
+leaves the chat and the Developer doesn't run. You then need the OpenCode Go key to chat.
 
 ## See it with made-up data
 
