@@ -148,6 +148,46 @@ test('a conversa: cartões no lugar em que nasceram, um pedido aberto, a linha d
   assert.deepEqual(m.erros, []);
 });
 
+// O rosto de quem trabalha pensa como o da resposta (.bt-av.vivo): respira, abre o halo e mostra os três pontinhos.
+test('a linha do que anda mostra que o agente está pensando, em todo papel, sem cortar nem cobrir texto', sem, async (t) => {
+  const casa = await subir(t), papeis = Object.keys(PAPEL), m = { dados: { ...structuredClone(vazio), tarefas: papeis.map((id, i) => T(i + 1, `Tarefa ${i + 1}`, { papeis: [id] })) } };
+  const p = await pagina(t, casa, m, { abrir: false });
+  await p.route(/\/tarefa-popup\.mjs/, (r) => r.fulfill({ contentType: 'text/javascript', body: 'export const abrirTarefa = (n) => { window.pediu = n; };' }));
+  await m.ir(); await p.waitForSelector('.ch-anda');
+  // O balãozinho que passa da lista (ela rola, então corta) ou que fica em cima de alguma letra da linha do que anda.
+  const problemas = () => p.evaluate(() => {
+    const lista = document.querySelector('.ch-anda ul'), ruins = [], textos = [], tw = document.createTreeWalker(document.querySelector('.ch-anda'), NodeFilter.SHOW_TEXT);
+    while (tw.nextNode()) { const r = document.createRange(); r.selectNodeContents(tw.currentNode); textos.push(...[...r.getClientRects()].filter((x) => x.width)); }
+    lista.scrollTop = 0;
+    for (const b of document.querySelectorAll('.ch-anda .bt-pontos')) {
+      const r = b.getBoundingClientRect(), c = lista.getBoundingClientRect(); if (!r.width) continue;
+      if (b === lista.querySelector('.bt-pontos') && (r.top < c.top || r.left < c.left)) ruins.push('cortado');
+      if (textos.some((x) => x.left < r.right && x.right > r.left && x.top < r.bottom && x.bottom > r.top)) ruins.push('em cima do texto');
+    }
+    return ruins;
+  });
+  const visiveis = () => p.locator('.ch-anda .bt-av.vivo .bt-pontos:visible').count();
+  assert.equal(await visiveis(), 1, 'recolhida, a linha tem o dela');
+  await p.locator('.ch-anda summary').click(); await p.waitForTimeout(250);
+  assert.equal(await visiveis(), papeis.length, 'aberta, cada papel tem o seu');
+  for (const letra of [15, 17, 22]) for (const largura of [320, 390, 1440]) {
+    await p.setViewportSize({ width: largura, height: 900 }); await p.evaluate((x) => document.documentElement.style.setProperty('--fs', `${x}px`), letra); await p.waitForTimeout(80);
+    assert.deepEqual(await problemas(), [], `letra ${letra}, largura ${largura}`); assert.deepEqual((await semSobra(p)).fora, []);
+  }
+  await p.evaluate(() => document.documentElement.style.removeProperty('--fs'));
+  for (const tema of ['dark', 'light']) for (const largura of [390, 1440]) { await p.evaluate((x) => { document.documentElement.dataset.theme = x; }, tema); await p.setViewportSize({ width: largura, height: 900 }); await p.waitForTimeout(80); await foto(p, `pensando-${tema}-${largura}`); }
+  // Movimento reduzido (o das páginas de teste): visível e parado. Sem ele, os três se mexem.
+  const mexe = () => p.evaluate(() => { const a = document.querySelector('.ch-anda .bt-av'), nome = (n, x) => getComputedStyle(n, x).animationName; return [nome(a.querySelector('.ag-av')), nome(a, '::before'), nome(a.querySelector('.bt-pontos i'))]; });
+  assert.deepEqual(await mexe(), ['none', 'none', 'none']);
+  await p.emulateMedia({ reducedMotion: 'no-preference' }); assert.deepEqual(await mexe(), ['bt-respira', 'bt-halo', 'bt-ponto']); await p.emulateMedia({ reducedMotion: 'reduce' });
+  await p.locator('.ch-anda li .bt-av').first().click(); await p.waitForFunction(() => window.pediu);
+  // Uma só, sem lista; o plano espera o dono: a linha e o indicador somem sem recarregar.
+  m.dados.tarefas.length = 1; await reler(p); assert.equal(await visiveis(), 1);
+  Object.assign(m.dados.tarefas[0], { estado: 'spec-para-aprovar', acao: { tipo: 'aprovar' }, plano: PLANO });
+  await reler(p); assert.equal(await p.locator('.ch-anda, .ch-ponta .bt-pontos').count(), 0);
+  assert.deepEqual(m.erros, []);
+});
+
 test('abrir não faz pedido a mais; a conversa de um card continua com a tela dela', sem, async (t) => {
   const casa = await subir(t), contar = (m) => m.gets.filter((g) => /^\/api\/(esteira\/(card|cards|conversa|opcoes)\b|conversas\?id=)/.test(g)).map((g) => g.replace(/[?=].*/, '')).sort();
   const m = {}, p = await pagina(t, casa, m);
@@ -334,6 +374,74 @@ test('com o popup de verdade: tocar no cartão abre, "Falar no chat" fecha e lig
   await p.locator('dialog[open] [data-k=falar]').click(); await p.waitForFunction(() => !document.querySelector('dialog[open]'));
   assert.equal(await p.locator('#tarefa-ligada span').innerText(), tarefas[0].titulo);
   assert.equal(await p.evaluate(() => document.activeElement.id), 'pedido');
+  assert.deepEqual(m.erros, []);
+});
+
+// A tarefa com a PR pronta, no repo que aceita envio direto (ou não: `podeMandarNaMain`).
+const PRONTA = (x = {}) => T(5, 'Aviso de estoque baixo', { estado: 'pr-pronta', etapa: 'pr', papeis: [], acao: { tipo: 'pr', pr: 'https://github.com/acme/loja/pull/41' }, podeMandarNaMain: true, indoParaMain: false, ...x });
+const soPronta = (x) => { const t = PRONTA(x); return { tarefas: [t], avisos: [criada(t, -29.5)], confirmacoes: [] }; };
+const naMain = (m) => m.posts.filter(([r]) => r === '/api/esteira/main').map(([, c]) => c);
+const botoes = (p) => p.locator('.ch-pede .ch-bt').allTextContents();
+const PASSOU = 500; // o toque logo depois de o cartão ou o botão trocar não vale (TROCOU_SOZINHO)
+
+test('mandar na main pelo cartão: dois toques, um envio, e a nota de que foi', sem, async (t) => {
+  const casa = await subir(t), m = { dados: soPronta() }, p = await pagina(t, casa, m, { abrir: false });
+  await p.clock.install(); await m.ir(); await p.waitForSelector('.ch-pede');
+  const b = p.locator('.ch-pede [data-k=main]');
+  assert.deepEqual(await botoes(p), ['Mandar na main', 'Abrir a PR', 'Ver detalhes']);
+  await b.click(); assert.equal(await b.textContent(), 'Confirmar: mandar na main?');
+  await p.clock.runFor(5100); assert.equal(await b.textContent(), 'Mandar na main', 'sem o segundo toque, volta sozinho'); assert.deepEqual(naMain(m), []);
+  await b.dblclick(); assert.equal(await b.textContent(), 'Confirmar: mandar na main?', 'dois cliques seguidos não mandam'); assert.deepEqual(naMain(m), []);
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.k), 'main', 'o foco fica no botão');
+  // A releitura que muda o cartão no meio não desfaz a pergunta.
+  m.dados.tarefas[0].titulo = 'Aviso de estoque no fim'; await reler(p); await p.locator('.ch-pede .ch-alvo', { hasText: 'no fim' }).waitFor();
+  assert.equal(await b.textContent(), 'Confirmar: mandar na main?');
+  let soltar; m.responder = (rota) => (rota === '/api/esteira/main' ? new Promise((ok) => { soltar = () => { m.dados.tarefas[0] = { ...m.dados.tarefas[0], estado: 'feito', acao: null, esperandoVoce: false, podeMandarNaMain: false }; m.dados.avisos.push({ id: 'main-9', numero: 5, titulo: 'x', tipo: 'na-main', quando: em(0), aberto: false }); ok({ corpo: { card: { numero: 5, estado: 'feito' } } }); }; }) : null);
+  await p.waitForTimeout(PASSOU); await b.click();
+  await p.locator('.ch-pede h4', { hasText: 'Mandando para a main' }).waitFor();
+  assert.deepEqual(await botoes(p), ['Abrir a PR', 'Ver detalhes'], 'enviando, não há o que tocar de novo');
+  await foto(p, 'main-enviando-1440');
+  soltar(); await p.waitForFunction(() => !document.querySelector('.ch-pede'));
+  assert.equal(await p.locator('.ch-nota span').innerText(), 'foi para a main');
+  assert.deepEqual(naMain(m), [{ numero: 5 }]); assert.equal(await p.locator('.ch-recado').count(), 0);
+  await foto(p, 'main-foi-1440'); assert.deepEqual(m.erros, []);
+});
+
+test('mandar na main pelo cartão: some no repo que não aceita, e já indo não deixa enviar de novo', sem, async (t) => {
+  const casa = await subir(t), m = { dados: soPronta({ podeMandarNaMain: false }) }, p = await pagina(t, casa, m);
+  assert.deepEqual(await botoes(p), ['Abrir a PR', 'Ver detalhes']);
+  // A tarefa muda por fora (outra aba, o popup): o cartão acompanha sem recarregar.
+  Object.assign(m.dados.tarefas[0], { podeMandarNaMain: true }); await reler(p); assert.equal((await botoes(p))[0], 'Mandar na main');
+  Object.assign(m.dados.tarefas[0], { indoParaMain: true });
+  await reler(p); assert.equal(await p.locator('.ch-pede h4').textContent(), 'Mandando para a main'); assert.deepEqual(await botoes(p), ['Abrir a PR', 'Ver detalhes']);
+  await m.ir(); await p.waitForSelector('.ch-pede'); assert.equal(await p.locator('.ch-pede h4').textContent(), 'Mandando para a main', 'recarregou no meio');
+  assert.deepEqual(await botoes(p), ['Abrir a PR', 'Ver detalhes']); assert.deepEqual(m.erros, []);
+});
+
+test('mandar na main pelo cartão: falhou, mostra o motivo e deixa tentar; conflito diz que o Dev arruma', sem, async (t) => {
+  const casa = await subir(t), m = { dados: soPronta() }, p = await pagina(t, casa, m), b = p.locator('.ch-pede [data-k=main]');
+  const mandar = async () => { await p.waitForTimeout(PASSOU); await b.click(); await p.waitForTimeout(PASSOU); await b.click(); };
+  m.responder = async (rota) => (rota === '/api/esteira/main' ? { status: 409, corpo: { erro: 'A main andou no GitHub.' } } : null);
+  await mandar(); await p.waitForSelector('.ch-recado');
+  assert.equal(await p.locator('.ch-recado span').textContent(), 'A main andou no GitHub.'); assert.equal(await b.textContent(), 'Mandar na main');
+  await foto(p, 'main-falhou-1440');
+  m.responder = async (rota) => { if (rota !== '/api/esteira/main') return null; Object.assign(m.dados.tarefas[0], { estado: 'na-fila', etapa: 'dev', acao: null, esperandoVoce: false, podeMandarNaMain: false }); return { corpo: { card: { numero: 5, estado: 'na-fila' } } }; };
+  await mandar(); await p.waitForFunction(() => !document.querySelector('.ch-pede'));
+  assert.equal(await p.locator('.ch-recado span').textContent(), 'A main mudou no mesmo lugar e deu conflito. O Dev vai arrumar. Quando a PR ficar pronta de novo, toque em Mandar na main outra vez.');
+  assert.equal(naMain(m).length, 2); assert.deepEqual(m.erros, []);
+});
+
+for (const idioma of ['pt', 'en']) for (const tema of ['dark', 'light']) test(`mandar na main pelo cartão: verde que se lê e cabe no celular (${idioma}, ${tema})`, sem, async (t) => {
+  const casa = await subir(t), m = { dados: soPronta() }, p = await pagina(t, casa, m, { tema, idioma, largura: 360, altura: 780 }), b = p.locator('.ch-pede [data-k=main]');
+  // Texto sobre o fundo, pela conta da WCAG; parado e com o mouse em cima.
+  const contraste = () => b.evaluate((n) => { const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), luz = (cor) => { c.fillStyle = cor; c.fillRect(0, 0, 1, 1); const [r, g, a] = [...c.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * a; }; const s = getComputedStyle(n), [x, y] = [luz(s.color), luz(s.backgroundColor)].sort((i, j) => j - i); return (x + 0.05) / (y + 0.05); });
+  assert.equal(await b.evaluate((n) => { const x = document.createElement('i'); x.style.color = 'var(--ok)'; n.append(x); const igual = getComputedStyle(x).color === getComputedStyle(n).backgroundColor; x.remove(); return igual; }), true, 'o verde do painel');
+  assert.ok(await contraste() >= 4.5); await foto(p, `main-${idioma}-${tema}-360`);
+  await p.waitForTimeout(PASSOU); await b.click(); await p.waitForTimeout(100);
+  assert.equal(await b.textContent(), idioma === 'en' ? 'Confirm: send to main?' : 'Confirmar: mandar na main?'); assert.ok(await contraste() >= 4.5); await foto(p, `main-confirmar-${idioma}-${tema}-360`);
+  for (const largura of [320, 360, 1440]) { await p.setViewportSize({ width: largura, height: 780 }); await p.waitForTimeout(60); assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }, String(largura)); }
+  await foto(p, `main-confirmar-${idioma}-${tema}-1440`);
+  if (idioma === 'en') { m.dados.tarefas[0].indoParaMain = true; await reler(p); assert.equal(await p.locator('.ch-pede h4').textContent(), 'Sending to main'); m.dados.tarefas[0] = { ...m.dados.tarefas[0], estado: 'feito', acao: null }; m.dados.avisos.push({ id: 'main-9', numero: 5, titulo: 'x', tipo: 'na-main', quando: em(0) }); await reler(p); assert.equal(await p.locator('.ch-nota span').innerText(), 'went to main'); }
   assert.deepEqual(m.erros, []);
 });
 

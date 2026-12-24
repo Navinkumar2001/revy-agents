@@ -39,6 +39,11 @@ test('marcos: a tarefa criada, a dúvida respondida e o plano aprovado, cada um 
   assert.deepEqual(l.map((m) => [m.id, m.tipo, m.texto]), [['criada-1', 'criada', undefined], ['q1-fim', 'nota', 'você escolheu "Azul", "Grande"'], ['plano-fim', 'nota', 'plano aprovado']]);
 });
 
+test('marcos: a que foi para a main deixa uma nota na hora em que foi', () => {
+  const [m] = marcosDaConversa([{ id: 'main-9', tipo: 'na-main', numero: 1, titulo: 'x', quando: '2026-12-23T10:00:00Z' }]);
+  assert.deepEqual(m, { id: 'main-9', numero: 1, titulo: 'x', tipo: 'nota', quando: Date.parse('2026-12-23T10:00:00Z'), texto: 'foi para a main' });
+});
+
 test('lugar: a criada depois da resposta que a criou; a nota depois da última fala de antes', () => {
   const falas = [{ quando: 10, minha: true }, { quando: 20, minha: false }, { quando: 30, minha: true }, { quando: 40, minha: false }];
   const lugar = (tipo, quando, f = falas, o) => lugarDoMarco({ tipo, quando }, f, o);

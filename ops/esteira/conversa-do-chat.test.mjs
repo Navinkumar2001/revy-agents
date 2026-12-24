@@ -56,3 +56,9 @@ test("avisos: travou leva o motivo limpo e quem estava com ela; destravada, fech
   assert.deepEqual([t.tipo, t.motivo, t.papel.nome, t.aberto], ["travou", "token •••", "QA", true]);
   assert.equal(avisosDoCard(card({ estado: "fazendo" }), eventos)[1].aberto, false);
 });
+
+test("avisos: mandada para a main pelo dono vira um aviso, na hora em que foi", () => {
+  const l = avisosDoCard(card({ estado: "feito" }), [ev(1, "fato", { estado: "pr-pronta", pr: "u" }), ev(2, "main", { main: "main", commit: "abc" }), ev(3, "fato", { estado: "feito" })]);
+  assert.deepEqual(tipos(l), ["criada", "pr-pronta", "na-main"]);
+  assert.deepEqual([l[2].id, l[2].quando, l[2].aberto, l[2].numero], ["main-2", "t2", false, 12]);
+});

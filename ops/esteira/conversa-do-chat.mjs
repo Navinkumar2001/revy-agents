@@ -1,6 +1,6 @@
 // As tarefas de uma conversa do chat do Desenvolvedor e os avisos que voltam para ela, prontos para a tela. Nada disto acorda o modelo
 // nem é escrito na conversa: sai do card e do diário de eventos dele, então um reinício não repete nem perde aviso.
-// Um aviso por fato: a tarefa criada, a dúvida, o plano para aprovar, a PR pronta e o que travou. Devolvida pela revisão não é aviso:
+// Um aviso por fato: a tarefa criada, a dúvida, o plano para aprovar, a PR pronta, a que o dono mandou para a main e o que travou. Devolvida pela revisão não é aviso:
 // aparece só na etapa da tarefa. Funções puras.
 import { emAndamento } from "./progresso.mjs";
 
@@ -52,6 +52,7 @@ export function avisosDoCard(card, eventos, { pergunta = null, limpar = (t) => t
       else avisos.push({ ...base, id: `duvida-${e.dados.id}`, tipo: "duvida", quando: e.quando, papel: papel(etapa ?? "grill"), chave: textoDasPerguntas(e), ...dela });
     }
     if (e.tipo === "aprovado") { const plano = avisos.findLast((a) => a.tipo === "plano"); if (plano) Object.assign(plano, { aprovado: true, fechado: e.quando }); }
+    if (e.tipo === "main") avisos.push({ ...base, id: `main-${e.id}`, tipo: "na-main", quando: e.quando, aberto: false });
     const tipo = e.tipo === "fato" ? DO_FATO[e.dados?.estado] : null;
     if (tipo) {
       avisos.push({ ...base, id: `fato-${e.id}`, tipo, quando: e.quando, aberto: e === ultimoFato && card.estado === e.dados.estado,

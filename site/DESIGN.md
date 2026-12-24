@@ -267,11 +267,12 @@ Três raias iguais (Com você, Trabalhando, Na fila) respondem "quem age agora?"
 
 ### Chat do Desenvolvedor
 
-Com `esteira.chat: true`, e só para o dono, o chat comum mostra as tarefas que saíram dele (`chat-tarefas.mjs` e `.css`, classes `ch-*`). O chat é neutro: a cor do agente do time (`time-do-dev`) aparece só na faixa de 3px do cartão, com o rosto dele. Balão, botão e campo não levam cor.
+Com `esteira.chat: true`, e só para o dono, o chat comum mostra as tarefas que saíram dele (`chat-tarefas.mjs` e `.css`, classes `ch-*`). O chat é neutro: a cor do agente do time (`time-do-dev`) aparece só na faixa de 3px do cartão, com o rosto dele. Balão, botão e campo não levam cor, com uma exceção pedida pelo dono: "Mandar na main", no cartão "PR pronta", é verde (`--ok`, texto `--bg`).
 
 - **Cartão da tarefa:** entra depois da resposta em que nasceu e fica ali; muda de agente no lugar. Tocar abre o popup da tarefa.
 - **Um pedido por vez:** no fim da conversa, até 640px. "Mais N esperando você" passa ao próximo. Confirmação e pedido da mesma tarefa viram um cartão só. Texto de confirmação vai inteiro e cru, com o botão ao lado.
 - **Plano:** o cartão traz as partes, "Ver o plano" e "Mudar". Aprovar só existe no popup, onde está tudo o que o Dev recebe: o pedido com a origem, o plano, as decisões, os anexos, o que a pessoa disse e as instruções do projeto. Vão de 4 linhas vazias ou mais vira "60 linhas vazias" (`.ta-vao`). Com tela, o pé diz que ela é só referência visual.
+- **PR pronta:** "Mandar na main" vem primeiro, só no repo que aceita envio direto. O primeiro toque vira "Confirmar: mandar na main?" por 5 s; o segundo envia. Indo, o cartão diz "Mandando para a main" e o botão sai. Foi: fica a nota "foi para a main" na conversa. Falhou: o motivo em cima do cartão, e o botão de volta.
 - **O que anda:** uma linha ("Dev escrevendo o código, parte 3 de 4 · mais 1") que abre a lista.
 - **Mudar:** a tarefa sobe para dentro do campo, com o ×; Esc também solta. A mensagem enviada fica com o título da tarefa em cima.
 - **Topo:** rosto e nome do agente, e "Quadro" com quantos esperam a pessoa.

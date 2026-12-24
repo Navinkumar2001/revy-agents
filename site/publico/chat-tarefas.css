@@ -20,8 +20,8 @@
 .ch-pede::before{top:calc(16*var(--p));bottom:calc(16*var(--p))}
 .ch-quem{display:flex;align-items:center;gap:calc(8*var(--p));min-width:0;min-height:calc(28*var(--p));color:var(--muted);font-size:calc(14.5*var(--p));line-height:1.35}
 .ch-quem b{flex:none;color:var(--ink);font-weight:650}
-.ch-quem .ag-av,.ch-anda .ag-av{flex:none;display:block;width:calc(28*var(--p));height:calc(28*var(--p));border-radius:32%;overflow:hidden}
-.ch-quem .ag-av img,.ch-anda .ag-av img{display:block;width:100%;height:100%;object-fit:cover}
+.ch-quem .ag-av{flex:none;display:block;width:calc(28*var(--p));height:calc(28*var(--p));border-radius:32%;overflow:hidden}
+.ch-quem .ag-av img{display:block;width:100%;height:100%;object-fit:cover}
 .editor-page .ch-alvo{min-width:0;min-height:0;padding:2px 0;border:0;background:none;color:var(--muted);font-size:calc(15*var(--p));font-weight:450;line-height:1.35;text-align:left;overflow-wrap:anywhere}
 .editor-page .ch-alvo:hover{background:none;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .ch-quem b+.ch-alvo{margin-left:calc(6*var(--p))}
@@ -82,6 +82,9 @@
 .editor-page .ch-bt:hover{border-color:var(--ink);background:var(--raised)}
 .editor-page .ch-bt.cheio{border-color:var(--ink);background:var(--ink);color:var(--bg)}
 .editor-page .ch-bt.cheio:hover{background:color-mix(in srgb,var(--ink) 88%,var(--bg))}
+/* mandar na main: o único botão com cor do chat, a pedido do dono (DESIGN.md) */
+.editor-page .ch-bt.main{border-color:var(--ok);background:var(--ok);color:var(--bg)}
+.editor-page .ch-bt.main:hover{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 88%,var(--ink))}
 .editor-page .ch-bt.quieto{min-height:calc(34*var(--p));padding:0;border:0;color:var(--muted);font-weight:500}
 .editor-page .ch-bt.quieto:hover{background:none;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .editor-page .ch-bt:focus-visible{border-radius:99px}
@@ -102,8 +105,8 @@
 .editor-page .ch-anda-um{border:0;background:none;font-size:calc(16*var(--p));font-weight:400}
 .ch-anda summary:hover,.editor-page .ch-anda-um:hover{background:none;color:var(--ink)}
 .ch-anda b{color:var(--ink);font-weight:650}
-.ch-anda .ag-av{width:calc(30*var(--p));height:calc(30*var(--p));animation:ch-calmo 2.8s ease-in-out infinite}
-@keyframes ch-calmo{50%{transform:scale(1.07)}}
+/* o rosto pensando de conversa.css (.bt-av), na medida daqui; a margem é o que o balãozinho passa do rosto, para não cobrir o texto */
+.ch-anda .bt-av{--u:var(--p);--bt-av:calc(30*var(--p));flex:none;margin-right:13px}
 .ch-anda span{min-width:0;overflow-wrap:anywhere}
 .ch-anda small{flex:none;font-size:calc(15*var(--p));white-space:nowrap}
 .ch-anda small::before{content:"·";margin-right:calc(10*var(--p))}
@@ -111,7 +114,8 @@
 .ch-anda[open] em{display:block}
 .ch-anda[open] :is(summary,.ch-anda-um){min-height:calc(52*var(--p))}
 .editor-page .ch-anda em .ch-alvo{padding:0;font-size:inherit}
-.ch-anda ul{max-height:min(calc(320*var(--p)),42vh);margin:0;padding:0;overflow:auto;overscroll-behavior:contain;list-style:none}
+/* a lista rola, então corta: a folga em cima e à esquerda é do balãozinho e do halo */
+.ch-anda ul{max-height:min(calc(320*var(--p)),42vh);margin:0 0 0 -14px;padding:calc(4*var(--p)) 0 0 14px;overflow:auto;overscroll-behavior:contain;list-style:none}
 
 /* a tarefa ligada ao campo */
 .ch-liga{flex:1 0 100%;display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;padding:2px 4px calc(4*var(--p)) calc(12*var(--p));color:var(--muted);font-size:calc(15*var(--p))}
@@ -147,4 +151,4 @@
 }
 /* Sem lugar para o nome ao lado do Quadro: ele fica só para o leitor de tela, como no chat de todo agente no celular. */
 @media (max-width:359px){.editor-page .com-tarefas .cv-topo h1{position:absolute;width:1px;height:1px;clip-path:inset(50%)}}
-@media (prefers-reduced-motion:reduce){.ch-anda .ag-av{animation:none}.ch-ponta summary svg,.ch-ct::before,.ch-pede::before{transition:none}}
+@media (prefers-reduced-motion:reduce){.ch-ponta summary svg,.ch-ct::before,.ch-pede::before{transition:none}}
