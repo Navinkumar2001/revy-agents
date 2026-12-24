@@ -79,7 +79,7 @@ export const PESSOAS = [
 // A fábrica de software: as etapas do Desenvolvedor (ops/esteira/config.mjs), com quem faz e o que sai de cada uma.
 export const FABRICA = [
   { quem: 'carreira', papel: 'PM', faz: 'Entende e planeja', titulo: 'O plano sai antes do código', texto: 'Ele pergunta o que falta e escreve o que vai mudar.', peca: `<ul class=p-lista><li>Botão “Entrar com Google” na loja</li><li>Quem já tem conta continua na mesma</li><li>Email e senha seguem funcionando</li></ul>` },
-  { quem: 'ideias', papel: 'Designer', faz: 'Desenha a tela', titulo: 'Você vê a tela antes de existir', texto: 'O desenho sai com os dados do seu projeto.', peca: `<div class=p-tela><b>Entrar</b><i></i><i></i><u>Entrar</u><s>Entrar com Google</s></div>` },
+  { quem: 'designer', papel: 'Designer', faz: 'Desenha a tela', titulo: 'Você vê a tela antes de existir', texto: 'O desenho sai com os dados do seu projeto.', peca: `<div class=p-tela><b>Entrar</b><i></i><i></i><u>Entrar</u><s>Entrar com Google</s></div>` },
   { quem: 'trabalho', papel: 'Dev', faz: 'Programa', titulo: 'Trabalha no seu repositório', texto: 'Abre uma branch e segue o jeito do projeto.', peca: `<pre class=p-codigo><em>+ export async function signInWithGoogle(token) {</em>
 <em>+   const user = await findByEmail(token.email);</em>
 <em>+   return startSession(user);</em>

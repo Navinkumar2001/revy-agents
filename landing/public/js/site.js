@@ -9,7 +9,7 @@ const { AGENTES, FABRICA, PESSOAS, QUADRO, RIVAIS, ROTINAS } = EN ? emIngles : e
 const ASSETS = new URL("../assets/", import.meta.url).pathname;
 const $ = (id) => document.getElementById(id), ids = Object.keys(AGENTES);
 const el = (tag, classe, html) => { const e = document.createElement(tag); if (classe) e.className = classe; if (html !== undefined) e.innerHTML = html; return e; };
-const rosto = (id) => `<img class="rosto cor-${id}" src="${ASSETS}time/${id}-rosto.webp" alt="" width="128" height="128">`;
+const rosto = (id) => `<img class="rosto cor-${id}" src="${ASSETS}turma/${id}-rosto.webp" alt="" width="128" height="128">`;
 const calmo = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const espera = (ms) => new Promise((ok) => setTimeout(ok, calmo ? Math.min(ms, 120) : ms));
 for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, acordar, { capture: true });
@@ -21,7 +21,7 @@ let atual = "revy", vista = "conversa";
 const tela = $("tela");
 const noFim = () => { tela.scrollTop = tela.scrollHeight; };
 
-const botaoDe = (id) => { const b = el("button", "", `<img src="${ASSETS}time/${id}.webp" alt="" width="512" height="512">`); b.type = "button"; b.dataset.id = id; b.setAttribute("aria-label", `${AGENTES[id].nome}, ${AGENTES[id].papel}`); return b; };
+const botaoDe = (id) => { const b = el("button", "", `<img src="${ASSETS}turma/${id}.webp" alt="" width="512" height="512">`); b.type = "button"; b.dataset.id = id; b.setAttribute("aria-label", `${AGENTES[id].nome}, ${AGENTES[id].papel}`); return b; };
 $("elenco").append(...ids.map(botaoDe));
 const doLado = Object.fromEntries(ids.map((id) => { const b = el("button", "", `${rosto(id)}<span>${AGENTES[id].nome}</span>`); b.type = "button"; b.dataset.id = id; return [id, b]; }));
 const historico = el("div", "historico");
@@ -69,7 +69,7 @@ function abrirVista(v) {
   if (v === "conversa") return abrir(atual);
   vista = v; pintarLados(); tela.className = "tela livre"; tela.scrollTop = 0;
   if (v === "equipe") {
-    const c = el("div", "cards"); c.append(...ids.map((id) => { const b = el("button", `cor-${id}`, `<img src="${ASSETS}time/${id}.webp" alt="" width="512" height="512"><span><b>${AGENTES[id].nome}</b>${AGENTES[id].papel}</span>`); b.type = "button"; b.addEventListener("click", () => abrir(id)); return b; }));
+    const c = el("div", "cards"); c.append(...ids.map((id) => { const b = el("button", `cor-${id}`, `<img src="${ASSETS}turma/${id}.webp" alt="" width="512" height="512"><span><b>${AGENTES[id].nome}</b>${AGENTES[id].papel}</span>`); b.type = "button"; b.addEventListener("click", () => abrir(id)); return b; }));
     return tela.replaceChildren(c);
   }
   const s = el("div", "semana");
@@ -140,7 +140,7 @@ new IntersectionObserver((v, o) => { if (v.some((x) => x.isIntersecting)) { o.di
   $("tomadas").append(...Object.entries(MODELOS).map(([m, nome]) => { const b = el("button", "", `${ICONES[m]}${nome}`); b.type = "button"; b.setAttribute("aria-pressed", String(m === "claude")); b.addEventListener("click", () => { for (const x of $("tomadas").children) x.setAttribute("aria-pressed", String(x === b)); tocar("feito"); }); return b; }));
 }
 /* ---- Empresas ---- */
-$("liberados").append(...ids.map((id) => { const d = el("div", `cor-${id}`, `<img src="${ASSETS}time/${id}.webp" alt="" loading="lazy" width="512" height="512"><b>${AGENTES[id].nome}</b><small></small>`); d.dataset.id = id; return d; }));
+$("liberados").append(...ids.map((id) => { const d = el("div", `cor-${id}`, `<img src="${ASSETS}turma/${id}.webp" alt="" loading="lazy" width="512" height="512"><b>${AGENTES[id].nome}</b><small></small>`); d.dataset.id = id; return d; }));
 function verComo(p) {
   for (const b of $("pessoas").children) b.setAttribute("aria-pressed", String(b.dataset.nome === p.nome));
   for (const d of $("liberados").children) { const pode = p.agentes.includes(d.dataset.id); d.classList.toggle("fora", !pode); d.querySelector("small").textContent = pode ? AGENTES[d.dataset.id].papel : T.naoAparece; }
@@ -150,7 +150,7 @@ $("pessoas").append(...PESSOAS.map((p) => { const b = el("button", "", `<b>${p.n
 /* ---- Fábrica de software ---- */
 {
   $("encomenda").innerHTML = `<b>${T.voce}</b>${T.encomenda}`;
-  const passos = FABRICA.map((f, i) => { const b = el("button", "", `<img src="${ASSETS}time/${f.quem}.webp" alt="" loading="lazy" width="512" height="512"><b>${f.papel}</b><small>${f.faz}</small>`); b.type = "button"; b.addEventListener("click", () => { clearInterval(anda); mostrar(i); tocar("enviar"); }); return b; });
+  const passos = FABRICA.map((f, i) => { const b = el("button", "", `<img src="${ASSETS}turma/${f.quem}.webp" alt="" loading="lazy" width="512" height="512"><b>${f.papel}</b><small>${f.faz}</small>`); b.type = "button"; b.addEventListener("click", () => { clearInterval(anda); mostrar(i); tocar("enviar"); }); return b; });
   // Todas as peças ficam na mesma célula da grade, então a altura não muda ao trocar de etapa.
   const pecas = FABRICA.map((f) => el("div", "", `<div><h3>${f.titulo}</h3><p>${f.texto}</p></div>${f.peca}`));
   $("linha").append(...passos); $("peca").append(...pecas);
@@ -160,7 +160,7 @@ $("pessoas").append(...PESSOAS.map((p) => { const b = el("button", "", `<b>${p.n
   if (!calmo) new IntersectionObserver((v) => { clearInterval(anda); if (v.at(-1).isIntersecting && !$("linha").dataset.mexeu) anda = setInterval(() => mostrar((atualP + 1) % passos.length), 2600); }, { threshold: .4 }).observe($("linha"));
   $("linha").addEventListener("click", () => { $("linha").dataset.mexeu = "1"; });
   // O quadro é uma figura: o botão da coluna "com você" não clica.
-  $("colunas").innerHTML = QUADRO.map((q) => `<div><p><img src="${ASSETS}time/${q.quem}-rosto.webp" alt="" loading="lazy" width="160" height="160"><b>${q.papel}</b></p><div><b>${q.tarefa}</b><span>${q.onde}</span>${q.botao ? `<u>${q.botao}</u>` : `<i style="--feito:${q.feito}"></i>`}</div></div>`).join("");
+  $("colunas").innerHTML = QUADRO.map((q) => `<div><p><img src="${ASSETS}turma/${q.quem}-rosto.webp" alt="" loading="lazy" width="160" height="160"><b>${q.papel}</b></p><div><b>${q.tarefa}</b><span>${q.onde}</span>${q.botao ? `<u>${q.botao}</u>` : `<i style="--feito:${q.feito}"></i>`}</div></div>`).join("");
 }
 /* ---- A gravação da fábrica: anda sozinha quando aparece, como uma animação ---- */
 {
@@ -178,7 +178,7 @@ $("pessoas").append(...PESSOAS.map((p) => { const b = el("button", "", `<b>${p.n
 /* ---- Comparar ---- */
 function comparar(id) {
   const r = RIVAIS[id]; for (const b of $("rivais").children) b.setAttribute("aria-pressed", String(b.dataset.id === id));
-  $("placar").innerHTML = `<div class="placar"><div class="nos cab">Revy<img src="${ASSETS}time/revy.webp" alt="" width="512" height="512"></div><div class="deles cab">${r.nome}</div>${r.linhas.map(([t, a, b]) => `<div class="nos"><small>${t}</small><span>${a}</span></div><div class="deles"><small>${t}</small><span>${b}</span></div>`).join("")}</div>
+  $("placar").innerHTML = `<div class="placar"><div class="nos cab">Revy<img src="${ASSETS}turma/revy.webp" alt="" width="512" height="512"></div><div class="deles cab">${r.nome}</div>${r.linhas.map(([t, a, b]) => `<div class="nos"><small>${t}</small><span>${a}</span></div><div class="deles"><small>${t}</small><span>${b}</span></div>`).join("")}</div>
   <div class="escolha"><div><h3>${T.escolha("Revy")}</h3><p>${r.nos}</p></div><div><h3>${T.escolhaO(r.nome)}</h3><p>${r.eles}</p></div></div>
   <p class="fontes">${T.conferido} ${r.fontes.map(([n, u]) => `<a href="${u}">${n}</a>`).join(", ")}.</p>`;
 }
@@ -187,4 +187,4 @@ $("rivais").append(...Object.entries(RIVAIS).map(([id, r]) => { const b = el("bu
 if (/Windows/.test(navigator.userAgent)) { $("baixar-ja").textContent = T.baixarWindows; $("baixar-ja").href = document.querySelector("#baixar article .botao").href; }
 else if (/Macintosh/.test(navigator.userAgent)) $("baixar-ja").textContent = T.baixarMac;
 $("copiar").addEventListener("click", async () => { const b = $("copiar"); try { await navigator.clipboard.writeText($("comando").textContent); b.textContent = T.copiado; tocar("feito"); } catch { getSelection().selectAllChildren($("comando")); b.textContent = T.selecionado; } setTimeout(() => { b.textContent = T.copiar; }, 2400); });
-$("turma").innerHTML = ["carreira", "vendas", "agenda", "prospeccao", "revy", "financas", "trabalho", "atendimento", "ideias", "divulgacao"].map((a) => `<i${/revy|ideias/.test(a) ? ' class="escuro"' : ""}><img src="${ASSETS}time/${a}.webp" alt="" loading="lazy" width="512" height="512"></i>`).join("");
+$("turma").innerHTML = ["carreira", "vendas", "agenda", "prospeccao", "revy", "financas", "trabalho", "atendimento", "designer", "divulgacao"].map((a) => `<i${a === "revy" ? ' class="escuro"' : ""}><img src="${ASSETS}turma/${a}.webp" alt="" loading="lazy" width="512" height="512"></i>`).join("");

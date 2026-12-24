@@ -77,7 +77,7 @@ export const PESSOAS = [
 // The software factory: the Developer pipeline, who does each step and what comes out of it.
 export const FABRICA = [
   { quem: 'carreira', papel: 'PM', faz: 'Plans it', titulo: 'The plan comes before the code', texto: 'It asks what’s missing and writes down what will change.', peca: `<ul class=p-lista><li>“Sign in with Google” button in the store</li><li>Existing customers keep the same account</li><li>Email and password still work</li></ul>` },
-  { quem: 'ideias', papel: 'Designer', faz: 'Designs the screen', titulo: 'You see the screen before it exists', texto: 'The mockup uses your project’s own data.', peca: `<div class=p-tela><b>Sign in</b><i></i><i></i><u>Sign in</u><s>Sign in with Google</s></div>` },
+  { quem: 'designer', papel: 'Designer', faz: 'Designs the screen', titulo: 'You see the screen before it exists', texto: 'The mockup uses your project’s own data.', peca: `<div class=p-tela><b>Sign in</b><i></i><i></i><u>Sign in</u><s>Sign in with Google</s></div>` },
   { quem: 'trabalho', papel: 'Dev', faz: 'Writes the code', titulo: 'Works in your repository', texto: 'It opens a branch and follows the project’s style.', peca: `<pre class=p-codigo><em>+ export async function signInWithGoogle(token) {</em>
 <em>+   const user = await findByEmail(token.email);</em>
 <em>+   return startSession(user);</em>
