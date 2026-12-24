@@ -107,7 +107,7 @@ the system warns you the first time.
 | | Runs on this computer | Opens a Revy Agents on your server |
 | --- | --- | --- |
 | Windows | Yes | Yes |
-| Mac | Use Docker for now; the app is being tested | Yes |
+| Mac | Yes, on Apple chips and Intel | Yes |
 | Linux | Use Docker | Use the browser |
 
 To keep it on all the time, one line installs it on a new Ubuntu server, with HTTPS: [docs/en/instalar.md](docs/en/instalar.md) has
