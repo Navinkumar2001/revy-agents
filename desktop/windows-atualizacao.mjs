@@ -114,16 +114,19 @@ try {
   dizer(`painel da ${antiga} em ${new URL(await noPainel()).pathname}; pasta ${basename(WS)}`);
   await pagina.waitForLoadState("networkidle").catch(() => {});
   await pagina.screenshot({ path: join(SAIDA, "1-antiga.png") });
-  await gatewayDePe();
-  dizer("gateway de pé");
-  const { PERSONAGENS } = await import(pathToFileURL(join(dirname(exe()), "resources", "motor", "ops", "agente", "agentes.mjs")).href);
-  const criado = await api("/api/agentes/criar", { dados: { nome: "Agente de antes", personagem: PERSONAGENS[0], faz: "Testa", instrucoes: "Responda curto.", contas: [] } });
-  assert.equal(criado.status, 200, JSON.stringify(criado));
-  const ids = { agente: criado.corpo.id, conversa: randomUUID() };
+  // Até a 0.3.9, as ferramentas de outro Git no PATH calavam o gateway: sem ele não se cria agente, e a nova tem de consertar.
+  const ids = { agente: "revy", conversa: randomUUID() };
+  if (!process.env.PATH_DO_GIT) {
+    await gatewayDePe();
+    const { PERSONAGENS } = await import(pathToFileURL(join(dirname(exe()), "resources", "motor", "ops", "agente", "agentes.mjs")).href);
+    const criado = await api("/api/agentes/criar", { dados: { nome: "Agente de antes", personagem: PERSONAGENS[0], faz: "Testa", instrucoes: "Responda curto.", contas: [] } });
+    assert.equal(criado.status, 200, JSON.stringify(criado));
+    ids.agente = criado.corpo.id;
+  }
   const salva = await api("/api/conversas/salvar", { id: ids.conversa, titulo: "Teste", agente: ids.agente, mensagens: [{ role: "user", texto: "Guarde esta frase" }, { role: "assistant", texto: "Guardada" }] });
   assert.equal(salva.status, 200, JSON.stringify(salva));
   await conferirDados(ids);
-  dizer("agente e conversa gravados na versão antiga");
+  dizer(`${ids.agente === "revy" ? "conversa gravada" : "agente e conversa gravados"} na versão antiga`);
 
   // 2. O atualizador dela acha, baixa e avisa; o Reiniciar da pílula instala e abre a nova
   const [versao, acao] = await ate("o aviso de atualização", () => pagina.evaluate(() => new Promise((r) => window.revyApp.atualizacao.aoPronto((v, a) => r([v, a])))), 420);
@@ -150,12 +153,12 @@ try {
   await pagina.waitForLoadState("networkidle").catch(() => {});
   await conferirDados(ids);
   await gatewayDePe();
+  dizer("gateway de pé");
   await pagina.screenshot({ path: join(SAIDA, "3-nova.png") });
   await pagina.goto(`${new URL(pagina.url()).origin}/projetos`);
   await pagina.waitForLoadState("networkidle").catch(() => {});
   await pagina.screenshot({ path: join(SAIDA, "4-projetos.png") });
-  const erros = await consultar("select count(*)::int as n from mensagens");
-  dizer(`agente e conversa no lugar; ${erros[0].n} mensagens no banco`);
+  dizer("agente e conversa no lugar");
   dizer("PASSOU");
 } catch (e) {
   console.error(`FALHOU: ${e.stack ?? e.message}`);

@@ -8,8 +8,6 @@ on:
       rodada:
         description: Rodada do desktop-release que montou o instalador novo
         required: true
-  push:
-    branches: [prova-atualizacao]
 permissions:
   contents: read
   actions: read
@@ -34,7 +32,7 @@ jobs:
         with:
           name: windows
           path: nova
-          run-id: ${{ inputs.rodada || '51563745981' }}
+          run-id: ${{ inputs.rodada }}
           github-token: ${{ github.token }}
       - name: A versão publicada e as bibliotecas do teste
         run: |
