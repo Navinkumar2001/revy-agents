@@ -17,6 +17,9 @@ self.addEventListener('fetch', evento => {
   if (resposta) evento.respondWith(resposta);
 });
 
+// A página avisa a versão do painel que o servidor disse agora (e as telas da barra, para buscar por trás).
+self.addEventListener('message', evento => evento.waitUntil(self.painelCache.receber(evento.data, { caches, fetch, origem: self.location.origin })));
+
 self.addEventListener('push', evento => {
   let aviso = {};
   try { aviso = evento.data?.json() ?? {}; } catch { /* push sem corpo legível: aviso genérico */ }

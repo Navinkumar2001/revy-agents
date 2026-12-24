@@ -3,13 +3,14 @@
 //   No Mac, quando o app não pode se trocar sozinho (rodando do dmg, sem permissão na pasta), "Nova versão · Baixar":
 //   o app abre a página do release.
 // - "Nova versão · Recarregar": o servidor subiu outra versão do painel depois que esta página abriu. A página pergunta
-//   /api/versao-painel ao abrir, ao voltar à aba e a cada poucos minutos; a primeira resposta é a versão de partida, e só
+//   /api/versao-painel ao abrir, ao voltar à aba e a cada poucos segundos (o service worker usa a resposta); a primeira resposta é a versão de partida, e só
 //   uma diferente dela acende a pílula. A data-versao do HTML (posta pelo servidor) não serve de partida: o service worker
 //   abre a página guardada antes da nova (sw-cache.js), e a guardada traz a versão de antes do último deploy, o que
 //   acendia a pílula logo ao abrir. Com o campo do chat preenchido ela espera: recarregar perderia o que a pessoa escreve.
 // O app vem antes: reiniciar o app já traz o painel novo.
 import { tx } from './idioma.mjs';
-export const CONFERIR_A_CADA_MS = 3 * 60_000;
+// Curto de propósito: a resposta vai ao service worker, que só abre na hora a página guardada de uma versão confirmada há pouco.
+export const CONFERIR_A_CADA_MS = 10_000;
 const ESPERA_DIGITANDO_MS = 2000;
 // O cache de páginas do service worker (sw-cache.js): a página guardada abre antes da nova, então recarregar sem
 // apagá-la mostraria a velha de novo.
@@ -50,6 +51,18 @@ export function ligarPilula(win = globalThis.window) {
     botao.setAttribute('aria-label', m.dica);
   }
 
+  // Conta ao service worker a versão de agora. As telas da barra vão junto quando a versão ou a barra mudam: ele busca por
+  // trás as que não tem (ou que são de antes do deploy), para o clique abrir na hora e uma vez só.
+  let avisadas = '';
+  function avisarWorker(versao) {
+    const worker = win.navigator?.serviceWorker?.controller;
+    if (!worker) return;
+    const paginas = [...doc.querySelectorAll('.sb a[href^="/"]:not([hidden])')].map((a) => a.getAttribute('href'));
+    const cara = `${versao} ${paginas.join(' ')}`;
+    worker.postMessage({ tipo: 'painel-versao', versao, ...(cara !== avisadas && { paginas }) });
+    avisadas = cara;
+  }
+
   async function recarregar() {
     try { await win.caches?.delete(CACHE_DE_PAGINAS); } catch { /* sem service worker: o reload basta */ }
     win.location.reload();
@@ -73,7 +86,7 @@ export function ligarPilula(win = globalThis.window) {
       const r = await win.fetch('/api/versao-painel', { cache: 'no-store' });
       if (!r.ok || !String(r.headers.get('content-type')).includes('json')) return; // sem sessão ou servidor fora: tenta depois
       const { versao } = await r.json();
-      if (typeof versao === 'string' && versao) { estado.base ||= versao; estado.atual = versao; pintar(); }
+      if (typeof versao === 'string' && versao) { estado.base ||= versao; estado.atual = versao; pintar(); avisarWorker(versao); }
     } catch { /* rede fora: tenta depois */ } finally { conferindo = false; }
   }
   doc.addEventListener('input', (e) => { if (e.target?.id === 'pedido') pintar(); });

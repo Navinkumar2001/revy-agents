@@ -324,6 +324,7 @@ html{background:var(--bg)}
 .lim-botao:hover>svg{overflow:visible;animation:ic-pop .7s ease-in-out .04s}
 .lim-botao[data-provedor=claude]:hover>svg{animation:ic-pop .7s ease-in-out .04s,ic-roda .9s ease-in-out .04s}
 :is(.sb-secoes a,.eu-menu a,.eu-menu button,.notif-sino):active>svg{scale:.86;transition:scale .08s}
+.sb-ag-link:active .sb-av{scale:.9;transition:scale .08s}
 :is(.sb-secoes a,.eu-menu a,.eu-menu button,.notif-sino):hover>svg [data-m]{transform-box:view-box;transform-origin:12px 12px;animation:var(--m) .8s ease-in-out calc(.04s + var(--d,0s)) backwards}
 [data-m=pula]{--m:ic-pula}
 [data-m^=lado]{--m:ic-lado;--d:.08s}
