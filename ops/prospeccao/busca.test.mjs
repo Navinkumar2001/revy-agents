@@ -97,7 +97,7 @@ test("o comando é o docker fixo do gosom, em argumentos separados, sem shell", 
     cmd: "docker",
     args: [
       "run", "--rm", "--name", "brain-busca-7", "-v", "gmaps-pw-cache:/opt", "-v", `${pasta}:/work`,
-      "gosom/google-maps-scraper", "-input", "/work/queries.txt", "-results", "/work/out.csv", "-lang", "pt",
+      "gosom/google-maps-scraper:v1.30.1@sha256:f77e7ca726750bf46dfad9a1e4713d52dcd7870afcec3e834f2859fa8eb8a05a", "-input", "/work/queries.txt", "-results", "/work/out.csv", "-lang", "pt",
       "-geo", "-30.0346,-51.2177", "-depth", "10",
     ],
   });
