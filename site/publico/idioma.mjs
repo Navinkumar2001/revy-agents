@@ -41,6 +41,8 @@ export function criarTxDado(frases, partes = {}) {
   };
 }
 export const txDado = criarTxDado(frasesDoAgente?.default, frasesDoAgente?.partes);
+// O motivo gravado no pé de uma pergunta sem resposta: o aviso de limite pode ter sido gravado em português.
+export const txMotivo = (m) => frasesDoAgente?.limiteEmIngles(m) ?? m;
 // Só as perguntas que o painel faz no card (e as opções delas): a do agente passa como ele a escreveu. O valor que volta na resposta
 // é sempre o gravado.
 export const txPergunta = criarTxDado(frasesDoAgente?.perguntas);

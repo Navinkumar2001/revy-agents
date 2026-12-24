@@ -2168,6 +2168,10 @@ export default {
   ". Fixo neste card": ". Fixed on this card",
   ". Modelo fixo neste card": ". Model fixed on this card",
   "Trocar o esforço": "Change the effort",
+  "Trocar a conta": "Switch account",
+  "Parada no limite": "Stopped at the limit",
+  "Login expirado": "Sign-in expired",
+  "O login da conta {0} expirou.": "The sign-in for the {0} account expired.",
   "Trocar o modelo e o esforço": "Change the model and effort",
   // sino-itens.mjs
   "Alguém": "Someone",

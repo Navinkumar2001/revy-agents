@@ -5,7 +5,7 @@ import { tx, txPergunta } from './idioma.mjs';
 import { ondeDoCard, respostasEmOrdem } from './esteira-conversa.mjs';
 import { pegarRapido } from './pegar-rapido.mjs';
 import { mostrarAviso } from './toast.mjs';
-import { abrirMenu, chatDaTarefa, el, icone, itensDaTarefa, mandar, menuAbertoEm, rosto } from './tarefa-acoes.mjs';
+import { abrirContas, abrirMenu, chatDaTarefa, el, icone, itensDaTarefa, mandar, menuAbertoEm, rosto } from './tarefa-acoes.mjs';
 import { COLUNAS, colunaDaTarefa, desdeQuando, faixaDeTempo, fraseDaTarefa, lugarNaFila, nomeDoPapel, papeisDaTarefa, perguntaCurta, prDaTarefa } from './tarefa-forma.mjs';
 import { classeDoPapel } from './time-do-dev.mjs';
 import { abrirTarefa } from './tarefa-popup.mjs';
@@ -40,11 +40,17 @@ function acoesDoCartao(c) {
     default: return [];
   }
 }
+// Parada pela conta (limite ou login vencido): a troca, no próprio cartão.
+function trocaNoCartao(c) {
+  if (!c.contaParada || !c.podeTrocarConta) return null;
+  const n = c.numero;
+  return el('button', { class: `qa-bt${c.contaParada === 'login' ? '' : ' cheio'}`, disabled: enviando.has(n), 'data-k': `conta-${n}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false', on: { click: (e) => { const t = atual(n); if (t) abrirContas(e.currentTarget, t, (rota, corpo) => agir(n, rota, corpo)); } } }, tx('Trocar a conta'));
+}
 // O que a tarefa diz de si no cartão. Na fila, de quem ela espera; pronta, desde quando e a PR; com você, a pergunta.
 function dizer(c, coluna) {
   if (coluna === 'fila') {
     const antes = atual(c.esperandoCard);
-    return antes ? tx`Depois de "${antes.titulo}"` : c.retomarEm || c.estado !== 'na-fila' ? fraseDaTarefa(c) : '';
+    return antes ? tx`Depois de "${antes.titulo}"` : c.retomarEm || c.contaParada || c.estado !== 'na-fila' ? fraseDaTarefa(c) : '';
   }
   if (coluna === 'pronto') { const pr = prDaTarefa(c.pr); return [c.estado === 'cancelado' && tx('Cancelada'), desdeQuando(c.atualizado), pr && `PR #${pr.numero}`].filter(Boolean).join(' · '); }
   const pergunta = c.acao?.tipo === 'responder' ? c.acao.pergunta?.perguntas?.[0]?.question : null;
@@ -65,7 +71,7 @@ function cartao(c, coluna, chegou) {
     el('button', { class: 'qa-pts', 'data-k': `menu-${n}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': tx`Opções de ${c.titulo ?? ''}`, on: { click: (e) => { const t = atual(n); if (t) abrirMenu(e.currentTarget, itensDaTarefa(t, { agir: (rota, corpo) => agir(n, rota, corpo), fila: naFila().map((x) => x.numero), falar: chatDaTarefa(t) && { href: chatDaTarefa(t) } })); } } }, icone('pontos')),
     el('p', { class: 'qa-repo', title: onde.dica || null }, onde.texto && icone('github'), el('span', {}, onde.texto ?? tx('Onde: a escolher'))),
     frase && el('p', { class: `qa-fr${quieta ? ' fraca' : ''}` }, papeis[0] && rosto(papeis[0], 28), el('span', {}, nome && el('b', {}, `${nome}: `), frase)),
-    coluna === 'voce' && el('div', { class: 'qa-acoes' }, acoesDoCartao(c)),
+    (coluna === 'voce' || trocaNoCartao(c)) && el('div', { class: 'qa-acoes' }, coluna === 'voce' && acoesDoCartao(c), trocaNoCartao(c)),
     !quieta && coluna !== 'voce' && Number.isFinite(pct) && barra(pct),
     tempo && el('span', { class: 'qa-meta' }, tempo));
 }

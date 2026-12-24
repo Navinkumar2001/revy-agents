@@ -44,11 +44,28 @@ export const notas = {
   "O painel ficou fora do ar por muito tempo.": "The dashboard was offline for too long.",
 };
 
+// O aviso de limite da assinatura (ops/claude-code/fluxo.mjs > fraseDoLimite). Vai aqui, e não no dicionário, porque a data
+// dentro dele também muda de língua. Serve ao servidor (idioma.mjs) e à tela (a pergunta já gravada com o motivo).
+const LIMITES = { 'de 5 horas': '5-hour', semanal: 'weekly', 'semanal do Opus': 'weekly Opus', 'semanal do Sonnet': 'weekly Sonnet', 'de uso': 'usage' };
+const MESES = { jan: 'Jan', fev: 'Feb', mar: 'Mar', abr: 'Apr', mai: 'May', jun: 'Jun', jul: 'Jul', ago: 'Aug', set: 'Sep', out: 'Oct', nov: 'Nov', dez: 'Dec' };
+const AVISO_DE_LIMITE = new RegExp(`^O Claude bateu o limite (${Object.keys(LIMITES).join('|')}) (?:da conta (.+?)|da assinatura)\\.(?: Volta em (\\d{1,2}) (${Object.keys(MESES).join('|')}), (\\d{1,2})h(\\d\\d)?\\.)? Até lá, troque (?:a conta ou )?o modelo da conversa\\.$`);
+export function limiteEmIngles(frase) {
+  const m = typeof frase === 'string' ? AVISO_DE_LIMITE.exec(frase) : null;
+  if (!m) return frase;
+  const [, tipo, conta, dia, mes, hora, minuto] = m, h = Number(hora);
+  const volta = dia ? ` It resets ${MESES[mes]} ${dia}, ${h % 12 || 12}:${minuto ?? '00'} ${h < 12 ? 'AM' : 'PM'}.` : '';
+  return `Claude hit the ${LIMITES[tipo]} limit on ${conta ? `the ${conta === 'pessoal' ? 'personal' : conta} account` : 'your subscription'}.${volta} Until then, switch ${conta ? 'the account or ' : ''}the model for this chat.`;
+}
+
 export default {
   ...pedidos,
   ...perguntas,
   "Publicando agora, pedido do dono.": "Publishing now, at the owner's request.",
   "Esforço trocado para {0}; vale a partir da próxima etapa.": "Effort changed to {0*}; applies from the next stage.",
+  "Conta trocada para {0}; vale a partir da próxima etapa.": "Account switched to {0}; it applies from the next stage.",
+  "Conta trocada para {0}; sigo agora.": "Account switched to {0}; continuing now.",
+  "Conta trocada para pessoal; vale a partir da próxima etapa.": "Account switched to personal; it applies from the next stage.",
+  "Conta trocada para pessoal; sigo agora.": "Account switched to personal; continuing now.",
   "Repo: {0}, o único que achei. Se o pedido é de outro, cancele este card e diga qual.": "Repo: {0}, the only one I found. If the request is for another one, cancel this card and tell me which.",
   "Olhando o seu WhatsApp": "Checking your WhatsApp",
   "Mandando a mensagem no WhatsApp": "Sending the WhatsApp message",

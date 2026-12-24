@@ -35,6 +35,11 @@ export const PLANO = '# Guardar o carrinho\n\n## Critérios de aceite\n1. O carr
 const TEMPOS = Object.entries({ grill: 6, produto: 5, design: 9, dev: 34, review: 4 }).map(([etapa, min]) => ({ etapa, ms: min * 60000, entrada: 1, cacheLido: 0, cacheEscrito: 0, saida: 1 }));
 export const TODAS = { etapas: { grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: true } };
 // O que /api/esteira/card manda além do cartão.
+// As contas do menu "Trocar a conta": uma cheia e uma livre.
+export const CONTAS = [
+  { nome: 'pessoal', estado: 'logado', limites: { lidoEm: AGORA, janelas: { cincoHoras: { uso: 1, renovaEm: AGORA + 3 * 3600000 }, seteDias: { uso: 0.62, renovaEm: AGORA + 4 * 86400000 } } } },
+  { nome: 'trabalho', estado: 'logado', limites: { lidoEm: AGORA, janelas: { cincoHoras: { uso: 0.12, renovaEm: AGORA + 3600000 }, seteDias: { uso: 0.3, renovaEm: AGORA + 2 * 86400000 } } } },
+];
 export function detalhe(c, extra = {}) {
   const etapas = etapasDoCard({ tela: [4, 5].includes(c.numero), nivel: c.modo?.nivel ?? 'normal', ...c }, TODAS, TEMPOS).map((e) => (e.estado === 'feita' ? e : { etapa: e.etapa, estado: e.estado }));
   const aprovar = c.estado === 'spec-para-aprovar', comPlano = aprovar || etapas.some((e) => e.etapa === 'produto' && e.estado === 'feita'), comTela = comPlano && etapas.some((e) => e.etapa === 'design' && e.estado !== 'pulada');
@@ -85,9 +90,11 @@ export async function abrirQuadro(t, navegador, { largura = 1635, altura = 860, 
       if (qual === 'ordem') { const fila = estado.cards.filter((x) => x.estado === 'na-fila' && x !== c).sort((a, b) => a.lugar - b.lugar), i = corpo.lugar === 'primeira' ? 0 : corpo.lugar === 'ultima' ? fila.length : fila.findIndex((x) => x.numero === corpo.lugar.antesDe); fila.splice(i, 0, c); fila.forEach((x, k) => { x.lugar = k + 1; }); }
       if (qual === 'aprovar') Object.assign(c, { estado: 'fazendo', etapa: 'dev', acao: null, esperandoVoce: false, papeis: [{ id: 'dev' }], progresso: { pct: 30, corrigindo: false, frase: 'Escrevendo o código' } });
       if (qual === 'responder') Object.assign(c, { acao: null, esperandoVoce: false, progresso: { ...c.progresso, frase: 'Desenhando a tela' } });
+      if (qual === 'conta') Object.assign(c, { conta: corpo.conta, contaParada: null, retomarEm: null, motivo: null, estado: 'fazendo', progresso: { pct: 30, corrigindo: false, frase: 'Escrevendo o código' } });
       return json(rota, { card: c });
     }
     estado.leituras.push(qual);
+    if (qual === 'contas') return json(rota, { atual: achar(n)?.conta ?? 'pessoal', contas: CONTAS });
     if (qual === 'cards') return json(rota, { cards: estado.cards });
     if (qual === 'vps') return json(rota, estado.vps);
     if (qual === 'arquivos') return json(rota, { arquivos: estado.arquivos });

@@ -4,7 +4,7 @@
 // Tudo sai de `tarefas`, `avisos` e `confirmacoes` (GET /api/esteira/conversa, e já prontos em /api/conversas?id=). Reler é seguro: cada
 // parte guarda a assinatura do que mostra e só muda quando o dado muda. Texto de modelo, card, arquivo ou anexo entra por textContent.
 import { comMarcas, tx, txPergunta } from './idioma.mjs';
-import { fraseDasSobras, NIVEIS_TELA, respostasEmOrdem } from './esteira-conversa.mjs';
+import { esperaDoCard, fraseDasSobras, NIVEIS_TELA, respostasEmOrdem } from './esteira-conversa.mjs';
 import { ajustarAvatares, avatarHtml } from './personagens.mjs';
 import { FECHADAS, nomesDosPapeis, papeisDaTarefa, quemEntregou } from './tarefa-forma.mjs';
 import { classeDoPapel, rostoDoPapel } from './time-do-dev.mjs';
@@ -12,7 +12,7 @@ import { criarAppsNoChat } from './abrir-app.mjs';
 
 const ANDANDO = ['grill', 'produto', 'fazendo'];
 // O que trava a tarefa vem antes do que só espera ele olhar.
-const BLOQUEIA = ['responder', 'aprovar', 'retomar', 'decidir', 'comentario'];
+const BLOQUEIA = ['responder', 'aprovar', 'retomar', 'conta', 'decidir', 'comentario'];
 const RELER_NO_TURNO = 2500, RELER_PARADO = 5000, TROCOU_SOZINHO = 450, VALE_CONFIRMAR = 5000, ACABOU_AGORA = 10 * 60_000;
 
 // ---------- o que mostrar (funções puras) ----------
@@ -30,7 +30,8 @@ const DECIDE_A_TAREFA = ['aprovar', 'cancelar', 'responder', 'criar-repo', 'desf
 export function pedidosAbertos({ tarefas = [], confirmacoes = [] } = {}) {
   const porNumero = new Map(tarefas.map((t) => [t.numero, t]));
   const decididas = new Set(confirmacoes.filter((c) => DECIDE_A_TAREFA.includes(c.tipo)).map((c) => c.numero));
-  const dasTarefas = tarefas.filter((t) => t.acao && !t.acao.parado && !decididas.has(t.numero))
+  // Parada na fila pelo limite ou pelo login não tem ação no quadro; aqui ela pede a troca de conta, e some quando volta a andar.
+  const dasTarefas = tarefas.map((t) => (!t.acao && t.contaParada && t.podeTrocarConta ? { ...t, acao: { tipo: 'conta' } } : t)).filter((t) => t.acao && !t.acao.parado && !decididas.has(t.numero))
     .sort((a, b) => Number(!BLOQUEIA.includes(a.acao.tipo)) - Number(!BLOQUEIA.includes(b.acao.tipo)) || String(a.atualizado ?? '').localeCompare(String(b.atualizado ?? '')) || a.numero - b.numero);
   return [
     ...confirmacoes.map((c) => ({ chave: `conf-${c.id}`, tipo: 'confirmar', numero: c.numero ?? null, confirmacao: c, tarefa: porNumero.get(c.numero) ?? null })),
@@ -192,8 +193,10 @@ export function criarChatDeTarefas(d) {
     responder: corpoDaDuvida,
     aprovar: (t) => [el('h4', '', tx('Plano para aprovar')), ...partes(t),
       acoes(botaoDeAprovar(t), verOPlano(t.numero), botao(tx('Mudar'), 'liga', () => ligar(t.numero)))],
+    conta: (t) => [el('h4', '', t.contaParada === 'login' ? tx('Login expirado') : tx('Parada no limite')), linha(esperaDoCard(t)?.texto ?? ''),
+      acoes(botaoDaConta(t, 'cheio'), botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b)))],
     retomar: (t) => [el('h4', '', tx('Travou')), ...(t.motivo ? [linha(t.motivo)] : []),
-      acoes(botao(tx('Retomar'), 'sim', () => mandar('/api/esteira/retomar', { numero: t.numero }), 'cheio'), botao(tx('Responder'), 'liga', () => ligar(t.numero)))],
+      acoes(t.contaParada && t.podeTrocarConta ? botaoDaConta(t) : null, botao(tx('Retomar'), 'sim', () => mandar('/api/esteira/retomar', { numero: t.numero }), 'cheio'), botao(tx('Responder'), 'liga', () => ligar(t.numero)))],
     decidir: (t) => [el('h4', '', tx('Falta a sua decisão')), linha(tx('O Dev e a revisão não concordaram num ponto.')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b, 'revisao'), 'cheio'))],
     comentario: (t) => [el('h4', '', tx('Comentaram na PR')), linha(tx('Escolha o que a equipe deve atender.')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), 'cheio'), linkDaPr(t))],
     conferir: (t) => [el('h4', '', tx('No ar, falta você conferir')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), 'cheio'), botao(tx('Pedir ajuste'), 'liga', () => ligar(t.numero)))],
@@ -202,6 +205,17 @@ export function criarChatDeTarefas(d) {
   function linkDaPr(t, classe = '') {
     const pr = prDe(t.acao.pr ?? t.pr); if (!pr) return null;
     const a = el('a', `ch-bt ${classe}`.trim(), tx('Abrir a PR')); a.href = pr.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.dataset.k = 'pr'; return a;
+  }
+
+  // O mesmo menu do "…" (tarefa-acoes.mjs), que só entra na página quando pedem.
+  function botaoDaConta(t, classe) {
+    const b = botao(tx('Trocar a conta'), 'conta', async () => {
+      if (cedo()) return;
+      const { abrirContas } = await import('/tarefa-acoes.mjs');
+      await abrirContas(b, t, (rota, corpo) => mandar(`/api/esteira/${rota}`, { numero: t.numero, ...corpo }));
+    }, classe);
+    b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false');
+    return b;
   }
 
   // Dois toques, como no popup: o primeiro pergunta e vale por 5 s, e a releitura no meio não o desfaz. Só o segundo envia.
@@ -232,7 +246,7 @@ export function criarChatDeTarefas(d) {
 
   // O cartão trocou sozinho debaixo do dedo: o clique que já vinha não vale para o novo.
   const cedo = () => performance.now() - trocouEm < TROCOU_SOZINHO;
-  const assinaturaDe = (item) => JSON.stringify([item.chave, item.confirmacao, item.tarefa && [item.tarefa.titulo, item.tarefa.papeis, item.tarefa.motivo, item.tarefa.acao, item.tarefa.plano, item.tarefa.podeMandarNaMain, item.tarefa.indoParaMain, item.tarefa.sobras]]);
+  const assinaturaDe = (item) => JSON.stringify([item.chave, item.confirmacao, item.tarefa && [item.tarefa.titulo, item.tarefa.papeis, item.tarefa.motivo, item.tarefa.acao, item.tarefa.plano, item.tarefa.podeMandarNaMain, item.tarefa.indoParaMain, item.tarefa.sobras, item.tarefa.contaParada, item.tarefa.podeTrocarConta, item.tarefa.retomarEm, item.tarefa.conta]]);
   // A confirmação já respondida ainda esconde o pedido da mesma tarefa, até a próxima leitura dizer como ela ficou.
   const abertos = () => pedidosAbertos(dados).filter((x) => !resolvidas.has(x.chave));
   function pintarPedido(forcar = false) {

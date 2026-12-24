@@ -1,6 +1,7 @@
 // Conversa de um card da esteira do Desenvolvedor: perguntas com botões (AskUserQuestion).
 // Tudo que vem do modelo passa por `escapar`; nada aqui monta HTML com texto cru.
 import { locale, tx, txHtml, txPergunta } from './idioma.mjs';
+import { nomeDoLogin } from './claude-code.mjs';
 import { escapar } from './personagens.mjs';
 import { ICONE_SETA, tempoEmPalavras } from './passos-trilho.mjs';
 import { FUSO } from './fuso.mjs';
@@ -22,9 +23,11 @@ export function ondeDoCard({ repo, projeto } = {}) {
 // O que a conversa mostra quando o card anda sem nada na tela: entre o Aprovar e a etapa, entre duas etapas, ou por horas quando
 // o limite da conta acaba. `trabalhando` usa o cartão de trabalho; `volta` é uma fala com a hora (a do aparelho). Texto puro.
 const DEMOROU = 90_000; // a fila anda a cada minuto: passou disso, outro card está na frente
-export function esperaDoCard({ estado, retomarEm, motivo, atualizado, esperandoCard, espera } = {}, agora = new Date()) {
+export function esperaDoCard({ estado, retomarEm, motivo, atualizado, esperandoCard, espera, contaParada, conta } = {}, agora = new Date()) {
   if (estado === 'fazendo') return { tipo: 'trabalhando', texto: tx('Começando…') };
   if (estado !== 'na-fila') return null;
+  // A conta com o login vencido não tem hora para voltar: a fala diz o que houve, no lugar do "Começando…".
+  if (contaParada === 'login') return { tipo: 'volta', texto: tx`O login da conta ${nomeDoLogin(conta ?? 'pessoal')} expirou.` };
   const volta = retomarEm ? new Date(retomarEm) : null;
   if ((!volta || !(volta > agora)) && esperandoCard) return { tipo: 'trabalhando', texto: tx`Esperando o card ${esperandoCard} terminar: os dois mexem nos mesmos arquivos.` };
   if ((!volta || !(volta > agora)) && espera?.frase) return { tipo: 'trabalhando', texto: espera.frase };

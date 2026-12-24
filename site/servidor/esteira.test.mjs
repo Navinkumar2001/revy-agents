@@ -1430,3 +1430,35 @@ test('conversa: a PR pronta leva só a conta e o commit do que sobrou, sem o tex
   const r = await rotas.ler('/api/esteira/conversa', new URLSearchParams({ conversa: UUID }), { dono: 'gustavo' });
   assert.deepEqual(r.tarefas.map((c) => [c.numero, c.sobras]), [[4, { commit: 'abc', total: 1 }], [5, null]]);
 });
+
+// Trocar a conta do Claude, com a esteira e o banco de verdade: os campos da tela, o menu com o uso e quem pode.
+test('conta: o card traz a troca e o motivo da parada; o menu lista o uso; só o dono troca, e conta que não existe é recusada', { skip: semBanco }, async (t) => {
+  const raiz = await fixture(t), banco = await bancoDeTeste(t, { migrado: true }), conversas = criarConversas(async () => banco);
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', personagem: 'trabalho', faz: 'programa', instrucoes: 'x', modelo: 'claude', contas: [], esteira: { etapas: {} } } } }));
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { contasClaude: true, desenvolvedor: true } }));
+  await writeFile(join(raiz, 'config', 'contas-claude.json'), JSON.stringify({ padrao: 'pessoal', contas: [{ nome: 'pessoal' }, { nome: 'trabalho' }] }));
+  const limites = { lidoEm: 1, janelas: { cincoHoras: { uso: 0.2, renovaEm: 2 } } };
+  const claudeCode = { rodarEtapa: async () => ({ texto: '', textos: [] }), contas: async () => [{ nome: 'pessoal', estado: 'logado', limites, dica: 'x' }, { nome: 'trabalho', estado: 'expirou', limites: null }] };
+  const esteira = criarEsteira({ raiz, banco, conversas, home: raiz, claudeCode, sincronizar: async () => ({ status: 'feito' }), ciclo: { reposRecentes: async () => [] } });
+  const { url, entrar } = await subir(t, { raiz, banco, esteira, conversas, claudeCode });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1'), outro = await entrar('ana', 'senha-da-ana-123');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  const { rows: [linha] } = await banco.consultar(`insert into esteira_cards (agente, pessoa, repo, conta, modelo, titulo, pedido, conversa, estado, etapa, motivo, retomar_em)
+    values ('dev', 'gustavo', 'acme/app', 'pessoal', 'claude-code', 'T', 'x', $1, 'na-fila', 'dev', 'limite da conta pessoal', now() + interval '1 hour') returning numero`, [UUID]);
+  const numero = Number(linha.numero);
+  const ver = async () => { const r = await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono }); const corpo = await r.json(); assert.ok(corpo.card, `${r.status} ${JSON.stringify(corpo)}`); return corpo.card; };
+  const lido = await ver();
+  assert.deepEqual([lido.podeTrocarConta, lido.contaParada], [true, 'limite']);
+  const menu = await (await fetch(url + `/api/esteira/contas?numero=${numero}`, { headers: dono })).json();
+  assert.equal(menu.atual, 'pessoal');
+  assert.deepEqual(menu.contas, [{ nome: 'pessoal', estado: 'logado', limites }, { nome: 'trabalho', estado: 'expirou', limites: null }]);
+  assert.equal((await fetch(url + `/api/esteira/contas?numero=${numero}`, { headers: outro })).status, 404);
+  assert.equal((await post(url, '/api/esteira/conta', dono, null, { numero, conta: 'trabalho' })).status, 403);
+  const outroCsrf = (await (await fetch(url + '/api/agentes', { headers: outro })).json()).csrf;
+  assert.equal((await post(url, '/api/esteira/conta', outro, outroCsrf, { numero, conta: 'trabalho' })).status, 404);
+  const ruim = await post(url, '/api/esteira/conta', dono, csrf, { numero, conta: 'fantasma' });
+  assert.deepEqual([ruim.status, (await ruim.json()).erro], [400, 'Essa conta não existe.']);
+  const ok = await post(url, '/api/esteira/conta', dono, csrf, { numero, conta: 'trabalho' });
+  assert.deepEqual([ok.status, (await ok.json()).card.conta], [200, 'trabalho']);
+  assert.ok(ROTAS_POST_ESTEIRA.includes('/api/esteira/conta'));
+});
