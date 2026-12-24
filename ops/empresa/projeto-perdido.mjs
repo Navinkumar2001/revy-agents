@@ -48,7 +48,7 @@ export function conversaContinua(raiz, agente, { conversa = null, projeto = null
   return !ultima(d) || (Number.isFinite(desde) && desde > ultima(d));
 }
 export function exigirConversa(raiz, agente, dela) {
-  if (!conversaContinua(raiz, agente, dela)) throw erro(409, NAO_CONTINUA);
+  if (!conversaContinua(raiz, agente, dela)) throw Object.assign(erro(409, NAO_CONTINUA), { codigo: "conversa-encerrada" });
 }
 
 /** Para a busca: { perdeu, cortadas }. Conversa do agente começada até `perdeu` (ms) pode ter o que ele não vê mais. */

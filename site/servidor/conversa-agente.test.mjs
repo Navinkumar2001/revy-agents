@@ -192,7 +192,9 @@ test('agente que perdeu um projeto: a conversa de antes não continua, a nova si
   assert.equal((await ana.post('/api/projetos/acesso', { agente: 'trabalho', projetos: ['obra'] })).status, 200);
   const antes = enviados.length, r = await mandar(antiga, 'trabalho', { projeto: 'loja' });
   assert.equal(r.status, 409);
-  assert.match((await r.json()).erro, /esta conversa não continua com ele/);
+  const recusa = await r.json();
+  assert.match(recusa.erro, /esta conversa não continua com ele/);
+  assert.equal(recusa.codigo, 'conversa-encerrada', 'a tela oferece uma conversa nova, não tentar de novo');
   assert.equal((await mandar(antiga, 'trabalho')).status, 409, 'sem dizer o projeto também não');
   assert.equal((await mandar(antiga, 'trabalho', { projeto: 'obra' })).status, 409, 'nem trocando o projeto');
   assert.equal(enviados.length, antes);

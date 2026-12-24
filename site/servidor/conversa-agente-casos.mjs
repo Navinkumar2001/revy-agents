@@ -338,6 +338,34 @@ test('agente fora do ar: a mensagem que não foi fica na conversa, sem resposta,
   assert.deepEqual(r.erros, []);
 });
 
+test('conversa que não continua com o agente: o pé leva a pergunta para uma conversa nova, que nasce sem o aviso', sem, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: (p) => p.route('**/api/agente/mensagem', (x) => x.fulfill({ status: 409, json: { erro: 'Os projetos deste agente mudaram.', codigo: 'conversa-encerrada' } })) });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  await r.p.locator('#sb-nova').click();
+  await r.p.locator('#pedido').fill('e o prazo?');
+  await r.p.locator('#pedido').press('Enter');
+  const botao = r.p.locator('#conversa .cv-mandar .cv-continuar-botao');
+  await botao.waitFor();
+  assert.equal((await botao.innerText()).trim(), 'Nova conversa');
+  const salva = r.posts.filter((x) => x.url === '/api/conversas/salvar').at(-1);
+  assert.equal(salva.corpo.mensagens.at(-1).encerrada, true, 'reabrir a conversa mostra o mesmo botão');
+  await botao.click();
+  await r.p.locator('#conversa .cv-mandar').waitFor({ state: 'detached' });
+  assert.equal(await r.p.locator('#conversa .cv-msg').count(), 0);
+  assert.equal(await r.p.locator('#pedido').inputValue(), 'e o prazo?');
+  assert.deepEqual(r.erros, []);
+});
+
+test('o aviso de "Sem resposta" fica na conversa dele: a Nova conversa nasce limpa', sem, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: (p) => p.route('**/api/agente/mensagem', (x) => x.fulfill({ status: 503, json: { erro: 'O agente está fora do ar.' } })) });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  await r.p.locator('#pedido').fill('oi');
+  await r.p.locator('#pedido').press('Enter');
+  await r.p.locator('#conversa .cv-mandar').waitFor();
+  await r.p.locator('#sb-nova').click();
+  await r.p.locator('#conversa .cv-mandar').waitFor({ state: 'detached', timeout: 3000 });
+});
+
 test('cabeçalho da conversa: o agente é de uma pessoa, dita pelo nome, sem "perfil" e sem id', sem, async (t) => {
   const r = await abrir(t, '/conversa');
   await r.p.waitForFunction(() => document.getElementById('nome-agente')?.textContent.trim());

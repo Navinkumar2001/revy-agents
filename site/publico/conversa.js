@@ -3988,7 +3988,7 @@ async function enviar(evento, daFila) {
     const motivo = motivoDaFalha(e);
     for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa);
     if (daFila) filas.parar(id);
-    marcarSemResposta(id, pergunta, motivo, usuario);
+    marcarSemResposta(id, pergunta, motivo, usuario, { encerrada: e?.codigo === 'conversa-encerrada' });
     if (conversa !== id) falhas.set(id, { texto: '', skill: null, guardados: [], motivo: '' });
     const tinha = conversa === id ? atuais.length : hist.itens.find(x => x.id === id)?.mensagens.length ?? 0;
     if (e.name !== 'AbortError') recuperar(id, tinha, texto);
@@ -4022,8 +4022,9 @@ function motivoDaFalha(e) {
 }
 // A pergunta do turno que falhou fica onde está, marcada como sem resposta (`naoLida` + `motivo`), e vai ao banco assim.
 // `div`: a bolha desenhada no envio (quem saiu e voltou tem outra; vale a última pergunta da tela).
-function marcarSemResposta(id, pergunta, motivo, div = null) {
-  const marca = { naoLida: true, motivo };
+// `encerrada`: a conversa não continua com este agente, e o pé leva a pergunta para uma nova em vez de tentar de novo.
+function marcarSemResposta(id, pergunta, motivo, div = null, { encerrada = false } = {}) {
+  const marca = { naoLida: true, motivo, ...(encerrada && { encerrada }) };
   Object.assign(pergunta, marca);
   if (conversa === id) {
     const el = div?.isConnected ? div : [...$('conversa').querySelectorAll(':scope > .cv-msg.user')].at(-1);
@@ -4448,7 +4449,7 @@ function nova() {
   persistir(); escritas.terminarTudo();
   conversa = crypto.randomUUID(); marcarVendo(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); usarModelo(null, null, { nova: true }); navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
   atuais = []; fecharTroca(); pintarContexto(); pintarFila();
-  $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando').forEach(n => n.remove()); limparAnexos();
+  $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando, .cv-continuar').forEach(n => n.remove()); limparAnexos();
   fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharBarra();
   hist.ativa = conversa; gravarHist(); renderHist();
   trocouConversa();
@@ -4463,7 +4464,7 @@ const rotinaValida = (r) => (r && typeof r === 'object' && typeof r.nome === 'st
 // Desenha uma conversa do histórico na tela, trocando a que estava.
 const mensagensDe = (entrada) => entrada.mensagens
   .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
-  .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'user' && Number.isSafeInteger(m.tarefa) && { tarefa: m.tarefa }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }), ...(m.role === 'assistant' && m.andamento === true && { andamento: true }), ...(m.role === 'assistant' && m.interrompido === true && { interrompido: true, continuar: typeof m.continuar === 'string' && m.continuar.trim() ? m.continuar.slice(0, 8000) : 'Continue de onde parou.' }), ...(m.role === 'assistant' && typeof m.sessao === 'string' && { sessao: m.sessao, ...(Number.isSafeInteger(m.trecho) && m.trecho > 0 && { trecho: m.trecho }) }), ...(m.role === 'user' && rotinaValida(m.rotina) && { rotina: rotinaValida(m.rotina) }), ...(m.role === 'user' && typeof m.meio === 'string' && /^[\w-]{1,64}$/.test(m.meio) && { meio: m.meio }), ...(m.role === 'user' && m.naoLida === true && { naoLida: true, ...(typeof m.motivo === 'string' && m.motivo.trim() && { motivo: m.motivo.trim().slice(0, 300) }) }) }));
+  .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'user' && Number.isSafeInteger(m.tarefa) && { tarefa: m.tarefa }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }), ...(m.role === 'assistant' && m.andamento === true && { andamento: true }), ...(m.role === 'assistant' && m.interrompido === true && { interrompido: true, continuar: typeof m.continuar === 'string' && m.continuar.trim() ? m.continuar.slice(0, 8000) : 'Continue de onde parou.' }), ...(m.role === 'assistant' && typeof m.sessao === 'string' && { sessao: m.sessao, ...(Number.isSafeInteger(m.trecho) && m.trecho > 0 && { trecho: m.trecho }) }), ...(m.role === 'user' && rotinaValida(m.rotina) && { rotina: rotinaValida(m.rotina) }), ...(m.role === 'user' && typeof m.meio === 'string' && /^[\w-]{1,64}$/.test(m.meio) && { meio: m.meio }), ...(m.role === 'user' && m.naoLida === true && { naoLida: true, ...(typeof m.motivo === 'string' && m.motivo.trim() && { motivo: m.motivo.trim().slice(0, 300) }), ...(m.encerrada === true && { encerrada: true }) }) }));
 function desenharSalva(m, antes = $('esteira-ponta')) {
   const d = montarSalva(m);
   $('conversa').insertBefore(d, antes);
@@ -4607,9 +4608,11 @@ function pintarMandar(falas) {
   const pe = elemento('div', undefined, 'cv-continuar cv-mandar');
   const dica = motivo ? `${doFim.length === 1 ? tx('Sem resposta') : tx('Sem resposta para estas')}: ${motivo}` : doFim.length === 1 ? tx('Esta mensagem não chegou ao agente.') : tx('Estas mensagens não chegaram ao agente.');
   pe.append(elemento('p', dica, `cv-nao-lida-dica${motivo ? ' sem-resposta' : ''}`));
-  const botao = elemento('button', motivo ? tx('Tentar de novo') : tx('Mandar'), 'cv-continuar-botao');
+  const encerrada = doFim.some(d => d._m.encerrada);
+  const botao = elemento('button', encerrada ? tx('Nova conversa') : motivo ? tx('Tentar de novo') : tx('Mandar'), 'cv-continuar-botao');
   botao.type = 'button';
   botao.addEventListener('click', () => {
+    if (encerrada) { const texto = doFim.map(d => d._m.texto).join('\n\n'); nova(); $('pedido').value = texto; $('pedido').dispatchEvent(new Event('input', { bubbles: true })); return; }
     const id = conversa, saem = doFim.map(d => d._m);
     pe.remove(); somDeEnvio();
     for (const d of doFim) d.remove();
