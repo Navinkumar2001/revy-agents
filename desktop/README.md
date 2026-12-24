@@ -141,6 +141,10 @@ npm run mac         # dist/Revy-<versão>-{arm64,x64}-mac.{dmg,zip} e latest-mac
    `latest.yml`, `latest-mac.yml` e os `.blockmap`.
 6. Os apps instalados recebem sozinhos (até 4 h, ou "Procurar atualização" no menu do ícone).
 
+Antes da tag, provar que quem já tem o app recebe a versão nova sem perder nada: rodar `desktop-release` à mão (só monta) e,
+com o número dessa rodada, `gh workflow run windows-atualizacao-teste.yml -f rodada=<id>`. Ele instala a versão publicada num
+Windows limpo, cria conta, agente e conversa, atualiza pelo próprio app e confere (`windows-atualizacao.mjs`).
+
 A tag tem de bater com a `version` do `package.json`: o job `versao` recusa se não bater ou se a versão já foi publicada.
 
 ## O token `RELEASES_TOKEN`
