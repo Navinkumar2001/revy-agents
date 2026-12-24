@@ -10,6 +10,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer, request, STATUS_CODES } from 'node:http';
 import { ehNomeDaInstalacao } from './loopback.mjs';
+import { statusNaCloudflare } from './status-na-cloudflare.mjs';
 
 const ENTRAR = '/__revy/entrar', DE_CASA = '/__revy/';
 export const COOKIE_DO_APP = 'revy_app', COOKIE_DO_APP_HTTPS = '__Host-revy-app', COOKIE_DE_QUEM = 'revy_app_de';
@@ -140,7 +141,7 @@ export function criarPortaDosApps({ alvo, tocar = () => {}, dominio = null, domi
   }
 
   const responder = (resposta, status, corpo, cabecalhos = {}) => {
-    resposta.writeHead(status, { ...FIXOS, 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(corpo), ...cabecalhos });
+    resposta.writeHead(statusNaCloudflare(resposta.req, status), { ...FIXOS, 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(corpo), ...cabecalhos });
     resposta.end(resposta.req?.method === 'HEAD' ? undefined : corpo);
   };
   // O corpo de um pedido recusado não é lido: a conexão fecha.

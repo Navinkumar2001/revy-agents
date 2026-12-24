@@ -1,6 +1,7 @@
 // Tela Rotinas: o calendário (Dia, Semana ou Mês) com o rosto de quem faz cada uma, e a página de uma rotina (?id=), no mesmo
 // desenho de Novo agente. Só o dono chega aqui. O DOM sai de createElement/textContent: nada que venha do servidor vira HTML.
 import { tx } from './idioma.mjs';
+import { lerJson } from './resposta.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import { ocupar } from '/espera.mjs';
 import { mostrarPersonagem } from '/personagens.mjs';
@@ -37,7 +38,7 @@ function icone(caminhos) {
 }
 async function resposta(r) {
   if (r.status === 401) { location.href = '/entrar'; throw new Error(tx('Entre novamente.')); }
-  const d = await r.json().catch(() => ({}));
+  const d = await lerJson(r);
   if (!r.ok) throw Object.assign(new Error(d.erro || tx('Não foi possível concluir. Tente de novo.')), { status: r.status });
   return d;
 }

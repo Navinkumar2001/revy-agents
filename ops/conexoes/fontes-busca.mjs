@@ -73,9 +73,11 @@ export async function buscarNaComposio({ nome, chamar }) {
   return null;
 }
 const acharRedirect = v => { if (!v || typeof v !== 'object') return null; for (const [k, x] of Object.entries(v)) { if (/^redirect_?url$/i.test(k) && typeof x === 'string' && /^https:\/\//.test(x)) return x; const a = acharRedirect(x); if (a) return a; } return null; };
-export async function conectarNaComposio({ toolkit, chamar, apelido }) {
+// `semLogin`: o app só entra com um app de desenvolvedor da pessoa (semLoginPronto, composio-apps.mjs).
+export async function conectarNaComposio({ toolkit, chamar, apelido, semLogin = false }) {
   const r = await chamar('COMPOSIO_MANAGE_CONNECTIONS', { toolkits: [{ name: toolkit, action: 'add', ...(apelido ? { alias: apelido } : {}) }] });
   const url = r?.isError ? null : acharRedirect(resultadoDe(r));
+  if (!url && semLogin) throw erro(409, `A Composio não tem o seu app de desenvolvedor do ${nomeToolkit(toolkit)}. Cadastre no painel dela e tente de novo.`);
   if (!url) throw erro(502, 'A Composio não devolveu o endereço de login. Tente de novo.');
   return url;
 }

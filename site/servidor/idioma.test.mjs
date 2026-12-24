@@ -182,7 +182,6 @@ test('o aviso de limite da assinatura sai em inglês em toda variação, com a d
 test('o que o servidor responde e a tela mostra, das rotinas, do brain, das conversas, da memória e do WhatsApp, tem inglês', () => {
   for (const pt of [
     'agente da rotina inválido: use o id de um agente', 'agente da rotina desconhecido: x9', 'só o dono tem agentes: a rotina de outra pessoa roda na Revy dela',
-    'O checkout do brain está sem branch (HEAD solto): não juntei. O trabalho está na branch painel/x.', 'O git do brain está ocupado (sincronização em andamento). Tente de novo; o trabalho está na branch painel/x.',
     'repo inválido', 'o gh não devolveu o nome do repo',
     'Faltou memória para os testes, e o sistema encerrou um processo deles. Isso não é um teste que falhou. Feche o que não usa no computador e retome o card.',
     'Só o dono conecta o WhatsApp dele.', 'A conexão com o WhatsApp está desligada nesta instalação.', 'O WhatsApp está sem conexão agora. Não mandei.', 'O WhatsApp conectado mudou. Não mandei.',

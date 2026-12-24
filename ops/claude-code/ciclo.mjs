@@ -1,7 +1,9 @@
 // Ciclo de uma conversa do Claude Code: uma branch e uma worktree por conversa.
 //  - brain: worktree em <raiz>/.claude/worktrees/<id> (ignorada pelo git, para o git-sync não pegar trabalho pela metade).
 //    Ao fim de cada mensagem que mudou algo: lint + skills:teste; passou, commita e junta na branch em que o checkout do
-//    brain está agora (lida na hora, nunca `main` fixo); falhou, o commit fica só na branch da conversa e o erro volta.
+//    brain está agora (lida na hora, nunca `main` fixo); falhou, o commit fica só na branch da conversa, a causa volta uma vez
+//    (nao-entrou.mjs) e toda mensagem seguinte tenta de novo. No lint só barra o erro que a conversa trouxe: o que a main já tinha
+//    vai para o log, e a linha que falta num _indice.md o servidor escreve.
 //  - outros repos: worktree em <reposDir>/.worktrees/<nome>/<id>; repo privado de uma conta de `repos.donos` (sem a lista: da
 //    conta do gh do servidor), fora os só leitura e sem PR fixo: o servidor envia para a branch padrão; com conflito ou push
 //    recusado, cai no PR rascunho. PR fixo e repo só leitura seguem só com o PR rascunho. Nunca merge. O Claude em si nunca
@@ -15,7 +17,10 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, rmdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { TRAVAS_GIT, ambienteGit } from "./git-seguro.mjs";
-import { cabeNo, padroesDoRecorte, podeGravar, porGitVazio } from "./recorte.mjs";
+import { cabeNo, padroesDoRecorte, podeGravar, porGitVazio, veDoRecorte } from "./recorte.mjs";
+import { causasDoQueNaoEntrou, fraseDoQueNaoEntrou, notaDoQueNaoEntrou, tecnicoDoQueNaoEntrou, textoDoErro } from "./nao-entrou.mjs";
+import { errosDo, errosNovos } from "../skills/lint.mjs";
+import { indexar } from "../empresa/indices.mjs";
 import { DA_CAIXA, tirarSobrasDaCaixa } from "./sandbox.mjs";
 import { ambienteDeAutor, identidadeDe } from "../comum/identidade.mjs";
 import { mensagemDeCommit } from "./commit.mjs";
@@ -108,8 +113,7 @@ export function argumentosDoPushNaPadrao({ local, padrao, destino = "origin" }) 
   return ["push", "--no-verify", destino, `refs/heads/${local}:refs/heads/${padrao}`];
 }
 const fim = (s, n = 1500) => String(s ?? "").trim().slice(-n);
-// O motivo do portão numa linha ("lint falhou"): é o que a resposta ao dono leva. O relatório inteiro vai em `detalhe`, para o log.
-const motivoCurto = (s) => String(s ?? "").split(/\r?\n/)[0].trim().replace(/[:.]$/, "").slice(0, 200);
+const caminhosDoGit = (saida) => saida.split("\0").filter(Boolean);
 
 // Portão do brain: o mesmo que `npm run lint`, `npm run skills:teste` e `npm test`, chamado direto pelo node (npm.cmd não roda sem shell
 // no Windows). Quem roda é o servidor, quando a conversa junta a worktree do workspace na main do brain; nenhum agente o roda à
@@ -132,51 +136,74 @@ function testesDoPortao(cwd) {
 }
 // `sinal` (o Parar do dono no chat): mata o lint ou os testes em curso e volta `{ ok: false, parado: true }`; nada é juntado.
 // `soLint`: a conversa de quem não vê todos os projetos. O commit dela não leva código, e teste do workspace rodaria fora da caixa dela.
-export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar = executarPadrao, sinal, escopo = {}, soLint = false }) {
+// `naBase(fn)`: roda `fn(pasta)` numa cópia da main de antes da conversa; com ela, erro de lint que já estava lá não barra (volta em
+// `velhos`). Só é chamada quando o lint falha. `consertar(novos)`: o servidor tenta escrever o que falta; true pede outro lint.
+export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar = executarPadrao, sinal, escopo = {}, soLint = false, naBase = null, consertar = null }) {
   // Ambiente por allowlist: o lint/teste pode ser código que o modelo escreveu; não vê .env nem GH_TOKEN.
   // Lint e skills são do motor (a worktree do workspace não tem ops/) e leem a worktree pelo BRAIN_WORKSPACE.
-  const ambiente = () => ({ ...ambienteDoFilho(process.env), BRAIN_MOTOR: motor, BRAIN_WORKSPACE: cwd });
+  const ambiente = (onde) => ({ ...ambienteDoFilho(process.env), BRAIN_MOTOR: motor, BRAIN_WORKSPACE: onde });
   // Cada comando no scope dele (escopos.mjs). O sinal vai sempre: no tempo esgotado morre o grupo, não só o shell do scope.
-  const noEscopo = async (bin, args, { tempo }) => {
-    const c = comandoNoEscopo({ bin, args, ambiente: ambiente(), ...escopo });
-    if (!c.escopo) return executar(bin, args, { cwd, tempo, ambiente: c.env, ...(sinal && { sinal }) });
+  const noEscopo = async (bin, args, { tempo, onde = cwd }) => {
+    const c = comandoNoEscopo({ bin, args, ambiente: ambiente(onde), ...escopo });
+    if (!c.escopo) return executar(bin, args, { cwd: onde, tempo, ambiente: c.env, ...(sinal && { sinal }) });
     const corte = AbortSignal.any([...(sinal ? [sinal] : []), AbortSignal.timeout(tempo)]);
     corte.addEventListener("abort", c.parar, { once: true });
     try {
-      const r = await executar(c.comando, c.args, { cwd, tempo, ambiente: c.env, sinal: sinal ?? new AbortController().signal });
+      const r = await executar(c.comando, c.args, { cwd: onde, tempo, ambiente: c.env, sinal: sinal ?? new AbortController().signal });
       const { semMemoria, saida } = c.lerFim({ codigo: r.status, saida: r.stderr });
       return { ...r, stderr: saida, semMemoria: semMemoria && !r.timeout && !sinal?.aborted };
     } finally { corte.removeEventListener("abort", c.parar); await c.parar(); }
   };
+  const cortado = (r) => (sinal?.aborted ? { ok: false, parado: true, erro: "parado pelo dono" } : r?.semMemoria ? { ok: false, semMemoria: true, etapa: "out of memory", erro: FALTOU_MEMORIA } : null);
+  async function passarNoLint() {
+    const lintar = (onde) => noEscopo(process.execPath, [join(motor, "ops", "skills", "lint.mjs"), "--json"], { tempo: 300_000, onde });
+    // Lint que quebrou é um erro como os outros: se quebra igual na main, não foi a conversa.
+    const errosDe = (r) => { try { return errosDo(JSON.parse(r.stdout)); } catch { return [{ regra: "lint", chave: "lint|quebrou", mensagem: fim(r.stderr || r.stdout) || "não terminou" }]; } };
+    let r = await lintar(cwd);
+    if (cortado(r)) return cortado(r);
+    if (r.status === 0) return { ok: true, velhos: [] };
+    const antes = naBase ? await naBase(lintar) : null;
+    if (cortado(antes)) return cortado(antes);
+    // Sem a rodada da main (sem base, tempo esgotado), todo erro conta como novo.
+    const velhos = antes && antes.status !== null ? errosDe(antes) : [];
+    let novos = errosNovos(errosDe(r), velhos);
+    if (novos.length && consertar && await consertar(novos)) {
+      r = await lintar(cwd);
+      if (cortado(r)) return cortado(r);
+      novos = errosNovos(errosDe(r), velhos);
+    }
+    if (novos.length) return { ok: false, etapa: "lint", novos, erro: `lint falhou:\n${novos.map(textoDoErro).join("\n").slice(0, 4000)}` };
+    return { ok: true, velhos };
+  }
   const link = join(cwd, "node_modules");
   let criouLink = false;
   try {
     if (!soLint && raiz && !existsSync(link) && existsSync(join(raiz, "node_modules"))) {
       const lock = (d) => { try { return readFileSync(join(d, "package-lock.json"), "utf8"); } catch { return null; } };
       if (lock(cwd) !== null && lock(cwd) === lock(raiz)) {
-        try { symlinkSync(join(raiz, "node_modules"), link, "junction"); criouLink = true; } catch (x) { return { ok: false, erro: `ligar node_modules falhou: ${x.message}` }; }
+        try { symlinkSync(join(raiz, "node_modules"), link, "junction"); criouLink = true; } catch (x) { return { ok: false, etapa: "node_modules", erro: `ligar node_modules falhou: ${x.message}` }; }
       } else {
         const r = await noEscopo(process.platform === "win32" ? "npm.cmd" : "npm", ["ci", "--no-audit", "--no-fund"], { tempo: 300_000 });
-        if (sinal?.aborted) return { ok: false, parado: true, erro: "parado pelo dono" };
-        if (r.semMemoria) return { ok: false, semMemoria: true, erro: FALTOU_MEMORIA };
-        if (r.status !== 0) return { ok: false, erro: `npm ci falhou:
+        if (cortado(r)) return cortado(r);
+        if (r.status !== 0) return { ok: false, etapa: "npm ci", erro: `npm ci falhou:
 ${fim(r.stdout || r.stderr)}` };
       }
     }
-    const todas = [
-      ["lint", [join(motor, "ops", "skills", "lint.mjs")], 300_000],
+    if (cortado()) return cortado();
+    const l = await passarNoLint();
+    if (!l.ok) return l;
+    const etapas = soLint ? [] : [
       ["skills:teste", [join(motor, "ops", "skills", "skills-qualidade.mjs"), "--estatico"], 300_000],
       ["npm test", ["--test", ...testesDoPortao(cwd)], 600_000],
-    ], etapas = soLint ? todas.slice(0, 1) : todas;
+    ];
     for (const [nome, args, tempo] of etapas) {
-      if (sinal?.aborted) return { ok: false, parado: true, erro: "parado pelo dono" };
+      if (cortado()) return cortado();
       const r = await noEscopo(process.execPath, args, { tempo });
-      if (sinal?.aborted) return { ok: false, parado: true, erro: "parado pelo dono" };
-      if (r.semMemoria) return { ok: false, semMemoria: true, erro: FALTOU_MEMORIA };
-      if (r.status !== 0) return { ok: false, erro: `${nome} falhou:
+      if (cortado(r)) return cortado(r);
+      if (r.status !== 0) return { ok: false, etapa: nome, erro: `${nome} falhou:
 ${fim(r.stdout || r.stderr)}` };
     }
-    return { ok: true };
+    return { ok: true, ...(l.velhos.length && { velhos: l.velhos }) };
   } finally {
     // O link é só do portão: sem ele, o próximo "git add -A" da conversa commitaria um symlink "node_modules" na main.
     if (criouLink) { try { unlinkSync(link); } catch { try { rmdirSync(link); } catch { /* já saiu */ } } }
@@ -385,7 +412,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       await ignorarInstalacao(git, gitWt, e);
     }
     gravar(e);
-    return { cwd: wt, ub: e.repoTravado, branch, primeira: !e.iniciada, escrita, nota, avancou: avanco.avancou, aviso: avanco.aviso ?? null, estado: e };
+    return { cwd: wt, ub: e.repoTravado, branch, primeira: !e.iniciada, escrita, nota, avancou: avanco.avancou, aviso: avanco.aviso ?? e.fora?.nota ?? null, estado: e };
   }
 
   // A worktree passa para a branch da PR (origin/<head>), mantendo o nome local da conversa. Só sem trabalho local: o que
@@ -493,38 +520,84 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } catch (erro) { return { conflitos: [], erro: String(erro?.message ?? erro) }; }
   }
 
-  // Merge da branch atual da raiz na worktree da conversa. Conflito: aborta e devolve o erro (nada é juntado).
+  // Merge da branch atual da raiz na worktree da conversa. `base`: o commit da raiz que ela passou a ter. Conflito: aborta e devolve o
+  // erro (nada é juntado).
   async function trazerDaRaiz(e) {
     const alvo = await ramoAtualDaRaiz();
-    if (alvo === "HEAD") return { ok: true }; // juntarNoBrain explica
-    const m = await gitWt(e, ["merge", "--no-verify", "--no-edit", alvo], ambienteDeAutor(identidadeDe(raiz, null)));
-    if (m.status === 0) return { ok: true };
+    // HEAD solto: juntarNoBrain explica.
+    const m = alvo === "HEAD" ? { status: 0 } : await gitWt(e, ["merge", "--no-verify", "--no-edit", alvo], ambienteDeAutor(identidadeDe(raiz, null)));
+    if (m.status === 0) return { ok: true, base: await exigirWt(e, ["merge-base", "HEAD", await exigir(raiz, ["rev-parse", "HEAD"])]) };
+    const arquivos = await emConflito(e);
     await gitWt(e, ["merge", "--abort"]);
-    return { ok: false, erro: `conflito com ${alvo}: ${fim(m.stderr || m.stdout, 400)}. O trabalho ficou na branch ${e.branch}.` };
+    return { ok: false, etapa: "merge", arquivos, erro: `conflito com ${alvo}: ${fim(m.stderr || m.stdout, 400)}` };
   }
 
-  // O lint olha o brain inteiro, e a worktree recortada não o tem: ele roda numa cópia da branch, que sai em seguida.
-  async function naWorktreeInteira(e, fn) {
-    const wt = join(raiz, ".claude", "worktrees", `portao-${idCurto(e.conversa)}`);
+  // Uma cópia inteira do brain num commit, feita pelo servidor, que sai em seguida: o lint olha tudo (a worktree recortada não o tem),
+  // e na cópia não há link nem arquivo solto que o agente tenha deixado.
+  async function naCopia(e, nome, ref, fn) {
+    const wt = join(raiz, ".claude", "worktrees", `${nome}-${idCurto(e.conversa)}`);
     const tirar = async () => { await git(raiz, ["worktree", "remove", "--force", wt]); rmSync(wt, { recursive: true, force: true }); await git(raiz, ["worktree", "prune"]); };
     await tirar();
-    try { await exigir(raiz, ["worktree", "add", "--detach", wt, e.branch], {}, { demora: true }); return await fn(wt); } finally { await tirar(); }
+    try { await exigir(raiz, ["worktree", "add", "--detach", wt, ref], {}, { demora: true }); return await fn(wt); } finally { await tirar(); }
   }
+
+  // Os erros novos são só linha de índice que falta para arquivo que a conversa criou? O servidor escreve o que falta, num commit na branch
+  // dela. false: há outro erro, ou o agente não pode gravar naquele índice. Índice que a main tinha e a conversa apagou não renasce: as
+  // linhas das pessoas sumiriam. `cwd`: a cópia em que o portão roda, na conversa recortada.
+  async function consertarIndices(e, novos, base, cwd) {
+    const postos = caminhosDoGit(await exigirWt(e, ["diff", "--name-only", "--diff-filter=A", "--no-renames", "-z", base, "HEAD"]));
+    const criados = new Set();
+    for (const n of novos) {
+      const item = n.foraDoIndice ?? n.semIndice, dele = item ? postos.filter((f) => f === item || f.startsWith(`${item}/`)) : [];
+      if (!dele.length || (n.semIndice && (await git(raiz, ["cat-file", "-e", `${base}:${item}/_indice.md`])).status === 0)) return false;
+      for (const f of dele) criados.add(f);
+    }
+    const gravar = async (copia) => {
+      const mexidos = indexar(copia, [...criados], { pode: (f) => !e.recorte || podeGravar(raiz, e.recorte, f) });
+      if (!mexidos.length) return false;
+      await exigir(copia, ["--literal-pathspecs", "add", "--", ...mexidos]);
+      await exigir(copia, ["commit", "--no-verify", "-m", "Add missing index lines"], ambienteDeAutor(identidadeDe(raiz, null)));
+      return (await gitWt(e, ["merge", "--no-verify", "--ff-only", await exigir(copia, ["rev-parse", "HEAD"])])).status === 0;
+    };
+    return e.recorte ? gravar(cwd) : naCopia(e, "indice", e.branch, gravar);
+  }
+
+  // Do commit da conversa à main do brain. { juntou: true, ... }, { parado } ou { etapa, erro, ... } (nao-entrou.mjs).
+  async function entrarNoBrain(e, sinal) {
+    // O portão olha o resultado da junção, não só a branch: traz o que entrou na branch da raiz para a worktree antes.
+    const t = await trazerDaRaiz(e);
+    if (!t.ok) return t;
+    const conferir = (cwd, extra = {}) => portao({ cwd, raiz, executar, ...(sinal && { sinal }), ...extra,
+      naBase: (fn) => naCopia(e, "base", t.base, fn), consertar: (novos) => consertarIndices(e, novos, t.base, cwd) });
+    const p = e.recorte ? await naCopia(e, "portao", e.branch, (cwd) => conferir(cwd, { soLint: true })) : await conferir(e.worktree);
+    if (p.velhos?.length) console.error(`Claude Code: o brain já tinha ${p.velhos.length} erro(s) de lint, que não barraram a conversa ${e.conversa}:\n${p.velhos.slice(0, 20).map(textoDoErro).join("\n")}`);
+    return p.ok ? juntarNoBrain(e) : p;
+  }
+
+  // O que não entrou fica na branch, e o `fechar` de toda mensagem seguinte tenta de novo. A pessoa ouve cada causa uma vez.
+  function naoEntrou(e, p) {
+    const causas = causasDoQueNaoEntrou(p), ditas = e.fora?.causas ?? [];
+    const vistos = (p.novos ?? []).filter((n) => !e.recorte || !n.arquivo || veDoRecorte(raiz, e.recorte, n.arquivo));
+    e.fora = { causas, nota: notaDoQueNaoEntrou({ ...p, novos: vistos }, (p.novos?.length ?? 0) - vistos.length) };
+    gravar(e);
+    return { juntou: false, detalhe: `${p.erro} (branch ${e.branch})`, ...(causas.some((c) => !ditas.includes(c)) && { erro: fraseDoQueNaoEntrou(p), tecnico: tecnicoDoQueNaoEntrou({ ...p, novos: vistos }, e.branch) }) };
+  }
+  const entrou = (e) => { if (e.fora) { delete e.fora; gravar(e); } };
 
   async function juntarNoBrain(e) {
     const alvo = await ramoAtualDaRaiz();
-    if (alvo === "HEAD") return { juntou: false, erro: "O checkout do brain está sem branch (HEAD solto): não juntei. O trabalho está na branch " + e.branch + "." };
+    if (alvo === "HEAD") return { etapa: "detached HEAD", erro: "o checkout do brain está sem branch (HEAD solto)" };
     const gitDir = resolve(raiz, await exigir(raiz, ["rev-parse", "--git-dir"]));
     const trava = join(gitDir, "brain-sync.lock");
     let pegou = false;
     for (let i = 0; i < tentativasTrava && !(pegou = pegarTrava(trava, agora())); i++) await new Promise((ok) => setTimeout(ok, pausaTrava));
-    if (!pegou) return { juntou: false, erro: "O git do brain está ocupado (sincronização em andamento). Tente de novo; o trabalho está na branch " + e.branch + "." };
+    if (!pegou) return { etapa: "git lock", erro: "o git do brain está ocupado (sincronização em andamento)" };
     try {
       const antes = String(await exigir(raiz, ["rev-parse", "HEAD"])).trim();
       const m = await git(raiz, ["merge", "--no-verify", "--no-edit", e.branch], ambienteDeAutor(identidadeDe(raiz, null)));
       if (m.status !== 0) {
         await git(raiz, ["merge", "--abort"]);
-        return { juntou: false, erro: `Não consegui juntar em ${alvo}: ${fim(m.stderr || m.stdout, 400)}. O trabalho está na branch ${e.branch}.` };
+        return { etapa: "merge", erro: `não juntou em ${alvo}: ${fim(m.stderr || m.stdout, 400)}` };
       }
       // "Sobe na VPS" só quando a junção mexe no que o deploy aplica: código (repo único) ou config/ e mcps/ do workspace.
       // Skill, projeto e memória são lidos do disco e já valem.
@@ -1001,21 +1074,22 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       const { sujo, adiante, foraDoCommit, recusados = [] } = await commitar(e, resumo);
       // Avisa o dono: a imagem fica solta na worktree e some na limpeza de 7 dias, como o que o agente não pode gravar.
       const aviso = { ...(foraDoCommit.length && { foraDoCommit }), ...(recusados.length && { recusados }) };
-      if (!sujo && !adiante) return { mudou: false, ...aviso };
+      if (!sujo && !adiante) { entrou(e); return { mudou: false, ...aviso }; }
       let r;
       if (e.nome === null) {
-        // O portão olha o resultado da junção, não só a branch: traz o que entrou na branch da raiz para a worktree antes.
-        const t = await trazerDaRaiz(e);
-        const conferir = (cwd, extra = {}) => portao({ cwd, raiz, executar, ...(sinal && { sinal }), ...extra });
-        const p = !t.ok ? t : e.recorte ? await naWorktreeInteira(e, (cwd) => conferir(cwd, { soLint: true })) : await conferir(e.worktree);
-        if (p.parado) return { mudou: true, ...aviso, parado: true, branch: e.branch };
-        r = p.ok ? await juntarNoBrain(e) : { juntou: false, erro: `Não juntei no brain: ${motivoCurto(p.erro)}. O trabalho está salvo na branch ${e.branch}.`, detalhe: String(p.erro ?? "") };
+        r = await entrarNoBrain(e, sinal);
+        if (r.parado) return { mudou: true, ...aviso, parado: true, branch: e.branch };
+        if (r.juntou) entrou(e); else r = naoEntrou(e, r);
       } else {
         r = e.repoTravado || e.pr ? await abrirOuAtualizarPR(e.worktree, e, resumo) : await enviarNaPadrao(e, resumo);
         if (r.pr && !e.pr) { e.prAberta = r.pr; gravar(e); }
       }
       return { mudou: true, ...aviso, ...r };
-    } catch (erro) { return { mudou: true, erro: String(erro?.message ?? erro) }; }
+    } catch (erro) {
+      const texto = String(erro?.message ?? erro);
+      if (e.nome !== null) return { mudou: true, erro: texto };
+      try { return { mudou: true, ...naoEntrou(e, { etapa: "git", erro: texto }) }; } catch { return { mudou: true, erro: fraseDoQueNaoEntrou({}), detalhe: texto }; }
+    }
   }
 
   // Pedido parado no meio (botão Parar): o que o Claude já mexeu vira um commit só na branch da conversa, sem juntar,

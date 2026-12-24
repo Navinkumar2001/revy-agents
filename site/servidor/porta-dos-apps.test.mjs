@@ -164,6 +164,8 @@ test('fluxo passa pedaço a pedaço nos dois sentidos, e fechar a aba solta o ap
 test('o app que cai: página simples; no meio da resposta, a conexão cai junto; um pedido ruim não derruba a porta', async (t) => {
   const { app, mundo, porta, entrar } = await montar(t), cookie = await entrar(), headers = { cookie };
   const r = await pedir(porta, '/cai', { headers }); assert.equal(r.status, 502); assert.match(r.texto, /O app fechou/);
+  // Pela Cloudflare um 502 perderia a página (status-na-cloudflare.mjs).
+  const cf = await pedir(porta, '/cai', { headers: { ...headers, 'cf-ray': 'a-GRU' } }); assert.equal(cf.status, 500); assert.match(cf.texto, /O app fechou/);
   await assert.rejects(pedir(porta, '/pela-metade', { headers }));
   mundo.alvo.porta = 1; assert.equal((await pedir(porta, '/x', { headers })).status, 502); mundo.alvo.porta = app.porta;
   await cru(porta, 'nada disso é http\r\n\r\n'); assert.equal((await pedir(porta, '/x', { headers })).texto, 'app:/x');

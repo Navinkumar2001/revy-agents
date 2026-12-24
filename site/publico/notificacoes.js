@@ -6,6 +6,7 @@
 // não decidem nada, e o item segue decidível na conversa do agente ou em "Esperando você".
 import { escolherSozinho } from './fuso.mjs';
 import { locale, tx, txDado } from './idioma.mjs';
+import { semJson } from './resposta.mjs';
 import { decidirPedido } from '/decidir-aprovacao.mjs';
 import { agruparColheita, resumoDaProposta, tipoDe } from '/fila-modelo.mjs';
 import { dispensado, versaoDe } from '/sino-dispensa.mjs';
@@ -139,7 +140,7 @@ if (botao) {
   }
   async function decidirProspeccao(id, decisao) {
     const r = await fetch('/api/prospeccao/pendencias/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify({ id, decisao }) });
-    return r.ok ? { ok: true } : { ok: false, erro: (await r.json().catch(() => ({}))).erro || tx('Não foi possível concluir.'), status: r.status };
+    return r.ok ? { ok: true } : { ok: false, erro: (await r.json().catch(() => ({ erro: semJson(r.status) }))).erro || tx('Não foi possível concluir.'), status: r.status };
   }
   async function decidirPendencia(m, decisao, li) {
     ocupar(li, true); avisar(li, '');
@@ -156,7 +157,7 @@ if (botao) {
       const r = await fetch('/api/prospeccao/avisos/visto', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify({ id: m.aviso.id }) });
       // 404 = já visto em outra aba: some do mesmo jeito.
       if (r.ok || r.status === 404) { prospAvisos = prospAvisos.filter(a => a.id !== m.aviso.id); contar(); pintarVoce(); return; }
-      avisar(li, (await r.json().catch(() => ({}))).erro || tx('Não foi possível concluir.'));
+      avisar(li, (await r.json().catch(() => ({ erro: semJson(r.status) }))).erro || tx('Não foi possível concluir.'));
     } catch { avisar(li, tx('O painel não respondeu.')); }
     ocupar(li, false);
   }
@@ -176,7 +177,7 @@ if (botao) {
   // ---------- tirar do sino ----------
   const postar = async (rota, corpo) => {
     const r = await fetch(rota, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify(corpo) });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).erro || tx('Não foi possível concluir.'));
+    if (!r.ok) throw new Error((await r.json().catch(() => ({ erro: semJson(r.status) }))).erro || tx('Não foi possível concluir.'));
   };
   const emLotes = async (lista, f) => { for (let i = 0; i < lista.length; i += 300) await f(lista.slice(i, i + 300)); };
   function repintar() { contar(); pintarVoce(true); pintarSaber(true); fila?.atualizar(); }

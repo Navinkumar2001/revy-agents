@@ -114,7 +114,8 @@ test('brain: portão vermelho não junta; o commit fica só na branch da convers
   skill(p.cwd, 'ruim', 'x\n');
   const r = await cl.fechar({ conversa: CONVERSA });
   assert.equal(r.mudou, true); assert.equal(r.juntou, false);
-  assert.equal(r.erro, `Não juntei no brain: lint falhou. O trabalho está salvo na branch ${p.branch}.`, 'uma linha, sem o relatório');
+  assert.equal(r.erro, 'O que escrevi está guardado, mas ainda não entrou nos seus arquivos. Tento de novo na próxima mensagem desta conversa.', 'uma linha, sem o relatório nem a branch');
+  assert.ok(r.tecnico.includes(p.branch));
   assert.match(r.detalhe, /Skills\/x: erro/, 'o relatório inteiro vai à parte, para o log');
   assert.ok(!existsSync(join(c.raiz, 'Skills', 'ruim', 'SKILL.md')));
   assert.match(git(c.raiz, 'log', '--format=%s', p.branch), /Update files/);
@@ -129,7 +130,7 @@ test('brain em HEAD solto: não junta e diz', async (t) => {
   skill(p.cwd, 'n', 'x\n');
   git(c.raiz, 'checkout', '-q', '--detach');
   const r = await cl.fechar({ conversa: CONVERSA });
-  assert.equal(r.juntou, false); assert.match(r.erro, /HEAD/);
+  assert.equal(r.juntou, false); assert.match(r.detalhe, /HEAD/);
 });
 
 test('brain: conflito aborta o merge e deixa a raiz limpa', async (t) => {
@@ -138,7 +139,7 @@ test('brain: conflito aborta o merge e deixa a raiz limpa', async (t) => {
   skill(p.cwd, 'c', 'da conversa\n');
   skill(c.raiz, 'c', 'da raiz\n'); git(c.raiz, 'add', '-A'); git(c.raiz, 'commit', '-q', '-m', 'raiz mexeu');
   const r = await cl.fechar({ conversa: CONVERSA });
-  assert.equal(r.juntou, false); assert.match(r.erro, /conflito com feat\/vps/);
+  assert.equal(r.juntou, false); assert.match(r.detalhe, /conflito com feat\/vps/); assert.match(r.tecnico, /Skills\/c\/SKILL\.md/);
   assert.equal(git(c.raiz, 'status', '--porcelain'), '');
   assert.equal(readFileSync(join(c.raiz, 'Skills', 'c', 'SKILL.md'), 'utf8').replaceAll(String.fromCharCode(13), ''), 'da raiz\n');
 });
@@ -458,7 +459,7 @@ test('brain: portão falhou, fica na branch e diz qual etapa', async (t) => {
   const p = await cl.preparar({ conversa: CONVERSA });
   mkdirSync(join(p.cwd, 'ops'), { recursive: true }); writeFileSync(join(p.cwd, 'ops', 'x.mjs'), 'export {};\n');
   const r = await cl.fechar({ conversa: CONVERSA });
-  assert.equal(r.juntou, false); assert.match(r.erro, /npm test falhou/);
+  assert.equal(r.juntou, false); assert.match(r.detalhe, /npm test falhou/);
   assert.ok(!existsSync(join(c.raiz, 'ops', 'x.mjs')));
 });
 
@@ -558,8 +559,8 @@ test('brain: conflito com a branch da raiz aborta o merge, não roda o portão n
   const antes = rodou;
   const r = await cl.fechar({ conversa: CONVERSA });
   assert.equal(r.juntou, false);
-  assert.match(r.erro, /conflito com feat\/vps/);
-  assert.match(r.erro, new RegExp(a.branch.replace(/[/]/g, '\/')));
+  assert.match(r.detalhe, /conflito com feat\/vps/);
+  assert.match(r.detalhe, new RegExp(a.branch.replace(/[/]/g, '\/')));
   assert.equal(rodou, antes, 'portão não rodou');
   assert.equal(git(a.cwd, 'status', '--porcelain'), '', 'merge abortado, worktree limpa');
   assert.equal(readFileSync(join(c.raiz, 'a.txt'), 'utf8'), 'da B\n');

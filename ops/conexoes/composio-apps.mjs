@@ -1,4 +1,4 @@
-// Catálogo de apps da Composio para a tela Conexões: nome, categoria em português e uma linha do que o app faz.
+// Catálogo de apps da Composio para a tela Conexões: nome, categoria e uma linha do que o app faz, no idioma do painel.
 //
 // A chave do painel (x-consumer-api-key, do MCP) não lista toolkits: a API REST da Composio pede a chave de projeto.
 // A lista vem da página pública de toolkits (composio.dev/toolkits), que traz os dados de cada app embutidos.
@@ -10,9 +10,11 @@ import { gravarAtomico } from '../comum/util.mjs';
 import { arquivoConexao } from '../comum/caminhos.mjs';
 import { CATALOGO } from './composio.mjs';
 import { APPS_PT, ORDEM_CATEGORIAS, POPULARES } from './composio-apps-pt.mjs';
+import { CATEGORIAS_EN, LINHAS_EN, NOMES_EN } from './composio-apps-en.mjs';
 
 export const PAGINA = 'https://composio.dev/toolkits';
 export const VALIDADE = 86_400_000;
+const FORMATO = 2; // sobe quando a cópia em disco ganha um campo: a do formato anterior responde como vencida
 const MINIMO = 3; // apps para uma categoria ter título próprio
 const SLUG = /^[a-z][a-z0-9_]{0,40}$/;
 // Combinações e robôs da própria Composio: confundem quem procura o app.
@@ -44,6 +46,15 @@ const CATEGORIAS = {
 };
 export const traduzirCategoria = c => CATEGORIAS[String(c ?? '').trim().toLowerCase()] ?? 'Outros';
 
+// Só dá para entrar com um app de desenvolvedor da própria pessoa, cadastrado no painel da Composio: o app usa OAuth, a
+// Composio não empresta o dela, e não há chave nem usuário e senha para colar no lugar. `is_composio_managed` sozinho não
+// serve: é falso também em quem se liga com chave.
+const COM_CHAVE = new Set(['api_key', 'bearer_token', 'basic_auth', 'basic', 'basic_with_jwt', 'no_auth']);
+function soComAppProprio(o) {
+  const metodos = (Array.isArray(o.authentication_methods) ? o.authentication_methods : []).map(m => String(m?.method_type ?? '').toLowerCase());
+  return o.is_composio_managed === false && metodos.some(m => m.startsWith('oauth')) && !metodos.some(m => COM_CHAVE.has(m));
+}
+
 // A página é do Next: os dados vão em pedaços de texto JSON (self.__next_f.push([1,"..."])). Junta os pedaços
 // e lê cada objeto de toolkit ({"id":N,"documentId":...}) contando chaves fora de aspas.
 export function extrairDaPagina(html) {
@@ -66,31 +77,32 @@ export function extrairDaPagina(html) {
       slug: o.slug, nome: o.name.trim().slice(0, 60),
       descricao: String(o.short_description ?? '').split('\n')[0].trim().slice(0, 200),
       categorias: o.categories.filter(c => typeof c === 'string').slice(0, 4),
-      gerenciado: o.is_composio_managed === true,
+      gerenciado: o.is_composio_managed === true, ...(soComAppProprio(o) && { semLogin: true }),
     });
   }
   return [...achados.values()];
 }
 
-// Primeira frase da descrição em inglês, para app novo que ainda não tem linha em português.
-const primeiraFrase = t => String(t ?? '').split(/(?<=\.)\s/)[0].replace(/\.$/, '').slice(0, 140);
+// Primeira frase da descrição da Composio, para app novo que ainda não tem linha nossa: "X is a chat tool" vira "Chat tool".
+const primeiraFrase = t => String(t ?? '').split(/(?<=\.)\s/)[0].replace(/\.$/, '').replace(/^.{1,60}? is (?:an?|the) (?=\S)/, '').replace(/^\S/, l => l.toUpperCase()).slice(0, 140);
 const nomeArrumado = n => n.length > 2 && n === n.toLowerCase() ? n.replace(/(^|\s)\S/g, l => l.toUpperCase()) : n.replace(/^\S/, l => l.toUpperCase());
 
-// Da lista crua à lista da tela: só os de um clique e os conhecidos, nome e frase em português quando há,
-// categorias na ordem fixa e, dentro delas, os populares primeiro.
-export function montarCatalogo(brutos, { conhecidos = CATALOGO } = {}) {
-  const apps = [];
+// Da lista crua à lista da tela: só os de um clique e os conhecidos, com nome e frase nossos quando há, categorias na ordem
+// fixa e, dentro delas, os populares primeiro. A conta das categorias é em português; o inglês entra no fim.
+export function montarCatalogo(brutos, { conhecidos = CATALOGO, idioma = 'pt' } = {}) {
+  const apps = [], en = idioma === 'en';
   for (const b of brutos ?? []) {
     if (!b || !SLUG.test(b.slug ?? '') || FORA.has(b.slug) || !(b.gerenciado || conhecidos.includes(b.slug))) continue;
     const pt = APPS_PT[b.slug];
-    apps.push({ id: b.slug, nome: pt?.[0] ?? nomeArrumado(b.nome || b.slug), categoria: pt?.[1] ?? traduzirCategoria(b.categorias?.[0]), descricao: pt?.[2] ?? primeiraFrase(b.descricao) });
+    apps.push({ id: b.slug, nome: (en && NOMES_EN[b.slug]) || (pt?.[0] ?? nomeArrumado(b.nome || b.slug)), categoria: pt?.[1] ?? traduzirCategoria(b.categorias?.[0]), descricao: (en ? LINHAS_EN[b.slug] : pt?.[2]) ?? primeiraFrase(b.descricao), ...(b.semLogin === true && { semLogin: true }) });
   }
   // Categoria com um ou dois apps vira "Outros": uma fileira de títulos de um app só picota a tela.
   const quantos = {}; for (const a of apps) quantos[a.categoria] = (quantos[a.categoria] ?? 0) + 1;
   for (const a of apps) if (quantos[a.categoria] < MINIMO) a.categoria = 'Outros';
   const ordem = c => { const i = ORDEM_CATEGORIAS.indexOf(c); return i < 0 ? ORDEM_CATEGORIAS.length : i; };
   const fama = s => { const i = POPULARES.indexOf(s); return i < 0 ? POPULARES.length : i; };
-  return apps.sort((a, b) => ordem(a.categoria) - ordem(b.categoria) || fama(a.id) - fama(b.id) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  apps.sort((a, b) => ordem(a.categoria) - ordem(b.categoria) || fama(a.id) - fama(b.id) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  return en ? apps.map(a => ({ ...a, categoria: CATEGORIAS_EN[a.categoria] })) : apps;
 }
 
 export const listaReserva = () => Object.entries(APPS_PT).map(([slug, [nome]]) => ({ slug, nome, descricao: '', categorias: [], gerenciado: true }));
@@ -100,13 +112,13 @@ export function lerCache(raiz) {
   try { const c = JSON.parse(readFileSync(arquivo(raiz), 'utf8')); return Number.isFinite(c?.em) && Array.isArray(c.apps) ? c : null; } catch { return null; }
 }
 
-// Guarda só o que a tela usa, e só os apps que entram: o arquivo fica pequeno.
+// Guarda só os apps que entram na tela e os sem login pronto (a busca por nome também acha estes): o arquivo fica pequeno.
 async function baixar({ raiz, agora, buscar }) {
   const r = await buscar(PAGINA, { signal: AbortSignal.timeout(20_000), headers: { accept: 'text/html' } });
   if (!r.ok) throw new Error('A página de apps da Composio não respondeu.');
-  const brutos = extrairDaPagina(await r.text()).filter(b => b.gerenciado || CATALOGO.includes(b.slug));
+  const brutos = extrairDaPagina(await r.text()).filter(b => b.gerenciado || b.semLogin || CATALOGO.includes(b.slug));
   if (brutos.length < 20) throw new Error('A página de apps da Composio mudou de formato.');
-  const c = { em: agora(), apps: brutos };
+  const c = { formato: FORMATO, em: agora(), apps: brutos };
   try { gravarAtomico(arquivo(raiz), JSON.stringify(c)); } catch {}
   return c;
 }
@@ -118,16 +130,19 @@ function renovar(o) {
 }
 
 // { apps, em }: em é a hora da leitura da Composio (null quando é a lista reserva).
-export async function lerApps({ raiz, agora = Date.now, buscar = fetch }) {
-  const c = lerCache(raiz);
-  if (c && agora() - c.em < VALIDADE) return { apps: montarCatalogo(c.apps), em: c.em };
-  if (c) { renovar({ raiz, agora, buscar }).catch(() => {}); return { apps: montarCatalogo(c.apps), em: c.em }; }
-  try { const n = await renovar({ raiz, agora, buscar }); return { apps: montarCatalogo(n.apps), em: n.em }; }
-  catch { return { apps: montarCatalogo(listaReserva()), em: null }; }
+export async function lerApps({ raiz, agora = Date.now, buscar = fetch, idioma }) {
+  const c = lerCache(raiz), lista = brutos => montarCatalogo(brutos, { idioma });
+  if (c?.formato === FORMATO && agora() - c.em < VALIDADE) return { apps: lista(c.apps), em: c.em };
+  if (c) { renovar({ raiz, agora, buscar }).catch(() => {}); return { apps: lista(c.apps), em: c.em }; }
+  try { const n = await renovar({ raiz, agora, buscar }); return { apps: lista(n.apps), em: n.em }; }
+  catch { return { apps: lista(listaReserva()), em: null }; }
 }
 
 // O botão "Conectar" do catálogo manda só o id: vale se o app está na lista que a tela mostrou.
-export function appDoCatalogo(raiz, slug) {
+export function appDoCatalogo(raiz, slug, idioma) {
   if (typeof slug !== 'string' || !SLUG.test(slug)) return null;
-  return montarCatalogo(lerCache(raiz)?.apps ?? listaReserva()).find(a => a.id === slug) ?? null;
+  return montarCatalogo(lerCache(raiz)?.apps ?? listaReserva(), { idioma }).find(a => a.id === slug) ?? null;
 }
+// O app só entra com o app de desenvolvedor da pessoa? Vale também para o que a busca por nome acha fora do catálogo. Sem
+// leitura da Composio ninguém leva o aviso.
+export const semLoginPronto = (raiz, slug) => lerCache(raiz)?.apps.some(a => a?.slug === slug && a.semLogin === true) ?? false;

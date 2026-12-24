@@ -3,6 +3,7 @@ import { join, posix } from 'node:path';
 import { erro, gravarAtomico, lerJson } from '../comum/util.mjs';
 import { PERFIL_REFLEXAO } from '../pessoas/pessoa-base.mjs';
 import { arquivoPessoas } from "../comum/caminhos.mjs";
+import { inserirNaSecao } from "./indices.mjs";
 import { esquecerProjeto, restritoNoPedido, veNoPedido } from './projetos-do-agente.mjs';
 
 // Upload de arquivo do projeto (o painel manda base64): teto, conferência do conteúdo e nome limpo.
@@ -148,17 +149,6 @@ function lerIndice(raiz) {
 function gravarIndice(raiz, linhas) {
   mkdirSync(join(raiz, 'Projects'), { recursive: true });
   writeFileSync(join(raiz, INDICE), linhas.join('\n').replace(/\n*$/, '\n'));
-}
-// Põe a linha no fim do bloco da seção (cria a seção se faltar), antes das linhas em branco finais.
-function inserirNaSecao(linhas, secao, nova) {
-  let i = linhas.findIndex(l => l.trim() === secao);
-  if (i < 0) { while (linhas.length && !linhas.at(-1).trim()) linhas.pop(); linhas.push('', secao, ''); i = linhas.length - 2; }
-  let fim = i + 1;
-  while (fim < linhas.length && !linhas[fim].startsWith('## ')) fim++;
-  let ult = fim;
-  while (ult > i + 1 && !linhas[ult - 1].trim()) ult--;
-  if (ult === i + 1) { linhas.splice(i + 1, 0, '', nova); } else linhas.splice(ult, 0, nova);
-  return linhas;
 }
 
 export function listarProjetos(raiz) {

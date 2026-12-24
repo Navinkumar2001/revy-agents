@@ -46,6 +46,13 @@
 .ligar-entrar{white-space:nowrap}
 .ligar-nota{grid-column:2/-1;margin:0;font-size:13px;line-height:1.55;color:var(--muted)}
 .ligar-cartao>.ligar-nota{margin-top:6px}
+/* App que pede um app de desenvolvedor da pessoa: a frase é o conteúdo do cartão, e os botões ficam embaixo dela. */
+.ligar-falta{grid-column:2/-1;grid-row:span 2;margin:0;font-size:15px;line-height:1.5;color:var(--ink);text-wrap:pretty}
+.ligar-falta~.ligar-acoes:last-child{grid-column:2/-1;margin-left:0}
+.ligar .ligar-guia{display:inline-flex;align-items:center;justify-content:center;color:var(--on-accent);text-align:center;text-decoration:none}
+/* Sem lugar para os dois, o segundo botão desce; o texto do primeiro não quebra. */
+.ligar .ligar-acoes>.ligar-guia{flex:1 0 auto;white-space:nowrap}
+.ligar .ligar-guia:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 
 .ligar-cartao.vazio{display:block;background:var(--poco);border-color:var(--line);border-style:dashed}
 .ligar-cartao.vazio strong{display:block;font-size:15px;margin-bottom:4px}
@@ -68,7 +75,8 @@
 .ligar-perms li.mais{color:var(--muted);background:none}
 .ligar-cartao>.ligar-acoes:last-child{grid-column:1/-1;grid-row:auto;justify-content:flex-start;margin-top:8px}
 
-.ligar-msg{margin:8px 0 0;font-size:13px;line-height:1.5;color:var(--muted)}
+.ligar>.ligar-msg{margin:10px 0 0}
+.ligar-msg{font-size:13px;line-height:1.5;color:var(--muted)}
 .ligar-msg:empty{display:none}
 .ligar-msg.erro{color:var(--red)}
 

@@ -10,6 +10,7 @@ import { gravarAtomico } from "../comum/util.mjs";
 import { evento, mudar, vencidosParaLimpar } from "./cards.mjs";
 import { repoValido } from "./config.mjs";
 import { conferirDesign } from "./etapas.mjs";
+import { indexar, tirarDoIndice } from "../empresa/indices.mjs";
 import { ARQUIVOS_DO_PLANO, PASTA_DOS_ANEXOS, anexosDaPasta } from "./plano.mjs";
 import { comFontes } from "./ver-tela.mjs";
 
@@ -80,6 +81,8 @@ export async function publicar(raiz, card, { sincronizar, tentativas = 3, pausaM
     caminhos.push(`${rel}/${nome}`);
   }
   if (!caminhos.length) return { commit: "sem-mudanca", pulados };
+  // Toda pasta do brain tem índice: sem ele a pasta do card é um erro de lint na main, que aparecia para todo agente.
+  caminhos.push(...indexar(raiz, caminhos));
   let r;
   for (let i = 0; i < tentativas; i++) {
     if (i > 0) await dormir(pausaMs);
@@ -166,7 +169,8 @@ export async function limpar(raiz, banco, agora, { sincronizar }) {
       if (!dentro(base, trabalho)) throw new Error("pasta de trabalho fora de estado/esteira");
       for (const n of alvos) {
         rmSync(join(baseBrain, n), { recursive: true, force: true });
-        removidos.push(`Projects/${card.projeto}/esteira/${n}/`);
+        const rel = `Projects/${card.projeto}/esteira/${n}`, indice = tirarDoIndice(raiz, rel);
+        removidos.push(`${rel}/`, ...(indice && !removidos.includes(indice) ? [indice] : []));
       }
       rmSync(trabalho, { recursive: true, force: true });
       await evento(banco, card.numero, "limpo", { brain: alvos });

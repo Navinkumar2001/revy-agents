@@ -73,6 +73,7 @@ import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/pessoas
 import { editarMemoria, ensinarMemoria, esquecerMemoria, listarMemoria } from './memoria-dono.mjs';
 import { fusoDe, gravarFuso, semFusoEscolhido } from '../../ops/comum/fuso.mjs';
 import { cookieDoIdioma, idiomaDoPedido, idiomaValido, traduzirFrase, traduzirHtml, traduzirResposta } from './idioma.mjs';
+import { statusNaCloudflare } from './status-na-cloudflare.mjs';
 import { definirFoto, fotoDe, idiomaEscolhido, LIMITE_FOTO, lerPerfil, MAX_FOTO, nomeDe, preferenciasDe, removerFoto, salvarNome, salvarPreferencias } from './perfil.mjs';
 import { base64 } from '../../ops/empresa/projetos.mjs';
 import { FORMATOS, INLINE, localizarArquivo } from './arquivos.mjs';
@@ -762,7 +763,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
     // 180 dias só de https, e só para quem já chegou por ele (túnel ou Caddy): na máquina o painel é http.
     if ((pedido.headers['x-forwarded-proto'] ?? (doTunel(pedido) ? 'https' : 'http')) === 'https') resposta.setHeader('Strict-Transport-Security', 'max-age=15552000');
     const terminar = (status, texto) => {
-      resposta.statusCode = status;
+      resposta.statusCode = statusNaCloudflare(pedido, status);
       // A norma manda recusar numa aba a resposta com `sandbox` e COOP juntos (o Chrome de hoje ainda abre).
       if (/\bsandbox\b/.test(resposta.getHeader('Content-Security-Policy'))) resposta.removeHeader('Cross-Origin-Opener-Policy');
       // A página de endereço errado é texto puro, sem passar pelo json() que traduz.
@@ -985,7 +986,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           // Catálogo de apps da tela Conexões: só o dono, como as contas. A chave da Composio não entra aqui.
           if (caminho === '/api/composio/apps') {
             if (!podeComposio()) return json(403,{erro:'Só o dono.'});
-            return json(200,await lerApps({ raiz, agora, buscar: buscarApps }));
+            return json(200,await lerApps({ raiz, agora, buscar: buscarApps, idioma: idioma() }));
           }
           if (caminho === '/api/skills/lista') { resposta.setHeader('Cache-Control','no-store'); return json(200,{skills:resumirSkills(raiz)}); }
           if (caminho === '/api/skills') {
@@ -1471,7 +1472,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           if (acao === 'entrar') {
             const retorno = enderecoDeRetorno({ host: pedido.headers.host, dominio, doTunel: doTunel(pedido) });
             if (!retorno) throw erro(400, dominio ? `Abra o painel por ${dominio} ou por localhost.` : 'Abra o painel por localhost ou 127.0.0.1.');
-            return json(200,await fontes.entrar(dados,retorno));
+            return json(200,await fontes.entrar(dados,retorno,idioma()));
           }
           if (acao === 'remover' && pessoasLigado() && dados.tipo === 'composio') {
             // Ligado, a conta é uma só, pelo id, e só entre as que esta pessoa vê.
@@ -1687,7 +1688,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
         }
         if (caminho === '/api/agentes/criar' || caminho === '/api/agentes/salvar' || caminho === '/api/agentes/parte' || caminho === '/api/agentes/aprende' || caminho === '/api/agentes/apagar') {
           if (!ehDono()) throw erro(403,'Só o dono.'); dono();
-          const { mexidos, ...r } = await aplicarAgente({ raiz, acao: caminho.slice(13), id: dados.id, dados: dados.dados, regenerar, reiniciar: () => reiniciar(['gateway'],{raiz}), agora: agora(), env: env ?? process.env, pessoa: eu(), trabalho: trabalhoDoAgente, pedido: dados.pedido, gravar: gravarNoGit });
+          const { mexidos, ...r } = await aplicarAgente({ raiz, acao: caminho.slice(13), id: dados.id, dados: dados.dados, regenerar, reiniciar: () => reiniciar(['gateway'],{raiz}), agora: agora(), env: env ?? process.env, pessoa: eu(), trabalho: trabalhoDoAgente, usados: () => conversas.agentes?.(), pedido: dados.pedido, gravar: gravarNoGit });
           // O que ele fazia sozinho sai junto. Banco fora: as linhas que ficarem não valem para outro agente (autonomia-banco.mjs, `nascido`).
           if (caminho === '/api/agentes/apagar') await autonomia.apagar(dados.id,eu()).catch(e => console.error(`Painel: a autonomia do agente apagado não saiu do banco: ${e?.message ?? e}`));
           const proposta = caminho === '/api/agentes/criar' && dados.modelo ? await proporRotinaDoModelo({ raiz, pessoa: eu(), agente: r.id, modelo: dados.modelo, agora: agora() }) : null;

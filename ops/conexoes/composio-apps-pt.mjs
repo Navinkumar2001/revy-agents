@@ -1,5 +1,6 @@
 // Nome, categoria e uma linha em português dos apps do catálogo da Composio (tela Conexões).
 // App que a Composio acrescentar e não está aqui aparece com a categoria traduzida e a frase em inglês dela.
+// O inglês de cada app e categoria fica em composio-apps-en.mjs.
 // Sem rede e sem cache, esta lista é o catálogo.
 //
 //   slug: [nome, categoria, o que faz]
@@ -89,6 +90,7 @@ export const APPS_PT = {
   linkedin: ['LinkedIn', 'Redes sociais', 'Perfil, empresa e publicações'],
   twitter: ['X (Twitter)', 'Redes sociais', 'Posts, respostas e menções'],
   youtube: ['YouTube', 'Redes sociais', 'Vídeos, canais e comentários'],
+  tiktok: ['TikTok', 'Redes sociais', 'Vídeos curtos e perfil'],
   pinterest: ['Pinterest', 'Redes sociais', 'Pins e pastas de inspiração'],
   reddit: ['Reddit', 'Redes sociais', 'Comunidades, posts e comentários'],
   twitch: ['Twitch', 'Redes sociais', 'Transmissões ao vivo e canais'],

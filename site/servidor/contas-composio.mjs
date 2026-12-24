@@ -3,6 +3,7 @@
 import { erro } from '../../ops/comum/util.mjs';
 import { CATALOGO, chamarComposio, garantirCatalogo, listarContas, lerContasSalvas, salvarContas, baixarMarcas, renomearConta, nomeToolkit } from '../../ops/conexoes/composio.mjs';
 import { conectarNaComposio } from '../../ops/conexoes/fontes-busca.mjs';
+import { semLoginPronto } from '../../ops/conexoes/composio-apps.mjs';
 import { EMPRESA, atualizarConta, esquecerConta, validarApelido, apelidoLivre, registrarPendente, desfazerPendente, lerDonas } from '../../ops/conexoes/composio-donas.mjs';
 
 // O que cada dono vê: as da empresa, as próprias e as que ainda não têm dona (para decidir). Pessoal de outro dono não aparece.
@@ -60,7 +61,7 @@ export function criarContasComposio({ raiz, env, buscar, buscarMarcas, ligado = 
     apelidoLivre(raiz, toolkit, alias);
     const chamar = cliente(), dona = pessoal === true ? eu : EMPRESA;
     registrarPendente(raiz, { toolkit, apelido: alias, dona });
-    try { return { url: await conectarNaComposio({ toolkit, chamar, apelido: alias }), apelido: alias, dona }; }
+    try { return { url: await conectarNaComposio({ toolkit, chamar, apelido: alias, semLogin: semLoginPronto(raiz, toolkit) }), apelido: alias, dona }; }
     catch (e) { desfazerPendente(raiz, { toolkit, apelido: alias }); throw e; }
   }
 
