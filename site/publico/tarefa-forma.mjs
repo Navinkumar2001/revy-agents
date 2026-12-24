@@ -127,3 +127,15 @@ export function decisoesEmLista(texto) {
   const limpo = String(texto ?? '').replace(/<!--[\s\S]*?-->/g, '');
   return [...limpo.matchAll(/^[ \t]*(?:[-*]|\d+[.)])[ \t]+(.+)$/gm)].map((m) => m[1].replace(/\*\*|`/g, '').trim()).filter(Boolean);
 }
+
+// As fotos do teste, na ordem de olhar: [{ nome, texto, titulo, passou }]. O QA nomeia pelo critério ("c23-antes-de-arrastar.png"); o
+// título e o resultado só existem depois que ele escreve o relatório. O que falhou vem primeiro.
+export function fotosDaTarefa(c) {
+  const criterios = (Array.isArray(c?.criterios) ? c.criterios : []).filter(Boolean);
+  return (Array.isArray(c?.prints) ? c.prints : []).filter((n) => typeof n === 'string').map((nome) => {
+    const numero = Number(/^c0*(\d+)(?=[-_.])/i.exec(nome)?.[1] ?? NaN);
+    const doPrint = criterios.filter((x) => x.prints?.includes(nome)), dela = doPrint.find((x) => !x.passou) ?? doPrint[0] ?? criterios.find((x) => Number(x.numero) === numero);
+    const texto = nome.replace(/\.[a-z0-9]+$/i, '').replace(/^c\d+[-_]/i, '').replace(/[-_]+/g, ' ').trim();
+    return { nome, numero: Number(dela?.numero ?? numero), texto: texto.charAt(0).toUpperCase() + texto.slice(1), titulo: dela?.titulo ?? '', passou: dela ? Boolean(dela.passou) : null };
+  }).sort((a, b) => (b.passou === false) - (a.passou === false) || (Number.isNaN(a.numero) ? Infinity : a.numero) - (Number.isNaN(b.numero) ? Infinity : b.numero) || a.nome.localeCompare(b.nome, undefined, { numeric: true }) || 0);
+}

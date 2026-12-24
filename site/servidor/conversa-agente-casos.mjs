@@ -1,24 +1,20 @@
 // A Conversa presa a um agente: cabeçalho, o seletor de modelo da conversa (como na Revy), rota pelo modelo escolhido e `agente`
 // em todo envio, histórico só do agente, agente apagado em leitura e a linha de troca de motor. Servidor real, agente e Claude Code falsos.
 // Foto: AGENTE_FOTOS=<pasta>.
-import testDoNode from 'node:test';
+import { testeDaParte } from '../../ops/testes/partes.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../../ops/arquivos/arquivos.mjs';
-import { criarServidor } from '../server.mjs';
-import { arquivoPessoas, pastaEsteira } from '../../../ops/comum/caminhos.mjs';
-import { GRAVADOR, analisarQuadros } from '../gravador-de-quadros.mjs';
-import { definirSenha } from '../../../ops/pessoas/senha.mjs';
-import { registroEmMemoria, conferir, eventoDaAprovacao, publica } from '../../../ops/aprovacao/aprovacao.mjs';
-import { comFormatoDoPainel } from '../apresentacao.mjs';
-
-// São minutos de navegador: cada conversa-agente-layout-N.test.mjs roda os testes N, N+3, N+6..., e as três partes andam juntas.
-const { parte, partes } = globalThis.parteDaConversa; let vez = 0;
-const test = Object.assign((...a) => { if (vez++ % partes === parte - 1) testDoNode(...a); }, { after: testDoNode.after });
+import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
+import { criarServidor } from './server.mjs';
+import { arquivoPessoas, pastaEsteira } from '../../ops/comum/caminhos.mjs';
+import { GRAVADOR, analisarQuadros } from './gravador-de-quadros.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { registroEmMemoria, conferir, eventoDaAprovacao, publica } from '../../ops/aprovacao/aprovacao.mjs';
+import { comFormatoDoPainel } from './apresentacao.mjs';
 
 // O seletor único do campo (seletor-modelo.mjs): os <select> viraram estado escondido; escolher é abrir o menu e tocar.
 const abrirSeletor = async (p) => { if ((await p.locator('#seletor').getAttribute('aria-expanded')) !== 'true') await p.locator('#seletor').click(); await p.locator('#menu-modelo').waitFor({ state: 'visible' }); };
@@ -27,6 +23,8 @@ const escolherNoMenu = async (p, tipo, valor) => {
   if ((await p.locator('#seletor').getAttribute('aria-expanded')) === 'true') await p.keyboard.press('Escape');
 };
 const escolherConta = async (p, valor) => { await abrirSeletor(p); await p.locator(`#lista-contas [data-conta="${valor}"]`).click(); await p.keyboard.press('Escape'); };
+// Os casos rodam divididos nos conversa-agente-layout-N.test.mjs, para não passarem um por um.
+const test = testeDaParte(import.meta.url);
 const CHROME = encontrarChrome();
 const FOTOS = process.env.AGENTE_FOTOS;
 const sem = { skip: !CHROME, timeout: 60_000 };
