@@ -245,7 +245,8 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       for (const k of SEM_CHAVE) delete ambiente[k];
       // O card sobe cópias da app para testar, e a do próprio painel herdava o banco de verdade (card 25). Quem precisa dele (MCP e
       // hook do brain) lê do .env do workspace.
-      if (esteira) delete ambiente.BRAIN_DB_URL;
+      // O workspace do painel também não: os testes do repo do card o leriam no lugar do deles e cairiam à toa (cards 29 e 30).
+      if (esteira) for (const k of ["BRAIN_DB_URL", "BRAIN_WORKSPACE", "BRAIN_RAIZ"]) delete ambiente[k];
       // Com a pasta de uma conta, o login é o dela: um token OAuth do painel ganharia da pasta e rodaria tudo numa conta só.
       if (env?.CLAUDE_CONFIG_DIR) delete ambiente.CLAUDE_CODE_OAUTH_TOKEN;
       if (provedor) {

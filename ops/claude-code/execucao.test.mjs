@@ -75,6 +75,20 @@ test('livre: o filho recebe o ambiente inteiro e --add-dir da home', async (t) =
   assert.ok(i >= 0 && reg.args[i + 1] === homedir(), '--add-dir da home');
 });
 
+test('etapa da esteira: o banco e o workspace do painel não chegam ao filho, o banco de teste chega; a conversa livre segue com tudo', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl'), doPainel = ['BRAIN_DB_URL', 'BRAIN_WORKSPACE', 'BRAIN_RAIZ'];
+  const antes = { ...process.env };
+  for (const k of [...doPainel, 'BRAIN_DB_URL_TESTE']) { process.env[k] = 'x'; t.after(() => { if (antes[k] === undefined) delete process.env[k]; else process.env[k] = antes[k]; }); }
+  const vistas = async (extra, env) => {
+    rmSync(registro, { force: true });
+    await rodar(base({ cwd: dir, livre: true, ...extra, env: falso({ registro, ambiente: true, ...env }) }));
+    const e = lerRegistro(registro).ambiente;
+    return [...doPainel, 'BRAIN_DB_URL_TESTE'].filter((k) => k in e);
+  };
+  assert.deepEqual(await vistas({ esteira: true }, { roteiro: [{ esperarStdin: 'user' }, { escrever: RES() }] }), ['BRAIN_DB_URL_TESTE']);
+  assert.deepEqual(await vistas({}, {}), [...doPainel, 'BRAIN_DB_URL_TESTE']);
+});
+
 test('aoSessao dispara no primeiro evento com session_id, antes do fim', async (t) => {
   const dir = pasta(t); const vistos = [];
   await rodar(base({ cwd: dir, aoSessao: (s) => vistos.push(s) }));

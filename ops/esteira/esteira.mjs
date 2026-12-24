@@ -26,7 +26,7 @@ import { linkDoCard } from "./avisos.mjs";
 import { criarNoAr } from "./no-ar.mjs";
 import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
 import { FALTOU_MEMORIA } from "../claude-code/escopos.mjs";
-import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
+import { bancoDaChecagem, checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { marcaDoSpec, oQueFalta, faltaAlgo, ultimoFecho } from "./conferencia.mjs";
 import { fraseDoAviso, linhasDosTestes, naoServeAqui } from "./ferramentas.mjs";
@@ -44,7 +44,7 @@ import { ABRA_O_PLANO, PLANO_MUDOU, instrucoesDaEtapa, planoDoDono, textoDaEtapa
 import { numeroDaPR } from "./vigia.mjs";
 import { avaliarCI, separarComentarios } from "./vigia-regras.mjs";
 import { cabeMais, medirRecursos } from "./recursos.mjs";
-import { ENTRE_PARTIDAS, arquivoEmComum, arquivosDoPlano, cabeOutroCard, cardDaEspera, motivoDaEspera, tetoDeCards } from "./lugar.mjs";
+import { ENTRE_PARTIDAS, arquivoEmComum, arquivosDoPlano, cabeOutroCard, cardDaEspera, ehEspera, ESPERA, motivoDaEspera, tetoDeCards } from "./lugar.mjs";
 import { situacaoAgora } from "./situacao.mjs";
 import { repoUnico } from "./repo-unico.mjs";
 import { FASES, LI, LINHAS, comecoDaRapida } from "./voz.mjs";
@@ -341,8 +341,25 @@ export function comentariosAbertos(lidos) {
 }
 // O que a última checagem verde não rodou neste computador, nas frases que o dono já leu no card.
 const oQueNaoRodouNaChecagem = (lidos) => (lidos.findLast((e) => e.tipo === "checagem" && e.dados?.ok === true)?.dados.avisos ?? []).map(fraseDoAviso);
+// Os testes que a checagem rodou neste `commit`, com resultado verde: { comando, falhas, pulados } (as falhas são as da branch padrão e as
+// que só passaram na segunda vez), ou null se nada rodou nele.
+export function passouNaChecagem(lidos, commit) {
+  const d = lidos.findLast((e) => e.tipo === "checagem")?.dados;
+  if (!d?.ok || !d.comando || !commit || d.cabeca !== commit) return null;
+  return { comando: d.comando, falhas: [...(d.base?.falhas ?? []), ...(d.instaveis ?? [])], pulados: d.pulados ?? 0 };
+}
 // Os eventos desde o último começo do Dev.
 const desdeODev = (lidos) => lidos.slice(lidos.findLastIndex((e) => e.tipo === "etapa" && e.dados?.etapa === "dev") + 1);
+// O Dev fechou, o código dele está no commit e a checagem não acabou (o painel reiniciou no meio): o evento `dev-fechou`, para a volta
+// seguir dali em vez de abrir o Dev de novo (23 dez 2026: 12 a 19 min por reinício). Depois dele só vale o que o reinício deixa: o Parar,
+// o que travou e o que voltou ao Dev são outra volta.
+const DEPOIS_DO_DEV = ["etapa", "checagem", "volta", "respondeu", "parado", "travou", "retomado"];
+const devFechado = (lidos) => { const e = lidos.findLast((x) => x.tipo === "dev-fechou" || DEPOIS_DO_DEV.includes(x.tipo)); return e?.tipo === "dev-fechou" ? e.dados : null; };
+// Entrega nova em que o código ainda não mudou desde que ela começou, e o Dev ainda não foi avisado disso. Resposta a uma volta não conta:
+// ela pode não pedir mudança.
+const semTrabalho = (lidos) => !ultimoRetorno(lidos) && !lidos.slice(lidos.findLastIndex((e) => e.tipo === "subcard") + 1)
+  .some((e) => e.tipo === "wip" || e.dados?.semMudanca || (["checagem", "dev-fechou"].includes(e.tipo) && e.dados?.mudou));
+const SEM_MUDANCA = "[Painel: você encerrou e nenhum arquivo do código mudou nesta entrega. Ajudante aberto para quando você encerra, e o que ele não gravou se perde. Faça agora, nesta conversa, o que falta. Se a entrega não pede mudança no código, não mude nada: diga por quê em uma frase e encerre.]";
 const decisoesDe = (lidos) => lidos.filter((e) => e.tipo === "decisao").map((e) => e.dados ?? {});
 // Os achados que o dono descartou, no formato do review (o casamento é por local + texto, etapas.semDescartados).
 const descartadosDe = (lidos) => decisoesDe(lidos).filter((x) => x.decisao === "descartar")
@@ -545,6 +562,9 @@ export function criarEsteira({
     })());
     return despertando;
   }
+  // O card que só espera o intervalo entre duas partidas entra quando ele acaba, sem esperar o relógio de 1 min.
+  let daPartida = null;
+  const despertarEm = (ms) => { if (podeNaHora) daPartida ??= temporizador.definir(() => { daPartida = null; despertar(); }, ms); };
   // Toda troca de estado do card passa por aqui: o aviso do Telegram sai quando o card ENTRA em pr-pronta ou travou (o estado de
   // antes vem do próprio UPDATE). O card já mudou; o envio não é esperado nem repetido, e a falha vira o evento aviso-falhou.
   const mudar = async (bancoDe, numero, campos, opcoes) => {
@@ -588,7 +608,8 @@ export function criarEsteira({
   async function naFase(numero, nome, fn) {
     const f = { nome, texto: FASES[nome], desde: agora(), parar: new AbortController() };
     fases.set(numero, f);
-    try { return await fn(f.parar.signal); } finally { if (fases.get(numero) === f) fases.delete(numero); }
+    // Segura a publicação, que cortaria a fase no meio; uma que já espera há muito passa na frente (`cede`, ocupado.mjs).
+    try { return await durante(() => fn(f.parar.signal), { cede: true }); } finally { if (fases.get(numero) === f) fases.delete(numero); }
   }
   // O sinal da rodada e o da fase juntos: qualquer um dos dois corta.
   const juntos = (...sinais) => { const s = sinais.filter(Boolean); return s.length > 1 ? AbortSignal.any(s) : s[0]; };
@@ -1128,7 +1149,7 @@ export function criarEsteira({
         padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior, anterior,
         instrucoes, anexos: anexosDoCard(raiz, numero), situacao: bloco,
         ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos, testes, ate: lote.fim }), estado, idioma: idiomaDe(gravado),
-        falasDoDono: falasDoDono(lidos), naoRodou: oQueNaoRodouNaChecagem(lidos),
+        falasDoDono: falasDoDono(lidos), naoRodou: oQueNaoRodouNaChecagem(lidos), passaram: etapa === "qa" ? passouNaChecagem(lidos, visto?.commit) : null,
       });
       // Volta do Dev que retoma a sessão logo depois da checagem vermelha ou do ticket anterior da mesma área: só o que é novo.
       const continua = etapa === "dev" && retomar && card.sessao && !texto && !conflitos.length ? continuacaoDe(lidos, retorno) : null;
@@ -1267,7 +1288,7 @@ export function criarEsteira({
     const { tickets, fim } = loteDoCard(card);
     return desdeDaChecagem(lidos, { tickets: tickets.length, fim });
   };
-  // Os arquivos de teste que a checagem rodaria agora, pelo mesmo cálculo do checar, para o Dev rodá-los antes de acabar. null: o
+  // Os arquivos de teste que a checagem rodaria agora, pelo mesmo cálculo do checar, para o Dev saber o que não precisa rodar. null: o
   // repo não usa `node --test` com arquivos (brain, comando do projeto, outro runner) ou a conta falhou.
   function testesDaChecagem(card, lidos) {
     const worktree = ciclo.estadoDe?.(card.conversa)?.worktree;
@@ -1291,8 +1312,9 @@ export function criarEsteira({
     if (cmds.semTestes) return { ok: true, semTestes: true, comando: null, saida: SEM_TESTES, assinatura: "" };
     if (cmds.nadaLigado) return { ok: true, nadaLigado: true, comando: null, saida: NADA_LIGADO, assinatura: "" };
     await aoRodar();
-    const r = await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem, sinal, marca: despacho, aoProcesso: guardarPid(card.numero, despacho) });
-    const feito = { comando: cmds.checagem, preparo: cmds.preparo, cwd, ...r, ...comAvisos };
+    const doTeste = bancoDaChecagem(cwd, { env });
+    const r = await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem, banco: doTeste, sinal, marca: despacho, aoProcesso: guardarPid(card.numero, despacho) });
+    const feito = { comando: cmds.checagem, preparo: cmds.preparo, cwd, banco: doTeste, ...r, ...comAvisos };
     const falta = naoServeAqui(feito);
     return falta ? { ok: true, semFerramenta: true, comando: null, saida: fraseDoAviso(falta), assinatura: "", avisos: [...avisos, falta] } : feito;
   }
@@ -1301,16 +1323,16 @@ export function criarEsteira({
     const de = comandoParaRepetir(r);
     if (!de) return null;
     try {
-      const x = await checagem.rodarChecagem({ cwd: r.cwd, preparo: null, checagem: de.comando, tempoMs: TETO_DA_REPETICAO_MS, sinal, marca: despacho, aoProcesso: guardarPid(numero, despacho) });
+      const x = await checagem.rodarChecagem({ cwd: r.cwd, preparo: null, checagem: de.comando, banco: r.banco, tempoMs: TETO_DA_REPETICAO_MS, sinal, marca: despacho, aoProcesso: guardarPid(numero, despacho) });
       return passouNaRepeticao(x, de.nomes) ? { falhas: de.nomes } : null;
     } catch { return null; }
   }
   // A checagem do card falhou: roda na branch padrão do repo (origin/main, origin/master...) só os arquivos de teste que falharam (no `node --test`; senão o mesmo comando).
-  // Devolve `{ falhas }` se a falha já existe lá, senão null.
+  // Devolve `{ falhas }` se a falha já existe lá, senão null. O banco é o mesmo da checagem do card: sem ele um teste cairia aqui e pularia lá.
   async function rodarNaBaseDoCard(card, r, sinal) {
     try {
       const arquivos = arquivosQueFalharam(r.linhasDeFalha ?? r.saida, r.comando);
-      const b = await base.rodarNaBase({ repoDir: r.cwd, ref: `origin/${ciclo.estadoDe?.(card.conversa)?.padrao ?? "main"}`, comando: r.comando, preparo: r.preparo, sinal, buscar: true, rodar: checagem.rodarChecagem, arquivos });
+      const b = await base.rodarNaBase({ repoDir: r.cwd, ref: `origin/${ciclo.estadoDe?.(card.conversa)?.padrao ?? "main"}`, comando: r.comando, preparo: r.preparo, sinal, buscar: true, rodar: (o) => checagem.rodarChecagem({ ...o, banco: r.banco }), arquivos });
       return falhaSoDaBase(r, b) ? { falhas: testesQueFalharam(b.linhasDeFalha ?? b.saida) } : null;
     } catch { return null; }
   }
@@ -1359,21 +1381,35 @@ export function criarEsteira({
     return c;
   }
 
-  // Fim de uma volta do Dev: commit, checagem, freios e, passando, a etapa seguinte do ticket (QA, Review) ou o fim dele.
-  // Toda escrita leva o despacho. A vaga segue com o card durante a checagem (a rodada só a solta quando o concluir volta).
+  // Fim de uma volta do Dev: o commit e, com ele feito, o `dev-fechou` e o resto (depoisDoCommit).
   async function concluirDev(card, resultado, despacho, entrada) {
     const numero = card.numero;
-    // O retorno que esta volta atendia é lido antes do evento da checagem: a verde o dá por atendido (S3).
-    const retorno = ultimoRetorno(await eventos(banco, numero));
-    const discorda = discordanciasDe(resultado, retorno);
     const commit = await naFase(numero, "commit", () => ciclo.commitarCard({ conversa: card.conversa, resumo: turno(resultado).resumo, titulo: card.titulo }));
     // Sem o commit, a checagem e o QA olhariam um worktree que o stash do QA ainda pode levar: o card para.
     if (commit?.erro) return travar(numero, `O commit da volta falhou: ${commit.erro}`, despacho);
     if (commit?.conflitos?.length) return devolver(card, "conflito", commit.conflitos, "ainda há conflito com a main", { despacho });
+    // Entrega nova sem mudança: o Dev é avisado uma vez, na mesma sessão. Encerrou de novo sem mudar nada, é porque não precisava.
+    if (!commit?.mudou && !entrada?.encerrada && semTrabalho(await eventos(banco, numero))) {
+      await anotar(numero, "incompleta", { etapa: "dev", motivo: "nada mudou no código", semMudanca: true });
+      return iniciar(card, "dev", { retomar: true, substituir: entrada, dono: despacho, texto: SEM_MUDANCA });
+    }
+    // Só a última fala: é nela que o Dev diz se discorda de um achado.
+    const fechou = { mudou: commit?.mudou === true, final: mascarar(resultado?.textos?.length ? resultado.textos.at(-1) : resultado?.texto, segredos()) };
+    await anotar(numero, "dev-fechou", fechou);
+    return depoisDoCommit(card, fechou, despacho, entrada);
+  }
+
+  // Checagem, freios e, passando, a etapa seguinte do ticket (QA, Review) ou o fim dele. Toda escrita leva o despacho. A vaga segue com o
+  // card durante a checagem (quem chamou só a solta quando isto volta). `fechou`: os dados do evento `dev-fechou`.
+  async function depoisDoCommit(card, fechou, despacho, entrada) {
+    const numero = card.numero;
+    // O retorno que esta volta atendia é lido antes do evento da checagem: a verde o dá por atendido (S3).
+    const retorno = ultimoRetorno(await eventos(banco, numero));
+    const discorda = discordanciasDe({ texto: fechou.final }, retorno);
     // O dono só perguntou: nenhuma volta mudou o código desde a mensagem dele. O card volta a ser o que era, sem checagem.
     // O WIP de uma rodada que parou (limite, reinício) já é código novo que nunca passou por checagem: conta como mudança.
     const wipSemChecagem = await temWipSemChecagem(numero);
-    const houveMudanca = commit?.mudou === true || wipSemChecagem;
+    const houveMudanca = fechou.mudou || wipSemChecagem;
     if (retorno?.origem === "dono" && houveMudanca) await anotar(numero, "mudou", {});
     const lidos = retorno?.origem === "dono" ? await eventos(banco, numero) : [];
     const desdeODono = lidos.slice(lidos.findLastIndex((e) => e.tipo === "volta" && e.dados?.origem === "dono") + 1);
@@ -1428,7 +1464,7 @@ export function criarEsteira({
     const mudou = houveMudanca;
     // O HEAD que passou na checagem: o QA e o Review não podem mudá-lo.
     const cabeca = r.ok ? ((await ciclo.cabecaDoCard?.({ conversa: card.conversa })) ?? null) : null;
-    await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou, ...(cabeca && { cabeca }), ...(r.semTestes && { semTestes: true }), ...(r.nadaLigado && { nadaLigado: true }), ...(r.semFerramenta && { semFerramenta: true }), ...(r.avisos?.length && { avisos: r.avisos }), ...(daBase && { base: { falhas: daBase.falhas } }), ...(instaveis && { instaveis: instaveis.falhas }) });
+    await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou, ...(cabeca && { cabeca }), ...(r.semTestes && { semTestes: true }), ...(r.nadaLigado && { nadaLigado: true }), ...(r.semFerramenta && { semFerramenta: true }), ...(r.avisos?.length && { avisos: r.avisos }), ...(daBase && { base: { falhas: daBase.falhas } }), ...(instaveis && { instaveis: instaveis.falhas }), ...(r.pulados && { pulados: r.pulados }) });
     if (instaveis) await avisarSoNoCard(numero, `Passou na segunda vez; segui. Teste que falha às vezes: ${instaveis.falhas.join("; ").slice(0, 300)}`, { interno: true });
     if (daBase) await avisarSoNoCard(numero, "Os testes que falharam já falham na main; segui.", { interno: true });
     if (r.semTestes) await avisarSoNoCard(numero, SEM_TESTES, { interno: true });
@@ -1923,6 +1959,8 @@ export function criarEsteira({
       // Conferência na fila: abre a que falta agora (o nível pode ter mudado, ou o card vem de antes de uma troca de ordem). O QA que
       // parou no meio volta na sessão dele.
       if (CONFERENCIAS.includes(etapa) && !(etapa === "qa" && card.retomar)) { await seguir(card, dono, reserva, { retomar: card.retomar, daFila: true }); return; }
+      const fechou = etapa === "dev" ? devFechado(await eventos(banco, card.numero)) : null;
+      if (fechou) { await depoisDoCommit(card, fechou, dono, reserva); return; }
       await iniciar(card, etapa, { retomar: card.retomar, dono, substituir: reserva });
     } catch (e) {
       // Sem vaga (corrida rara): volta à fila. Outro erro: trava com o motivo.
@@ -2175,14 +2213,19 @@ export function criarEsteira({
   async function despacharFila(t, { naHora = false } = {}) {
     const ms = t.getTime();
     const parados = [], arquivos = new Map();
-    let cheio = false, medida;
+    let cheio = null, medida; // cheio: por que nenhum outro card em segundo plano entra nesta volta (ESPERA)
+    const esperar = async (card, motivo) => {
+      if (card.motivo !== motivo) await mudar(banco, card.numero, { motivo }, { despacho: card.despacho ?? undefined, de: ["na-fila"] });
+    };
+    // O login expirado e o limite explicam mais que a fila: ficam.
+    const segurar = (card) => (card.motivo == null || ehEspera(card.motivo) ? esperar(card, cheio) : null);
     for (const card of await listarCards(banco, { estados: ["na-fila"], fila: true })) {
       if (card.retomarEm && new Date(card.retomarEm).getTime() > ms) continue;
       if (naHora && voltaram.has(card.numero)) continue;
       if (vagas && vagas.livres() < 1) return;
       const etapa = card.etapa && card.etapa !== "aprovacao" ? card.etapa : "dev";
       const comDono = COM_O_DONO.includes(etapa), freios = freiosDe(card.agente);
-      if (cheio && !comDono) continue;
+      if (cheio && !comDono) { await segurar(card); continue; }
       const conta = card.conta ?? "pessoal";
       let registro = null;
       // O DeepSeek roda na chave do OpenCode: o limite da assinatura não o segura.
@@ -2195,30 +2238,29 @@ export function criarEsteira({
         continue;
       }
       if (await esperaOLogin(card, ms)) {
-        const motivo = `login da conta ${conta} expirado`;
-        if (card.motivo !== motivo) await mudar(banco, card.numero, { motivo }, { despacho: card.despacho ?? undefined, de: ["na-fila"] });
+        await esperar(card, `login da conta ${conta} expirado`);
         continue;
       }
       const emFundo = () => [...vivas.values()].filter((v) => !v.comDono && v.numero !== card.numero).map((v) => v.numero);
       const andando = comDono ? [] : emFundo();
       if (!comDono) {
         const outro = await quemEstaNoCaminho(card, [...andando, ...parados], arquivos);
-        const motivo = outro ? motivoDaEspera(outro) : cardDaEspera(card.motivo) ? null : card.motivo;
-        if (card.motivo !== motivo) await mudar(banco, card.numero, { motivo }, { despacho: card.despacho ?? undefined, de: ["na-fila"] });
-        if (outro) { parados.push(card.numero); continue; }
+        if (outro) { await esperar(card, motivoDaEspera(outro)); parados.push(card.numero); continue; }
         if (andando.length) {
           if (medida === undefined) { medida = await Promise.resolve(recursos({ cpu: true })).catch(() => null); maquina = medida ?? maquina; }
           // Uma vaga de `claude` fica para o chat. Quem acabou de partir ainda não usa a memória que vai usar.
           const acabouDePartir = partida && partida.numero !== card.numero && ms - partida.em < ENTRE_PARTIDAS;
-          cheio = acabouDePartir || andando.length + fechandoFora(card.numero) >= tetoDeCards(medida, freios.processos) || !cabeOutroCard(medida) || Boolean(vagas && vagas.livres() < 2);
-          if (cheio) continue;
+          if (andando.length + fechandoFora(card.numero) >= tetoDeCards(medida, freios.processos) || (vagas && vagas.livres() < 2)) cheio = ESPERA.lugar;
+          else if (acabouDePartir) { cheio = ESPERA.partida; despertarEm(ENTRE_PARTIDAS - (ms - partida.em)); }
+          else if (!cabeOutroCard(medida)) cheio = ESPERA.folga;
+          if (cheio) { await segurar(card); continue; }
         }
       }
       // Daqui até a reserva não há await: a conferência das vagas e a ocupação são uma coisa só.
       const vivos = [...vivas.values()].filter((v) => v.numero !== card.numero);
       // Outro card partiu enquanto este era conferido (a volta do tique e a do despertar juntas): fica para a próxima volta.
-      if (!comDono && emFundo().some((n) => !andando.includes(n))) { cheio = true; continue; }
-      if (comDono ? freios.processos < 2 && vivos.length > 0 : somaDos(vivos) + fechandoFora(card.numero) >= freios.processos) { cheio ||= !comDono; continue; }
+      if (!comDono && emFundo().some((n) => !andando.includes(n))) { cheio = ESPERA.partida; await segurar(card); continue; }
+      if (comDono ? freios.processos < 2 && vivos.length > 0 : somaDos(vivos) + fechandoFora(card.numero) >= freios.processos) { if (!comDono) { cheio = ESPERA.lugar; await segurar(card); } continue; }
       if (vivas.has(card.numero) || fechando(card.numero) || respondendoAgora.has(card.numero)) continue;
       // Etapa com o dono só entra com a vaga dele livre: o tique nunca tira o dono de outro card.
       if (comDono && vivos.some((v) => v.comDono)) continue;
@@ -2478,8 +2520,9 @@ export function criarEsteira({
     const novo = randomUUID();
     const comDono = card.estado === "grill" && COM_O_DONO.includes(card.etapa);
     if (!comDono) {
-      // Reinício do servidor no meio do Dev: o que ficou no worktree vira WIP antes de a rodada ser retomada.
-      await guardarWip(card, card.despacho);
+      // Reinício do servidor no meio do Dev: o que ficou no worktree vira WIP antes de a rodada ser retomada. No meio da checagem, não: o
+      // trabalho dele já está no commit, e o que sobrou é o que os testes deixaram.
+      if (card.etapa !== "dev" || !devFechado(await eventos(banco, card.numero))) await guardarWip(card, card.despacho);
       const c = await mudar(banco, card.numero, { estado: "na-fila", despacho: novo, retomar }, { despacho: card.despacho });
       if (c) { await anotar(card.numero, "recuperado", { etapa: card.etapa, retomar }); feito.fila.push(card.numero); }
       return;

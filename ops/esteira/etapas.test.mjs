@@ -67,7 +67,7 @@ test("pedidoDaEtapa grill: com comandos detectados, o texto não fala em checage
 });
 test("pedidoDaEtapa grill: a nota começa pela escolha do nível, com os exemplos, e poupa a rápida de perguntas e skills", () => {
   const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", mensagens: [] });
-  const ordem = ["escolha o nível da tarefa", "Na dúvida entre dois, escolha o do meio", "- rapida: texto, nome, constante, cor", "Mudança só de texto, nome ou constante é sempre rapida", "- normal: tela ou função nova", "- cuidadosa: login", "no máximo uma pergunta, e nenhuma se o pedido já é claro", "não abra as skills research-skills-matt nem domain-modeling", "Isso são N cards: A, B e C. Qual primeiro?", "pedido-card-<curto>.md", "AskUserQuestion"].map((x) => t.indexOf(x));
+  const ordem = ["escolha o nível da tarefa", "Na dúvida entre dois, escolha o do meio", "- rapida: texto, nome, constante, cor", "Mudança só de texto, nome ou constante é sempre rapida", "- normal: tela ou função nova", "- cuidadosa: muda quem pode fazer algo, mexe em login ou segredo, ou muda o que o servidor aceita ou publica sem conferir", "já confere tudo é normal", "antes ele recusava é cuidadosa", "no máximo uma pergunta, e nenhuma se o pedido já é claro", "não abra as skills research-skills-matt nem domain-modeling", "Isso são N cards: A, B e C. Qual primeiro?", "pedido-card-<curto>.md", "AskUserQuestion"].map((x) => t.indexOf(x));
   assert.ok(ordem.every((i) => i > 0), String(ordem));
   assert.deepEqual(ordem, [...ordem].sort((a, b) => a - b));
 });
@@ -714,17 +714,32 @@ test("desdeDaChecagem: a cabeça da última verde, só num ticket que não é o 
   assert.equal(desdeDaChecagem([], { tickets: 3, subcard: 0 }), null, "sem verde antes");
 });
 
-test("Dev: o pedido lista os testes que a checagem vai rodar e diz que os de tela rodam aqui; sem lista, não fala de testes", () => {
+test("Dev: o pedido lista os testes que o servidor roda depois e manda rodar só os do que mudou; sem lista, não fala de testes", () => {
   const pasta = "/p";
   const card = { titulo: "t", pedido: "p", subcard: 0 };
   const com = pedidoDaEtapa({ card, etapa: "dev", pasta, testes: ["ops/a.test.mjs", "site/a-layout.test.mjs"] });
-  assert.match(com, /um arquivo por vez \(`node --test <arquivo>`\), os testes que a checagem do servidor vai rodar:\n- ops\/a\.test\.mjs\n- site\/a-layout\.test\.mjs\n/);
-  assert.match(com, /entra na checagem também/);
-  assert.match(com, /Os de tela \(`\*-layout\.test\.mjs`\) também rodam neste servidor, então precisam passar aqui\./);
+  assert.match(com, /Quando você terminar, o servidor roda logo em seguida estes testes, e mais os ligados ao que você mudar; o que falhar volta para você aqui:\n- ops\/a\.test\.mjs\n- site\/a-layout\.test\.mjs\nPor isso não rode a lista inteira\. Rode só os testes do comportamento que você mudou/);
+  assert.match(com, /Os de tela \(`\*-layout\.test\.mjs`\) também rodam neste servidor/);
+  assert.match(com, /conte só o que você viu passar; o resto quem prova é o servidor/);
   const rapida = pedidoDaEtapa({ card: { ...card, nivel: "rapida" }, etapa: "dev", pasta, testes: [] });
-  assert.match(rapida, /os testes ligados ao que você mudar/);
-  assert.doesNotMatch(pedidoDaEtapa({ card, etapa: "dev", pasta }), /checagem do servidor/);
+  assert.match(rapida, /o servidor roda logo em seguida todos os testes ligados ao que você mudar/);
+  assert.doesNotMatch(pedidoDaEtapa({ card, etapa: "dev", pasta }), /o servidor roda logo em seguida/);
   assert.equal(linhaDosTestes(null), null);
+});
+
+test("QA: o que a checagem já provou neste commit vai no pedido, com os pulados e os que não provam; nas outras etapas e sem ela, nada", () => {
+  const card = { titulo: "t", pedido: "p" }, passaram = { comando: "node --test a.test.mjs", falhas: [], pulados: 0 };
+  const pedido = (p, etapa = "qa") => pedidoDaEtapa({ card, etapa, pasta: "/p", passaram: p });
+  assert.match(pedido(passaram), /neste mesmo commit, e eles passaram:\n`node --test a\.test\.mjs`\nEssa é a prova fresca que a skill pede: não rode de novo esses arquivos nem a suíte/);
+  assert.doesNotMatch(pedido(passaram), /Teste pulado não prova|não passaram de primeira/);
+  const pulou = pedido({ ...passaram, pulados: 362 });
+  assert.match(pulou, /nenhum falhou, mas 362 foram pulados:/);
+  assert.match(pulou, /Teste pulado não prova nada/);
+  assert.doesNotMatch(pulou, /eles passaram/);
+  assert.match(pedido({ ...passaram, pulados: 1 }), /mas 1 foi pulado:/);
+  assert.match(pedido({ ...passaram, falhas: ["às vezes"] }), /não passaram de primeira, ou já falham na branch padrão; não os use como prova:\n- às vezes/);
+  assert.ok(pedido({ ...passaram, comando: `node --test ${"x".repeat(4000)}` }).includes(`${"x".repeat(1400)}`), "o comando longo é cortado, não some");
+  for (const t of [pedido(null), pedido(passaram, "review"), pedido(passaram, "dev")]) assert.doesNotMatch(t, /O servidor acabou de rodar/);
 });
 
 test("área do ticket: a marca (Área: x), sem acento nem caixa", () => {
@@ -769,7 +784,7 @@ test("pedidoDeContinuacao: só o que é novo, para a sessão que segue", () => {
   assert.doesNotMatch(checagem, /Pedido do card|Leia /);
   const ticket = pedidoDeContinuacao({ card: { subcard: 2 }, motivo: "ticket", ticket: "Envio (Área: chat)", testes: null });
   assert.match(ticket, /^\[Painel: o ticket 2 passou na checagem e o servidor já commitou\. Agora trabalhe só no ticket 3 do spec, da mesma área, com as mesmas regras de antes:\]\nEnvio \(Área: chat\)/);
-  assert.doesNotMatch(ticket, /checagem do servidor vai rodar/);
+  assert.doesNotMatch(ticket, /o servidor roda logo em seguida/);
 });
 
 test("linhaDoEstado: ticket de quantos, etapa e contexto quando conhecido; sem nada, vazia", () => {
@@ -826,7 +841,7 @@ test("Dev com lote: tickets X a Y, um subagente por ticket, sem tela nem commit 
   assert.match(lote, /ferramenta Agent, um subagente por ticket, todos ao mesmo tempo e neste mesmo worktree/);
   assert.match(lote, /mudar o mesmo arquivo, faça esses você mesmo, um depois do outro/);
   assert.match(lote, /não rode `\*-layout\.test\.mjs` nem nada que abra navegador, e não faça commit/);
-  assert.match(lote, /rode você mesmo, uma vez, os testes da checagem, um arquivo por vez/);
+  assert.match(lote, /rode você mesmo, uma vez, os testes do que eles mudaram; o servidor roda o resto/);
   assert.doesNotMatch(lote, /trabalhe só no ticket/);
   assert.equal(pedidoDaEtapa({ card, etapa: "dev", pasta: "/p", ate: 2 }), pedidoDaEtapa({ card, etapa: "dev", pasta: "/p" }), "lote de um: o texto de antes");
   assert.match(pedidoDaEtapa({ card, etapa: "dev", pasta: "/p", ate: 2 }), /trabalhe só no ticket 2;/);

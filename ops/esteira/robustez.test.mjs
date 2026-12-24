@@ -224,7 +224,7 @@ test("etapa que falha ao abrir depois de pegar o card: trava com o motivo, não 
   assert.equal(m.esteira.vivo(c.numero), false);
 });
 
-test("painel que cai sem systemd: o pid do claude e o da checagem ficam no card, e a volta mata o órfão antes de guardar o WIP", { skip: semBanco }, async (t) => {
+test("painel que cai sem systemd: o pid do claude e o da checagem ficam no card, e a volta mata o órfão antes de mexer no card", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   let checando = false;
   const m = montar(t, banco, {
@@ -240,8 +240,14 @@ test("painel que cai sem systemd: o pid do claude e o da checagem ficam no card,
   const outro = montar(t, banco, { onde: m, rodar: nunca, ciclo: { salvarWip: async () => { ordem.push("wip"); return { mudou: true, commit: "1" }; } },
     matarOrfao: async (o) => { ordem.push([o.pid, o.marca, o.nome ?? "claude"]); return o.nome ? "matou" : "outro"; } });
   await outro.esteira.recuperar();
-  assert.deepEqual(ordem, [[8765, vivo.sessao, "claude"], [8765, vivo.despacho, "revy-checagem"], "wip"]);
+  assert.deepEqual(ordem, [[8765, vivo.sessao, "claude"], [8765, vivo.despacho, "revy-checagem"]], "o Dev já tinha fechado e o trabalho dele está no commit: não há WIP a guardar");
   assert.equal((await lerCard(banco, c.numero)).estado, "na-fila");
+  // Caiu com o Dev trabalhando: primeiro o órfão morre, depois o WIP.
+  const d = await cardEm(m, banco, { estado: "fazendo", sessao: randomUUID(), pid: 5555 });
+  ordem.length = 0;
+  await outro.esteira.recuperar();
+  assert.deepEqual(ordem.map((x) => (x === "wip" ? x : x[0])), [5555, 5555, "wip"]);
+  assert.equal((await lerCard(banco, d.numero)).estado, "na-fila");
 });
 
 test("claude órfão que não morre: o card trava com o motivo, sem abrir um segundo na mesma worktree", { skip: semBanco }, async (t) => {

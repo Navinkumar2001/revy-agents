@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assinaturaDaFalha, checagemDoBrain, coletorDeFalhas, comandoComMarca, rodarChecagem } from "./checagem.mjs";
+import { assinaturaDaFalha, bancoDaChecagem, checagemDoBrain, coletorDeFalhas, comandoComMarca, rodarChecagem, testesPulados } from "./checagem.mjs";
 import { reiniciarSondaSystemd } from "../claude-code/execucao.mjs";
 
 // Pasta vazia, não a do repositório: com preparo, rodarChecagem tira o atalho de node_modules da pasta (o de uma worktree
@@ -111,6 +112,47 @@ test("checagem vermelha com saída longa: as linhasDeFalha guardam a falha do co
   assert.equal(r.ok, false);
   assert.doesNotMatch(r.saida, /primeira/);
   assert.equal(r.linhasDeFalha, "not ok 1 - primeira\nnot ok 2 - ultima");
+});
+
+test("banco: só o de teste chega, só a quem o recebe e só ao comando dos testes; o de verdade e os outros segredos, nunca; a senha não sai na saída", async (t) => {
+  const banco = "postgres://u:senhadoteste@127.0.0.1:5432/brain_teste";
+  const antes = { ...process.env };
+  t.after(() => { for (const k of ["BRAIN_DB_URL", "BRAIN_DB_URL_TESTE", "GH_TOKEN"]) if (antes[k] === undefined) delete process.env[k]; else process.env[k] = antes[k]; });
+  Object.assign(process.env, { BRAIN_DB_URL: "postgres://u:x@127.0.0.1:5432/brain", BRAIN_DB_URL_TESTE: banco, GH_TOKEN: "ghp_falso" });
+  const mostrar = (fim) => `node -e "const e=process.env;console.log('[' + [e.BRAIN_DB_URL_TESTE, e.BRAIN_DB_URL, e.GH_TOKEN].map((v) => v ? 'tem' : 'nada').join() + ']', '✖ ' + e.BRAIN_DB_URL_TESTE);console.log('✖ ' + e.BRAIN_DB_URL_TESTE);process.exit(${fim})"`;
+  const r = await rodarChecagem({ cwd, checagem: mostrar(1), banco });
+  assert.match(r.saida, /\[tem,nada,nada\]/);
+  assert.doesNotMatch(r.saida + r.linhasDeFalha, /senhadoteste/); assert.match(r.linhasDeFalha, /•••/);
+  assert.match((await rodarChecagem({ cwd, preparo: mostrar(1), checagem: "node -e 0", banco })).saida, /\[nada,nada,nada\]/, "o preparo não recebe");
+  assert.match((await rodarChecagem({ cwd, checagem: mostrar(1) })).saida, /\[nada,nada,nada\]/, "sem `banco`, nem os testes");
+});
+
+test("bancoDaChecagem: só com o código do card falando da variável; apontando para o banco de verdade, ou sem dar para comparar, não vai", (t) => {
+  const url = "postgres://t:s@127.0.0.1:5432/brain_teste", dir = mkdtempSync(join(tmpdir(), "chec-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const git = (...a) => assert.equal(spawnSync("git", a, { cwd: dir }).status, 0);
+  const da = (env, usa = () => true) => bancoDaChecagem(dir, { env, usa });
+  assert.equal(da({ BRAIN_DB_URL_TESTE: url, BRAIN_DB_URL: "postgres://a:b@127.0.0.1:5432/brain" }), url);
+  assert.equal(da({ BRAIN_DB_URL_TESTE: url }), url);
+  for (const real of [url, "postgres://outro:senha@localhost/brain_teste", "postgresql://a@[::1]:5432/brain_teste?sslmode=disable", "host=127.0.0.1 dbname=x"]) assert.equal(da({ BRAIN_DB_URL_TESTE: url, BRAIN_DB_URL: real }), null, real);
+  assert.equal(da({ BRAIN_DB_URL: url }), null); assert.equal(da({ BRAIN_DB_URL_TESTE: " " }), null);
+  git("init", "-q"); writeFileSync(join(dir, "a.mjs"), "// nada\n"); git("add", "-A");
+  assert.equal(bancoDaChecagem(dir, { env: { BRAIN_DB_URL_TESTE: url } }), null, "projeto que não usa");
+  writeFileSync(join(dir, "b.test.mjs"), "process.env.BRAIN_DB_URL_TESTE;\n"); git("add", "-A");
+  assert.equal(bancoDaChecagem(dir, { env: { BRAIN_DB_URL_TESTE: url } }), url);
+});
+
+test("testes pulados: a conta do resumo de cada ferramenta, e a checagem verde a leva", async () => {
+  assert.equal(testesPulados("ℹ tests 578\nℹ pass 216\nℹ skipped 362\n"), 362);
+  assert.equal(testesPulados("# skipped 2\n...\n# skipped 3\n"), 5, "um resumo por `node --test`");
+  assert.equal(testesPulados("# skipped 0\npulei 9 skipped rows"), 0);
+  assert.equal(testesPulados("===== 10 passed, 3 skipped in 0.5s ====="), 3);
+  assert.equal(testesPulados(" Test Files  8 skipped (9)\n      Tests  5 passed | 2 skipped (7)"), 2);
+  assert.equal(testesPulados("test result: ok. 5 passed; 0 failed; 4 ignored; 0 measured"), 4);
+  assert.equal(testesPulados("Tests run: 5, Failures: 0, Skipped: 1\nTests run: 5, Failures: 0, Skipped: 1"), 1);
+  assert.equal(testesPulados("ok"), 0); assert.equal(testesPulados(undefined), 0);
+  assert.equal((await rodarChecagem({ cwd, checagem: "node -e \"console.log('# skipped 4')\"" })).pulados, 4);
+  assert.ok(!("pulados" in (await rodarChecagem({ cwd, checagem: "node -e 0" }))));
 });
 
 test("a marca da checagem: o shell líder guarda o id na linha de comando, e o código e a saída do comando passam iguais", async () => {

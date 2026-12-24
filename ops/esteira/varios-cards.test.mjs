@@ -1,6 +1,7 @@
 // Vários cards ao mesmo tempo: quantos cabem neste computador, quem espera por mexer no mesmo arquivo, e a ordem da fila.
 import assert from "node:assert/strict";
 import { eventos } from "./cards.mjs";
+import { ENTRE_PARTIDAS, ESPERA } from "./lugar.mjs";
 import { progressoDoCard } from "./progresso.mjs";
 import { criarVagas } from "../claude-code/vagas.mjs";
 import { GB, NADA, SPEC, ate, comBanco, fala, montar, portao } from "../testes/esteira-de-teste.mjs";
@@ -33,7 +34,7 @@ comBanco("com folga, até três cards andam juntos, um a mais por minuto; o quar
   await m.minuto(1); await m.minuto(2); await m.minuto(3);
   assert.deepEqual(m.vivos(...cs), [true, true, true, false]);
   await m.andam(...cs.slice(0, 3));
-  assert.equal((await m.ler(cs[3])).motivo, null);
+  assert.equal((await m.ler(cs[3])).motivo, ESPERA.lugar);
   await m.acabar(cs[1]);
   await m.minuto(4);
   assert.deepEqual(m.vivos(...cs), [true, false, true, true]);
@@ -42,10 +43,10 @@ comBanco("com folga, até três cards andam juntos, um a mais por minuto; o quar
 });
 
 comBanco("sem folga, um card só: VPS de 8 GB, pouca memória livre, CPU ocupada, sem medida, a última vaga do chat ou freio em 1", async (t, banco) => {
-  for (const [nome, extra] of [
+  for (const [nome, extra, porque = ESPERA.lugar] of [
     ["8 GB", { recursos: async () => ({ livre: 7 * GB, total: 7.6 * GB, nucleos: 4, cpu: 0 }) }],
-    ["memória", { recursos: async () => ({ ...FOLGA, livre: 4 * GB }) }],
-    ["CPU", { recursos: async () => ({ ...FOLGA, cpu: 0.95 }) }],
+    ["memória", { recursos: async () => ({ ...FOLGA, livre: 4 * GB }) }, ESPERA.folga],
+    ["CPU", { recursos: async () => ({ ...FOLGA, cpu: 0.95 }) }, ESPERA.folga],
     ["sem medida", { recursos: async () => { throw new Error("x"); } }],
     ["vaga", { vagas: criarVagas({ maximo: 1 }) }],
     ["freio", { freios: { processos: 1 } }],
@@ -54,12 +55,42 @@ comBanco("sem folga, um card só: VPS de 8 GB, pouca memória livre, CPU ocupada
     const a = await m.card({}, { spec: planoCom("src/a.mjs") }), b = await m.card({}, { spec: planoCom("src/b.mjs") });
     await m.minuto(0); await m.minuto(1); await m.minuto(2);
     assert.deepEqual(m.vivos(a, b), [true, false], nome);
+    assert.equal((await m.ler(b)).motivo, porque, nome);
+    assert.equal(progressoDoCard({ card: await m.ler(b), eventos: await eventos(banco, b.numero) }).frase, porque);
     await m.acabar(a);
     await m.minuto(3);
     assert.deepEqual(m.vivos(a, b), [false, true], nome);
+    assert.equal((await m.ler(b)).motivo, null, nome);
     await m.andam(b);
     await m.fim(b);
   }
+});
+
+comBanco("dois cards prontos juntos: o segundo diz que já vai e parte quando o intervalo entre partidas acaba, sem esperar o relógio", async (t, banco) => {
+  let agora = T0;
+  const timers = [], m = comDevPreso(t, banco, { agora: () => agora, temporizador: { definir: (fn, ms) => { const x = { fn, ms }; timers.push(x); return x; }, limpar: () => {} } });
+  const a = await m.card({}, { spec: planoCom("src/a.mjs") }), b = await m.card({}, { spec: planoCom("src/b.mjs") });
+  m.esteira.naHora(() => true);
+  await m.andam(a);
+  await ate(async () => (await m.ler(b)).motivo === ESPERA.partida);
+  const deles = () => timers.filter((x) => x.ms > 0 && x.ms <= ENTRE_PARTIDAS);
+  await ate(() => deles().length > 0);
+  await m.minuto(0);
+  assert.equal(deles().length, 1, "um despertador só");
+  assert.equal(m.esteira.vivo(b.numero), false);
+  agora += ENTRE_PARTIDAS;
+  deles()[0].fn();
+  await m.andam(b);
+  assert.equal((await m.ler(b)).motivo, null);
+  await m.fim(a, b);
+});
+
+comBanco("o login expirado e o limite não são trocados pelo motivo da fila", async (t, banco) => {
+  const m = comDevPreso(t, banco, { freios: { processos: 1 } });
+  const a = await m.card({}, { spec: planoCom("src/a.mjs") }), b = await m.card({ motivo: "login da conta x expirado" }, { spec: planoCom("src/b.mjs") });
+  await m.minuto(0); await m.minuto(1);
+  assert.equal((await m.ler(b)).motivo, "login da conta x expirado");
+  await m.fim(a, b);
 });
 
 comBanco("dois cards do mesmo repo nos mesmos arquivos: o segundo espera com o motivo, o terceiro passa, e o segundo volta sozinho", async (t, banco) => {

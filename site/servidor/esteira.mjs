@@ -17,7 +17,7 @@ import { MAX_ANEXOS, NOME_GERADO } from "./anexos.mjs";
 import { localizarArquivo } from "./arquivos.mjs";
 import { CONFERENCIAS, DA_REVISAO, MAX_DESIGN, ehFecho, lerQa, lerReview, lerTickets, precisa } from "../../ops/esteira/etapas.mjs";
 import { avisoInterno, linhaDaEtapa } from "../../ops/esteira/voz.mjs";
-import { cardDaEspera } from "../../ops/esteira/lugar.mjs";
+import { cardDaEspera, ehEspera } from "../../ops/esteira/lugar.mjs";
 import { caminhosDasTarefas } from "../../ops/esteira/caminho.mjs";
 import { acaoDe, avisosDoCard, desdeQuando, papeisDe } from "../../ops/esteira/conversa-do-chat.mjs";
 import { criarConfirmacoes } from "../../ops/esteira/confirmacoes.mjs";
@@ -296,6 +296,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       motivo: c.motivo, retomarEm: c.retomarEm ?? null, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado, agente: c.agente, origem: c.origem ?? null, noChat: nasceuNoChat(c), lugar: lugarNaFila(c),
       // Na fila atrás de um card que mexe nos mesmos arquivos: o número dele.
       esperandoCard: c.estado === "na-fila" ? cardDaEspera(c.motivo) : null,
+      // Por que a fila o segura, qualquer que seja o motivo (lugar.mjs).
+      espera: c.estado === "na-fila" && ehEspera(c.motivo) ? { frase: c.motivo } : null,
       // Parado pelo Parar do dono: a tela diz "Parado" e não "Travou" (o estado é o mesmo: a mensagem ou o Retomar seguem).
       parado,
       esperandoVoce: c.estado === "spec-para-aprovar" || c.estado === "travou" || c.estado === "conferir" || pergunta !== null || comentarios.length > 0,

@@ -340,7 +340,7 @@ export function criarServidor({ raiz, senha, autonomia: autonomiaDada = null, te
   const logosFalhas = new Map(); // logo de app do catálogo que não veio: slug -> hora da tentativa
   const canal = { estado: undefined, quando: -Infinity, lendo: false };
   // Conversa em andamento segura o deploy automático (ops/operacao/ocupado.mjs); sem `ocupacao` (testes) não marca nada.
-  const durante = (fn) => (ocupacao ? ocupacao.durante(fn) : fn());
+  const durante = (fn, opcoes) => (ocupacao ? ocupacao.durante(fn, opcoes) : fn());
   // Quem está usando o Claude ou o OpenCode agora: o que roda no Claude Code conta sozinho; no gateway, só o modelo do OpenCode.
   const usoRecente = claudeCode.usoRecente ?? criarUsoRecente({ agora });
   const noGateway = (escolha, fn) => (provedorDe(escolha?.modelo) === 'opencode-go' ? usoRecente.durante(fn) : fn());

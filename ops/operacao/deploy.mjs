@@ -25,6 +25,8 @@
 //      gateway na lista (inclusive por mudança de unit, conferida num ensaio antes de copiar), espera a próxima
 //      rodada sem copiar unit nem anotar o HEAD. Limite: turno do Telegram dentro do gateway não põe esse marcador,
 //      então reiniciar o gateway pode cortar uma resposta do Telegram no meio.
+//      Teto: quando só o servidor de um card trabalha (o marcador diz `cede`: commit, checagem, PR), o deploy que espera há mais de
+//      TETO_ESPERA_CARD_MS segue, e o painel novo retoma o card da checagem. Um card atrás do outro não prende o deploy para sempre.
 //      Busca no Maps aberta (prospeccao_buscas `rodando` ou `na-fila`, ops/prospeccao/busca.mjs) e o painel na lista:
 //      também espera, do mesmo jeito. A busca roda dentro do painel; o restart a cortaria no meio. Teto: a busca que
 //      começou (ou entrou na fila) há mais de TETO_ESPERA_BUSCA_MS não segura mais, e o painel novo a retoma da cidade
@@ -69,6 +71,8 @@ const AVISAR_ESPERA_MS = 2 * 60 * 60 * 1000;
 export const SEGURAR_MS = 10 * 60 * 1000;
 // Uma busca de 10 cidades leva de 70 a 100 min. Passado isto desde o início dela, o deploy segue (ela é retomada).
 export const TETO_ESPERA_BUSCA_MS = 2 * 60 * 60 * 1000;
+// O mesmo teto para o card que está na checagem. Conta da primeira espera, mesmo que outro commit chegue no meio.
+export const TETO_ESPERA_CARD_MS = TETO_ESPERA_BUSCA_MS;
 
 // ---- fecho de imports ----
 // Só caminhos relativos: pacote do node_modules muda pelo package-lock. O plugin do gateway importa por
@@ -525,8 +529,9 @@ export async function rodarDeploy({
   if (plano.npm || [...plano.reiniciar, ...previaUnits.reiniciar].some((n) => n === "painel" || n === "gateway")) {
     // O painel marca a ocupação no .git do workspace (site/servidor/server.mjs): é lá que se olha.
     const o = ocupado(arquivoDoMarcador(pastaDeEstado(ws)));
-    if (o.ocupado) {
-      const esperando = estado.esperando?.sha === chave ? estado.esperando : { sha: chave, quando };
+    const primeira = estado.esperando?.primeira ?? estado.esperando?.quando ?? quando;
+    if (o.ocupado && !(o.cede && agora - Date.parse(primeira) >= TETO_ESPERA_CARD_MS)) {
+      const esperando = estado.esperando?.sha === chave ? estado.esperando : { sha: chave, quando, ...(estado.esperando && { primeira }) };
       const { aplicando: _velho, ...resto } = estado; // rastro de um deploy que morreu no meio
       gravar({ ...resto, esperando });
       if (agora - Date.parse(esperando.quando) >= AVISAR_ESPERA_MS) {

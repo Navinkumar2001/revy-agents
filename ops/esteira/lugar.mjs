@@ -1,5 +1,6 @@
 // Quantos cards andam ao mesmo tempo em segundo plano e quais não podem andar juntos. Funções puras; quem mede é recursos.mjs e quem
 // decide é o despacharFila (esteira.mjs).
+import { tx } from "../../site/publico/idioma.mjs";
 import { GB } from "./recursos.mjs";
 
 // O que um card em segundo plano pede no pior momento: o `claude`, os testes do repo e o navegador do QA.
@@ -37,3 +38,10 @@ export function arquivoEmComum(a, b) {
 // O motivo que o card mostra enquanto espera o outro. Quem o lê é o cardDaEspera, que devolve o número do outro.
 export const motivoDaEspera = (numero) => `Esperando o card ${numero} terminar: os dois mexem nos mesmos arquivos.`;
 export const cardDaEspera = (motivo) => Number(/^Esperando o card (\d+) terminar: /.exec(motivo ?? "")?.[1]) || null;
+// Por que a fila segura um card sem ser por causa dos arquivos de outro. Fica no motivo do card, e a tela o mostra.
+export const ESPERA = Object.freeze({
+  partida: tx("Já vai começar: outra tarefa acabou de sair, e elas começam uma de cada vez."),
+  lugar: tx("Esperando outra tarefa terminar: este computador já está com o máximo ao mesmo tempo."),
+  folga: tx("Esperando folga: o computador está com pouca memória livre ou muito ocupado."),
+});
+export const ehEspera = (motivo) => cardDaEspera(motivo) !== null || Object.values(ESPERA).includes(motivo);

@@ -44,6 +44,7 @@ process.stdin.on("end", async () => {
     if (!navegador && !servidorDaTool(tool, conexoes)) return process.exit(0); // MCP que não é conta (prospecção)
     const raiz = arg("raiz"), estado = arg("estado"), entrada = arg("entrada"), sessao = arg("sessao");
     if (!raiz || !estado || !entrada || !sessao) return negar("aprovação: faltam argumentos do hook.");
+    process.env.BRAIN_RAIZ = raiz; // o idioma e o fuso do dono (texto.mjs, fuso.mjs) saem do workspace, que não vem no ambiente do claude
     if (e.hook_event_name === "PostToolUseFailure") { await usoFalhou(raiz, e.tool_use_id).catch((x) => { if (!navegador) throw x; }); return process.exit(0); }
     const banco = bancoPreguicoso({ raiz }), doAgente = autonomiaDe({ raiz, banco: naTabela(banco) });
     const soLe = turnoSoLe(raiz, entrada, sessao, { travado: process.argv.includes("--so-le") }), autonomia = soLe ? doAgente.soLendo() : doAgente;

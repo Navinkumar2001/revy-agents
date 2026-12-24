@@ -52,6 +52,16 @@ test('ajudante em segundo plano é negado: a resposta espera todos dentro do tur
   assert.match(r.motivo, /run_in_background/);
 });
 
+test('fork é negado mesmo sem run_in_background, e não ocupa vaga; os outros tipos passam', (t) => {
+  const dir = pasta(t), de = (subagent_type) => ({ tool_input: { description: 'x', prompt: 'y', subagent_type } });
+  for (const id of ['f1', 'f2', 'f3', 'f4', 'f5']) {
+    const r = chamar(dir, inicio(id, de('fork')));
+    assert.equal(r.negou, true);
+    assert.match(r.motivo, /segundo plano.*general-purpose/);
+  }
+  for (const [id, tipo] of [['a1', 'general-purpose'], ['a2', 'Explore']]) assert.equal(chamar(dir, inicio(id, de(tipo))).negou, false, tipo);
+});
+
 test('vaga presa por um claude que morreu some depois do teto do turno; antes dele segue contando', (t) => {
   const dir = pasta(t);
   for (const id of ['a1', 'a2', 'a3', 'a4']) chamar(dir, inicio(id));

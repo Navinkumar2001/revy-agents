@@ -163,21 +163,24 @@ export function reservaDoTitulo(card) {
 
 const SO_A_AREA = "Não rode a suíte inteira, só os testes da área. Não abra code-review nem faça commit: há etapas só para isso.";
 const SEM_COMMIT = "Não faça commit nem push: o servidor commita.";
-// Os testes que a checagem do servidor vai rodar depois desta volta (null: o repo não usa `node --test` com arquivos).
+// Os testes que a checagem do servidor vai rodar depois desta volta (null: o repo não usa `node --test` com arquivos). O Dev não os
+// roda antes: seriam os mesmos minutos duas vezes, e o que falhar volta para a mesma sessão.
 export function linhaDosTestes(testes) {
   if (!Array.isArray(testes)) return null;
   const quais = testes.length
-    ? `Antes de terminar, rode você mesmo, um arquivo por vez (\`node --test <arquivo>\`), os testes que a checagem do servidor vai rodar:\n${testes.map((t) => `- ${t}`).join("\n")}\nTeste ligado ao que você mudar (mesmo nome do arquivo ou que o importa) entra na checagem também.`
-    : "Antes de terminar, rode você mesmo, um arquivo por vez (`node --test <arquivo>`), os testes ligados ao que você mudar (mesmo nome do arquivo ou que o importa): são esses que a checagem do servidor roda.";
-  return `${quais} Os de tela (\`*-layout.test.mjs\`) também rodam neste servidor, então precisam passar aqui. Eles abrem o Chrome e gastam muita memória: rode só os casos do que você mudou (\`node --test --test-name-pattern="<nome>" <arquivo>\`), nunca o arquivo inteiro nem dois ao mesmo tempo; a checagem roda o resto.`;
+    ? `Quando você terminar, o servidor roda logo em seguida estes testes, e mais os ligados ao que você mudar; o que falhar volta para você aqui:\n${testes.map((t) => `- ${t}`).join("\n")}\nPor isso não rode a lista inteira.`
+    : "Quando você terminar, o servidor roda logo em seguida todos os testes ligados ao que você mudar (mesmo nome do arquivo ou que o importa); o que falhar volta para você aqui. Por isso não rode todos eles.";
+  return `${quais} Rode só os testes do comportamento que você mudou, de preferência só os casos (\`node --test --test-name-pattern="<nome>" <arquivo>\`), e não repita um que já passou se o código dele não mudou. ` +
+    "Os de tela (`*-layout.test.mjs`) também rodam neste servidor, abrem o Chrome e gastam muita memória: só os casos do que você mudou, nunca o arquivo inteiro nem dois ao mesmo tempo. " +
+    "No fim, conte só o que você viu passar; o resto quem prova é o servidor.";
 }
-// Volta com mais de um ticket (um lote, loteAtual): um subagente por ticket, e a checagem uma vez só, no fim, pelo Dev.
+// Volta com mais de um ticket (um lote, loteAtual): um subagente por ticket, e os testes do que eles mudaram uma vez só, no fim, pelo Dev.
 export function comoFazerOLote(de, ate) {
   return [
     `Os tickets ${de} a ${ate} são do mesmo lote: não dependem um do outro e não mexem nos mesmos arquivos (o plano garante). ` +
       "Use a ferramenta Agent, um subagente por ticket, todos ao mesmo tempo e neste mesmo worktree. Se dois deles precisarem mudar o mesmo arquivo, faça esses você mesmo, um depois do outro.",
     "Diga a cada subagente: não rode `*-layout.test.mjs` nem nada que abra navegador, e não faça commit (o servidor commita). " +
-      "Quando todos acabarem, rode você mesmo, uma vez, os testes da checagem, um arquivo por vez.",
+      "Quando todos acabarem, rode você mesmo, uma vez, os testes do que eles mudaram; o servidor roda o resto.",
   ].join("\n");
 }
 const LINHA_DO_COMMIT ="A última linha da sua resposta é `Commit: <resumo em inglês do que mudou, no imperativo, até 60 caracteres, sem as palavras Claude, painel ou panel>`.";
@@ -250,7 +253,8 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "Você está na etapa Grill do painel. Antes de perguntar, escolha o nível da tarefa. Na dúvida entre dois, escolha o do meio:",
       "- rapida: texto, nome, constante, cor, ajuste pequeno, bug óbvio. Mudança só de texto, nome ou constante é sempre rapida; o servidor sobe o nível sozinho se tocar arquivo sensível.",
       "- normal: tela ou função nova.",
-      "- cuidadosa: login, permissão, senha, aprovação, deploy, banco.",
+      "- cuidadosa: muda quem pode fazer algo, mexe em login ou segredo, ou muda o que o servidor aceita ou publica sem conferir. Vale o que a mudança faz, não o assunto: " +
+        "um botão novo que chama uma rota que já existe e já confere tudo é normal, mesmo que o botão aprove ou publique; fazer o servidor aceitar um pedido que antes ele recusava é cuidadosa.",
       "Na rapida, faça no máximo uma pergunta, e nenhuma se o pedido já é claro; não abra as skills research-skills-matt nem domain-modeling.",
       `Se o pedido tem mais de uma tarefa independente, sua primeira pergunta é qual fazer neste card ("${L.qualPrimeiro}"). Grave cada tarefa que ficou para depois em pedido-card-<curto>.md, na pasta do card, com o texto do dono.`,
       "Pergunte ao dono só com a ferramenta AskUserQuestion, nunca em texto solto.",
@@ -573,6 +577,17 @@ export function pedidoDeContinuacao({ card, motivo, retorno, ticket, tickets, at
 // senão lê "passaram na checagem" como prova. Não é culpa do card: não vira achado.
 const oQueNaoRodou = (frases) => `Nem todos os testes rodaram neste computador:\n${frases.map((f) => `- ${f}`).join("\n")}\nNão conte com eles, olhe com mais cuidado o que eles cobririam e não trate isso como achado nem como falha do card.`;
 
+// O que a checagem verde já provou neste mesmo commit, para o QA não rodar tudo de novo: a skill verification-before-completion pede
+// prova fresca, e a do servidor é. `passaram`: { comando, falhas, pulados } (passouNaChecagem).
+const MAX_COMANDO = 1500;
+const oQueJaPassou = ({ comando, falhas = [], pulados = 0 }) => [
+  `O servidor acabou de rodar os testes automáticos neste mesmo commit, e ${!pulados ? "eles passaram" : pulados > 1 ? `nenhum falhou, mas ${pulados} foram pulados` : "nenhum falhou, mas 1 foi pulado"}:\n\`${comando.length > MAX_COMANDO ? `${comando.slice(0, MAX_COMANDO)}…` : comando}\``,
+  "Essa é a prova fresca que a skill pede: não rode de novo esses arquivos nem a suíte, porque só atrasa e não prova nada novo. Se o \"Como verificar\" de um critério é um desses testes, abra o teste, veja se ele cobre mesmo o critério e cite-o na evidence. " +
+    "Gaste o tempo no que o teste não vê: use o que mudou como o dono usaria.",
+  `${pulados ? "Teste pulado não prova nada, e o arquivo dele diz quando ele pula. " : ""}Rode um teste só se um critério depende dele e ele ficou de fora desse comando ou foi pulado: só aquele caso, uma vez. Se ele pular de novo, diga isso na evidence em vez de contar como prova.`,
+  ...(falhas.length ? [`Estes não passaram de primeira, ou já falham na branch padrão; não os use como prova:\n${falhas.map((x) => `- ${x}`).join("\n")}`] : []),
+].join("\n");
+
 const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario", "conflito", "dono"];
 // `retorno`: { origem: "checagem"|"qa"|"review"|"decisao"|"ci"|"comentario", itens, pendente? } (ultimoRetorno). `falha` (texto da checagem)
 // segue valendo como atalho.
@@ -584,9 +599,10 @@ const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario", "conflito
 // `ate` (Dev): o último ticket do lote desta volta (1 em diante), quando ela faz mais de um (loteAtual).
 // `diff`, `segurancaAParte`, `codigoAParte` (Review e Segurança): os mesmos da NOTA_DA_ESTEIRA.
 // `naoRodou` (QA, revisão): as frases do que a última checagem não rodou neste computador (oQueNaoRodouNaChecagem).
+// `passaram` (QA): o que a checagem verde rodou neste mesmo commit (passouNaChecagem); null sem ela.
 // `idioma`: o do dono (idiomaDaPessoa), para o que ele lê.
 // `falasDoDono` (Dev, QA, revisão): o que o dono disse depois de o plano fechar (falasDoDono); vence o critério antigo do spec.
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior, diff, segurancaAParte = false, codigoAParte = false, testes = null, estado = "", ate = null, falasDoDono: falas = [], naoRodou = [], idioma }) {
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior, diff, segurancaAParte = false, codigoAParte = false, testes = null, estado = "", ate = null, falasDoDono: falas = [], naoRodou = [], passaram = null, idioma }) {
   if (soResponde({ etapa, retorno, conflitos })) return pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao, estado, idioma });
   const partes = [];
   const { abertura } = skillsDaEtapa(etapa, card);
@@ -606,6 +622,7 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno
   if (nasceuNoChat(card) && ["dev", ...CONFERENCIAS].includes(etapa)) partes.push(TELA_NAO_MANDA(pasta));
   if (typeof instrucoes === "string" && instrucoes) partes.push(`Instruções do projeto no brain: ${instrucoes}. Leia antes de começar.`);
   if (situacao) partes.push(situacao);
+  if (passaram?.comando && etapa === "qa") partes.push(oQueJaPassou(passaram));
   if (naoRodou.length && CONFERENCIAS.includes(etapa)) partes.push(oQueNaoRodou(naoRodou));
   partes.push(`Pedido do card${card?.titulo ? ` (${card.titulo})` : ""}:\n${card?.pedido ?? ""}`);
   if (anexos?.length) partes.push("Anexos do dono (abra com Read antes de começar):\n" + anexos.map((a) => `- ${a}`).join("\n"));
