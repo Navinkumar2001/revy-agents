@@ -481,7 +481,8 @@ test('Espera: cada tela mostra o esqueleto, ocupada, até os dados chegarem; dep
     const { segura, soltar } = segurar(), pega = (u) => u.pathname === dados;
     await p.route(pega, async (r) => { await segura; await r.fallback(); });
     await p.goto(url + caminho, { waitUntil: 'commit' });
-    await p.locator(osso).first().waitFor();
+    // Falhou de vez em quando no CI sem dizer em qual tela: o erro leva a tela e o que ela mostrava.
+    await p.locator(osso).first().waitFor().catch(async (e) => { throw new Error(`${caminho}: sem esqueleto em ${p.url()}: ${await p.evaluate(() => JSON.stringify({ ocupadas: document.querySelectorAll('[aria-busy=true]').length, guardado: [...document.querySelectorAll('.carrega')].map((x) => x.outerHTML.slice(0, 160)), texto: document.body?.innerText.slice(0, 300) }))}`, { cause: e }); });
     assert.equal(await vaza(p), false, `${caminho}: o esqueleto vaza a 390`);
     soltar();
     await p.locator(pronto).first().waitFor();
