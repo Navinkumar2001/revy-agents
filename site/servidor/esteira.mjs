@@ -12,11 +12,12 @@ import { cardDaConversa, cardsDaOrigem, cardsTerminados, evento, eventos, evento
 import { ESTEIRA_PADRAO, TICKETS_JUNTOS, esforcosDoCard, podeMandarNaMain, modelosDaEsteira, nomeDoModeloDoCard } from "../../ops/esteira/config.mjs";
 import { CLAUDE_CODE } from "../../ops/agente/modelo.mjs";
 import { lerContas } from "../../ops/claude-code/contas.mjs";
-import { ESTADOS_COM_ESFORCO, PARADO_PELO_DONO, comentariosAbertos, discordanciasAbertas, perguntaDeDesfazer } from "../../ops/esteira/esteira.mjs";
+import { sobrasDaPR, ESTADOS_COM_ESFORCO, PARADO_PELO_DONO, comentariosAbertos, discordanciasAbertas, perguntaDeDesfazer } from "../../ops/esteira/esteira.mjs";
 import { MAX_ANEXOS, NOME_GERADO } from "./anexos.mjs";
 import { localizarArquivo } from "./arquivos.mjs";
 import { CONFERENCIAS, DA_REVISAO, MAX_DESIGN, ehFecho, lerQa, lerReview, lerTickets, precisa } from "../../ops/esteira/etapas.mjs";
 import { fraseDoAviso } from "../../ops/esteira/ferramentas.mjs";
+import { comFontes } from "../../ops/esteira/ver-tela.mjs";
 import { avisoInterno, linhaDaEtapa } from "../../ops/esteira/voz.mjs";
 import { cardDaEspera, ehEspera } from "../../ops/esteira/lugar.mjs";
 import { caminhosDasTarefas } from "../../ops/esteira/caminho.mjs";
@@ -34,7 +35,7 @@ import { TIPOS_DO_HISTORICO, perfilDoCard, pesosDe, tempoDoCard } from "../../op
 
 export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/parar", "/api/esteira/aprovar", "/api/esteira/mudar",
-  "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/decidir", "/api/esteira/retomar",
+  "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/arrumar", "/api/esteira/decidir", "/api/esteira/retomar",
   "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco", "/api/esteira/ordem", "/api/esteira/confirmacao", "/api/esteira/plano-visto",
 ]);
 const NADA_ESPERANDO = "Não há nada esperando.";
@@ -357,10 +358,16 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       const comentarios = c.estado === "pr-pronta" ? comentariosAbertos(doCard) : [];
       const r = resumo(c, doCard, { bloco: agentes[c.agente]?.esteira ?? null, perfis, comentarios }), dela = avisosDoCard(c, doCard, { pergunta, limpar });
       tarefas.push({ ...r, desde: desdeQuando(c, doCard, { acao: r.acao, avisos: dela }), motivo: r.motivo ? limpar(r.motivo) : null, podeMandarNaMain: c.estado === "pr-pronta" && podeMandarNaMain(c.repo, regras), indoParaMain: esteira.fase?.(c.numero)?.nome === "main",
-        ...(c.estado === "spec-para-aprovar" && { plano: planoNoChat(c, await eventos(banco, c.numero)) }) });
+        ...(c.estado === "spec-para-aprovar" && { plano: planoNoChat(c, await eventos(banco, c.numero)) }),
+        sobras: sobrasNaTela(c, doCard, agentes[c.agente]?.esteira) });
       avisos.push(...dela);
     }
     return { agora, tarefas, avisos: avisos.sort((a, b) => new Date(a.quando) - new Date(b.quando)), confirmacoes: esperando };
+  }
+  // O que sobrou da revisão na PR pronta (sobrasDaPR): só a conta e o commit; o texto dos achados já vai no relatório do card.
+  function sobrasNaTela(c, lidos, bloco) {
+    const s = sobrasDaPR(c, lidos, bloco?.etapas);
+    return s && { commit: s.commit, total: s.total };
   }
   // O cartão do chat mostra só as partes do plano que espera o dono. A `versao`, a mesma do popup, é a que o Aprovar do cartão manda de volta:
   // sai da mesma leitura das partes e de todos os eventos da tarefa (`lidos`). Sem texto de plano na pasta não há versão, nem o que aprovar.
@@ -465,6 +472,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       perguntaAberta: perguntaDo(c, todos),
       comentarios,
       podeMandarNaMain: c.estado === "pr-pronta" && podeMandarNaMain(c.repo, lerCliente(raiz).esteira),
+      sobras: sobrasNaTela(c, todos, bloco),
       // `{ sha, sobeAs }` só enquanto o commit do card espera os 10 min do deploy do motor: o botão "Publicar agora".
       esperaAoVivo: await esperaAoVivo(c, todos),
     };
@@ -542,7 +550,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       if (!/^[1-9]\d{0,8}$/.test(n)) throw erro(400, "Card inválido.");
       const c = await lerCard(banco, Number(n));
       const arquivo = c && !c.limpoEm ? designDoCard(raiz, n) : null;
-      try { if (arquivo) return readFileSync(arquivo); } catch { /* sumiu entre a conferência e a leitura */ }
+      try { if (arquivo) return Buffer.from(comFontes(readFileSync(arquivo, "utf8"))); } catch { /* sumiu entre a conferência e a leitura */ }
       throw erro(404, SEM_TELA);
     },
     // A rota comum do Claude Code recusa conversa de card (até a de card na fila, que ainda não passou pelo rodarEtapa).
@@ -617,6 +625,13 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
           try {
             const card = await esteira.mandarNaMain(d.numero);
             if (card?.estado === "na-fila") tiqueSeLigado(esteira, raiz); // conflito com a main: o agente já foi arrumar
+            return { card };
+          } catch (e) { return como409(e); }
+        }
+        case "/api/esteira/arrumar": {
+          try {
+            const card = await esteira.arrumarSobras({ numero: d.numero, commit: d.commit });
+            tiqueSeLigado(esteira, raiz);
             return { card };
           } catch (e) { return como409(e); }
         }

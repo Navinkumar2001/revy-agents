@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { avisoDoNaoFiz, lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, publicaComReview, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono, marcarAvisadoAoDono, marcarPerguntado, todasDoAgente, SIM_DO_HOOK_MS, ESPERA_DO_HOOK_MS, pedidoDeReview, nomeDoPedidoAberto, decidirPeloTexto, fonteDeAprovacoes } from "./aprovacao.mjs";
+import { avisoDoNaoFiz, lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, minutosDoPedido, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, publicaComReview, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono, marcarAvisadoAoDono, marcarPerguntado, todasDoAgente, SIM_DO_HOOK_MS, ESPERA_DO_HOOK_MS, pedidoDeReview, nomeDoPedidoAberto, decidirPeloTexto, fonteDeAprovacoes } from "./aprovacao.mjs";
 import { criarEscolhas, VALIDADE_ESCOLHA_MS } from "./escolha-do-sim.mjs";
 import { ESCOLHA_MS, REVIEW_EM_PAUTA_MS } from "../rotinas/constantes.mjs";
 import { tratarMensagem } from "./sim-no-canal.mjs";
@@ -101,6 +101,25 @@ test("expira em 30 min sem resposta, e registro de mais de uma semana some", asy
   assert.equal((await daSessao(e, "s", agora + VALIDADE_MS))[0].estado, "expirado");
   assert.equal((await decidir(e, { id: a.id, agente: "gustavo", decisao: "aceitar" }, agora + VALIDADE_MS + 1)).erro, "O pedido expirou.");
   assert.deepEqual(await daSessao(e, "s", agora + GUARDA_MS + 1), []);
+});
+
+test("no Telegram e no WhatsApp o pedido vale 10 min; no painel, na rotina e no que o dono decide, 30", async (t) => {
+  const agora = 9_000_000, dez = 10 * 60_000;
+  const abrir = async (extra) => {
+    const e = estado(t), a = (await conferir(e, { agente: "gustavo", chave: "k", sessao: "s", toolName: nav("evaluate"), params: { function: "() => 1" }, ...extra }, agora)).aprovacao;
+    return { e, a };
+  };
+  for (const canal of ["telegram", "whatsapp"]) {
+    const { e, a } = await abrir({ canal, destino: { chat: "1" } });
+    assert.equal(a.expira, agora + dez);
+    assert.match(perguntaDoTelegram(a), /Vale por 10 min\.$/);
+    assert.equal((await decidir(e, { id: a.id, agente: "gustavo", decisao: "aceitar" }, agora + dez)).erro, "O pedido expirou.");
+  }
+  assert.ok((await (async () => { const { e, a } = await abrir({ canal: "telegram", destino: { chat: "1" } }); return decidir(e, { id: a.id, agente: "gustavo", decisao: "aceitar" }, agora + dez - 1); })()).aprovacao);
+  for (const extra of [{}, { canal: "telegram", destino: { chat: "1" }, cron: "c1" }, { canal: "telegram", destino: { chat: "1" }, aprovador: "dono1" }]) {
+    const { a } = await abrir(extra);
+    assert.equal(a.expira, agora + VALIDADE_MS); assert.equal(minutosDoPedido(a), 30);
+  }
 });
 
 test("pedido de review pendente em 6d23h, sumido depois de 7d", async () => {

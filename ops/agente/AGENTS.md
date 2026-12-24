@@ -38,7 +38,7 @@ A ligação com o **gateway OpenClaw**: quem gera a config dele, quais agentes e
     ou, no Claude Code, do ambiente do MCP `equipe` (`ops/claude-code/equipe-mcp.mjs`). Sem chave válida da pessoa, recusa.
     O agente de Prospecção não pergunta em nenhum dos dois motores.
   - `sessoes/<sessao>.chave` e `.via`: a aprovação do chamado cai na conversa de origem (`ops/aprovacao/aprovacao.mjs`,
-    `conversa` e `via`); o plugin espelha o cartão na conversa do painel de origem, e o "Não fiz" de 30 min sai pelo bot
+    `conversa` e `via`); o plugin espelha o cartão na conversa do painel de origem, e o "Não fiz" do pedido que venceu sai pelo bot
     daquela conversa (`avisoDoNaoFiz`).
   - Pergunta que veio do chat das tarefas (`esteira.chat`): o agente chamado não grava arquivo nem brain (`barradoPeloChat`).
     `turnoSoLe` é a regra dos dois motores para "Age sozinho" e "Sempre deixar" não valerem no chat, na rotina que nasceu nele e na corrente.

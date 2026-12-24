@@ -6,6 +6,7 @@ import { nasceuNoChat } from "./cards.mjs";
 import { ESTEIRA_PADRAO } from "./config.mjs";
 import { NIVEIS, enxuto, nivelDo } from "./nivel.mjs";
 import { caminhosDoPlano } from "./plano.mjs";
+import { FONTES } from "./ver-tela.mjs";
 
 export const SKILLS_DA_ETAPA = Object.freeze({
   grill: Object.freeze(["grilling", "research-skills-matt", "domain-modeling"]),
@@ -98,6 +99,31 @@ export function seguinte(card, ligadas = ESTEIRA_PADRAO.etapas) {
 // O Dev aberto por mensagem do dono só responde e faz o que ele pediu: não ganha o roteiro de nenhum nível.
 export const soResponde = ({ etapa, retorno, conflitos }) => etapa === "dev" && retorno?.origem === "dono" && !conflitos?.length;
 
+// Direção de tela da etapa Design. A skill frontend-design puxa para página de apresentação; aqui se separa a ferramenta de uso diário.
+export const DIRECAO_DA_TELA = [
+  "Antes de desenhar, decida o que é a tela: ferramenta de uso diário (CRM, painel, admin) ou página que apresenta algo (site, landing). Numa página, a skill frontend-design conduz. Numa ferramenta, as regras abaixo vencem a skill: sem tema e sem metáfora visual; o que se vê são os dados.",
+  "- Fundo neutro. Uma cor de destaque, só na ação principal e no item selecionado. Cor de status só em marca pequena (ponto, linha fina, etiqueta pequena), nunca pintando barra lateral, coluna ou lado de cartão.",
+  "- Uma família de fonte, dois pesos (regular e seminegrito); corpo de 14 a 15px, título da página de 20 a 24px. Negrito só no que o olho procura na linha (nome, valor); o resto em regular, o secundário em cinza com contraste de pelo menos 4,5:1.",
+  "- Densidade: linha de lista de 44 a 52px; cartão de kanban com no máximo 4 linhas e título cortado em 2; em 1280x800 cabem ao menos 4 cartões por coluna, e cada coluna cabe inteira ou mostra um corte claro. Ação secundária fica num menu que aparece no hover ou foco, não num link em cada cartão.",
+  "- Número alinhado à direita com algarismos tabulares; dinheiro sem centavos quando todos são redondos; data curta (\"2 fev\").",
+  "- Espaçamento em múltiplos de 4; botão e campo lado a lado com a mesma altura; o mesmo raio para o mesmo tipo de coisa.",
+  "O que o dono pediu de cor, estilo ou referência vence tudo isto. Se o repo já tem arquivo de design ou uma cara, siga a dele.",
+].join("\n");
+const FONTE_DA_TELA = `Fonte: não conte com fonte instalada no computador. Use uma do motor (${FONTES.join(", ")}), assim: \`@font-face{font-family:'Inter';src:url(fonte:inter) format('woff2');font-weight:100 900}\`. O painel troca \`fonte:inter\` pela fonte ao mostrar; deixe o arquivo como está escrito.`;
+const TELAS_PARA_FOTO = "Ponha no `<head>` `<meta name=\"telas\" content=\"funil,clientes\">` com os nomes (só letras minúsculas, números e hífen) das até 6 telas principais, e faça cada uma abrir direto por `#nome` no endereço: o painel fotografa essas telas e devolve para você conferir.";
+// Depois que o Design fecha, o motor fotografa a tela e pede uma conferência, uma vez (`esteira.mjs`, verATela).
+export function pedidoDeRevisarTela({ design, fotos, ajuste = false }) {
+  return [
+    "[Painel: fotografei a sua tela em 1280x800 (desktop) e 390x844 (celular). Abra cada foto com Read:",
+    ...fotos.map((f) => `- ${f}`),
+    ajuste
+      ? "Confira só o que você mudou nesta rodada; o resto fica como está."
+      : "Confira contra as regras de desenho que você recebeu nesta etapa, o pedido do dono e o spec: fonte carregada, texto cortado, coisas desalinhadas, cartões altos demais, cor demais, o que não cabe no celular.",
+    `Corrija no próprio \`${design}\` com edições pequenas, sem gerar a página de novo. Se estiver tudo certo, não mude nada.`,
+    "Termine com uma frase curta ao dono dizendo o que ajustou, ou que conferiu e está bom. É uma conferência só.]",
+  ].join("\n");
+}
+const APARENCIA = (L) => `A tela é um critério: o último critério de aceite diz que as telas prontas batem com o design.html no desktop (1280x800) e no celular (390x844), com a fonte do projeto carregada, e em "${L.verificar}:" manda fotografar a app e o design.html no mesmo tamanho, comparar lado a lado e conferir a fonte com \`document.fonts.check\`.`;
 // Um `npm ci` por cima de um atalho apaga as dependências do alvo (aconteceu com o motor em produção).
 const SEM_ATALHO = "Precisa das dependências? Instale nesta pasta (`npm ci`). Nunca ligue node_modules por atalho a outra pasta.";
 // "No repo dono/nome: faça X" vira "Faça X": o repo já é campo do card, e o prefixo deixava todo título igual. Sem a palavra
@@ -267,6 +293,8 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       `Em "porque", por que esse nível, ${L.simples}, até 80 caracteres e sem termo interno (ex.: "${L.exemplos.porque}"). O dono lê essa linha.`,
       `Em "titulo", o nome do card ${L.simples}, até 50 caracteres, sem o nome do repo (ex.: "${L.exemplos.titulo}"). O dono vê esse nome na lista, nos avisos e na PR.`,
       `Se o card é de nível rapida, pequeno, refactor ou o Produto está desligado, grave também ${spec} curto, com "## ${L.criterios}" numerados e "${L.verificar}:" em cada um: a PR tira Summary e Acceptance criteria dele.`,
+      // Só sem o Produto há card com Design cujo spec é o Grill que escreve.
+      ...(extras.ligadas && !ligada(extras.ligadas, "produto") && ligada(extras.ligadas, "design") ? [`Se esse card tem tela e é feature ou bug de tamanho médio ou grande, nível normal ou cuidadosa: ${APARENCIA(L)}`] : []),
     ].join("\n");
   }
   if (etapa === "produto") {
@@ -279,6 +307,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
         `O lote, como \`(${L.marcas.lote}: 1)\`: entregas do mesmo lote não dependem uma da outra nem mexem nos mesmos arquivos, então podem ser feitas juntas; os lotes vão em ordem, 1, 2, 3. ` +
         `E \`(${L.marcas.mecanico})\` se a entrega é só mecânica (renomear, mover, copiar, ajustar testes, texto); sem isso, não ponha a marca. ` +
         `Exemplo: \`1. ${L.exemplos.entrega} (${L.marcas.criterios}: 13-15) (${L.marcas.area}: ${L.exemplos.area}) (${L.marcas.lote}: 2)\`.`,
+      ...(card.tela === true && !enxuto(card) && ligada(extras.ligadas ?? ESTEIRA_PADRAO.etapas, "design") ? [APARENCIA(L)] : []),
       "Não abra issue em lugar nenhum.",
       CONTE_O_QUE_FAZ(L),
     ].join("\n");
@@ -292,6 +321,9 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
         "Mostre a tela do `spec.md` com dados de exemplo realistas e os estados que o spec cita (vazio, erro, carregando) como abas ou botões dentro da página.",
         "Siga o arquivo de design do repo, se houver (por exemplo `site/DESIGN.md`). Use a skill `prototype` para os estados clicáveis.",
         "Se a tela depende de módulo ou API novos, use a skill `codebase-design` e acrescente a interface proposta no fim do `spec.md`, na seção `## Interface`.",
+        DIRECAO_DA_TELA,
+        FONTE_DA_TELA,
+        TELAS_PARA_FOTO,
       ]),
       "Não mexa no repo do card: o design.html fica só na pasta do card.",
       `Se o dono pedir algo que muda o que será feito (escopo, comportamento, critério), atualize você mesmo ${spec} nesta sessão: só as seções afetadas, sem reescrever o resto, e diga a ele o que mudou no plano. Se o pedido é só visual, mude só a tela.`,
@@ -313,7 +345,8 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       : lote
         ? `Leia ${spec} e ${decisoes}. Trabalhe nos tickets ${n ?? 1} a ${extras.ate} do "## ${L.entregas}" do spec (em spec antigo, "## Tickets"); os outros ficam para as próximas voltas. Quando a checagem passa, o servidor commita e marca cada um como feito no quadro de entregas do dono, com o commit.\n${comoFazerOLote(n ?? 1, extras.ate)}`
         : `Leia ${spec} e ${decisoes}. Se o spec tiver "## ${L.entregas}" (em spec antigo, "## Tickets"), trabalhe só no ticket ${n ?? 1}; os outros ficam para as próximas voltas. Quando a checagem passa, o servidor commita e marca o ticket como feito no quadro de entregas do dono, com o commit.`;
-    const tela = `Se existir \`${design}\`, a tela segue ele. Não copie o design.html para o repo; ele é só a referência da tela.`;
+    const tela = `Se existir \`${design}\`, a tela segue ele. Não copie o design.html para o repo; ele é só a referência da tela.`
+      + (card.tela ? ` Use a mesma fonte dele: onde ele diz \`fonte:<nome>\`, copie o arquivo e a licença de \`${join(pasta, "fontes")}\` para o repo e sirva a fonte de lá; nunca dependa de fonte instalada no computador.` : "");
     if (nivelDo(card) === "rapida") {
       return [
         "Você está na etapa Dev do painel, num worktree do repo do card. É uma tarefa rápida: faça a menor mudança que resolve o pedido e nada além dela.",
@@ -356,6 +389,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       ...(extras.anterior ? soOQueMudouNoQa(extras.anterior, spec) : [`Verifique cada critério de ${spec} como ele diz.`]),
       ...(card.tela !== true ? [`Este card não tem tela: não abra o navegador e não tire prints. Execute os "${L.verificar}" do spec e registre a saída.`] : []),
       ...(card.tela ? [`Com tela, use o navegador e tire prints com browser_take_screenshot sem \`filename\`: eles caem em ${join(pasta, "prints")}; renomeie com mv para c<N>-<curto>.png.`] : []),
+      ...(card.tela ? [`No critério de aparência (telas iguais ao design.html), compare cada tela principal da app com a foto de mesmo tamanho em ${join(pasta, "telas")} (abra com Read; sem fotos, abra o design.html) e marque [fail] com a diferença concreta (fonte de reserva, cartão mais alto, texto cortado, cor diferente, desalinhamento), nunca por gosto.`] : []),
       `Grave ${join(pasta, "qa.md")} em inglês, neste formato (um item por critério do spec, com o número dele):`,
       "## Summary",
       "<2 a 3 linhas do que mudou>",
@@ -611,14 +645,14 @@ const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario", "conflito
 // `passaram` (QA): o que a checagem verde rodou neste mesmo commit (passouNaChecagem); null sem ela.
 // `idioma`: o do dono (idiomaDaPessoa), para o que ele lê.
 // `falasDoDono` (Dev, QA, revisão): o que o dono disse depois de o plano fechar (falasDoDono); vence o critério antigo do spec.
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior, diff, segurancaAParte = false, codigoAParte = false, testes = null, estado = "", ate = null, falasDoDono: falas = [], naoRodou = [], passaram = null, idioma }) {
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior, diff, segurancaAParte = false, codigoAParte = false, testes = null, estado = "", ate = null, falasDoDono: falas = [], naoRodou = [], passaram = null, idioma, ligadas }) {
   if (soResponde({ etapa, retorno, conflitos })) return pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao, estado, idioma });
   const partes = [];
   const { abertura } = skillsDaEtapa(etapa, card);
   const skill = abertura && ABERTURA[etapa];
   const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
   const cardInteiro = etapa === "dev" && (inteiro ?? [volta?.origem, volta?.pendente?.origem].some((o) => DA_CONFERENCIA.includes(o)));
-  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, descartados, cardInteiro, designAnterior, padrao, anterior, diff, segurancaAParte, codigoAParte, testes, ate, idioma });
+  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, descartados, cardInteiro, designAnterior, padrao, anterior, diff, segurancaAParte, codigoAParte, testes, ate, idioma, ligadas });
   if (etapa === "qa") {
     partes.push(SONDA.qaAbre ? ABERTURA_DO_QA : "Abra a skill verification-before-completion e siga o corpo dela.");
   } else if (etapa === "review" && abertura) {

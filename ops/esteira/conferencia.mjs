@@ -62,6 +62,10 @@ export function levesDoCommit({ card, lidos, ligadas, cabeca }) {
     return { etapa, itens: f?.commit === cabeca ? f.achados.filter((a) => a.bloqueante === false) : [] };
   }).filter((l) => l.itens.length);
 }
+// O commit da PR aberta: o gravado no evento `pr`; no card de antes disso, o da última checagem verde.
+export function commitDaPR(lidos) {
+  return lidos.findLast((e) => e.tipo === "pr")?.dados?.commit ?? lidos.findLast((e) => e.tipo === "checagem" && e.dados?.ok === true)?.dados.cabeca ?? null;
+}
 // A rodada só de leves já aconteceu desde o último pedido do dono? É uma por entrega: a revisão sempre acha mais alguma coisa.
 export function jaFoiPorLeves(lidos) {
   const i = lidos.findLastIndex((e) => e.tipo === "volta" && e.dados?.origem === "dono");

@@ -3190,4 +3190,8 @@ export default {
   "{0} está em Todos: projeto novo deixa de entrar sozinho.": "{0} is on All: new projects will stop being added automatically.",
   "{0} estão em Todos: projeto novo deixa de entrar sozinho para eles.": "{0} are on All: new projects will stop being added for them automatically.",
   "O servidor não respondeu. Tente de novo.": "The server didn’t respond. Try again.",
+  "Sobrou 1 achado pequeno da revisão": "1 small review finding is left",
+  "Sobraram {0} achados pequenos da revisão": "{0} small review findings are left",
+  "Arrumar antes": "Fix them first",
+  "Mandar assim": "Send as is",
 };

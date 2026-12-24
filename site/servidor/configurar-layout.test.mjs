@@ -206,7 +206,8 @@ test('Age sozinho ligado é discreto: a linha, o ícone e a chave mudam, a caixa
   const cara = () => p.evaluate(() => { const c = (s) => getComputedStyle(document.querySelector(s)); return { fundo: c('#sozinho').backgroundColor, sombra: c('#sozinho').boxShadow, borda: c('#sozinho').borderTopWidth, cena: c('#cena').boxShadow + c('#cena').outlineStyle, titulo: document.querySelector('h1').innerHTML }; });
   const antes = await cara();
   await p.locator('[data-sozinho]').click();
-  await p.locator('#cf-senha').fill(SENHA); await p.keyboard.press('Enter');
+  // Até o painel dizer se há senha, o botão espera e o Enter não vale.
+  await p.locator('#cf-senha').fill(SENHA); await p.locator('#dlg-certeza [data-sim]:enabled').waitFor(); await p.keyboard.press('Enter');
   await p.locator('#sozinho.on').waitFor();
   assert.deepEqual(posts.map((x) => x.corpo), [{ id: 'revy', autonomia: 'sozinho', senha: SENHA }]);
   assert.equal(await p.locator('#sozinho small').textContent(), 'Ligado: envia e publica sem perguntar a você.');

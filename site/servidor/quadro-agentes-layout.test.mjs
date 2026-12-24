@@ -294,6 +294,49 @@ test('revisão: discordância, comentário de fora, achados e critérios; main c
   const n = estado.posts.length; await p.getByRole('button', { name: 'Mandar na main' }).click(); assert.equal(estado.posts.length, n); await p.getByRole('button', { name: /Confirmar/ }).click(); await p.waitForTimeout(150); assert.equal(estado.posts.at(-1)[0], 'main');
 });
 
+test('PR com achados pequenos: a faixa no pé, Arrumar antes manda o commit uma vez e espera; Mandar assim são dois toques; sem achado, o pé de sempre', sem, async (t) => {
+  const pr = () => tarefa(40, 'pr-pronta', { titulo: 'CRM de vendas', etapa: 'pr', entregou: 'qa', pr: 'https://github.com/exemplo/crm-vendas/pull/1', esperandoVoce: true, acao: { tipo: 'pr' }, progresso: { pct: 100, corrigindo: false, frase: 'PR pronta' } });
+  const achados = Array.from({ length: 6 }, (_, i) => ({ id: `R${i + 1}`, bloqueante: false, texto: 'A busca não acha nome com hífen', local: 'src/busca.js:7' }));
+  const detalhe40 = { sobras: { commit: 'abc1234', total: 6 }, achados, arquivos: { decisoes: '', spec: PLANO, qa: 'x', review: 'x', seguranca: '' }, criterios: [{ titulo: 'Volta em 30 dias', passou: true }] };
+  for (const [largura, altura, tema] of [[1440, 900, 'dark'], [1440, 900, 'light'], [1280, 800, 'dark'], [1280, 800, 'light'], [390, 844, 'dark'], [390, 844, 'light']]) {
+    const { p, estado } = await abrir(t, { cards: [pr()], detalhes: { 40: detalhe40 }, largura, altura, tema });
+    await p.evaluate(() => import('/tarefa-popup.mjs').then((m) => m.abrirTarefa(40)));
+    const faixa = p.locator('.ta-sobra'); await faixa.waitFor();
+    assert.equal(await faixa.locator('b').innerText(), 'Sobraram 6 achados pequenos da revisão');
+    assert.equal(await p.locator('#tarefa-aba-revisao').getAttribute('aria-selected'), 'true');
+    const [a, b] = await faixa.locator('button').evaluateAll((l) => l.map((x) => { const r = x.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }));
+    assert.ok(Math.abs(a.h - b.h) <= 1 && Math.abs(a.y - b.y) <= 1 && b.x + b.w <= largura, JSON.stringify([a, b]));
+    if (largura < 760) { assert.ok(Math.abs(a.w - b.w) <= 1); const frase = await faixa.locator('b').boundingBox(); assert.ok(a.y >= frase.y + frase.height, 'no celular os botões ficam embaixo da frase'); }
+    assert.equal(await p.locator('.ta-pe').getByRole('link', { name: 'Abrir a PR' }).getAttribute('href'), 'https://github.com/exemplo/crm-vendas/pull/1');
+    await p.waitForTimeout(250); await foto(p, `sobras-${largura}-${tema === 'dark' ? 'escuro' : 'claro'}`);
+    assert.deepEqual(estado.erros, []);
+  }
+  const { p, estado } = await abrir(t, { cards: [pr()], detalhes: { 40: detalhe40 }, largura: 1280, altura: 800 });
+  await p.evaluate(() => import('/tarefa-popup.mjs').then((m) => m.abrirTarefa(40))); const faixa = p.locator('.ta-sobra'); await faixa.waitFor();
+  await faixa.getByRole('button', { name: 'Mandar assim' }).click(); assert.equal(estado.posts.length, 0, 'o primeiro toque só pergunta');
+  await faixa.getByRole('button', { name: 'Confirmar: mandar na main?' }).waitFor(); await foto(p, 'sobras-confirmar');
+  await faixa.getByRole('button', { name: /Confirmar/ }).click(); await p.waitForTimeout(150); assert.deepEqual(estado.posts.at(-1), ['main', { numero: 40 }]);
+  // Recusada: o motivo fica no pé e os botões voltam.
+  estado.recusar.arrumar = { status: 409, erro: 'A PR mudou desde que você viu. Confira de novo.' };
+  await faixa.getByRole('button', { name: 'Arrumar antes' }).click(); await p.locator('.ta-erro').waitFor(); assert.match(await p.locator('.ta-erro').innerText(), /A PR mudou/);
+  await p.waitForFunction(() => !document.querySelector('.ta-sobra button:disabled'));
+  delete estado.recusar.arrumar; estado.posts.length = 0; estado.espera = 700;
+  await faixa.getByRole('button', { name: 'Arrumar antes' }).dblclick();
+  await faixa.locator('[aria-busy=true] .anel').waitFor(); assert.equal(await faixa.locator('button:disabled').count(), 2); await foto(p, 'sobras-esperando');
+  await p.waitForTimeout(2500);
+  assert.deepEqual(estado.posts, [['arrumar', { numero: 40, commit: 'abc1234' }]], 'clique duplo manda uma vez');
+  assert.deepEqual(estado.erros, []);
+  // Sem achado em aberto, o pé de hoje.
+  const zero = await abrir(t, { cards: [pr()], detalhes: { 40: { ...detalhe40, sobras: null } }, largura: 1280, altura: 800 });
+  await zero.p.evaluate(() => import('/tarefa-popup.mjs').then((m) => m.abrirTarefa(40))); await zero.p.locator('.ta-pe .ta-bt').first().waitFor();
+  assert.equal(await zero.p.locator('.ta-sobra').count(), 0);
+  assert.deepEqual(await zero.p.locator('.ta-pe .ta-bt').allInnerTexts(), ['Abrir a PR', 'Pedir ajuste', 'Mandar na main', 'Falar no chat']);
+  // Um só, em inglês.
+  const en = await abrir(t, { cards: [pr()], detalhes: { 40: { ...detalhe40, sobras: { commit: 'abc1234', total: 1 } } }, idioma: 'en', largura: 390, altura: 844 });
+  await en.p.evaluate(() => import('/tarefa-popup.mjs').then((m) => m.abrirTarefa(40))); await en.p.locator('.ta-sobra').waitFor();
+  assert.match(await en.p.locator('.ta-sobra').innerText(), /1 small review finding is left[\s\S]*Fix them first[\s\S]*Send as is/);
+});
+
 // FOTOS_DO_QA=<pasta com as imagens de um card>: as fotos do teste saem com elas, em vez de um quadrado cinza.
 const DO_QA = process.env.FOTOS_DO_QA, CINZA = '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><rect width="1280" height="800" fill="#888"/></svg>';
 const comFotos = (p) => p.route('**/api/esteira/print?*', (r) => { const nome = new URL(r.request().url()).searchParams.get('nome'); return DO_QA ? r.fulfill({ path: join(DO_QA, nome) }) : r.fulfill({ contentType: 'image/svg+xml', body: CINZA }); });

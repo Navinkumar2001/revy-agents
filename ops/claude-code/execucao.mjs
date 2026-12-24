@@ -62,12 +62,12 @@ export const COMPACTAR_EM = JANELA_DE_COMPACTACAO;
 // volta no stdout (isReplay). Sonda de 20 dez 2026 (PC, 2.1.353): a do meio do turno volta só quando ele a lê, depois do
 // tool_result do passo em curso, e não na hora em que chegou ao stdin. A esteira também pede o eco: a etapa do card corta o
 // bloco e responde à mensagem do meio pela mesma leitura do chat (site/servidor/meio-do-turno.mjs).
-export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false, entradaAberta = false, ajudantes = false, ferramentas = null, parciais = false, soNaPasta = null, configDoRepo = true }) {
+export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false, entradaAberta = false, ajudantes = false, ferramentas = null, parciais = false, soNaPasta = null }) {
   return [
     "-p", ...(esteira || entradaAberta ? ["--input-format", "stream-json"] : []), "--output-format", "stream-json", "--verbose", ...(esteira || entradaAberta ? ["--replay-user-messages"] : []), ...(parciais ? ["--include-partial-messages"] : []),
     ...(esteira ? [] : ["--restricted"]), "--strict-mcp-config", ...(mcpConfig ? ["--mcp-config", typeof mcpConfig === "string" ? mcpConfig : JSON.stringify(mcpConfig)] : []),
     // O repo não é do motor: um hook ou uma permissão escritos nas settings dele valeriam aqui. Só as da conta entram.
-    ...(soNaPasta || !configDoRepo ? ["--setting-sources", "user"] : []),
+    ...(soNaPasta ? ["--setting-sources", "user"] : []),
     "--tools", ferramentas ?? (esteira ? TOOLS_ESTEIRA : `${leitura ? TOOLS_LEITURA : TOOLS}${ajudantes ? ",Agent" : ""}`),
     ...pluginDirs.flatMap((d) => ["--plugin-dir", d]),
     ...(modelo ? ["--model", modelo] : []),
@@ -220,14 +220,13 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 // já parado. `matar` (síncrono) segue para o corte e o cancelamento.
 // `restrito` + `tools`: argumentosRestritos e ambienteRestrito (cwd = pasta da rodada, com `tmp/`); vale o `tempoMax`.
 // `soNaPasta` (a esteira, card do chat antes do plano aprovado): a pasta do card, a única em que se grava; terminal e rede são negados.
-// `configDoRepo: false` (card num repo que não é da casa): nada do .claude/ do repo vale, só o CLAUDE.md e as regras dele, como texto.
 // `entradaAberta` (o chat do painel): o mesmo stdin aberto e o mesmo `aoControle({ enviar, interromper })` da esteira, com o
 // relógio, as permissões e o fechamento do chat. `enviar(texto, id)`: quando o claude lê aquela mensagem, `aoLida(id)`.
 // Pergunta de permissão (`can_use_tool`) não vem no dontAsk do chat; se vier, é negada: só a esteira responde a elas.
 // Turno respondido (esteira ou entrada aberta: chegou o último `result` e o stdin fechou) com o processo ainda vivo: o claude
 // espera uma tarefa em segundo plano que ninguém vai ler. Depois de `esperaDoFechamento` a árvore para e a resposta vai; o
 // `tempoMax` ou o silêncio que pegam esse processo também entregam. Corte no meio do turno segue falhando.
-export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, ferramentas = null, parciais = false, soNaPasta = null, configDoRepo = true, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, entradaAberta = false, aoLida = () => {}, aoPergunta = null, aoControle = () => {}, aoProcesso = () => {}, silencioMax = 30 * 60_000, tempoMax = TEMPO_MAX_DO_TURNO_MS, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN, restrito = false, tools = [] }) {
+export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, ferramentas = null, parciais = false, soNaPasta = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, entradaAberta = false, aoLida = () => {}, aoPergunta = null, aoControle = () => {}, aoProcesso = () => {}, silencioMax = 30 * 60_000, tempoMax = TEMPO_MAX_DO_TURNO_MS, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN, restrito = false, tools = [] }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
     if (restrito && (esteira || entradaAberta)) return falha(new Error("o modo restrito não roda como esteira"));
@@ -259,10 +258,6 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
         Object.assign(ambiente, ambienteDoAjudante(provedor));
       }
     }
-    // Sem as settings do repo o claude também deixa de ler o CLAUDE.md dele: com a pasta em --add-dir e esta variável ele volta (só o
-    // texto; hook, permissão, MCP, skill e ajudante do repo seguem de fora). Medido no 2.1.358.
-    const soOTexto = !configDoRepo && !soNaPasta && !restrito;
-    if (soOTexto) ambiente.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD = "1";
     // Depois dos extras de quem chamou: nenhum `env` tira a compactação dos 400 mil.
     Object.assign(ambiente, COMPACTACAO);
     let filho;
@@ -285,7 +280,7 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       bin, binArgs, teto, unidade, temSystemdRun, ambiente,
       args: restrito
         ? argumentosRestritos({ sessao, tools, mcpConfig: mcpArquivo, settings, sistema, esforco, modelo: modeloDoTurno })
-        : argumentos({ sessao, primeira, settings, esforco, extraDirs: [...(extraDirs ?? []), ...(soOTexto ? [cwd] : []), ...(livre ? [homedir()] : [])], leitura, esteira, entradaAberta, mcpConfig: mcpArquivo, pluginDirs, modelo: modeloDoTurno, sistema, ajudantes, ferramentas, parciais, soNaPasta, configDoRepo }),
+        : argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, entradaAberta, mcpConfig: mcpArquivo, pluginDirs, modelo: modeloDoTurno, sistema, ajudantes, ferramentas, parciais, soNaPasta }),
     });
     try { filho = spawn(comando.comando, comando.args, { cwd, env: comando.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: lideraGrupo() && comando.comando !== "systemd-run" }); } catch (e) { limparMcp(); return falha(e); }
     // Sem scope (desktop): o pid vai para quem precisa achar este claude se o painel cair (retomar-chat.mjs). No scope a subida

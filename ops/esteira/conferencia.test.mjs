@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { alcanca, faltaAlgo, marcaDoSpec, oQueFalta } from "./conferencia.mjs";
+import { sobrasDaPR } from "./esteira.mjs";
 
 const TODAS = { qa: true, review: true, seguranca: true };
 const SPEC = "## Acceptance criteria\n1. x\n";
@@ -84,4 +85,19 @@ test("alcanca: SVG e script contam para a Segurança; documento citado no spec c
   assert.equal(alcanca("qa", ["README.md"], { spec: "1. x" }), false);
   assert.equal(alcanca("review", ["a.css"]), true);
   assert.equal(faltaAlgo(NADA), false);
+});
+
+test("sobras da PR: só os pequenos do commit dela, da revisão e da segurança, sem os descartados; fora de pr-pronta, nenhuma", () => {
+  const leve = (id, texto = id) => ({ id, bloqueante: false, local: "a.js:1", texto });
+  const fecho = (etapa, commit, achados) => ev(etapa, { commit, achados });
+  const pronta = { estado: "pr-pronta", nivel: "normal" };
+  const conta = (lidos, card = pronta) => sobrasDaPR(card, lidos, TODAS)?.total ?? 0;
+  const lidos = [fecho("review", "b", [leve("R1"), leve("R2"), { id: "R3", bloqueante: true, local: "a.js:1", texto: "grave" }]), fecho("seguranca", "b", [leve("S1")]), ev("pr", { pr: "x", commit: "b" })];
+  assert.equal(conta(lidos), 3);
+  assert.equal(sobrasDaPR(pronta, lidos, TODAS).commit, "b");
+  assert.equal(conta([...lidos, ev("decisao", { achado: "R2", decisao: "descartar", local: "a.js:1", descricao: "R2" })]), 2);
+  assert.equal(conta([...lidos, verde("c"), ev("pr", { pr: "x", commit: "c" })]), 0, "o achado de um commit antigo não conta");
+  assert.equal(conta([...lidos.slice(0, 2), verde("b"), ev("pr", { pr: "x" })]), 3, "PR de antes de o commit ser gravado: o da checagem verde");
+  for (const estado of ["na-fila", "fazendo", "travou", "feito", "conferir"]) assert.equal(conta(lidos, { ...pronta, estado }), 0, estado);
+  assert.equal(conta([ev("pr", { pr: "x" })]), 0);
 });

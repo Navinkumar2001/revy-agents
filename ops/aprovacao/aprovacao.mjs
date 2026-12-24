@@ -4,7 +4,7 @@
 // Em dois turnos, porque o OpenClaw 2026.9.9 não deixa pausar a tool à espera de alguém: a aprovação
 // nativa recusa de cara turno sem canal de origem (o `openclaw agent` do painel), o gancho tem teto de
 // 10 min e o turno, de 120 s. Então:
-//   1. a tool com efeito é barrada; o pedido fica na tabela aprovacoes do banco, valendo 30 min;
+//   1. a tool com efeito é barrada; o pedido fica na tabela aprovacoes do banco, valendo 30 min (10 se a pergunta sai no Telegram ou no WhatsApp);
 //   2. o painel mostra o cartão (o evento vai junto dos passos) e o Telegram recebe a pergunta;
 //   3. Aceitar (botão) ou "sim" (mensagem de quem pediu) marca o pedido; o agente refaz a mesma chamada
 //      e ela passa uma vez, conferida pelo hash da tool e dos parâmetros.
@@ -25,6 +25,12 @@ import { noFuso, fuso } from "../comum/fuso.mjs";
 import { locale, noIdiomaDe, tx, txFrase } from "../comum/texto.mjs";
 
 export const VALIDADE_MS = 30 * 60 * 1000;
+// No Telegram e no WhatsApp o "sim" escrito decide o último pedido, sem dizer qual: vale menos que o botão do painel, para não cair num
+// pedido que a pessoa já esqueceu. O da rotina (`cron`) chega sem ninguém olhando e segue com os 30 min, como o que o dono decide no painel.
+export const VALIDADE_NO_CANAL_MS = 10 * 60 * 1000;
+const validadeDo = ({ canal, cron, aprovador }) => (!cron && !aprovador && (canal === "telegram" || canal === "whatsapp") ? VALIDADE_NO_CANAL_MS : VALIDADE_MS);
+/** Quantos minutos o pedido vale, para os textos. */
+export const minutosDoPedido = (a) => Math.round(((a.expira - a.criado) || VALIDADE_MS) / 60_000);
 // Depois do "sim", o agente tem este prazo para refazer a chamada.
 export const USO_MS = 10 * 60 * 1000;
 // `retomado`: quando o timer mandou a rotina continuar (rotinasDoTimer.retomar). Ele pode estar ocupado na hora do "sim", e o
@@ -442,7 +448,7 @@ export function aprovadorDe(pessoas, entrada) {
 // A chave é de uma conversa desta pessoa (da Revy, agent:<pessoa>:..., ou de um agente dela, agent:<pessoa>--<agente>:...)?
 export const chaveDaPessoa = (chave, pessoa) => typeof chave === "string" && pessoaDaEntrada(/^agent:([^:]+):[^:]/.exec(chave)?.[1] ?? "") === pessoa && Boolean(pessoa);
 
-// Para onde vai o "Não fiz" de 30 min: a conversa onde a pessoa responde. Pedido de sessão aberta por outro agente
+// Para onde vai o "Não fiz" do pedido que venceu: a conversa onde a pessoa responde. Pedido de sessão aberta por outro agente
 // (`conversa`) vai à origem da corrente, com o canal e o destino que avaliarChamada gravou dela, e sai pelo bot daquela
 // conversa (o plugin usa a `chave` devolvida); os outros, à conversa da chamada. No Telegram o chat sai da própria chave.
 // Null sem destino (painel).
@@ -545,7 +551,7 @@ async function conferirUma(registro, { agente, chave, sessao, toolName, params, 
   }
   const pendente = daConversa.find((r) => r.estado === "pendente" && mesmoEnvio(r));
   if (pendente) return { passa: false, nova: false, aprovacao: pendente };
-  const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...(cron ? { cron } : {}), ...(conversa ? { conversa } : {}), ...(conversa && via ? { via } : {}), ...(aprovador ? { aprovador } : {}), ...sim, ...(ofereceSempre && !aprovador ? { sempre: true, conta: ofereceSempre } : {}), ...(!cron && !aprovador && (canal === "telegram" || canal === "whatsapp") ? { perguntado: null } : {}), criado: agora, expira: agora + VALIDADE_MS, estado: "pendente", decidido: null });
+  const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...(cron ? { cron } : {}), ...(conversa ? { conversa } : {}), ...(conversa && via ? { via } : {}), ...(aprovador ? { aprovador } : {}), ...sim, ...(ofereceSempre && !aprovador ? { sempre: true, conta: ofereceSempre } : {}), ...(!cron && !aprovador && (canal === "telegram" || canal === "whatsapp") ? { perguntado: null } : {}), criado: agora, expira: agora + validadeDo({ canal, cron, aprovador }), estado: "pendente", decidido: null });
   return { passa: false, nova: true, aprovacao: r };
 }
 
@@ -931,8 +937,8 @@ function perguntaEmTexto(a) {
   const ate = (ms) => new Date(ms).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", timeZone: fuso() });
   if (a.tool === "github__comando" && Number.isFinite(a.criado)) linhas.push(tx`Responda só sim ou não, até ${ate(a.criado + ESPERA_DO_HOOK_MS)}.`);
   else if (a.tipo === "review") linhas.push(tx("Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças. Vale por 7 dias."));
-  else if (a.sempre === true) linhas.push(tx('Responda sim, não ou "sempre deixar". Vale por 30 min.'));
-  else linhas.push(tx(a.envio && a.cron ? "Decida no painel, em Esperando você. Vale por 30 min." : "Responda sim ou não. Vale por 30 min."));
+  else if (a.sempre === true) linhas.push(tx`Responda sim, não ou "sempre deixar". Vale por ${minutosDoPedido(a)} min.`);
+  else linhas.push(a.envio && a.cron ? tx`Decida no painel, em Esperando você. Vale por ${minutosDoPedido(a)} min.` : tx`Responda sim ou não. Vale por ${minutosDoPedido(a)} min.`);
   return linhas.join("\n");
 }
 
@@ -952,7 +958,7 @@ function perguntaDoNavegador(a) {
   const acao = achado ? titulo.replace(achado[0], achado[1]) : titulo.replace(/^./, (c) => c.toLowerCase());
   const linhas = [tx`*Posso ${txFrase(acao)} no navegador?* Faço isso no computador do agente, não no seu celular.`];
   for (const [r, v] of a.detalhes ?? []) if (r === "Arquivos" || r === "Texto") linhas.push(`${txFrase(r)}: ${v}`);
-  linhas.push(tx("Responda sim ou não. Vale por 30 min."));
+  linhas.push(tx`Responda sim ou não. Vale por ${minutosDoPedido(a)} min.`);
   return linhas.join("\n");
 }
 

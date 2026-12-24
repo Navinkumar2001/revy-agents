@@ -431,6 +431,17 @@ test('mandar na main pelo cartão: dois toques, um envio, e a nota de que foi', 
   await foto(p, 'main-foi-1440'); assert.deepEqual(m.erros, []);
 });
 
+test('o cartão da PR diz quantos achados pequenos sobraram, antes do sim de mandar na main', sem, async (t) => {
+  const casa = await subir(t), m = { dados: soPronta({ sobras: { commit: 'abc', total: 2 } }) }, p = await pagina(t, casa, m);
+  const frase = p.locator('.ch-pede p', { hasText: 'Sobraram 2 achados pequenos da revisão' });
+  await frase.waitFor(); await p.waitForTimeout(PASSOU); await p.locator('.ch-pede [data-k=main]').click();
+  assert.equal(await p.locator('.ch-pede [data-k=main]').textContent(), 'Confirmar: mandar na main?'); assert.equal(await frase.count(), 1);
+  await foto(p, 'sobras-chat-1440');
+  Object.assign(m.dados.tarefas[0], { sobras: { commit: 'abc', total: 1 } }); await reler(p); await p.locator('.ch-pede p', { hasText: 'Sobrou 1 achado pequeno da revisão' }).waitFor();
+  Object.assign(m.dados.tarefas[0], { sobras: null }); await reler(p); await p.waitForFunction(() => !/achado pequeno/.test(document.querySelector('.ch-pede').textContent));
+  assert.deepEqual(naMain(m), []); assert.deepEqual(m.erros, []);
+});
+
 test('mandar na main pelo cartão: some no repo que não aceita, e já indo não deixa enviar de novo', sem, async (t) => {
   const casa = await subir(t), m = { dados: soPronta({ podeMandarNaMain: false }) }, p = await pagina(t, casa, m);
   assert.deepEqual(await botoes(p), ['Abrir a PR', 'Ver detalhes']);

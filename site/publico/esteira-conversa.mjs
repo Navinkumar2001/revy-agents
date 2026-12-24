@@ -117,6 +117,8 @@ export function designHtml(numero, versao) {
   return txHtml`<div class="es-mini"><div class="es-mini-tela"><iframe sandbox="allow-scripts" src="${url}" title="Miniatura da tela" referrerpolicy="no-referrer" tabindex="-1" aria-hidden="true" inert></iframe></div><a class="es-tela" href="${url}" target="_blank" rel="noopener noreferrer" aria-label="Abrir a tela (abre em outra aba)"><span>Abrir a tela</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M5.5 4H12v6.5"/></svg></a></div>`;
 }
 
+// Os achados pequenos que sobraram na PR pronta: a faixa do popup e o cartão do chat.
+export const fraseDasSobras = (n) => (n === 1 ? tx('Sobrou 1 achado pequeno da revisão') : tx`Sobraram ${n} achados pequenos da revisão`);
 // O resumo do relatório do Review ou da Segurança (`etapa`), com `graves` bloqueantes e `leves` observações.
 export function fraseDosAchados(etapa, graves = 0, leves = 0) {
   const seg = etapa === 'seguranca';

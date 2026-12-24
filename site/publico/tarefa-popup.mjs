@@ -12,7 +12,8 @@
 // O módulo põe o próprio CSS na página (a que já o cita não baixa de novo). Texto de card, arquivo ou modelo entra por textContent; a tela
 // do Designer fica num iframe isolado, como na conversa.
 import { comMarcas, locale, tx, txDado, txPergunta } from './idioma.mjs';
-import { fraseDosAchados, linhasDeAndamento, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, urlDoCommit } from './esteira-conversa.mjs';
+import { fraseDasSobras, fraseDosAchados, linhasDeAndamento, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, urlDoCommit } from './esteira-conversa.mjs';
+import { anelHtml } from './espera.mjs';
 import { tempoEmPalavras } from './passos-trilho.mjs';
 import { tecnicoLigado } from './preferencias.mjs';
 import { abrirMenu, chatDaTarefa, el, fecharMenu, icone, itensDaTarefa, itensDeModo, ler, mandar, menuAbertoEm, rosto } from './tarefa-acoes.mjs';
@@ -228,13 +229,15 @@ function numeros(c) {
 // O servidor marca a próxima parte como a da vez mesmo na fila ou parada; "agora" é só com alguém nela.
 const partesDaTarefa = (c) => (Array.isArray(c.entregas?.itens) ? c.entregas.itens.filter((i) => typeof i?.titulo === 'string').map((i) => (i.estado === 'fazendo' && c.estado !== 'fazendo' ? { ...i, estado: 'falta' } : i)) : []);
 const rodadas = (c) => ['qa', 'review', 'seguranca'].filter((e) => c.arquivos?.[e]).length;
+// Só com a PR pronta esperando o dono: a faixa do pé, e a Revisão como primeira aba.
+const temSobras = (c) => c.sobras?.total > 0 && ['pr', 'comentario'].includes(c.acao?.tipo);
 function pintarAbas(c) {
   partes.abas.hidden = !t.completa;
   if (!t.completa) { trocar(partes.abas, []); trocar(partes.aba, []); return; }
   const longa = c.acao?.tipo === 'responder' && !perguntaCurta(c.acao), decide = (c.discordancias?.length ?? 0) + (c.comentarios?.length ?? 0);
   const abas = [longa && ['duvida', tx('Dúvida'), c.acao.pergunta.perguntas.length > 1 ? c.acao.pergunta.perguntas.length : ''], ['plano', tx('Plano'), partesDaTarefa(c).length || ''], c.arquivos?.design && ['tela', tx('Tela'), ''], c.prints?.length > 0 && ['fotos', tx('Fotos'), c.prints.length],
     ['revisao', tx('Revisão'), decide || rodadas(c) || ''], ['arquivos', tx('Arquivos'), t.arquivos?.lista?.length || '']].filter(Boolean);
-  const primeira = longa ? 'duvida' : decide && ['decidir', 'comentario'].includes(c.acao?.tipo) ? 'revisao' : 'plano';
+  const primeira = longa ? 'duvida' : (decide && ['decidir', 'comentario'].includes(c.acao?.tipo)) || temSobras(c) ? 'revisao' : 'plano';
   // A aba pedida só vale enquanto existe: respondida a dúvida, volta a do que a tarefa espera agora.
   const aba = abas.some(([id]) => id === t.aba) ? t.aba : primeira, mudou = partes.aba.dataset.aba !== aba;
   trocar(partes.abas, abas.map(([id, nome, n]) => el('button', { role: 'tab', id: `tarefa-aba-${id}`, 'data-k': `aba-${id}`, 'aria-selected': String(id === aba), 'aria-controls': 'tarefa-aba', tabindex: id === aba ? '0' : '-1', on: { click: () => { t.aba = id; pintarAbas(t.c); } } }, nome, n !== '' && el('span', {}, String(n)))));
@@ -431,6 +434,26 @@ function acoesDoPe(c) {
   if (tipo === 'pr' || tipo === 'comentario') return [irAPr, campo(tx('Pedir ajuste'), 'ajuste'), main];
   return c.estado === 'feito' && pr ? [link(tx('Abrir a PR'), pr.url, { class: 'ta-bt', 'data-k': 'abrir-pr' })] : [];
 }
+// PR pronta com achado pequeno em aberto: o dono escolhe entre arrumar antes ou mandar assim. Enquanto o servidor não responde, o
+// botão tocado gira e os dois travam, até a releitura trazer a tarefa como ficou.
+function faixaDasSobras(c) {
+  const esperar = async (qual, fazer) => {
+    const esta = t; if (esta.indo || esta.enviando) return;
+    esta.indo = qual;
+    try { await fazer(); } finally { esta.indo = null; if (t === esta) pintarPe(); }
+  };
+  const gira = (b, qual) => {
+    if (t.indo) b.disabled = true;
+    if (t.indo !== qual) return b;
+    const anel = document.createElement('template'); anel.innerHTML = anelHtml(18);
+    b.setAttribute('aria-busy', 'true'); b.prepend(anel.content.firstElementChild);
+    return b;
+  };
+  const { commit, total } = c.sobras;
+  const arrumar = botao(tx('Arrumar antes'), () => esperar('arrumar', () => agir('arrumar', { commit })), { cheio: true, k: 'arrumar' });
+  const assim = c.podeMandarNaMain && botaoConfirmado(tx('Mandar assim'), tx('Confirmar: mandar na main?'), () => esperar('main', () => agir('main')));
+  return el('div', { class: 'ta-sobra' }, rosto('reviewer', 52), el('b', {}, fraseDasSobras(total)), el('div', {}, gira(arrumar, 'arrumar'), assim && gira(assim, 'main')));
+}
 // O deploy que espera sem hora marcada (ops/operacao/estado-do-deploy.mjs).
 function notaDaEspera(fase) {
   if (fase === 'esperando-testes') return tx('Sobe sozinho quando os testes passarem.');
@@ -460,7 +483,15 @@ function pintarPe() {
     trocar(partes.pe, [erro, area, el('div', { class: 'ta-acoes' }, botao(qual.enviar, enviar, { cheio: true, k: 'enviar', desligado: !escrito(t.campo).trim() }), botao(tx('Voltar'), voltar))]);
     return;
   }
-  const f = falar(c), noChat = f && (f.href ? el('a', { class: 'ta-bt quieto', 'data-k': 'falar', href: f.href }, icone('fala'), tx('Falar no chat')) : botao(tx('Falar no chat'), f.fazer, { k: 'falar', icone: 'fala' }));
+  const f = falar(c);
+  if (temSobras(c)) {
+    const pr = prDaTarefa(c.pr);
+    const atalhos = [pr && link(tx('Abrir a PR'), pr.url, { 'data-k': 'abrir-pr' }), el('button', { class: 'ta-link', 'data-k': 'campo-ajuste', disabled: t.enviando, on: { click: () => abrirCampo('ajuste') } }, tx('Pedir ajuste')),
+      f && (f.href ? el('a', { class: 'ta-link', 'data-k': 'falar', href: f.href }, tx('Falar no chat')) : el('button', { class: 'ta-link', 'data-k': 'falar', on: { click: f.fazer } }, tx('Falar no chat')))];
+    trocar(partes.pe, [erro, notas, faixaDasSobras(c), c.esperaAoVivo && el('div', { class: 'ta-acoes' }, botao(tx('Publicar agora'), () => agir('publicar'))), el('div', { class: 'ta-atalhos' }, atalhos)]);
+    return;
+  }
+  const noChat = f && (f.href ? el('a', { class: 'ta-bt quieto', 'data-k': 'falar', href: f.href }, icone('fala'), tx('Falar no chat')) : botao(tx('Falar no chat'), f.fazer, { k: 'falar', icone: 'fala' }));
   const lista = [acoesDoPe(c), c.esperaAoVivo && botao(tx('Publicar agora'), () => agir('publicar')), noChat].flat(Infinity).filter(Boolean);
   trocar(partes.pe, [erro, notas, lista.length > 0 && el('div', { class: 'ta-acoes' }, lista)]);
   partes.pe.hidden = !partes.pe.childElementCount;

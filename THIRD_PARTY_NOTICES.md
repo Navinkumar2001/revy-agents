@@ -16,6 +16,7 @@ keeps its own license. Checked on December 22, 2026, against the license files o
 | [Manrope](https://github.com/googlefonts/manrope) | `site/publico/fonts/manrope.ttf` | SIL OFL 1.1, `OFL.txt` beside it |
 | [Sora](https://github.com/sora-xor/sora-font) | `site/publico/fonts/sora.ttf` | SIL OFL 1.1, `OFL-sora.txt` |
 | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | `site/publico/fonts/jetbrains-mono.ttf` | SIL OFL 1.1, `OFL-jetbrains-mono.txt` |
+| [Inter](https://github.com/rsms/inter), [Geist](https://github.com/vercel/geist-font), [Figtree](https://github.com/erikdkennedy/figtree), [Instrument Sans](https://github.com/Instrument/instrument-sans), [Source Serif 4](https://github.com/adobe-fonts/source-serif) | `vendor/esteira/fontes` | SIL OFL 1.1, `<name>.LICENSE` beside each |
 | [Superpowers](https://github.com/obra/superpowers) | `vendor/superpowers` | MIT, `LICENSE` in the folder |
 | [Matt Pocock's skills](https://github.com/mattpocock/skills) | `vendor/esteira/skills` | MIT, `LICENSE` in each folder |
 | [Ponytail](https://github.com/DietrichGebert/ponytail) | `vendor/esteira/skills/ponytail`, `ponytail-review` | MIT, `LICENSE` in each folder |
