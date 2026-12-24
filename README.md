@@ -4,7 +4,7 @@
 </h1>
 
 <p align="center">
-  <strong>A software factory, a team of agents for your company and an assistant for your day.</strong><br>
+  <strong>An assistant for your day, a team of agents for your company and a software factory.</strong><br>
   Open source, on your own computer, and simple enough to use without a manual.
 </p>
 
@@ -28,23 +28,6 @@
 > On Docker, the agents have a shell and it doesn't ask. Your “yes” covers the apps you connect, not commands inside the
 > container. [What a command can reach](#security), and how to turn it off.
 
-## Your software factory
-
-Ask for a feature the way you would ask a person. A team of agents takes it from the request to a pull request in your repository:
-
-1. The **PM** understands the request, asks what is missing and writes a plan. You approve it.
-2. The **Designer** draws the screen, when there is one, and the **Dev** writes the code and the tests.
-3. The **Reviewer** reads the change and checks its security. The **QA** uses it like a person would. What fails goes back to the Dev.
-4. The PR waits for you. You decide what goes to main.
-
-<p align="center">
-  <img src="docs/midia/software-factory.gif" alt="Four requests in the chat, the plan to approve, the board with one column per agent and the finished pull request" width="900"><br>
-  <sub>A real run in a sample shop. The waits are sped up.</sub>
-</p>
-
-Send as many tasks as you like: they line up, and the board shows who has each one. Ask in the chat why one is taking long, and
-the Developer looks it up and answers. It works in any repository you connect, and on the Claude plan you already pay for.
-
 ## What works
 
 - **Simple to use.** You talk to it. Creating an agent is choosing a template or describing the job, and the screens show one
@@ -64,6 +47,23 @@ the Developer looks it up and answers. It works in any repository you connect, a
 - **A spending limit.** Calls per turn, and money per person per day.
 
 The dashboard and the agents speak English and Portuguese.
+
+## Your software factory
+
+Ask for a feature the way you would ask a person. A team of agents takes it from the request to a pull request in your repository:
+
+1. The **PM** understands the request, asks what is missing and writes a plan. You approve it.
+2. The **Designer** draws the screen, when there is one, and the **Dev** writes the code and the tests.
+3. The **Reviewer** reads the change and checks its security. The **QA** uses it like a person would. What fails goes back to the Dev.
+4. The PR waits for you. You decide what goes to main.
+
+<p align="center">
+  <img src="docs/midia/software-factory.gif" alt="Four requests in the chat, the plan to approve, the board with one column per agent and the finished pull request" width="900"><br>
+  <sub>A real run in a sample shop. The waits are sped up.</sub>
+</p>
+
+Send as many tasks as you like: they line up, and the board shows who has each one. Ask in the chat why one is taking long, and
+the Developer looks it up and answers. It works in any repository you connect, and on the Claude plan you already pay for.
 
 ## Install
 

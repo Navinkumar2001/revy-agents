@@ -162,6 +162,19 @@ $("pessoas").append(...PESSOAS.map((p) => { const b = el("button", "", `<b>${p.n
   // O quadro é uma figura: o botão da coluna "com você" não clica.
   $("colunas").innerHTML = QUADRO.map((q) => `<div><p><img src="${ASSETS}time/${q.quem}-rosto.webp" alt="" loading="lazy" width="160" height="160"><b>${q.papel}</b></p><div><b>${q.tarefa}</b><span>${q.onde}</span>${q.botao ? `<u>${q.botao}</u>` : `<i style="--feito:${q.feito}"></i>`}</div></div>`).join("");
 }
+/* ---- A gravação da fábrica: anda sozinha quando aparece, como uma animação ---- */
+{
+  const v = $("filme"), caps = [...$("capitulos").children], ini = caps.map((b) => Number(b.dataset.t));
+  const marcar = () => { const n = ini.findLastIndex((s) => v.currentTime >= s - .05); caps.forEach((b, i) => b.setAttribute("aria-pressed", String(i === n))); };
+  marcar(); v.addEventListener("timeupdate", marcar); v.addEventListener("seeked", marcar);
+  let carregado, parado = calmo;
+  // Baixa inteiro antes de tocar: assim dá para pular de etapa em qualquer servidor.
+  const carregar = () => carregado ??= fetch(v.getAttribute("src")).then((r) => { if (!r.ok) throw r.status; return r.blob(); }).then((b) => new Promise((ok) => { v.addEventListener("loadedmetadata", ok, { once: true }); v.src = URL.createObjectURL(b); v.load(); })).catch(() => {});
+  const tocarFilme = () => v.play().catch(() => {});
+  caps.forEach((b, i) => b.addEventListener("click", async () => { await carregar(); v.currentTime = ini[i]; marcar(); if (!calmo) { parado = false; tocarFilme(); } }));
+  v.addEventListener("click", async () => { await carregar(); parado = !v.paused; if (parado) v.pause(); else tocarFilme(); });
+  let aparece; new IntersectionObserver(async (e) => { aparece = e.at(-1).isIntersecting; if (!aparece) return v.pause(); if (parado) return; await carregar(); if (aparece && !parado) tocarFilme(); }, { threshold: .3 }).observe(v);
+}
 /* ---- Comparar ---- */
 function comparar(id) {
   const r = RIVAIS[id]; for (const b of $("rivais").children) b.setAttribute("aria-pressed", String(b.dataset.id === id));

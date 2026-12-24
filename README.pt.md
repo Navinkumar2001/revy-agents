@@ -4,7 +4,7 @@
 </h1>
 
 <p align="center">
-  <strong>Uma software factory, um time de agentes para a sua empresa e um assistente para o seu dia.</strong><br>
+  <strong>Um assistente para o seu dia, um time de agentes para a sua empresa e uma software factory.</strong><br>
   Código aberto, no seu computador, e simples de usar sem manual.
 </p>
 
@@ -28,25 +28,6 @@
 > No Docker, os agentes têm um terminal, e ele não pergunta. O seu “sim” vale para os apps que você conecta, não para comandos
 > dentro do container. [O que um comando alcança](#segurança), e como desligar.
 
-## A sua software factory
-
-Uma fábrica de software feita de agentes. Peça uma mudança como pediria a uma pessoa, e o time leva do pedido até a pull request no
-seu repositório:
-
-1. O **PM** entende o pedido, pergunta o que falta e escreve um plano. Você aprova.
-2. O **Designer** desenha a tela, quando tem uma, e o **Dev** escreve o código e os testes.
-3. O **Reviewer** lê a mudança e confere a segurança. O **QA** usa como uma pessoa usaria. O que falha volta para o Dev.
-4. A PR espera você. Quem decide o que vai para a main é você.
-
-<p align="center">
-  <img src="docs/midia/software-factory.gif" alt="Quatro pedidos no chat, o plano para aprovar, o quadro com uma coluna por agente e a pull request pronta" width="900"><br>
-  <sub>Uma rodada de verdade, numa loja de exemplo. As esperas estão aceleradas.</sub>
-</p>
-
-Mande quantas tarefas quiser: elas entram na fila, e o quadro mostra com quem está cada uma. Pergunte no chat por que uma está
-demorando, e o Desenvolvedor consulta e responde. Funciona em qualquer repositório que você conectar, com o plano do Claude que
-você já paga.
-
 ## O que já funciona
 
 - **Simples de usar.** É só conversar. Criar um agente é escolher um modelo ou descrever o trabalho, e as telas mostram uma coisa
@@ -66,6 +47,25 @@ você já paga.
 - **Limite de gasto.** Chamadas por vez, e dinheiro por pessoa por dia.
 
 O painel e os agentes falam português e inglês.
+
+## A sua software factory
+
+Uma fábrica de software feita de agentes. Peça uma mudança como pediria a uma pessoa, e o time leva do pedido até a pull request no
+seu repositório:
+
+1. O **PM** entende o pedido, pergunta o que falta e escreve um plano. Você aprova.
+2. O **Designer** desenha a tela, quando tem uma, e o **Dev** escreve o código e os testes.
+3. O **Reviewer** lê a mudança e confere a segurança. O **QA** usa como uma pessoa usaria. O que falha volta para o Dev.
+4. A PR espera você. Quem decide o que vai para a main é você.
+
+<p align="center">
+  <img src="docs/midia/software-factory.gif" alt="Quatro pedidos no chat, o plano para aprovar, o quadro com uma coluna por agente e a pull request pronta" width="900"><br>
+  <sub>Uma rodada de verdade, numa loja de exemplo. As esperas estão aceleradas.</sub>
+</p>
+
+Mande quantas tarefas quiser: elas entram na fila, e o quadro mostra com quem está cada uma. Pergunte no chat por que uma está
+demorando, e o Desenvolvedor consulta e responde. Funciona em qualquer repositório que você conectar, com o plano do Claude que
+você já paga.
 
 ## Instalar
 
