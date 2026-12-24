@@ -13,7 +13,7 @@
   &nbsp; · &nbsp;
   <a href="#experimentar-com-dados-inventados">Ver a demo</a>
   &nbsp; · &nbsp;
-  <a href="https://revy-agents.g-cherubini.workers.dev">Site</a>
+  <a href="https://revyapp.com.br">Site</a>
   &nbsp; · &nbsp;
   <a href="https://github.com/gacherubini/revy-agents/discussions">Discussões</a>
   &nbsp; · &nbsp;

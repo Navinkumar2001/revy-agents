@@ -61,7 +61,7 @@ What you already sent to an outside service has to be deleted there.
 
 ## The website
 
-The [website](https://revy-agents.g-cherubini.workers.dev) sets no cookies and has no analytics. It is hosted by Cloudflare, and
+The [website](https://revyapp.com.br) sets no cookies and has no analytics. It is hosted by Cloudflare, and
 the downloads by GitHub; both process your IP address to deliver the page or the file.
 
 ## Changes and questions

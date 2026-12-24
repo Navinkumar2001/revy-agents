@@ -140,7 +140,7 @@ test('o que se publica: sem registro, sem rota, com a cara e o cliente do painel
 
 test('os links que o Google mostra: o site e a política de privacidade, na língua de quem chega', async () => {
   const vai = async (caminho, lingua) => { const r = await atender(new Request(`${ENTRAR}${caminho}`, { headers: { 'accept-language': lingua } })); return `${r.status} ${r.headers.get('location')}`; };
-  assert.match(await vai('/', 'pt-BR'), /^302 https:\/\/.*\.dev\/$/); assert.match(await vai('/', 'en-US'), /^302 https:\/\/.*\.dev\/en\/$/);
+  assert.match(await vai('/', 'pt-BR'), /^302 https:\/\/revyapp\.com\.br\/$/); assert.match(await vai('/', 'en-US'), /^302 https:\/\/revyapp\.com\.br\/en\/$/);
   assert.match(await vai('/privacidade', 'pt-BR'), /PRIVACY\.pt\.md$/); assert.match(await vai('/privacidade', 'en-US'), /PRIVACY\.md$/);
   assert.equal((await atender(new Request(`${ENTRAR}/privacidade`, { method: 'POST' }))).status, 404);
 });

@@ -61,7 +61,7 @@ O que você já mandou para um serviço de fora precisa ser apagado lá.
 
 ## O site
 
-O [site](https://revy-agents.g-cherubini.workers.dev) não grava cookies e não tem análise de uso. Ele fica na Cloudflare, e os
+O [site](https://revyapp.com.br) não grava cookies e não tem análise de uso. Ele fica na Cloudflare, e os
 downloads no GitHub; os dois processam o seu endereço IP para entregar a página ou o arquivo.
 
 ## Mudanças e dúvidas

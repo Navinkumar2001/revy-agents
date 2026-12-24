@@ -1,8 +1,8 @@
-// Só a pasta public/ vai para o ar: npx wrangler deploy (rodar dentro de landing/)
+// O endereço antigo do site, que leva para https://revyapp.com.br. O site é publicado pelo Pages (ver README.md).
 {
   "name": "revy-agents",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "preview_urls": false,
-  "assets": { "directory": "./public" }
+  "assets": { "directory": "./endereco-antigo" }
 }
