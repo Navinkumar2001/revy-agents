@@ -1,7 +1,8 @@
 # Monta o app de desktop para Windows e Mac e publica os dois no mesmo release de gacherubini/revy-releases.
 #
 # Dispara com uma tag desktop-v<versão> (a mesma do desktop/package.json) ou à mão (Actions > desktop-release > Run
-# workflow, com a versão que está no package.json do ramo escolhido).
+# workflow, com a versão que está no package.json do ramo escolhido). À mão, só monta e guarda os instaladores na rodada; para
+# publicar, marque "publicar".
 #
 # O release nasce rascunho e só vira publicado depois que Windows e Mac terminaram e todos os arquivos subiram: o app
 # instalado nunca vê um release meio feito (latest.yml sem o latest-mac.yml, ou o contrário).
@@ -13,6 +14,11 @@ on:
   push:
     tags: ["desktop-v*"]
   workflow_dispatch:
+    inputs:
+      publicar:
+        description: Publicar o release (desligado, só monta os instaladores)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -118,6 +124,7 @@ jobs:
 
   publicar:
     needs: [versao, windows, mac]
+    if: github.ref_type == 'tag' || inputs.publicar
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
