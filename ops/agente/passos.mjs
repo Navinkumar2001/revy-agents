@@ -68,6 +68,8 @@ const ROTULOS = [
   [/^agents_wait$/, "Esperando as partes"],
   [/browser|playwright/i, "Usando o navegador"],
 ];
+// As frases acima, sem repetir: a lista fechada do registro de respostas (ops/observabilidade/turnos.mjs).
+export const ROTULOS_DAS_TOOLS = [...new Set(ROTULOS.map(([, rotulo]) => rotulo))];
 
 // "Anotei: <texto>": a primeira linha que a tool `aprender` devolve quando gravou. O painel mostra isso na mensagem; vem do dado da
 // ferramenta, não do que o modelo escreve. Recusa e repetição não começam assim.
@@ -92,7 +94,9 @@ export function rotuloDaTool(nome) {
   return "Trabalhando";
 }
 
-const arquivoDe = (estado, sessao) => join(estado, "passos", `${String(sessao).replace(/[^\w-]/g, "_").slice(0, 80)}.jsonl`);
+// O nome do arquivo de passos de uma sessão, sem a extensão: também a coluna `sessao` do registro de respostas.
+export const nomeDoArquivo = (sessao) => String(sessao).replace(/[^\w-]/g, "_").slice(0, 80);
+const arquivoDe = (estado, sessao) => join(estado, "passos", `${nomeDoArquivo(sessao)}.jsonl`);
 // O texto que o Claude Code ainda está escrevendo (evento `parcial`, sempre o acumulado inteiro): só o último fica, num
 // arquivo ao lado, para o .jsonl não crescer a cada pedaço. Qualquer outro evento o apaga; as leituras o põem no fim.
 const parcialDe = (estado, sessao) => arquivoDe(estado, sessao).replace(/\.jsonl$/, ".parcial.json");
