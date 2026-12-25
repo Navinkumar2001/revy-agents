@@ -31,6 +31,14 @@ test('formatos: tempo, milhares e dinheiro em pt-BR', () => {
   assert.equal(dinheiro(0.25), 'US$ 0,25');
 });
 
+test('montarTrace: o nome cru da ferramenta só com os detalhes técnicos ligados, no rótulo, no detalhe e na busca', () => {
+  const passos = [{ rotulo: 'Trabalhando', detalhe: 'mcp__lojinha__empacotar_pedido · pedido 12', ms: 1300, ok: true, ini: 100 }, { rotulo: 'Usando CarimbarNota', ms: 900, ok: false, ini: 1500 }, { rotulo: 'Lendo arquivos', detalhe: '/home/deploy/loja/a.md', ms: 20, ok: true, ini: 2500 }];
+  const ver = (t) => t.linhas.map((l) => [l.rotulo, l.detalhe]), sem = montarTrace({ passos });
+  assert.deepEqual(ver(sem), [['Trabalhando', ''], ['Trabalhando', ''], ['Lendo arquivos', 'loja/a.md']]);
+  assert.equal(filtrar(sem.linhas, 'lojinha').length, 0);
+  assert.deepEqual(ver(montarTrace({ passos }, { tecnico: true })), [['Trabalhando', 'mcp__lojinha__empacotar_pedido · pedido 12'], ['Usando CarimbarNota', ''], ['Lendo arquivos', '/home/deploy/loja/a.md']]);
+});
+
 test('régua: passo redondo com no máximo 5 intervalos', () => {
   assert.deepEqual(marcas(36_400).map(m => m.texto), ['0s', '10s', '20s', '30s']);
   assert.deepEqual(marcas(4000).map(m => m.ms), [0, 1000, 2000, 3000, 4000]);

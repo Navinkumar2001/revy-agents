@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { abrir, CHROME, EVENTO, itemNaFila, lerRotina, LOG_EVENTO, MOD_EVENTO, PR, semRolagem } from './rotinas-navegador.mjs';
 import { filaEmMemoria } from '../../ops/rotinas/fila.mjs';
+import { versaoDaRotina } from '../../ops/aprovacao/rotinas.mjs';
 import { AGORA, CRONS, CRONS_RICAS } from './rotinas-fixture.mjs';
 
 const opcoes = { skip: !CHROME, timeout: 60000 };
@@ -155,6 +156,14 @@ test('Detalhes: de quem é, para onde vai e as ações; Apagar pede confirmaçã
   await p.locator('#lista').waitFor({ state: 'visible' });
   assert.equal(lerRotina(raiz, 'r1'), undefined);
   assert.equal(await p.locator('.rt-cartao[data-rotina=r1]').count(), 0);
+});
+
+test('Detalhes: a ação sai em palavras, também a da ferramenta que o painel não conhece', opcoes, async (t) => {
+  const base = { id: 'embalar', pessoa: 'ana', nome: 'Embalar', horario: '0 9 * * 1-5', pedido: 'embala os pedidos', enviaPara: ['rotinas'] };
+  const { p } = await pagina(t, 'embalar', { crons: [{ ...base, versao: versaoDaRotina(base), acoes: ['composio__GMAIL_SEND_EMAIL', 'lojinha__empacotar_pedido'] }] });
+  await p.click('#detalhes-abrir');
+  assert.deepEqual(await p.locator('#detalhes li b').allTextContents(), ['Mandar um e-mail pelo Gmail', 'Empacotar pedido no lojinha']);
+  assert.doesNotMatch(await p.locator('#detalhes').textContent(), /__|GMAIL_/);
 });
 
 test('390 px: a página cabe na tela, com e sem a barra de salvar', opcoes, async (t) => {

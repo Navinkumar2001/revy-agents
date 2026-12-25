@@ -1,6 +1,8 @@
 // Tela Rotinas: o calendário (Dia, Semana ou Mês) com o rosto de quem faz cada uma, e a página de uma rotina (?id=), no mesmo
 // desenho de Novo agente. Só o dono chega aqui. O DOM sai de createElement/textContent: nada que venha do servidor vira HTML.
-import { tx } from './idioma.mjs';
+import { tx, txDado } from './idioma.mjs';
+import { maiuscula } from './chat-forma.mjs';
+import { tecnicoLigado } from './preferencias.mjs';
 import { lerJson } from './resposta.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import { ocupar } from '/espera.mjs';
@@ -416,7 +418,7 @@ function desenharDetalhes() {
     const l = elemento('ul');
     l.append(...d.acoes.map((a) => {
       const li = elemento('li'), regra = a.sim === 'nao' ? tx('passa direto') : a.sim === 'liberada' ? tx('passa sem "sim" para quem já recebeu; destinatário novo pergunta') : tx`pede "sim" a cada vez (${Math.min(a.aprovadas, 5)} de 5 aprovadas)`;
-      li.append(elemento('code', a.tool), elemento('span', regra));
+      li.append(tecnicoLigado() ? elemento('code', a.tool) : elemento('b', maiuscula(txDado(a.frase))), elemento('span', regra));
       if (a.destinatarios.length) li.append(elemento('span', tx`Já recebeu: ${a.destinatarios.join(', ')}`));
       return li;
     }));

@@ -65,6 +65,10 @@ test('frase viva: passo rodando com o detalhe, escrevendo, fala atual, passo que
   assert.deepEqual(fraseViva([{ rotulo: 'Rodando um comando', detalhe: 'for f in a.test.mjs b.test.mjs; do node --test $f 2>&1 | tail -3; done' }]), { frase: 'Rodando testes…', detalhe: '2 arquivos', gente: true });
   assert.deepEqual(fraseViva([{ rotulo: 'Rodando: git status' }]), { frase: 'Conferindo o que mudou…', detalhe: '', gente: true });
   assert.deepEqual(fraseViva([{ rotulo: 'Rodando um comando', detalhe: 'openclaw status 2>&1 | head -60' }]), { frase: 'Rodando um comando…', detalhe: 'openclaw status' });
+  const inventada = [{ rotulo: 'Trabalhando', detalhe: 'mcp__lojinha__empacotar_pedido · pedido 12' }];
+  assert.deepEqual(fraseViva(inventada), { frase: 'Trabalhando…', detalhe: '' }, 'o nome cru da ferramenta não aparece nem enquanto ela roda');
+  assert.deepEqual(fraseViva(inventada, { tecnico: true }), { frase: 'Trabalhando…', detalhe: 'mcp__lojinha__empacotar_pedido · pedido 12' });
+  assert.deepEqual(fraseViva([{ rotulo: 'Usando CarimbarNota' }]), { frase: 'Trabalhando…', detalhe: '' }, 'nem o do rótulo antigo');
   assert.equal(fraseViva([P('Lendo arquivos')], { parcial: 'Pronto' }).frase, 'Escrevendo a resposta…');
   assert.equal(fraseViva([P('Lendo arquivos'), F('Revisando o código.')]).frase, 'Revisando o código…');
   assert.equal(fraseViva([P('Rodando um comando', false)]).frase, 'Um passo falhou; vendo o que fazer…');

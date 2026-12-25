@@ -1,11 +1,12 @@
-import { locale, tx } from './idioma.mjs';
+import { locale, tx, txDado } from './idioma.mjs';
+import { tecnicoLigado } from './preferencias.mjs';
 import { lerJson } from './resposta.mjs';
 import { atividadePara, errosPara, rotinasDoAgente } from './vista.mjs';
 import { iconeFonte, marcaFonte } from './galaxia.mjs';
 import { criarMapa, VISTAS } from './mapa.mjs';
 import { chipDoModelo, dolar, nomeDoModelo } from './modelos-ui.js';
-import { criarLigarApp } from './ligar-app.mjs';
 import { paraEditar } from './numeros.mjs';
+import { criarLigarApp } from './ligar-app.mjs';
 import { criarContasDoApp } from './contas-app.mjs';
 import { avatarHtml, ajustarAvatares } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
@@ -143,7 +144,7 @@ function oQueFaz(item) {
     if(j.projeto)partes.push(elemento('h4',tx('Projeto')),elemento('p',j.projeto));
     partes.push(elemento('h4',tx('Ações com efeito')));
     if(!j.acoes.length)partes.push(elemento('p',tx('Nenhuma: só lê e responde. Qualquer ação fica de fora e vira "quer liberar?".')));
-    else {const ul=elemento('ul');for(const a of j.acoes){const li=elemento('li');li.append(elemento('code',a.tool),' ',elemento('span',SIM_DA_ACAO[a.sim]??tx`pede "sim" a cada vez (${Math.min(a.aprovadas,5)} de 5 aprovadas)`));if(a.destinatarios?.length)li.append(elemento('span',tx(' · já recebeu: ')+a.destinatarios.join(', ')));ul.append(li);}partes.push(ul);}
+    else {const ul=elemento('ul');for(const a of j.acoes){const li=elemento('li');li.append(tecnicoLigado()?elemento('code',a.tool):elemento('b',frase(txDado(a.frase))),' ',elemento('span',SIM_DA_ACAO[a.sim]??tx`pede "sim" a cada vez (${Math.min(a.aprovadas,5)} de 5 aprovadas)`));if(a.destinatarios?.length)li.append(elemento('span',tx(' · já recebeu: ')+a.destinatarios.join(', ')));ul.append(li);}partes.push(ul);}
     if(j.versaoMudou)partes.push(elemento('p',tx('O horário ou o pedido mudou depois da aprovação: as ações ficam puladas até um novo "sim".'),'aviso'));
     caixa.replaceChildren(...partes);
   }).catch(e=>caixa.replaceChildren(elemento('p',e.message||tx('Não foi possível ler a rotina.'))));
@@ -154,9 +155,9 @@ function liberarNaRotina(item) {
   const caixa=elemento('div',undefined,'liberar'),msg=elemento('p',undefined,'remover-erro');msg.setAttribute('role','alert');
   caixa.append(elemento('p',tx('Estas ações já tiveram cinco execuções aprovadas. Liberadas, rodam sem pedir "sim".')));
   for(const tool of item.liberar) {
-    const b=elemento('button',tx('Liberar ')+tool,'acao');b.type='button';
+    const nome=tecnicoLigado()?tool:txDado(item.liberarFrases[tool]),b=elemento('button',tx('Liberar ')+nome,'acao');b.type='button';
     b.onclick=()=>{
-      if(!b.dataset.confirmar){b.dataset.confirmar='1';b.textContent=tx('Confirmar: ')+tool+tx(' sem "sim"');b.classList.add('pri');return;}
+      if(!b.dataset.confirmar){b.dataset.confirmar='1';b.textContent=tx('Confirmar: ')+nome+tx(' sem "sim"');b.classList.add('pri');return;}
       msg.textContent='';
       ocupar(b,tx('Liberando…'),async()=>{
         try{await api('/api/rotinas/liberar',{id:item.id,tool});await atualizar();}

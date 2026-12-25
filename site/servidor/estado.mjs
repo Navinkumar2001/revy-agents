@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { casa, descreverHorario, HORARIO_PERSONALIZADO, ultimaRodada, validarHorario } from '../../ops/aprovacao/crons.mjs';
 import { prontasParaLiberar } from '../../ops/aprovacao/rotinas.mjs';
+import { fraseDaTool } from '../../ops/aprovacao/aprovacao.mjs';
 import { verificar } from '../../ops/operacao/vigia.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { CONTA as CONTA_ZAP, lerSituacoes } from '../../ops/conexoes/whatsapp-pessoal/comum.mjs';
@@ -146,6 +147,7 @@ function projetarCron(cron, agora, atividade) {
     : [];
   // O nome é o único texto livre do cron que chega à tela; o pedido e os destinos não saem daqui.
   const nome = typeof cron.nome === 'string' ? cron.nome.trim() : '';
+  const liberar = prontasParaLiberar(cron);
   return {
     id: cron.id,
     pessoa: cron.pessoa,
@@ -159,7 +161,8 @@ function projetarCron(cron, agora, atividade) {
     ultima: ultima?.quando ?? null,
     resultado: resultadoDaExecucao(ultimaExecucao),
     // Ações arriscadas com cinco execuções aprovadas: o dono pode tirar o "sim" pelo painel.
-    liberar: prontasParaLiberar(cron),
+    liberar,
+    ...(liberar.length && { liberarFrases: Object.fromEntries(liberar.map((tool) => [tool, fraseDaTool(tool)])) }),
   };
 }
 
