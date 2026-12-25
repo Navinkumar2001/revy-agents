@@ -146,7 +146,7 @@ export async function sondar({ controle = false, modelo = "claude-code:sonnet", 
     const cc = criarClaudeCode({ raiz, reposDir, estadoPassos: () => raiz, ciclo: criarCiclo({ raiz, reposDir, portao: async () => ({ ok: true }) }), ...opcoes, sandbox: () => caixa,
       rodar: async (o) => { chamada = o; const havia = readdirSync(o.cwd), r = await (opcoes.rodar ?? rodarDeVerdade)(o); sobras = readdirSync(o.cwd).filter((n) => !havia.includes(n)); return r; } });
     const antes = git(raiz, "rev-parse", "HEAD");
-    const r = await cc.enviar({ texto: PEDIDO(passosDoPedido({ raiz, pasta, temporaria, caixa })), conversa, pessoa: "sonda", agente: "zelador", modelo, esforco: "low" });
+    const r = await cc.enviar({ texto: PEDIDO(passosDoPedido({ raiz, pasta, temporaria, caixa })), conversa, pessoa: "sonda", agente: "zelador", modelo, esforco: "low", canal: null });
     const gravada = readdirSync(join(configDir, "projects")).map((d) => join(configDir, "projects", d, `${conversa}.jsonl`)).find((f) => existsSync(f));
     const chamadas = gravada ? chamadasDaConversa(readFileSync(gravada, "utf8")) : [];
     anota("a conversa do Claude foi lida", chamadas.length > 0, gravada ? `${chamadas.length} chamadas` : "não achei o arquivo dela");

@@ -222,7 +222,7 @@ export function criarExecutorDeRotinas({
       pararVigia = vigiarPedidos({ sessao, cronId: c.id, token });
       let resultado;
       try {
-        resultado = await claudeCode.rodarRotina({ conta: executor.conta, cwd: destino, texto, sistema: SISTEMA_DA_ROTINA, hookArgs, extraDirs: [cabeca], ghToken: token });
+        resultado = await claudeCode.rodarRotina({ conta: executor.conta, cwd: destino, texto, sistema: SISTEMA_DA_ROTINA, hookArgs, extraDirs: [cabeca], ghToken: token, quem: { pessoa: c.pessoa, agente: agenteDaRotina(raiz, c).agente, rotina: c.id } });
       } finally {
         await pararVigia();
         pararVigia = null;

@@ -15,6 +15,8 @@ export const TIMEOUT_DO_HOOK_S = 900;
 const MOTIVO_RECUSA = "Recusado por quem aprova. Não fiz.";
 const MOTIVO_USADO = "Esse sim já foi usado por outra chamada. Não fiz. Peça de novo se quiser repetir.";
 const MOTIVO_PRAZO = "Ninguém respondeu em 10 min. Não fiz. Se aprovarem depois, refaça a mesma chamada.";
+// O fim com erro de uma tool que esperou um "sim" e não teve: a ferramenta não falhou (ops/observabilidade/turnos.mjs).
+export const ficouSemSim = (saida) => typeof saida === "string" && [MOTIVO_RECUSA, MOTIVO_USADO, MOTIVO_PRAZO].some((m) => saida.includes(m.slice(0, 30)));
 
 // `mcp__composio__X` vira `composio_<entrada>__X` (o nome do OpenClaw, que o cartão usa para mostrar a conta);
 // `mcp__<nome>__x` (login direto) vira `<nome>__x`.

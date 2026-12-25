@@ -16,6 +16,8 @@ import { configuracaoRestrita } from "../claude-code/permissoes.mjs";
 import { lerContas, prepararPasta, prepararPastaDoOpencode } from "../claude-code/contas.mjs";
 import { urlDoBanco } from "../comum/banco.mjs";
 import { lerCliente, moduloLigado } from "../comum/cliente.mjs";
+import { criarTurnoDoClaude } from "../observabilidade/turnos-do-claude.mjs";
+import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { CONTA_DA_PROSPECCAO, pastaDaProspeccao } from "./config.mjs";
 import { configMcp } from "./mcp.mjs";
 import { montarPromptDasRespostas, prepararRespostas } from "./prompt.mjs";
@@ -65,25 +67,38 @@ export function criarExecutor({
     return { provedor: { ...base, chave }, configDir: pastaDoProvedor(), nome: registro.nome };
   }
 
+  // A linha da tela Monitor: ninguém pediu esta resposta na conversa, então `sistema`, na conta do dono.
+  function turnoDaRodada(agente, sessao) {
+    let pessoa = null, modelo = null;
+    try { pessoa = Object.entries(lerPessoas(raiz)).find(([, p]) => p?.dono === true)?.[0]; modelo = lerAgentes(raiz)[agente]?.prospeccao?.modelo; } catch { /* sem dono, sem linha */ }
+    const turno = criarTurnoDoClaude({ raiz, base: { pessoa, agente, canal: "sistema", modelo, sessao } });
+    turno.abrir();
+    return turno;
+  }
+
   async function executar({ id, agente, lote, token }, soltar) {
     let estado = "falhou", motivo = "erro-interno";
     const parar = new AbortController();
     controles.add(parar);
+    const sessao = randomUUID(), turno = turnoDaRodada(agente, sessao);
     try {
       const { provedor, configDir, nome } = motorDoAgente(agente);
       const tools = nomesDasTools("respostas");
       const dados = await prepararRespostas({ banco, agente, lote, cobranca: lerAgentes(raiz)[agente]?.prospeccao?.cobranca ?? null });
       const { sistema, texto } = montarPromptDasRespostas({ nome, lote, ...dados });
       const r = await rodar({
-        bin, binArgs, cwd: pastaDaRodada(agente, id), texto, sessao: randomUUID(), primeira: true, restrito: true, tools,
+        bin, binArgs, cwd: pastaDaRodada(agente, id), texto, sessao, aoEvento: turno.evento, primeira: true, restrito: true, tools,
         settings: configuracaoRestrita(tools), mcpConfig: { mcpServers: configMcp({ execucao: id, token, porta, perfil: "respostas" }) },
         sistema, provedor, env: { CLAUDE_CONFIG_DIR: configDir }, tempoMax: TEMPO_MAX_MS, sinal: parar.signal,
       });
+      turno.gastou(r); turno.acabou(r);
       if (r?.erro) motivo = "o claude terminou com erro"; else { estado = "pronta"; motivo = null; }
     } catch (e) {
+      turno.gastou(e); turno.falhou(e);
       if (e?.cancelado) { estado = "interrompida"; motivo = "parada"; } else if (e?.motivo) motivo = e.motivo; else motivo = "o claude não rodou";
     } finally {
       controles.delete(parar);
+      turno.gravar();
       try { await fecharExecucao(banco, id, estado, motivo); } catch { dizer("falha: fechar a rodada"); }
       soltar();
     }
