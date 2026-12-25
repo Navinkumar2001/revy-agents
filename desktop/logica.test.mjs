@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, ficaNaJanela, destinoDeJanelaNova, guardarNavegacao, permissaoDaPagina, agenteSemElectron, idiomaDoApp, trocarIdioma, enderecoDoAviso, calarAviso, conversaDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao } from "./logica.mjs";
 
 test("endereço digitado vira a origem do painel, só https fora do computador", () => {
@@ -221,4 +222,17 @@ test("menu da aplicação: o Editar sempre está lá (atalhos de copiar e colar)
   assert.ok(menuDaAplicacao(true).some((m) => m.role === "editMenu"));
   assert.equal(menuDaAplicacao(true)[0].role, "appMenu");
   assert.ok(!menuDaAplicacao(false).some((m) => m.role === "appMenu"));
+});
+
+// A aba "Neste computador" dos Ajustes manda só o nome da ação: nada que a página diga vira caminho ou endereço, e o Acesso completo
+// não está na lista. Trocar de modo pergunta antes, pela bandeja e pelos Ajustes.
+test("a ponte de Neste computador confere quem pede e só aceita as quatro ações", () => {
+  const main = readFileSync(new URL("./main.mjs", import.meta.url), "utf8"), preload = readFileSync(new URL("./preload.cjs", import.meta.url), "utf8");
+  assert.match(main, /ipcMain\.handle\("revy:este-computador", \(e\) => \{\s+if \(!daAtualizacao\(e\)\) return null;/);
+  assert.match(main, /ipcMain\.handle\("revy:este-computador-fazer", \(e, acao\) => \(daAtualizacao\(e\) && Object\.hasOwn\(DO_COMPUTADOR, acao\) \? DO_COMPUTADOR\[acao\]\(\) : false\)\);/);
+  const lista = main.match(/const DO_COMPUTADOR = \{([\s\S]*?)\n\};/)[1];
+  assert.deepEqual([...lista.matchAll(/^ {2}(\w+): \(\) =>/gm)].map((m) => m[1]), ["modo", "pasta", "navegador", "atualizacao"]);
+  for (const canal of ["revy:este-computador", "revy:este-computador-fazer"]) assert.ok(preload.includes(`"${canal}"`));
+  assert.match(main, /label: "Trocar de modo…", click: \(\) => trocarModo\(\)/);
+  assert.equal([...main.matchAll(/sairDoLocal\(\)/g)].length, 2, "a troca só acontece depois da pergunta");
 });

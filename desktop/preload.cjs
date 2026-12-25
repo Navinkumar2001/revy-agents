@@ -55,6 +55,8 @@ if (location.protocol !== "file:") {
     google: { preparar: () => ipcRenderer.invoke("revy:google-preparar"), abrir: (url) => ipcRenderer.invoke("revy:google-abrir", url) },
     // A linha "Abrir quando o computador ligar" dos Ajustes: sem argumento lê, com true/false grava.
     abrirComOComputador: (ligar) => ipcRenderer.invoke("revy:abrir-com-o-computador", ligar),
+    // A aba "Neste computador" dos Ajustes: o que mostrar, e fazer uma das ações ("modo", "pasta", "navegador", "atualizacao").
+    esteComputador: { ler: () => ipcRenderer.invoke("revy:este-computador"), fazer: (acao) => ipcRenderer.invoke("revy:este-computador-fazer", acao) },
   });
   const avisar = () => ipcRenderer.send("revy:tema", document.documentElement.dataset.theme === "light" ? "light" : "dark");
   addEventListener("DOMContentLoaded", () => {

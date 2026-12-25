@@ -15,8 +15,8 @@ const $ = (id) => document.getElementById(id);
 // [endereço, nome, ícone, tom, só o dono]
 const ABAS = [
   ['geral', tx('Geral'), 'ajustes', 'azul', false], ['notificacoes', tx('Notificações'), 'sino', 'laranja', false],
-  ['modelos', tx('Modelos'), 'modelo', 'roxo', true], ['agentes', tx('Agentes'), 'agentes', 'coral', true],
-  ['skills', tx('Skills'), 'skill', 'verde', true],
+  ['computador', tx('Neste computador'), 'pc', 'verde', false], ['modelos', tx('Modelos'), 'modelo', 'roxo', true], ['agentes', tx('Agentes'), 'agentes', 'coral', true],
+  ['skills', tx('Skills'), 'skill', 'ciano', true],
   ['atualizacoes', tx('Atualizações'), 'volta', 'amarelo', true],
 ];
 const S = { dados: null, perfil: null };
@@ -30,7 +30,8 @@ function foiParaOMonitor() {
 }
 const vazio = (t) => `<p class="aj-vazio">${t}</p>`;
 const dizer = (e) => mostrarAviso(e.message, { ms: 8000 });
-const abas = () => ABAS.filter(([id, , , , soDono]) => (!soDono || S.dados.dono));
+// "Neste computador" é do app de computador: no navegador a aba não existe.
+const abas = () => ABAS.filter(([id, , , , soDono]) => (!soDono || S.dados.dono) && (id !== 'computador' || window.revyApp?.abrirComOComputador));
 
 // ---- Geral ----
 const PASSOS_DO_TEXTO = [15, 16, 17, 18, 20, 22];
@@ -50,20 +51,30 @@ function escolhaDeFuso(atual) {
   return `<select class="aj-escolha" data-m="fuso" aria-label="${tx('Fuso horário')}">${aparelho && aparelho !== atual ? grupo(tx('Deste aparelho'), [[aparelho, cidadeDe(aparelho)]]) : ''}${[...regioes].map(([n, i]) => grupo(n, i)).join('')}</select>`;
 }
 async function geral(lugar) {
-  const p = S.perfil, app = window.revyApp;
-  const noLogin = app?.abrirComOComputador ? await app.abrirComOComputador().catch(() => null) : null;
+  const p = S.perfil;
   lugar.innerHTML = cartao(
     linha(selo('mundo', 'azul'), tx('Idioma'), tx('O idioma do painel, em todos os seus aparelhos.'), escolha('idioma', [['en', 'English'], ['pt', 'Português']], idioma, tx('Idioma')), { classe: 'larga' })
     + (p.fuso ? linha(selo('hora', 'laranja'), tx('Fuso horário'), tx('A hora das rotinas, dos lembretes e das conversas.'), escolhaDeFuso(p.fuso), { classe: 'larga' }) : '')
     + linha(selo('letra', 'roxo'), tx('Tamanho do texto'), tx('Do chat e do menu, neste navegador.'), passoDoTexto(), { classe: 'larga' })
     + (p.voz ? '<div id="aj-voz-lugar"></div>' : '')
-    + linha(selo('codigo', 'ciano'), tx('Detalhes técnicos'), tx('Mostra as ferramentas, os tokens e o custo por trás de cada resposta e de cada card.'), chave('tecnico', p.tecnico === true, tx('Detalhes técnicos')))
-    + (typeof noLogin === 'boolean' ? linha(selo('pc', 'verde'), tx('Abrir quando o computador ligar'), tx('O Revy Agents começa em segundo plano quando você liga o computador.'), chave('login', noLogin, tx('Abrir quando o computador ligar'))) : ''), { classe: 'aj-geral' });
+    + linha(selo('codigo', 'ciano'), tx('Detalhes técnicos'), tx('Mostra as ferramentas, os tokens e o custo por trás de cada resposta e de cada card.'), chave('tecnico', p.tecnico === true, tx('Detalhes técnicos'))), { classe: 'aj-geral' });
   if (p.voz) {
     const { montarVoz } = await import('/voz-perfil.js');
     const marcador = $('aj-voz-lugar');
     if (marcador) { montarVoz({ dados: p.voz, pedir, antes: marcador, avisar: mostrarAviso }); marcador.remove(); }
   }
+}
+
+// ---- Neste computador ----
+// Só no app. Um app antigo não tem `esteComputador`: fica a linha de abrir com o computador, que ele já sabe.
+async function computador(lugar) {
+  const app = window.revyApp;
+  const [noLogin, aqui] = await Promise.all([app.abrirComOComputador(), app.esteComputador?.ler()].map((x) => Promise.resolve(x).catch(() => null)));
+  const linhas = (typeof noLogin === 'boolean' ? linha(selo('ligar', 'verde'), tx('Abrir quando o computador ligar'), '', chave('login', noLogin, tx('Abrir quando o computador ligar'))) : '')
+    + (aqui ? linha(selo('troca', 'azul'), tx('Onde os agentes rodam'), aqui.local ? tx('Neste computador') : esc(aqui.onde), botao('pc:modo', tx('Trocar de modo'))) : '')
+    + (aqui?.local ? linha(selo('pasta', 'amarelo'), tx('Pasta da Revy'), esc(aqui.pasta), botao('pc:pasta', tx('Abrir'), '', ` aria-label="${tx('Abrir a pasta da Revy')}"`))
+      + linha(selo('mundo', 'ciano'), tx('Usar no navegador'), '', botao('pc:navegador', tx('Abrir'), '', ` aria-label="${tx('Abrir no navegador')}"`)) : '');
+  lugar.innerHTML = cartao(linhas || vazio(tx('Abra os Ajustes na janela principal do app.')), { classe: 'aj-computador' });
 }
 
 // ---- Notificações ----
@@ -156,11 +167,12 @@ async function skills(lugar) {
 }
 
 // ---- Atualizações ----
-function atualizacoes(lugar) {
-  lugar.innerHTML = cartao(linha(selo('volta', 'amarelo'), tx('Versão do painel'), tx`Você está usando a ${S.dados.versao}. Quando sai uma nova, o Revy Agents avisa.`, botao('versao', tx('Procurar versão nova'))));
+async function atualizacoes(lugar) {
+  const aqui = await window.revyApp?.esteComputador?.ler().catch(() => null);
+  lugar.innerHTML = cartao((aqui ? linha(selo('pc', 'verde'), tx('Versão do app'), esc(aqui.versao), aqui.busca ? botao('pc:atualizacao', tx('Procurar atualização')) : '') : '') + linha(selo('volta', 'amarelo'), tx('Versão do painel'), tx`Você está usando a ${S.dados.versao}. Quando sai uma nova, o Revy Agents avisa.`, botao('versao', tx('Procurar versão nova'))));
 }
 
-const PAINEIS = { geral, notificacoes: avisos, modelos, agentes, skills, atualizacoes };
+const PAINEIS = { geral, notificacoes: avisos, computador, modelos, agentes, skills, atualizacoes };
 let vez = 0;
 function pintar() {
   if (foiParaOMonitor()) return;
@@ -205,6 +217,14 @@ $('aj-painel').addEventListener('click', async (e) => {
     catch (x) { dizer(x); } finally { b.disabled = false; }
   }
   else if (a === 'login') { const r = await window.revyApp.abrirComOComputador(!ligada).catch(() => null); if (typeof r === 'boolean') b.setAttribute('aria-checked', String(r)); }
+  else if (a.startsWith('pc:')) {
+    b.disabled = true;
+    try {
+      const r = await window.revyApp.esteComputador.fazer(a.slice(3));
+      if (a === 'pc:pasta' && r === false) mostrarAviso(tx('Não consegui abrir a pasta.'));
+      else if (typeof r === 'string') mostrarAviso(r);
+    } catch (x) { dizer(x); } finally { b.disabled = false; }
+  }
   else if (a === 'push') {
     b.disabled = true;
     const ligou = await inscreverPush({ csrf: async () => S.dados.csrf, pedirPermissao: true }).catch(() => false);
