@@ -140,7 +140,7 @@ test("o Claude que não baixou inteiro é baixado de novo sozinho, com o motivo 
   await instalar();
   assert.deepEqual(esperas, [...ESPERAS_DO_CLAUDE_MS, ESPERAS_DO_CLAUDE_MS.at(-1)], "espaça e não desiste");
   assert.match(linhas[1], /tento de novo sozinho em 10 s\. .*\(\[postinstall\] Native package not found in full/);
-  assert.equal(linhas.at(-1), "Claude: pronto; entre na sua conta em Configurações");
+  assert.equal(linhas.at(-1), "Claude: pronto; entre na sua conta em Configuração");
   assert.ok(existsSync(join(casa, ".local", "bin", "claude")));
   await instalar();
   assert.equal(vez, 6, "já instalado: não baixa outra vez");

@@ -271,7 +271,7 @@ test('fotos: Revy com o cartão de opções e o de rotina, claro e escuro, 1440 
 });
 
 test('agente novo sem modelo nenhum: não pede a primeira fala, mostra um aviso só e a apresentação fica para depois', sem, async (t) => {
-  const aviso = 'Conecte um modelo no passo OpenCode ou no passo Claude de Configurações.';
+  const aviso = 'Conecte um modelo no passo OpenCode ou no passo Claude da Configuração.';
   const r = await abrir(t, '/conversa?agente=noticias', { respostas: [SAUDACAO], aviso });
   await r.p.locator('#agente-motivo', { hasText: 'Conecte um modelo' }).waitFor();
   await r.p.waitForTimeout(500);

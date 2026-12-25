@@ -35,7 +35,7 @@ export const EN = {
   "esperando o gateway ficar pronto (leva de 1 a 2 minutos)...": "waiting for the gateway to be ready (takes 1 to 2 minutes)...",
   "não ficou de pé: {0}; veja {1}": "did not start: {0}; see {1}",
   "pronto: painel em {0} (usuário {1})": "ready: dashboard at {0} (user {1})",
-  "Conecte um modelo no passo OpenCode ou no passo Claude de Configurações.": "Connect a model in the OpenCode step or the Claude step of Settings.",
+  "Conecte um modelo no passo OpenCode ou no passo Claude da Configuração.": "Connect a model in the OpenCode step or the Claude step in Setup.",
   "falta a senha: rode `node ops/operacao/instalar.mjs senha` no seu terminal e depois rode o instalar de novo": "the password is missing: run `node ops/operacao/instalar.mjs senha` in your terminal and then run the installer again",
   "senha de {0} gravada; agora rode o instalar de novo": "password for {0} saved; now run the installer again",
   "sem terminal: rode `node ops/operacao/instalar.mjs senha` no seu terminal; a senha é pedida sem eco": "no terminal: run `node ops/operacao/instalar.mjs senha` in your terminal; the password is asked without showing it",

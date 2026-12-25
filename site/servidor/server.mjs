@@ -2128,7 +2128,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
         return ir(302, '/agente?id=revy#whatsapp');
       }
       if (caminho === '/memoria' && !donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê o que guardo sobre ele.');
-      if (caminho === '/configuracoes' && !donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê as configurações.');
+      if (caminho === '/configuracoes' && !donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê a Configuração.');
       if (caminho === '/rotinas') {
         if (!rotinasLigado(raiz)) return terminar(404, 'Página não encontrada.');
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê as rotinas.');

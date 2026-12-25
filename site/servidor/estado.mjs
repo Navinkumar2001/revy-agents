@@ -508,13 +508,13 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
   // Com o agente fora do ar ou instável, nem isso dá para dizer.
   const telegram = !String(ambiente.TELEGRAM_BOT_TOKEN ?? '').trim() ? ['sem-informacao', 'Não configurado. É opcional.']
     : foraDoAr ? ['sem-informacao', 'Sem informação']
-    : telegramFalhando ? ['problema', 'Sem conexão com o Telegram. Confira o bot em Configurações.']
+    : telegramFalhando ? ['problema', 'Sem conexão com o Telegram. Confira o bot em Configuração.']
     : instavel ? ['sem-informacao', 'Sem informação']
     // `canal` é o que o painel leu do próprio Telegram (site/servidor/telegram.mjs), quando o conferiu:
     // aí dá para afirmar. Sem ele, vale só a ausência de falha.
-    : canal?.conectado === true && !donoComTelegram ? ['atencao', 'Conectado, mas falta parear o Telegram do dono em Configurações.']
+    : canal?.conectado === true && !donoComTelegram ? ['atencao', 'Conectado, mas falta parear o Telegram do dono em Configuração.']
     : canal?.conectado === true ? ['ok', canal.ultimoEnvio ? `Conectado. Último aviso enviado em ${dataHora(Date.parse(canal.ultimoEnvio))}` : 'Conectado']
-    : canal?.conectado === false ? ['problema', 'Sem resposta do Telegram. Confira o bot em Configurações.']
+    : canal?.conectado === false ? ['problema', 'Sem resposta do Telegram. Confira o bot em Configuração.']
     : ['ok', 'Sem falha detectada'];
   // `canalWhatsapp` é o estado que o painel leu do próprio canal, quando o conferiu (site/servidor/canal-whatsapp.mjs).
   const ESTADO_ZAP = { conectado: 'ok', desconectado: 'problema', reconectando: 'atencao', indisponivel: 'atencao' };

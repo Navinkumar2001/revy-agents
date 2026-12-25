@@ -16,10 +16,10 @@ export const BINARIO = (env = process.env, { home = homedir(), existe = existsSy
 const DICA_LOGIN_VPS = "Login expirou: rode /login na VPS.";
 const DICA_AUSENTE_VPS = "O binário claude não está instalado na VPS (instale o Claude Code oficial).";
 // App de desktop (BRAIN_SUPERVISOR=desktop): não há VPS nem terminal; o login e o Claude Code vêm do próprio app.
-export const DICA_LOGIN_APP = 'Entre no Claude: clique no ícone do Revy Agents perto do relógio, escolha "Conectar contas" e depois a aba Claude.';
+export const DICA_LOGIN_APP = 'Entre no Claude: abra o menu do Revy Agents, escolha "Configuração" e depois o passo Claude.';
 const DICA_AUSENTE_APP = "O Claude Code ainda não foi baixado: feche o Revy Agents pelo ícone perto do relógio (Sair) e abra de novo.";
 // No container (docs/docker.md) o Claude Code é baixado a cada subida em que falta, e o login é pelo painel.
-const DICA_LOGIN_DOCKER = "Entre na sua conta do Claude em Configurações.";
+const DICA_LOGIN_DOCKER = "Entre na sua conta do Claude em Configuração.";
 const DICA_AUSENTE_DOCKER = "O Claude ainda está sendo baixado. Se não chegar em alguns minutos: docker compose restart revy.";
 const doApp = (ambiente) => ambiente.BRAIN_SUPERVISOR === "desktop";
 const TEMPO = 8000;

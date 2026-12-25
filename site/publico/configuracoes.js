@@ -359,7 +359,7 @@ try {
   if (cfg.deepseek?.via) st.dsVia = cfg.deepseek.via;
 } catch (e) {
   $('passo').removeAttribute('aria-busy');
-  $('passo').innerHTML = `<p class="cx-erro" role="alert">${e.status === 403 ? tx('Só o dono vê as configurações.') : tx('Não consegui ler as configurações. Atualize a página.')}</p>`;
+  $('passo').innerHTML = `<p class="cx-erro" role="alert">${e.status === 403 ? tx('Só o dono vê a Configuração.') : tx('Não consegui abrir a Configuração. Atualize a página.')}</p>`;
   throw e;
 }
 deHash();

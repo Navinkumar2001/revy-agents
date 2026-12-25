@@ -7,7 +7,7 @@ import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipc
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, guardarNavegacao, permissaoDaPagina, agenteSemElectron, enderecoDoAviso, calarAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, guardarNavegacao, permissaoDaPagina, agenteSemElectron, idiomaDoApp, trocarIdioma, enderecoDoAviso, calarAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao } from "./logica.mjs";
 import { conferirPrimeiraAbertura, pastaPadrao, trocarDeModo, voltaAoLocal } from "./local/logica-local.mjs";
 import { criarModoLocal, limparSobrasDoLocal } from "./local/modo-local.mjs";
 import { entrarComBilhete } from "./local/sessao.mjs";
@@ -76,9 +76,16 @@ function icone(tamanho) {
   return tamanho ? img.resize({ width: tamanho, height: tamanho }) : img;
 }
 
+// O idioma do app fica no REVY_IDIOMA do processo: as telas, os menus, a pasta da Revy criada pela primeira abertura e os serviços
+// (que herdam o ambiente) leem dali.
+function usarIdioma(idioma) {
+  process.env.REVY_IDIOMA = globalThis.RevyTextos.usar(idioma);
+}
+
 async function iniciar() {
-  // O idioma do computador; REVY_IDIOMA no ambiente vence. Vai também para a pasta da Revy criada pela primeira abertura.
-  process.env.REVY_IDIOMA = globalThis.RevyTextos.usar(["pt", "en"].includes(process.env.REVY_IDIOMA) ? process.env.REVY_IDIOMA : globalThis.RevyTextos.idiomaDe(app.getPreferredSystemLanguages()[0] ?? app.getLocale()));
+  const { idioma, guardar } = idiomaDoApp({ ambiente: process.env.REVY_IDIOMA, config: lerConfig(), sistema: globalThis.RevyTextos.idiomaDe(app.getPreferredSystemLanguages()[0] ?? app.getLocale()) });
+  usarIdioma(idioma);
+  if (guardar) try { gravarConfig({ idioma: guardar }); } catch (e) { registrar(`idioma: ${e.message}`); }
   if (process.platform === "win32") app.setAppUserModelId("com.revy.desktop");
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuDaAplicacao(MAC)));
   session.defaultSession.setPermissionRequestHandler((_c, permissao, devolver, d) => devolver(permissaoDaPagina(permissao, { url: d.requestingUrl, principal: d.isMainFrame }, lerConfig().endereco)));
@@ -388,6 +395,7 @@ ipcMain.handle("revy:salvar-endereco", (_e, texto) => {
   janela.loadURL(enderecoInicial(origem));
   return { ok: true };
 });
+ipcMain.handle("revy:trocar-idioma", (_e, idioma) => trocarIdioma(idioma, { usar: usarIdioma, montarMenu, gravar: gravarConfig }));
 ipcMain.handle("revy:tentar-de-novo", () => abrirPainelOuPrimeiraTela());
 ipcMain.handle("revy:escolher-modo", (_e, modo) => {
   if (modo === "remoto") { gravarConfig({ modo: "remoto" }); limparSobras(); abrirPagina("primeira"); }
@@ -542,7 +550,7 @@ function montarMenu() {
     { label: "Recarregar", click: () => { mostrar(); janela.webContents.reloadIgnoringCache(); } },
     ...(lerConfig().modo === "local" && temModoLocal(process.platform)
       ? [
-          { label: "Configurações…", click: () => { mostrar(); if (lerConfig().endereco) janela.loadURL(enderecoDasConfiguracoes(lerConfig().endereco)); } },
+          { label: "Configuração…", click: () => { mostrar(); if (lerConfig().endereco) janela.loadURL(enderecoDasConfiguracoes(lerConfig().endereco)); } },
           { label: "Abrir no navegador", click: () => abrirNoNavegador() },
           { label: "Abrir a pasta da Revy", click: () => shell.openPath(lerConfig().workspace) },
           { label: "Acesso completo…", type: "checkbox", checked: modoLocal().acessoCompleto(lerConfig().workspace), click: () => trocarAcesso() },

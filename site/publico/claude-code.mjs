@@ -27,7 +27,7 @@ const ROTULOS = {
   expirou: [tx('login expirou'), tx('O login do Claude expirou. Entre de novo em Ajustes, Modelos.')],
   ausente: [tx('não instalado'), tx('O Claude não está instalado. Avise quem instalou o Revy Agents.')],
 };
-const SEM_LOGIN = [tx('ainda não entrou'), tx('Entre na sua conta do Claude em Configurações.')];
+const SEM_LOGIN = [tx('ainda não entrou'), tx('Entre na sua conta do Claude em Configuração.')];
 // Estado desconhecido ou torto vale "login expirou" (mesma regra do servidor).
 export function bolinha(estado) {
   const chave = Object.hasOwn(ROTULOS, estado?.estado) ? estado.estado : 'expirou';

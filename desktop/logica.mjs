@@ -26,8 +26,26 @@ export function enderecoInicial(origem) {
   return `${origem}/conversa`;
 }
 
-// As Configurações do painel (o assistente de um passo por vez): a primeira tela depois que o modo local liga, e o
-// "Configurações…" do ícone. `passo` abre direto num passo (#github).
+// O idioma do app, só "pt" ou "en": o REVY_IDIOMA do ambiente, o guardado no config.json (a escolha da primeira tela) ou inglês.
+// Até a 0.4.0 o app seguia o idioma do computador e não guardava nada: quem já o usava (a primeira tela grava modo ou endereço)
+// segue como estava. `guardar`: o que falta no config.json. Grava já na primeira abertura, senão a segunda pareceria de antes.
+export const ehIdioma = (idioma) => idioma === "pt" || idioma === "en";
+export function idiomaDoApp({ ambiente, config, sistema }) {
+  const guardar = ehIdioma(config.idioma) ? null : "modo" in config || "endereco" in config ? sistema : "en";
+  return { idioma: ehIdioma(ambiente) ? ambiente : guardar ?? config.idioma, guardar };
+}
+
+// A escolha "English / Português" da primeira abertura: vale na hora (telas, menus e a pasta que vai nascer) e nas próximas vezes.
+export function trocarIdioma(idioma, { usar, montarMenu, gravar }) {
+  if (!ehIdioma(idioma)) return false;
+  usar(idioma);
+  montarMenu();
+  gravar({ idioma });
+  return true;
+}
+
+// A Configuração do painel (o assistente de um passo por vez): a primeira tela depois que o modo local liga, e o
+// "Configuração…" do ícone. `passo` abre direto num passo (#github).
 export function enderecoDasConfiguracoes(origem, passo = "") {
   return `${origem}/configuracoes${/^[a-z]+$/.test(passo) ? `#${passo}` : ""}`;
 }

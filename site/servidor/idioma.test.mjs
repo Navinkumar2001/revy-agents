@@ -8,6 +8,9 @@ import EN_SERVIDOR from './idioma-en.mjs';
 import { criarTxDado, traduzirCom, trocarTextosDoHtml } from '../publico/idioma.mjs';
 import { FASES, LI, LINHAS, comecoDaRapida } from '../../ops/esteira/voz.mjs';
 import { fraseDoLimite } from '../../ops/claude-code/fluxo.mjs';
+import { DICA_LOGIN_APP } from '../../ops/claude-code/login.mjs';
+import { CONECTE_PELO_APP, FALTA_CHAVE_PELO_APP } from '../../ops/agente/modelo.mjs';
+import '../../desktop/paginas/textos.js'; // põe RevyTextos no globalThis
 import { limiteEmIngles } from '../publico/idiomas/en-agente.mjs';
 import { cookieDoIdioma, idiomaDoPedido, traduzirFrase, traduzirHtml, traduzirResposta } from './idioma.mjs';
 
@@ -140,6 +143,15 @@ test('toda recusa, trava e aviso da esteira que chega à tela tem inglês', () =
     }
   }
   assert.deepEqual([...new Set(falta)], []);
+});
+
+test('o item de menu que as frases do app mandam abrir existe, com esse nome, no menu do ícone e no do painel, nas duas línguas', () => {
+  const icone = readFileSync(join(PUBLICA, '../..', 'desktop/main.mjs'), 'utf8'), painel = readFileSync(join(PUBLICA, 'trilho.html'), 'utf8');
+  for (const frase of [CONECTE_PELO_APP, FALTA_CHAVE_PELO_APP, DICA_LOGIN_APP]) {
+    const item = /[“"]([^”"]+)[”"]/.exec(frase)[1], ingles = /[“"]([^”"]+)[”"]/.exec(traduzirFrase('en', frase))[1];
+    assert.ok(icone.includes(`label: "${item}…"`) && painel.includes(`</svg>${item}</a>`), frase);
+    assert.deepEqual([globalThis.RevyTextos.EN[`${item}…`], en[item]], [`${ingles}…`, ingles], frase);
+  }
 });
 
 test('recusa de projeto, agente e login, e o aviso de modelo que falta, têm inglês', () => {

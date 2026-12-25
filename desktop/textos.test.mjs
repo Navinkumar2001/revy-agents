@@ -9,9 +9,9 @@ import { conferirPrimeiraAbertura } from "./local/logica-local.mjs";
 
 const aqui = dirname(fileURLToPath(import.meta.url)), { EN, idiomaDe, usar, traduzir } = globalThis.RevyTextos;
 const ler = (...p) => readFileSync(join(aqui, ...p), "utf8");
-const IGUAIS = new Set(["Revy Agents", "Revy", "github.com/signup", "…", "0", "%", "."]);
+const IGUAIS = new Set(["English", "Português", "Revy Agents", "Revy", "github.com/signup", "…", "0", "%", "."]);
 
-test("o idioma vem do computador: português no pt, inglês no resto", () => {
+test("o idioma do computador, para quem já usava o app: português no pt, inglês no resto", () => {
   assert.deepEqual(["pt-BR", "pt-PT", "pt", "en-US", "es-ES", "", undefined].map(idiomaDe), ["pt", "pt", "pt", "en", "en", "en", "en"]);
 });
 

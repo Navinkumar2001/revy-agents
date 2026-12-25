@@ -91,7 +91,7 @@ test('Claude Code leva skill, projeto e resumo como o chat do agente; agente de 
 
 test('bolinha: quem nunca entrou não lê "expirou"', () => {
   const b = bolinha({ estado: 'expirou', nunca: true });
-  assert.equal(b.chave, 'expirou'); assert.equal(b.rotulo, 'ainda não entrou'); assert.match(b.dica, /Configurações/);
+  assert.equal(b.chave, 'expirou'); assert.equal(b.rotulo, 'ainda não entrou'); assert.match(b.dica, /Configuração/);
 });
 
 test('versões do Claude: o ref com versão usa a conta e a rota do Claude, vai no corpo e é achado no item dele', async () => {

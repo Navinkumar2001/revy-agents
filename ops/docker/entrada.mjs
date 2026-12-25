@@ -241,7 +241,7 @@ export async function instalarClaude({ casa, motor, log, npm = rodarNpm, dormir 
   mkdirSync(dirname(atalho), { recursive: true });
   rmSync(atalho, { force: true });
   symlinkSync(join(pacote, bin), atalho);
-  log("Claude: pronto; entre na sua conta em Configurações");
+  log("Claude: pronto; entre na sua conta em Configuração");
 }
 
 // ---- serviços ----
