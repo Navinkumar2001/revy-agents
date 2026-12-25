@@ -91,6 +91,7 @@ import { avisarNoTelegram } from '../../ops/prospeccao/aviso-telegram.mjs';
 import { recuperarExecucoes } from '../../ops/prospeccao/rodadas.mjs';
 import { criarExecutor as criarExecutorDeRespostas } from '../../ops/prospeccao/executor.mjs';
 import { rodar as rodarDoClaude } from '../../ops/claude-code/execucao.mjs';
+import { importarPassos } from '../../ops/observabilidade/importar-passos.mjs';
 import { BINARIO } from '../../ops/claude-code/login.mjs';
 import { criarConversas } from '../../ops/empresa/conversas.mjs';
 import { criarPush } from '../../ops/operacao/push.mjs';
@@ -2335,6 +2336,10 @@ function iniciar() {
           relogioNoChat.unref();
         });
       }
+      // As respostas de antes da tela Monitor existir entram uma vez, devagar, depois de o painel assentar.
+      const importar = setTimeout(() => { importarPassos({ raiz: raizDoPainel, consultar: async (...a) => (await banco()).consultar(...a) }).catch((e) => console.error(`Painel: as respostas antigas não entraram no Monitor: ${e?.message ?? e}`)); }, 20_000);
+      importar.unref();
+      servidor.on('close', () => clearTimeout(importar));
       // Rotinas por evento com executor claude-code: só com o módulo ligado na subida; desligado, nada é criado. O recuperar
       // devolve à fila o que morreu com o processo anterior e só depois o relógio de 60 s começa. Um item por vez.
       if (moduloLigado('rotinasEvento', raizDoPainel)) {

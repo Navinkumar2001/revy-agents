@@ -25,6 +25,7 @@ export const relativo = {
   claudeCode: "estado/claude-code",
   esteira: "estado/esteira",
   apps: "estado/apps",
+  turnosImportados: "estado/turnos-importados.json",
 };
 export const relErros = (mes) => `estado/erros-${mes}.log`;
 export const relConexao = (nome) => `${relativo.conexoes}/${nome}.json`;
@@ -46,6 +47,7 @@ export const pastaConexoes = em("conexoes");
 export const pastaQuedas = em("quedas");
 export const arquivoCronsLog = em("cronsLog");
 export const arquivoLeituras = em("leituras");
+export const arquivoTurnosImportados = em("turnosImportados");
 export const arquivoScriptsSim = em("scriptsSim");
 export const arquivoColheitaEstado = em("colheitaEstado");
 export const arquivoSessoesGuarda = em("sessoesGuarda");
