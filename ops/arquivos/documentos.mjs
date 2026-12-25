@@ -90,21 +90,47 @@ async function xlsx(buf) {
   const wb = new ExcelJS.Workbook();
   const z = semIntervaloEnorme(abrirZip(buf));
   try { await wb.xlsx.load(Buffer.from(zipSync(z, { level: 0 })), { ignoreNodes: ["dataValidations"] }); } catch { throw new Error("planilha corrompida ou protegida"); }
-  const paginas = wb.worksheets.map((ws) => {
+  const tabelas = wb.worksheets.map((ws) => {
     const linhas = [];
-    let tamanho = 0;
+    let tamanho = 0, total = 0;
     ws.eachRow({ includeEmpty: false }, (row) => {
+      total++;
       if (linhas.length >= MAX_LINHAS_PLANILHA || tamanho > MAX_SAIDA) return; // passou da saída: o resto seria cortado de todo jeito
       const cel = [];
       for (let i = 1; i <= row.cellCount; i++) {
         const v = row.getCell(i).value;
         cel.push(v == null ? "" : String(v instanceof Date ? v.toISOString() : typeof v === "object" ? (v.result ?? v.text ?? v.richText?.map((r) => r.text).join("") ?? "") : v).replace(/[\t\r\n]+/g, " "));
       }
-      tamanho += linhas[linhas.push(cel.join("\t")) - 1].length + 1;
+      tamanho += linhas[linhas.push({ n: row.number, texto: cel.join("\t") }) - 1].texto.length + 1;
     });
-    return `[planilha ${ws.name}]\n${linhas.join("\n")}${ws.rowCount > MAX_LINHAS_PLANILHA ? `\n(cortado: ${MAX_LINHAS_PLANILHA} linhas de ${ws.rowCount})` : ""}`;
+    return { cabeca: `[planilha ${ws.name}]\n`, linhas, total };
   });
-  return { paginas, rotulo: null };
+  return { tabelas };
+}
+
+const textoPuro = (texto) => ({ paginas: [texto], rotulo: null });
+
+// As linhas de um CSV; a quebra dentro de um campo entre aspas não separa linha. Guarda só as que podem caber e conta o resto.
+function csv(texto, comAspas = true) {
+  if (texto.length <= MAX_SAIDA) return textoPuro(texto);
+  const linhas = [];
+  let de = 0, tamanho = 0, total = 0, dentro = false;
+  const fechar = (ate) => {
+    total++;
+    if (tamanho <= MAX_SAIDA) tamanho += linhas[linhas.push({ n: total, texto: texto.slice(de, ate) }) - 1].texto.length + 1;
+    de = ate + 1;
+  };
+  for (let i = 0; i < texto.length; i++) {
+    const c = texto[i];
+    if (c === "\n" && !dentro) fechar(i);
+    else if (c !== '"' || !comAspas) continue;
+    else if (!dentro) dentro = i === de || ",;\t".includes(texto[i - 1]); // aspa no meio do campo (cano de 5") é texto
+    else if (texto[i + 1] === '"') i++;
+    else dentro = false;
+  }
+  if (dentro) return csv(texto, false); // aspa que nunca fecha: vale a quebra de linha
+  if (de < texto.length) fechar(texto.length);
+  return { tabelas: [{ cabeca: "", linhas, total }] };
 }
 
 async function pdf(buf) {
@@ -129,31 +155,55 @@ async function pdf(buf) {
   return { paginas, rotulo: "página" };
 }
 
+// O corte sempre diz, no fim, quanto veio e de quanto: sem isso o agente trata o pedaço como o arquivo inteiro.
+const avisoDeCorte = (veio, unidade, total, resto = "") => `(cortado: ${veio === 1 ? "veio" : "vieram"} ${veio} ${unidade}${veio === 1 ? "" : "s"} de ${total}${resto})`;
+
 function cortar({ paginas, rotulo }) {
   const partes = [];
   let total = 0;
-  let usadas = 0;
   for (let i = 0; i < paginas.length; i++) {
-    const p = (rotulo ? `--- ${rotulo} ${i + 1} ---\n` : "") + paginas[i];
+    const cabeca = rotulo ? `--- ${rotulo} ${i + 1} ---\n` : "", p = cabeca + paginas[i];
     if (total + p.length > MAX_SAIDA) {
-      if (!usadas) { partes.push(p.slice(0, MAX_SAIDA)); usadas = 1; }
+      if (!i) partes.push(p.slice(0, MAX_SAIDA), avisoDeCorte(MAX_SAIDA - cabeca.length, "caractere", paginas[i].length, rotulo ? `, ${rotulo} 1` : ""));
+      if (paginas.length > 1) partes.push(avisoDeCorte(i || 1, rotulo, paginas.length));
       break;
     }
     partes.push(p);
     total += p.length + 2;
-    usadas++;
   }
-  const saida = partes.join("\n\n");
-  return usadas < paginas.length ? `${saida}\n\n(cortado: ${usadas} ${rotulo ? `${rotulo}s` : "partes"} de ${paginas.length})` : saida;
+  return partes.join("\n\n");
+}
+
+// Planilha e CSV: só linhas inteiras. `n` é o número da linha no arquivo; `total`, quantas ele tem (`linhas` traz só as que podem caber).
+function cortarTabelas(tabelas) {
+  const partes = [];
+  let usado = 0;
+  for (const { cabeca, linhas, total } of tabelas) {
+    let texto = cabeca, k = 0;
+    const cabe = (s) => usado + texto.length + s.length <= MAX_SAIDA;
+    for (; k < linhas.length; k++) {
+      const linha = (k ? "\n" : "") + linhas[k].texto;
+      if (!cabe(linha)) break;
+      texto += linha;
+    }
+    const encheu = k < linhas.length || !cabe("");
+    if (encheu && !k && partes.length) break;
+    if (!k && linhas.length) texto += `${linhas[0].texto.slice(0, MAX_SAIDA - cabeca.length)}\n${avisoDeCorte(1, "linha", total, `, e a linha ${linhas[0].n} veio pela metade`)}`;
+    else if (k < total) texto += `\n${avisoDeCorte(k, "linha", total, `, até a linha ${linhas[k - 1].n}`)}`;
+    partes.push(texto);
+    usado += texto.length + 2;
+    if (encheu) break;
+  }
+  if (partes.length < tabelas.length) partes.push(avisoDeCorte(partes.length, "planilha", tabelas.length));
+  return partes.join("\n\n");
 }
 
 export async function lerDocumento({ raiz, pessoa, caminho }) {
   const abs = caminhoDe(raiz, pessoa, caminho);
   if (statSync(abs).size > MAX_BYTES) throw new Error("arquivo passa de 20 MB");
   const ext = abs.split(".").pop().toLowerCase();
-  if (["csv", "txt", "md"].includes(ext)) return cortar({ paginas: [textoDe(raiz, pessoa, abs)], rotulo: null });
-  const buf = readFileSync(abs);
-  const leitores = { pdf, docx, xlsx, pptx };
-  if (!leitores[ext]) throw new Error("formato não suportado (use pdf, docx, xlsx, pptx, csv, txt ou md)");
-  return cortar(await leitores[ext](buf));
+  const leitores = { pdf, docx, xlsx, pptx }, textos = { csv, txt: textoPuro, md: textoPuro };
+  if (!leitores[ext] && !textos[ext]) throw new Error("formato não suportado (use pdf, docx, xlsx, pptx, csv, txt ou md)");
+  const lido = textos[ext] ? textos[ext](textoDe(raiz, pessoa, abs)) : await leitores[ext](readFileSync(abs));
+  return lido.tabelas ? cortarTabelas(lido.tabelas) : cortar(lido);
 }
