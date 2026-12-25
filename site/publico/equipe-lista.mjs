@@ -4,7 +4,7 @@ const DIAS = [tx('dom'), tx('seg'), tx('ter'), tx('qua'), tx('qui'), tx('sex'), 
 const doisDigitos = (n) => String(n).padStart(2, '0');
 export const meiaNoite = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
-// Hoje "20:24"; ontem "ontem"; de 2 a 6 dias atrás o dia curto ("qui"); antes disso "07/12". Data ilegível: vazio.
+// Hoje "20:24"; ontem "ontem"; de 2 a 6 dias atrás o dia curto ("qui"); antes disso "07/12" ("12/07" em inglês). Data ilegível: vazio.
 export function horaCurta(quando, agora = new Date()) {
   const d = new Date(quando);
   if (!quando || Number.isNaN(d.getTime())) return '';
@@ -12,7 +12,7 @@ export function horaCurta(quando, agora = new Date()) {
   if (dias <= 0) return `${doisDigitos(d.getHours())}:${doisDigitos(d.getMinutes())}`;
   if (dias === 1) return tx('ontem');
   if (dias < 7) return DIAS[d.getDay()];
-  return `${doisDigitos(d.getDate())}/${doisDigitos(d.getMonth() + 1)}`;
+  return d.toLocaleDateString(locale, { day: '2-digit', month: '2-digit' });
 }
 
 const chave = (g) => g.trim().toLocaleLowerCase(locale);

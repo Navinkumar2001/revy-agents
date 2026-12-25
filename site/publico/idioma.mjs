@@ -26,6 +26,10 @@ const [textos, frasesDoAgente, pedidos] = idioma === 'en'
   : [null, null, null];
 export const tx = (partes, ...valores) => traduzirCom(textos, partes, ...valores);
 
+// O dia que o servidor escreveu em português dentro de uma frase ("25/12", "25/12, 11:15"), na ordem do inglês. Só o valor que é a
+// data inteira muda: o resto é texto de alguém.
+export const diaEmIngles = (v) => (typeof v === 'string' ? v.replace(/^(0[1-9]|[12]\d|3[01])\/(0[1-9]|1[0-2])(?=$|, \d{2}:\d{2}$)/, '$2/$1') : v);
+
 // A frase que o servidor já gravou pronta (nome do passo, linha do card): a inteira, ou a que tem um valor no meio
 // ("O teste achou 3 problemas."). O que não está em idiomas/en-agente.mjs passa como está: pode ser fala do agente.
 // {0*} na tradução: o valor é feito de palavras do painel (`partes`), e elas também mudam de língua.
@@ -36,7 +40,7 @@ export function criarTxDado(frases, partes = {}) {
   return (frase) => {
     if (!frases || typeof frase !== 'string') return frase;
     if (Object.hasOwn(frases, frase)) return frases[frase];
-    for (const [chave, re] of padroes) { const m = re.exec(frase); if (m) return frases[chave].replace(/\{(\d)(\*?)\}/g, (_, i, junto) => (junto ? emPartes(m[Number(i) + 1]) : m[Number(i) + 1])); }
+    for (const [chave, re] of padroes) { const m = re.exec(frase); if (m) return frases[chave].replace(/\{(\d)(\*?)\}/g, (_, i, junto) => (junto ? emPartes(m[Number(i) + 1]) : diaEmIngles(m[Number(i) + 1]))); }
     return frase;
   };
 }

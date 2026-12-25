@@ -242,6 +242,8 @@ export default {
   "O arquivo mudou. Reabra antes de salvar.": "The file changed. Reopen it before saving.",
   "A skill não passou no contrato: {0}": "The skill didn't pass its checks: {0}",
   "O config/cliente.json não está legível. Corrija o arquivo antes de salvar.": "config/cliente.json can't be read. Fix the file before saving.",
+  "\"{0}\" não está nas ações aprovadas desta rotina": "\"{0}\" isn't one of this routine's approved actions",
+  "Rotina: {0} — {1}": "Routine: {0} — {1}",
   "Valor inválido em {0}.": "Invalid value in {0}.",
   "O nome só pode ter letras, espaço e hífen, até 30.": "The name can only have letters, spaces and hyphens, up to 30.",
   "A conversa por voz já terminou.": "The voice chat has already ended.",

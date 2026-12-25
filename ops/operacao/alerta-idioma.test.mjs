@@ -6,7 +6,7 @@ import { alertaNoIdioma, EN } from "./alerta-idioma.mjs";
 const en = (s) => alertaNoIdioma("en", s);
 
 test("o alerta sai em inglês com os valores no lugar, e em português como sempre", () => {
-  assert.equal(en("- timer parado: última rodada em 10/03 12:00"), "- timer stopped: last run on 10/03 12:00");
+  assert.equal(en("- timer parado: última rodada em 25/12, 12:00"), "- timer stopped: last run on 12/25, 12:00", "o dia na ordem do inglês");
   assert.equal(en("A config do cliente (config/cliente.json) tem um erro no campo repos: a trava dos repos só leitura está desligada."), "The settings file (config/cliente.json) has an error in the field repos: the read-only repo lock is off.");
   assert.equal(en("Backup noturno falhou: erro inesperado."), "Nightly backup failed: unexpected error.");
   assert.equal(alertaNoIdioma("pt", "Tudo de pé."), "Tudo de pé.");

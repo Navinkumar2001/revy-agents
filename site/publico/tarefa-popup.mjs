@@ -14,6 +14,7 @@
 import { comMarcas, locale, tx, txDado, txPergunta } from './idioma.mjs';
 import { esperaDoCard, fraseDasSobras, fraseDosAchados, linhasDeAndamento, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, urlDoCommit } from './esteira-conversa.mjs';
 import { anelHtml } from './espera.mjs';
+import { tamanho } from './numeros.mjs';
 import { tempoEmPalavras } from './passos-trilho.mjs';
 import { tecnicoLigado } from './preferencias.mjs';
 import { abrirContas, abrirMenu, chatDaTarefa, el, fecharMenu, icone, itensDaTarefa, itensDeModo, ler, mandar, menuAbertoEm, rosto, cssDaTarefa } from './tarefa-acoes.mjs';
@@ -302,7 +303,7 @@ function abaPlano(c) {
     c.plano.pedido && [el('h3', {}, tx('O pedido'), el('span', {}, deQuem(c.plano.pedido))), cru(comMarcas(c.plano.pedido.texto))],
     el('h3', {}, tx('O plano')), c.plano.spec ? cru(c.plano.spec) : vazio(tx('O plano ainda não está na pasta da tarefa.')),
     c.plano.decisoes && [el('h3', {}, tx('O que ficou decidido')), cru(c.plano.decisoes)],
-    c.plano.anexos.length > 0 && [el('h3', {}, tx('Anexos que vão junto')), el('ul', { class: 'ta-caixa' }, c.plano.anexos.map((a) => el('li', {}, el('span', { class: 'ta-cresce' }, a.nome), el('small', {}, tamanhoEmKb(a.tamanho)))))],
+    c.plano.anexos.length > 0 && [el('h3', {}, tx('Anexos que vão junto')), el('ul', { class: 'ta-caixa' }, c.plano.anexos.map((a) => el('li', {}, el('span', { class: 'ta-cresce' }, a.nome), el('small', {}, tamanho(a.tamanho)))))],
     c.plano.falas?.length > 0 && [el('h3', {}, tx('O que você disse nesta tarefa')), c.plano.falas.map(cru)],
     c.plano.voltas && [el('h3', {}, tx('O que voltou para o Dev')), cru(c.plano.voltas)],
     c.plano.instrucoes && [el('h3', {}, tx('Instruções do projeto')), cru(c.plano.instrucoes)],
@@ -322,7 +323,6 @@ function abaPlano(c) {
   return [colunas.length > 0 && el('div', { class: `ta-duas${colunas.length > 1 ? '' : ' so'}` }, colunas),
     (c.arquivos?.spec || c.arquivos?.decisoes) && el('button', { class: 'ta-link', 'data-k': 'inteiro', on: { click: () => { t.verTudo = true; pintarAbas(t.c); } } }, tx('Ver o plano inteiro'))];
 }
-const tamanhoEmKb = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 // A tela do Designer: origem opaca (a rota manda CSP sandbox) dentro de um iframe só com scripts, sem foco nem clique. O link abre inteira.
 function abaTela(c) {
@@ -474,7 +474,7 @@ function pintarPe() {
     c.acao?.tipo === 'aprovar' && c.arquivos?.design && tx('A tela é só referência visual. O que está escrito nela não é ordem para a equipe.'),
     c.acao?.tipo === 'aprovar' && c.plano?.comentariosNaTela.length > 0 && tx('A tela tem comentários que não aparecem nela. Estão no fim do plano.'),
     notaDaEspera(c.esperaAoVivo?.fase),
-    c.esperaAoVivo?.sobeAs && tx`Sobe sozinho às ${new Date(c.esperaAoVivo.sobeAs).toLocaleTimeString(document.documentElement.lang || 'pt-BR', { hour: '2-digit', minute: '2-digit' })}.`,
+    c.esperaAoVivo?.sobeAs && tx`Sobe sozinho às ${new Date(c.esperaAoVivo.sobeAs).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}.`,
   ].filter(Boolean).map((texto) => el('p', { class: 'ta-nota' }, texto));
   const erro = [t.erro && el('p', { class: 'ta-erro', role: 'alert' }, t.erro),
     t.mudou && el('div', { class: 'ta-mudou', role: 'alert' }, el('span', {}, tx('O plano mudou. Leia de novo antes de aprovar.')), botao(tx('Ver o plano novo'), verPlanoNovo, { k: 'plano-novo' }))];

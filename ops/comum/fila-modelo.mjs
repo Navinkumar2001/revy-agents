@@ -28,9 +28,11 @@ export function linhasDoCaso(caso) {
 export function linhasDosCasos(casos) {
   return (Array.isArray(casos) ? casos : []).flatMap((c) => linhasDoCaso(c));
 }
+// O idioma da página, como em site/publico/idioma.mjs; no servidor, português.
+const LOCALE = globalThis.document?.documentElement?.lang || 'pt-BR';
 export function quando(iso) {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: fuso() });
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(LOCALE, { dateStyle: 'short', timeStyle: 'short', timeZone: fuso() });
 }
 // Os status são os de ops/empresa/git-sync.mjs: ok, limpo, offline, conflito, ocupado; e 'falhou' quando o sync lançou.
 import { fuso } from "./fuso.mjs";
@@ -108,7 +110,8 @@ export function leituraDoFato(linha) {
   f.texto = (m[3] ?? '').replace(/\s*\(conf\. \d{4}-\d{2}-\d{2}\)$/, '').replace(/\s*\(via (?:@\S+?|coleta)\)$/, '');
   return f;
 }
-export const dataBr = dia => dia ? dia.split('-').reverse().join('/') : '';
+// "2026-12-20" em 20/12/2026 ou, na página em inglês, 12/20/2026.
+export const dataCurta = dia => { if (!dia) return ''; const [a, m, d] = dia.split('-'); return (LOCALE.startsWith('en') ? [m, d, a] : [d, m, a]).join('/'); };
 const maiuscula = t => t.charAt(0).toUpperCase() + t.slice(1);
 // "Projects/assuntos-dos-donos/MEMORY.md" vira "Assuntos dos donos"; o caminho cru fica para o detalhe.
 export function nomeDoDestino(caminho) {
@@ -129,7 +132,7 @@ export function resumoDaProposta(p) {
   }
   const f = leituraDoFato(p.linha);
   if (!f) { item('Onde fica', nomeDoDestino(p.caminho)); return { titulo: String(p.linha ?? ''), rotulo: ROTULOS.linha, itens, link: null, fato: null }; }
-  item('Prazo', dataBr(f.ate)); item('Onde fica', nomeDoDestino(p.caminho));
+  item('Prazo', dataCurta(f.ate)); item('Onde fica', nomeDoDestino(p.caminho));
   // Fonte da coleta: 'Gmail "assunto" de Nome (email)'. Quem mandou vira a linha "De".
   const origem = /^(\S+) "(.*)"(?: de (.+))?$/.exec(f.fonte ?? '');
   item('De', origem?.[3]); item('Fonte', origem ? `${origem[1]}: ${origem[2]}` : f.fonte);

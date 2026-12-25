@@ -1,16 +1,17 @@
 // Barra de contexto da conversa e aviso antes de trocar de modelo (spec do agente da empresa, seção 1).
 // Só conta: quem desenha é conversa.js. O `uso` de cada resposta vem do gateway (site/servidor/agente.mjs,
 // usoDoTurno) ou da cópia do Telegram (ops/canal/historico.mjs) e fica na mensagem do histórico.
-import { locale, tx } from './idioma.mjs';
+import { tx } from './idioma.mjs';
+import { abreviado, dinheiro } from './numeros.mjs';
 export const ALERTA = 0.6, CRITICO = 0.85;
 const MAX_TOKENS = 10_000_000;
 // Onde toda conversa compacta (JANELA_DE_COMPACTACAO em ops/agente/modelo.mjs; o navegador não importa de ops/). A barra mede
 // até aqui, não até a janela do modelo: resposta antiga gravada com "de 1.000 mil" também passa a mostrar 400 mil.
 export const COMPACTA_EM = 400000;
 
-export const usd = v => `US$ ${Number(v).toLocaleString(locale, { minimumFractionDigits: v < 0.01 && v > 0 ? 4 : 2, maximumFractionDigits: v < 0.01 && v > 0 ? 4 : 2 })}`;
+export const usd = v => dinheiro(v, 4);
 // 42000 -> "42 mil"; abaixo de 10 mil, uma casa ("1,5 mil").
-export const mil = n => n < 1000 ? String(n) : `${(n < 10000 ? Math.round(n / 100) / 10 : Math.round(n / 1000)).toLocaleString(locale)}${tx(' mil')}`;
+export const mil = n => abreviado(n, n < 10000 ? 1 : 0);
 
 // O que veio do banco ou do navegador: só números no formato da barra; o resto some.
 export function usoValido(m) {

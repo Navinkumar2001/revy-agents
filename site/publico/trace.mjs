@@ -3,15 +3,15 @@
 // ops/claude-code/fluxo.mjs) juntados em passos.mjs: cada passo com `ini` (ms depois do começo do turno) e `ms`, as chamadas
 // ao modelo e o resumo. Número que o motor não mediu não aparece: nada aqui inventa tempo, token ou custo.
 import { tx } from './idioma.mjs';
+import { abreviado, decimal, dinheiro } from './numeros.mjs';
 import { decisaoDoPasso } from './passos.mjs';
 
 const MAX_MODELOS = 100;
 const CAMPOS_USO = ['entrada', 'saida', 'cacheLido', 'cacheEscrito'];
 const naoNeg = (v) => (Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined);
 const so = (o, campos) => Object.fromEntries(campos.map((c) => [c, naoNeg(o?.[c])]).filter(([, v]) => v !== undefined));
-const decimal = (v, casas = 1) => v.toFixed(casas).replace('.', ',').replace(/,0+$/, '');
 
-// ---- formatos (pt-BR) ----
+// ---- formatos (os números no idioma da tela, numeros.mjs) ----
 // 420 ms, 8,9s, 36s, 2 min 5s, 1 h 3 min.
 export function tempoCurto(ms) {
   if (!Number.isFinite(ms) || ms < 0) return '';
@@ -26,11 +26,8 @@ export function tempoCurto(ms) {
 // 940, 55 mil, 158,1 mil, 1,2 mi.
 export function milhares(n) {
   if (!Number.isFinite(n) || n < 0) return '';
-  if (n < 1000) return String(Math.round(n));
-  if (n < 1e6) return `${decimal(n / 1000, n < 1e5 ? 1 : 0)} mil`;
-  return `${decimal(n / 1e6)} mi`;
+  return abreviado(n, n < 1e5 ? 1 : 0);
 }
-export const dinheiro = (v) => `US$ ${v.toFixed(2).replace('.', ',')}`;
 
 // ---- gravar e ler ----
 // Do estado ao vivo (passos.mjs) ao que vai no banco com a mensagem: as chamadas com `ini` relativo ao começo e o resumo.

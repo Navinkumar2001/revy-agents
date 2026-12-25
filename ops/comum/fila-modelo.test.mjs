@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tipoDe, destino, filtrarPorSkill, podeAprovar, quando, textoAprovada, linhasDoCaso, linhasDosCasos, fatoSubstituido, agruparColheita, blocosDoDiff, contagemDoDiff, leituraDoFato, dataBr, nomeDoDestino, resumoDaProposta } from './fila-modelo.mjs';
+import { tipoDe, destino, filtrarPorSkill, podeAprovar, quando, textoAprovada, linhasDoCaso, linhasDosCasos, fatoSubstituido, agruparColheita, blocosDoDiff, contagemDoDiff, leituraDoFato, dataCurta, nomeDoDestino, resumoDaProposta } from './fila-modelo.mjs';
 import { diferenca } from './diff.mjs';
 import { relativo } from '../comum/caminhos.mjs';
 
@@ -104,8 +104,8 @@ test('resumoDaProposta: fato vira frase e itens legíveis, sem caminho nem URL c
   assert.equal(resumoDaProposta({ tipo: 'skill', nome: 'relatorio', quando: 'sexta' }).titulo, 'relatorio');
 });
 
-test('dataBr e nomeDoDestino', () => {
-  assert.equal(dataBr('2026-12-20'), '20/12/2026');
+test('dataCurta e nomeDoDestino', () => {
+  assert.equal(dataCurta('2026-12-20'), '20/12/2026');
   assert.equal(nomeDoDestino('Spaces/familia-moinhos/MEMORY.md'), 'Familia moinhos');
   assert.equal(nomeDoDestino('Skills/x/SKILL.md'), 'Skills/x/SKILL.md');
 });

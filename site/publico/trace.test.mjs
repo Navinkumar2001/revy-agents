@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chamadasDoTrace, dinheiro, filtrar, marcas, milhares, montarTrace, passosDoModelo, posicao, rotuloDaMemoria, tempoCurto, tokensDaChamada, traceParaGravar, traceValido } from './trace.mjs';
+import { chamadasDoTrace, filtrar, marcas, milhares, montarTrace, passosDoModelo, posicao, rotuloDaMemoria, tempoCurto, tokensDaChamada, traceParaGravar, traceValido } from './trace.mjs';
 import { estadoDoCartao, fontesDoResumo, passoNaLista } from './cartao.mjs';
+import { dinheiro } from './numeros.mjs';
 import { fimDaSaida, juntar, novoPassos, passoParaGravar } from './passos.mjs';
 import { turnoGravavel } from './turnos.mjs';
 

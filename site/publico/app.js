@@ -5,6 +5,7 @@ import { iconeFonte, marcaFonte } from './galaxia.mjs';
 import { criarMapa, VISTAS } from './mapa.mjs';
 import { chipDoModelo, dolar, nomeDoModelo } from './modelos-ui.js';
 import { criarLigarApp } from './ligar-app.mjs';
+import { paraEditar } from './numeros.mjs';
 import { criarContasDoApp } from './contas-app.mjs';
 import { avatarHtml, ajustarAvatares } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
@@ -311,7 +312,7 @@ function cartaoPessoa(p) {
   if(bloqueado)pe.append(elemento('span',tx('Parou por hoje'),'cp-parou'));
   else if(p.teto.extraHoje)pe.append(elemento('span',tx`${dinheiro(p.teto.extraHoje)} a mais liberado hoje`,'cp-extra'));
   else if(!p.teto.bloqueia)pe.append(elemento('span',tx('Dono não é bloqueado'),'cp-dono'));
-  if(p.teto.bloqueia&&liberando!==p.id){const b=elemento('button',tx('Liberar mais'),'acao');b.type='button';b.dataset.k='liberar:'+p.id;b.onclick=()=>{liberando=p.id;tetoDigitado=String(p.teto.usdPorDia-(p.teto.extraHoje||0)).replace('.',',');renderSecao(false);document.querySelector(`[data-k="hoje:${p.id}"]`)?.focus();};pe.append(b);}
+  if(p.teto.bloqueia&&liberando!==p.id){const b=elemento('button',tx('Liberar mais'),'acao');b.type='button';b.dataset.k='liberar:'+p.id;b.onclick=()=>{liberando=p.id;tetoDigitado=paraEditar(p.teto.usdPorDia-(p.teto.extraHoje||0));renderSecao(false);document.querySelector(`[data-k="hoje:${p.id}"]`)?.focus();};pe.append(b);}
   if(pe.childNodes.length)li.append(pe);
   if(liberando===p.id)li.append(painelLiberar(p,nome));
   return li;

@@ -31,7 +31,7 @@ test('cada tradução tem os mesmos valores e o mesmo espaço nas pontas do port
   for (const [pt, ingles] of Object.entries(en)) {
     assert.ok(ingles.trim(), pt);
     assert.equal(buracos(ingles), buracos(pt), pt);
-    if (pt !== ' mil') assert.equal(/^\s/.test(ingles), /^\s/.test(pt), pt); // 42 mil -> 42k, sem espaço
+    assert.equal(/^\s/.test(ingles), /^\s/.test(pt), pt);
     assert.equal(/\s$/.test(ingles), /\s$/.test(pt), pt);
   }
 });
@@ -113,6 +113,11 @@ test('o que o servidor grava na conversa tem inglês: todo nome de passo, fase e
   assert.deepEqual(falta, []);
   assert.equal(traduzDado('O teste achou 3 problemas. Voltei para arrumar.'), 'Testing found 3 problems. I went back to fix them.');
   assert.equal(traduzDado('Sobe às 14:10.'), 'Goes live at 14:10.');
+  // O dia que o servidor escreveu em português troca de ordem dentro da frase traduzida; o texto da pessoa, não.
+  assert.equal(traduzDado('Li. Bati o limite de uso. Volto em 25/12 às 14:10 e já te respondo.'), "Got it. I hit the usage limit. I'll be back on 12/25 at 14:10 and will answer you then.");
+  assert.equal(traduzirFrase('en', 'Paradas desde 25/12, 11:15. Reinicie o Revy Agents.'), 'Stopped since 12/25, 11:15. Restart Revy Agents.');
+  assert.equal(traduzirFrase('pt', 'Paradas desde 25/12, 11:15. Reinicie o Revy Agents.'), 'Paradas desde 25/12, 11:15. Reinicie o Revy Agents.');
+  assert.equal(traduzirFrase('en', 'Jantar 25/12, 11:15'), 'Jantar 25/12, 11:15');
   // O valor que é palavra do painel também muda de língua; o que é nome da pessoa, não.
   assert.equal(traduzDado(LINHAS.sensivel('login e senha, permissões e banco')), "This touches login and passwords, permissions and the database. I'll check it more carefully.");
   for (const [pt, ingles] of [['Médio', 'medium'], ['Muito alto', 'very high'], ['Sem raciocínio', 'no reasoning']]) assert.equal(traduzDado(`Esforço trocado para ${pt}; vale a partir da próxima etapa.`), `Effort changed to ${ingles}; applies from the next stage.`);

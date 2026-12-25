@@ -19,6 +19,7 @@ import { atalhoDeEnvio, criarFilas, ehConversaOcupada, ESPERA_OCUPADA_MS, jaLeu,
 import { itemDaFila, dicaRodarAgora } from './fila-lista.mjs';
 import { acharModelo, bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, nomeDoLogin, podeEnviar, rotaDaMensagem, rotaDeCancelar, usaConta, usoDaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, usd, usoValido } from './contexto.mjs';
+import { tamanho } from './numeros.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
 import { chavesDasFalas, reconciliar, textoVisto } from './conversa-lugar.mjs';
@@ -1022,7 +1023,6 @@ function botaoCopiar(texto) {
   });
   return b;
 }
-const tamanho = b => b < 1024 ? `${b} B` : b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(1).replace('.', ',')} MB`;
 const rotaArquivo = nome => `/api/arquivos/${encodeURIComponent(nome)}`;
 // Cartão do arquivo gerado pelo agente: selo do formato, nome, tamanho, Baixar e, para PDF e imagem, prévia recolhida.
 function cartao(caminho, rotulo) {

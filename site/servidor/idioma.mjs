@@ -5,7 +5,7 @@ import textosDoPainel from '../publico/idiomas/en.mjs';
 import textosDoServidor from './idioma-en.mjs';
 import { horarioEmIngles } from './idioma-horario.mjs';
 import { limiteEmIngles } from '../publico/idiomas/en-agente.mjs';
-import { IDIOMAS, LOCALES, trocarTextosDoHtml } from '../publico/idioma.mjs';
+import { IDIOMAS, LOCALES, diaEmIngles, trocarTextosDoHtml } from '../publico/idioma.mjs';
 
 export const COOKIE_IDIOMA = 'painel_idioma';
 const TEXTOS = { en: { ...textosDoPainel, ...textosDoServidor } };
@@ -25,8 +25,8 @@ const padroes = Object.fromEntries(Object.entries(TEXTOS).map(([idioma, textos])
   .map((chave) => ({ chave, ordem: [...chave.matchAll(/\{(\d+)\}/g)].map((m) => Number(m[1])), regex: new RegExp(`^${chave.split(/\{\d+\}/).map(escapar).join('([\\s\\S]+?)')}$`) }))]));
 
 // O valor de um {0}. A conta que vem com a instalação se chama "pessoal" nos dados e tem nome próprio em cada língua, como no
-// seletor; a conta que a pessoa nomeou passa como está.
-const nomeNaFrase = (textos, chave, i, v) => (v === 'pessoal' && chave.includes(`conta {${i}}`) ? textos.pessoal ?? v : v);
+// seletor; a conta que a pessoa nomeou passa como está. O dia que o servidor escreveu ("25/12, 11:15") muda de ordem.
+const valorNaFrase = (textos, chave, i, v) => (v === 'pessoal' && chave.includes(`conta {${i}}`) ? textos.pessoal ?? v : diaEmIngles(v));
 
 export function traduzirFrase(idioma, frase) {
   const textos = TEXTOS[idioma];
@@ -36,7 +36,7 @@ export function traduzirFrase(idioma, frase) {
   if (limite !== frase) return limite;
   for (const p of padroes[idioma]) {
     const m = p.regex.exec(frase);
-    if (m) return textos[p.chave].replace(/\{(\d+)\}/g, (tudo, i) => nomeNaFrase(textos, p.chave, i, m[p.ordem.indexOf(Number(i)) + 1] ?? tudo));
+    if (m) return textos[p.chave].replace(/\{(\d+)\}/g, (tudo, i) => valorNaFrase(textos, p.chave, i, m[p.ordem.indexOf(Number(i)) + 1] ?? tudo));
   }
   return frase;
 }
@@ -49,7 +49,7 @@ export function traduzirMotivo(idioma, motivo) {
   if (limite !== motivo) return limite;
   for (const p of padroes[idioma]) {
     const m = p.regex.exec(motivo);
-    if (m) return textos[p.chave].replace(/\{(\d+)\}/g, (tudo, i) => { const v = m[p.ordem.indexOf(Number(i)) + 1]; return v === undefined ? tudo : traduzirFrase(idioma, v); });
+    if (m) return textos[p.chave].replace(/\{(\d+)\}/g, (tudo, i) => { const v = m[p.ordem.indexOf(Number(i)) + 1]; return v === undefined ? tudo : diaEmIngles(traduzirFrase(idioma, v)); });
   }
   return motivo;
 }
