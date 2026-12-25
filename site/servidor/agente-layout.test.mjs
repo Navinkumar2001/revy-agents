@@ -764,7 +764,14 @@ test('Novo: IA com os esforços de cada uma; a que não tem chave fica apagada e
 test('Novo: modelos prontos: Desenvolvedor e Prospecção só com o módulo; escolher preenche, e o Criar manda o tipo ou o modelo', { skip: !CHROME, timeout: 90000 }, async t => {
   const todos = await subir(t, { caminho: '/agentes/novo', prospeccao: true });
   await todos.p.locator('#moldes-abrir').click();
-  assert.deepEqual((await todos.p.locator('.an-molde').allTextContents()).slice(0, 3), ['Desenvolvedor', 'Prospecção', 'Nutricionista']);
+  assert.deepEqual((await todos.p.locator('.an-molde').allTextContents()).slice(0, 4), ['Desenvolvedor', 'Prospecção', 'Nutricionista', 'Secretária']);
+  // Com todos os modelos, a janela mostra a lista inteira no computador e não rola de lado no celular.
+  const lista = () => todos.p.locator('#moldes').evaluate((l) => ({ alto: l.scrollHeight - l.clientHeight, lado: l.scrollWidth - l.clientWidth, corta: [...l.children].filter((b) => b.scrollWidth > b.clientWidth).map((b) => b.textContent) }));
+  assert.deepEqual(await lista(), { alto: 0, lado: 0, corta: [] });
+  await todos.p.setViewportSize({ width: 390, height: 844 });
+  const cel = await lista();
+  assert.equal(cel.lado, 0); assert.deepEqual(cel.corta, []);
+  await todos.p.setViewportSize({ width: 1280, height: 900 });
   await todos.p.locator('.an-molde', { hasText: 'Desenvolvedor' }).click();
   assert.equal(await todos.p.locator('#dlg-moldes').evaluate((d) => d.open), false);
   assert.equal(await todos.p.evaluate(() => document.activeElement.id), 'nome');
