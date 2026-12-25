@@ -127,7 +127,7 @@ test('no meio: a resposta à mensagem e o trabalho que segue ficam depois dela (
 
 test('no meio: o que ele escreveu antes de ler (turno fechando) fica no bloco de antes, e a resposta final não o repete', async (t) => {
   const { raiz, cc } = ccComRoteiro(t, [
-    { esperarStdin: 'user' }, { escrever: L.delta('Oi.') }, { escrever: L.fala('Oi.', 'm-1') }, { esperarStdin: 'user' }, { escrever: L.fim('Oi.') },
+    { esperarStdin: 'user' }, { escrever: L.delta('O') }, { escrever: L.fala('Oi.', 'm-1') }, { esperarStdin: 'user' }, { escrever: L.fim('Oi.') },
     { escrever: L.fala('Banana.', 'm-2') }, { escrever: L.fim('Banana.') },
   ]);
   const turno = cc.enviar({ texto: 'diz oi', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
@@ -136,6 +136,7 @@ test('no meio: o que ele escreveu antes de ler (turno fechando) fica no bloco de
   const r = await turno;
   assert.equal(r.mensagem, 'Banana.');
   assert.deepEqual(r.partes, [{ fala: 'Oi.' }, { meio: m.id }, { fala: 'Banana.' }]);
+  assert.equal(lerPassos(raiz, CONVERSA, 0).eventos.find((e) => e.tipo === 'lida').texto, 'Oi.', 'a tela recebe a fala inteira com a leitura, e não só o pedaço que viu ao vivo');
 });
 
 test('no meio sem resposta (produção, 21 dez): leu, seguiu para a próxima ferramenta calado; um turno curto na mesma sessão responde', async (t) => {

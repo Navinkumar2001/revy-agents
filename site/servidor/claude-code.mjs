@@ -556,7 +556,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     const leu = (idm) => {
       if (!meio.leu(idm)) return;
       escrevendo = false;
-      passo({ tipo: 'lida', id: idm });
+      // O que ele tinha acabado de dizer, inteiro: a tela só tem o pedaço que chegou ao vivo.
+      const dito = separarResumo(meio.cortesValidos().at(-1).parcial).resposta.trim();
+      passo({ tipo: 'lida', id: idm, ...(dito && !soNadaAFazer(dito) && { texto: dito }) });
       entrada.mudouMeio();
     };
     const doMeio = (lidas) => entrada.meio.filter((m) => m.lida === lidas).map(({ id: idm, texto: t, anexos: a, quando }) => ({ id: idm, texto: t, ...(a.length && { anexos: a }), quando }));

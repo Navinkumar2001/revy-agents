@@ -343,6 +343,8 @@ test('juntar: a fala inteira que veio com a leitura vale mais que o texto ao viv
   juntar(e, [{ tipo: 'inicio' }, { tipo: 'parcial', texto: 'viajar e construir' }, { tipo: 'lida', id: 'm1', texto: 'viajar e construir melhor.' }]);
   assert.deepEqual(e.cortes, [{ id: 'm1', n: 0, parcial: 'viajar e construir melhor.' }]);
   assert.equal(e.parcial, '');
+  juntar(e, [{ tipo: 'parcial', texto: 'viajar e construir melhor.' }]);
+  assert.equal(e.parcial, '', 'a inteira, repetida na leitura seguinte, não volta embaixo da mensagem');
 });
 
 test('juntar: a mensagem do meio lida vira corte, com os passos até ali e o texto que ele tinha escrito; o parcial repetido não volta', () => {
