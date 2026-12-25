@@ -29,7 +29,7 @@ export function criarGeral(lugar, { mudar, abrirPassos, agenteDe }) {
   };
   const cartoes = (medida) => h('div', { class: 'mo-quatro', role: 'group', 'aria-label': tx('O que o gráfico mostra') }, medidasDe(dados.total).map((m) => h('button', {
     type: 'button', class: 'mo-cx mo-tile', 'data-medida': m, 'data-foco': `medida:${m}`, 'aria-pressed': String(m === medida), onclick: () => mudar({ medida: m }),
-  }, h('span', null, MEDIDAS[m].nome), h('strong', null, MEDIDAS[m].texto(dados.total)), miniatura(dados.serie, m, dados.inicio, S.dia), h('em', null, apoioDoCartao(m, dados, S)))));
+  }, h('span', null, MEDIDAS[m].nome), h('strong', null, MEDIDAS[m].texto(dados.total)), miniatura(dados.serie, m, dados.inicio, S.dia), h('em', { title: apoioDoCartao(m, dados, S, true) || null }, apoioDoCartao(m, dados, S)))));
 
   const tabela = (quarto) => {
     const colunas = ['n', 'falhas', 'tempo', quarto], linhas = [...dados.serie].reverse().filter((x) => x.n || x.custo || x.tokens);
@@ -77,10 +77,10 @@ export function criarGeral(lugar, { mudar, abrirPassos, agenteDe }) {
   const fabrica = () => {
     const l = dados.fabrica.etapas.filter((e) => Object.hasOwn(NOME_DA_ETAPA, e.etapa)), total = l.reduce((n, e) => n + (e.ms ?? 0), 0) || 1;
     let antes = 0;
-    return cartao(tx('Fábrica de software: tempo por etapa'), h('span', { class: 'mo-lado-texto' }, dados.fabrica.cards === 1 ? tx('1 tarefa') : tx`${numero(dados.fabrica.cards)} tarefas`), h('ul', { class: 'mo-lista mo-etapas' }, l.map((e) => {
+    return cartao(tx('Fábrica de software: tempo por etapa'), h('span', { class: 'mo-lado-texto' }, dados.fabrica.cards === 1 ? tx('1 tarefa') : tx`${numero(dados.fabrica.cards)} tarefas`), h('ul', { class: 'mo-lista mo-barras mo-etapas' }, l.map((e) => {
       const x = antes; antes += e.ms ?? 0;
       return h('li', null, h('span', { class: 'mo-nome' }, caraDe(TIME[PAPEL_DA_ETAPA[e.etapa]]?.personagem ?? 'trabalho', 28), h('span', null, NOME_DA_ETAPA[e.etapa])),
-        h('span', { class: 'mo-trilho alto' }, h('i', { class: 'dado', css: { '--x': `${100 * x / total}%`, '--w': `${100 * (e.ms ?? 0) / total}%` } })), h('b', null, tempo(e.ms)));
+        h('b', null, tempo(e.ms)), h('span', { class: 'mo-trilho' }, h('i', { class: 'dado', css: { '--x': `${100 * x / total}%`, '--w': `${100 * (e.ms ?? 0) / total}%` } })));
     })));
   };
 

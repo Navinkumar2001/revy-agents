@@ -537,5 +537,6 @@ O dono pediu um pouco de cor onde estava tudo preto e branco. Em `/ajustes` (`si
 - **Erros:** uma linha por coisa que falha, com o rosto, onde foi, o motivo em português comum, quando, quantas vezes, "Ver os passos" e no máximo um botão que resolve. O servidor diz qual (`resolver`); a tela nunca reenvia mensagem.
 - **Sem banco de dados não há zeros:** a Visão geral diz por que não há números e leva aos Erros, que mostram só rotinas e sistema e avisam o que falta.
 - **A comparação do cartão nunca promete um período inteiro:** hoje ainda não acabou, e os dois trechos param na mesma hora.
+- **Tudo alinhado, e medido:** uma borda esquerda e uma direita para título, abas, filtros e cartões; uma margem de dentro (`--mo-p`, 20px, 16px no celular) nas cinco abas; o título de todo cartão na mesma linha de base. O gráfico e a fileira de baixo dividem uma grade de três colunas. Erros é uma grade só, com as linhas em `subgrid`: "Ver os passos" e o botão que resolve têm cada um a sua coluna, e a que falta fica vazia. O teste "tudo alinhado" mede as caixas com meio pixel de folga; elemento novo entra nele.
 - **As quebras medem a página (`@container monitor`)**, porque a barra lateral recolhe. Abaixo de 860px os cartões empilham; abaixo de 640px os quatro números viram dois a dois.
 - Título de conversa, nome de rotina e texto de erro entram como texto.

@@ -38,16 +38,20 @@ test('a frase do alto diz se está tudo certo e, se não, em que dia pesou', () 
 test('a linha de baixo do cartão compara com antes, ou diz desde quando há registro', () => {
   const d = { periodo: 7, inicio: '2026-11-29T12:00:00Z', total: { n: 437, falhas: 26, p90: 180_000, tokens: 31_900_000 }, anterior: { n: 103 }, serie: serie(0) };
   // O servidor corta o trecho de antes nesta mesma hora: a frase não fala em dias inteiros.
-  assert.equal(apoioDoCartao('n', d), '+324% contra o mesmo trecho antes');
-  assert.equal(apoioDoCartao('n', { ...d, periodo: 1, anterior: { n: 874 } }), '-50% contra ontem até esta hora');
+  assert.equal(apoioDoCartao('n', d), '+324% contra antes');
+  assert.equal(apoioDoCartao('n', d, {}, true), '+324% contra o mesmo trecho antes');
+  assert.equal(apoioDoCartao('n', { ...d, periodo: 1, anterior: { n: 874 } }), '-50% contra ontem');
+  assert.equal(apoioDoCartao('n', { ...d, periodo: 1, anterior: { n: 874 } }, {}, true), '-50% contra ontem até esta hora');
   const comDias = { ...d, serie: serie(0, 0) };
-  assert.equal(apoioDoCartao('n', comDias, { dia: '2026-12-18' }), '+324% contra o dia anterior', 'dia passado: inteiro contra inteiro');
-  assert.equal(apoioDoCartao('n', comDias, { dia: '2026-12-19' }), '+324% contra ontem até esta hora');
+  assert.equal(apoioDoCartao('n', comDias, { dia: '2026-12-18' }), '+324% contra a véspera');
+  assert.equal(apoioDoCartao('n', comDias, { dia: '2026-12-18' }, true), '+324% contra o dia anterior', 'dia passado: inteiro contra inteiro');
+  assert.equal(apoioDoCartao('n', comDias, { dia: '2026-12-19' }, true), '+324% contra ontem até esta hora');
   assert.equal(apoioDoCartao('n', { ...comDias, anterior: null }, { dia: '2026-12-18' }), '');
   assert.equal(apoioDoCartao('n', { ...d, anterior: null, serie: [{ dia: '2026-11-25' }] }), 'Desde 29/11');
   assert.equal(apoioDoCartao('n', { ...d, anterior: null }), '');
   assert.equal(apoioDoCartao('falhas', d), '5,9%');
-  assert.equal(apoioDoCartao('tempo', d), '9 em cada 10 em até 3 min');
+  assert.equal(apoioDoCartao('tempo', d), '9 em 10 até 3 min');
+  assert.equal(apoioDoCartao('tempo', d, {}, true), '9 em cada 10 em até 3 min');
 });
 
 test('sem preço nenhum, o quarto cartão é o de tokens, e a medida do endereço acompanha', () => {

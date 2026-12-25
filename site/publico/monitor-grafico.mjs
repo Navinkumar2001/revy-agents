@@ -44,7 +44,7 @@ export function desenhar(svg, { serie, medida, dia = null, inicio = null, quarto
   const marcas = [0, max / 2, max], textos = marcas.map((v) => noEixo(v, medida));
   const esq = Math.max(24, Math.max(...textos.map((t) => t.length)) * 7.2 + 12), y = (v) => base - (base - topo) * v / max;
   const passo = (w - esq) / serie.length, larg = Math.min(24, Math.max(3, passo - 2)), meio = (i) => esq + passo * (i + 0.5);
-  const nos = marcas.map((v, i) => [s('line', { class: 'mo-grade', x1: esq, x2: w, y1: y(v), y2: y(v) }), s('text', { x: esq - 10, y: y(v) + 4, 'text-anchor': 'end' }, textos[i])]);
+  const nos = marcas.map((v, i) => [s('line', { class: 'mo-grade', x1: esq, x2: w, y1: y(v), y2: y(v) }), s('text', { x: 0, y: y(v) + 4 }, textos[i])]);
 
   // Linha do tempo: um dia sem medida é um buraco, não uma reta inventada entre os vizinhos.
   if (medida === 'tempo') {
@@ -70,7 +70,8 @@ export function desenhar(svg, { serie, medida, dia = null, inicio = null, quarto
       onclick: () => { if (clica) { esconderDica(); aoEscolher(x.dia === dia ? null : x.dia); } },
     }, s('rect', { class: 'mo-alvo', x: esq + passo * i, y: topo - 6, width: passo, height: base - topo + 6, rx: Math.min(8, passo / 4) }), marca);
     nos.push(g);
-    if ((serie.length - 1 - i) % cadaQuantos === 0) nos.push(s('text', { x: c, y: alto - 6, 'text-anchor': 'middle' }, nomeDoPonto(x)));
+    // O nome fica no meio da coluna; o último, sem lugar, termina na margem do cartão.
+    if ((serie.length - 1 - i) % cadaQuantos === 0) { const nome = nomeDoPonto(x), passa = c + nome.length * 3.6 > w; nos.push(s('text', { x: passa ? w : c, y: alto - 6, 'text-anchor': passa ? 'end' : 'middle' }, nome)); }
   });
   svg.setAttribute('viewBox', `0 0 ${w} ${alto}`);
   svg.replaceChildren(...nos.flat());
@@ -86,11 +87,11 @@ export function desenhar(svg, { serie, medida, dia = null, inicio = null, quarto
   };
 }
 
-// A miniatura do cartão: a mesma série, sem eixo. O ponto de agora (ou o dia escolhido) fica cheio.
+// A miniatura do cartão: a mesma série, sem eixo. Faltando lugar, perde os dias mais velhos em vez de encolher. O ponto de agora (ou o dia escolhido) fica cheio.
 export function miniatura(serie, medida, inicio = null, dia = null) {
   const cheio = dia ? serie.findIndex((x) => x.dia === dia) : serie.length - 1;
-  const L = 74, A = 30, valores = serie.map((x) => (antesDoRegistro(x, inicio) ? 0 : x[medida] ?? 0)), max = Math.max(...valores) || 1, passo = L / valores.length;
-  return s('svg', { class: 'mo-mini', viewBox: `0 0 ${L} ${A}`, 'aria-hidden': 'true' }, valores.map((v, i) => {
+  const L = 74, A = 26, valores = serie.map((x) => (antesDoRegistro(x, inicio) ? 0 : x[medida] ?? 0)), max = Math.max(...valores) || 1, passo = L / valores.length;
+  return s('svg', { class: 'mo-mini', viewBox: `0 0 ${L} ${A}`, preserveAspectRatio: 'xMaxYMax slice', 'aria-hidden': 'true' }, valores.map((v, i) => {
     const alt = Math.max(1.5, (A - 2) * v / max);
     return s('rect', { class: `${MEDIDAS[medida].cor}${i === cheio ? ' agora' : ''}`, x: i * passo, y: A - alt, width: Math.max(1, passo - 1.5), height: alt, rx: 1 });
   }));
