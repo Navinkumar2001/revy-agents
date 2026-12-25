@@ -19,6 +19,20 @@ test("só abrem a porta do painel e a dos apps, e só para o próprio computador
   assert.deepEqual(portas, ['- "127.0.0.1:${REVY_PORTA:-8787}:8787"', '- "127.0.0.1:${REVY_PORTA_APPS:-8788}:8788"']);
 });
 
+// O painel e os apps têm cada um a sua porta: com uma só, o Docker recusa a subida. O README ficou assim na 0.4.0.
+test("nos guias, a demo sobe com duas portas só dela, diferentes das da Revy da pessoa", () => {
+  const guias = ["README.md", "README.pt.md", "docs/docker.md", "docs/en/docker.md"];
+  for (const guia of guias) {
+    const linhas = ler(guia).split(/\r?\n/).filter((l) => /REVY_DEMO="?1/.test(l) && l.includes("docker compose"));
+    assert.equal(linhas.length, 2, `${guia}: o comando do bash e o do PowerShell`);
+    for (const l of linhas) {
+      const porta = (nome) => new RegExp(`${nome}="?(\\d+)`).exec(l)?.[1];
+      const portas = [porta("REVY_PORTA"), porta("REVY_PORTA_APPS")];
+      assert.equal(new Set([...portas, "8787", "8788", undefined]).size, 5, `${guia}: ${l}`);
+    }
+  }
+});
+
 test("com domínio: só as portas do HTTPS a mais, e o Caddy diz ao painel o IP de quem acessa", () => {
   const dominio = ler("compose.dominio.yml");
   assert.deepEqual(dominio.match(/^\s+- .*$/gm).map((l) => l.trim()), ['- "80:80"', '- "443:443"']);

@@ -89,17 +89,17 @@ Open the address in the line `to sign in, open:` and connect the model in **Setu
 ### Try it with made-up data
 
 ```sh
-REVY_DEMO=1 REVY_PORTA=8788 docker compose -p revy-demo up -d
+REVY_DEMO=1 REVY_PORTA=8797 REVY_PORTA_APPS=8798 docker compose -p revy-demo up -d
 ```
 
 In PowerShell, on Windows:
 
 ```powershell
-$env:REVY_DEMO="1"; $env:REVY_PORTA="8788"; docker compose -p revy-demo up -d
-Remove-Item Env:REVY_DEMO, Env:REVY_PORTA
+$env:REVY_DEMO="1"; $env:REVY_PORTA="8797"; $env:REVY_PORTA_APPS="8798"; docker compose -p revy-demo up -d
+Remove-Item Env:REVY_DEMO, Env:REVY_PORTA, Env:REVY_PORTA_APPS
 ```
 
-It runs next to your own Revy. To delete it: `docker compose -p revy-demo down -v`.
+`docker compose -p revy-demo logs -f revy` shows the address to open. It runs next to your own Revy. To delete it: `docker compose -p revy-demo down -v`.
 
 ### Desktop app
 
