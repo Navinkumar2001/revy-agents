@@ -358,6 +358,13 @@ test("lerTurnos: os turnos acabados da conversa, cada um com os eventos do inici
   assert.equal(lerTurnos(estado, "s1", { limite: 1 })[0].desde, 30);
 });
 
+test("lerTurnos com `abertos`: também o turno que nunca fechou (processo morto, tempo esgotado), sem `fim`", (t) => {
+  const estado = mkdtempSync(join(tmpdir(), "passos-abertos-")); t.after(() => rmSync(estado, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
+  for (const [tipo, agora] of [["inicio", 10], ["inicio", 30], ["fim", 40], ["inicio", 50], ["texto", 60]]) registrarPasso(estado, "s1", { tipo, ...(tipo === "texto" && { texto: "oi" }) }, { agora });
+  assert.deepEqual(lerTurnos(estado, "s1").map((x) => x.desde), [30]);
+  assert.deepEqual(lerTurnos(estado, "s1", { abertos: true }).map((x) => [x.desde, x.fim, x.eventos.length]), [[10, null, 1], [30, 40, 2], [50, null, 2]]);
+});
+
 test("parciais: o raciocínio ao vivo sai em `pensamento` só até a resposta começar; o mesmo acumulado não repete", () => {
   let agora = 0;
   const gravados = [];
