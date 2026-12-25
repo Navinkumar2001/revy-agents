@@ -21,7 +21,7 @@ const CONTAS = { padrao: 'trabalho', contas: [
   { nome: 'pessoal', estado: 'logado', limites: { lidoEm: Date.now(), janelas: { cincoHoras: { uso: 0.37, renovaEm: Date.now() + 7.2e6 }, seteDias: { uso: 0.84, renovaEm: Date.now() + 3e8 } } } },
   { nome: 'trabalho', estado: 'deslogado' }] };
 
-async function subir(t, { largura = 1440, altura = 900, tema = 'light', hash = '', idioma = null } = {}) {
+async function subir(t, { largura = 1440, altura = 900, tema = 'light', hash = '', idioma = null, app = null } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'ajustes-tela-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true, rotinas: true, voz: true }, ...(idioma && { idioma }) }));
@@ -42,6 +42,12 @@ async function subir(t, { largura = 1440, altura = 900, tema = 'light', hash = '
   await ctx.addCookies([{ name: nome, value: valor, url }]);
   await ctx.addInitScript((tm) => { try { localStorage.setItem('revy-tema', tm); } catch {} }, tema);
   await ctx.route('**/api/perfil', async (r) => { const real = await (await r.fetch()).json(); await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ...real, contasClaude: CONTAS }) }); });
+  // `app`: a ponte que o app de computador põe na página (desktop/preload.cjs); `antigo` é a do 0.4.0, sem esteComputador.
+  if (app) await ctx.addInitScript((d) => {
+    let ligado = false; window.feitas = [];
+    window.revyApp = { abrirComOComputador: async (v) => { if (typeof v === 'boolean') ligado = v; return ligado; } };
+    if (!d.antigo) window.revyApp.esteComputador = { ler: async () => d.aqui, fazer: async (x) => { window.feitas.push(x); return d.respostas?.[x] ?? true; } };
+  }, app);
   const p = await ctx.newPage(); p.erros = [];
   p.on('pageerror', (x) => p.erros.push(x.message));
   p.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && p.erros.push(m.text()));
@@ -195,4 +201,50 @@ test('em inglês não sobra frase em português nas abas', sem, async (t) => {
     if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, `1440-en-${aba.replace('/', '-')}.png`) });
   }
   assert.deepEqual(p.erros, []);
+});
+
+// ---- "Neste computador": só dentro do app de computador ----
+const LOCAL = { local: true, onde: null, pasta: 'C:\\Users\\bruno\\Documents\\Revy', versao: '0.4.1', busca: true };
+const linhasDe = (p) => p.locator('.aj-folha .aj-linha .aj-txt').evaluateAll((l) => l.map((x) => [...x.children].map((c) => c.textContent)));
+
+test('Neste computador não existe no navegador, e o endereço dela cai em Geral', sem, async (t) => {
+  const p = await subir(t, { hash: '#computador' });
+  assert.equal(await p.locator('#aj-abas a[href="#computador"]').count(), 0);
+  assert.equal(await p.locator('.aj-folha').getAttribute('data-aba'), 'geral');
+});
+
+test('no app local: onde roda, a pasta e o navegador; cada botão pede só a sua ação', sem, async (t) => {
+  for (const [w, h, tema] of [[1440, 900, 'light'], [390, 844, 'dark']]) {
+    const p = await subir(t, { largura: w, altura: h, tema, hash: '#computador', app: { aqui: LOCAL, respostas: { 'pasta': false } } });
+    assert.deepEqual(await linhasDe(p), [['Abrir quando o computador ligar'], ['Onde os agentes rodam', 'Neste computador'], ['Pasta da Revy', LOCAL.pasta], ['Usar no navegador']]);
+    if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, `computador-${tema}-${w}.png`) });
+    assert.ok(await largura(p) <= 0);
+    // Tudo alinhado: os botões terminam na mesma beirada, e os textos começam na mesma coluna.
+    const medidas = await p.locator('.aj-folha .aj-linha').evaluateAll((l) => l.map((x) => [Math.round(x.querySelector('.aj-txt').getBoundingClientRect().left), Math.round(x.lastElementChild.getBoundingClientRect().right)]));
+    assert.equal(new Set(medidas.map(String)).size, 1, JSON.stringify(medidas));
+    const chave = p.getByRole('switch', { name: 'Abrir quando o computador ligar' });
+    await chave.click(); assert.equal(await chave.getAttribute('aria-checked'), 'true');
+    await p.getByRole('button', { name: 'Abrir no navegador' }).click();
+    await p.getByRole('button', { name: 'Trocar de modo' }).click();
+    await p.getByRole('button', { name: 'Abrir a pasta da Revy' }).click();
+    await p.getByText('Não consegui abrir a pasta.').waitFor();
+    assert.deepEqual(await p.evaluate(() => window.feitas), ['navegador', 'modo', 'pasta']);
+    assert.deepEqual(p.erros, []);
+  }
+});
+
+test('no app ligado a um servidor: o endereço dele e a troca, sem a pasta; no app antigo, só abrir com o computador', sem, async (t) => {
+  const p = await subir(t, { hash: '#computador', app: { aqui: { local: false, onde: 'brain.exemplo.com', pasta: null, versao: '0.4.1', busca: true } } });
+  assert.deepEqual(await linhasDe(p), [['Abrir quando o computador ligar'], ['Onde os agentes rodam', 'brain.exemplo.com']]);
+  const velho = await subir(t, { hash: '#computador', app: { antigo: true } });
+  assert.deepEqual(await linhasDe(velho), [['Abrir quando o computador ligar']]);
+  await abrir(velho, 'atualizacoes'); assert.equal(await velho.locator('.aj-folha .aj-linha').count(), 1);
+});
+
+test('Atualizações no app mostra a versão dele, e procurar conta o que achou', sem, async (t) => {
+  const p = await subir(t, { hash: '#atualizacoes', app: { aqui: LOCAL, respostas: { atualizacao: 'O Revy Agents já está na versão mais nova (0.4.1).' } } });
+  assert.deepEqual((await linhasDe(p))[0], ['Versão do app', '0.4.1']);
+  if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, 'computador-versao.png') });
+  await p.getByRole('button', { name: 'Procurar atualização' }).click();
+  await p.getByText('já está na versão mais nova (0.4.1)').waitFor();
 });

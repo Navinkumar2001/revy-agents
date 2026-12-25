@@ -1,9 +1,11 @@
 // A linha por resposta (tabela turnos, migração 043): o que entra, o que nunca entra, o motivo da falha e a retenção.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { PULOU_PARA_O_MEIO } from "../../site/publico/passos.mjs";
 import { limparRegistros } from "../operacao/timer.mjs";
@@ -163,4 +165,27 @@ test("a limpeza do timer apaga os dois registros, cada um na sua idade, e a falh
   assert.deepEqual(apagou.splice(0).sort(), [["registro_uso", 90], ["turnos", 400]]);
   await assert.rejects(limparRegistros(banco("registro_uso")), /fora/);
   assert.deepEqual(apagou, [["turnos", 400]]);
+});
+
+// O gateway carrega o registro de uma cópia de ops/ sem os .sql. O processo filho faz o mesmo caminho: a cópia, BRAIN_MOTOR e uma resposta.
+test("o registro grava de uma cópia do código, como no gateway, e a falha vai ao log uma vez", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t), motor = join(import.meta.dirname, "..", "..");
+  const copia = mkdtempSync(join(motor, ".copia-turnos-")); t.after(() => rmSync(copia, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
+  for (const parte of ["ops", "site"]) cpSync(join(motor, parte), join(copia, parte), { recursive: true, filter: (de) => statSync(de).isDirectory() || (/\.(mjs|json)$/.test(de) && !/\.test\.mjs$/.test(de)) });
+  rmSync(join(copia, "ops", "comum", "banco"), { recursive: true }); // na cópia do OpenClaw esta pasta nem existe
+  const programa = `
+    const { criarTurnosDoGateway } = await import(${JSON.stringify(pathToFileURL(join(copia, "ops", "observabilidade", "turnos-do-gateway.mjs")).href)});
+    const { registrarTurno } = await import(${JSON.stringify(pathToFileURL(join(copia, "ops", "observabilidade", "turnos.mjs")).href)});
+    let gravou = null; const raiz = ${JSON.stringify(copia)}, ctx = { sessionId: "s1", sessionKey: "agent:revy:explicit:s1", agentId: "revy" };
+    const g = criarTurnosDoGateway({ raiz, registrar: (x) => (gravou = Promise.all([registrarTurno(raiz, x), registrarTurno(raiz, { ...x, sessao: "s2" })])) });
+    g.abrir("s1", ctx, { provider: "p", model: "m", prompt: "oi" }); g.acabou("s1", ctx, { success: true, messages: [] }); g.fechar("s1");
+    while (!gravou) await new Promise((r) => setTimeout(r, 5));
+    console.log(JSON.stringify(await gravou)); process.exit(0);`;
+  const rodar = (mais) => spawnSync(process.execPath, ["--input-type=module", "-e", programa], { encoding: "utf8", timeout: 30_000, env: { ...process.env, NODE_TEST_CONTEXT: "", BRAIN_TESTE_ISOLADO: "", BRAIN_DB_URL: process.env.BRAIN_DB_URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema, BRAIN_MOTOR: "", ...mais } });
+  const certo = rodar({ BRAIN_MOTOR: motor });
+  assert.deepEqual([certo.stdout.trim(), certo.stderr.trim()], ["[true,true]", ""]);
+  assert.equal((await banco.consultar("select count(*)::int as n from turnos")).rows[0].n, 2);
+  const semMotor = rodar({});
+  assert.equal(semMotor.stdout.trim(), "[false,false]");
+  assert.equal(semMotor.stderr.match(/Monitor: a resposta não foi registrada/g)?.length, 1, semMotor.stderr);
 });

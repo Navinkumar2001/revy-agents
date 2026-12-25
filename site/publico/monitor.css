@@ -121,9 +121,9 @@ a.mo-nome:hover>span:last-child{text-decoration:underline;text-underline-offset:
 .mo-falhas b{display:block;padding-top:9px;font-weight:600;line-height:22px;text-wrap:balance}
 .mo-falhas :is(b,.mo-vezes){align-self:baseline}
 .mo-vezes{font:700 1rem/22px Sora,Manrope,sans-serif;letter-spacing:-.02em;text-align:right;font-variant-numeric:tabular-nums}
-/* Os botões: "Ver os passos" sempre na primeira coluna e o que resolve sempre na segunda, da mesma largura. */
+/* Os botões: "Ver os passos" na primeira coluna e o que resolve na segunda, da mesma largura. Sozinho, o botão vai até a borda. */
 .mo-acoes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;grid-column:1/-1}
-.mo-acoes>.cheio{grid-column:2}
+.mo-acoes>.cheio{grid-column:2}.mo-acoes>.mo-bt:only-child{grid-column:1/-1}
 :is(.mo,.mo-janela) .mo-acoes .mo-bt{padding:0 8px}
 :is(.mo,.mo-janela) .mo-bt{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:0 12px;border:0;border-radius:9px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--text);font:650 .875rem Manrope,system-ui,sans-serif;white-space:nowrap;text-decoration:none;cursor:pointer}
 :is(.mo,.mo-janela) .mo-bt:hover{background:var(--raised)}
@@ -163,7 +163,7 @@ a.mo-nome:hover>span:last-child{text-decoration:underline;text-underline-offset:
 .mo-erros :is(.mo-oque,.mo-quando,.mo-vezes){align-self:baseline}
 .mo-erros .mo-vezes{padding-right:12px;color:var(--error)}
 .mo-erros .mo-acoes{display:contents}
-.mo-erros .mo-bt{grid-column:5;margin-top:3px}.mo-erros .mo-bt.cheio{grid-column:6}
+.mo-erros .mo-bt{grid-column:5;margin-top:3px}.mo-erros :is(.mo-bt.cheio,.mo-bt:only-child){grid-column:6}
 :is(.mo,.mo-janela) .mo-erros .mo-bt{padding:0 12px}
 /* Só o nome, sem mais nada embaixo: a linha inteira desce para o meio do rosto. */
 .mo-erros>li.curta :is(.mo-oque,.mo-quando,.mo-vezes){padding-top:9px}
@@ -221,7 +221,7 @@ a.mo-nome:hover>span:last-child{text-decoration:underline;text-underline-offset:
 /* Sem lugar para duas colunas de botão, eles dividem uma. */
 @container monitor (min-width:641px) and (max-width:900px){
   .mo-erros{grid-template-columns:40px minmax(0,1fr) repeat(3,auto)}
-  .mo-erros .mo-bt.cheio{grid-column:5}
+  .mo-erros :is(.mo-bt.cheio,.mo-bt:only-child){grid-column:5}
   .mo-erros .mo-bt:not(.cheio)+.cheio{grid-row:2;margin-top:8px}
   .mo-erros>li>:not(.mo-acoes){grid-row:1/3}
 }
@@ -237,7 +237,7 @@ a.mo-nome:hover>span:last-child{text-decoration:underline;text-underline-offset:
   .mo-falhas{display:grid;grid-template-columns:40px minmax(0,1fr) repeat(3,auto);column-gap:12px}
   .mo-falhas li{grid-column:1/-1;grid-template-columns:subgrid}
   .mo-falhas .mo-acoes{display:contents}
-  .mo-falhas .mo-bt{grid-column:4;margin-top:3px}.mo-falhas .mo-bt.cheio{grid-column:5}.mo .mo-falhas .mo-acoes .mo-bt{padding:0 12px}
+  .mo-falhas .mo-bt{grid-column:4;margin-top:3px}.mo-falhas :is(.mo-bt.cheio,.mo-bt:only-child){grid-column:5}.mo .mo-falhas .mo-acoes .mo-bt{padding:0 12px}
   .mo-falhas .mo-vezes{padding-right:12px}
 }
 /* Celular, ou janela estreita com a barra aberta. */
@@ -250,7 +250,7 @@ a.mo-nome:hover>span:last-child{text-decoration:underline;text-underline-offset:
   .mo-erros .mo-quando{display:flex;flex-wrap:wrap;gap:0 6px;grid-area:2/2/auto/-1;padding:0}
   .mo-erros .mo-acoes{display:grid;grid-area:3/1/auto/-1;margin-top:10px}.mo-erros .mo-acoes:empty{display:none}
   .mo-erros .mo-acoes .mo-bt,.mo-erros .mo-acoes .mo-bt.cheio{grid-row:1;margin-top:0}
-  .mo-erros .mo-bt{grid-column:1}.mo-erros .mo-bt.cheio{grid-column:2}
+  .mo-erros .mo-bt{grid-column:1}.mo-erros .mo-bt.cheio{grid-column:2}.mo-erros .mo-bt:only-child{grid-column:1/-1}
   :is(.mo,.mo-janela) .mo-erros .mo-bt{padding:0 8px}
 }
 @media(max-width:760px){

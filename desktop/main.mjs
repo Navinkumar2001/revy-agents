@@ -144,11 +144,16 @@ function ligarAtualizacao() {
   atualizacao.ligar();
 }
 // "Procurar atualização" da bandeja: confere na hora e diz o que achou (achando, baixa e avisa como sempre).
-async function procurarAtualizacao() {
+// O que a busca achou, numa frase; null quando a versão nova já está pronta (a pílula do painel é quem avisa).
+async function buscarAtualizacao() {
   const achou = await atualizacao.conferir();
   const corpo = { ultima: `O Revy Agents já está na versão mais nova (${app.getVersion()}).`, erro: "Não consegui procurar atualização agora. Confira a internet e tente de novo.", nova: atualizacao.pronta ? null : `Achei a versão ${atualizacao.baixando}. Baixando; aviso quando estiver pronta.` }[achou];
+  return corpo ? tx(corpo) : null;
+}
+async function procurarAtualizacao() {
+  const corpo = await buscarAtualizacao();
   if (!corpo || !Notification.isSupported()) return;
-  const n = new Notification({ title: "Revy Agents", body: tx(corpo), icon: icone() });
+  const n = new Notification({ title: "Revy Agents", body: corpo, icon: icone() });
   n.on("click", () => mostrar());
   n.show();
 }
@@ -502,6 +507,24 @@ async function sairDoLocal() {
   });
 }
 
+// A troca pedida na bandeja ou nos Ajustes: pergunta antes, porque no modo local os agentes deste computador param.
+async function trocarModo() {
+  const daqui = lerConfig().modo === "local";
+  const r = await dialog.showMessageBox({
+    type: "question",
+    title: tx("Trocar de modo"),
+    message: tx("Trocar de modo?"),
+    detail: tx(daqui
+      ? "Os agentes que estão trabalhando neste computador param. As conversas e os arquivos ficam guardados aqui para quando você voltar."
+      : "O app sai deste servidor e mostra a escolha de novo. Nada muda no servidor."),
+    buttons: [tx("Trocar"), tx("Cancelar")], defaultId: 1, cancelId: 1, noLink: true,
+  });
+  if (r.response !== 0) return false;
+  if (daqui) await sairDoLocal();
+  else { gravarConfig({ endereco: null, modo: null }); mostrar(); abrirPainelOuPrimeiraTela(); }
+  return true;
+}
+
 // O painel local no navegador deste computador, já conectado: o endereço leva um bilhete que vale uma vez, por 60 s.
 function abrirNoNavegador() {
   const url = enderecoNoNavegador(lerConfig().endereco, modoLocal().bilhete());
@@ -533,6 +556,22 @@ ipcMain.handle("revy:abrir-com-o-computador", (e, ligar) => {
   return abreNoLogin();
 });
 
+// A aba "Neste computador" dos Ajustes: o que é deste app, e não do painel. Mesma conferência da pílula. A página só pede uma
+// das ações da lista, sem caminho nem endereço: quem sabe a pasta é o app. O Acesso completo fica de fora, só na bandeja.
+const usandoAqui = () => lerConfig().modo === "local" && temModoLocal(process.platform);
+ipcMain.handle("revy:este-computador", (e) => {
+  if (!daAtualizacao(e)) return null;
+  const { endereco, workspace } = lerConfig(), daqui = usandoAqui();
+  return { local: daqui, onde: daqui ? null : new URL(endereco).host, pasta: daqui ? workspace : null, versao: app.getVersion(), busca: Boolean(atualizacao) };
+});
+const DO_COMPUTADOR = {
+  modo: () => trocarModo(),
+  pasta: () => (usandoAqui() ? shell.openPath(lerConfig().workspace).then((erro) => !erro) : false),
+  navegador: () => { if (!usandoAqui()) return false; abrirNoNavegador(); return true; },
+  atualizacao: () => (atualizacao ? buscarAtualizacao() : null),
+};
+ipcMain.handle("revy:este-computador-fazer", (e, acao) => (daAtualizacao(e) && Object.hasOwn(DO_COMPUTADOR, acao) ? DO_COMPUTADOR[acao]() : false));
+
 function abreNoLogin() {
   return app.getLoginItemSettings({ args: ["--escondido"] }).openAtLogin;
 }
@@ -555,7 +594,7 @@ function montarMenu() {
           { label: "Abrir a pasta da Revy", click: () => shell.openPath(lerConfig().workspace) },
           { label: "Acesso completo…", type: "checkbox", checked: modoLocal().acessoCompleto(lerConfig().workspace), click: () => trocarAcesso() },
           { label: "Preparar o Desenvolvedor…", click: () => { mostrar(); voltarAoPasso = null; abrirPagina("desenvolvedor"); } },
-          { label: "Trocar de modo…", click: () => sairDoLocal() },
+          { label: "Trocar de modo…", click: () => trocarModo() },
         ]
       : [{ label: "Trocar o servidor…", click: () => { gravarConfig({ endereco: null, modo: null }); mostrar(); abrirPainelOuPrimeiraTela(); } }]),
     { type: "separator" },

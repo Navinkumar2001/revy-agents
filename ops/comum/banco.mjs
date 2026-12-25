@@ -135,11 +135,12 @@ export async function estadoDoBanco(abrirBanco) {
 // Um banco por processo, aberto e migrado no primeiro uso. Sem URL, cada uso responde 503.
 // BRAIN_DB_ESQUEMA só existe nos testes: o processo filho (MCP) usa o schema do teste que o subiu.
 // No gateway este arquivo roda de uma cópia que leva os .mjs e não os .sql: sem a pasta ao lado,
-// as migrações vêm de `motor` (a raiz do código; `raiz` é a do workspace, que não tem ops/).
+// as migrações vêm de `motor` (a raiz do código; `raiz` é a do workspace, que não tem ops/) ou, se ninguém o disse, de BRAIN_MOTOR,
+// que todo gateway tem: quem esquecia de passar `motor` ficava sem banco só lá, e só em produção.
 export function bancoPreguicoso(opcoes = {}) {
   let pronto = null, dita = null;
-  const esquema = String((opcoes.env ?? process.env).BRAIN_DB_ESQUEMA ?? "");
-  const pasta = opcoes.pasta ?? (existsSync(MIGRACOES) || !opcoes.motor ? MIGRACOES : join(opcoes.motor, "ops", "comum", "banco", "migracoes"));
+  const ambiente = opcoes.env ?? process.env, esquema = String(ambiente.BRAIN_DB_ESQUEMA ?? ""), motor = opcoes.motor ?? ambiente.BRAIN_MOTOR;
+  const pasta = opcoes.pasta ?? (existsSync(MIGRACOES) || !motor ? MIGRACOES : join(motor, "ops", "comum", "banco", "migracoes"));
   // A falha de migração é defeito do código novo, não do banco: a causa vai ao log uma vez, e não a cada chamada.
   const daMigracao = (e) => {
     if (dita !== e.message) { dita = e.message; console.error(`Banco: a migração falhou e nada foi aplicado: ${e.message}`); }
