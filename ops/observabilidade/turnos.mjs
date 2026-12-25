@@ -191,7 +191,13 @@ export function turnosDe(raiz) {
 }
 export function usarTurnos(raiz, turnos) { porRaiz.set(resolve(raiz), turnos); }
 
-// Melhor esforço, sem lançar: true se gravou. Quem responde à pessoa chama sem esperar.
-export async function registrarTurno(raiz, entrada) {
-  try { return (await turnosDe(raiz)?.registrar(entrada)) === true; } catch { return false; }
+// Melhor esforço, sem lançar: true se gravou. Quem responde à pessoa chama sem esperar. A falha vai ao log uma vez por motivo:
+// calada, o Monitor ficava parado e nada dizia por quê.
+const ditas = new Set();
+export async function registrarTurno(raiz, entrada, { avisar = console.error } = {}) {
+  try { return (await turnosDe(raiz)?.registrar(entrada)) === true; } catch (e) {
+    const motivo = [e?.message, e?.cause?.code].filter(Boolean).join(" ");
+    if (!ditas.has(motivo) && ditas.size < 20) { ditas.add(motivo); avisar(`Monitor: a resposta não foi registrada: ${limparFrase(motivo)}`); }
+    return false;
+  }
 }

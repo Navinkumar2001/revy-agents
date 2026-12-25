@@ -63,15 +63,20 @@ test("as migrações do repositório aplicam num schema vazio", { skip: semBanco
 
 // O gateway roda o plugin de uma cópia (~/.openclaw/tmp/plugin-captures) que leva os .mjs mas não
 // os .sql: com `motor`, as migrações vêm do motor e não da pasta do arquivo (falha vista em 24 out 2026).
+// Quem não passa `motor` vale pelo BRAIN_MOTOR: o Monitor esqueceu e, em 25 dez 2026, nenhuma resposta do gateway foi registrada.
 test("bancoPreguicoso acha as migrações pelo motor quando o banco.mjs roda de uma cópia", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t);
   const raiz = join(import.meta.dirname, "..", "..");
   const copia = mkdtempSync(join(raiz, ".copia-plugin-")); t.after(() => rmSync(copia, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   copyFileSync(join(import.meta.dirname, "banco.mjs"), join(copia, "banco.mjs"));
   const { bancoPreguicoso } = await import(pathToFileURL(join(copia, "banco.mjs")).href);
-  const aberto = await bancoPreguicoso({ raiz, motor: raiz, env: { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema } })();
-  t.after(() => aberto.fechar());
-  assert.ok((await aberto.consultar("select nome from migracoes")).rows.some((r) => r.nome === "001-conversas.sql"));
+  const env = { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema };
+  for (const opcoes of [{ motor: raiz, env }, { env: { ...env, BRAIN_MOTOR: raiz } }]) {
+    const aberto = await bancoPreguicoso({ raiz, ...opcoes })();
+    t.after(() => aberto.fechar());
+    assert.ok((await aberto.consultar("select nome from migracoes")).rows.some((r) => r.nome === "001-conversas.sql"));
+  }
+  await assert.rejects(bancoPreguicoso({ raiz, env })(), { status: 503 });
 });
 
 // Sem `fixarProjeto` é o comando de sempre, o do servidor: nenhum -p.
