@@ -165,6 +165,8 @@ export const PAGINAS = {
   '/skill': 'skill.html', '/conversa': 'conversa.html', '/vps': 'vps.html', '/whatsapp': 'whatsapp.html',
   // Tela de rotinas (peça 11): só com o módulo rotinas, lido a cada pedido, e só o dono.
   '/rotinas': 'rotinas.html',
+  // Monitor: o que os agentes responderam, falharam e gastaram. Só o dono; o item fica no menu da pessoa.
+  '/monitor': 'monitor.html',
   // Quadro do Desenvolvedor (entrega 1): só com o módulo desenvolvedor, lido a cada pedido, e só o dono.
   '/quadro': 'quadro.html',
   // Quadro de leads do agente de Prospecção: só com o módulo prospeccao, lido a cada pedido, e só o dono.
@@ -218,7 +220,7 @@ const ESPECULACAO = JSON.stringify({
 // A barra lateral (trilho.html) é uma só: cada página traz a marca <!--trilho--> e o servidor a encaixa,
 // acendendo o item da página pedida. O item Tela já sai pronto daqui: visível para o dono, fora do HTML
 // para os outros. Decidir no navegador fazia o trilho pular a cada página e sumir com o item quando a checagem demorava.
-const TRILHO_ATIVO = { '/': 'equipe', '/mapa': 'mapa', '/conexoes': 'conexoes', '/configuracoes': 'configuracoes', '/ajustes': 'ajustes', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/memoria': 'memoria', '/vps': 'tela', '/whatsapp': 'whatsapp', '/rotinas': 'rotinas', '/quadro': 'equipe', '/prospeccao': 'equipe', '/agentes/novo': 'equipe', '/agente': 'equipe' };
+const TRILHO_ATIVO = { '/': 'equipe', '/mapa': 'mapa', '/conexoes': 'conexoes', '/configuracoes': 'configuracoes', '/ajustes': 'ajustes', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/memoria': 'memoria', '/vps': 'tela', '/whatsapp': 'whatsapp', '/rotinas': 'rotinas', '/monitor': 'monitor', '/quadro': 'equipe', '/prospeccao': 'equipe', '/agentes/novo': 'equipe', '/agente': 'equipe' };
 async function pagina(arquivo, caminho, dono = false, fila = false, rotinas = false, ocultar = [], idioma = 'pt', raiz = null, { consulta = '', navegador = '' } = {}) {
   // O fuso vai no <html>, como o idioma; `data-fuso-vazio` pede à página o do aparelho (instalação nova, só com o dono).
   const html = (await readFile(resolve(PUBLICA, arquivo), 'utf8')).replace('<html lang="pt-BR"', `$& data-fuso="${fusoDe(raiz)}"${dono && semFusoEscolhido(raiz) ? ' data-fuso-vazio' : ''}`);
@@ -2129,6 +2131,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
       }
       if (caminho === '/memoria' && !donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê o que guardo sobre ele.');
       if (caminho === '/configuracoes' && !donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê as configurações.');
+      if (caminho === '/monitor' && !donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê o Monitor.');
       if (caminho === '/rotinas') {
         if (!rotinasLigado(raiz)) return terminar(404, 'Página não encontrada.');
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê as rotinas.');

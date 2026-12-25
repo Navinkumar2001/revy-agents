@@ -45,7 +45,7 @@ export async function ler(rota) {
   const r = await fetch(rota, { cache: 'no-store' });
   if (r.status === 401) throw sair();
   const j = await lerJson(r);
-  if (!r.ok) throw Object.assign(new Error(j.erro || tx('Não consegui ler agora. Atualize a página.')), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(j.erro || tx('Não consegui ler agora. Atualize a página.')), { status: r.status, banco: j.banco });
   return j;
 }
 export async function pedir(rota, corpo = {}) {

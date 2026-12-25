@@ -10,7 +10,6 @@ import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { criarServidor } from './server.mjs';
-import { traduzirFrase } from './idioma.mjs';
 import { emMemoria } from '../../ops/aprovacao/autonomia-banco.mjs';
 
 const CHROME = encontrarChrome();
@@ -18,29 +17,6 @@ const sem = { skip: CHROME ? false : 'sem Chrome nesta máquina' };
 let navegador;
 test.after(async () => { await navegador?.close(); });
 
-const HOJE = (usd, porModelo) => ({ usd, porModelo });
-const ESTADO = {
-  saude: { estado: 'atencao', resumo: 'Uma coisa pede atenção.', itens: [
-    { id: 'agente', nome: 'Agente', estado: 'ok', texto: 'Respondendo. Última resposta há 4 minutos.' },
-    { id: 'rotinas', nome: 'Rotinas', estado: 'atencao', texto: 'Uma rotina atrasou hoje de manhã.' },
-    { id: 'telegram', nome: 'Telegram', estado: 'ok', texto: 'Conectado como @revy_bot.' },
-    { id: 'canal-whatsapp', nome: 'WhatsApp', estado: 'problema', texto: 'O celular saiu da conta.' },
-    { id: 'notificacoes', nome: 'Avisos', estado: 'sem-informacao', texto: 'Nenhum aparelho ativou os avisos.' }] },
-  pessoas: [{ id: 'bruno', nome: 'Bruno Lima' }, { id: 'clara', nome: 'Clara Souza' }],
-  crons: [{ id: 'c1', nome: 'Resumo da manhã', agente: 'revy' }, { id: 'c2', nome: 'Contas a pagar', agente: 'financas' }],
-  conexoes: [{ id: 'gmail', nome: 'Gmail' }, { id: 'drive', nome: 'Google Drive' }],
-  consumo: { total: { usd: 4.31, chamadasModelo: 61 }, pessoas: [
-    { id: 'bruno', hoje: HOJE(3.12, [{ modelo: 'opencode-go/deepseek-v4.1-flash', usd: 0.72, respostas: 38 }, { modelo: 'claude-code/claude-sonnet-5-6', usd: 2.4, respostas: 12 }]), teto: { usdPorDia: 10, bloqueia: false, extraHoje: 0 }, fracao: 0.31 },
-    { id: 'clara', hoje: HOJE(1.19, [{ modelo: 'opencode-go/deepseek-v4.1-flash', usd: 1.19, respostas: 11 }]), teto: { usdPorDia: 1, bloqueia: true, extraHoje: 0 }, fracao: 1.19, estourou: true }],
-    provedores: [{ id: 'opencode-go', papel: 'principal', modelo: 'opencode-go/deepseek-v4.1-flash', motivo: 'provedor não informa saldo' }, { id: 'deepseek', papel: 'reserva', modelo: 'deepseek/deepseek-v4.1-flash', saldo: { valor: 7.4, moeda: 'USD' } }] },
-  atividade: [
-    { quando: '2026-12-23T11:00:00Z', pessoa: 'bruno', origem: 'cron', cronId: 'c1', fonte: 'brain', status: 'entregue' },
-    { quando: '2026-12-23T10:30:00Z', pessoa: 'clara', origem: 'tool', fonte: 'gmail', status: 'entregue' },
-    { quando: '2026-12-23T10:00:00Z', pessoa: 'bruno', origem: 'cron', cronId: 'c2', fonte: 'brain', status: 'falha' },
-    { quando: '2026-12-23T09:10:00Z', pessoa: 'bruno', origem: 'tool', fonte: 'drive', status: 'sem entrega' },
-    { quando: '2026-12-23T08:00:00Z', pessoa: null, origem: 'timer', fonte: 'brain', status: 'entregue' }],
-  errosRepetidos: [{ origem: 'cron', tipo: 'tempo esgotado', total: 3, pessoas: ['bruno'], primeira: '2026-12-20T10:00:00Z', ultima: '2026-12-23T10:00:00Z' }],
-};
 const CONTAS = { padrao: 'trabalho', contas: [
   { nome: 'pessoal', estado: 'logado', limites: { lidoEm: Date.now(), janelas: { cincoHoras: { uso: 0.37, renovaEm: Date.now() + 7.2e6 }, seteDias: { uso: 0.84, renovaEm: Date.now() + 3e8 } } } },
   { nome: 'trabalho', estado: 'deslogado' }] };
@@ -65,9 +41,6 @@ async function subir(t, { largura = 1440, altura = 900, tema = 'light', hash = '
   t.after(async () => { await ctx.close(); s.closeAllConnections(); await new Promise((r) => s.close(r)); });
   await ctx.addCookies([{ name: nome, value: valor, url }]);
   await ctx.addInitScript((tm) => { try { localStorage.setItem('revy-tema', tm); } catch {} }, tema);
-  // O /api/estado é inventado; em inglês o motivo passa pela mesma tradução do servidor.
-  const inventado = idioma === 'en' ? JSON.stringify(ESTADO).replace('provedor não informa saldo', traduzirFrase('en', 'provedor não informa saldo')) : JSON.stringify(ESTADO);
-  await ctx.route('**/api/estado', (r) => r.fulfill({ contentType: 'application/json', body: inventado }));
   await ctx.route('**/api/perfil', async (r) => { const real = await (await r.fetch()).json(); await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ...real, contasClaude: CONTAS }) }); });
   const p = await ctx.newPage(); p.erros = [];
   p.on('pageerror', (x) => p.erros.push(x.message));
@@ -79,13 +52,13 @@ async function subir(t, { largura = 1440, altura = 900, tema = 'light', hash = '
 }
 const largura = (p) => p.evaluate(() => { const m = document.querySelector('.aj'); return Math.max(m.scrollWidth - m.clientWidth, document.documentElement.scrollWidth - innerWidth); });
 const abrir = async (p, aba) => { await p.evaluate((a) => { location.hash = a; }, aba); await p.locator(`.aj-folha[data-aba="${aba.split('/')[0]}"] :is(.aj-cartao,.cc-prov)`).first().waitFor(); await p.waitForFunction(() => !document.querySelector('.aj-folha .aj-vazio')?.textContent.startsWith('Lendo')); };
-const ABAS = ['geral', 'notificacoes', 'modelos', 'agentes', 'skills', 'monitor/consumo', 'monitor/saude', 'monitor/erros', 'monitor/atividade', 'atualizacoes'];
+const ABAS = ['geral', 'notificacoes', 'modelos', 'agentes', 'skills', 'atualizacoes'];
 
 test('o dono vê todas as abas, sem sobra para o lado, no celular e no computador', sem, async (t) => {
   for (const [w, h] of [[390, 844], [1440, 900], [1920, 1080], [1909, 820]]) {
     for (const tema of ['light', 'dark']) {
       const p = await subir(t, { largura: w, altura: h, tema });
-      assert.equal(await p.locator('#aj-abas a').count(), 7);
+      assert.equal(await p.locator('#aj-abas a').count(), 6);
       for (const aba of ABAS) {
         await abrir(p, aba);
         assert.ok(await largura(p) <= 0, `${aba} ${w} ${tema} sobra para o lado`);
@@ -186,10 +159,7 @@ test('silêncio e limite por agente ficam guardados; quem estourou pode liberar 
 test('os títulos das linhas começam no mesmo x, o cabeçalho do limite alinha com a caixa e no celular o título fica no lugar', sem, async (t) => {
   const p = await subir(t);
   const xs = () => p.locator('.aj-folha .aj-cartao .aj-linha:not(.aj-titulos) .aj-txt b').evaluateAll((e) => [...new Set(e.map((x) => Math.round(x.getBoundingClientRect().x)))]);
-  for (const aba of ['geral', 'monitor/consumo', 'monitor/saude', 'monitor/atividade']) { await abrir(p, aba); assert.equal((await xs()).length, 1, `${aba}: ${await xs()}`); }
-  assert.equal(await p.locator('.aj-marca svg path[fill="#ea4335"]').count() > 0, true, 'Gmail com a marca');
-  await abrir(p, 'monitor/consumo');
-  assert.ok(await p.locator('.aj-marca svg path[fill="#D97757"]').count() > 0, 'Claude com a marca');
+  assert.equal((await xs()).length, 1, `geral: ${await xs()}`);
   await abrir(p, 'agentes');
   const x = (s) => p.locator(s).first().evaluate((e) => Math.round(e.getBoundingClientRect().x));
   assert.equal(await x('.aj-titulos .aj-limite'), await x('.aj-agente .aj-escolha'));

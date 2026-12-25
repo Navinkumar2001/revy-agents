@@ -171,10 +171,8 @@ test('saúde: o servidor repassa a consulta injetada e entrega o bloco em /api/e
   const estado = await (await fetch(url + '/api/estado', { headers })).json();
   assert.equal(chamadas.length, 1);
   assert.equal(estado.saude.itens[0].texto, 'Respondendo');
-  // Saúde é aba do Monitor, em Ajustes, logo depois de Consumo.
-  assert.equal((await fetch(url + '/ajustes', { headers })).status, 200);
-  const monitor = readFileSync(new URL('../publico/ajustes-monitor.mjs', import.meta.url), 'utf8');
-  assert.match(monitor, /const ABAS = \[\['consumo', [^\]]+\], \['saude'/);
+  // Saúde é aba do Monitor, logo depois de Consumo.
+  assert.match(readFileSync(new URL('../publico/monitor.html', import.meta.url), 'utf8'), /data-aba="consumo"[^\n]*\n<button[^>]*data-aba="saude"/);
 });
 
 test('saúde: Telegram sem token é opcional e não conta como problema', async t => {

@@ -212,6 +212,7 @@ export default {
   "Só o dono vê o Telegram.": "Only the owner sees Telegram.",
   "Só o dono vê o canal WhatsApp.": "Only the owner sees the WhatsApp channel.",
   "Só o dono vê a fila.": "Only the owner sees the queue.",
+  "Só o dono vê o Monitor.": "Only the owner sees the Monitor.",
   "JSON inválido.": "Invalid JSON.",
   "Só o dono usa a voz.": "Only the owner uses voice.",
   "Abra o painel por {0} ou por localhost.": "Open the dashboard at {0} or at localhost.",
