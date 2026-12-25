@@ -25,6 +25,7 @@ import { gravarSilencio } from '../../ops/operacao/silencio.mjs';
 import { listarCards } from '../../ops/esteira/cards.mjs';
 import { snapshot } from './estado.mjs';
 import { acaoRotina, canalDaRotina, estadoEventos, estadoRotinas, rotinasLigado } from './rotinas-tela.mjs';
+import { monitor } from './monitor.mjs';
 import { ehDeEvento } from '../../ops/rotinas/evento.mjs';
 import { pastaMarcas, salvarContas, baixarMarcas } from '../../ops/conexoes/composio.mjs';
 import { lerApps, appDoCatalogo } from '../../ops/conexoes/composio-apps.mjs';
@@ -91,6 +92,7 @@ import { avisarNoTelegram } from '../../ops/prospeccao/aviso-telegram.mjs';
 import { recuperarExecucoes } from '../../ops/prospeccao/rodadas.mjs';
 import { criarExecutor as criarExecutorDeRespostas } from '../../ops/prospeccao/executor.mjs';
 import { rodar as rodarDoClaude } from '../../ops/claude-code/execucao.mjs';
+import { importarPassos } from '../../ops/observabilidade/importar-passos.mjs';
 import { BINARIO } from '../../ops/claude-code/login.mjs';
 import { criarConversas } from '../../ops/empresa/conversas.mjs';
 import { criarPush } from '../../ops/operacao/push.mjs';
@@ -165,6 +167,8 @@ export const PAGINAS = {
   '/skill': 'skill.html', '/conversa': 'conversa.html', '/vps': 'vps.html', '/whatsapp': 'whatsapp.html',
   // Tela de rotinas (peça 11): só com o módulo rotinas, lido a cada pedido, e só o dono.
   '/rotinas': 'rotinas.html',
+  // Monitor: o que os agentes responderam, falharam e gastaram. Só o dono; o item fica no menu da pessoa.
+  '/monitor': 'monitor.html',
   // Quadro do Desenvolvedor (entrega 1): só com o módulo desenvolvedor, lido a cada pedido, e só o dono.
   '/quadro': 'quadro.html',
   // Quadro de leads do agente de Prospecção: só com o módulo prospeccao, lido a cada pedido, e só o dono.
@@ -218,7 +222,7 @@ const ESPECULACAO = JSON.stringify({
 // A barra lateral (trilho.html) é uma só: cada página traz a marca <!--trilho--> e o servidor a encaixa,
 // acendendo o item da página pedida. O item Tela já sai pronto daqui: visível para o dono, fora do HTML
 // para os outros. Decidir no navegador fazia o trilho pular a cada página e sumir com o item quando a checagem demorava.
-const TRILHO_ATIVO = { '/': 'equipe', '/mapa': 'mapa', '/conexoes': 'conexoes', '/configuracoes': 'configuracoes', '/ajustes': 'ajustes', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/memoria': 'memoria', '/vps': 'tela', '/whatsapp': 'whatsapp', '/rotinas': 'rotinas', '/quadro': 'equipe', '/prospeccao': 'equipe', '/agentes/novo': 'equipe', '/agente': 'equipe' };
+const TRILHO_ATIVO = { '/': 'equipe', '/mapa': 'mapa', '/conexoes': 'conexoes', '/configuracoes': 'configuracoes', '/ajustes': 'ajustes', '/skill': 'skills', '/projetos': 'projetos', '/pessoas': 'pessoas', '/perfil': 'perfil', '/memoria': 'memoria', '/vps': 'tela', '/whatsapp': 'whatsapp', '/rotinas': 'rotinas', '/monitor': 'monitor', '/quadro': 'equipe', '/prospeccao': 'equipe', '/agentes/novo': 'equipe', '/agente': 'equipe' };
 async function pagina(arquivo, caminho, dono = false, fila = false, rotinas = false, ocultar = [], idioma = 'pt', raiz = null, { consulta = '', navegador = '' } = {}) {
   // O fuso vai no <html>, como o idioma; `data-fuso-vazio` pede à página o do aparelho (instalação nova, só com o dono).
   const html = (await readFile(resolve(PUBLICA, arquivo), 'utf8')).replace('<html lang="pt-BR"', `$& data-fuso="${fusoDe(raiz)}"${dono && semFusoEscolhido(raiz) ? ' data-fuso-vazio' : ''}`);
@@ -904,7 +908,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê a tela da VPS.');
         return await telaVps.http(pedido, resposta, caminho);
       }
-      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|sino|rotinas|agentes|esteira|prospeccao|pessoas|perfil|consumo|canal-whatsapp|whatsapp-pessoal|limites|configuracoes|ajustes|banco)(\/|$)/.test(caminho)) {
+      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|sino|rotinas|agentes|esteira|prospeccao|pessoas|perfil|consumo|canal-whatsapp|whatsapp-pessoal|limites|configuracoes|ajustes|banco|monitor)(\/|$)/.test(caminho)) {
         // O dono edita a pasta da Revy direto: não passa pela fila, mas o git acompanha como nas aprovações.
         // Quem está no painel: a pessoa da sessão; o login antigo (pessoa null) cai no único dono ou em PAINEL_DONO.
         const estadoDoAgente = () => agente.estado(sessaoAtual.pessoa ?? undefined);
@@ -1010,6 +1014,13 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
             resposta.setHeader('Content-Disposition',`${aberto ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.nome)}`);
             resposta.setHeader('Content-Security-Policy',aberto ? "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'self'" : "default-src 'none'; sandbox");
             return terminar(200,await readFile(a.caminho));
+          }
+          // A tela Monitor (monitor.mjs): o que os agentes fizeram, o que falhou e o passo a passo de uma resposta.
+          if (/^\/api\/monitor(\/|$)/.test(caminho)) {
+            if (!ehDono()) throw erro(403,'Só o dono.');
+            resposta.setHeader('Cache-Control','no-store');
+            const r = await monitor({ caminho, q: new URL(pedido.url,'http://localhost').searchParams, raiz, abrirBanco: servidor.abrirBanco, eu: eu(), agora: agora(), estado: estadoDosPassos });
+            return json(r.status,r.corpo);
           }
           if (caminho === '/api/rotinas' && rotinasLigado(raiz)) { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); const quando = agora(); const estado = estadoRotinas(raiz,{agora:quando,fila}); const eventos = await estadoEventos(raiz,{fila,agora:quando}); return json(200,{...estado,eventos,csrf}); }
           // A ficha da tarefa agendada: o pedido e os destinos não vão no /api/estado, só aqui, para o dono logado.
@@ -1942,7 +1953,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           if (caminho === '/api/claude-code/resumir') {
             const desistiu = new AbortController();
             resposta.on('close', () => { if (!resposta.writableEnded) desistiu.abort(); });
-            const r = await claudeCode.resumir({conversa:dados.conversa,pessoa:quem,conta,modelo:modeloCC,sinal:desistiu.signal});
+            const r = await claudeCode.resumir({conversa:dados.conversa,pessoa:quem,agente:motor?.agente,conta,modelo:modeloCC,sinal:desistiu.signal});
             resposta.setHeader('Cache-Control','no-store');
             return json(200,{...r,escolha:{modelo:modeloCC,esforco:dados.esforco ?? null,...(comConta && {conta,...(avisoConta && {avisoConta})})}});
           }
@@ -1960,7 +1971,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
             const anexos = Array.isArray(dados.anexos) && dados.anexos.length ? dados.anexos : undefined;
             // Skill, projeto e resumo: as mesmas notas do chat no gateway (contexto-da-conversa.mjs).
             const contexto = {...(dados.skill !== undefined && dados.skill !== null && {skill:dados.skill,chamada:dados.chamada === true}),...(dados.projeto !== undefined && dados.projeto !== null && {projeto:dados.projeto}),...(dados.resumo !== undefined && dados.resumo !== null && {resumo:dados.resumo})};
-            const r = await claudeCode.enviar({texto:paraOAgente(dados.texto),conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos,modelo:modeloCC,...contexto,...(motor && {agente:motor.agente}),ouvirNoMeio:!desfazerApresentacao,...(notaContinuar && {nota:notaContinuar}),...(turno && {aoMeio:(meio) => turno.atualizar({meio}),aoProcesso:(processo) => turno.atualizar({processo})}),
+            const r = await claudeCode.enviar({texto:paraOAgente(dados.texto),conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos,modelo:modeloCC,...contexto,...(motor && {agente:motor.agente}),ouvirNoMeio:!desfazerApresentacao,...(desfazerApresentacao && {canal:'sistema'}),...(notaContinuar && {nota:notaContinuar}),...(turno && {aoMeio:(meio) => turno.atualizar({meio}),aoProcesso:(processo) => turno.atualizar({processo})}),
               // A apresentação não é fala do dono: sem as ferramentas de tarefa.
               ...(!desfazerApresentacao && comTarefas({pessoa:quem,agente:motor?.agente,conversa:dados.conversa,escolha:{modelo:modeloCC,conta:comConta ? conta : null,esforco:dados.esforco ?? null},desde:pedidoEm,sobre}))});
             // Turno que terminou (respondido ou parado): o guardado de um Continuar antigo sai, usado ou não (o aviso dele já não é a última fala).
@@ -2129,6 +2140,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
       }
       if (caminho === '/memoria' && !donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê o que guardo sobre ele.');
       if (caminho === '/configuracoes' && !donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê a Configuração.');
+      if (caminho === '/monitor' && !donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê o Monitor.');
       if (caminho === '/rotinas') {
         if (!rotinasLigado(raiz)) return terminar(404, 'Página não encontrada.');
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê as rotinas.');
@@ -2335,6 +2347,10 @@ function iniciar() {
           relogioNoChat.unref();
         });
       }
+      // As respostas de antes da tela Monitor existir entram uma vez, devagar, depois de o painel assentar.
+      const importar = setTimeout(() => { importarPassos({ raiz: raizDoPainel, consultar: async (...a) => (await banco()).consultar(...a) }).catch((e) => console.error(`Painel: as respostas antigas não entraram no Monitor: ${e?.message ?? e}`)); }, 20_000);
+      importar.unref();
+      servidor.on('close', () => clearTimeout(importar));
       // Rotinas por evento com executor claude-code: só com o módulo ligado na subida; desligado, nada é criado. O recuperar
       // devolve à fila o que morreu com o processo anterior e só depois o relógio de 60 s começa. Um item por vez.
       if (moduloLigado('rotinasEvento', raizDoPainel)) {

@@ -27,6 +27,7 @@ The engine finds the workspace through `BRAIN_WORKSPACE`. Machine names and enab
 | `ops/pessoas/` | people, owner and team member roles, passwords |
 | `ops/docker/` | the image's entry point and service supervisor |
 | `ops/operacao/` | services, timer, installer, diagnostics, backup, spending |
+| `ops/observabilidade/` | one row per answer (table `turnos`), for the Monitor screen |
 | `ops/comum/` | shared base: roots, database, paths |
 | `site/servidor/` | the dashboard server, one module per screen |
 | `site/publico/` | the dashboard's plain HTML, CSS and JS; design rules in `site/DESIGN.md` |

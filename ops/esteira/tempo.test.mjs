@@ -5,7 +5,7 @@ import { PESOS } from "./progresso.mjs";
 import { seguinte } from "./etapas.mjs";
 import { medir, soLeitura } from "./medir-tempo.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { MINIMO_DE_PARECIDOS, deixarUmDeFora, parecidos, perfilDoCard, pesosDe, tempoDoCard } from "./tempo.mjs";
+import { MINIMO_DE_PARECIDOS, deixarUmDeFora, parecidos, perfilDoCard, pesosDe, tempoDoCard, trabalhoPorEtapa } from "./tempo.mjs";
 
 const MIN = 60_000, T0 = Date.parse("2026-12-20T10:00:00Z");
 const LIGADAS = { grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: false };
@@ -44,6 +44,14 @@ test("o perfil soma por etapa, separa o conserto, inclui a checagem e tira a esp
   assert.deepEqual([p.partes, p.nivel, p.repo], [1, "normal", "a/b"]);
   assert.equal(perfilDoCard(card(), [ev("etapa", 0, { etapa: "dev" })]), null, "sem PR não terminou");
   assert.equal(perfilDoCard(card(), [ev("pr", 0)]), null, "sem gasto não há o que aprender");
+});
+
+test("o trabalho entre dois instantes: só o que acabou neles, por etapa, com a checagem e sem a espera do dono; card aberto também vale", () => {
+  const eventos = [ev("etapa", 0, { etapa: "grill" }), ev("pergunta", 2, { id: "p" }), ev("resposta", 22, { id: "p" }), gasto("grill", 25, 25), ev("etapa", 30, { etapa: "dev" }), gasto("dev", 40, 10), ev("checagem", 46), gasto("resposta", 47, 1), gasto("dev", 90, 5)];
+  const entre = (a, b) => trabalhoPorEtapa(eventos, { de: em(a).getTime(), ate: em(b).getTime() });
+  assert.deepEqual(entre(0, 100), { grill: 5 * MIN, dev: 21 * MIN });
+  assert.deepEqual(entre(41, 100), { dev: 11 * MIN });
+  assert.deepEqual(entre(100, 200), {});
 });
 
 test("pouco histórico: não inventa minutos, diz curta, media ou longa; card sem nível decidido, nada", () => {

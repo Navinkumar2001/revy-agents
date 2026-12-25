@@ -252,7 +252,7 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
     demora.unref?.();
     let resposta;
     try {
-      const r = await durante(() => claudeCode.enviar({ texto: NOTA_TELEGRAM + texto, conversa, pessoa, agente, modelo, esforco: esforco ?? undefined, conta: conta ?? undefined }));
+      const r = await durante(() => claudeCode.enviar({ texto: NOTA_TELEGRAM + texto, conversa, pessoa, agente, modelo, esforco: esforco ?? undefined, conta: conta ?? undefined, canal: 'telegram' }));
       resposta = String(r?.mensagem ?? "").trim() || tx("(sem texto)");
     } catch (e) {
       pronto = true; clearTimeout(demora);

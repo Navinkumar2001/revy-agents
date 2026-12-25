@@ -6,6 +6,7 @@ import { descreverHorario, HORARIO_PERSONALIZADO, eDeUmaVez, execucoesDoDia, ler
 import { ligarRotina, mudarHorarioDaRotina } from '../../ops/aprovacao/rotinas.mjs';
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { arquivoCronsLog, relativo } from '../../ops/comum/caminhos.mjs';
+import { linhasDesde } from '../../ops/observabilidade/fim-do-log.mjs';
 import { erro, ehObjeto as objeto } from '../../ops/comum/util.mjs';
 import { lerAgentes, REVY } from '../../ops/agente/agentes.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
@@ -72,12 +73,15 @@ export function resultadoDaExecucao(linhas) {
   return { resultado: 'sem entrega', texto: MOTIVOS_SEM_ENTREGA.includes(motivo) ? `Nada entregue (${motivo})` : 'Nada entregue' };
 }
 
+const ultimasDoArquivo = (raiz) => {
+  const arquivo = arquivoCronsLog(raiz);
+  return existsSync(arquivo) ? readFileSync(arquivo, 'utf8').split('\n').slice(-LINHAS_DO_LOG) : [];
+};
+
 // Grupos do log, por id, do mais antigo ao mais novo. Uma execução é id + conversa quando a linha tem conversa: a rotina que roda
 // no painel grava a abertura (noPainel) e, minutos depois, a entrega, cada uma com o seu `quando` (17 dez 2026, a Prospecção
 // aparecia como "Não entregou" com a entrega logo depois). Sem conversa, vale id + quando.
-function gruposDoLog(raiz) {
-  const arquivo = arquivoCronsLog(raiz);
-  const linhas = existsSync(arquivo) ? readFileSync(arquivo, 'utf8').split('\n').slice(-LINHAS_DO_LOG) : [];
+function gruposDoLog(raiz, linhas = ultimasDoArquivo(raiz)) {
   const porId = new Map();
   for (const linha of linhas) {
     let l;
@@ -238,6 +242,17 @@ export function estadoRotinas(raiz, { agora = Date.now() } = {}) {
   const comRotina = new Set([...rotinas.map((r) => r.pessoa), ...deEvento.map((c) => c.pessoa)]);
   const pessoas = Object.keys(registro).filter((id) => SLUG.test(id) && objeto(registro[id]) && comRotina.has(id)).map((id) => ({ id, nome: nomeDe(id) }));
   return { agora: new Date(agora).toISOString(), dia, fuso: fuso(), pessoas, agentes: rostosDe(agentesDoWorkspace(raiz)), rotinas };
+}
+
+/** Para a tela Monitor: as rotinas que existem e as execuções do log desde `desde` (ms), por id. Execução é o grupo com resultado:
+ * a conversa aberta que ainda não terminou e o item adiado ficam fora. A lista ilegível vale por nenhuma rotina. */
+export function rotinasEExecucoes(raiz, desde) {
+  let existentes = [];
+  try { existentes = lerLista(raiz).filter(valida).filter((c) => !ehDeEvento(c) || moduloLigado('rotinasEvento', raiz)); } catch { /* a tela de rotinas é que mostra o arquivo quebrado */ }
+  const execucoes = new Map([...gruposDoLog(raiz, linhasDesde(arquivoCronsLog(raiz), desde))].map(([id, grupos]) => [id, grupos.filter((g) => g.linhas.some((l) => Object.hasOwn(l, 'erro') || typeof l.entregue === 'boolean')).map((g) => ({
+    instante: g.instante, fim: Math.max(...g.linhas.map((l) => Date.parse(l.quando))), linhas: g.linhas, conversa: conversaDe(g).conversa ?? null, ...resultadoDaExecucao(g.linhas),
+  }))]));
+  return { rotinas: rotinasLigado(raiz) ? existentes.map((c) => ({ id: c.id, nome: nomeDaRotina(c), agente: agenteDe(c) ?? REVY, ligada: rotinaLigada(c), deUmaVez: !ehDeEvento(c) && eDeUmaVez(c) })) : [], execucoes };
 }
 
 // Ligar ou mudar o horário de uma rotina. A ordem das checagens: rotina, valor, lembrete de uma vez.

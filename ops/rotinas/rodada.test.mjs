@@ -11,6 +11,7 @@ import { decidir, registroEmMemoria } from "../aprovacao/aprovacao.mjs";
 import { VALIDADE_ATRASADOS_MS } from "./constantes.mjs";
 import { SO_LE_NO_PAINEL } from "../aprovacao/crons.mjs";
 import { PREAMBULO_EVENTO, consultarFontes, mensagemDoItem, rodarItensDoAgente, rotinasEventoDoTimer, perguntarAtrasados } from "./rodada.mjs";
+import { turnosEmMemoria, usarTurnos } from "../observabilidade/turnos.mjs";
 
 const GATILHO = { tipo: "github", alvo: "prs", consulta: "is:open" };
 const cron = (extra = {}) => ({ id: "r1", pessoa: "ana", nome: "Revisar PRs", pedido: "revisar", enviaPara: [], gatilho: GATILHO, ...extra });
@@ -309,7 +310,8 @@ test("só itens de rotina com executor agente, ligada e de evento", async () => 
 
 test("falha do gateway: item falhou, linha no log, a rodada segue", async () => {
   const { raiz, fila } = await comItens([cron()], { r1: [item(1), item(2)] });
-  const eventos = [];
+  const eventos = [], turnos = turnosEmMemoria();
+  usarTurnos(raiz, turnos);
   const rotinas = { async marcar() {}, async encerrar() { eventos.push("encerrar"); } };
   let n = 0;
   const perguntar = async () => { if (++n === 1) throw new Error("gateway caiu"); return "ok"; };
@@ -317,6 +319,7 @@ test("falha do gateway: item falhou, linha no log, a rodada segue", async () => 
   assert.equal(r.rodados, 1);
   assert.equal(r.falhas.length, 1);
   assert.equal(r.falhas[0].causa, "consulta ao gateway falhou");
+  assert.deepEqual(turnos.linhas.map((l) => [l.canal, l.rotina, l.resultado]), [["rotina", "r1", "falhou"]]);
   assert.ok(log(raiz).some((x) => x.id === "r1" && x.erro === "consulta ao gateway falhou"));
   assert.deepEqual(eventos, ["encerrar", "encerrar"]);
   const ult = await fila.ultimas("r1", 5);

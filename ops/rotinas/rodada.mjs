@@ -9,7 +9,7 @@ import { arquivoCronsLog } from "../comum/caminhos.mjs";
 import { estavel, registroNoBanco } from "../aprovacao/aprovacao.mjs";
 import { liberarAtrasados, pedidoDeAtrasados, perguntaDeAtrasados } from "../aprovacao/rotinas.mjs";
 import { semGithub } from "../conexoes/conexoes-da-entrada.mjs";
-import { SO_LE_NO_PAINEL, agenteDaRotina, entregarResposta, lerCrons, notaDoProjeto, projetoDaRotina, rotinaAgora, rotinaLigada } from "../aprovacao/crons.mjs";
+import { SO_LE_NO_PAINEL, agenteDaRotina, entregarResposta, lerCrons, notaDoProjeto, projetoDaRotina, rotinaAgora, rotinaLigada, rotinaSemGateway } from "../aprovacao/crons.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { ehDono } from "../conexoes/composio-donas.mjs";
 import { turnoTerminou } from "../empresa/projeto-perdido.mjs";
@@ -214,8 +214,9 @@ export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, pergu
       const { agente, perdido } = agenteDaRotina(raiz, c);
       if (perdido) registrarAviso(raiz, { tipo: "alerta", titulo: c.nome || c.pedido, texto: tx`A rotina "${c.nome || c.pedido}" era do agente ${c.agente}, que não existe mais. Ela rodou com a Revy.`, agora });
       await rotinas?.marcar(sessao, c);
+      const comecou = Date.now();
       try {
-        const comecou = Date.now(), texto = String(await perguntar(c.pessoa, mensagemDoItem(c, prox.dados, nota), sessao, agente).finally(() => turnoTerminou(raiz, agente, sessao, comecou)));
+        const texto = String(await perguntar(c.pessoa, mensagemDoItem(c, prox.dados, nota), sessao, agente).finally(() => turnoTerminou(raiz, agente, sessao, comecou)));
         // Toda execução vira conversa no painel, com a sessão dela (no agente da rotina, ou na Revy se ele sumiu).
         // Falhar ao registrar não segura a entrega.
         let conversa = null;
@@ -226,6 +227,7 @@ export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, pergu
         // Tempo esgotado não é gateway fora do ar (como em rodarDevidos).
         const causa = /^passou do tempo/.test(err?.message ?? "") ? "passou do tempo e foi cortada" : "consulta ao gateway falhou";
         linha({ id: c.id, pessoa: c.pessoa, erro: causa });
+        await rotinaSemGateway({ raiz, pessoa: c.pessoa, agente, sessao, desde: comecou, rotina: c.id, erro: err?.message });
         faltas.push({ id: c.id, erro: err.message, causa });
         anotar(c, causa);
         estado = "falhou"; motivo = causa;

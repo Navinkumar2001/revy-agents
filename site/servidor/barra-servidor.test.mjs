@@ -53,7 +53,7 @@ test('dono: a barra tem Equipe, Conexões e Mapa (Rotinas só com o módulo), No
   // O sino fica fora da barra, com a marcação de hoje, e o menu da pessoa também.
   assert.match(html, /<\/aside>[\s\S]*id="notif-botao"/);
   assert.doesNotMatch(b, /notif-botao|id="eu-menu"/);
-  assert.deepEqual(menu(html), ['perfil', 'pessoas', 'projetos', 'memoria', 'ajustes', 'configuracoes', 'tela']);
+  assert.deepEqual(menu(html), ['perfil', 'pessoas', 'projetos', 'memoria', 'ajustes', 'configuracoes', 'tela', 'monitor']);
 });
 
 test('dono com Rotinas ligado: Rotinas entra na barra e acende na página dela', async (t) => {

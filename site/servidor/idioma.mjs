@@ -82,9 +82,13 @@ const ROTULOS = new Set(['aviso', 'dica', 'faz', 'indisponivel']);
 const PRONTAS = { avisos: ['texto', 'motivo'], falhas: ['motivo'] };
 // O horário de uma rotina, escrito por descreverHorario.
 const HORARIOS = new Set(['quando', 'quandoTexto']);
+// A tela Monitor só recebe frase nossa em `erro`: `motivo` é código ("modelo", "limite"), e título de conversa e nome de rotina são da pessoa.
+const DO_MONITOR = /^\/api\/monitor(\/|$)/;
+const soOErro = (idioma, v, campo) => (typeof v === 'string' ? (campo === 'erro' ? traduzirFrase(idioma, v) : v) : Array.isArray(v) ? v.map((x) => soOErro(idioma, x)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, soOErro(idioma, x, k)])) : v);
 export function traduzirResposta(idioma, caminho, valor) {
   const frases = SO_DO_SERVIDOR[idioma];
   if (!frases || !valor || typeof valor !== 'object') return valor;
+  if (DO_MONITOR.test(caminho)) return soOErro(idioma, valor);
   const soRotulos = SEM_DENTRO.test(caminho), doCard = caminho.startsWith('/api/esteira/');
   const dentro = (v, campo) => {
     if (typeof v === 'string' && idioma === 'en' && HORARIOS.has(campo) && horarioEmIngles(v) !== v) return horarioEmIngles(v);

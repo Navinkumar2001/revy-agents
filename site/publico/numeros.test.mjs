@@ -15,10 +15,9 @@ test('números da tela em português', () => {
   assert.equal(listaEmTexto(['Ana', 'Bia', 'Caio']), 'Ana, Bia e Caio');
 });
 
-// O formato da pessoa sai de `locale` (idioma.mjs). As telas da Prospecção e a do WhatsApp dela só existem em português. Em
-// ajustes-monitor.mjs é o valor que abre no campo do teto, que aceita ponto e vírgula.
+// O formato da pessoa sai de `locale` (idioma.mjs). As telas da Prospecção e a do WhatsApp dela só existem em português.
 test('nenhuma tela traduzida fixa o formato brasileiro em número, dinheiro ou data', () => {
-  const FORA = /^(prospeccao-.*|quadro-leads|whatsapp|ajustes-monitor)\.m?js$/, FIXO = /toLocale(?:Date|Time)?String\(\s*(['"]pt-BR|\))|(Format|format)\(\s*['"]pt-BR|replace\(\s*['"]\.['"]\s*,\s*['"],['"]\s*\)/;
+  const FORA = /^(prospeccao-.*|quadro-leads|whatsapp)\.m?js$/, FIXO = /toLocale(?:Date|Time)?String\(\s*(['"]pt-BR|\))|(Format|format)\(\s*['"]pt-BR|replace\(\s*['"]\.['"]\s*,\s*['"],['"]\s*\)/;
   const achados = [];
   for (const f of readdirSync(import.meta.dirname).filter((f) => /\.m?js$/.test(f) && !/\.test\.mjs$/.test(f) && !FORA.test(f))) {
     readFileSync(join(import.meta.dirname, f), 'utf8').split('\n').forEach((l, i) => { if (FIXO.test(l)) achados.push(`${f}:${i + 1}`); });

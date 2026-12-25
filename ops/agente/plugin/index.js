@@ -47,7 +47,11 @@ export default {
       try { g = await guarda; } catch { return undefined; }
       return fn(g, evento, ctx);
     };
-    api.on("before_agent_reply", com((g, evento, ctx) => g.antesDaResposta({ agentId: ctx?.agentId, corpo: evento?.cleanedBody })));
+    api.on("before_agent_reply", com(async (g, evento, ctx) => {
+      const r = await g.antesDaResposta({ agentId: ctx?.agentId, corpo: evento?.cleanedBody });
+      if (r?.handled) turnos?.teto(sessao(ctx ?? {}), ctx ?? {}, evento, r.reply?.text);
+      return r;
+    }));
 
     // RULES, WORKSPACE e SKILLS no prompt: o OpenClaw não injeta esses nomes (ops/agente/contexto.mjs).
     const contexto = import(pathToFileURL(join(MOTOR, "ops", "agente", "contexto.mjs")).href);
@@ -142,7 +146,15 @@ export default {
     };
     const chave = (ctx) => ctx.sessionKey ?? sessao(ctx);
     // `agora`: a hora que o evento já usou (o `desde` do fim do passo); sem ela, o `t` do arquivo lê o relógio de novo.
-    const gravar = (p, ctx, e, agora) => p.m.registrarPasso(ESTADO(), sessao(ctx), e, agora === undefined ? {} : { agora });
+    const gravar = (p, ctx, e, agora) => { turnos?.passo(sessao(ctx), e, agora); return p.m.registrarPasso(ESTADO(), sessao(ctx), e, agora === undefined ? {} : { agora }); };
+    // Uma linha por resposta para a tela Monitor (ops/observabilidade/turnos-do-gateway.mjs). Nenhum gancho espera por ela, e
+    // nada dela lança: sem o módulo ou sem o banco, só não há linha.
+    let turnos = null;
+    import(pathToFileURL(join(MOTOR, "ops", "observabilidade", "turnos-do-gateway.mjs")).href)
+      .then((m) => { turnos = m.criarTurnosDoGateway({ raiz: WORKSPACE, vinculoDaSessao: async (sess) => (await aprovacao).vinculos.daSessao(sess) }); })
+      .catch((erro) => api.logger?.warn?.(`brain-tetos: registro de respostas desligado, ops/observabilidade/turnos-do-gateway.mjs não carregou: ${erro?.message}`));
+    // Só a hora da mensagem: é ela que diz se foi a pessoa que cortou o turno em curso no Telegram ou no WhatsApp.
+    api.on("message_received", (_ev, ctx) => { turnos?.chegou(ctx?.sessionKey); });
     const medidores = new Map(); // sessão -> medidor do turno (ops/agente/passos.mjs, criarMedidor)
     // Chamadas barradas esperando o "sim" (ops/agente/passos.mjs, criarEsperas): o fim delas não é falha.
     let esperas = null;
@@ -159,7 +171,7 @@ export default {
       ditos.get(sess).add(k);
       gravar(p, ctx, { tipo: "texto", texto });
     };
-    passos.then((p) => { parciais = p.m.criarParciais?.({ gravar: (sess, e) => p.m.registrarPasso(ESTADO(), sess, e) }) ?? null; }, () => {});
+    passos.then((p) => { parciais = p.m.criarParciais?.({ gravar: (sess, e) => { turnos?.passo(sess, e); p.m.registrarPasso(ESTADO(), sess, e); } }) ?? null; }, () => {});
     // `thinking` (o raciocínio, acumulado em `data.text`) chega aos poucos em todo modelo que pensa. `assistant` só chega aos
     // poucos em modelo que não pensa: no openai-completions (DeepSeek, Ember) o OpenClaw 2026.9.6 segura o texto que vem depois
     // do raciocínio até o fim da mensagem. Esse texto chega pelos remendos de ops/agente/openclaw-remendo.mjs: o stream do
@@ -172,6 +184,7 @@ export default {
       try {
         ouvirEventos((ev) => {
           try {
+            if (ev?.stream === "lifecycle") return turnos?.ciclo(ev);
             if (!parciais || (ev?.stream !== "assistant" && ev?.stream !== "thinking")) return;
             const sess = sessaoDoEvento(ev);
             if (!sess) return;
@@ -208,6 +221,7 @@ export default {
       gravar(p, ctx, medidor.resumo());
       parciais?.encerrar(sess);
       gravar(p, ctx, { tipo: "fim", ok: medidor.acabou.ok });
+      turnos?.fechar(sess);
       ultimoRun.delete(sess); ditos.delete(sess); esquecerRuns(sess);
     };
     api.on("llm_input", observa((p, ev, ctx) => {
@@ -217,7 +231,9 @@ export default {
       if (ctx.runId && ctx.runId === ultimoRun.get(sessao(ctx))) return; // uma volta do modelo por tool; o turno começa uma vez
       ultimoRun.set(sessao(ctx), ctx.runId);
       ditos.delete(sessao(ctx));
-      gravar(p, ctx, { tipo: "inicio", run: ctx.runId ?? null });
+      const quando = Date.now(); // a mesma hora nos passos e na linha da resposta: a tela acha uns pela outra
+      gravar(p, ctx, { tipo: "inicio", run: ctx.runId ?? null }, quando);
+      turnos?.abrir(sessao(ctx), ctx, ev, quando);
       medidores.set(sessao(ctx), p.m.criarMedidor());
     }));
     // Trace do painel: cada volta do modelo (llm_input até llm_output) vira um evento `modelo` com o tempo e os tokens dela.
@@ -225,6 +241,7 @@ export default {
     api.on("llm_output", observa((p, ev, ctx) => {
       const m = medidores.get(sessao(ctx)), e = m?.modeloFim(ev.lastAssistant, ev.usage);
       if (e) gravar(p, ctx, e);
+      turnos?.saida(sessao(ctx), ev);
       // Pensamento e texto entre passos antes do `fim`: o chat para de ler no `fim` (na VPS o agent_end já chegou).
       const texto = p.m.pensamentoDe(ev.lastAssistant);
       if (texto) gravar(p, ctx, { tipo: "pensamento", texto });
@@ -343,7 +360,7 @@ export default {
     // A mesma conta de chaveDaChamada (permissoes.mjs): o gancho marca mesmo quando a regra não carrega.
     const daChamada = (ctx, ev) => (ev?.toolCallId ? `id:${ev.toolCallId}` : ctx?.runId ? `${ctx.runId}:${ev?.toolName ?? ""}` : null);
     const marcarPassada = (ctx, ev, r) => { const c = daChamada(ctx, ev), passou = r.modo ?? (r.id ? "aprovado" : null); if (!c || !passou) return; barrados.delete(c); if (passadas.size > 500) passadas.delete(passadas.keys().next().value); passadas.set(c, { passou, conta: r.conta?.apelido || r.conta?.id }); };
-    const marcarBarrado = (ctx, ev) => { const c = daChamada(ctx, ev); if (c) barrados.add(c); };
+    const marcarBarrado = (ctx, ev) => { const c = daChamada(ctx, ev); if (c) barrados.add(c); turnos?.barrou(sessao(ctx ?? {}), ev?.toolCallId); };
     const porteiro = Promise.all([modulo("aprovacao/permissoes.mjs"), modulo("pessoas/pessoa.mjs"), modulo("operacao/uso.mjs"), modulo("comum/banco.mjs"), modulo("agente/agentes.mjs")])
       .then(([perm, p, u, b, ag]) => ({ ...perm.criarPorteiro({ pessoas: () => p.lerPessoas(WORKSPACE), uso: u.usoNoBanco(b.bancoPreguicoso({ raiz: WORKSPACE, motor: MOTOR })), barrados, passadas }), pessoaDe: (ctx) => pessoaDoCtx(ag, ctx), agenteDe: (ctx) => (typeof ctx?.agentId === "string" ? ag.agenteDaEntrada(ctx.agentId) : undefined) }));
     porteiro.catch((erro) => api.logger?.error?.(`brain-tetos: permissões desligadas, ops/aprovacao/permissoes.mjs não carregou (integração fica barrada): ${erro?.message}`));
@@ -808,7 +825,8 @@ export default {
     api.on("agent_end", observa((p, ev, ctx) => {
       const sess = sessao(ctx), medidor = medidores.get(sess);
       parciais?.encerrar(sess); // o texto que ainda chegar deste turno não sai depois do `fim`
-      if (!medidor) { gravar(p, ctx, { tipo: "fim", ok: ev.success !== false }); ultimoRun.delete(sess); ditos.delete(sess); esquecerRuns(sess); return; }
+      turnos?.acabou(sess, ctx, ev);
+      if (!medidor) { gravar(p, ctx, { tipo: "fim", ok: ev.success !== false }); turnos?.fechar(sess); ultimoRun.delete(sess); ditos.delete(sess); esquecerRuns(sess); return; }
       medidor.acabou = { ok: ev.success !== false, mensagens: ev.messages };
       // Chamada já fechada (llm_output antes do agent_end): fecha agora. Aberta: espera o llm_output que ainda vem.
       if (!medidor.aberta()) return fecharTurno(p, ctx, sess);

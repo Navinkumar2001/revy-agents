@@ -167,7 +167,8 @@ test("rodou: texto final mascarado vai ao dono, item feito, worktree removida", 
   assert.equal(m.chamadas.length, 1);
   const o = m.chamadas[0];
   // o que vai ao rodarRotina: sem settings, cwd = base em .worktrees/rotinas/<id>, cabeça com o MESMO id, sessão nova
-  assert.deepEqual(Object.keys(o).sort(), ["conta", "cwd", "extraDirs", "ghToken", "hookArgs", "sistema", "texto"]);
+  assert.deepEqual(Object.keys(o).sort(), ["conta", "cwd", "extraDirs", "ghToken", "hookArgs", "quem", "sistema", "texto"]);
+  assert.deepEqual([o.quem.pessoa, o.quem.rotina], [o.hookArgs.entrada, o.hookArgs.cron]);
   const id = o.cwd.split(/[\\/]/).at(-1);
   assert.match(id, UUID);
   assert.equal(resolve(o.cwd), resolve(m.reposDir, ".worktrees", "rotinas", id));

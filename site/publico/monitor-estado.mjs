@@ -1,13 +1,14 @@
-// A aba Monitor dos Ajustes: Consumo, Saúde, Erros e Atividade, lidos do mesmo /api/estado do Mapa (só o dono). Cor só
-// onde diz algo: a marca do serviço nas cores dela, o rosto do agente, o ponto e o rótulo do estado.
+// Monitor: as abas Consumo, Saúde e Atividade, lidas do mesmo /api/estado do Mapa (só o dono). Cor só onde diz algo: a
+// marca do serviço nas cores dela, o rosto do agente, o ponto e o rótulo do estado.
 import { locale, tx } from './idioma.mjs';
 import { FUSO } from './fuso.mjs';
 import { marcaFonte } from '/galaxia.mjs';
-import { nomeDoModelo, dolar } from '/modelos-ui.js';
+import { nomeDoModelo } from '/modelos-ui.js';
+import { dinheiro as dolar } from '/monitor-dados.mjs';
 import { mostrarAviso } from '/toast.mjs';
-import { botao, cartao, esc, inicial, ler, linha, pedir, pintarCores, rosto, selo, svg } from '/ajustes-pecas.mjs';
+import { paraEditar } from '/numeros.mjs';
+import { botao, cartao, esc, inicial, ler, linha, pedir, pintarCores, rosto, selo } from '/ajustes-pecas.mjs';
 
-const ABAS = [['consumo', tx('Consumo')], ['saude', tx('Saúde')], ['erros', tx('Erros')], ['atividade', tx('Atividade')]];
 const quando = (iso) => (iso ? new Intl.DateTimeFormat(locale, { timeZone: FUSO, weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)) : '');
 const PONTO = { ok: 'ok', atencao: 'atencao', problema: 'problema' };
 const ESTADO_TXT = { ok: tx('Funcionando'), atencao: tx('Atenção'), problema: tx('Com problema'), 'sem-informacao': tx('Desligado') };
@@ -24,8 +25,8 @@ function marca(id, modelo, reserva = 'ligar', tom = 'azul', imagem) {
   return `<span class="aj-marca${m.clara ? ' clara' : ''}" aria-hidden="true"><svg viewBox="${esc(m.vb)}">${m.miolo}</svg></span>`;
 }
 
-export function montarMonitor(lugar, { sub, aoMudarSub }) {
-  let estado = null, pessoas = new Map(), agentes = new Map(), liberando = null;
+export function criarEstado(lugar, { lerAgentes }) {
+  let aba = 'consumo', estado = null, pessoas = new Map(), agentes = new Map(), liberando = null;
   const nomeDe = (id) => pessoas.get(id) ?? id;
   const faceDe = (id) => agentes.get(id) ?? null;
   const vazio = (t) => `<p class="aj-vazio">${t}</p>`;
@@ -39,7 +40,7 @@ export function montarMonitor(lugar, { sub, aoMudarSub }) {
       const texto = p.hoje ? tx`${dolar(p.hoje.usd)} de ${dolar(p.teto.usdPorDia)}${extra}` : tx('Sem leitura do uso de hoje.');
       const nota = p.estourou && p.teto.bloqueia ? `<em class="aj-estado problema">${tx('Parou por hoje')}</em>` : !p.teto.bloqueia ? `<em class="aj-nota-curta">${tx('O dono não é bloqueado')}</em>` : '';
       const liberar = `<span class="aj-acao">${p.teto.bloqueia ? botao('liberar', tx('Liberar mais'), '', ` data-v="${esc(p.id)}" aria-expanded="${liberando === p.id}"`) : ''}</span>`;
-      const form = liberando === p.id ? `<div class="aj-liberar">${botao('hoje', tx('Só hoje: + US$ 0,50'), 'cheio', ` data-v="${esc(p.id)}"`)}<label>${tx('Teto de todo dia, em dólar')}<input inputmode="decimal" id="aj-teto" value="${esc(String(p.teto.usdPorDia - (p.teto.extraHoje || 0)).replace('.', ','))}"></label>${botao('teto', tx('Mudar teto'), '', ` data-v="${esc(p.id)}"`)}</div>` : '';
+      const form = liberando === p.id ? `<div class="aj-liberar">${botao('hoje', tx('Só hoje: + US$ 0,50'), 'cheio', ` data-v="${esc(p.id)}"`)}<label>${tx('Teto de todo dia, em dólar')}<input inputmode="decimal" id="aj-teto" value="${esc(paraEditar(p.teto.usdPorDia - (p.teto.extraHoje || 0)))}"></label>${botao('teto', tx('Mudar teto'), '', ` data-v="${esc(p.id)}"`)}</div>` : '';
       return `<div class="aj-linha aj-uso">${inicial(p.id, nome)}<div class="aj-txt"><b>${esc(nome)}</b><span>${texto}</span>${nota}</div>${barra(p.fracao)}${liberar}${form}</div>`;
     }).join('');
     const porModelo = new Map();
@@ -66,15 +67,6 @@ export function montarMonitor(lugar, { sub, aoMudarSub }) {
     }).join(''), { titulo: esc(s.resumo) });
   };
 
-  const erros = () => {
-    const g = estado.errosRepetidos ?? [];
-    return cartao(g.map((e) => {
-      const quem = e.pessoas.map(nomeDe).join(', ');
-      return linha(selo(e.origem === 'cron' || e.origem === 'timer' ? 'relogio' : e.origem === 'mcps' ? 'ligar' : 'agentes', 'coral'), `${esc(ORIGEM[e.origem] ?? e.origem)}: ${esc(e.tipo)}`,
-        esc([quem, tx`Primeira: ${quando(e.primeira)}. Última: ${quando(e.ultima)}.`].filter(Boolean).join('. ')), `<span class="aj-valor ruim">${e.total}×</span>`);
-    }).join('') || vazio(tx('Nenhum erro registrado nos últimos 7 dias.')), { titulo: tx('Nesta semana') });
-  };
-
   const atividade = () => {
     const crons = new Map((estado.crons ?? []).map((c) => [c.id, c]));
     const fontes = new Map((estado.conexoes ?? []).map((f) => [f.id, f]));
@@ -90,16 +82,11 @@ export function montarMonitor(lugar, { sub, aoMudarSub }) {
     return cartao(linhas || vazio(tx('Nenhuma atividade registrada.')), { titulo: tx('Atividade recente') });
   };
 
-  const CORPO = { consumo, saude, erros, atividade };
-  const pintar = () => {
-    const atual = CORPO[sub] ? sub : 'consumo';
-    lugar.innerHTML = `<div class="aj-seg" role="group" aria-label="${tx('Monitor')}">${ABAS.map(([k, t]) => `<button type="button" data-a="sub" data-v="${k}" aria-pressed="${k === atual}">${t}</button>`).join('')}</div>`
-      + (estado ? CORPO[atual]() : cartao(vazio(tx('Lendo…'))));
-    pintarCores(lugar);
-  };
+  const CORPO = { consumo, saude, atividade };
+  const pintar = () => { lugar.innerHTML = estado ? CORPO[aba]() : cartao(vazio(tx('Lendo…'))); pintarCores(lugar); };
   const carregar = async () => {
-    const [e, ag] = await Promise.all([ler('/api/estado'), ler('/api/agentes').catch(() => ({ agentes: [] }))]);
-    estado = e; pessoas = new Map((e.pessoas ?? []).map((p) => [p.id, p.nome])); agentes = new Map(ag.agentes.map((a) => [a.id, a]));
+    const [e, ag] = await Promise.all([ler('/api/estado'), lerAgentes()]);
+    estado = e; pessoas = new Map((e.pessoas ?? []).map((p) => [p.id, p.nome])); agentes = ag;
     pintar();
   };
   const liberar = async (id, modo, usd) => {
@@ -110,11 +97,15 @@ export function montarMonitor(lugar, { sub, aoMudarSub }) {
   lugar.onclick = (ev) => {
     const b = ev.target.closest('[data-a]'); if (!b) return;
     const v = b.dataset.v;
-    if (b.dataset.a === 'sub') { sub = v; liberando = null; aoMudarSub(v); pintar(); lugar.querySelector(`[data-v="${v}"]`)?.focus(); }
-    else if (b.dataset.a === 'liberar') { liberando = liberando === v ? null : v; pintar(); lugar.querySelector('#aj-teto')?.focus(); }
+    if (b.dataset.a === 'liberar') { liberando = liberando === v ? null : v; pintar(); lugar.querySelector('#aj-teto')?.focus(); }
     else if (b.dataset.a === 'hoje') liberar(v, 'hoje', 0.5);
     else if (b.dataset.a === 'teto') liberar(v, 'teto', Number(lugar.querySelector('#aj-teto').value.replace(',', '.')));
   };
-  pintar();
-  return carregar().catch((e) => { lugar.innerHTML = cartao(vazio(esc(e.message))); });
+  // Cada vez que a aba abre, lê de novo; o que já estava na tela fica até o novo chegar.
+  return {
+    async abrir(qual) {
+      aba = qual; liberando = null; pintar();
+      try { await carregar(); } catch (e) { if (!estado) lugar.innerHTML = cartao(vazio(esc(e.message))); else mostrarAviso(e.message, { ms: 8000 }); }
+    },
+  };
 }

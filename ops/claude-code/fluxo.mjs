@@ -32,6 +32,8 @@ const ROTULOS = [
   [/^(Task|Agent)$/, "Delegando uma parte"],
   [/^Todo/, "Organizando as tarefas"],
 ];
+// As frases acima, sem repetir (ops/observabilidade/turnos.mjs, como ROTULOS_DAS_TOOLS de ops/agente/passos.mjs).
+export const ROTULOS_DO_CLAUDE = [...new Set(ROTULOS.map(([, rotulo]) => rotulo))];
 // Tools de MCP (mcp__<servidor>__<tool>) usam a tabela do agente: mcp__brain__ler vira brain__ler, mcp__github__x vira github__x.
 export const rotuloDoClaude = (nome) => {
   const n = String(nome ?? "");

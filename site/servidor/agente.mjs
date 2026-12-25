@@ -1,6 +1,7 @@
 import { lerPassos, registrarPasso } from '../../ops/agente/passos.mjs';
 import { ehFalhaDoGateway, fraseDaFalhaDefinitiva } from './falha-do-modelo.mjs';
 import { registrarTempo, tempoDoTurno } from '../../ops/operacao/tempos.mjs';
+import { registrarSemGateway } from '../../ops/observabilidade/turnos-do-gateway.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -808,6 +809,8 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       const definitiva = fraseDaFalhaDefinitiva(e?.message, escolha?.modelo, env);
       const falha = SUBINDO.test(e?.message ?? '') ? erro(503, 'O agente está iniciando. Tente de novo em um minuto.') : erro(502, definitiva ?? 'O agente não conseguiu responder. Tente novamente.');
       falhas.anotar(atual.dono, conversa, falha.message);
+      // Se o gateway nem abriu a resposta, a linha da tela Monitor é daqui; ninguém espera por ela.
+      estadoDosPassos().then((estado) => registrarSemGateway({ raiz, estado, pessoa: atual.dono, agente: agente || 'revy', sessao: t.conversa, desde: t.desde, pos: posPassos, pedido, modelo: t.modelo, erro: e?.message, frase: falha.message, espera: 3000 })).catch(() => {});
       // O que o turno gastou antes de falhar também conta (a rota registra).
       throw Object.assign(falha, { custo: await gasto() });
     } finally { ocupados.delete(trava); }

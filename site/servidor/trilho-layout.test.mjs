@@ -41,7 +41,7 @@ test('dono: barra com três seções; o sol/lua no cartão dele e o menu curto, 
   assert.notEqual(await p.evaluate(() => document.documentElement.dataset.theme), antes);
   assert.equal(await p.locator('#eu-menu').isVisible(), false);
   await p.click('#eu-botao');
-  assert.deepEqual(await p.locator('#eu-menu a:visible').evaluateAll(a => a.map(x => x.getAttribute('href'))), ['/perfil', '/pessoas', '/projetos', '/memoria', '/ajustes', '/configuracoes', '/vps']);
+  assert.deepEqual(await p.locator('#eu-menu a:visible').evaluateAll(a => a.map(x => x.getAttribute('href'))), ['/perfil', '/pessoas', '/projetos', '/memoria', '/ajustes', '/configuracoes', '/vps', '/monitor']);
   assert.equal(await p.locator('#eu-menu [data-tema]').count(), 0);
   assert.equal(await p.locator('#fab-conversa').count(), 0);
   const caixa = await p.locator('#eu-menu').boundingBox();

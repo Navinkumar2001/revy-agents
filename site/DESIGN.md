@@ -130,7 +130,7 @@ A marca é o símbolo da Revy: o "r" (haste e arco, traço 120, pontas redondas)
 
 ### Navigation
 
-A barra lateral é um arquivo só (`trilho.html`), encaixado pelo servidor em toda página, que acende o item da página pedida. Colada na borda esquerda, de cima a baixo, sem vidro, fundo `--surface` e linha à direita; largura `--sb-l` (≈ 223px no tamanho padrão), medida sobre `--fs` × .84 para crescer com o A− / A+. De cima para baixo: marca e recolher; Nova conversa (Ctrl K); as seções (Equipe, Conexões, Mapa, Rotinas, com as regras de quem vê); o grupo Agentes; e o pé parado com os limites das assinaturas e a pessoa, que abre o menu. Recolher fica guardado no navegador (`revy-barra`) e o `tema.js` aplica antes da pintura. O sino não mora na barra: flutua no canto de cima, à direita. Cada seção tem ícone de traço e nome. Na home os itens de seção abrem o painel sem sair da página; nas outras páginas são links para a home com a seção no endereço (`/#skills`). Saúde mostra um ponto na cor do estado geral e Erros a contagem da semana.
+A barra lateral é um arquivo só (`trilho.html`), encaixado pelo servidor em toda página, que acende o item da página pedida. Colada na borda esquerda, de cima a baixo, sem vidro, fundo `--surface` e linha à direita; largura `--sb-l` (≈ 223px no tamanho padrão), medida sobre `--fs` × .84 para crescer com o A− / A+. De cima para baixo: marca e recolher; Nova conversa (Ctrl K); as seções (Equipe, Conexões, Mapa, Rotinas, com as regras de quem vê); o grupo Agentes; e o pé parado com os limites das assinaturas e a pessoa, que abre o menu (Meu perfil, Pessoas, Projetos, Memória, Ajustes, Configurações, Tela, Propostas e, por último, Monitor). Recolher fica guardado no navegador (`revy-barra`) e o `tema.js` aplica antes da pintura. O sino não mora na barra: flutua no canto de cima, à direita. Cada seção tem ícone de traço e nome. Na home os itens de seção abrem o painel sem sair da página; nas outras páginas são links para a home com a seção no endereço (`/#skills`). Saúde mostra um ponto na cor do estado geral e Erros a contagem da semana.
 
 ### Buttons
 
@@ -524,3 +524,19 @@ em `prospeccao-trabalho.css`). Da família da peça Passos: painel `--raised`, r
 ## Cor nos Ajustes (23 dez 2026)
 
 O dono pediu um pouco de cor onde estava tudo preto e branco. Em `/ajustes` (`site/publico/ajustes.css`) a cor é pouca e sempre ao lado de um nome: um tom por aba e por linha no ícone (`--t-*`, escuros no claro e claros no escuro), o rosto do agente na cor dele, a marca do serviço nas cores oficiais e o estado em verde, âmbar ou vermelho. Texto e botões continuam neutros; cor nunca é o único sinal.
+
+## Monitor (25 dez 2026)
+
+`/monitor`, só do dono, é o último item do menu da pessoa (`#eu-menu`), acima de Sair. O dono aprovou a versão "a resposta primeiro" e pediu um lugar para os erros. Consumo, Saúde e Atividade vieram de Ajustes sem mudar; o endereço antigo (`/ajustes#monitor/saude`) leva para cá. Arquivos: `monitor.js` (abas, filtros e endereço), `monitor-geral.mjs`, `monitor-erros.mjs`, `monitor-passos.mjs`, `monitor-estado.mjs`, `monitor-grafico.mjs` e as contas e frases em `monitor-dados.mjs`.
+
+- **Ordem da leitura:** uma frase diz se está tudo certo ou quantas respostas falharam e em que dia; depois os quatro números; depois o gráfico ao lado do que falhou; embaixo agentes, ferramentas, rotinas e a fábrica. Sem texto explicando título.
+- **Os quatro cartões trocam o gráfico** e o "Por agente". O escolhido leva contorno de 2px na cor do texto. Sem preço em nenhuma resposta, Gastos vira Tokens.
+- **Um eixo por gráfico.** Colunas de até 24px com a ponta arredondada; o tempo é linha. Duas séries levam legenda, uma não. "Tabela" mostra os mesmos números. A dica aparece no mouse e no foco, ao lado da coluna e dentro do cartão, nunca sobre os números de cima.
+- **Cor de dado:** um azul (`--mo-dado`, `#257de0` no claro e `#338ced` no escuro) e o erro (`--mo-erro`). No escuro o erro da coluna é `#E5605E`: o `--error` de lá é claro demais para área cheia. Os dois pares passaram no teste de daltonismo e contraste; texto continua nas cores de texto.
+- **Falha nunca é só vermelho:** a rotina que falhou leva um ×, o passo leva a palavra "falhou", a frase do alto leva o ícone.
+- **Erros:** uma linha por coisa que falha, com o rosto, onde foi, o motivo em português comum, quando, quantas vezes, "Ver os passos" e no máximo um botão que resolve. O servidor diz qual (`resolver`); a tela nunca reenvia mensagem.
+- **Sem banco de dados não há zeros:** a Visão geral diz por que não há números e leva aos Erros, que mostram só rotinas e sistema e avisam o que falta.
+- **A comparação do cartão nunca promete um período inteiro:** hoje ainda não acabou, e os dois trechos param na mesma hora.
+- **Tudo alinhado, e medido:** uma borda esquerda e uma direita para título, abas, filtros e cartões; uma margem de dentro (`--mo-p`, 20px, 16px no celular) nas cinco abas; o título de todo cartão na mesma linha de base. O gráfico e a fileira de baixo dividem uma grade de três colunas. Erros é uma grade só, com as linhas em `subgrid`: "Ver os passos" e o botão que resolve têm cada um a sua coluna, e a que falta fica vazia. O teste "tudo alinhado" mede as caixas com meio pixel de folga; elemento novo entra nele.
+- **As quebras medem a página (`@container monitor`)**, porque a barra lateral recolhe. Abaixo de 860px os cartões empilham; abaixo de 640px os quatro números viram dois a dois.
+- Título de conversa, nome de rotina e texto de erro entram como texto.

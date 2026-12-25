@@ -1,0 +1,277 @@
+/* Monitor (/monitor): a mockup aprovada em 25 dez 2026, "a resposta primeiro". A casca é a dos Ajustes (ajustes.css); aqui
+   ficam os cartões, os gráficos e a lista de erros. Duas cores de dado: um azul e o erro do painel, conferidos para
+   daltonismo e contraste nos dois temas. No escuro a coluna de erro é um tom abaixo do --error, que é claro demais para área. */
+/* Uma borda só: tudo começa e termina no mesmo x, e --mo-p é a margem de dentro de todo cartão, nas cinco abas. O teste
+   "tudo alinhado" (monitor-layout.test.mjs) mede isso com as caixas de verdade. */
+.mo-pagina{--mo-dado:#338ced;--mo-erro:#E5605E;--mo-grade:var(--line);--mo-r:16px;--mo-p:20px}
+[data-theme=light] .mo-pagina{--mo-dado:#257de0;--mo-erro:var(--error)}
+/* A casca guarda 88px no pé das janelas de até 1300px para um botão que esta página não tem: sem isto, um cartão cortado. */
+@media(min-width:761px){.editor-page.aj-pagina.mo-pagina{padding-bottom:0}}
+.mo .aj-miolo{width:auto;max-width:1420px;padding:32px clamp(20px,2.8vw,44px) 40px;grid-template-columns:minmax(0,1fr);gap:0}
+/* As quebras medem o lugar que a página tem, não a janela: a barra lateral recolhe e muda 200 px. */
+.mo-folha{container:monitor/inline-size;display:grid;gap:12px;align-content:start;transition:opacity .15s}
+.mo-folha[aria-busy=true]{opacity:.45}
+.mo-i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+
+/* As abas de um lado, os filtros do outro; sem filtro a linha tem a mesma altura, e nada pula ao trocar de aba. */
+.mo-barra{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;min-height:44px;margin:16px 0 20px;container:barra/inline-size}
+.mo-abas{display:flex;gap:2px;min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.mo .mo-abas button{flex:none;min-height:44px;padding:0 14px;border:0;border-radius:12px;background:none;color:var(--text-muted);font:650 .9375rem Manrope,system-ui,sans-serif;white-space:nowrap}
+.mo .mo-abas button:hover{background:var(--raised);color:var(--text)}
+.mo .mo-abas button[aria-selected=true]{background:var(--hover);color:var(--text)}
+.mo .mo-abas button:focus-visible{outline-offset:-2px;border-radius:12px}
+.mo-filtros{display:flex;align-items:center;gap:8px}
+.mo-periodo{display:flex;gap:2px;padding:4px;border-radius:12px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+.mo .mo-periodo button{min-height:36px;padding:0 13px;border:0;border-radius:9px;background:none;color:var(--text-muted);font:650 .875rem Manrope,system-ui,sans-serif;white-space:nowrap}
+.mo .mo-periodo button:hover{color:var(--text)}
+.mo .mo-periodo button[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
+.mo .mo-filtros .aj-escolha{width:190px;font-size:.875rem;background-color:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+
+/* ---- a frase ---- */
+.mo-frase{display:flex;align-items:flex-start;gap:14px;margin-bottom:8px}
+.mo-frase>i{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;color:#fff;background:var(--line-forte)}
+.mo-frase>i .mo-i{width:20px;height:20px;stroke-width:2.6}
+.mo-frase.ok>i{background:#15803D}.mo-frase.erro>i{background:#D03B3B}.mo-frase.nada>i{color:var(--text)}
+.mo-frase p{padding:5px 0;font:600 1.3125rem/28px Sora,Manrope,sans-serif;letter-spacing:-.02em;text-wrap:balance}
+.mo .mo-chip{display:inline-flex;align-items:center;gap:6px;flex:none;min-height:36px;margin-top:1px;padding:0 10px 0 14px;border:0;border-radius:99px;background:var(--hover);color:var(--text);font:650 .875rem Manrope,system-ui,sans-serif;white-space:nowrap}
+.mo .mo-chip:hover{background:color-mix(in srgb,var(--hover) 88%,var(--text))}
+.mo .mo-chip .mo-i{width:16px;height:16px}
+
+/* ---- cartões ---- */
+.mo-cx{min-width:0;padding:14px var(--mo-p);border-radius:var(--mo-r);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+/* O título manda na linha de base: legenda, "Tabela", "Ver todas" e "7 dias" apoiam nela, à mesma distância do alto. */
+.mo-cab{display:flex;align-items:baseline;justify-content:space-between;gap:0 12px;min-height:32px;margin-bottom:8px}
+.mo-pagina .mo-cab h2{min-width:0;margin:0;padding:5px 0;font:650 1.0625rem/22px Sora,Manrope,sans-serif;letter-spacing:-.02em}
+.mo-lado{display:flex;align-items:baseline;gap:14px}
+.mo-lado-texto{flex:none;color:var(--text-muted);font-weight:600;font-size:.875rem}
+.mo .mo-ver{flex:none;min-height:32px;margin-right:-8px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--text-muted);font:650 .875rem Manrope,system-ui,sans-serif;white-space:nowrap}
+.mo .mo-ver:hover{background:var(--raised);color:var(--text)}
+.mo .mo-lista+.mo-ver{margin:4px 0 0 -8px}
+.mo-nada{margin:0;color:var(--text-muted);font-weight:600}
+.mo-quatro{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.mo .mo-tile{display:grid;grid-template-columns:auto minmax(0,1fr);align-content:start;gap:2px 10px;min-height:0;padding:16px var(--mo-p);border:0;border-radius:var(--mo-r);background:var(--surface);color:var(--text);font:inherit;text-align:left;transition:box-shadow .15s}
+.mo .mo-tile:hover{background:var(--surface);box-shadow:inset 0 0 0 1px var(--text-muted)}
+.mo .mo-tile[aria-pressed=true]{background:var(--surface);box-shadow:inset 0 0 0 2px var(--text)}
+.mo .mo-tile:focus-visible{border-radius:var(--mo-r)}
+.mo-tile span,.mo-tile em{grid-column:1/-1;color:var(--text-muted);font-style:normal;font-weight:600;font-size:.875rem;line-height:20px}
+.mo-tile em{margin-top:6px}
+.mo-tile strong{font:700 1.8125rem/34px Sora,Manrope,sans-serif;letter-spacing:-.035em;white-space:nowrap}
+/* O pé da miniatura é a linha de base do número. */
+.mo .mo-mini{place-self:end;width:100%;max-width:74px;height:26px;margin-bottom:7px;stroke:none;fill:none}
+.mo-mini rect{opacity:.45}.mo-mini rect.agora{opacity:1}
+.mo-mini .dado{fill:var(--mo-dado)}.mo-mini .erro{fill:var(--mo-erro)}
+
+/* O gráfico e a fileira de baixo dividem a mesma grade de três colunas: as bordas de um caem nas bordas do outro. */
+:is(.mo-dois,.mo-fileira){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+:is(.mo-dois,.mo-fileira.de-2)>:first-child{grid-column:span 2}.mo-fileira.de-1>*{grid-column:1/-1}
+.mo-dois>.mo-cx{display:flex;flex-direction:column}
+
+/* ---- gráfico ---- */
+/* A altura zero com flex deixa o cartão vizinho mandar: o gráfico enche o que sobra, sem empurrar o cartão. */
+.mo-grafico{display:block;width:100%;height:0;flex:1 1 236px;min-height:236px;overflow:visible}
+.mo-grafico text{fill:var(--text-muted);font:600 12px Manrope,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.mo-grade{stroke:var(--mo-grade)}
+.mo-linha{fill:none;stroke:var(--mo-dado);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.mo-marca.dado{fill:var(--mo-dado)}.mo-marca.erro{fill:var(--mo-erro)}
+circle.mo-marca{stroke:var(--surface);stroke-width:2}
+.mo-col{outline:0}.mo-col[data-clica]{cursor:pointer}
+.mo-alvo{fill:transparent}
+.mo-col:hover .mo-alvo{fill:color-mix(in srgb,var(--text) 6%,transparent)}
+.mo-col:focus-visible .mo-alvo{fill:color-mix(in srgb,var(--text) 6%,transparent);stroke:var(--focus);stroke-width:2}
+.mo-col.fora .mo-marca{opacity:.28}
+.mo-legenda{display:flex;gap:14px;color:var(--text-muted);font-weight:600;font-size:.875rem;white-space:nowrap}
+.mo-legenda span::before{content:"";display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:3px;background:var(--mo-dado)}
+.mo-legenda .erro::before{background:var(--mo-erro)}
+.mo-dica{position:fixed;z-index:8;left:0;top:0;display:grid;gap:1px;min-width:158px;padding:10px 13px;border-radius:12px;background:var(--text);color:var(--bg);font:600 13px/1.5 Manrope,system-ui,sans-serif;font-variant-numeric:tabular-nums;pointer-events:none;opacity:0;visibility:hidden}
+.mo-dica.ve{opacity:1;visibility:visible}
+.mo-dica b{margin-bottom:2px}.mo-dica b::first-letter{text-transform:uppercase}.mo-dica div{display:flex;justify-content:space-between;gap:18px}.mo-dica span{opacity:.72}
+.mo-rola{flex:1 1 236px;height:0;min-height:236px;overflow:auto;border-radius:8px}
+.mo-rola table{font-size:.875rem}
+.mo-rola :is(th,td){padding:8px 0 8px 12px;border:0;border-top:1px solid var(--line);text-align:right;line-height:1.4;font-size:.875rem;white-space:nowrap}
+.mo-rola thead th{position:sticky;top:0;border:0;background:var(--surface);font-weight:600;color:var(--text-muted)}
+.mo-rola tbody th{font-weight:600;color:var(--text)}
+.mo-rola :is(th,td):first-child{padding-left:0;text-align:left}
+.mo-rola .fora{opacity:.4}
+
+/* ---- listas dos cartões ---- */
+.mo-lista{list-style:none;margin:0;padding:0}
+.mo-nome{display:flex;align-items:center;gap:10px;min-width:0;color:inherit;text-decoration:none;font-weight:600}
+.mo-nome>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+a.mo-nome:hover>span:last-child{text-decoration:underline;text-underline-offset:3px}
+.mo-lista b{font-weight:700;font-variant-numeric:tabular-nums}
+.mo-trilho{position:relative;display:block;height:8px;border-radius:4px;background:var(--raised);overflow:hidden}
+.mo-trilho.alto{height:14px}
+.mo-trilho i{position:absolute;inset-block:0;left:var(--x,0%);width:max(3px,var(--w,0%));border-radius:0 4px 4px 0;background:var(--mo-dado)}
+.mo-trilho.alto i{border-radius:4px}
+.mo-trilho i.erro{background:var(--mo-erro)}.mo-trilho i.modelo{background:var(--revy-cinza)}
+/* Toda linha tem 54px: o nome e o valor em cima, a barra de ponta a ponta embaixo. A rotina não tem barra e guarda o lugar
+   dela, para os nomes dos três cartões ficarem na mesma altura. */
+:is(.mo-barras,.mo-rotinas) li{display:grid;grid-template:28px 8px/minmax(0,1fr) auto;align-content:center;align-items:center;gap:5px 12px;height:54px}
+.mo-barras .mo-trilho{grid-column:1/-1}
+.mo-etapas .mo-trilho i{border-radius:4px}
+.mo-dias{display:flex;gap:4px}
+.mo-dias i{display:grid;place-items:center;width:15px;height:22px;border-radius:5px;background:var(--hover);color:#fff}
+.mo-dias .ok{background:var(--ok)}.mo-dias .falhou{background:var(--mo-erro)}
+.mo-dias .mo-i{width:13px;height:13px;stroke-width:3}
+
+/* ---- o que falhou ---- */
+/* O meio do rosto cai na primeira linha do motivo, e a conta na mesma linha de base. */
+.mo-falhas li{display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:start;gap:9px 12px;padding:13px 0;border-top:1px solid var(--line)}
+.mo-falhas li:first-child{padding-top:0;border:0}.mo-falhas li:last-child{padding-bottom:6px}
+.mo-falhas b{display:block;padding-top:9px;font-weight:600;line-height:22px;text-wrap:balance}
+.mo-falhas :is(b,.mo-vezes){align-self:baseline}
+.mo-vezes{font:700 1rem/22px Sora,Manrope,sans-serif;letter-spacing:-.02em;text-align:right;font-variant-numeric:tabular-nums}
+/* Os botões: "Ver os passos" sempre na primeira coluna e o que resolve sempre na segunda, da mesma largura. */
+.mo-acoes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;grid-column:1/-1}
+.mo-acoes>.cheio{grid-column:2}
+:is(.mo,.mo-janela) .mo-acoes .mo-bt{padding:0 8px}
+:is(.mo,.mo-janela) .mo-bt{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:0 12px;border:0;border-radius:9px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--text);font:650 .875rem Manrope,system-ui,sans-serif;white-space:nowrap;text-decoration:none;cursor:pointer}
+:is(.mo,.mo-janela) .mo-bt:hover{background:var(--raised)}
+:is(.mo,.mo-janela) .mo-bt.cheio{background:var(--accent);box-shadow:none;color:var(--on-accent)}
+:is(.mo,.mo-janela) .mo-bt.cheio:hover{background:color-mix(in srgb,var(--accent) 88%,var(--bg))}
+:is(.mo-recado,.mo-janela .cf-d-pe) .mo-bt,.mo .mo-mais{min-height:44px;padding:0 18px;border-radius:12px;font-size:.9375rem}
+.mo .mo-mais{justify-self:center}
+
+/* Os rostos: o tamanho mora aqui, que a CSP não deixa atributo style. */
+.aj-rosto.mo-r28{width:28px;height:28px}.aj-rosto.mo-r40{width:40px;height:40px}
+.aj-rosto.aj-pessoa.mo-r28{font-size:.8rem}
+
+/* ---- Erros ---- */
+.mo-fontes{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:4px}
+.mo .mo-fontes button{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border:0;border-radius:99px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--text);font:650 .875rem Manrope,system-ui,sans-serif}
+.mo .mo-fontes button:hover:enabled{box-shadow:inset 0 0 0 1px var(--text-muted)}
+.mo .mo-fontes button[aria-pressed=true]{background:var(--accent);box-shadow:none;color:var(--on-accent)}
+.mo .mo-fontes button:disabled{opacity:.5;cursor:default}
+.mo .mo-fontes button:focus-visible{border-radius:99px}
+.mo-fontes b{font-weight:600;opacity:.7;font-variant-numeric:tabular-nums}
+.mo-falta{display:flex;align-items:center;gap:12px;padding-block:12px}
+.mo-falta .mo-i{width:40px;height:22px;color:var(--warn)}
+.mo-falta p{flex:1;margin:0;font-weight:600}
+/* Colunas de verdade: rosto, o que foi, quando, quantas vezes, passos, o que resolve. As linhas são subgrades, então cada
+   coluna tem a largura do maior conteúdo dela e o mesmo x em todas. O alto da linha é um bloco de 40px (o rosto; o nome e
+   onde foi; a hora e desde quando), e o motivo desce dali. */
+.mo-erros{list-style:none;display:grid;grid-template-columns:40px minmax(0,1fr) repeat(4,auto);column-gap:12px;margin:0;padding-block:0}
+.mo-erros>li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:start;padding:18px 0;border-top:1px solid var(--line)}
+.mo-erros>li:first-child{border:0}
+.mo-selo .aj-selo{width:40px;height:40px;border-radius:12px}
+.mo-oque{display:grid;min-width:0;overflow-wrap:anywhere}
+.mo-oque b{font-weight:650;font-size:1rem;line-height:22px}
+.mo-oque b a{color:inherit;text-decoration:underline;text-decoration-color:var(--line-forte);text-underline-offset:3px}.mo-oque b a:hover{text-decoration-color:currentColor}
+.mo-oque :is(span,q),.mo-quando span{color:var(--text-muted);font-size:.875rem;font-weight:500;line-height:20px}
+.mo-oque q{quotes:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.mo-quando{display:grid;padding:0 12px;font-weight:600;font-size:.875rem;line-height:20px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mo-erros :is(.mo-oque,.mo-quando,.mo-vezes){align-self:baseline}
+.mo-erros .mo-vezes{padding-right:12px;color:var(--error)}
+.mo-erros .mo-acoes{display:contents}
+.mo-erros .mo-bt{grid-column:5;margin-top:3px}.mo-erros .mo-bt.cheio{grid-column:6}
+:is(.mo,.mo-janela) .mo-erros .mo-bt{padding:0 12px}
+/* Só o nome, sem mais nada embaixo: a linha inteira desce para o meio do rosto. */
+.mo-erros>li.curta :is(.mo-oque,.mo-quando,.mo-vezes){padding-top:9px}
+
+.mo-recado{justify-items:center;gap:12px;width:100%;max-width:460px;margin:5vh auto 0;text-align:center}
+.mo-recado:not([hidden]){display:grid}
+.mo-recado h2{font:600 1.375rem/1.3 Sora,Manrope,sans-serif;letter-spacing:-.025em}
+.mo-recado p{color:var(--text-muted);font-size:1rem}
+.mo-recado .mo-bt{margin-top:6px}
+.mo-osso-frase{width:min(520px,80%);height:38px;border-radius:12px;margin-bottom:6px}
+#mo-ossos .mo-quatro .osso{height:116px;border-radius:var(--mo-r)}
+.mo-osso-grafico{height:330px;border-radius:var(--mo-r)}
+
+/* ---- Consumo, Saúde e Atividade: o cartão dos Ajustes com a margem, o canto e a linha do título daqui ---- */
+.mo .aj-cartao{padding:0 var(--mo-p);border-radius:var(--mo-r)}
+.mo .aj-cartao>header{align-items:baseline;min-height:60px;padding:14px 0 8px}
+.mo-pagina .aj-cartao>header h2{padding:5px 0;line-height:22px}
+.mo .aj-cartao>header .aj-valor{line-height:20px}
+/* O estado encosta na margem com o ponto por último: os pontos formam uma coluna, e os nomes terminam no mesmo x. */
+.mo .aj-linha>.aj-estado{flex-direction:row-reverse}
+.mo .aj-linha{gap:12px}.mo .aj-liberar{padding-left:52px}
+
+/* ---- a janela dos passos ---- */
+.cf-dlg.mo-janela{width:min(740px,calc(100vw - 24px));font-size:.9375rem}
+.mo-janela *{box-sizing:border-box}
+/* O desenho do ×, e não a caixa dele, termina na margem da direita. */
+.mo-janela .cf-d-topo{align-items:flex-start;padding-right:9px}
+.mo-janela .cf-d-topo h2{padding-top:8px;flex:1;min-width:0;margin:0;font:650 1.375rem/1.3 Sora,Manrope,sans-serif;letter-spacing:-.025em;overflow-wrap:anywhere}
+.mo-janela .cf-ico{display:grid;place-items:center;flex:none;width:44px;height:44px;padding:0;border:0;border-radius:12px;background:none;color:var(--text);cursor:pointer}
+.mo-janela .cf-ico:hover{background:var(--raised)}
+.mo-janela .cf-i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8}
+.mo-janela .cf-d-meio{transition:opacity .15s}.mo-janela .cf-d-meio[aria-busy=true]:not(:has(.mo-ossos)){opacity:.45}
+.mo-janela p{margin:0}
+.mo-quem{display:flex;align-items:center;gap:10px}.mo-quem b{font-weight:650}.mo-quem>span:last-child{color:var(--text-muted);font-weight:500}
+.mo-janela .mo-porque{display:grid;gap:2px;margin-top:14px;overflow-wrap:anywhere}.mo-porque b{font-weight:650;color:var(--error)}.mo-porque span{color:var(--text-muted)}
+.mo-numeros{display:grid;grid-template-columns:var(--mo-colunas);gap:14px;margin:16px 0 12px}
+.mo-numeros b{display:block;font:700 1.5rem/1.2 Sora,Manrope,sans-serif;letter-spacing:-.03em}
+.mo-numeros span{color:var(--text-muted);font-weight:600;font-size:.875rem}
+.mo-passos{list-style:none;margin:0;padding:0}
+/* Nome, barra e tempo na primeira linha; "falhou" desce embaixo do nome, sem puxar a barra. */
+.mo-janela{--mo-colunas:minmax(0,190px) minmax(0,1fr) 72px}
+.mo-passos li{display:grid;grid-template-columns:var(--mo-colunas);align-items:start;gap:4px 14px;padding:7px 0;font-weight:600;line-height:22px}
+.mo-passos .mo-trilho{margin-top:4px}
+.mo-passos b{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.mo-passos em{display:block;font-style:normal;font-size:.8125rem;line-height:18px;color:var(--error)}
+.mo-passos pre{grid-column:1/-1;margin:2px 0 4px;padding:10px 12px;border-radius:10px;background:var(--raised);color:var(--text);font:500 .8125rem/1.5 "JetBrains Mono",ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.mo-janela .cf-d-pe .mo-bt{flex:none}
+.mo-outras{display:flex;align-items:center;gap:12px;margin-left:auto;color:var(--text-muted);font-weight:600;font-variant-numeric:tabular-nums}
+.mo-janela .mo-seta{display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:12px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--text);cursor:pointer}
+.mo-janela .mo-seta:hover:enabled{background:var(--raised)}.mo-janela .mo-seta:disabled{opacity:.3;cursor:default}
+.mo-ossos{display:grid;gap:14px;padding:6px 0 10px}.mo-ossos .osso{height:18px}.mo-ossos .osso:first-child{width:45%;height:28px}
+
+/* Abas e filtros não cabem lado a lado: o período fica na borda esquerda e o agente na direita. */
+@container barra (max-width:900px){.mo-filtros{width:100%;justify-content:space-between}}
+/* Sem lugar para duas colunas de botão, eles dividem uma. */
+@container monitor (min-width:641px) and (max-width:900px){
+  .mo-erros{grid-template-columns:40px minmax(0,1fr) repeat(3,auto)}
+  .mo-erros .mo-bt.cheio{grid-column:5}
+  .mo-erros .mo-bt:not(.cheio)+.cheio{grid-row:2;margin-top:8px}
+  .mo-erros>li>:not(.mo-acoes){grid-row:1/3}
+}
+@container monitor (max-width:1040px){.mo-tile strong{font-size:1.5rem}}
+@container monitor (max-width:960px){.mo-dias{gap:2px}.mo-dias i{width:11px;border-radius:4px}.mo-dias .mo-i{width:10px;height:10px}}
+@container monitor (max-width:860px){
+  :is(.mo-dois,.mo-fileira){grid-template-columns:minmax(0,1fr)}:is(.mo-dois,.mo-fileira.de-2)>:first-child{grid-column:auto}
+  .mo-dias{gap:4px}.mo-dias i{width:15px;border-radius:5px}
+  .mo .mo-tile .mo-mini{display:none}
+}
+/* O que falhou, com a largura toda: uma linha por falha, nas mesmas colunas de Erros. */
+@container monitor (min-width:641px) and (max-width:860px){
+  .mo-falhas{display:grid;grid-template-columns:40px minmax(0,1fr) repeat(3,auto);column-gap:12px}
+  .mo-falhas li{grid-column:1/-1;grid-template-columns:subgrid}
+  .mo-falhas .mo-acoes{display:contents}
+  .mo-falhas .mo-bt{grid-column:4;margin-top:3px}.mo-falhas .mo-bt.cheio{grid-column:5}.mo .mo-falhas .mo-acoes .mo-bt{padding:0 12px}
+  .mo-falhas .mo-vezes{padding-right:12px}
+}
+/* Celular, ou janela estreita com a barra aberta. */
+@container monitor (max-width:640px){
+  .mo-quatro{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mo-erros{grid-template-columns:40px minmax(0,1fr) auto}
+  .mo-erros>li{padding:16px 0}
+  .mo-erros>li>:first-child{grid-area:1/1/3}.mo-erros .mo-oque{grid-area:1/2}
+  .mo-erros .mo-vezes{grid-area:1/3;padding-right:0}.mo-erros>li.curta :is(.mo-oque,.mo-quando,.mo-vezes){padding-top:0}
+  .mo-erros .mo-quando{display:flex;flex-wrap:wrap;gap:0 6px;grid-area:2/2/auto/-1;padding:0}
+  .mo-erros .mo-acoes{display:grid;grid-area:3/1/auto/-1;margin-top:10px}.mo-erros .mo-acoes:empty{display:none}
+  .mo-erros .mo-acoes .mo-bt,.mo-erros .mo-acoes .mo-bt.cheio{grid-row:1;margin-top:0}
+  .mo-erros .mo-bt{grid-column:1}.mo-erros .mo-bt.cheio{grid-column:2}
+  :is(.mo,.mo-janela) .mo-erros .mo-bt{padding:0 8px}
+}
+@media(max-width:760px){
+  .mo-pagina{--mo-p:16px}
+  .mo .aj-miolo{margin:0;padding:4px 16px 0}
+  .mo-barra{margin:12px 0 16px}
+  .mo-abas{flex:1 0 calc(100% + 32px);max-width:none;margin:0 -16px;padding:0 16px}
+  .mo-filtros{width:100%}
+  .mo .mo-periodo button{min-height:40px}
+  .mo .mo-filtros .aj-escolha{flex:1;width:0;min-height:48px}
+  .mo-frase{flex-wrap:wrap}.mo-frase p{flex:1;min-width:0;padding:7px 0;font-size:1.125rem;line-height:24px}
+  .mo .mo-chip{margin-left:52px;min-height:40px}
+  /* O alvo do dedo cresce sem descer a linha do título; a legenda ganha uma linha só dela. */
+  .mo-cab{flex-wrap:wrap}.mo-cab h2{flex:1 1 0}.mo-lado{display:contents}.mo-legenda{order:1;flex:0 0 100%;padding-bottom:6px}
+  .mo .mo-ver,:is(.mo,.mo-janela) .mo-bt{min-height:40px}.mo .mo-cab .mo-ver{margin-block:-4px}
+  .mo-grafico,.mo-rola{flex:none;height:236px}
+  .mo-fontes{flex-wrap:nowrap;margin:0 -16px 4px;padding:3px 16px;overflow-x:auto;scrollbar-width:none}.mo .mo-fontes button{flex:none}
+  .mo-janela .cf-d-topo{padding-left:18px;padding-right:1px}.mo-janela .cf-d-meio{padding-inline:18px}.mo-janela .cf-d-pe{flex-wrap:wrap;padding-inline:18px}
+  .mo-numeros{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mo-passos li{grid-template-columns:minmax(0,1fr) auto}.mo-passos .mo-trilho{grid-column:1/-1;grid-row:2;margin-top:0}
+  .mo-passos em{display:inline;margin-left:8px}
+  .mo .aj-liberar{padding-left:0}
+}
+@media(prefers-reduced-motion:reduce){.mo *,.mo-janela *{transition:none!important}}

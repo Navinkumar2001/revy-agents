@@ -68,6 +68,8 @@ const ROTULOS = [
   [/^agents_wait$/, "Esperando as partes"],
   [/browser|playwright/i, "Usando o navegador"],
 ];
+// As frases acima, sem repetir: a lista fechada do registro de respostas (ops/observabilidade/turnos.mjs).
+export const ROTULOS_DAS_TOOLS = [...new Set(ROTULOS.map(([, rotulo]) => rotulo))];
 
 // "Anotei: <texto>": a primeira linha que a tool `aprender` devolve quando gravou. O painel mostra isso na mensagem; vem do dado da
 // ferramenta, não do que o modelo escreve. Recusa e repetição não começam assim.
@@ -92,7 +94,9 @@ export function rotuloDaTool(nome) {
   return "Trabalhando";
 }
 
-const arquivoDe = (estado, sessao) => join(estado, "passos", `${String(sessao).replace(/[^\w-]/g, "_").slice(0, 80)}.jsonl`);
+// O nome do arquivo de passos de uma sessão, sem a extensão: também a coluna `sessao` do registro de respostas.
+export const nomeDoArquivo = (sessao) => String(sessao).replace(/[^\w-]/g, "_").slice(0, 80);
+const arquivoDe = (estado, sessao) => join(estado, "passos", `${nomeDoArquivo(sessao)}.jsonl`);
 // O texto que o Claude Code ainda está escrevendo (evento `parcial`, sempre o acumulado inteiro): só o último fica, num
 // arquivo ao lado, para o .jsonl não crescer a cada pedaço. Qualquer outro evento o apaga; as leituras o põem no fim.
 const parcialDe = (estado, sessao) => arquivoDe(estado, sessao).replace(/\.jsonl$/, ".parcial.json");
@@ -443,7 +447,8 @@ export function lerTurnoAtual(estado, sessao) {
 
 // Os turnos acabados da conversa (inicio..fim), do mais velho ao mais novo, para o Trace de resposta gravada sem passos
 // (rotina, etapa da esteira). Lê o fim do arquivo (até MAX_ARQUIVO): turno mais velho que isso já saiu na limpeza do inicio.
-export function lerTurnos(estado, sessao, { limite = 40 } = {}) {
+// `abertos`: também o que nunca fechou (processo morto, tempo esgotado) e o que ainda roda, com `fim` null.
+export function lerTurnos(estado, sessao, { limite = 40, abertos = false } = {}) {
   const arquivo = arquivoDe(estado, sessao);
   let tamanho;
   try { tamanho = statSync(arquivo).size; } catch { return []; }
@@ -452,15 +457,17 @@ export function lerTurnos(estado, sessao, { limite = 40 } = {}) {
   try { readSync(fd, buf, 0, buf.length, inicio); } finally { closeSync(fd); }
   const turnos = [];
   let atual = null;
+  const semFim = () => { if (abertos && atual) turnos.push({ desde: atual.desde, fim: null, eventos: atual.eventos }); };
   for (const linha of buf.toString("utf8").split("\n")) {
     let e; try { e = JSON.parse(linha); } catch { continue; }
     if (!e || typeof e !== "object") continue;
     // O `inicio` logo depois de uma `retomada` é o mesmo turno, rodado de novo depois do reinício: segue nele, com a linha.
     if (e.tipo === "inicio" && atual?.eventos.at(-1)?.tipo === "retomada") atual.eventos.push(e);
-    else if (e.tipo === "inicio") atual = { desde: e.t, eventos: [e] };
+    else if (e.tipo === "inicio") { semFim(); atual = { desde: e.t, eventos: [e] }; }
     else if (e.tipo === "retomada" && !atual) atual = { desde: e.t, eventos: [e] };
     else if (atual) { atual.eventos.push(e); if (e.tipo === "fim") { turnos.push({ desde: atual.desde, fim: e.t, eventos: atual.eventos }); atual = null; } }
   }
+  semFim();
   return turnos.slice(-limite);
 }
 
