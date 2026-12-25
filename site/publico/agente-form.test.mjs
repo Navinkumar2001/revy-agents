@@ -71,10 +71,10 @@ test('timesheet em algumaDas: marcado junto com as outras quando a pessoa tem; s
   assert.deepEqual(inicialDoModelo({ ...m, algumaDas: ['timesheet'] }, opcoes).faltaAlguma, []);
 });
 
-test('moldesDoNovo: Desenvolvedor e Prospecção só com o módulo, e os três primeiros na ordem', () => {
-  const modelos = [{ id: 'anuncios' }, { id: 'nutricionista' }];
-  assert.deepEqual(moldesDoNovo({ desenvolvedor: true, prospeccao: true, modelos }).map((m) => m.id), ['desenvolvedor', 'prospeccao', 'nutricionista', 'anuncios']);
-  assert.deepEqual(moldesDoNovo({ modelos }).map((m) => m.id), ['nutricionista', 'anuncios']);
+test('moldesDoNovo: Desenvolvedor e Prospecção só com o módulo, a ordem de PRIMEIROS, e o que não está nela no fim', () => {
+  const modelos = [{ id: 'anuncios' }, { id: 'novo' }, { id: 'nutricionista' }, { id: 'secretaria' }];
+  assert.deepEqual(moldesDoNovo({ desenvolvedor: true, prospeccao: true, modelos }).map((m) => m.id), ['desenvolvedor', 'prospeccao', 'nutricionista', 'secretaria', 'anuncios', 'novo']);
+  assert.deepEqual(moldesDoNovo({ modelos }).map((m) => m.id), ['nutricionista', 'secretaria', 'anuncios', 'novo']);
   assert.deepEqual(moldesDoNovo({}), []);
 });
 

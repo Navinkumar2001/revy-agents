@@ -14,8 +14,10 @@ const MOLDES_DE_TIPO = [
   { id: 'desenvolvedor', tipo: 'desenvolvedor', personagem: 'trabalho', nome: tx('Desenvolvedor'), faz: tx('Leva um pedido de código até a PR: grill, spec, código e checagem.'), instrucoes: tx('Trabalhe por cards: cada pedido vira um card, com a conversa e os arquivos dele.\nSó pergunte com botões de resposta; nunca com texto solto.\nNunca empurre código nem faça merge: quem abre a PR é o servidor.\nOs arquivos do card ficam na pasta de trabalho, nunca no repo.'), contas: ['github', 'navegador'], aprende: true },
   { id: 'prospeccao', tipo: 'prospeccao', personagem: 'prospeccao', nome: tx('Prospecção'), faz: tx('Acha negócios no Google Maps, monta a fila e prepara a abordagem.'), instrucoes: '', contas: [], aprende: true },
 ];
-const PRIMEIROS = ['desenvolvedor', 'prospeccao', 'nutricionista'];
-// A lista de Modelos do Novo agente: Desenvolvedor, Prospecção e Nutricionista primeiro, o resto na ordem do servidor.
+// Primeiro os tipos especiais, depois o que serve no dia a dia de qualquer pessoa sem conectar nada (ou quase), e por fim o que é de trabalho.
+export const PRIMEIROS = ['desenvolvedor', 'prospeccao', 'nutricionista', 'secretaria', 'lembretes', 'contas-do-mes', 'cardapio', 'pesquisador', 'professor', 'viagens', 'vagas', 'contratos',
+  'atendimento', 'planilhas', 'tarefas', 'propostas', 'reunioes', 'apresentacoes', 'instagram', 'anuncios'];
+// A lista de Modelos do Novo agente, na ordem de PRIMEIROS; o que não está nela vai para o fim, na ordem do servidor.
 export function moldesDoNovo(opcoes) {
   const vez = (m) => { const i = PRIMEIROS.indexOf(m.id); return i < 0 ? PRIMEIROS.length : i; };
   return [...MOLDES_DE_TIPO.filter((m) => opcoes[m.tipo] === true), ...(opcoes.modelos ?? [])].sort((a, b) => vez(a) - vez(b));

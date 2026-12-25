@@ -93,6 +93,9 @@
 .an-dlg-topo{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.an-dlg h2{margin:0;font:600 21px/1.2 Sora,sans-serif;letter-spacing:-.02em}
 .an-pagina .an-x{width:44px;height:44px;margin-right:-8px;padding:0}.an-x svg{display:block;width:20px;margin:auto;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .an-dlg-lista{flex:1;min-height:0;overflow-y:auto;margin:6px -10px 0;padding:0 10px}
+/* Modelos: colunas de 220px, para os vinte aparecerem de uma vez no computador; no celular, uma coluna na altura toda. */
+#dlg-moldes{width:min(820px,calc(100vw - 32px));max-height:calc(100dvh - 40px)}
+#moldes{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr));align-content:start}
 .an-pagina .an-molde{display:flex;align-items:center;gap:14px;width:100%;min-height:68px;padding:8px 10px;border-radius:14px;font-weight:650;text-align:start}
 .an-pagina .an-molde:hover{background:var(--raised)}.an-molde .an-rosto{width:52px;height:52px}
 .an-pagina .an-opcao{display:flex;align-items:center;gap:14px;width:100%;min-height:60px;padding:0;border-bottom:1px solid var(--line);text-align:start}

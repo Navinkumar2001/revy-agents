@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { dirname, join } from "node:path";
+import ExcelJS from "exceljs";
 import { gerarArquivo } from "./arquivos.mjs";
 import { lerDocumento } from "./documentos.mjs";
 import { linkOuPular } from "../testes/teste-fs.mjs";
@@ -69,6 +70,93 @@ test("limite de tamanho, truncamento e formato", async () => {
   await assert.rejects(ler(r, "arquivos/ruim.docx"), /corrompido/);
   writeFileSync(join(d, "ruim.pdf"), "nao e pdf");
   await assert.rejects(ler(r, "arquivos/ruim.pdf"), /PDF/);
+});
+
+// Corte com aviso: sem ele o agente somava as linhas que vieram e dava o total como se fosse o do arquivo inteiro.
+const LIMITE = 60_000;
+function pasta() {
+  const r = raiz(), d = join(r, "privado", "ana", "arquivos");
+  mkdirSync(d, { recursive: true });
+  const planilha = async (nome, folhas) => {
+    const wb = new ExcelJS.Workbook();
+    for (const [n, linhas] of Object.entries(folhas)) { const ws = wb.addWorksheet(n); linhas.forEach((l, i) => { if (l) ws.getRow(i + 1).values = l; }); }
+    await wb.xlsx.writeFile(join(d, nome));
+  };
+  return { ler: (n) => ler(r, `arquivos/${n}`), grava: (n, c) => writeFileSync(join(d, n), c), planilha };
+}
+// Tira o aviso do fim e devolve o que veio antes dele, para conferir que são linhas inteiras do original.
+const semAviso = (t, aviso) => { assert.ok(t.endsWith(aviso), t.slice(-160)); return t.slice(0, -aviso.length); };
+
+test("CSV de 5.000 linhas: corta em linha inteira e diz quantas vieram e qual é a última", async () => {
+  const p = pasta(), linhas = Array.from({ length: 5000 }, (_, i) => `${i + 1},2026-12-01,cliente ${i + 1},${i * 3}`);
+  for (const [nome, fim] of [["sem.csv", ""], ["com.csv", "\n"]]) {
+    p.grava(nome, linhas.join("\n") + fim);
+    const t = await p.ler(nome), n = Number(/vieram (\d+) linhas/.exec(t)?.[1]);
+    assert.ok(n > 1500 && n < 2500, String(n));
+    const corpo = semAviso(t, `\n(cortado: vieram ${n} linhas de 5000, até a linha ${n})`);
+    assert.equal(corpo, linhas.slice(0, n).join("\n"));
+    assert.ok(corpo.length <= LIMITE && corpo.length + linhas[n].length + 1 > LIMITE, "cabia mais uma linha");
+  }
+});
+
+test("CSV: quebra dentro de aspas não separa linha; polegada solta e aspa sem fim não estragam a conta", async () => {
+  const p = pasta(), enche = (l) => Array.from({ length: 3000 }, (_, i) => l(i + 1));
+  const conta = async (linhas) => { p.grava("a.csv", linhas.join("\n")); const t = await p.ler("a.csv"), m = /\n\(cortado: vieram (\d+) linhas de (\d+), até a linha (\d+)\)$/.exec(t); assert.equal(t.slice(0, m.index), linhas.slice(0, m[1]).join("\n")); return [m[2], m[1] === m[3]]; };
+  assert.deepEqual(await conta(enche((i) => `${i};"rua ""A""\nfundos ${i}, bloco ;";10`)), ["3000", true]);
+  assert.deepEqual(await conta(enche((i) => `${i},cano de ${i === 7 ? '5" preto' : "ferro reforçado"},10`)), ["3000", true]);
+  assert.deepEqual(await conta(enche((i) => `${i},${i === 9 ? '"sem fim' : "obra número tal"},10`)), ["3000", true]);
+});
+
+test("arquivo no limite ou abaixo dele sai como é, sem aviso; um caractere a mais já corta", async () => {
+  const p = pasta(), linha = "a,b,1\r\n", cheio = linha.repeat(8571) + "xyz";
+  assert.equal(cheio.length, LIMITE);
+  for (const nome of ["cheio.csv", "cheio.txt", "cheio.md"]) { p.grava(nome, cheio); assert.equal(await p.ler(nome), cheio, nome); }
+  p.grava("pequeno.csv", '\n"a";"b"\r\n\n1;2\n\n'); assert.equal(await p.ler("pequeno.csv"), '\n"a";"b"\r\n\n1;2\n\n');
+  p.grava("mais.csv", `${cheio}!`); assert.equal(await p.ler("mais.csv"), `${linha.repeat(8570)}a,b,1\r\n(cortado: vieram 8571 linhas de 8572, até a linha 8571)`);
+  p.grava("mais.txt", `${cheio}!`); assert.equal(await p.ler("mais.txt"), `${cheio}\n\n(cortado: vieram 60000 caracteres de 60001)`);
+  await p.planilha("pequena.xlsx", { A: [["n", "v"], [1, 2], null, [3, 4]], B: [["x"]] });
+  assert.equal(await p.ler("pequena.xlsx"), "[planilha A]\nn\tv\n1\t2\n3\t4\n\n[planilha B]\nx");
+  const cabeca = "[planilha A]\n".length;
+  await p.planilha("limite.xlsx", { A: [["b".repeat(30_000)], ["c".repeat(LIMITE - cabeca - 30_001)]] });
+  const t = await p.ler("limite.xlsx"); assert.equal(t.length, LIMITE); assert.doesNotMatch(t, /cortado/);
+});
+
+test("Excel de uma aba só: avisa no corte por tamanho e no de 2.000 linhas, com o número da linha na planilha", async () => {
+  const p = pasta(), larga = "observação comprida da obra ".repeat(4).trim();
+  await p.planilha("larga.xlsx", { Vendas: [["n", "obs"], ...Array.from({ length: 1500 }, (_, i) => [i + 2, larga])] });
+  const t = await p.ler("larga.xlsx"), n = Number(/vieram (\d+) linhas/.exec(t)?.[1]);
+  const corpo = semAviso(t, `\n(cortado: vieram ${n} linhas de 1501, até a linha ${n})`).split("\n");
+  assert.equal(corpo.length, n + 1); assert.equal(corpo.at(-1), `${n}\t${larga}`);
+  await p.planilha("longa.xlsx", { Vendas: Array.from({ length: 5000 }, (_, i) => [i + 1]) });
+  assert.match(await p.ler("longa.xlsx"), /\n2000\n\(cortado: vieram 2000 linhas de 5000, até a linha 2000\)$/);
+  // Linha em branco não vem no texto: o número da última é o da planilha, não a contagem.
+  await p.planilha("furada.xlsx", { Vendas: Array.from({ length: 6000 }, (_, i) => (i % 2 ? null : [i + 1])) });
+  assert.match(await p.ler("furada.xlsx"), /\n3999\n\(cortado: vieram 2000 linhas de 3000, até a linha 3999\)$/);
+  // Poucas linhas espalhadas até lá embaixo cabem inteiras: nada foi cortado.
+  await p.planilha("esparsa.xlsx", { Vendas: Object.assign(Array(9000).fill(null), { 0: ["a"], 8999: ["z"] }) });
+  assert.equal(await p.ler("esparsa.xlsx"), "[planilha Vendas]\na\nz");
+});
+
+test("Excel de várias abas: a que não coube inteira vem até onde deu, e o fim diz quantas abas vieram", async () => {
+  const p = pasta(), larga = "x".repeat(300), aba = (n) => Array.from({ length: n }, (_, i) => [i + 1, larga]);
+  await p.planilha("abas.xlsx", { Jan: aba(100), Fev: aba(150), Mar: aba(5) });
+  const t = await p.ler("abas.xlsx"), n = Number(/vieram (\d+) linhas/.exec(t)?.[1]);
+  assert.ok(n > 80 && n < 150, String(n));
+  assert.ok(t.endsWith(`\n(cortado: vieram ${n} linhas de 150, até a linha ${n})\n\n(cortado: vieram 2 planilhas de 3)`), t.slice(-160));
+  assert.ok(t.length < LIMITE + 200);
+});
+
+test("Word, slides e linha gigante também dizem que foram cortados", async () => {
+  const p = pasta(), paragrafo = (n) => `<w:p>${"p".repeat(n)}</w:p>`;
+  p.grava("longo.docx", zipSync({ "word/document.xml": strToU8(paragrafo(70_000)) }));
+  assert.match(await p.ler("longo.docx"), /^p{60000}\n\n\(cortado: vieram 60000 caracteres de 70000\)$/);
+  const slides = (...tamanhos) => zipSync(Object.fromEntries(tamanhos.map((n, i) => [`ppt/slides/slide${i + 1}.xml`, strToU8(`<a:p>${"s".repeat(n)}</a:p>`)])));
+  p.grava("tres.pptx", slides(20_000, 30_000, 20_000));
+  assert.match(await p.ler("tres.pptx"), /s\n\n\(cortado: vieram 2 slides de 3\)$/);
+  p.grava("um.pptx", slides(70_000));
+  assert.match(await p.ler("um.pptx"), /^--- slide 1 ---\ns{59984}\n\n\(cortado: vieram 59984 caracteres de 70000, slide 1\)$/);
+  p.grava("gigante.csv", `${"g".repeat(70_000)}\n1,2`);
+  assert.match(await p.ler("gigante.csv"), /^g{60000}\n\(cortado: veio 1 linha de 2, e a linha 1 veio pela metade\)$/);
 });
 
 // Arquivo pequeno que, aberto, encheria a memória do servidor (chega como anexo de conversa ou de e-mail).

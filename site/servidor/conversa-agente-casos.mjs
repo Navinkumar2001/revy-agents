@@ -5021,6 +5021,8 @@ test('na hora: card recusa a mensagem: a fala sai, texto e anexo voltam ao campo
   const r = await abrir(t, DO_CARD, { contas: true, preparar: cardParado(estado, msgs, { status: 409, erro: 'Não deu para mandar: este card foi cancelado.' }) });
   await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
   await r.p.locator('#anexar:not([disabled])').waitFor({ state: 'attached' });
+  // Duas, e não uma, quando as falas de antes caem uma de cada lado da meia-noite.
+  const horas = await r.p.locator('#conversa > .cv-quando').count();
   await r.p.locator('#arquivo').setInputFiles(PNG);
   await r.p.locator('#anexos .cv-anexo.ok').waitFor();
   const texto = 'pode mandar a PR';
@@ -5034,7 +5036,7 @@ test('na hora: card recusa a mensagem: a fala sai, texto e anexo voltam ao campo
   assert.match(await r.p.locator('#chat-erro').innerText(), /card foi cancelado/);
   assert.deepEqual(await telaDoEnvio(r.p, texto), { falas: 0, falaVisivel: false, pensando: false, pensandoDepois: false, campo: texto });
   await r.p.locator('#anexos .cv-anexo.ok').waitFor();
-  assert.equal(await r.p.locator('#conversa > .cv-quando').count(), 1, 'a hora da fala que saiu não fica sozinha na conversa');
+  assert.equal(await r.p.locator('#conversa > .cv-quando').count(), horas, 'a hora da fala que saiu não fica sozinha na conversa');
   await foto(r.p, 'na-hora-card-recusada.png');
   // O item da fila desta conversa sai pelo mesmo envio ao card; recusado, volta para a fila, e não para o campo.
   await r.p.locator('#pedido').fill('');
