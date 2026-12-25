@@ -184,7 +184,8 @@ comBanco("atalho: a mensagem inteira é uma ordem curta, com um alvo só e nada 
   const outra = m.disse(`aprova a #${a.numero}`, { conversa: S(7) });
   assert.match((await outra("aprovar_plano", { numero: a.numero })).texto, /aprovado/);
   assert.equal((await m.ler(a)).etapa, "dev");
-  // Uma ordem, uma ação.
+  // Uma ordem, uma ação. O Dev aprovado começa por fora e põe o card em "fazendo" de novo: só depois dele o estado volta atrás.
+  await ate(async () => (await eventos(banco, a.numero)).some((e) => e.tipo === "etapa"));
   await mudar(banco, a.numero, { estado: "spec-para-aprovar" }); await m.verPlano(a);
   await outra("aprovar_plano", { numero: a.numero });
   assert.equal((await m.ler(a)).estado, "spec-para-aprovar");
