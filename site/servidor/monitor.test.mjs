@@ -20,7 +20,7 @@ const banido = (status, message) => async () => { throw Object.assign(new Error(
 const SEM = banido(503, 'Banco não configurado: falta BRAIN_DB_URL no .env.');
 const FORA = async () => ({ consultar: banido(503, 'Banco fora do ar. Avise o dono.') });
 
-async function subir(t, { banco = SEM, crons = [], log = [], erros = [], modulos = { rotinas: true, rotinasEvento: true, pessoas: true }, pessoas = { ana: { dono: true }, beto: { dono: true } } } = {}) {
+async function subir(t, { banco = SEM, crons = [], log = [], erros = [], modulos = { rotinas: true, rotinasEvento: true, pessoas: true }, pessoas = { ana: { dono: true }, beto: { dono: true } }, comSenhas = true } = {}) {
   const raiz = mkdtempSync(join(tmpdir(), 'monitor-')), estado = join(raiz, 'openclaw'), antes = process.env.BRAIN_RAIZ;
   t.after(() => { if (antes === undefined) delete process.env.BRAIN_RAIZ; else process.env.BRAIN_RAIZ = antes; rmSync(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
   for (const d of ['config', 'estado', 'openclaw']) mkdirSync(join(raiz, d), { recursive: true });
@@ -31,12 +31,12 @@ async function subir(t, { banco = SEM, crons = [], log = [], erros = [], modulos
   writeFileSync(arquivoCrons(raiz), typeof crons === 'string' ? crons : JSON.stringify(crons));
   writeFileSync(arquivoCronsLog(raiz), log.map((l) => JSON.stringify(l)).join('\n') + '\ncortada{\n');
   for (const e of erros) assert.equal(registrarErro(raiz, { ...e, agora: Date.parse(e.quando) }), true);
-  for (const p of ['ana', 'beto']) definirSenha(raiz, p, `senha-de-${p}-123`);
+  if (comSenhas) for (const p of ['ana', 'beto']) definirSenha(raiz, p, `senha-de-${p}-123`);
   const s = criarServidor({ raiz, senha: 'x', env: {}, banco, estadoOpenClaw: estado, agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
-  const entrar = async (usuario, idioma = 'pt') => {
-    const r = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha: `senha-de-${usuario}-123` }) });
+  const entrar = async (usuario, idioma = 'pt', senha = `senha-de-${usuario}-123`) => {
+    const r = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) });
     const cookie = `${r.headers.get('set-cookie').split(';')[0]}; painel_idioma=${idioma}`;
     const pegar = async (rota) => { const x = await fetch(url + rota, { headers: { cookie } }); return { status: x.status, cache: x.headers.get('cache-control'), corpo: await x.json() }; };
     return Object.assign(async (rota) => { const x = await pegar(rota); assert.equal(x.status, 200, `${rota}: ${JSON.stringify(x.corpo)}`); return x.corpo; }, { pegar });
@@ -55,6 +55,17 @@ test('sem sessão e para quem deixou de ser dono, 401 nas três; para o dono, no
   const r = await Promise.all(ROTAS.map(ana.pegar));
   assert.deepEqual(r.map((x) => [x.status, x.cache]), [[200, 'no-store'], [200, 'no-store'], [404, 'no-store']]);
   assert.equal((await ana.pegar('/api/monitor/outra')).status, 404);
+});
+
+test('sessão aberta que não é de dono nenhum: 403 nas três, sem dado', comBanco, async (t) => {
+  // O login antigo (PAINEL_SENHA) abre uma sessão sem pessoa; com dois donos e sem PAINEL_DONO ela não vale por nenhum deles.
+  const banco = await bancoDeTeste(t, { migrado: true });
+  await gravarTurnos(banco, [falhou('2026-12-22T12:00:00Z')]);
+  const { raiz, entrar } = await subir(t, { banco, comSenhas: false });
+  const alguem = await entrar('dono', 'pt', 'x');
+  for (const rota of ROTAS) assert.deepEqual(await alguem.pegar(rota).then((r) => [r.status, r.corpo]), [403, { erro: 'Só o dono.' }], rota);
+  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, beto: {} }));
+  assert.equal((await alguem('/api/monitor')).total.n, 1, 'com um dono só, a mesma sessão é a dele');
 });
 
 test('valor inválido é 400; agente inventado é um período vazio', comBanco, async (t) => {
@@ -188,8 +199,8 @@ test('erros: a mesma falha aparece uma vez só, com o botão certo', comBanco, a
   assert.deepEqual(contagem, { resposta: 3, ferramenta: 3, rotina: 5, sistema: 4 });
   assert.deepEqual(curto(itens), [['sistema', 'mcps', 1], ['sistema', 'mcps', 1], ['sistema', 'tool', 1], ['sistema', 'agente', 1], ['ferramenta', 'Olhando o GitHub', 2], ['ferramenta', 'Lendo as anotações', 1], ['resposta', 'telegram', 1], ['resposta', 'painel', 1], ['rotina', 'apagada', 1], ['rotina', 'Resumo da manhã', 4], ['resposta', 'fabrica', 1]]);
   const de = (fonte, nome) => itens.find((i) => i.fonte === fonte && (i.nome ?? i.canal) === nome);
-  assert.deepEqual(de('rotina', 'Resumo da manhã'), { fonte: 'rotina', agente: 'vendas', canal: 'rotina', nome: 'Resumo da manhã', motivo: null, erro: 'Falhou: pessoa não cadastrada', n: 4, primeira: h(2), ultima: h(14), turnos: [ids[1], ids[0]], conversa: null, resolver: 'rotina', alvo: 'manha' });
-  assert.deepEqual([de('rotina', 'apagada').erro, de('rotina', 'apagada').alvo, de('rotina', 'apagada').resolver], ['Falhou: entrega falhou', null, null]);
+  assert.deepEqual(de('rotina', 'Resumo da manhã'), { fonte: 'rotina', agente: 'vendas', canal: 'rotina', nome: 'Resumo da manhã', motivo: null, erro: 'Falhou: pessoa não cadastrada', n: 4, primeira: h(2), ultima: h(14), turnos: [ids[1], ids[0]], conversa: null, resolver: 'rotina', alvo: 'manha', rotina: 'manha' });
+  assert.deepEqual([de('rotina', 'apagada').erro, de('rotina', 'apagada').alvo, de('rotina', 'apagada').resolver, de('rotina', 'apagada').rotina], ['Falhou: entrega falhou', null, null, null]);
   assert.deepEqual([de('resposta', 'painel'), de('resposta', 'telegram'), de('resposta', 'fabrica')].map((i) => [i.n, i.resolver, i.alvo]), [[1, 'conexao', null], [1, 'limite', null], [1, 'limite', null]]);
   assert.deepEqual([de('ferramenta', 'Olhando o GitHub').resolver, de('ferramenta', 'Olhando o GitHub').alvo, de('ferramenta', 'Lendo as anotações').resolver], ['conexao', 'github', null]);
   assert.deepEqual(de('sistema', 'mcps'), { fonte: 'sistema', agente: null, canal: 'sistema', nome: 'mcps', motivo: null, erro: 'linear não respondeu', n: 1, primeira: h(23), ultima: h(23), turnos: [], conversa: null, resolver: 'conexao', alvo: null });
@@ -201,6 +212,24 @@ test('erros: a mesma falha aparece uma vez só, com o botão certo', comBanco, a
   const vendas = await ana('/api/monitor/erros?periodo=7&agente=vendas');
   assert.deepEqual([vendas.contagem, curto(vendas.itens)], [{ resposta: 0, ferramenta: 0, rotina: 4, sistema: 0 }, [['rotina', 'Resumo da manhã', 4]]]);
   assert.deepEqual((await ana('/api/monitor/erros?periodo=1')).contagem, { resposta: 0, ferramenta: 0, rotina: 0, sistema: 0 }, 'ontem não é hoje');
+});
+
+test('rotina que falhou: o botão segue o motivo da falha mais nova, e o id da rotina vai sempre', comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), f = (nome, erros = 1) => ({ nome, n: 3, erros, ms: 1 });
+  const casos = {
+    login: [{ motivo: 'login' }, ['login', null]], limite: [{ motivo: 'limite' }, ['limite', null]], teto: [{ motivo: 'teto' }, ['limite', null]],
+    tempo: [{ motivo: 'tempo' }, ['rotina', 'tempo']], modelo: [{ motivo: 'modelo' }, ['rotina', 'modelo']], outro: [{ motivo: null }, ['rotina', 'outro']],
+    rede: [{ motivo: 'conexao' }, ['conexao', null]],
+    github: [{ motivo: 'conexao', ferramentas: [f('Olhando o GitHub'), f('Mexendo no GitHub'), f('Lendo arquivos'), f('Olhando o Linear', 0)] }, ['conexao', 'github']],
+    varios: [{ motivo: 'conexao', ferramentas: [f('Olhando o GitHub'), f('Olhando o Linear')] }, ['conexao', null]],
+    correio: [{ motivo: 'conexao', ferramentas: [f('Olhando o GitHub'), f('Lendo o e-mail')] }, ['conexao', null]],
+  };
+  const crons = Object.keys(casos).map((id) => ({ id, pessoa: 'ana', horario: '0 9 * * *', pedido: 'x' }));
+  const { entrar } = await subir(t, { banco, crons });
+  await gravarTurnos(banco, [...Object.entries(casos).map(([rotina, [extra]]) => falhou('2026-12-21T12:00:00Z', { canal: 'rotina', rotina, ...extra })), falhou('2026-12-21T12:00:00Z', { canal: 'rotina', rotina: 'apagada', motivo: 'login' }), falhou('2026-12-20T12:00:00Z', { canal: 'rotina', rotina: 'tempo', motivo: 'login' })]);
+  const { itens } = await (await entrar('ana'))('/api/monitor/erros?fonte=rotina'), por = Object.fromEntries(itens.map((i) => [i.nome, i]));
+  for (const [id, [, esperado]] of Object.entries(casos)) assert.deepEqual([por[id].resolver, por[id].alvo, por[id].rotina], [...esperado, id], id);
+  assert.deepEqual([por.apagada.resolver, por.apagada.alvo, por.apagada.rotina], ['login', null, null], 'a que não existe mais não abre, mas o login ainda se resolve');
 });
 
 test('a resposta de uma rotina que tentou de novo na mesma conversa conta como uma execução', comBanco, async (t) => {

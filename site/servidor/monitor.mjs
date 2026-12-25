@@ -72,6 +72,11 @@ const APP_DO_ROTULO = {
   'Olhando o GitHub': 'github', 'Mexendo no GitHub': 'github', 'Olhando o Linear': 'linear', 'Olhando o LinkedIn': 'linkedin', 'Olhando o seu WhatsApp': 'whatsapp', 'Mandando a mensagem no WhatsApp': 'whatsapp',
   'Lendo o e-mail': null, 'Mandando o e-mail': null, 'Olhando a agenda': null, 'Mexendo na agenda': null, 'Olhando o Drive': null,
 };
+// O app de uma falha de conexão: só quando um único app deu erro naquela resposta. Com dois, ou com um que o rótulo não diz qual é, não dá para saber.
+function appQueCaiu(erraram) {
+  const apps = new Set(erraram.filter((nome) => Object.hasOwn(APP_DO_ROTULO, nome)).map((nome) => APP_DO_ROTULO[nome]));
+  return apps.size === 1 ? [...apps][0] : null;
+}
 const iso = (ms) => new Date(ms).toISOString();
 const NADA = { agente: null, canal: null, nome: null, motivo: null, erro: null, turnos: [], conversa: null, resolver: null, alvo: null };
 
@@ -96,9 +101,11 @@ function itensDeRotina({ rotinas, execucoes }, { linhas, minhas }, { de, ate, ag
     const rotina = conhecidas.get(id), respostas = lista.flatMap((x) => x.respostas.toReversed()), dona = rotina?.agente ?? respostas[0]?.agente ?? null;
     if (agente && dona !== agente) return [];
     // Da falha mais nova que diz alguma coisa: a frase que a pessoa viu ou, sem ela, a frase fixa da tela de rotinas.
-    const dita = lista.map((x) => (x.respostas.length ? { motivo: x.respostas.at(-1).motivo, erro: x.respostas.at(-1).erro ?? x.texto } : { motivo: null, erro: x.texto })).find((x) => x.erro ?? x.motivo) ?? { motivo: null, erro: null };
-    return [{ ...NADA, fonte: 'rotina', agente: dona, canal: 'rotina', nome: rotina?.nome ?? id, ...dita, n: lista.length, primeira: iso(lista.at(-1).de), ultima: iso(lista[0].de),
-      turnos: respostas.slice(0, 5).map((r) => r.id), conversa: minhas.has(lista[0].conversa) ? lista[0].conversa : null, ...(rotina && { resolver: 'rotina', alvo: id }) }];
+    const dita = lista.map((x) => ({ motivo: x.respostas.at(-1)?.motivo ?? null, erro: x.respostas.at(-1)?.erro ?? x.texto, erraram: x.respostas.at(-1)?.erraram ?? [] })).find((x) => x.erro ?? x.motivo) ?? { motivo: null, erro: null, erraram: [] };
+    // O botão resolve a causa; sem uma causa que tenha botão, abre a rotina, se ela ainda existe.
+    const resolver = RESOLVER[dita.motivo] ?? (rotina ? 'rotina' : null), alvo = resolver === 'rotina' ? id : resolver === 'conexao' ? appQueCaiu(dita.erraram) : null;
+    return [{ ...NADA, fonte: 'rotina', agente: dona, canal: 'rotina', nome: rotina?.nome ?? id, motivo: dita.motivo, erro: dita.erro, n: lista.length, primeira: iso(lista.at(-1).de), ultima: iso(lista[0].de),
+      turnos: respostas.slice(0, 5).map((r) => r.id), conversa: minhas.has(lista[0].conversa) ? lista[0].conversa : null, resolver, alvo, rotina: rotina ? id : null }];
   });
 }
 

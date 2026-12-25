@@ -2,7 +2,7 @@
 // números, nomes e ids. Nome de arquivo de passos e conversa de outra pessoa não saem: a conversa só aparece para quem é dono dela.
 import { ETAPAS } from "../esteira/config.mjs";
 import { TIPOS_DO_TRABALHO, trabalhoPorEtapa } from "../esteira/tempo.mjs";
-import { diaLocal, instanteLocal } from "../comum/fuso.mjs";
+import { diaLocal, instanteLocal, noFuso } from "../comum/fuso.mjs";
 
 export const PERIODOS = Object.freeze([1, 7, 30]);
 const DIA_MS = 86_400_000;
@@ -11,14 +11,19 @@ export const MAX_GRUPOS = 200;
 
 export const somarDias = (dia, n) => new Date(Date.parse(`${dia}T00:00:00Z`) + n * DIA_MS).toISOString().slice(0, 10);
 
+const RELOGIO = noFuso("en-GB", { hourCycle: "h23", hour: "2-digit", minute: "2-digit" });
 /** Os instantes do pedido, no relógio da casa. `itens` e `marcas` são da série (sempre o período inteiro; marca i abre o item i e
- * a última fecha); `de`, `ate` e `antes` são do resto, que com `dia` fala só daquele dia. */
+ * a última fecha); `de` e `ate` são do resto, que com `dia` fala só daquele dia. O período de antes, de `antes` a `antesAte`, tem o mesmo
+ * tamanho: quando o último dia é hoje, que não acabou, ele também para nesta hora do relógio, senão toda manhã pareceria uma queda. */
 export function janela({ periodo, dia = null, agora }) {
   const hoje = diaLocal(agora), amanha = instanteLocal(somarDias(hoje, 1));
   const itens = periodo === 1 ? Array.from({ length: 24 }, (_, hora) => ({ hora })) : Array.from({ length: periodo }, (_, i) => ({ dia: somarDias(hoje, i + 1 - periodo) }));
   const marcas = [...itens.map((i) => (periodo === 1 ? instanteLocal(hoje, `${String(i.hora).padStart(2, "0")}:00`) : instanteLocal(i.dia))), amanha];
-  const [de, ate, antes] = dia ? [dia, somarDias(dia, 1), somarDias(dia, -1)].map((d) => instanteLocal(d)) : [instanteLocal(somarDias(hoje, 1 - periodo)), amanha, instanteLocal(somarDias(hoje, 1 - 2 * periodo))];
-  return { itens, marcas, de, ate, antes };
+  const dias = dia ? 1 : periodo, ultimo = dia ?? hoje, primeiro = somarDias(ultimo, 1 - dias), de = instanteLocal(primeiro);
+  return {
+    itens, marcas, de, ate: instanteLocal(somarDias(ultimo, 1)), antes: instanteLocal(somarDias(primeiro, -dias)),
+    antesAte: ultimo === hoje ? instanteLocal(somarDias(primeiro, -1), RELOGIO.format(new Date(agora))) + (agora % 60_000) : de,
+  };
 }
 
 const RESPOSTA = "t.canal in ('painel', 'telegram', 'whatsapp', 'rotina')";
@@ -40,11 +45,11 @@ const numeros = (r) => ({ n: r.n, falhas: r.falhas, tempo: inteiro(r.tempo), cus
 const comP90 = ({ n, falhas, tempo, ...resto }, r) => ({ n, falhas, tempo, p90: inteiro(r.p90), ...resto });
 const conversa = (r) => ({ conversa: r.conversa ?? null, titulo: r.titulo || null });
 
-async function totais(banco, { de, ate, antes }, agente) {
+async function totais(banco, { de, ate, antes, antesAte }, agente) {
   const { rows } = await banco.consultar(`select p.atual, (select min(quando) from turnos) as inicio, ${SOMAS}
-    from (values (true, $1::timestamptz, $2::timestamptz), (false, $4::timestamptz, $1::timestamptz)) p (atual, de, ate)
+    from (values (true, $1::timestamptz, $2::timestamptz), (false, $4::timestamptz, $5::timestamptz)) p (atual, de, ate)
     left join turnos t on t.quando >= p.de and t.quando < p.ate and ($3::text is null or t.agente = $3)
-    group by p.atual order by p.atual desc`, [iso(de), iso(ate), agente, iso(antes)]);
+    group by p.atual order by p.atual desc`, [iso(de), iso(ate), agente, iso(antes), iso(antesAte)]);
   const [atual, anterior] = rows, inicio = atual.inicio;
   return {
     inicio: inicio?.toISOString() ?? null,
@@ -129,11 +134,11 @@ export async function errosDeResposta(banco, { janela: j, agente = null, eu }) {
 export const errosDeFerramenta = (banco, { janela: j, agente = null, eu }) => grupos(banco, j, agente, eu, { colunas: "t.agente, f.nome", soma: "sum(f.erros)", origem: "turnos t cross join lateral jsonb_to_recordset(t.ferramentas) f (nome text, erros int)", onde: "t.ferramentas <> '[]' and f.erros > 0" });
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-/** As respostas de rotina que falharam, da mais velha à mais nova, e quais das `conversas` (as do crons.log) são de quem pergunta.
+/** As respostas de rotina que falharam, da mais velha à mais nova (`erraram`: as ferramentas com erro nelas), e quais das `conversas` (as do crons.log) são de quem pergunta.
  * A `conversa` da linha serve para casar com o log, e pode ser de outra pessoa: só sai para a tela a que estiver em `minhas`. */
 export async function falhasDeRotina(banco, { janela: { de, ate }, eu, conversas = [] }) {
-  const { rows } = await banco.consultar("select t.id, t.rotina, t.agente, t.motivo, t.erro, t.quando, t.duracao_ms, t.conversa from turnos t where t.quando >= $1::timestamptz and t.quando < $2::timestamptz and t.canal = 'rotina' and t.rotina is not null and t.resultado = 'falhou' order by t.quando, t.id", [iso(de), iso(ate)]);
-  const linhas = rows.map((r) => ({ id: Number(r.id), rotina: r.rotina, agente: r.agente, motivo: r.motivo ?? "outro", erro: r.erro, quando: r.quando.getTime(), ate: r.quando.getTime() + (r.duracao_ms ?? 0), conversa: r.conversa }));
+  const { rows } = await banco.consultar("select t.id, t.rotina, t.agente, t.motivo, t.erro, t.quando, t.duracao_ms, t.conversa, array(select f.nome from jsonb_to_recordset(t.ferramentas) f (nome text, erros int) where f.erros > 0) as erraram from turnos t where t.quando >= $1::timestamptz and t.quando < $2::timestamptz and t.canal = 'rotina' and t.rotina is not null and t.resultado = 'falhou' order by t.quando, t.id", [iso(de), iso(ate)]);
+  const linhas = rows.map((r) => ({ id: Number(r.id), rotina: r.rotina, agente: r.agente, motivo: r.motivo ?? "outro", erro: r.erro, quando: r.quando.getTime(), ate: r.quando.getTime() + (r.duracao_ms ?? 0), conversa: r.conversa, erraram: r.erraram }));
   const ids = [...new Set([...conversas.filter((c) => UUID.test(c)).map((c) => c.toLowerCase()), ...linhas.map((l) => l.conversa).filter(Boolean)])];
   const minhas = ids.length ? (await banco.consultar("select id from conversas where id = any($1::uuid[]) and pessoa = $2 and not oculta", [ids, eu])).rows.map((r) => r.id) : [];
   return { linhas, minhas: new Set(minhas) };

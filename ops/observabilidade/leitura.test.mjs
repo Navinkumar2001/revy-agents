@@ -24,6 +24,22 @@ test("janela: os dias da casa, com hoje no fim; a anterior tem o mesmo tamanho; 
   assert.equal(janela({ periodo: 1, agora: Date.parse("2026-12-22T02:30:00Z") }).de, Date.parse("2026-12-21T03:00:00Z"));
 });
 
+test("janela: o período de antes para na mesma hora do último dia dele, porque hoje ainda não acabou; um dia que passou vai inteiro contra a véspera inteira", (t) => {
+  noFusoDe(t, "America/Sao_Paulo");
+  const antes = (o) => { const j = janela({ agora: Date.parse("2026-12-22T15:07:30Z"), ...o }); return [em(j.antes), em(j.antesAte)]; };
+  assert.deepEqual(antes({ periodo: 1 }), ["2026-12-21T03:00:00.000Z", "2026-12-21T15:07:30.000Z"]);
+  assert.deepEqual(antes({ periodo: 7 }), ["2026-12-09T03:00:00.000Z", "2026-12-15T15:07:30.000Z"]);
+  assert.deepEqual(antes({ periodo: 30 }), ["2026-10-24T03:00:00.000Z", "2026-11-22T15:07:30.000Z"]);
+  assert.deepEqual(antes({ periodo: 7, dia: "2026-12-20" }), ["2026-12-19T03:00:00.000Z", "2026-12-20T03:00:00.000Z"]);
+  assert.deepEqual(antes({ periodo: 7, dia: "2026-12-22" }), ["2026-12-21T03:00:00.000Z", "2026-12-21T15:07:30.000Z"], "hoje, mesmo pedido como dia, não acabou");
+});
+
+test("janela: na virada do horário de verão a comparação é pela hora do relógio, não por horas corridas", (t) => {
+  noFusoDe(t, "America/New_York");
+  // 13:00 de domingo, depois de o relógio voltar uma hora: 14 horas corridas do dia, contra 13:00 de sábado.
+  assert.equal(em(janela({ periodo: 1, agora: Date.parse("2026-11-01T18:00:00Z") }).antesAte), "2026-10-31T17:00:00.000Z");
+});
+
 test("janela de hoje: 24 horas; no horário de verão a hora pulada fica vazia e a repetida soma as duas", comBanco, async (t) => {
   noFusoDe(t, "America/New_York");
   const banco = await bancoDeTeste(t, { migrado: true });
@@ -85,6 +101,12 @@ test("anterior: o período de antes; null sem resposta nele ou quando os registr
   assert.deepEqual(r.anterior, { n: 1, falhas: 0, tempo: 7000, p90: 7000, custo: null, tokens: 0 });
   assert.equal((await resumo(banco, { periodo: 1 })).anterior, null, "ontem não teve resposta");
   assert.equal((await resumo(banco, { dia: "2026-12-13" })).anterior.n, 1, "com dia, a comparação é com a véspera");
+  // Agora são 12:00 em São Paulo (15:00Z): a tarde de ontem e a do último dia do período de antes não entram na conta.
+  await gravarTurnos(banco, ["2026-12-21T14:59:00Z", "2026-12-21T15:01:00Z", "2026-12-15T14:59:00Z", "2026-12-15T15:01:00Z", "2026-12-15T15:02:00Z"].map((quando) => ({ quando })));
+  assert.equal((await resumo(banco, { periodo: 1 })).anterior.n, 1);
+  assert.equal((await resumo(banco)).anterior.n, 2);
+  assert.equal((await resumo(banco, { dia: "2026-12-22" })).anterior.n, 1);
+  assert.equal((await resumo(banco, { dia: "2026-12-16" })).anterior.n, 3, "a véspera inteira");
 });
 
 test("por agente: quem mais respondeu primeiro; o apagado segue contando; o inventado dá zero", comBanco, async (t) => {
@@ -200,9 +222,9 @@ test("falhas de rotina: as linhas com rotina, e a conversa do log só quando é 
   noFusoDe(t, "America/Sao_Paulo");
   const banco = await bancoDeTeste(t, { migrado: true }), j = janela({ periodo: 7, agora: AGORA });
   const minha = await gravarConversa(banco, { id: randomUUID() }), dele = await gravarConversa(banco, { id: randomUUID(), pessoa: "beto" });
-  const [id] = await gravarTurnos(banco, [{ quando: "2026-12-21T10:00:00Z", canal: "rotina", rotina: "r1", resultado: "falhou", motivo: "limite", erro: "Limite.", conversa: dele }, { quando: "2026-12-21T11:00:00Z", canal: "rotina", rotina: "r1" }]);
+  const [id] = await gravarTurnos(banco, [{ quando: "2026-12-21T10:00:00Z", canal: "rotina", rotina: "r1", resultado: "falhou", motivo: "limite", erro: "Limite.", conversa: dele, ferramentas: [{ nome: "Olhando o GitHub", n: 2, erros: 1, ms: 1 }, { nome: "Lendo arquivos", n: 2, erros: 0, ms: 1 }] }, { quando: "2026-12-21T11:00:00Z", canal: "rotina", rotina: "r1" }]);
   const { linhas, minhas } = await falhasDeRotina(banco, { janela: j, eu: "ana", conversas: [minha, dele, "nao-e-uuid"] });
-  assert.deepEqual(linhas, [{ id, rotina: "r1", agente: "revy", motivo: "limite", erro: "Limite.", quando: Date.parse("2026-12-21T10:00:00Z"), ate: Date.parse("2026-12-21T10:00:01Z"), conversa: dele }]);
+  assert.deepEqual(linhas, [{ id, rotina: "r1", agente: "revy", motivo: "limite", erro: "Limite.", quando: Date.parse("2026-12-21T10:00:00Z"), ate: Date.parse("2026-12-21T10:00:01Z"), conversa: dele, erraram: ["Olhando o GitHub"] }]);
   assert.deepEqual([...minhas], [minha]);
 });
 
