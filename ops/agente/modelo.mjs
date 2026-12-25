@@ -53,12 +53,12 @@ export const CHAVES_MODELO = Object.fromEntries(Object.entries(CREDENCIAIS).map(
 export const PREFERENCIA = ['opencode-go/deepseek-v4.1-flash', 'deepseek/deepseek-flash', 'anthropic/claude-sonnet-5-5'];
 // O aviso vai a quem usa o painel: aponta o passo da Configuração (o botão Conectar do chat abre o passo), nunca o terminal.
 export const CONECTE_UM_MODELO = 'Conecte um modelo no passo OpenCode ou no passo Claude da Configuração.';
-// No app de desktop (modo B) a chave entra pela tela de conectar contas do próprio app. O painel pode estar aberto no
+// No app de desktop (modo B) a Configuração está no menu do ícone e no da pessoa, com o mesmo nome. O painel pode estar aberto no
 // celular: a frase não diz onde fica o ícone.
-export const CONECTE_PELO_APP = 'Conecte um modelo no app do Revy Agents, no computador: abra o menu dele e escolha “Conectar contas”.';
+export const CONECTE_PELO_APP = 'Conecte um modelo no app do Revy Agents, no computador: abra o menu dele e escolha “Configuração”.';
 // Com o Claude Code logado o dono já tem um modelo (o Claude): o que falta é só a chave do gateway, para o que roda nele.
 export const FALTA_CHAVE_DO_GATEWAY = 'Falta a chave do OpenCode para isto. Conecte no passo OpenCode da Configuração.';
-export const FALTA_CHAVE_PELO_APP = 'Falta a chave do OpenCode para isto. Conecte no app do Revy Agents, no computador: menu dele › “Conectar contas”.';
+export const FALTA_CHAVE_PELO_APP = 'Falta a chave do OpenCode para isto. Conecte no app do Revy Agents, no computador: menu dele › “Configuração”.';
 // `claudeCode`: o Claude Code está logado (o turno que pediu o gateway não é o do Claude).
 export const conecteUmModelo = (env = process.env, { claudeCode = false } = {}) => {
   const desktop = env.BRAIN_SUPERVISOR === 'desktop';
