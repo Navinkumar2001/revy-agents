@@ -6,6 +6,7 @@ import { marcaFonte } from '/galaxia.mjs';
 import { nomeDoModelo } from '/modelos-ui.js';
 import { dinheiro as dolar } from '/monitor-dados.mjs';
 import { mostrarAviso } from '/toast.mjs';
+import { paraEditar } from '/numeros.mjs';
 import { botao, cartao, esc, inicial, ler, linha, pedir, pintarCores, rosto, selo } from '/ajustes-pecas.mjs';
 
 const quando = (iso) => (iso ? new Intl.DateTimeFormat(locale, { timeZone: FUSO, weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)) : '');
@@ -39,7 +40,7 @@ export function criarEstado(lugar, { lerAgentes }) {
       const texto = p.hoje ? tx`${dolar(p.hoje.usd)} de ${dolar(p.teto.usdPorDia)}${extra}` : tx('Sem leitura do uso de hoje.');
       const nota = p.estourou && p.teto.bloqueia ? `<em class="aj-estado problema">${tx('Parou por hoje')}</em>` : !p.teto.bloqueia ? `<em class="aj-nota-curta">${tx('O dono não é bloqueado')}</em>` : '';
       const liberar = `<span class="aj-acao">${p.teto.bloqueia ? botao('liberar', tx('Liberar mais'), '', ` data-v="${esc(p.id)}" aria-expanded="${liberando === p.id}"`) : ''}</span>`;
-      const form = liberando === p.id ? `<div class="aj-liberar">${botao('hoje', tx('Só hoje: + US$ 0,50'), 'cheio', ` data-v="${esc(p.id)}"`)}<label>${tx('Teto de todo dia, em dólar')}<input inputmode="decimal" id="aj-teto" value="${esc(String(p.teto.usdPorDia - (p.teto.extraHoje || 0)).replace('.', ','))}"></label>${botao('teto', tx('Mudar teto'), '', ` data-v="${esc(p.id)}"`)}</div>` : '';
+      const form = liberando === p.id ? `<div class="aj-liberar">${botao('hoje', tx('Só hoje: + US$ 0,50'), 'cheio', ` data-v="${esc(p.id)}"`)}<label>${tx('Teto de todo dia, em dólar')}<input inputmode="decimal" id="aj-teto" value="${esc(paraEditar(p.teto.usdPorDia - (p.teto.extraHoje || 0)))}"></label>${botao('teto', tx('Mudar teto'), '', ` data-v="${esc(p.id)}"`)}</div>` : '';
       return `<div class="aj-linha aj-uso">${inicial(p.id, nome)}<div class="aj-txt"><b>${esc(nome)}</b><span>${texto}</span>${nota}</div>${barra(p.fracao)}${liberar}${form}</div>`;
     }).join('');
     const porModelo = new Map();
