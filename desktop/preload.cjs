@@ -7,6 +7,7 @@ if (location.protocol === "file:") {
     salvarEndereco: (texto) => ipcRenderer.invoke("revy:salvar-endereco", texto),
     tentarDeNovo: () => ipcRenderer.invoke("revy:tentar-de-novo"),
     endereco: () => ipcRenderer.invoke("revy:endereco"),
+    trocarIdioma: (idioma) => ipcRenderer.invoke("revy:trocar-idioma", idioma),
     // modo B
     escolherModo: (modo) => ipcRenderer.invoke("revy:escolher-modo", modo),
     voltar: () => ipcRenderer.invoke("revy:voltar"),

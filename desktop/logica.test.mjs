@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, ficaNaJanela, destinoDeJanelaNova, guardarNavegacao, permissaoDaPagina, agenteSemElectron, enderecoDoAviso, calarAviso, conversaDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, ficaNaJanela, destinoDeJanelaNova, guardarNavegacao, permissaoDaPagina, agenteSemElectron, idiomaDoApp, trocarIdioma, enderecoDoAviso, calarAviso, conversaDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao } from "./logica.mjs";
 
 test("endereço digitado vira a origem do painel, só https fora do computador", () => {
   assert.equal(normalizarEndereco("painel.exemplo.com.br"), "https://painel.exemplo.com.br");
@@ -157,7 +157,37 @@ test("primeira tela: no Windows e no Mac, a escolha do modo; quem já usava um s
   assert.deepEqual(primeiraTela({ modo: "remoto", endereco: "https://painel.exemplo.com" }, "darwin"), { painel: "https://painel.exemplo.com" });
 });
 
-test("depois de ligar o modo local o app abre as Configurações do painel; o passo só entra se for um nome simples", () => {
+test("idioma: REVY_IDIOMA do ambiente, o guardado, inglês; o que não é pt nem en é pulado", () => {
+  assert.deepEqual(idiomaDoApp({ ambiente: "pt", config: { idioma: "en", modo: "local" }, sistema: "en" }), { idioma: "pt", guardar: null });
+  assert.deepEqual(idiomaDoApp({ config: { idioma: "pt", modo: "local" }, sistema: "en" }), { idioma: "pt", guardar: null });
+  assert.deepEqual(idiomaDoApp({ config: { idioma: "en", endereco: "https://painel.exemplo.com" }, sistema: "pt" }), { idioma: "en", guardar: null });
+  assert.deepEqual(idiomaDoApp({ ambiente: "fr", config: { idioma: "fr" }, sistema: "pt" }), { idioma: "en", guardar: "en" });
+});
+
+test("idioma: instalação nova abre em inglês, também num computador em português, e continua assim depois de escolher o modo", () => {
+  const { idioma, guardar } = idiomaDoApp({ config: {}, sistema: "pt" });
+  assert.deepEqual([idioma, guardar], ["en", "en"]);
+  assert.equal(idiomaDoApp({ config: { idioma: guardar, modo: "remoto" }, sistema: "pt" }).idioma, "en");
+  assert.deepEqual(idiomaDoApp({ ambiente: "pt", config: {}, sistema: "pt" }), { idioma: "pt", guardar: "en" }); // o ambiente não vira escolha
+});
+
+test("idioma: quem já usava o app antes de haver a escolha fica no do computador, e isso é guardado", () => {
+  for (const config of [{ modo: "local", workspace: "C:\\Revy" }, { modo: "remoto", endereco: "https://painel.exemplo.com" }, { endereco: "https://painel.exemplo.com" }, { modo: null, endereco: null }]) {
+    assert.deepEqual(idiomaDoApp({ config, sistema: "pt" }), { idioma: "pt", guardar: "pt" });
+    assert.deepEqual(idiomaDoApp({ config, sistema: "en" }), { idioma: "en", guardar: "en" });
+  }
+});
+
+test("trocar o idioma: vale antes de o menu ser refeito e fica no config.json; outro valor não muda nada", () => {
+  const feito = [];
+  const acoes = { usar: (i) => feito.push(["usar", i]), montarMenu: () => feito.push(["menu"]), gravar: (c) => feito.push(["gravar", c]) };
+  for (const ruim of ["fr", "EN", "", null, undefined, ["en"], { idioma: "en" }]) assert.equal(trocarIdioma(ruim, acoes), false);
+  assert.deepEqual(feito, []);
+  assert.equal(trocarIdioma("en", acoes), true);
+  assert.deepEqual(feito, [["usar", "en"], ["menu"], ["gravar", { idioma: "en" }]]);
+});
+
+test("depois de ligar o modo local o app abre a Configuração do painel; o passo só entra se for um nome simples", () => {
   assert.equal(enderecoDasConfiguracoes("http://127.0.0.1:8787"), "http://127.0.0.1:8787/configuracoes");
   assert.equal(enderecoDasConfiguracoes("http://127.0.0.1:8787", "github"), "http://127.0.0.1:8787/configuracoes#github");
   assert.equal(enderecoDasConfiguracoes("http://127.0.0.1:8787", "x#y"), "http://127.0.0.1:8787/configuracoes");

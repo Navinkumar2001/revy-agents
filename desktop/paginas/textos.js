@@ -1,4 +1,4 @@
-// Os textos do app no idioma do computador: português quando o sistema está em português, inglês no resto. A frase em
+// Os textos do app, em português ou inglês: inglês até a pessoa escolher na primeira tela (idioma.js). A frase em
 // português do código é a chave, como no painel; {0}, {1}… são os valores. Sem inglês na lista, a frase sai como veio.
 // Script de página, sem import/export (o CSP só aceita arquivo daqui): as telas o carregam com <script> e leem o idioma do
 // endereço (?idioma=en); o processo principal o importa e chama RevyTextos.usar(idioma).
@@ -6,6 +6,7 @@
   "use strict";
   const EN = {
     // telas
+    "Idioma": "Language",
     "Onde o Revy Agents vai rodar?": "Where will Revy Agents run?",
     "Dá para trocar depois.": "You can change this later.",
     "Neste computador": "On this computer",
@@ -187,19 +188,33 @@
     return frase;
   }
 
-  // A tela inteira, uma vez: os textos, os rótulos para leitor de tela e os exemplos dos campos.
+  // A tela inteira: os textos, os rótulos para leitor de tela e os exemplos dos campos. Chamada de novo, põe a tela no idioma
+  // de agora: o português de cada nó (e de cada atributo) fica guardado na primeira vez.
+  const originais = new WeakMap();
+  const original = (dono, qual, agora) => {
+    if (!originais.has(dono)) originais.set(dono, {});
+    return (originais.get(dono)[qual] ??= agora);
+  };
   function traduzirPagina(doc) {
-    if (idioma !== "en") return;
-    doc.documentElement.lang = "en";
+    doc.documentElement.lang = idioma === "en" ? "en" : "pt-BR";
     const nos = doc.createTreeWalker(doc.body, 4 /* SHOW_TEXT */);
     while (nos.nextNode()) {
-      const no = nos.currentNode, texto = no.data.trim();
-      if (texto && !["SCRIPT", "STYLE"].includes(no.parentElement.tagName)) no.data = no.data.replace(texto, () => traduzir(texto));
+      const no = nos.currentNode;
+      if (!no.data.trim() || ["SCRIPT", "STYLE"].includes(no.parentElement.tagName)) continue;
+      const frase = original(no, "texto", no.data), texto = frase.trim();
+      no.data = frase.replace(texto, () => traduzir(texto));
     }
-    for (const atributo of ["aria-label", "placeholder"]) for (const el of doc.querySelectorAll(`[${atributo}]`)) el.setAttribute(atributo, traduzir(el.getAttribute(atributo)));
+    for (const atributo of ["aria-label", "placeholder"]) for (const el of doc.querySelectorAll(`[${atributo}]`)) el.setAttribute(atributo, traduzir(original(el, atributo, el.getAttribute(atributo))));
+  }
+  // Uma frase que chega depois (o erro de um campo): sai no idioma de agora e troca junto com a tela.
+  function escrever(el, frase) {
+    el.textContent = frase;
+    if (!el.firstChild) return;
+    original(el.firstChild, "texto", frase);
+    el.firstChild.data = traduzir(frase);
   }
 
-  raiz.RevyTextos = { EN, idiomaDe, usar, traduzir, traduzirPagina };
+  raiz.RevyTextos = { EN, idiomaDe, usar, atual: () => idioma, traduzir, traduzirPagina, escrever };
   if (raiz.document) {
     usar(new URLSearchParams(raiz.location.search).get("idioma"));
     traduzirPagina(raiz.document);

@@ -35,6 +35,10 @@ O `npm install` no Mac recusa o `@embedded-postgres/windows-x64` (`os: win32`): 
 ## Como funciona
 
 - Primeira abertura: pede o endereço do painel (`https://`, ou `http://` só para `localhost`). Fica em `config.json` na pasta de dados do app.
+- Idioma: inglês, com a troca "English / Português" no canto das telas da primeira abertura (`paginas/idioma.js`). A escolha fica no
+  `config.json` (`idioma`) e vale para as telas do app, o menu do ícone e o workspace que a primeira abertura cria; daí em diante o
+  painel segue o idioma do workspace e o de cada pessoa. `REVY_IDIOMA=pt` ou `en` no ambiente vence. Quem já usava o app antes da
+  escolha existir segue no idioma do computador, que era a regra até a 0.4.0 (`idiomaDoApp`, em `logica.mjs`).
 - Navegação: o painel e o login do Cloudflare Access (que pode passar por Google, Microsoft ou GitHub) ficam na janela; link de fora
   abre no navegador.
 - "Continuar com Google" do painel (`google.mjs`, nos dois modos): abre no navegador do computador, e não na janela. O Google proíbe
