@@ -6,6 +6,7 @@
 // Trace (trace.mjs): `t0` é a hora do `inicio` do turno, `desde` a hora em que cada passo começou (epoch ms, do `t` que o
 // servidor grava em cada linha ou do `desde` do fim), `modelos` as chamadas ao modelo e `resumo` o que o motor somou no fim.
 import { locale, tx } from './idioma.mjs';
+import { decimal } from './numeros.mjs';
 import { rotuloDaEtapa } from './esteira-conversa.mjs';
 
 export const novoPassos = () => ({ passos: [], pensamento: '', pensamentoVivo: '', parcial: '', fim: false, aprovacoes: [], prints: [], envoltos: [], t0: null, modelos: [], resumo: null, cortes: [] });
@@ -144,7 +145,7 @@ export function juntar(estado, eventos, titulos = {}) {
   return estado;
 }
 
-export const duracao = ms => ms == null ? '' : ms < 950 ? `${Math.max(1, Math.round(ms / 10) * 10)} ms` : `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
+export const duracao = ms => ms == null ? '' : ms < 950 ? `${Math.max(1, Math.round(ms / 10) * 10)} ms` : `${decimal(ms / 1000, 1, 1)} s`;
 
 // Pedido de aprovação como o cartão usa: vindo do gateway ou do histórico local, nada fora do formato entra.
 const ESTADOS_APROVACAO = new Set(['pendente', 'aceito', 'recusado', 'expirado', 'usado']);

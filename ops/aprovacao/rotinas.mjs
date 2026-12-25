@@ -180,6 +180,7 @@ export function prontasParaLiberar(cron) {
 }
 
 // O que a ficha da rotina mostra ao dono: o pedido, quem recebe e cada ação aprovada, com o "sim".
+// `frase`: a ação em palavras (o painel só mostra o nome da ferramenta com os detalhes técnicos ligados).
 // `sim`: "nao" (passa direto), "pede" (arriscada, ainda pede) ou "liberada" (arriscada, um dono liberou).
 export function detalheDaRotina(cron) {
   const v = daVersao(cron);
@@ -190,7 +191,7 @@ export function detalheDaRotina(cron) {
     projeto: cron.projeto ?? null,
     acoes: v.acoes.map((tool) => {
       const arriscada = ehArriscada(tool) || Object.hasOwn(v.contagem, tool);
-      return { tool, sim: !arriscada ? "nao" : liberada(v, tool, cron) ? "liberada" : "pede", aprovadas: Number(v.contagem[tool]) || 0, destinatarios: v.destinatarios[tool] ?? [] };
+      return { tool, frase: fraseDaTool(tool), sim: !arriscada ? "nao" : liberada(v, tool, cron) ? "liberada" : "pede", aprovadas: Number(v.contagem[tool]) || 0, destinatarios: v.destinatarios[tool] ?? [] };
     }),
     // Lista aprovada para outra versão (horário ou pedido mudou): as ações são puladas até novo "sim".
     versaoMudou: typeof cron.versao === "string" && cron.versao !== versaoDaRotina(cron),
@@ -202,7 +203,7 @@ export function liberarArriscada(raiz, id, tool, { por, ehDono }) {
   if (!ehDono(por)) throw new Error("só um dono libera ação arriscada de rotina");
   return mudarCron(raiz, id, (c, v) => {
     const t = canonica(v, tool);
-    if (!naLista(v, t)) throw new Error(`${t} não está nas ações aprovadas desta rotina`);
+    if (!naLista(v, t)) throw new Error(`"${fraseDaTool(t)}" não está nas ações aprovadas desta rotina`);
     if ((Number(v.contagem[t]) || 0) < EXECUCOES_COM_SIM) throw new Error(`faltam execuções aprovadas: ${Number(v.contagem[t]) || 0} de ${EXECUCOES_COM_SIM}`);
     c.liberadas = [...new Set([...v.liberadas, t])];
   });

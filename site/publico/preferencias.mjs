@@ -2,6 +2,7 @@
 // usados com cada agente. O servidor guarda em config/perfis/ (/api/perfil e /api/agente trazem); o navegador guarda a
 // última leitura só para a primeira pintura já sair certa.
 import { acharModelo } from './claude-code.mjs';
+import { fraseDoPasso } from './cartao.mjs';
 
 const CHAVE = 'vb:tecnico';
 
@@ -34,6 +35,19 @@ export function escolhaLembrada(escolhas, agente, disponiveis) {
 const NOME_CRU = /\b[a-z0-9]+(?:_[a-z0-9]+)*__[a-z0-9_]+\b/i;
 export const ehNomeCru = (t) => NOME_CRU.test(String(t ?? ''));
 export const semCaminhoDoServidor = (t) => String(t ?? '').replace(/(?:\/home\/[^\s/]+|\/root)\//g, '');
+
+// O detalhe de um passo como a pessoa o vê, no bloco ao vivo, na lista e no Trace; '' quando só há coisa técnica. A ferramenta que o
+// painel não conhece chega como "Trabalhando" com o nome dela na frente do detalhe (ops/agente/passos.mjs, ops/claude-code/fluxo.mjs),
+// e a busca de ferramenta traz o nome que procurou: a regra vale pela forma, para qualquer ferramenta, sem lista de nomes.
+const SO_O_NOME = /^[\w.:-]+$/;
+export function detalheVisivel(p, tecnico = tecnicoLigado()) {
+  const detalhe = typeof p?.detalhe === 'string' ? p.detalhe : '';
+  if (tecnico || !detalhe) return detalhe;
+  const frase = fraseDoPasso(p.rotulo), nomeNaFrente = p.rotulo === 'Trabalhando' && SO_O_NOME.test(detalhe.split(' · ')[0]);
+  return nomeNaFrente || frase === 'Procurando a ferramenta' || ehNomeCru(detalhe) ? '' : semCaminhoDoServidor(detalhe);
+}
+// O rótulo gravado antes de 2 dez 2026 podia ser o próprio nome ("Usando GITHUB_LIST_PULL_REQUESTS"): vira "Trabalhando".
+export const rotuloVisivel = (rotulo, tecnico = tecnicoLigado()) => (!tecnico && (/^Usando \S+$/.test(rotulo) || (ehNomeCru(rotulo) && !/\s/.test(rotulo))) ? 'Trabalhando' : rotulo);
 
 // As linhas "Fonte: a · b · c" (partesDaFonte, markdown.mjs) sem os pedaços técnicos; a linha que sobra sem nada some.
 export function fontesVisiveis(fontes, tecnico) {

@@ -1,6 +1,6 @@
 // Tela Configurar (/agente?id=): o personagem e os canais, o texto do agente (Salvar) e o que grava na hora (contas, chaves,
 // personagem, modelo, rotinas, pessoas), cada coisa numa janela. O desenho e as medidas: DESIGN.md, "Configurar agente".
-import { locale, tx, txHtml } from './idioma.mjs';
+import { tx, txHtml } from './idioma.mjs';
 import { NOMES_DOS_PERSONAGENS, limiteInstrucoes, pastilhaDaConta } from '/agente-form.mjs';
 import { escapar, mostrarPersonagem } from '/personagens.mjs';
 import { nomeDaConta } from '/nomes-contas.mjs';
@@ -19,6 +19,7 @@ import { montarMelhorar } from '/melhorar-texto.mjs';
 import { pedir } from '/projetos-comum.mjs';
 import { NOMES_DO_ESFORCO, iconeDoModelo } from '/seletor-modelo.mjs';
 import { maiuscula } from '/chat-forma.mjs';
+import { listaEmTexto } from '/numeros.mjs';
 import { escolhaLembrada } from '/preferencias.mjs';
 import { agenteVe, janelasDeAcesso, ROTA as ROTA_ACESSO } from '/acesso-projetos.mjs';
 
@@ -39,7 +40,7 @@ const leituras = {
   // O número do agente: todo agente tem o painel; o de esteira ou prospecção responde 404 e o painel não aparece.
   whatsapp: daRede(`/api/canal-whatsapp?agente=${encodeURIComponent(id)}`), andamento: daRede(`/api/canal-whatsapp/andamento?agente=${encodeURIComponent(id)}`),
 };
-const csrf = csrfDaRede, emLista = (l) => new Intl.ListFormat(locale).format(l);
+const csrf = csrfDaRede;
 
 function naoExiste(texto) {
   document.title = tx('Configurar agente · Revy Agents');
@@ -242,7 +243,7 @@ const sempreFala = (p) => p.papel === 'dono' || ehRevy;
 function pintarPessoas() {
   $('abre-pessoas').hidden = !pessoas; if (!pessoas) return; // sem a lista de pessoas a casa não aparece
   const l = [...pessoas].sort((a, b) => (b.papel === 'dono') - (a.papel === 'dono')), fala = l.filter((p) => sempreFala(p) || g.valor(`pessoa:${p.id}`));
-  $('abre-pessoas').querySelector('small').textContent = emLista(fala.map((p) => (p.papel === 'dono' ? tx('Você') : p.nome)));
+  $('abre-pessoas').querySelector('small').textContent = listaEmTexto(fala.map((p) => (p.papel === 'dono' ? tx('Você') : p.nome)));
   trocarLista($('quem-fala'), l.map((p) => {
     const canais = (agente.quem?.find((q) => q.pessoa === p.id)?.canais ?? [...(p.telegram ? ['telegram'] : []), ...(p.whatsapp ? ['whatsapp'] : [])]).map((c) => CANAL[c]).filter(Boolean);
     const sub = [...(p.papel === 'dono' ? [tx('Dono')] : []), ...canais].join(', '), dica = p.papel === 'dono' ? tx('Sempre ligado para você') : tx('Todo mundo fala com a Revy');

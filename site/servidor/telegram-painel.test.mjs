@@ -11,6 +11,7 @@ import { criarCard, mudar } from "../../ops/esteira/cards.mjs";
 import { marcarFoco } from "../../ops/canal/telegram-cards.mjs";
 import { NOTA_DO_CARTAO } from "../../ops/prospeccao/fala.mjs";
 import { bancoDeTeste, semBanco } from "../../ops/testes/banco-teste.mjs";
+import { idiomaDeTeste } from "../../ops/testes/idioma-de-teste.mjs";
 import { criarTelegramNoPainel, respostasDoTexto } from "./telegram-painel.mjs";
 import { criarServidor } from "./server.mjs";
 import { definirSenha } from "../../ops/pessoas/senha.mjs";
@@ -193,6 +194,14 @@ function prospeccaoNoTelegram(t, raiz, { enviar, pendencias = async () => 0, env
   const tg = criarTelegramNoPainel({ raiz, banco: null, claudeCode, conversas: registro, enviarPeloAgente: async (agente, texto) => { saida.push([agente, texto]); }, pendencias, agora, env, avisoDemoraMs });
   return { tg, saida, turnos, conversas };
 }
+
+test("a conversa do Telegram com o dono em inglês leva o dia na ordem dele", async (t) => {
+  idiomaDeTeste(t, { dono: "dona", perfis: { dona: "en" } });
+  const { tg, conversas } = prospeccaoNoTelegram(t, workspace(t));
+  await tg.receber({ entrada: "dona--vitrine", texto: "find bakeries" });
+  await tg.ocioso();
+  assert.equal([...conversas.values()][0].titulo, "Telegram · 12/20");
+});
 
 test("Prospecção: o turno roda no Claude Code do painel na conversa do dia, com a nota do Telegram, e a resposta sai pelo bot do agente", async (t) => {
   const raiz = workspace(t);

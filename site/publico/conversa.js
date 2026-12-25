@@ -1,5 +1,5 @@
 import { comNotas, locale, tx, txDado, txHtml, txData, txPergunta, txMotivo } from './idioma.mjs';
-import { tecnicoLigado, definirTecnico, escolhaLembrada, ehNomeCru, fontesVisiveis, semCaminhoDoServidor } from './preferencias.mjs';
+import { tecnicoLigado, definirTecnico, detalheVisivel, escolhaLembrada, fontesVisiveis, semCaminhoDoServidor } from './preferencias.mjs';
 import { lerTabela, extrairMedia, nomeNoPainel, pedacosInline, separarFontes } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, comDecisao, duracao, falhou as passoFalhou, juntar, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
 import { PILULA, anoteiDoTurno, estadoDoCartao, fontesDoResumo, modeloDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
@@ -19,6 +19,7 @@ import { atalhoDeEnvio, criarFilas, ehConversaOcupada, ESPERA_OCUPADA_MS, jaLeu,
 import { itemDaFila, dicaRodarAgora } from './fila-lista.mjs';
 import { acharModelo, bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, nomeDoLogin, podeEnviar, rotaDaMensagem, rotaDeCancelar, usaConta, usoDaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, usd, usoValido } from './contexto.mjs';
+import { tamanho } from './numeros.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
 import { chavesDasFalas, reconciliar, textoVisto } from './conversa-lugar.mjs';
@@ -1022,7 +1023,6 @@ function botaoCopiar(texto) {
   });
   return b;
 }
-const tamanho = b => b < 1024 ? `${b} B` : b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(1).replace('.', ',')} MB`;
 const rotaArquivo = nome => `/api/arquivos/${encodeURIComponent(nome)}`;
 // Cartão do arquivo gerado pelo agente: selo do formato, nome, tamanho, Baixar e, para PDF e imagem, prévia recolhida.
 function cartao(caminho, rotulo) {
@@ -1703,9 +1703,9 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
     const nome = elemento('span', feito ? txDado(p.rotulo) : `${txDado(p.rotulo)}…`, `cv-passo-nome${feito ? '' : ' bt-brilho'}`); if (p.skill) nome.title = p.skill; // o slug só na dica
     linha.append(icone(iconeDoPasso(p), 'cv-passo-icone'), nome);
     // O detalhe do comando é o resumo de gente ("3 arquivos"), sem a fonte mono; o comando cru fica no "ver comando".
-    const tec = tecnicoLigado(), detalhe = p.detalhe && !p.rotulo.includes(p.detalhe) && (tec || !ehNomeCru(p.detalhe)) ? elemento('span', tec ? p.detalhe : semCaminhoDoServidor(p.detalhe), `cv-passo-detalhe${p.gente ? ' gente' : ''}`) : null;
+    const tec = tecnicoLigado(), visto = detalheVisivel(p, tec), detalhe = visto && !p.rotulo.includes(visto) ? elemento('span', visto, `cv-passo-detalhe${p.gente ? ' gente' : ''}`) : null;
     if (detalhe) {
-      detalhe.title = tec ? p.detalhe : semCaminhoDoServidor(p.detalhe); // a linha corta com reticências; o texto inteiro fica no title
+      detalhe.title = visto; // a linha corta com reticências; o texto inteiro fica no title
       const ajudante = modeloDoPasso(p);
       if (ajudante) detalhe.replaceChildren(elemento('span', `${ajudante.modelo}:`, 'cv-modelo'), ` ${ajudante.tarefa}`);
       linha.append(detalhe);
@@ -1723,7 +1723,7 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
       // Falhou: "Ver erro" embaixo da linha. Deu certo: a própria linha abre o comando e a saída, sem rótulo a mais.
       const sum = elemento('summary');
       if (falhou) { sum.append(icone('chev', 'bt-chev'), tx('Ver erro')); li.append(linha); }
-      else { sum.append(linha); if (p.comando) sum.setAttribute('aria-label', tx`${txDado(p.rotulo)}${p.detalhe ? `, ${p.detalhe}` : ''}: ver comando`); }
+      else { sum.append(linha); if (p.comando) sum.setAttribute('aria-label', tx`${txDado(p.rotulo)}${visto ? `, ${visto}` : ''}: ver comando`); }
       d.append(sum);
       if (p.comando) d.append(elemento('pre', `$ ${tec ? p.comando : semCaminhoDoServidor(p.comando)}`, 'cv-passo-cmd'));
       if (p.saida) d.append(elemento('pre', tec ? p.saida : semCaminhoDoServidor(p.saida)));

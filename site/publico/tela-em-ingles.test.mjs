@@ -4,18 +4,51 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 
-globalThis.document = { documentElement: { lang: 'en-US' } };
+globalThis.document = { documentElement: { lang: 'en-US', dataset: {} } };
 // No navegador os dicionários vêm de /idiomas/…; aqui, da pasta ao lado.
-registerHooks({ resolve: (s, c, proximo) => proximo(s.startsWith('/idiomas/') ? new URL(`.${s}`, import.meta.url).href : s, c) });
+registerHooks({ resolve: (s, c, proximo) => proximo(s.startsWith('/idiomas/') ? new URL(`.${s}`, import.meta.url).href : s === '/galaxia.mjs' ? new URL('./galaxia.mjs', import.meta.url).href : s, c) });
 
 const { resumoDaConta } = await import('./claude-contas.js');
 const { bolinha } = await import('./claude-code.mjs');
-const { opcoesDaPergunta } = await import('./esteira-conversa.mjs');
-const { perguntaCurta } = await import('./tarefa-forma.mjs');
+const { linhaDeGasto, opcoesDaPergunta } = await import('./esteira-conversa.mjs');
+const { perguntaCurta, tokensDaTarefa } = await import('./tarefa-forma.mjs');
 const { marcosDaConversa } = await import('./chat-tarefas.mjs');
-const { comNotas, txPergunta } = await import('./idioma.mjs');
+const { comNotas, txDado, txPergunta } = await import('./idioma.mjs');
+const { dinheiro, listaEmTexto, paraEditar, tamanho } = await import('./numeros.mjs');
+const { mil, usd } = await import('./contexto.mjs');
+const { milhares, montarTrace, tempoCurto, tokensDaChamada } = await import('./trace.mjs');
+const { duracao } = await import('./passos.mjs');
+const { fraseViva } = await import('./bloco-trabalho.mjs');
+const { dolar } = await import('./modelos-ui.js');
 const { MANTER, DESFAZER, PERGUNTA_DESFAZER, PERGUNTA_DO_REPO } = await import('../../ops/esteira/esteira.mjs');
 const { PERGUNTA_CRIAR, PERGUNTA_JA_EXISTE, opcaoDeCriar } = await import('../../ops/esteira/repo-novo.mjs');
+
+test('números, dinheiro e tamanho saem no formato inglês em toda tela', () => {
+  assert.deepEqual([420, 8900, 36_400].map(tempoCurto), ['420 ms', '8.9s', '36s']);
+  assert.deepEqual([940, 12_440, 158_100, 1_234_567].map(milhares), ['940', '12.4k', '158k', '1.2M']);
+  assert.deepEqual([dinheiro(0.25), dinheiro(1234.5), usd(0.0042), dolar(0.0042)], ['US$ 0.25', 'US$ 1,234.50', 'US$ 0.0042', 'US$ 0.004']);
+  assert.deepEqual([tamanho(1_572_864), duracao(1500), paraEditar(2.5), mil(1500), mil(42_000)], ['1.5 MB', '1.5 s', '2.5', '1.5k', '42k']);
+  assert.equal(listaEmTexto(['Ana', 'Bia', 'Caio']), 'Ana, Bia, and Caio');
+  assert.deepEqual(tokensDaTarefa({ entrada: 1_300_000, cacheLido: 40_000, cacheEscrito: 0, saida: 0 }), { novos: '1.3M', relidos: '40k' });
+  assert.match(linhaDeGasto({ ms: 60_000, entrada: 1_300_000, cacheLido: 0, cacheEscrito: 0, saida: 0 }, { tecnico: true }), / · 1\.3M tokens/);
+  assert.equal(tokensDaChamada({ entrada: 40, cacheLido: 15_000, cacheEscrito: 200, saida: 12 }), '15.2k input (15k from cache), 12 output');
+});
+
+test('as datas da fila de propostas e da lista de conversas saem na ordem do inglês', async () => {
+  const { horaCurta } = await import('./equipe-lista.mjs');
+  assert.equal(horaCurta(new Date(2026, 11, 6, 9, 0), new Date(2026, 11, 25, 12, 0)), '12/06');
+  const { dataCurta, quando } = await import('../../ops/comum/fila-modelo.mjs');
+  assert.equal(dataCurta('2026-12-25'), '12/25/2026');
+  assert.match(quando('2026-12-25T15:00:00Z'), /^12\/25\/26, \d{1,2}:00\s[AP]M$/);
+});
+
+test('ferramenta que o painel não conhece: "Working", sem o nome dela, enquanto roda e no Trace', () => {
+  for (const detalhe of ['mcp__lojinha__empacotar_pedido · order 12', 'CarimbarNota']) {
+    assert.deepEqual(fraseViva([{ rotulo: 'Trabalhando', detalhe }]), { frase: 'Working…', detalhe: '' });
+    const [l] = montarTrace({ passos: [{ rotulo: 'Trabalhando', detalhe, ms: 900, ok: true, ini: 0 }] }).linhas;
+    assert.deepEqual([txDado(l.rotulo), l.detalhe], ['Working', '']);
+  }
+});
 
 test('contas do Claude: a conta com login diz "signed in"', () => {
   assert.equal(resumoDaConta({ nome: 'pessoal', estado: 'logado' }).estado, 'signed in');

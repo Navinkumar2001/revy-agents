@@ -4,6 +4,7 @@ import { tx } from './idioma.mjs';
 import { escapar as esc, PERSONAGENS } from './personagens.mjs';
 import { criarJanela } from './agente-janelas.mjs';
 import { pastilhaDaConta } from './agente-form.mjs';
+import { listaEmTexto } from './numeros.mjs';
 import { mostrarAviso } from './toast.mjs';
 import { emblema, figura, I, ocupar, pedir, pintarCores, svg } from './projetos-comum.mjs';
 
@@ -11,7 +12,6 @@ export const ROTA = '/api/projetos/acesso';
 export const personagem = (a) => (PERSONAGENS.includes(a?.personagem) ? a.personagem : 'revy');
 export const agenteVe = (a, slug) => Boolean(a.fixo) || a.modo === 'todos' || a.projetos.includes(slug);
 const CANAL = { telegram: 'Telegram', whatsapp: 'WhatsApp' };
-const nomes = (l) => new Intl.ListFormat(document.documentElement.lang || 'pt-BR').format(l);
 
 // `csrf()` devolve o token de agora; `aoGravar(dados)` recebe a lista que o servidor devolveu.
 export function janelasDeAcesso({ csrf, aoGravar, aoLer = () => {} }) {
@@ -87,7 +87,7 @@ export function janelasDeAcesso({ csrf, aoGravar, aoLer = () => {} }) {
   function corpoDoAgente() {
     const a = doAgente();
     if (!a) return `<p class="falha" role="alert">${esc(tx('Esse agente não existe mais.'))}</p>`;
-    const todos = a.fixo || modo(a) === 'todos', on = Object.keys(CANAL).filter((c) => a.canais?.[c]), onde = nomes(on.map((c) => CANAL[c]));
+    const todos = a.fixo || modo(a) === 'todos', on = Object.keys(CANAL).filter((c) => a.canais?.[c]), onde = listaEmTexto(on.map((c) => CANAL[c]));
     const n = J.dados.projetos.filter((p) => marcado(a, p.slug)).length;
     const frase = a.fixo === 'revy' ? tx`${a.nome} cuida da casa inteira e sempre vê todos.` : a.fixo ? tx`${a.nome} precisa da máquina inteira para trabalhar e sempre vê todos.`
       : !on.length ? tx('Se ligar o WhatsApp ou o Telegram, vale lá também.') : todos ? tx`Quem fala com ${a.nome} no ${onde} alcança todos os projetos.`
@@ -106,7 +106,7 @@ export function janelasDeAcesso({ csrf, aoGravar, aoLer = () => {} }) {
     if (!J.dados) return '';
     if (J.sair) return `<span class="aviso" role="alert">${esc(tx('Fechar sem salvar?'))}</span>${bt('ficar', tx('Continuar'))}${bt('fechar-mesmo', tx('Fechar'), 'risco')}`;
     if (J.confirma) {
-      const quem = nomes(J.confirma);
+      const quem = listaEmTexto(J.confirma);
       return `<span class="aviso" role="alert">${esc(J.confirma.length === 1 ? tx`${quem} está em Todos: projeto novo deixa de entrar sozinho.` : tx`${quem} estão em Todos: projeto novo deixa de entrar sozinho para eles.`)}</span>${bt('ficar', tx('Voltar'))}${bt('salvar', tx('Salvar'), 'cheio', ' data-sim')}`;
     }
     if (J.tipo === 'agente' && (!doAgente() || doAgente().fixo)) return '';

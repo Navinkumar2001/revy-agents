@@ -24,7 +24,7 @@ import { registrarAviso } from "../operacao/avisos.mjs";
 import { avisoDoAmbiente } from "../operacao/aviso-de-agente.mjs";
 import { CONTA_DA_PROSPECCAO } from "../prospeccao/config.mjs";
 import { fuso } from "../comum/fuso.mjs";
-import { noIdiomaDe, tx, txFrase } from "../comum/texto.mjs";
+import { locale, noIdiomaDe, tx, txFrase } from "../comum/texto.mjs";
 
 const MAX_NOME = 50;
 // Agente ocupado (o dono conversando com ele, outra execução da Prospecção, sem vaga de processo): tenta de novo em 2 min,
@@ -38,10 +38,10 @@ const nomeDe = (c) => {
   const n = String(c.nome || c.pedido || "Rotina").replace(/\s+/g, " ").trim();
   return n.length > MAX_NOME ? `${n.slice(0, MAX_NOME - 1)}…` : n;
 };
-const diaDe = (agora) => new Date(agora).toLocaleDateString("pt-BR", { timeZone: fuso(), day: "2-digit", month: "2-digit" });
+const diaDe = (agora) => new Date(agora).toLocaleDateString(locale(), { timeZone: fuso(), day: "2-digit", month: "2-digit" });
 
-/** "Rotina: Prospecção da manhã — 17/12" (dia em São Paulo). */
-export const tituloDaRotina = (c, agora) => `Rotina: ${nomeDe(c)} — ${diaDe(agora)}`;
+/** "Rotina: Prospecção da manhã — 17/12" (dia em São Paulo), no idioma de quem é a rotina: é o nome da conversa dela na lista. */
+export const tituloDaRotina = (c, agora) => noIdiomaDe(c.pessoa, () => tx`Rotina: ${nomeDe(c)} — ${diaDe(agora)}`);
 
 /** A primeira mensagem da conversa: o pedido da rotina, marcado como dela (o painel a desenha como "Rotina", não como do dono). */
 export const falaDaRotina = (c, agora) => ({ role: "user", texto: String(c.pedido ?? ""), rotina: { id: String(c.id), nome: nomeDe(c), titulo: tituloDaRotina(c, agora) }, quando: agora });

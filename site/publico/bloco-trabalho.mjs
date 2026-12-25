@@ -10,6 +10,7 @@ import { fraseDoPasso, passoNaLista } from './cartao.mjs';
 import { rotuloDaEtapa } from './esteira-conversa.mjs';
 import { resumirComando } from './resumo-comando.mjs';
 import { falhou } from './passos.mjs';
+import { detalheVisivel } from './preferencias.mjs';
 
 // Fala curta: uma linha só, até 160 letras (a mesma régua do balão curto do chat). Texto maior é o agente explicando: fica
 // como texto dentro do grupo.
@@ -78,12 +79,12 @@ export function passoDeGente(p) {
   return { ...q, rotulo: r.frase, detalhe: r.detalhe, comando: q.detalhe, ...(r.frase !== 'Rodando um comando' && { gente: true }) };
 }
 
-// A frase viva do topo do bloco e o detalhe dela (o arquivo, a busca, o resumo do comando), ao lado.
-export function fraseViva(passos, { parcial = '' } = {}) {
+// A frase viva do topo do bloco e o detalhe dela (o arquivo, a busca, o resumo do comando), ao lado. `tecnico`: a preferência da pessoa.
+export function fraseViva(passos, { parcial = '', tecnico } = {}) {
   const lista = (Array.isArray(passos) ? passos : []).filter((p) => p && !p.comentario && !p.reinicio);
   const rodando = lista.findLast((p) => ehFerramenta(p) && p.ok === undefined);
   if (rodando?.decisao) return { frase: tx('Esperando seu sim…'), detalhe: '' };
-  if (rodando && !rodando.modelo) { const p = passoDeGente(rodando); return { frase: `${txDado(p.comando ? p.rotulo : fraseDoPasso(p.rotulo))}…`, detalhe: typeof p.detalhe === 'string' ? p.detalhe : '', ...(p.gente && { gente: true }) }; }
+  if (rodando && !rodando.modelo) { const p = passoDeGente(rodando); return { frase: `${txDado(p.comando ? p.rotulo : fraseDoPasso(p.rotulo))}…`, detalhe: detalheVisivel(p, tecnico), ...(p.gente && { gente: true }) }; }
   if (String(parcial ?? '').trim()) return { frase: tx('Escrevendo a resposta…'), detalhe: '' };
   const ultimo = lista.findLast((p) => !p.divisor);
   if (ultimo?.texto && ehFala(ultimo.texto)) return { frase: `${semPonto(txDado(ultimo.texto))}…`, detalhe: '' };

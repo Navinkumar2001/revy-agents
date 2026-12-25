@@ -3,15 +3,16 @@
 // ops/claude-code/fluxo.mjs) juntados em passos.mjs: cada passo com `ini` (ms depois do começo do turno) e `ms`, as chamadas
 // ao modelo e o resumo. Número que o motor não mediu não aparece: nada aqui inventa tempo, token ou custo.
 import { tx } from './idioma.mjs';
+import { abreviado, decimal, dinheiro } from './numeros.mjs';
 import { decisaoDoPasso } from './passos.mjs';
+import { detalheVisivel, rotuloVisivel, tecnicoLigado } from './preferencias.mjs';
 
 const MAX_MODELOS = 100;
 const CAMPOS_USO = ['entrada', 'saida', 'cacheLido', 'cacheEscrito'];
 const naoNeg = (v) => (Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined);
 const so = (o, campos) => Object.fromEntries(campos.map((c) => [c, naoNeg(o?.[c])]).filter(([, v]) => v !== undefined));
-const decimal = (v, casas = 1) => v.toFixed(casas).replace('.', ',').replace(/,0+$/, '');
 
-// ---- formatos (pt-BR) ----
+// ---- formatos (os números no idioma da tela, numeros.mjs) ----
 // 420 ms, 8,9s, 36s, 2 min 5s, 1 h 3 min.
 export function tempoCurto(ms) {
   if (!Number.isFinite(ms) || ms < 0) return '';
@@ -26,11 +27,8 @@ export function tempoCurto(ms) {
 // 940, 55 mil, 158,1 mil, 1,2 mi.
 export function milhares(n) {
   if (!Number.isFinite(n) || n < 0) return '';
-  if (n < 1000) return String(Math.round(n));
-  if (n < 1e6) return `${decimal(n / 1000, n < 1e5 ? 1 : 0)} mil`;
-  return `${decimal(n / 1e6)} mi`;
+  return abreviado(n, n < 1e5 ? 1 : 0);
 }
-export const dinheiro = (v) => `US$ ${v.toFixed(2).replace('.', ',')}`;
 
 // ---- gravar e ler ----
 // Do estado ao vivo (passos.mjs) ao que vai no banco com a mensagem: as chamadas com `ini` relativo ao começo e o resumo.
@@ -85,8 +83,9 @@ const tipoDe = (p) => (ESPERA.test(p.rotulo) ? 'espera' : 'ferramenta');
 // `m`: a mensagem como o chat guarda ({ passos, trace, duracao, custo, aprovacoes }). O passo que o pedido de aprovação
 // segurou (passos.mjs, decisaoDoPasso) vira uma espera com o que aconteceu ("esperando seu sim", "recusado") no detalhe, não erro. Devolve null quando não há o que desenhar (nenhuma
 // ferramenta com tempo). `medido`: os inícios vieram do motor; sem eles os passos ficam em sequência, na ordem em que
-// rodaram, e a janela diz isso. `comModelo`: o motor mediu as chamadas ao modelo.
-export function montarTrace(m) {
+// rodaram, e a janela diz isso. `comModelo`: o motor mediu as chamadas ao modelo. `tecnico`: com os detalhes técnicos desligados
+// (o padrão) o nome cru da ferramenta não entra, nem na busca.
+export function montarTrace(m, { tecnico = tecnicoLigado() } = {}) {
   const tools = (Array.isArray(m?.passos) ? m.passos : []).filter(daTool).filter((p) => naoNeg(p.ms) !== undefined);
   const trace = traceValido(m?.trace) ?? {};
   // Turno sem ferramenta (só o modelo respondeu) também abre, desde que a chamada tenha sido medida.
@@ -100,8 +99,8 @@ export function montarTrace(m) {
     const ini = medido ? antes + naoNeg(p.ini) : fim;
     const ms = naoNeg(p.ms);
     fim = medido ? Math.max(fim, ini + ms) : ini + ms;
-    const decisao = decisaoDoPasso(p, m?.aprovacoes), detalhe = typeof p.detalhe === 'string' ? p.detalhe : '';
-    linhas.push({ id: `p${i}`, tipo: decisao ? 'espera' : tipoDe(p), rotulo: p.rotulo, detalhe: decisao ? [decisao.texto, detalhe].filter(Boolean).join(' · ') : detalhe, ini, ms, ok: p.ok !== false || Boolean(decisao), ...(decisao && { sim: decisao.estado }), ...(typeof p.saida === 'string' && p.saida.trim() && { saida: p.saida }) });
+    const decisao = decisaoDoPasso(p, m?.aprovacoes), detalhe = detalheVisivel(p, tecnico);
+    linhas.push({ id: `p${i}`, tipo: decisao ? 'espera' : tipoDe(p), rotulo: rotuloVisivel(p.rotulo, tecnico), detalhe: decisao ? [decisao.texto, detalhe].filter(Boolean).join(' · ') : detalhe, ini, ms, ok: p.ok !== false || Boolean(decisao), ...(decisao && { sim: decisao.estado }), ...(typeof p.saida === 'string' && p.saida.trim() && { saida: p.saida }) });
   }
   const modelos = medido ? chamadasDoTrace(trace, tools.length) : [];
   for (const [i, x] of modelos.entries()) {

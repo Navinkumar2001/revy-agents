@@ -181,6 +181,7 @@ test('liberar no painel: só com cinco aprovadas, grava o crons.json e o estado 
  assert.equal(cedo.status, 409); assert.match((await cedo.json()).erro, /4 de 5/);
  await gravar(5);
  assert.deepEqual(await oferta(), [EMAIL]);
+ assert.deepEqual((await (await fetch(url + '/api/estado', { headers: auth })).json()).crons.find(c => c.id === 'c1').liberarFrases, { [EMAIL]: 'mandar um e-mail pelo Gmail' });
  assert.equal((await (await post('/api/rotinas/liberar', { id: 'c1', tool: EMAIL })).json()).commit, 'ok');
  assert.deepEqual(sync.at(-1).apenas, [relativo.crons]);
  assert.deepEqual(JSON.parse(await readFile(arquivoCrons(raiz), 'utf8'))[0].liberadas, [EMAIL]);
@@ -196,7 +197,7 @@ test('ficha da rotina: pedido, destinos e ações só pela rota própria, com se
  assert.equal((await fetch(url + '/api/rotinas/nada', { headers: auth })).status, 404);
  const d = await (await fetch(url + '/api/rotinas/c1', { headers: auth })).json();
  assert.equal(d.pedido, 'manda o resumo do dia'); assert.deepEqual(d.enviaPara, ['bia']); assert.equal(d.versaoMudou, false);
- assert.deepEqual(d.acoes, [{ tool: EMAIL, sim: 'pede', aprovadas: 2, destinatarios: [] }, { tool: AGENDA, sim: 'nao', aprovadas: 0, destinatarios: [] }]);
+ assert.deepEqual(d.acoes, [{ tool: EMAIL, frase: 'mandar um e-mail pelo Gmail', sim: 'pede', aprovadas: 2, destinatarios: [] }, { tool: AGENDA, frase: 'criar o evento na agenda', sim: 'nao', aprovadas: 0, destinatarios: [] }]);
  const e = await (await fetch(url + '/api/estado', { headers: auth })).json();
  assert.equal(e.crons[0].quando, 'De segunda a sexta, às 08:00');
  assert.ok(!JSON.stringify(e).includes('resumo do dia'));

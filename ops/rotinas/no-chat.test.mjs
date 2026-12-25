@@ -59,6 +59,12 @@ test("título e primeira mensagem: o nome da rotina e o dia em SP; o pedido marc
   assert.deepEqual(falaDaRotina(CRON, T), { role: "user", texto: CRON.pedido, rotina: { id: CRON.id, nome: "Prospecção da manhã", titulo: "Rotina: Prospecção da manhã — 17/12" }, quando: T });
 });
 
+test("o título da conversa da rotina sai no idioma de quem é a rotina, com o dia na ordem dele", (t) => {
+  idiomaDeTeste(t, { instalacao: "pt", dono: "ana", perfis: { ana: "en" } });
+  assert.equal(tituloDaRotina({ ...CRON, pessoa: "ana" }, T), "Routine: Prospecção da manhã — 12/17");
+  assert.equal(tituloDaRotina({ ...CRON, pessoa: "rui" }, T), "Rotina: Prospecção da manhã — 17/12");
+});
+
 test("rodaNoPainel: só agente de Prospecção com o módulo ligado", (t) => {
   const r = raiz(t);
   assert.equal(rodaNoPainel(r, CRON), true);

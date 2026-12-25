@@ -49,8 +49,9 @@ const EN = {
   "uso: revy [subir | entrar [--codigo] | senha | backup | chave | registro <serviço> | terminal <ligar | desligar> | restaurar <arquivo.gbb> [--substituir]]": "usage: revy [subir (start) | entrar (sign in without a password) [--codigo (another code to create the account)] | senha (change password) | backup | chave (show the backup key) | registro <service> (show its log) | terminal <ligar | desligar> (turn the agents' shell on or off) | restaurar <file.gbb> [--substituir] (restore, replacing)]",
 };
 
-/** noIdioma(idioma, linha) com esta lista: o que não está nela sai como veio. O valor de um {0} também pode ser uma frase da lista. */
-export function criarNoIdioma(textos) {
+/** noIdioma(idioma, linha) com esta lista: o que não está nela sai como veio. O valor de um {0} também pode ser uma frase da lista;
+ * `valor` ajeita o que sobra dele (a ordem do dia, nos alertas). */
+export function criarNoIdioma(textos, valor = (v) => v) {
   const escapar = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const padroes = Object.keys(textos).filter((c) => c.includes("{0}")).sort((a, b) => b.length - a.length)
     .map((c) => [c, new RegExp(`^${c.split(/\{\d\}/).map(escapar).join("([\\s\\S]*?)")}$`)]);
@@ -62,7 +63,7 @@ export function criarNoIdioma(textos) {
     if (traduzidos.length && traduzidos.every((x, i) => x !== itens[i])) return traduzidos.join("; ");
     for (const [chave, regex] of padroes) {
       const m = regex.exec(linha);
-      if (m) return textos[chave].replace(/\{(\d)\}/g, (_, i) => noIdioma(idioma, m[Number(i) + 1]));
+      if (m) return textos[chave].replace(/\{(\d)\}/g, (_, i) => valor(noIdioma(idioma, m[Number(i) + 1])));
     }
     return linha;
   };

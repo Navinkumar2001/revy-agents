@@ -22,7 +22,7 @@ import { avisoDoAmbiente } from "../operacao/aviso-de-agente.mjs";
 import { linkDoCard } from "../esteira/avisos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { deslocamento, diaLocal, horaRepetida, instanteLocal, noFuso, fuso } from "../comum/fuso.mjs";
-import { noIdiomaDe, tx, txFrase } from "../comum/texto.mjs";
+import { locale, noIdiomaDe, tx, txFrase } from "../comum/texto.mjs";
 
 const JANELA_MAX_MS = 60 * 60 * 1000;
 const NAO_RODOU = "não rodou, o servidor estava parado";
@@ -239,7 +239,7 @@ function ultimaPerdida(c, desde, ate) {
   }
   return null;
 }
-const QUANDO_ERA = noFuso("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const quandoEra = (ms) => new Date(ms).toLocaleString(locale(), { timeZone: fuso(), day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 // O agente da rotina (campo opcional): sem ele, ou com "revy", a rotina é da Revy da pessoa. Só o dono tem agentes,
 // e o agente precisa estar em config/agentes.json. Devolve o id (ou undefined, para a Revy) ou lança 400.
@@ -462,7 +462,7 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
     anotar(c, NAO_RODOU);
   }
   if (perdidas.length) {
-    const quais = perdidas.map(({ c, vez }) => `"${c.nome || c.pedido.slice(0, 40)}" (${QUANDO_ERA.format(vez)})`).join(", ");
+    const quais = perdidas.map(({ c, vez }) => `"${c.nome || c.pedido.slice(0, 40)}" (${quandoEra(vez)})`).join(", ");
     registrarAviso(raiz, { tipo: "alerta", titulo: tx("Rotinas que não rodaram"), texto: tx`O servidor ficou parado na hora destas rotinas: ${quais}. Elas não rodam atrasadas. Se ainda precisar, peça na conversa.`, agora });
   }
   if (lista.length && typeof cadastrada !== "function") throw new Error("rodarDevidos: falta cadastrada(pessoa)");

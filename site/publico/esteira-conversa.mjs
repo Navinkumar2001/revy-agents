@@ -2,6 +2,7 @@
 // Tudo que vem do modelo passa por `escapar`; nada aqui monta HTML com texto cru.
 import { locale, tx, txHtml, txPergunta } from './idioma.mjs';
 import { nomeDoLogin } from './claude-code.mjs';
+import { abreviado } from './numeros.mjs';
 import { escapar } from './personagens.mjs';
 import { ICONE_SETA, tempoEmPalavras } from './passos-trilho.mjs';
 import { FUSO } from './fuso.mjs';
@@ -221,11 +222,7 @@ export function opcoesDeNivelHtml(atual, { enviando = false } = {}) {
 }
 const finito = (x) => Number.isFinite(x) && x >= 0;
 // "820 mil tokens", "1,3 mi tokens": compacto, para a linha técnica do card.
-const tokensCompactos = (n) => {
-  if (n < 1000) return `${n} ${n === 1 ? 'token' : 'tokens'}`;
-  if (n < 999_500) return tx`${Math.round(n / 1000)} mil tokens`;
-  return tx`${String(Math.round(n / 100_000) / 10).replace('.', ',')} mi tokens`;
-};
+const tokensCompactos = (n) => `${abreviado(n)} ${n === 1 ? 'token' : 'tokens'}`;
 // "Levou 24 min de trabalho." Com os detalhes técnicos ligados (preferência da pessoa): "Levou 24 min de trabalho · 1,3 mi
 // tokens · 85% cache." A soma dos quatro campos; sem dado, nada. Sem o modo técnico não há token na tela.
 export function linhaDeGasto(g, { tecnico = false } = {}) {
