@@ -405,8 +405,10 @@ const medir = () => {
     por(nome('linha de base'), base(vezes) - base(b)); if (quando && folha.clientWidth > 640) { por(nome('linha de base'), base(quando) - base(b)); por(nome('quando'), texto(quando).left - c.left); }
     if (onde === '.mo-falhas') por(nome('rosto na primeira linha'), meio(rosto) - linha1(b), 0);
     const p = l.querySelector('.mo-bt:not(.cheio)'), f = l.querySelector('.mo-bt.cheio');
-    if (p) { por(nome('passos'), caixa(p).left - c.left); por(nome('passos: largura'), caixa(p).width); }
-    if (f) { por(nome('resolve'), caixa(f).left - c.left); por(nome('resolve: largura'), caixa(f).width); por(nome('resolve até a margem'), c.right - caixa(f).right, 0); }
+    // Em par, cada um na coluna dele; sozinho, o botão encosta na borda como o par, sem buraco à direita.
+    if (p && f) { por(nome('passos'), caixa(p).left - c.left); por(nome('passos: largura'), caixa(p).width); por(nome('resolve'), caixa(f).left - c.left); por(nome('resolve: largura'), caixa(f).width); }
+    if (p ?? f) por(nome('botão até a borda'), c.right - caixa(f ?? p).right, 0);
+    if ((p ?? f) && !(p && f)) por(nome('sozinho'), caixa(p ?? f).left - c.left);
     if (folha.clientWidth > 640 && onde === '.mo-erros' && (p ?? f)) por(nome('botão no meio do rosto'), meio(p ?? f) - meio(rosto), 0);
   }
   for (const e of ver('.aj-estado i')) por('estado: ponto', caixa(e).right - caixa(e.closest('.aj-linha')).right, 0);
@@ -432,13 +434,13 @@ test('tudo alinhado: as bordas, a margem dos cartões, as colunas de Erros e as 
       for (const k of precisa) assert.ok(g[k]?.length > 1, `${onde} em ${largura}: nada mediu "${k}"`);
       return g.margem?.[0];
     };
-    const margens = [await conferir('geral', ['margem', 'linha do título', 'número: em', 'barra: fim', '.mo-falhas resolve', ...(largura >= 1280 ? ['coluna do meio', 'linha 1 da fileira', 'linha 4 da fileira'] : [])])];
+    const margens = [await conferir('geral', ['margem', 'linha do título', 'número: em', 'barra: fim', '.mo-falhas botão até a borda', ...(largura >= 1280 ? ['coluna do meio', 'linha 1 da fileira', 'linha 4 da fileira'] : [])])];
     await p.click('[data-periodo="30"]'); await p.waitForFunction(() => document.querySelectorAll('.mo-col').length === 30); await conferir('geral, 30 dias', ['gráfico: nada passa da margem']);
     // O cartão escolhido tem contorno grosso, e nada dentro dele anda; a frase de baixo cabe numa linha só.
     const altos = await p.locator('.mo-tile em').evaluateAll((l) => l.map((e) => e.getBoundingClientRect().height)); assert.deepEqual(altos, [20, 20, 20, 20], `${largura} ${idioma}`);
     for (const aba of ['erros', 'consumo', 'saude', 'atividade']) {
       await p.evaluate((a) => document.getElementById(`aba-${a}`).click(), aba); await pronta(p, aba);
-      margens.push(await conferir(aba, { erros: ['margem', '.mo-erros passos', '.mo-erros resolve', '.mo-erros vezes'], consumo: ['linha do título'] }[aba] ?? ['estado: ponto']));
+      margens.push(await conferir(aba, { erros: ['margem', '.mo-erros passos', '.mo-erros resolve', '.mo-erros sozinho', '.mo-erros botão até a borda', '.mo-erros vezes'], consumo: ['linha do título'] }[aba] ?? ['estado: ponto']));
     }
     assert.ok(Math.max(...margens) - Math.min(...margens) <= 0.5, `a mesma margem nas cinco abas: ${margens}`);
     await p.evaluate(() => document.getElementById('aba-erros').click()); await pronta(p, 'erros');
