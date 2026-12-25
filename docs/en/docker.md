@@ -14,7 +14,7 @@ docker compose up -d           # the first time builds the image: about 5 minute
 docker compose logs -f revy    # the address that opens the dashboard
 ```
 
-Open the address in the line `to sign in, open:` and connect a model in **Settings**. Your Claude account is enough for the chat and the
+Open the address in the line `to sign in, open:` and connect a model in **Setup**. Your Claude account is enough for the chat and the
 Developer; Telegram and routines need an OpenCode Go key, which also runs the chat. The Claude program is downloaded in the
 background on the first start, and the dashboard works meanwhile. If the connection drops halfway, it tries again by itself.
 
@@ -57,7 +57,7 @@ Agents cannot open the dashboard in the browser, so none of them can approve its
 
 ## The Developer agent
 
-In **Settings › GitHub**, click **Sign in to GitHub** and paste the code on the page that opens. With Claude connected too,
+In **Setup › GitHub**, click **Sign in to GitHub** and paste the code on the page that opens. With Claude connected too,
 the Developer downloads a repository, works on a separate copy and opens the PR from your account.
 
 Its code runs inside the container, with the reach described right below. The image has Node 24, Python 3 and git. It can read and edit a project in another language, but it can only
@@ -292,12 +292,15 @@ place. The first start after that takes a few extra minutes.
 
 ## The ready-made image
 
-It isn't published yet: it comes out when the repository opens, for regular PCs and for ARM (Apple silicon Macs, ARM VPSs).
-From then on, this line in `.env` replaces the minutes of building with a download of about 900 MB, and `atualizar.sh`
-downloads instead of building:
+There is no ready-made image to download: it contains Chrome, which
+[can't be redistributed](../../THIRD_PARTY_NOTICES.md#docker-image). That is why `docker compose up` builds the image on your
+computer, on a regular PC or on ARM (Apple silicon Macs, ARM VPSs).
+
+If you have several machines, you can build it once and keep it in a private registry of yours. This line in `.env` makes Compose and
+`atualizar.sh` download it from there instead of building:
 
 ```sh
-REVY_IMAGEM=ghcr.io/<repository owner>/revy:latest
+REVY_IMAGEM=<your registry>/revy:latest
 ```
 
 With it, updating on Windows is `git pull`, `docker compose pull` and `docker compose up -d`.

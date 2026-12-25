@@ -46,7 +46,8 @@
 - **Mais de uma pessoa.** Um dono e quantas pessoas você quiser, cada uma com uma área particular.
 - **Limite de gasto.** Chamadas por vez, e dinheiro por pessoa por dia.
 
-O painel e os agentes falam português e inglês.
+O painel e os agentes falam português e inglês. O app de computador abre no idioma do seu computador, o Docker começa em inglês, e
+cada pessoa troca o dela em **Ajustes**.
 
 ## A sua software factory
 
@@ -57,6 +58,7 @@ seu repositório:
 2. O **Designer** desenha a tela, quando tem uma, e o **Dev** escreve o código e os testes.
 3. O **Reviewer** lê a mudança e confere a segurança. O **QA** usa como uma pessoa usaria. O que falha volta para o Dev.
 4. A PR espera você. Quem decide o que vai para a main é você.
+5. Depois que entra na main, **Abrir o app** liga o resultado no seu computador, para você experimentar.
 
 <p align="center">
   <img src="docs/midia/software-factory.gif" alt="Quatro pedidos no chat, o plano para aprovar, o quadro com uma coluna por agente e a pull request pronta" width="900"><br>
@@ -75,7 +77,7 @@ no disco e um modelo:
 - uma **conta do Claude** (Pro ou Max) basta para o chat no painel e para o Desenvolvedor;
 - uma **chave do OpenCode Go** também basta para o chat, e é nela que rodam o Telegram e as rotinas.
 
-Com uma das duas já dá para começar. A Composio e o GitHub, os outros dois passos de Configurações, podem ficar para depois.
+Com uma das duas já dá para começar. A Composio e o GitHub, os outros dois passos da Configuração, podem ficar para depois.
 
 ```sh
 git clone https://github.com/gacherubini/revy-agents.git
@@ -88,7 +90,7 @@ docker compose logs -f revy    # o endereço que abre o painel. Ctrl+C sai do lo
 No PowerShell do Windows, troque a linha do `echo` por `Set-Content .env "REVY_IDIOMA=pt"`: o `>>` dele grava o arquivo num
 formato que o Docker não lê.
 
-Abra o endereço da linha `para entrar, abra:` e conecte o modelo em **Configurações**. No seu computador não há senha.
+Abra o endereço da linha `para entrar, abra:` e conecte o modelo em **Configuração**. No seu computador não há senha.
 
 ### Experimentar com dados inventados
 
@@ -142,8 +144,12 @@ agentes mandam para o modelo e para os apps que você conecta, está na [políti
 ## Aviso ao abrir o instalador
 
 Os instaladores ainda não são assinados. Por isso, na primeira vez, o Windows e o macOS avisam que não conhecem quem publicou.
-[Como abrir](INSTALAR.md). Quem monta os instaladores é o
+[Como abrir](INSTALAR.md#12-sem-terminal-o-app-revy-agents). Quem monta os instaladores é o
 [GitHub Actions](https://github.com/gacherubini/revy-agents/blob/main/.github/workflows/desktop-release.yml), a partir deste repo.
+
+## Contribuir
+
+Comece pelo [CONTRIBUTING.md](CONTRIBUTING.md), em inglês. Issues e PRs podem ser em português.
 
 ## Licença
 

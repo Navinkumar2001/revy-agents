@@ -46,7 +46,8 @@
 - **More than one person.** One owner and as many people as you want, each with a private area.
 - **A spending limit.** Calls per turn, and money per person per day.
 
-The dashboard and the agents speak English and Portuguese.
+The dashboard and the agents speak English and Portuguese. The desktop app follows your computer's language, Docker
+starts in English, and each person can change theirs in **Settings**.
 
 ## Your software factory
 
@@ -56,6 +57,7 @@ Ask for a feature the way you would ask a person. A team of agents takes it from
 2. The **Designer** draws the screen, when there is one, and the **Dev** writes the code and the tests.
 3. The **Reviewer** reads the change and checks its security. The **QA** uses it like a person would. What fails goes back to the Dev.
 4. The PR waits for you. You decide what goes to main.
+5. Once it is on main, **Open the app** starts the result on your computer, so you can try it.
 
 <p align="center">
   <img src="docs/midia/software-factory.gif" alt="Four requests in the chat, the plan to approve, the board with one column per agent and the finished pull request" width="900"><br>
@@ -73,7 +75,7 @@ a model:
 - a **Claude account** (Pro or Max) is enough for the chat in the dashboard and for the Developer;
 - an **OpenCode Go key** is enough for the chat too, and it is what Telegram and routines run on.
 
-Either one gets you started. Composio and GitHub, the other two steps in Settings, can wait.
+Either one gets you started. Composio and GitHub, the other two steps in Setup, can wait.
 
 ```sh
 git clone https://github.com/gacherubini/revy-agents.git
@@ -82,7 +84,7 @@ docker compose up -d           # the first time builds the image: about 5 minute
 docker compose logs -f revy    # the address that opens the dashboard. Ctrl+C leaves the log
 ```
 
-Open the address in the line `to sign in, open:` and connect the model in **Settings**. There is no password on your computer.
+Open the address in the line `to sign in, open:` and connect the model in **Setup**. There is no password on your computer.
 
 ### Try it with made-up data
 
@@ -136,7 +138,7 @@ Telegram / dashboard ──► gateway (OpenClaw) ──► agent ──► tool
 It is Node 24 with no build step, Postgres, OpenClaw and MCP, with plain HTML, CSS and JS in the dashboard. More in
 [docs/en/arquitetura.md](docs/en/arquitetura.md).
 
-The code, comments and commit history of concepts use Portuguese names, like `esteira` for pipeline. The
+The code and its comments use Portuguese names, like `esteira` for pipeline. The
 [glossary](docs/en/glossario.md) translates them.
 
 ## Security
@@ -159,7 +161,7 @@ the agents send to the model and to the apps you connect, is in the [privacy pol
 ## Installer warnings
 
 The installers aren't signed yet, so the first time you open one, Windows and macOS warn that they don't know the publisher.
-[How to open it](docs/en/install.md). They are built by
+[How to open it](docs/en/install.md#12-no-terminal-the-revy-agents-app). They are built by
 [GitHub Actions](https://github.com/gacherubini/revy-agents/blob/main/.github/workflows/desktop-release.yml) from this repository.
 
 ## Contributing
