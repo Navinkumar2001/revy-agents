@@ -79,8 +79,8 @@ export function lugarNaFila(fila, numero, para) {
 }
 
 // ---- O popup ----
-const NOME_DA_ETAPA = { grill: tx('Entender'), produto: tx('Plano'), design: tx('Tela'), dev: tx('Código'), review: tx('Revisão'), seguranca: tx('Segurança'), qa: tx('Testes'), pr: 'PR' };
-const PAPEL_DA_ETAPA = { grill: 'pm', produto: 'pm', design: 'designer', dev: 'dev', review: 'reviewer', seguranca: 'seguranca', qa: 'qa' };
+export const NOME_DA_ETAPA = { grill: tx('Entender'), produto: tx('Plano'), design: tx('Tela'), dev: tx('Código'), review: tx('Revisão'), seguranca: tx('Segurança'), qa: tx('Testes'), pr: 'PR' };
+export const PAPEL_DA_ETAPA = { grill: 'pm', produto: 'pm', design: 'designer', dev: 'dev', review: 'reviewer', seguranca: 'seguranca', qa: 'qa' };
 // Em que etapas a tarefa está, pelos papéis que a tela mostra nela: o anel da trilha fica sempre em quem o cartão e o alto do popup dizem.
 // Esperando a aprovação ou parado nela, é a última do PM. Na fila e pronta, em nenhuma.
 function daVez(c, lista) {

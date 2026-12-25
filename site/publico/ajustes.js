@@ -1,6 +1,6 @@
-// Ajustes: as abas vivem no endereço (#geral, #avisos, #monitor/saude). Cada aba lê o que precisa quando abre e mostra
-// só o que funciona; o que não existe nesta instalação não aparece. Quem não é dono vê Geral e Notificações, e o
-// servidor recusa o resto de qualquer jeito.
+// Ajustes: as abas vivem no endereço (#geral, #notificacoes). Cada aba lê o que precisa quando abre e mostra só o que
+// funciona; o que não existe nesta instalação não aparece. Quem não é dono vê Geral e Notificações, e o servidor recusa o
+// resto de qualquer jeito. O Monitor saiu daqui para a página dele: o endereço antigo (#monitor/saude) leva lá.
 import { idioma, recarregarNoIdioma, tx } from './idioma.mjs';
 import { cidadeDe, fusoDoAparelho, listaDeFusos } from './fuso.mjs';
 import { mostrarAviso } from '/toast.mjs';
@@ -16,10 +16,18 @@ const $ = (id) => document.getElementById(id);
 const ABAS = [
   ['geral', tx('Geral'), 'ajustes', 'azul', false], ['notificacoes', tx('Notificações'), 'sino', 'laranja', false],
   ['modelos', tx('Modelos'), 'modelo', 'roxo', true], ['agentes', tx('Agentes'), 'agentes', 'coral', true],
-  ['skills', tx('Skills'), 'skill', 'verde', true], ['monitor', tx('Monitor'), 'pulso', 'ciano', true],
+  ['skills', tx('Skills'), 'skill', 'verde', true],
   ['atualizacoes', tx('Atualizações'), 'volta', 'amarelo', true],
 ];
-const S = { dados: null, perfil: null, sub: 'consumo' };
+const S = { dados: null, perfil: null };
+// #monitor, #monitor/consumo, #monitor/saude, #monitor/erros e #monitor/atividade: link guardado de antes da mudança.
+const ABAS_DO_MONITOR = ['consumo', 'saude', 'erros', 'atividade'];
+function foiParaOMonitor() {
+  const [aba, sub] = location.hash.slice(1).split('/');
+  if (aba !== 'monitor') return false;
+  location.replace(ABAS_DO_MONITOR.includes(sub) ? `/monitor?aba=${sub}` : '/monitor');
+  return true;
+}
 const vazio = (t) => `<p class="aj-vazio">${t}</p>`;
 const dizer = (e) => mostrarAviso(e.message, { ms: 8000 });
 const abas = () => ABAS.filter(([id, , , , soDono]) => (!soDono || S.dados.dono));
@@ -152,17 +160,11 @@ function atualizacoes(lugar) {
   lugar.innerHTML = cartao(linha(selo('volta', 'amarelo'), tx('Versão do painel'), tx`Você está usando a ${S.dados.versao}. Quando sai uma nova, o Revy Agents avisa.`, botao('versao', tx('Procurar versão nova'))));
 }
 
-async function monitor(lugar) {
-  const { montarMonitor } = await import('/ajustes-monitor.mjs');
-  await montarMonitor(lugar, { sub: S.sub, aoMudarSub: (s) => { S.sub = s; history.replaceState(null, '', `#monitor/${s}`); } });
-}
-
-const PAINEIS = { geral, notificacoes: avisos, modelos, agentes, skills, monitor, atualizacoes };
+const PAINEIS = { geral, notificacoes: avisos, modelos, agentes, skills, atualizacoes };
 let vez = 0;
 function pintar() {
-  const [pedida, sub] = location.hash.slice(1).split('/');
-  const lista = abas(), aba = lista.some(([id]) => id === pedida) ? pedida : lista[0][0];
-  if (sub) S.sub = sub;
+  if (foiParaOMonitor()) return;
+  const pedida = location.hash.slice(1), lista = abas(), aba = lista.some(([id]) => id === pedida) ? pedida : lista[0][0];
   $('aj-abas').innerHTML = lista.map(([id, nome, icone, tom]) => `<a href="#${id}"${id === aba ? ' aria-current="page"' : ''}>${selo(icone, tom)}<span>${nome}</span></a>`).join('');
   const atual = $('aj-abas').querySelector('[aria-current]'), nav = $('aj-abas');
   if (nav.scrollWidth > nav.clientWidth) nav.scrollLeft = atual.offsetLeft - nav.offsetLeft - 48;
@@ -193,7 +195,7 @@ $('aj-painel').addEventListener('change', async (e) => {
   }
 });
 $('aj-painel').addEventListener('click', async (e) => {
-  const b = e.target.closest('[data-a]'); if (!b || b.closest('.aj-folha:is([data-aba="monitor"],[data-aba="skills"])')) return;
+  const b = e.target.closest('[data-a]'); if (!b || b.closest('.aj-folha[data-aba="skills"]')) return;
   const a = b.dataset.a, ligada = b.getAttribute('aria-checked') === 'true';
   if (a === 'sons') { definirSons(!ligada); b.setAttribute('aria-checked', String(sonsLigados())); if (sonsLigados()) exemplo(); }
   else if (a === 'silencio') { await gravarSilencio({ ligado: !ligada }); $('aj-silencio')?.querySelector('[data-a="silencio"]').focus(); }
@@ -218,6 +220,7 @@ $('aj-painel').addEventListener('click', async (e) => {
 });
 
 addEventListener('hashchange', pintar);
+foiParaOMonitor();
 try {
   [S.dados, S.perfil] = await Promise.all([ler('/api/ajustes'), ler('/api/perfil')]);
   definirTecnico(S.perfil.tecnico === true);

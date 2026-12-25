@@ -43,8 +43,9 @@ const soDono = document.getElementById('so-dono');
 
 // ---- catálogo ----
 const MAIS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
-let catalogo = null, termo = '', composioLigada = null, escolhida = POPULARES; // escolhida: a pílula de categoria
+let catalogo = null, termo = new URLSearchParams(location.search).get('app')?.slice(0, 40) ?? '', composioLigada = null, escolhida = POPULARES; // escolhida: a pílula de categoria
 const caixa = document.getElementById('catalogo'), pilulas = document.getElementById('pilulas'), avisoCat = document.getElementById('catalogo-aviso'), filtro = document.getElementById('filtro');
+filtro.value = termo; // /conexoes?app=github (o "Reconectar" do Monitor) abre com o app já na busca
 const dialogo = document.getElementById('ligar');
 const ligar = criarLigarApp({ api, aoLigar: () => atualizar(), embutido: true, aoFechar: () => dialogo.close() });
 dialogo.append(ligar);

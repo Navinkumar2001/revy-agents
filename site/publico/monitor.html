@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Monitor · Revy Agents</title>
+<script src="/tema.js"></script>
+<script type="module" src="/atualizar.mjs"></script>
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/icone-apple.png">
+<link rel="stylesheet" href="/casca.css">
+<link rel="stylesheet" href="/agente.css">
+<link rel="stylesheet" href="/marcas.css">
+<link rel="stylesheet" href="/ajustes.css">
+<link rel="stylesheet" href="/monitor.css">
+<script type="module" src="/monitor.js"></script>
+</head>
+<body class="editor-page aj-pagina mo-pagina">
+<!--trilho-->
+<main class="aj mo">
+<div class="aj-miolo">
+<header class="aj-cabeca"><h1>Monitor</h1></header>
+<div class="mo-barra">
+<div class="mo-abas" id="mo-abas" role="tablist" aria-label="Partes do Monitor">
+<button type="button" role="tab" id="aba-geral" aria-controls="mo-geral" data-aba="geral">Visão geral</button>
+<button type="button" role="tab" id="aba-erros" aria-controls="mo-erros" data-aba="erros">Erros</button>
+<button type="button" role="tab" id="aba-consumo" aria-controls="mo-estado" data-aba="consumo">Consumo</button>
+<button type="button" role="tab" id="aba-saude" aria-controls="mo-estado" data-aba="saude">Saúde</button>
+<button type="button" role="tab" id="aba-atividade" aria-controls="mo-estado" data-aba="atividade">Atividade</button>
+</div>
+<div class="mo-filtros" id="mo-filtros" hidden>
+<div class="mo-periodo" id="mo-periodo" role="group" aria-label="Período"><button type="button" data-periodo="1">Hoje</button><button type="button" data-periodo="7">7 dias</button><button type="button" data-periodo="30">30 dias</button></div>
+<select class="aj-escolha" id="mo-agente" aria-label="Agente"><option value="">Todos os agentes</option></select>
+</div>
+</div>
+<div class="mo-folha" id="mo-ossos" aria-hidden="true"><span class="osso mo-osso-frase"></span><div class="mo-quatro"><span class="osso"></span><span class="osso"></span><span class="osso"></span><span class="osso"></span></div><span class="osso mo-osso-grafico"></span></div>
+<div class="mo-folha" id="mo-falha" role="alert" hidden></div>
+<div class="mo-folha" id="mo-geral" role="tabpanel" hidden></div>
+<div class="mo-folha" id="mo-erros" role="tabpanel" hidden></div>
+<div class="mo-folha" id="mo-estado" role="tabpanel" hidden></div>
+</div>
+</main>
+<div id="avisos" role="status" aria-live="polite"></div>
+</body>
+</html>

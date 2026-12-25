@@ -25,6 +25,12 @@ export const LEITURAS_CEDO = {
   '/projetos': () => ['/api/projetos', '/api/skills/lista'],
   '/pessoas': () => ['/api/pessoas', '/api/estado'],
   '/rotinas': () => ['/api/rotinas'],
+  // Só a abertura sem filtro: com filtro no endereço a página monta a leitura dela.
+  '/monitor': (q) => {
+    const aba = q.get('aba') ?? '';
+    if (['consumo', 'saude', 'atividade'].includes(aba)) return ['/api/estado'];
+    return !q.size ? ['/api/monitor?periodo=7'] : q.size === 1 && aba === 'erros' ? ['/api/monitor/erros?periodo=7'] : [];
+  },
   '/configuracoes': () => ['/api/configuracoes'],
   '/agentes/novo': () => ['/api/agentes/opcoes'],
   '/vps': () => ['/api/tela/estado'],
