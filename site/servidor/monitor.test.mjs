@@ -225,6 +225,10 @@ test('em inglês só a frase do erro é traduzida: o motivo é código, e o tít
   const turno = await ana(`/api/monitor/turno?id=${id}`);
   assert.deepEqual([turno.motivo, turno.titulo, turno.erro], ['modelo', 'Texto inválido.', "The agent couldn't reply. Try again."]);
   assert.equal((await ana('/api/monitor')).falhas[0].motivo, 'modelo');
+  // As frases que quem grava usa quando a falha não tem uma própria (ops/observabilidade/turnos.mjs).
+  const frases = ['O modelo chegou ao limite de uso.', 'O modelo recusou o acesso.', 'O modelo não conseguiu responder.', 'O modelo demorou demais.', 'A conexão com o modelo caiu.', 'O limite de gasto do dia acabou.', 'O agente não conseguiu responder.'];
+  await gravarTurnos(banco, frases.map((erro) => falhou('2026-12-22T13:00:00Z', { erro })));
+  assert.deepEqual((await ana('/api/monitor/erros?fonte=resposta')).itens.filter((i) => frases.includes(i.erro)), []);
   for (const q of ['?periodo=3', '?dia=x', '/erros?fonte=x', '/turno?id=x', `/turno?id=${id + 1}`]) assert.doesNotMatch((await ana.pegar(`/api/monitor${q}`)).corpo.erro, /[ãçíáéó]|inválid/, q);
   const semBancoEn = await (await subir(t, { banco: SEM })).entrar('ana', 'en');
   assert.match((await semBancoEn.pegar('/api/monitor')).corpo.erro, /database/);
