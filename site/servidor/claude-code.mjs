@@ -101,7 +101,7 @@ const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 // empurraria na branch padrão sem PR nem confirmação.
 export const DO_CARD = 'Essa conversa é de um card da esteira; fale pelo card.';
 // Login vencido, na frase do seletor do painel (site/publico/claude-code.mjs): quem lê está no painel, não no terminal.
-const SEM_LOGIN = 'O Claude ainda não está ligado. Entre na sua conta em Configurações, passo Claude.';
+const SEM_LOGIN = 'O Claude ainda não está ligado. Entre na sua conta em Configuração, passo Claude.';
 const LOGIN_EXPIROU = 'O login do Claude expirou. Entre de novo em Ajustes, Modelos.';
 const CHAVE_RECUSADA = 'O OpenCode recusou a chave (OPENCODE_API_KEY). Confira a assinatura do OpenCode Go e a chave no .env da VPS.';
 // Erro com frase de produto (falhaDoClaude, a falta da chave, o login): `paraODono` diz que a frase pode ir ao aviso mesmo

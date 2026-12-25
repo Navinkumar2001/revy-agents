@@ -57,10 +57,10 @@ O `npm install` no Mac recusa o `@embedded-postgres/windows-x64` (`os: win32`): 
 - Na primeira vez que abre o painel, ele mostra a tela das três saídas (`/entrar/comecar`): Continuar com Google, Criar conta ou "Agora
   não" (`#agora-nao`). Respondida, não volta; as aberturas seguintes caem direto no painel. Quem automatiza a primeira abertura
   clica em "Agora não" (em inglês, "Not now").
-- Depois o app abre as Configurações do painel (`/configuracoes`, o mesmo assistente da VPS) para conectar as contas **da própria pessoa**: chave do OpenCode Go ou da DeepSeek, o login do Claude dela (aqui o navegador
+- Depois o app abre a Configuração do painel (`/configuracoes`, o mesmo assistente da VPS) para conectar as contas **da própria pessoa**: chave do OpenCode Go ou da DeepSeek, o login do Claude dela (aqui o navegador
   alcança o CLI e o login termina sem código), a Composio dela e o GitHub. O GitHub CLI e o navegador dos testes, que só o
   app baixa, ficam na tela Preparar o Desenvolvedor, aberta por um botão do passo GitHub ou pelo ícone. Nenhuma chave vem
-  embutida no app. O ícone tem "Configurações…" para voltar ao assistente.
+  embutida no app. O ícone tem "Configuração…" para voltar ao assistente.
 - O workspace é um repositório git local, sem remoto. Os passos são os do instalador por terminal (`ops/operacao/instalar-workspace.mjs`).
 - Dentro do app (`resources/`): o motor com o `node_modules` de produção, o MinGit (git e bash), os binários do Postgres, o npm
   e `openclaw/`: o OpenClaw da versão de `package.json → brain.openclaw` do motor já instalado, num arquivo só

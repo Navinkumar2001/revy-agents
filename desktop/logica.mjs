@@ -26,8 +26,8 @@ export function enderecoInicial(origem) {
   return `${origem}/conversa`;
 }
 
-// As Configurações do painel (o assistente de um passo por vez): a primeira tela depois que o modo local liga, e o
-// "Configurações…" do ícone. `passo` abre direto num passo (#github).
+// A Configuração do painel (o assistente de um passo por vez): a primeira tela depois que o modo local liga, e o
+// "Configuração…" do ícone. `passo` abre direto num passo (#github).
 export function enderecoDasConfiguracoes(origem, passo = "") {
   return `${origem}/configuracoes${/^[a-z]+$/.test(passo) ? `#${passo}` : ""}`;
 }

@@ -51,13 +51,13 @@ export const ehCredencialDeModelo = (nome) => NOMES_DE_CREDENCIAL.some((v) => no
 export const CHAVES_MODELO = Object.fromEntries(Object.entries(CREDENCIAIS).map(([provedor, [variavel]]) => [provedor, variavel]));
 // Modelo padrão pelo que está conectado: um por provedor, nessa ordem.
 export const PREFERENCIA = ['opencode-go/deepseek-v4.1-flash', 'deepseek/deepseek-flash', 'anthropic/claude-sonnet-5-5'];
-// O aviso vai a quem usa o painel: aponta o passo de Configurações (o botão Conectar do chat abre o passo), nunca o terminal.
-export const CONECTE_UM_MODELO = 'Conecte um modelo no passo OpenCode ou no passo Claude de Configurações.';
+// O aviso vai a quem usa o painel: aponta o passo da Configuração (o botão Conectar do chat abre o passo), nunca o terminal.
+export const CONECTE_UM_MODELO = 'Conecte um modelo no passo OpenCode ou no passo Claude da Configuração.';
 // No app de desktop (modo B) a chave entra pela tela de conectar contas do próprio app. O painel pode estar aberto no
 // celular: a frase não diz onde fica o ícone.
 export const CONECTE_PELO_APP = 'Conecte um modelo no app do Revy Agents, no computador: abra o menu dele e escolha “Conectar contas”.';
 // Com o Claude Code logado o dono já tem um modelo (o Claude): o que falta é só a chave do gateway, para o que roda nele.
-export const FALTA_CHAVE_DO_GATEWAY = 'Falta a chave do OpenCode para isto. Conecte no passo OpenCode de Configurações.';
+export const FALTA_CHAVE_DO_GATEWAY = 'Falta a chave do OpenCode para isto. Conecte no passo OpenCode da Configuração.';
 export const FALTA_CHAVE_PELO_APP = 'Falta a chave do OpenCode para isto. Conecte no app do Revy Agents, no computador: menu dele › “Conectar contas”.';
 // `claudeCode`: o Claude Code está logado (o turno que pediu o gateway não é o do Claude).
 export const conecteUmModelo = (env = process.env, { claudeCode = false } = {}) => {
@@ -148,10 +148,10 @@ export const opcoesDaConversa = (env = process.env, precos = {}, { claudeCode = 
 // daqui. O tipo do agente só decide por qual motor cada nome roda (o comum usa o gateway para DeepSeek e Ember; quem só roda no
 // Claude Code, o Desenvolvedor e a Prospecção, usa o Claude Code para os três) e qual vem marcado. A tela não vê motor nenhum.
 // Cada modelo vem com `disponivel` e, quando não roda, o `aviso` do que falta; a tela só deixa escolher o que roda.
-export const AVISO_SEM_CHAVE_DEEPSEEK = 'Falta a chave. Conecte no passo OpenCode de Configurações.';
+export const AVISO_SEM_CHAVE_DEEPSEEK = 'Falta a chave. Conecte no passo OpenCode da Configuração.';
 // DeepSeek e Ember sem a chave: o mesmo aviso nos dois, que a tela mostra uma vez só, embaixo deles (seletor-modelo.mjs).
-export const AVISO_SEM_CHAVE_DOS_DOIS = 'DeepSeek e Ember usam a mesma chave. Conecte no passo OpenCode de Configurações.';
-export const AVISO_SEM_CLAUDE = 'Falta entrar no Claude. Conecte no passo Claude de Configurações.';
+export const AVISO_SEM_CHAVE_DOS_DOIS = 'DeepSeek e Ember usam a mesma chave. Conecte no passo OpenCode da Configuração.';
+export const AVISO_SEM_CLAUDE = 'Falta entrar no Claude. Conecte no passo Claude da Configuração.';
 export const TIPOS_SO_CLAUDE_CODE = Object.freeze(['desenvolvedor', 'prospeccao']);
 const DO_CLAUDE_CODE = [CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, CLAUDE_CODE];
 // O que vem marcado numa conversa nova de quem só roda no Claude Code: o Desenvolvedor abre o card no Claude (o padrão da

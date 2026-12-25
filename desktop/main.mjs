@@ -542,7 +542,7 @@ function montarMenu() {
     { label: "Recarregar", click: () => { mostrar(); janela.webContents.reloadIgnoringCache(); } },
     ...(lerConfig().modo === "local" && temModoLocal(process.platform)
       ? [
-          { label: "Configurações…", click: () => { mostrar(); if (lerConfig().endereco) janela.loadURL(enderecoDasConfiguracoes(lerConfig().endereco)); } },
+          { label: "Configuração…", click: () => { mostrar(); if (lerConfig().endereco) janela.loadURL(enderecoDasConfiguracoes(lerConfig().endereco)); } },
           { label: "Abrir no navegador", click: () => abrirNoNavegador() },
           { label: "Abrir a pasta da Revy", click: () => shell.openPath(lerConfig().workspace) },
           { label: "Acesso completo…", type: "checkbox", checked: modoLocal().acessoCompleto(lerConfig().workspace), click: () => trocarAcesso() },

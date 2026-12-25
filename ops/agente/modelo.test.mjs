@@ -211,7 +211,7 @@ test('seletorDoTipo: todo tipo traz DeepSeek, Ember e Claude, nessa ordem, sem n
     const { modelos } = seletorDoTipo(tipo, { env, claudeCode });
     assert.deepEqual(modelos.map((m) => m.nome), ['DeepSeek', 'Ember', 'Claude'], `${tipo} ${JSON.stringify(env)}`);
     assert.doesNotMatch(JSON.stringify(modelos.map(({ nome }) => nome)), /claude code|openclaw|opencode|gateway/i);
-    // O aviso pode citar o OpenCode: é o nome do passo de Configurações onde a chave se liga.
+    // O aviso pode citar o OpenCode: é o nome do passo da Configuração onde a chave se liga.
     assert.doesNotMatch(JSON.stringify(modelos.map(({ aviso }) => aviso)), /claude code|openclaw|gateway/i);
     for (const m of modelos) {
       assert.equal(m.disponivel, !m.aviso, `${tipo} ${m.nome}: só quem não roda tem aviso`);

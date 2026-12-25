@@ -10,7 +10,7 @@ const EN = {
   "demo: a Duarte Contabilidade está pronta": "demo: Duarte Accounting is ready",
   "Claude: baixando (só na primeira vez); o resto já funciona": "Claude: downloading (first time only); everything else already works",
   "Claude: o download não terminou; tento de novo sozinho em {0}. Se continuar, confira a internet e se há 1 GB livre no disco ({1})": "Claude: the download didn't finish; I'll try again by myself in {0}. If it keeps happening, check your internet and that the disk has 1 GB free ({1})",
-  "Claude: pronto; entre na sua conta em Configurações": "Claude: ready; sign in to your account in Settings",
+  "Claude: pronto; entre na sua conta em Configuração": "Claude: ready; sign in to your account in Setup",
   "parando": "stopping",
   "o painel não respondeu; veja: {0}": "the dashboard didn't answer; see: {0}",
   "painel: {0}": "dashboard: {0}",

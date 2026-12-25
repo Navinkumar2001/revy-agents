@@ -94,7 +94,7 @@
     "Abrindo o painel": "Opening the dashboard",
     // menus
     "Recarregar": "Reload",
-    "Configurações…": "Settings…",
+    "Configuração…": "Setup…",
     "Abrir no navegador": "Open in browser",
     "Abrir a pasta da Revy": "Open the Revy folder",
     "Acesso completo…": "Full access…",

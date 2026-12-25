@@ -89,11 +89,11 @@ test('no app de desktop a dica de login aponta para o menu do app, não para a V
   assert.match((await estadoDoClaude({ executar: fora, ambiente: {} })).dica, /VPS/);
 });
 
-test('no Docker as dicas apontam para Configurações e para a próxima subida, não para a VPS', async () => {
+test('no Docker as dicas apontam para a Configuração e para a próxima subida, não para a VPS', async () => {
   const ambiente = { BRAIN_SUPERVISOR: 'docker' };
   const expirou = await estadoDoClaude({ ambiente, executar: async () => ({ status: 1, stdout: '{"loggedIn":false}' }) });
   const ausente = await estadoDoClaude({ ambiente, executar: async () => { throw Object.assign(new Error('x'), { code: 'ENOENT' }); } });
-  assert.match(expirou.dica, /Configurações/);
+  assert.match(expirou.dica, /Configuração/);
   assert.match(ausente.dica, /docker compose restart revy/);
   for (const r of [expirou, ausente]) assert.doesNotMatch(r.dica, /VPS/);
 });

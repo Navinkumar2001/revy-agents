@@ -51,7 +51,7 @@ export function fraseDaFalhaDefinitiva(texto, ref, env = process.env) {
   if (!tipo) return null;
   const nome = nomeDoModelo(ref, env);
   if (tipo === 'fora') return `O ${nome} saiu do ar. Escolha outro no seletor.`;
-  if (tipo === 'acesso') return `O ${nome} recusou o acesso. Confira a conexão em Configurações ou escolha outro no seletor.`;
+  if (tipo === 'acesso') return `O ${nome} recusou o acesso. Confira a conexão em Configuração ou escolha outro no seletor.`;
   return `O ${nome} recusou o pedido. Tente de novo ou escolha outro no seletor.`;
 }
 
