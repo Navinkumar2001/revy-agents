@@ -10,6 +10,7 @@ import { PREAMBULO, casa, descreverHorario, devidos, eDeUmaVez, execucoesDoDia, 
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
 import { lerAvisos } from "../operacao/avisos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { turnosEmMemoria, usarTurnos } from "../observabilidade/turnos.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "crons.mjs");
 const ERRO = /horário inválido: use os 5 campos do cron, por exemplo "0 8 \* \* 1-5"/;
@@ -184,7 +185,8 @@ test("rodarDevidos: sem enviar registra não entregue e o log não tem o texto",
 });
 
 test("rodarDevidos: cron que lança não impede os outros e vai para o log", async () => {
-  const r = repo();
+  const r = repo(), turnos = turnosEmMemoria();
+  usarTurnos(r, turnos);
   gravar(r, [cron({ id: "ruim" }), cron({ id: "bom", pessoa: "bia" })]);
   await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
   const envios = [];
@@ -201,6 +203,8 @@ test("rodarDevidos: cron que lança não impede os outros e vai para o log", asy
   assert.equal(res.falhas[0].id, "ruim");
   assert.match(res.falhas[0].erro, /gateway caiu/);
   assert.ok(log(r).some((l) => l.id === "ruim" && /consulta ao gateway falhou/.test(l.erro)));
+  // O plugin não viu nada: a linha da tela Monitor sai daqui.
+  assert.deepEqual(turnos.linhas.map((l) => [l.canal, l.rotina, l.pessoa, l.resultado]), [["rotina", "ruim", "ana", "falhou"]]);
 });
 
 test("rodarDevidos: enviar que lança vira falha e linha com erro", async () => {

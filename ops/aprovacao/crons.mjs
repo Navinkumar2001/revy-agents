@@ -543,6 +543,7 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
       // Tempo esgotado não é gateway fora do ar: o dono lê no painel o que de fato aconteceu.
       const causa = /^passou do tempo/.test(err?.message ?? "") ? "passou do tempo e foi cortada" : "consulta ao gateway falhou";
       registrar({ id: c.id, pessoa: c.pessoa, erro: causa });
+      await rotinaSemGateway({ raiz, pessoa: c.pessoa, agente, sessao, desde: comecou, rotina: c.id, erro: err?.message });
       falhas.push({ id: c.id, erro: err.message, causa });
       anotar(c, causa);
     }
@@ -557,6 +558,9 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
   anotarEstado(adiados);
   return { rodados, falhas, adiados: adiados.length };
 }
+
+// A rotina que o gateway não chegou a abrir também tem linha na tela Monitor. Carregado só aqui: o módulo de lá importa quem importa este.
+export const rotinaSemGateway = (dados) => import("../observabilidade/turnos-do-gateway.mjs").then((m) => m.registrarSemGateway(dados)).catch(() => false);
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
