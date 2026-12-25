@@ -475,9 +475,9 @@ test('Espera: cada tela mostra o esqueleto, ocupada, até os dados chegarem; dep
     ['/perfil', '/api/perfil', '#p-nome'],
   ];
   // O esqueleto é da primeira visita: com a leitura guardada (pegar-rapido.mjs) a tela abre já com os dados.
-  // Sai da tela antes de limpar: a barra da tela anterior ainda podia guardar o /api/perfil depois da limpeza, e o Meu perfil abria pronto.
-  const cdp = await p.context().newCDPSession(p);
-  const esquecer = async () => { await p.goto('about:blank'); await cdp.send('Storage.clearDataForOrigin', { origin: url, storageTypes: 'cache_storage' }); };
+  // Limpa de uma imagem do painel, sem script: a barra da tela anterior ainda podia guardar o /api/perfil depois da limpeza, e o Meu
+  // perfil abria pronto. Limpar por fora (Storage.clearDataForOrigin) prende o service worker, e a tela seguinte não abre.
+  const esquecer = async () => { await p.goto(url + '/icone-192.png'); await p.evaluate(async () => { for (const k of await caches.keys()) await caches.delete(k); }); };
   for (const [caminho, dados, pronto, osso = '.carrega[aria-busy=true] > .osso-tela'] of TELAS) {
     await esquecer();
     const { segura, soltar } = segurar(), pega = (u) => u.pathname === dados;
