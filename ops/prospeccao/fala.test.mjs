@@ -16,6 +16,12 @@ test("fala: bloco de opções sem as de aprovar; sobrando uma só, fica a pergun
   assert.equal(b.texto, `Pronto.\n\nComo seguimos?\n\n${NOTA_DO_CARTAO}`);
 });
 
+test("fala: a opção de aprovar sai também quando vem como objeto ou com quebra de linha, que o painel lê", () => {
+  const { texto, tirou } = semAprovacaoNaFala(`\`\`\`opcoes\n${JSON.stringify({ pergunta: "Como seguimos?", opcoes: [{ label: "Aprovo assim" }, "\n Aprovar", "Mudar cidades", "Trocar, talvez"], varias: true })}\n\`\`\``);
+  assert.equal(tirou, true);
+  assert.equal(texto, `\`\`\`opcoes\n${JSON.stringify({ pergunta: "Como seguimos?", opcoes: ["Mudar cidades", "Trocar, talvez"], varias: true })}\n\`\`\`\n\n${NOTA_DO_CARTAO}`);
+});
+
 test("fala: sem opção de aprovar, nada muda (nem a palavra 'aprovar' na prosa nem listas de passos)", () => {
   for (const t of ["Decida no cartão abaixo: Aprovar, Recusar ou Ajustar.", "Passos:\n1. Aprovar o nicho no cartão\n2. Buscar", "```opcoes\n{\"pergunta\":\"Cidade?\",\"opcoes\":[\"Canoas\",\"Esteio\"]}\n```", ""]) {
     const r = semAprovacaoNaFala(t);

@@ -2,7 +2,7 @@
 // A: uma janela para o painel que roda no servidor (VPS). As telas vêm do servidor.
 // B: tudo neste computador. O app cria o workspace, sobe o Postgres embutido e os serviços do motor como filhos e
 //    abre o painel local. Fechar a janela esconde; Sair desliga os serviços e, por último, o banco (local/modo-local.mjs).
-//    Só no Windows: no Mac o app abre direto a escolha do servidor (logica.mjs, temModoLocal).
+//    Windows e Mac (logica.mjs, temModoLocal).
 import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipcMain, Notification, session, powerMonitor, nativeTheme, dialog, clipboard } from "electron";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -13,7 +13,7 @@ import { criarModoLocal, limparSobrasDoLocal } from "./local/modo-local.mjs";
 import { entrarComBilhete } from "./local/sessao.mjs";
 import { criarGoogleDoApp } from "./google.mjs";
 import { criarAtualizacao, fonteDaAtualizacao } from "./atualizacao.mjs";
-import { criarAtualizadorMac, ioDoMac, PAGINA_DO_RELEASE } from "./atualizacao-mac.mjs";
+import { bundleDoExe, criarAtualizadorMac, ioDoMac, lugarRecusado, PAGINA_DO_RELEASE } from "./atualizacao-mac.mjs";
 import atualizador from "electron-updater";
 import "./paginas/textos.js"; // põe RevyTextos no globalThis
 
@@ -76,7 +76,7 @@ function icone(tamanho) {
   return tamanho ? img.resize({ width: tamanho, height: tamanho }) : img;
 }
 
-function iniciar() {
+async function iniciar() {
   // O idioma do computador; REVY_IDIOMA no ambiente vence. Vai também para a pasta da Revy criada pela primeira abertura.
   process.env.REVY_IDIOMA = globalThis.RevyTextos.usar(["pt", "en"].includes(process.env.REVY_IDIOMA) ? process.env.REVY_IDIOMA : globalThis.RevyTextos.idiomaDe(app.getPreferredSystemLanguages()[0] ?? app.getLocale()));
   if (process.platform === "win32") app.setAppUserModelId("com.revy.desktop");
@@ -85,11 +85,29 @@ function iniciar() {
   criarJanela();
   criarBandeja();
   if (!globalShortcut.register(ATALHO, alternar)) console.warn(`atalho ${ATALHO} já está em uso`);
+  await oferecerAplicativos();
   abrirPainelOuPrimeiraTela();
   buscarAvisos();
   setInterval(buscarAvisos, AVISOS_A_CADA_MS);
   powerMonitor.on("resume", buscarAvisos);
+  // Mac desligando ou saindo da conta: o sistema espera os serviços e o banco. (No Windows, o session-end da janela.)
+  if (MAC) powerMonitor.on("shutdown", (e) => { if (local && !desligado) { e.preventDefault(); app.quit(); } });
   ligarAtualizacao();
+}
+
+// No Mac, aberta de dentro do dmg ou da cópia temporária que o macOS faz do que veio da internet, a Revy funciona mas não
+// se atualiza, e o dmg não ejeta. Oferece ir para Aplicativos; o Electron copia e abre de lá.
+async function oferecerAplicativos() {
+  if (!MAC || !app.isPackaged || ESCONDIDO || !lugarRecusado(bundleDoExe(app.getPath("exe")))) return;
+  const r = await dialog.showMessageBox({
+    type: "question", title: tx("Mover para Aplicativos"),
+    message: tx("Mover a Revy para Aplicativos?"),
+    detail: tx("Ela está aberta de uma cópia temporária. Em Aplicativos ela se atualiza sozinha."),
+    buttons: [tx("Mover e abrir de novo"), tx("Agora não")], defaultId: 0, cancelId: 1, noLink: true,
+  });
+  if (r.response !== 0) return;
+  try { saindo = true; if (!app.moveToApplicationsFolder()) saindo = false; }
+  catch (e) { saindo = false; registrar(`mover para Aplicativos: ${e.message}`); dialog.showErrorBox(tx("Mover para Aplicativos"), tx("Não deu para mover. Feche a Revy e arraste o ícone dela para Aplicativos.")); }
 }
 
 // --- atualização automática (atualizacao.mjs): baixa sozinha e avisa sem interromper ---
@@ -160,6 +178,7 @@ async function instalarAtualizacao() {
     saindo = false;
     registrar(`atualização: ${e.message}`);
     dialog.showErrorBox(tx("Atualização"), tx(`Não deu para trocar a versão do Revy Agents: ${e.message}\n\nEle segue na versão atual. A versão nova está em ${PAGINA_DO_RELEASE}`));
+    if (lerConfig().modo === "local") { desligado = false; ligarLocal(); } // tudo tinha desligado para a troca
   }
 }
 
@@ -279,14 +298,15 @@ function abrirPainelOuPrimeiraTela() {
 // ---- modo B ----
 // Fora do modo local, nada dele pode estar de pé: serviços, OpenClaw e banco que sobraram de uma troca de modo ou de uma
 // queda são encerrados (só os do app: local/logica-local.mjs, processosDoApp).
-let limpando = false;
+// `limpando`: a limpeza em curso. Quem vai subir o modo local espera por ela: ela mataria o que ele acabou de abrir (num PC lento,
+// quem clica em Criar logo depois de abrir o app).
+let limpando = null;
 function limparSobras() {
   if (limpando || local || lerConfig().modo === "local") return;
-  limpando = true;
-  limparSobrasDoLocal({ dados: app.getPath("userData"), workspace: lerConfig().workspace, log: registrar })
+  limpando = limparSobrasDoLocal({ dados: app.getPath("userData"), workspace: lerConfig().workspace, log: registrar })
     .then((pids) => { if (pids.length) registrar(`sobras do modo local: ${pids.length} processo(s) encerrado(s)`); })
     .catch((e) => registrar(`sobras do modo local: ${e.message}`))
-    .finally(() => { limpando = false; });
+    .finally(() => { limpando = null; });
 }
 function registrar(linha) {
   try {
@@ -311,6 +331,7 @@ async function ligarLocal({ continuar = false } = {}) {
   const { workspace } = lerConfig();
   if (!continuar) abrirPagina("preparando");
   try {
+    await limpando;
     const { origem } = await modoLocal().ligar({ workspace }, avisarProgresso);
     await new Promise((r) => setTimeout(r, 600)); // os 100% ficam na tela um instante antes do painel
     gravarConfig({ endereco: origem });
@@ -377,11 +398,11 @@ ipcMain.handle("revy:escolher-modo", (_e, modo) => {
   }
 });
 ipcMain.handle("revy:voltar", () => {
-  if (!temModoLocal(process.platform)) return abrirPagina("primeira"); // no Mac não há o que escolher
+  if (!temModoLocal(process.platform)) return abrirPagina("primeira"); // sem modo local não há o que escolher
   gravarConfig({ modo: null });
   abrirPagina("modo");
 });
-ipcMain.handle("revy:pasta-padrao", () => pastaPadrao(app.getPath("documents")));
+ipcMain.handle("revy:pasta-padrao", () => pastaPadrao(app.getPath(MAC ? "home" : "documents")));
 ipcMain.handle("revy:escolher-pasta", async () => {
   const r = await dialog.showOpenDialog(janela, { title: tx("Pasta da Revy"), properties: ["openDirectory", "createDirectory"] });
   return r.canceled ? null : r.filePaths[0];
@@ -392,6 +413,7 @@ ipcMain.handle("revy:comecar-local", async (_e, dados) => {
   const workspace = dados.pasta.trim();
   abrirPagina("preparando");
   try {
+    await limpando;
     const { dono } = await modoLocal().preparar({ workspace, nome: dados.nome.trim(), email: dados.email.trim(), acessoCompleto: dados.acessoCompleto === true }, avisarProgresso);
     gravarConfig({ modo: "local", workspace, dono, endereco: null, conectarVisto: false });
     montarMenu();

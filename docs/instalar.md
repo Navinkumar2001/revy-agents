@@ -17,8 +17,7 @@ Preços vistos em 24 de dezembro de 2026, nas páginas da [Hostinger](https://ww
 Quem usa o computador já está dentro. Na primeira vez o painel oferece criar uma conta, com o Google ou com email e senha; **Agora não**
 segue sem conta.
 
-- **Pelo app**, no Windows e no Mac: baixe em https://github.com/gacherubini/revy-releases/releases/latest. No Mac o app só abre um
-  Revy Agents que está num servidor; para rodar no próprio Mac, use o Docker.
+- **Pelo app**, no Windows e no Mac: baixe em https://github.com/gacherubini/revy-releases/releases/latest.
 - **Pelo Docker**: `docker compose up -d` e o endereço que aparece no registro. O guia é o [docker.md](docker.md).
 
 ## Num servidor, com uma linha

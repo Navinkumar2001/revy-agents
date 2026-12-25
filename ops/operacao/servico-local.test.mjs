@@ -577,3 +577,21 @@ test("fora do modo local, as units do Linux saem idênticas às de antes", () =>
     assert.equal(createHash("sha256").update(JSON.stringify(u)).digest("hex").slice(0, 16), digest, nome);
   }
 });
+
+test("app do Mac: parar e reiniciar acham o serviço pela raiz inteira, derrubam a árvore e não chamam o launchd", () => {
+  const ws = workspaceLocal();
+  const no = "/Applications/Revy.app/Contents/MacOS/node", servico = (nome, raiz) => `${no} /m/ops/operacao/servico.mjs rodar ${nome} --raiz ${raiz}`;
+  const ps = `   10     1 ${servico("gateway", ws)}\n   11    10 openclaw-gateway\n   12    11 ${no} mcp.mjs\n   20     1 ${servico("painel", ws)}\n   21    20 ${no} server.mjs\n   30     1 ${servico("gateway", `${ws} 2`)}\n   40     1 openclaw --profile outro gateway\n`;
+  const rodar = (nomes, pidProprio, teimoso) => {
+    const chamadas = [], sinais = [], vivos = new Set([10, 11, 12, 20, 21, 30, 40]);
+    const matar = (pid, s) => { if (!vivos.has(pid)) throw new Error("ESRCH"); if (s === 0) return; sinais.push([pid, s]); if (pid !== teimoso || s === "SIGKILL") vivos.delete(pid); };
+    const r = reiniciar(nomes, { raiz: ws, plataforma: "darwin", ambiente: { BRAIN_SUPERVISOR: "desktop" }, pidProprio, matar, dormir: () => {}, executar: (c) => { chamadas.push(c); return { status: 0, stdout: ps, stderr: "" }; } });
+    return { r, sinais, chamadas };
+  };
+  const g = rodar(["gateway"], 21, 12);
+  assert.deepEqual(g.r, [{ nome: "gateway", mortos: [10, 11, 12], subiu: true }]);
+  assert.deepEqual(g.sinais, [[10, "SIGTERM"], [11, "SIGTERM"], [12, "SIGTERM"], [12, "SIGKILL"]]);
+  assert.deepEqual(g.chamadas, ["ps"]);
+  assert.deepEqual(rodar(["painel"], 21).sinais, [[20, "SIGTERM"], [21, "SIGKILL"]], "o painel que se reinicia sai por último");
+  assert.throws(() => parar(["gateway"], { raiz: ws, plataforma: "darwin", ambiente: {}, executar: () => ({ status: 0, stdout: "" }) }), /só o Windows/);
+});

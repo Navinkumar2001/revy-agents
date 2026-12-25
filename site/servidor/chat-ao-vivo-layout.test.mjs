@@ -143,6 +143,8 @@ for (const [motor, modelo, largura, altura] of [['gateway', undefined, 1440, 900
     const tempos = amostras.map((a) => segundos(a.tempo)).filter((s) => s !== null);
     for (let i = 1; i < tempos.length; i++) assert.ok(tempos[i] >= tempos[i - 1], `o relógio não voltou (${tempos[i - 1]} -> ${tempos[i]})`);
     // A resposta entra no lugar: em todo quadro desde que o texto apareceu há um balão com ele, nunca dois, no mesmo lugar.
+    // O `pronto` pode ser lido antes de o primeiro quadro da resposta final ser gravado.
+    await r.p.waitForFunction(() => window.__resposta.some((q) => q.n > 0 && !q.vivo), null, { timeout: 3000 }).catch(() => {});
     const quadros = await r.p.evaluate(() => window.__resposta);
     const desde = quadros.findIndex((q) => q.n > 0);
     assert.ok(desde >= 0);

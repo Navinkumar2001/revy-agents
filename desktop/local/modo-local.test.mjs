@@ -9,16 +9,16 @@ test("node.exe ao lado do app: criado uma vez, mantido, e refeito quando o app �
   const pasta = mkdtempSync(join(tmpdir(), "app-"));
   const exe = join(pasta, "Revy.exe");
   writeFileSync(exe, "versao 1");
-  const node = garantirNode(exe);
+  const node = garantirNode(exe, "win32");
   assert.equal(node, join(pasta, "node.exe"));
   assert.equal(readFileSync(node, "utf8"), "versao 1");
-  assert.equal(garantirNode(exe), node);
+  assert.equal(garantirNode(exe, "win32"), node);
   // O instalador apaga o Revy.exe e grava o novo: o link físico antigo ficaria com o conteúdo velho.
   rmSync(exe);
   writeFileSync(exe, "versao 2, maior");
-  garantirNode(exe);
+  garantirNode(exe, "win32");
   assert.equal(readFileSync(node, "utf8"), "versao 2, maior");
-  assert.equal(garantirNode(join(pasta, "node.exe")), join(pasta, "node.exe"));
+  assert.equal(garantirNode(join(pasta, "node.exe"), "win32"), join(pasta, "node.exe"));
 });
 
 test("pedidos de subida do motor: cada arquivo vira um subir e é apagado; pasta que não existe não é erro", () => {

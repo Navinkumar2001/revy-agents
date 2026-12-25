@@ -56,6 +56,8 @@ async function abrir(extra = {}) {
 const noPainel = () => ate("o painel na janela", async () => {
   const erro = await pagina.evaluate(() => (location.protocol === "file:" ? document.body.innerText : "")).catch(() => "");
   if (/Something stopped|Algo parou/.test(erro)) { console.log(erro); throw Object.assign(new Error("a tela mostrou erro"), { fatal: true }); }
+  // Sem conta, a primeira abertura pergunta como a pessoa quer entrar: o teste segue sem conta.
+  if (/\/entrar\/comecar/.test(pagina.url())) { dizer("a tela de entrada apareceu: Agora não"); await pagina.click("#agora-nao", { timeout: 10_000 }).catch(() => {}); }
   return /^http:\/\/127\.0\.0\.1:\d+\/(?!entrar)/.test(pagina.url()) && pagina.url();
 }, 600);
 const api = (caminho, corpo) => pagina.evaluate(async ({ caminho, corpo }) => {
@@ -175,7 +177,7 @@ try {
     console.log("dados:", readdirSync(dados).join(" "), "| recursos:", readdirSync(r).join(" "));
     const p = pastasDeDados(dados), ambiente = ambienteDosServicos(AMBIENTE, { ...p, node: achar("**/node.exe", dados) ?? exe(), motor: join(r, "motor"), workspace: WS, mingit: join(r, "mingit") });
     const x = spawnSync(join(r, "mingit", "usr", "bin", "bash.exe"), ["-x", join(r, "motor", "ops", "agente", "gateway.sh").replaceAll("\\", "/")], { env: { ...ambiente, BRAIN_RAIZ: WS }, encoding: "utf8", timeout: 60_000 });
-    console.log(`gateway.sh à mão: saiu com ${x.status}\n${(x.stdout + x.stderr).split("\n").filter((l) => !/KEY|SENHA|TOKEN|SEGREDO|DB_URL/i.test(l)).slice(-60).map((l) => l.slice(0, 220)).join("\n")}`);
+    console.log(`gateway.sh à mão (com o do app ainda de pé, a recusa por gateway-lifecycle é esperada): saiu com ${x.status}\n${(x.stdout + x.stderr).split("\n").filter((l) => !/KEY|SENHA|TOKEN|SEGREDO|DB_URL/i.test(l)).slice(-60).map((l) => l.slice(0, 220)).join("\n")}`);
   }
   process.exitCode = 1;
 }

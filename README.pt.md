@@ -113,7 +113,7 @@ então o sistema avisa na primeira vez.
 | | Roda neste computador | Abre um Revy Agents no seu servidor |
 | --- | --- | --- |
 | Windows | Sim | Sim |
-| Mac | Use o Docker por enquanto; o app está em teste | Sim |
+| Mac | Sim, com chip Apple ou Intel | Sim |
 | Linux | Use o Docker | Use o navegador |
 
 Para instalar direto no computador, sem Docker, aponte o seu agente de código para o [INSTALAR.md](INSTALAR.md).

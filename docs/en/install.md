@@ -396,14 +396,13 @@ Tell the person before you finish:
 
 ## 12. No terminal: the Revy Agents app
 
-Someone who only wants to open a server's dashboard (or, on Windows, run everything on the computer) doesn't need this file: the
+Someone who only wants to open a server's dashboard (or run everything on their own computer, Windows or Mac) doesn't need this file: the
 app is at https://github.com/gacherubini/revy-releases/releases/latest. It isn't signed by Apple or Microsoft, so opening it
 for the first time takes one step from the person:
 
 - **Windows** (`Revy-<version>-instalador.exe`): "Windows protected your PC", "More info", "Run anyway".
 - **Mac** (`Revy-<version>-arm64-mac.dmg` for Apple chips, `-x64-mac.dmg` for Intel): open the dmg and drag the Revy app to
   Applications. On macOS 14 or earlier, **right-click** the Revy app in Applications, **Open**, and **Open** again. On macOS 15 and
-  later: open it once (it refuses), System Settings, Privacy & Security, **Open Anyway**. On the Mac the app only opens a
-  server's dashboard; the "on this computer" mode is Windows only for now.
+  later: open it once (it refuses), System Settings, Privacy & Security, **Open Anyway**.
 
 After that, updates arrive by themselves on both.

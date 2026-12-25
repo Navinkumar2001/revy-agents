@@ -2,11 +2,14 @@
 // cartão dela. Opção clicável que "aprova" pelo chat (bloco ```opcoes ou lista "1. Aprovo ...") só manda texto ao modelo, não
 // decide nada e engana o dono: sai da fala, e uma linha aponta o cartão. O painel filtra de novo ao desenhar (falas antigas).
 
+import { textoDaOpcao } from "../../site/publico/blocos.mjs";
+
 export const APROVA_NO_CHAT = /^\s*(aprov|pode aprovar|posso aprovar)/i;
 export const NOTA_DO_CARTAO = "_Para aprovar, use o botão Aprovar no cartão da proposta, aqui no chat._";
 const BLOCO = /```opcoes[ \t]*\n([\s\S]*?)\n?```/g;
 const ITEM = /^(\s*)(\d)([.)]\s+)(.+)$/;
-const ehAprovacao = (o) => typeof o === "string" && APROVA_NO_CHAT.test(o.replace(/\*+/g, ""));
+// A opção como o painel a lê: também dentro de um objeto, com quebra de linha.
+const ehAprovacao = (o) => APROVA_NO_CHAT.test(textoDaOpcao(o).replace(/\*+/g, ""));
 
 /** `{ texto, tirou }`: a fala sem as opções de aprovar; `tirou` diz se alguma saiu (e então a nota do cartão vai no fim). */
 export function semAprovacaoNaFala(entrada) {
@@ -16,7 +19,7 @@ export function semAprovacaoNaFala(entrada) {
     if (!Array.isArray(j?.opcoes) || !j.opcoes.some(ehAprovacao)) return inteiro;
     tirou = true;
     const opcoes = j.opcoes.filter((o) => !ehAprovacao(o));
-    // Com menos de duas o painel não desenha o cartão: a pergunta fica, as opções não.
+    // Com menos de duas não há o que escolher: a pergunta fica no texto, as opções não.
     return opcoes.length >= 2 ? `\`\`\`opcoes\n${JSON.stringify({ ...j, opcoes })}\n\`\`\`` : (typeof j.pergunta === "string" ? j.pergunta : "");
   });
   // Lista numerada que é pergunta (um "?" numa das duas linhas não vazias logo acima, como o painel lê): a linha de aprovar sai e

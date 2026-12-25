@@ -301,6 +301,13 @@ test("Prospecção: os blocos do painel viram texto no Telegram; a rotina propos
   assert.deepEqual(propostas, [["dona", "vitrine", fala]]);
 });
 
+test("Prospecção no Telegram: a pergunta grande demais para botões vai como lista, uma vez só, e a sem pergunta não deixa linha vazia", async (t) => {
+  const opcoes = Array.from({ length: 14 }, (_, i) => `Cidade ${i + 1}`), falas = [`\`\`\`opcoes\n${JSON.stringify({ pergunta: "Qual cidade?", opcoes })}\n\`\`\``, `\`\`\`opcoes\n${JSON.stringify({ opcoes: ["Sim, essa", "Não"], varias: true })}\n\`\`\``];
+  const { tg, saida } = prospeccaoNoTelegram(t, workspace(t), { enviar: async () => ({ mensagem: falas.shift() }) });
+  for (const texto of ["um", "dois"]) { await tg.receber({ entrada: "dona--vitrine", texto }); await tg.ocioso(); }
+  assert.deepEqual(saida.map((x) => x[1]), [`${opcoes.map((o, i) => `${i + 1}. ${o}`).join("\n")}\n\nQual cidade?`, "1. Sim, essa\n2. Não"]);
+});
+
 test("Desenvolvedor com o chat das tarefas: 'aprovar' e 'retomar' sem o número vão ao modelo, que pede a confirmação; com o número valem", comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true }), raiz = workspace(t), f = join(raiz, "config", "agentes.json"), d = JSON.parse(readFileSync(f, "utf8"));
   d.agentes.oficina.esteira.chat = true; writeFileSync(f, JSON.stringify(d));

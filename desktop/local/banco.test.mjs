@@ -9,8 +9,10 @@ import { pathToFileURL } from "node:url";
 import { argumentosDoInitdb, argumentosDeSubir, bancoEmbutido, pastaDosBinarios } from "./banco.mjs";
 
 const BIN = pastaDosBinarios();
-const SEM_BINARIOS = process.platform !== "win32" || !existsSync(join(BIN, "pg_ctl.exe")) ? "só no Windows, com @embedded-postgres/windows-x64" : false;
-const motor = join(import.meta.dirname, "..", "..");
+const SEM_BINARIOS = !existsSync(join(BIN, process.platform === "darwin" ? "pg_ctl" : "pg_ctl.exe")) ? "só no Windows, com @embedded-postgres/windows-x64, e no Mac, com recursos/" : false;
+// No Mac do GitHub só o motor montado em recursos/ tem as dependências.
+const REPO = join(import.meta.dirname, "..", "..");
+const motor = existsSync(join(REPO, "node_modules", "pg")) ? REPO : join(import.meta.dirname, "..", "recursos", "motor");
 const comPg = async () => (await import(pathToFileURL(createRequire(join(motor, "package.json")).resolve("pg")).href)).default;
 
 test("initdb: UTF-8 com ICU em português, senha por arquivo e nunca na linha de comando", () => {
@@ -19,7 +21,7 @@ test("initdb: UTF-8 com ICU em português, senha por arquivo e nunca na linha de
 });
 
 test("pg_ctl start: só 127.0.0.1, na porta dada, log em arquivo", () => {
-  const a = argumentosDeSubir({ dados: "D:\\d", porta: 5555, log: "D:\\l" });
+  const a = argumentosDeSubir({ dados: "D:\\d", porta: 5555, log: "D:\\l", plataforma: "win32" });
   assert.deepEqual(a, ["start", "-D", "D:\\d", "-l", "D:\\l", "-o", "-p 5555 -c listen_addresses=127.0.0.1", "-w", "-t", "60"]);
 });
 

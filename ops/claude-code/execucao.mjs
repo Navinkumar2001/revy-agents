@@ -306,6 +306,15 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     // Com eco: as `user` mandadas e ainda não lidas, na ordem ({ id, texto }; o pedido vai sem id). O eco é casado pelo texto, e
     // não só pela ordem: um eco que não é de nenhuma delas (o histórico de um --resume, por exemplo) não marca a errada.
     const aLer = [{ id: null, texto }];
+    // As que esperavam no fim do turno abrem o seguinte coladas numa `user` só, com \n entre elas, e o eco é um para todas (2.1.358,
+    // medido em 24 dez 2026; com ferramenta rodando vem um eco por mensagem). Sem isto nenhuma contava como lida, e o painel as
+    // mandava de novo.
+    const lidasNoEco = (c) => {
+      for (let i = 0; i < aLer.length; i++) for (let j = i + 1; j <= aLer.length; j++) {
+        if (aLer.slice(i, j).map((m) => m.texto).join("\n") === c) return aLer.splice(i, j - i);
+      }
+      return [];
+    };
     // Com eco: as do dono lidas depois do último `result` de turno (o do interrupt não conta: a mandada junto abre o turno
     // seguinte), que estão num turno ainda sem `result`. O processo que morre antes dele não respondeu a elas: voltam em
     // `semResposta`, para o painel as tratar como não lidas.
@@ -344,9 +353,8 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       if (o?.type === "control_request" && o.request?.subtype === "can_use_tool") {
         if (esteira) aoPedido(o); else responder(o.request_id, { behavior: "deny", message: "sem perguntas de permissão nesta sessão" });
       } else if (comEco && o?.type === "user" && o.isReplay === true) {
-        const c = o.message?.content, i = aLer.findIndex((m) => m.texto === c);
-        const id = i >= 0 ? aLer.splice(i, 1)[0].id : null;
-        if (id !== null) {
+        for (const { id } of lidasNoEco(o.message?.content)) {
+          if (id === null) continue; // o pedido
           lidasSemResult.push(id);
           try { aoLida(id); } catch { /* quem chamou não derruba o turno */ }
         }

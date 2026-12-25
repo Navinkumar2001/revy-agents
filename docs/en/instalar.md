@@ -17,8 +17,7 @@ the Developer will run tests, prefer 8 GB. The model your agents use is paid sep
 Whoever uses the computer is already in. The first time, the dashboard offers to create an account, with Google or with an email and a
 password; **Not now** carries on without one.
 
-- **With the app**, on Windows and Mac: download it from https://github.com/gacherubini/revy-releases/releases/latest. On a Mac the app
-  only opens a Revy Agents that runs on a server; to run it on the Mac itself, use Docker.
+- **With the app**, on Windows and Mac: download it from https://github.com/gacherubini/revy-releases/releases/latest.
 - **With Docker**: `docker compose up -d` and the address shown in the log. The guide is [docker.md](docker.md).
 
 ## On a server, with one line

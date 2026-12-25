@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { bancoEmbutido, pastaDosBinarios } from "./banco.mjs";
-import { tarDoWindows } from "./openclaw-pronto.mjs";
+import { tarDoSistema } from "./openclaw-pronto.mjs";
 
 const MOTOR = join(import.meta.dirname, "..", "..");
 const SCRIPT = join(import.meta.dirname, "tarefa.mjs");
@@ -53,7 +53,9 @@ test("workspace: pasta com outras coisas é recusada, sem mexer nela", { timeout
   assert.equal(existsSync(join(ws, ".git")), false);
 });
 
-const SEM_PG = process.platform !== "win32" || !existsSync(join(pastaDosBinarios(), "pg_ctl.exe")) ? "só no Windows, com os binários do Postgres" : false;
+// No Mac do GitHub só o motor montado em recursos/ tem as dependências.
+const MOTOR_COM_PG = existsSync(join(MOTOR, "node_modules", "pg")) ? MOTOR : join(import.meta.dirname, "..", "recursos", "motor");
+const SEM_PG = !existsSync(join(pastaDosBinarios(), process.platform === "darwin" ? "pg_ctl" : "pg_ctl.exe")) ? "só no Windows e no Mac, com os binários do Postgres" : false;
 test("migrar: cria a base brain e roda as migrações do motor no Postgres embutido", { skip: SEM_PG, timeout: 180_000 }, async (t) => {
   const pasta = mkdtempSync(join(tmpdir(), "revy-mig-"));
   const porta = 56000 + Math.floor(Math.random() * 900);
@@ -62,9 +64,9 @@ test("migrar: cria a base brain e roda as migrações do motor no Postgres embut
   await banco.criarSeFalta();
   await banco.subir();
   const url = `postgres://brain:abc123def456@127.0.0.1:${porta}/brain`;
-  const r = await rodarTarefa("migrar", { motor: MOTOR, url });
+  const r = await rodarTarefa("migrar", { motor: MOTOR_COM_PG, url });
   assert.equal(r.status, 0, r.erros + JSON.stringify(r.linhas));
-  const de2 = await rodarTarefa("migrar", { motor: MOTOR, url });
+  const de2 = await rodarTarefa("migrar", { motor: MOTOR_COM_PG, url });
   assert.equal(de2.status, 0);
 });
 
@@ -99,8 +101,8 @@ function cenarioDeBaixar({ pacote }) {
     writeFileSync(join(origem, "node_modules", "openclaw", "package.json"), JSON.stringify({ version: FIXA, doInstalador: true }));
     writeFileSync(join(origem, "node_modules", ".bin", "openclaw"), "#!/bin/sh\n");
     const arquivo = join(pronto, `openclaw-${FIXA}.tgz`);
-    execFileSync(tarDoWindows(), ["-czf", arquivo, "-C", origem, "."]);
-    const entradas = execFileSync(tarDoWindows(), ["-tzf", arquivo], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean).length;
+    execFileSync(tarDoSistema(), ["-czf", arquivo, "-C", origem, "."]);
+    const entradas = execFileSync(tarDoSistema(), ["-tzf", arquivo], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean).length;
     writeFileSync(join(pronto, `openclaw-${FIXA}.json`), JSON.stringify({ versao: FIXA, entradas }));
     if (pacote === "estragado") writeFileSync(arquivo, readFileSync(arquivo).subarray(0, 40));
   }
@@ -113,7 +115,7 @@ function cenarioDeBaixar({ pacote }) {
   };
 }
 
-const SEM_TAR = process.platform !== "win32" || !existsSync(tarDoWindows()) ? "só no Windows, com o tar.exe do sistema" : false;
+const SEM_TAR = !["win32", "darwin"].includes(process.platform) || !existsSync(tarDoSistema()) ? "só no Windows e no Mac, com o tar do sistema" : false;
 
 test("baixar: usa o OpenClaw que veio no instalador, sem npm, e a barra anda até 1; de novo, já está aqui", { skip: SEM_TAR, timeout: 60_000 }, async () => {
   const c = cenarioDeBaixar({ pacote: "bom" });

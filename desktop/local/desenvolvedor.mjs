@@ -1,34 +1,39 @@
 // O que o agente Desenvolvedor precisa num computador que só tem a Revy: o GitHub CLI logado (clonar, push, PR), o
 // Chromium do QA e Node para os projetos. Cada peça diz o estado e se instala com um clique na tela do app
 // (paginas/desenvolvedor.html). Nada usa conta do dono do app: o login é o GitHub da própria pessoa, pelo código de
-// aparelho (sem token colado). O Node é o do próprio app (node.exe + npm da pasta de dados), já no PATH dos serviços.
+// aparelho (sem token colado). O Node é o do próprio app (`node` ao lado dele + npm da pasta de dados), já no PATH dos serviços.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { tarDoSistema } from "./openclaw-pronto.mjs";
 
 export const GH = Object.freeze({
   versao: "2.108.0",
   url: "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_amd64.zip",
   sha256: "fbf16c540c4c167fd0b55da15e52cd62ee47a36bdb54e3092583699eff301ef7",
 });
+// No Mac os arquivos do zip ficam dentro de uma pasta com o nome da versão (`tirar`).
+export const GH_MAC = Object.freeze({
+  arm64: { versao: GH.versao, tirar: 1, url: "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_macOS_arm64.zip", sha256: "1d64e18a3b08c9c22109179b4c7e71efee59851afdcf36a67f0dbedbb77dc509" },
+  x64: { versao: GH.versao, tirar: 1, url: "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_macOS_amd64.zip", sha256: "6cbee34b495083414c5d24539741b1cd0628ac96f8ee1007ca205f1a4a3f50c4" },
+});
+export const ghDaPlataforma = (plataforma = process.platform, arch = process.arch) => (plataforma === "darwin" ? GH_MAC[arch] : GH);
 export const PAGINA_DO_CODIGO = "https://github.com/login/device";
-export const ghDaPasta = (pasta) => join(pasta, "bin", "gh.exe");
+export const ghDaPasta = (pasta, plataforma = process.platform) => join(pasta, "bin", plataforma === "darwin" ? "gh" : "gh.exe");
 
 // "! One-time code (5BC6-5C40) copied to clipboard" (2.108) ou "First copy your one-time code: 5BC6-5C40".
 export const codigoDoGh = (texto) => /one-time code\W*([A-Z0-9]{4}-[A-Z0-9]{4})/i.exec(String(texto))?.[1] ?? null;
 
 // O gh nunca abre o navegador sozinho: a tela mostra o código antes e abre o GitHub num botão. Sem token de fora.
-export const ambienteDoGh = (env) => {
-  const e = { ...env, GH_BROWSER: "cmd /c rem", GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" };
+export const ambienteDoGh = (env, plataforma = process.platform) => {
+  const e = { ...env, GH_BROWSER: plataforma === "darwin" ? "true" : "cmd /c rem", GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" };
   delete e.GH_TOKEN; delete e.GITHUB_TOKEN;
   return e;
 };
 
-const tarDoWindows = () => join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
-
 // Baixa o gh (zip oficial, sha256 conferido) para `pasta`. Já baixado nesta versão, não faz nada.
-export async function baixarGh({ pasta, fonte = GH, buscar = fetch, tar = tarDoWindows(), extrair = (zip, destino) => spawnSync(tar, ["-xf", zip, "-C", destino], { windowsHide: true }) }) {
+export async function baixarGh({ pasta, fonte = ghDaPlataforma(), buscar = fetch, tar = tarDoSistema(), extrair = (zip, destino) => spawnSync(tar, ["-xf", zip, "-C", destino, ...(fonte.tirar ? ["--strip-components", String(fonte.tirar)] : [])], { windowsHide: true }) }) {
   const marca = join(pasta, `versao-${fonte.versao}`);
   if (existsSync(ghDaPasta(pasta)) && existsSync(marca)) return { baixou: false };
   const r = await buscar(fonte.url);

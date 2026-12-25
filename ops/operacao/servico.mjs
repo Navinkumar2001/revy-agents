@@ -587,14 +587,38 @@ const exigirServicos = (nomes) => {
   if (invalidos.length) throw new Error(`serviço desconhecido: ${invalidos.join(", ")} (use ${Object.keys(SERVICOS).join(", ")})`);
 };
 
-// Mata a árvore de cada serviço (só Windows): o /End do agendador não mata os filhos. Na instalação local só
+// No app do Mac, quem é o quê: a linha termina no --raiz deste workspace (o ps não põe aspas, e "/Revy" é o começo de
+// "/Revy 2"), e a árvore de cada um. O OpenClaw troca o próprio título, então o gateway sai como filho do serviço dele; o
+// que perdeu o pai o app varre pelo executável (desktop/local/modo-local.mjs).
+function pararNoAppDoMac(nomes, { raiz, executar, pidProprio, matar, dormir }) {
+  const processos = processosLocais({ plataforma: "darwin", executar });
+  const perfil = perfilDosServicos(raiz, {});
+  const feitos = nomes.map((nome) => {
+    const raizes = processos.filter((p) => p.pid !== pidProprio && ((ehDoServico(nome, p.linha) && p.linha.endsWith(` --raiz ${raiz}`)) || (nome === "gateway" && perfil !== "" && ehGatewayOrfao(perfil, p.linha))));
+    const mortos = new Set(raizes.map((p) => p.pid));
+    for (const pid of mortos) for (const p of processos) if (p.pai === pid) mortos.add(p.pid); // o Set cresce durante a volta
+    return { nome, mortos: [...mortos] };
+  });
+  const todos = feitos.flatMap((f) => f.mortos);
+  let vivos = todos.filter((pid) => pid !== pidProprio);
+  const tentar = (sinal) => { vivos = vivos.filter((pid) => { try { matar(pid, sinal); return true; } catch { return false; } }); };
+  tentar("SIGTERM");
+  for (let i = 0; i < 25 && vivos.length; i++) { dormir(200); tentar(0); }
+  tentar("SIGKILL");
+  if (todos.includes(pidProprio)) matar(pidProprio, "SIGKILL"); // o painel que reinicia a si mesmo: por último, como no Windows
+  return feitos;
+}
+
+// Mata a árvore de cada serviço (só Windows e o app do Mac): o /End do agendador não mata os filhos. Na instalação local só
 // mata o que é deste workspace (--raiz) e o gateway órfão do perfil dela; nunca o do perfil padrão do OpenClaw.
 // Sem `raiz` vale o workspace do ambiente: o vigia roda dentro da tarefa, com o BRAIN_WORKSPACE dela.
 // Devolve uma linha por serviço.
-export function parar(nomes, { raiz: raizDada, plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid } = {}) {
-  exigirWindows(plataforma);
+export function parar(nomes, { raiz: raizDada, plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid, matar = process.kill.bind(process), dormir = dormirParado } = {}) {
+  const noMac = plataforma === "darwin" && doApp(ambiente);
+  if (!noMac) exigirWindows(plataforma);
   const raiz = raizDada ?? raizDoWorkspace({ env: ambiente });
   exigirServicos(nomes);
+  if (noMac) return pararNoAppDoMac(nomes, { raiz, executar, pidProprio, matar, dormir });
   const local = lerCliente(raiz).local;
   const perfil = perfilDosServicos(raiz, ambiente);
   const processos = listarProcessos({ executar, local }).filter((p) => p.pid !== pidProprio);
@@ -613,19 +637,19 @@ export function parar(nomes, { raiz: raizDada, plataforma = process.platform, am
 
 // Mata a árvore de cada serviço e roda a tarefa de novo: com "ignorar a nova", o /Run sem matar antes não
 // faria nada. Sem nomes, os de longa duração (na instalação local não há túnel). Devolve uma linha por serviço.
-export function reiniciar(nomes = [], { raiz: raizDada, plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid, uid = process.getuid?.() ?? 501, dormir = dormirParado } = {}) {
+export function reiniciar(nomes = [], { raiz: raizDada, plataforma = process.platform, ambiente = process.env, executar = executarDeVerdade, pidProprio = process.pid, uid = process.getuid?.() ?? 501, dormir = dormirParado, matar } = {}) {
   const raiz = raizDada ?? raizDoWorkspace({ env: ambiente });
   const local = lerCliente(raiz).local;
   if (noDocker(ambiente)) return reiniciarNoDocker(nomes.length ? nomes : ["gateway", "painel"], { raiz, dormir });
   if (plataforma !== "linux" && !(local && plataforma === "darwin")) exigirWindows(plataforma);
   const alvos = nomes.length ? nomes : LONGA_DURACAO.filter((n) => !local || CONJUNTO_LOCAL.includes(n));
   exigirServicos(alvos);
-  if (plataforma === "darwin") return alvos.map((nome) => ({ nome, mortos: [], subiu: executar("launchctl", ["kickstart", "-k", `gui/${uid}/${LABEL_MAC(raiz)}${nome}`]).status === 0 }));
+  if (plataforma === "darwin" && !doApp(ambiente)) return alvos.map((nome) => ({ nome, mortos: [], subiu: executar("launchctl", ["kickstart", "-k", `gui/${uid}/${LABEL_MAC(raiz)}${nome}`]).status === 0 }));
   // Linux: o próprio systemd reinicia a árvore inteira, não há processo para caçar.
   if (plataforma === "linux") return alvos.map((nome) => ({ nome, mortos: [], subiu: executar("systemctl", ["--user", "restart", `${UNIT_PREFIXO(raiz)}${nome}.service`]).status === 0 }));
   // No app de desktop não há tarefa agendada: quem sobe de novo o serviço morto é o próprio app.
   const peloApp = doApp(ambiente);
-  return parar(alvos, { raiz, plataforma, ambiente, executar, pidProprio }).map(({ nome, mortos }) => ({
+  return parar(alvos, { raiz, plataforma, ambiente, executar, pidProprio, matar, dormir }).map(({ nome, mortos }) => ({
     nome,
     mortos,
     subiu: peloApp || executar("schtasks", ["/Run", "/TN", UNIT_PREFIXO(raiz) + nome]).status === 0,
