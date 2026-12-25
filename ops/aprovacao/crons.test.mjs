@@ -1,3 +1,4 @@
+import { idiomaDeTeste } from "../testes/idioma-de-teste.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -822,6 +823,15 @@ test("rodarDevidos: rotina cuja hora passou com o servidor parado não roda atra
   assert.doesNotMatch(avisos()[0].texto, /Tarde|Desligada|Nova|Na janela/);
   await rodarDevidos({ raiz: r, cadastrada: SIM, agora: volta + MIN, perguntar: async () => assert.fail("rodou atrasada") });
   assert.equal(avisos().length, 1);
+});
+
+test("a rotina que não rodou, com o dono em inglês: a frase e a hora no formato dele", async (t) => {
+  idiomaDeTeste(t, { instalacao: "en" });
+  const r = repo();
+  gravar(r, [cron({ id: "c1", nome: "Resumo" })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1 + 90 * MIN, perguntar: async () => "" });
+  assert.match(lerAvisos(r).avisos.find((a) => a.tipo === "alerta").texto, /"Resumo" \(10\/12,? 08:00\sAM\)/);
 });
 
 test("rodarDevidos: meses parado olha só a última semana, e cada rotina aparece uma vez", async () => {

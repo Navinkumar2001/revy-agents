@@ -1,5 +1,6 @@
 import { locale, tx } from './idioma.mjs';
 import { diferenca } from '/diff.mjs';
+import { decimal } from './numeros.mjs';
 import { semJson } from './resposta.mjs';
 import { mostrarAviso } from './toast.mjs';
 
@@ -71,7 +72,7 @@ function controles() {
     b.classList.toggle('modified', modificado(arquivos.get(b.dataset.nome)));
   }
   $('estado-rascunho').textContent = a?.conflito ? tx('Versão mudou no disco') : excedeu ? tx('Acima do limite de 32 KB') : alterado ? tx('Rascunho não salvo') : a ? tx('Arquivo salvo') : tx('Leitura indisponível');
-  $('tamanho-md').textContent = a ? tx`${(tamanho(a.conteudo) / 1024).toFixed(1).replace('.', ',')} / 32 KB` : '';
+  $('tamanho-md').textContent = a ? tx`${decimal(tamanho(a.conteudo) / 1024, 1, 1)} / 32 KB` : '';
   $('tamanho-md').classList.toggle('over-limit', Boolean(excedeu));
   $('conflito').hidden = !a?.conflito;
 }

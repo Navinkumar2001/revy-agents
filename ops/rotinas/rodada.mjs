@@ -20,9 +20,9 @@ import { filaNoBanco } from "./fila.mjs";
 import { lerFonte, repoDaBusca } from "./fontes.mjs";
 import { criarGitHub } from "./github.mjs";
 import { fuso } from "../comum/fuso.mjs";
-import { tx, txFrase } from "../comum/texto.mjs";
+import { locale, tx, txFrase } from "../comum/texto.mjs";
 
-const hora = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { timeZone: fuso(), hour: "2-digit", minute: "2-digit" });
+const hora = (ms) => new Date(ms).toLocaleTimeString(locale(), { timeZone: fuso(), hour: "2-digit", minute: "2-digit" });
 const curta = (err) => String(err?.message ?? err).replace(/\s+/g, " ").trim().slice(0, 120);
 
 const comTeto = (promessa, ms) => {

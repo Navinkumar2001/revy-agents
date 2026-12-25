@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chamadasDoTrace, dinheiro, filtrar, marcas, milhares, montarTrace, passosDoModelo, posicao, rotuloDaMemoria, tempoCurto, tokensDaChamada, traceParaGravar, traceValido } from './trace.mjs';
+import { chamadasDoTrace, filtrar, marcas, milhares, montarTrace, passosDoModelo, posicao, rotuloDaMemoria, tempoCurto, tokensDaChamada, traceParaGravar, traceValido } from './trace.mjs';
 import { estadoDoCartao, fontesDoResumo, passoNaLista } from './cartao.mjs';
+import { dinheiro } from './numeros.mjs';
 import { fimDaSaida, juntar, novoPassos, passoParaGravar } from './passos.mjs';
 import { turnoGravavel } from './turnos.mjs';
 
@@ -28,6 +29,14 @@ test('formatos: tempo, milhares e dinheiro em pt-BR', () => {
   assert.deepEqual([940, 55_000, 158_100, 1_234_567].map(milhares), ['940', '55 mil', '158 mil', '1,2 mi']);
   assert.equal(milhares(12_340), '12,3 mil');
   assert.equal(dinheiro(0.25), 'US$ 0,25');
+});
+
+test('montarTrace: o nome cru da ferramenta só com os detalhes técnicos ligados, no rótulo, no detalhe e na busca', () => {
+  const passos = [{ rotulo: 'Trabalhando', detalhe: 'mcp__lojinha__empacotar_pedido · pedido 12', ms: 1300, ok: true, ini: 100 }, { rotulo: 'Usando CarimbarNota', ms: 900, ok: false, ini: 1500 }, { rotulo: 'Lendo arquivos', detalhe: '/home/deploy/loja/a.md', ms: 20, ok: true, ini: 2500 }];
+  const ver = (t) => t.linhas.map((l) => [l.rotulo, l.detalhe]), sem = montarTrace({ passos });
+  assert.deepEqual(ver(sem), [['Trabalhando', ''], ['Trabalhando', ''], ['Lendo arquivos', 'loja/a.md']]);
+  assert.equal(filtrar(sem.linhas, 'lojinha').length, 0);
+  assert.deepEqual(ver(montarTrace({ passos }, { tecnico: true })), [['Trabalhando', 'mcp__lojinha__empacotar_pedido · pedido 12'], ['Usando CarimbarNota', ''], ['Lendo arquivos', '/home/deploy/loja/a.md']]);
 });
 
 test('régua: passo redondo com no máximo 5 intervalos', () => {

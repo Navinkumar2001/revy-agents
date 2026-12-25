@@ -7,7 +7,7 @@ import { conferir, decidir, registroEmMemoria, registroNoBanco } from "./aprovac
 import { VALIDADE_ATRASADOS_MS } from "../rotinas/constantes.mjs";
 import { filaEmMemoria } from "../rotinas/fila.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { EXECUCOES_COM_SIM, contarArriscada, liberarAtrasados, pedidoDeAtrasados, perguntaDeAtrasados, decidirNaRotina, liberarAcao, liberarArriscada, ligarRotina, mudarHorarioDaRotina, nomeComum, prontasParaLiberar, validarAcoes, versaoDaRotina, vinculosEmMemoria, vinculosNoBanco } from "./rotinas.mjs";
+import { EXECUCOES_COM_SIM, contarArriscada, detalheDaRotina, liberarAtrasados, pedidoDeAtrasados, perguntaDeAtrasados, decidirNaRotina, liberarAcao, liberarArriscada, ligarRotina, mudarHorarioDaRotina, nomeComum, prontasParaLiberar, validarAcoes, versaoDaRotina, vinculosEmMemoria, vinculosNoBanco } from "./rotinas.mjs";
 import { rotinasDoTimer } from "../operacao/timer.mjs";
 import { arquivoCrons, arquivoPessoas } from "../comum/caminhos.mjs";
 
@@ -65,6 +65,12 @@ test("liberar acrescenta a tool; contar soma; o dono libera a arriscada só depo
   liberarArriscada(r, "c1", EMAIL, dono);
   assert.equal(decidirNaRotina(lerCron(r), EMAIL, {}), "passa");
   assert.deepEqual(prontasParaLiberar(lerCron(r)), []);
+});
+
+test("a ficha da rotina traz cada ação em palavras, também a ferramenta que o painel não conhece", () => {
+  const r = raizCom([aprovado({ acoes: [EMAIL, "lojinha__empacotar_pedido"] })]);
+  assert.deepEqual(detalheDaRotina(lerCron(r)).acoes.map((a) => [a.tool, a.frase]), [[nomeComum(EMAIL), "mandar um e-mail pelo Gmail"], ["lojinha__empacotar_pedido", "empacotar pedido no lojinha"]]);
+  assert.throws(() => liberarArriscada(r, "c1", "lojinha__carimbar_nota", { por: "ana", ehDono: () => true }), /^Error: "carimbar nota no lojinha" não está nas ações aprovadas desta rotina$/);
 });
 
 test("vínculos em memória: pular junta sem repetir, aguardar segura o vínculo no encerrar", async () => {

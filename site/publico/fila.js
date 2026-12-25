@@ -1,6 +1,6 @@
 import { tx } from './idioma.mjs';
 import { diferenca } from '/diff.mjs';
-import { ROTULOS, tipoDe, destino, filtrarPorSkill, podeAprovar, quando, textoAprovada, linhasDoCaso, fatoSubstituido, blocosDoDiff, contagemDoDiff, resumoDaProposta, dataBr } from '../fila-modelo.mjs';
+import { ROTULOS, tipoDe, destino, filtrarPorSkill, podeAprovar, quando, textoAprovada, linhasDoCaso, fatoSubstituido, blocosDoDiff, contagemDoDiff, resumoDaProposta, dataCurta } from '../fila-modelo.mjs';
 import { semJson } from './resposta.mjs';
 import { partesDoParecer } from './parecer.mjs';
 
@@ -69,7 +69,7 @@ function resumoLinha(p) {
 function detalheLinha(p) {
   const r = resumoDaProposta(p), c = el('div', undefined, 'fila-corpo');
   const itens = r.itens.filter(i => i.rotulo !== 'Substitui' && i.rotulo !== 'Atenção');
-  if (r.fato) itens.push({ rotulo: tx('Anotado em'), valor: dataBr(r.fato.data) });
+  if (r.fato) itens.push({ rotulo: tx('Anotado em'), valor: dataCurta(r.fato.data) });
   c.append(el('p', r.titulo, 'fila-det-titulo'), listaDeItens(itens));
   if (r.link) c.append(linkDaFonte(r.link));
   const avisos = corpo(p, true);

@@ -60,9 +60,10 @@ function gravarTurno(estado, sessao, { parcial = false, etapa, erro = 'error: fa
   ev({ tipo: 'fim', ok: true }, 36);
 }
 
-async function subir(t, { largura = 1440, altura = 900, escuro = false, parcial = false, caminho = '/conversa?agente=financas', antes, turno, agenteDaConversa = 'financas' } = {}) {
+async function subir(t, { largura = 1440, altura = 900, escuro = false, parcial = false, caminho = '/conversa?agente=financas', antes, turno, agenteDaConversa = 'financas', idioma = 'pt', tecnico = false } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'trace-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
-  for (const d of ['config', 'estado/openclaw', 'Projects', 'Spaces', 'privado/ana/agentes/financas']) await mkdir(join(raiz, d), { recursive: true });
+  for (const d of ['config', 'estado/openclaw', 'Projects', 'Spaces', 'privado/ana/agentes/financas', 'config/perfis']) await mkdir(join(raiz, d), { recursive: true });
+  if (tecnico || idioma !== 'pt') await writeFile(join(raiz, 'config', 'perfis', 'ana.json'), JSON.stringify({ idioma, tecnico }));
   await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'Casa Teste', modulos: {} }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
@@ -455,6 +456,41 @@ function turnoPreso(eventos, resposta) {
   return { turno, soltar: () => soltar() };
 }
 const PASSO = (id, rotulo, detalhe, ok = true, saida = 'ok') => [{ tipo: 'passo', fase: 'inicio', id, tool: 'x', rotulo, detalhe }, ...(ok === null ? [] : [{ tipo: 'passo', fase: 'fim', id, tool: 'x', rotulo, ms: 1300, desde: Date.now() - 1300, ok, saida }])];
+
+// O painel nunca viu estas ferramentas: nem a do MCP inventado, nem a de um motor novo (sem `__`). Com os detalhes técnicos desligados
+// o nome delas não aparece em lugar nenhum da página, rodando ou depois; ligados, aparece.
+const INVENTADAS = ['mcp__lojinha__empacotar_pedido · 12', 'CarimbarNota · 9'], NOME_DELAS = /lojinha|empacotar|CarimbarNota/;
+const tudoDaPagina = (p) => p.evaluate(() => document.body.innerText + [...document.querySelectorAll('#conversa *, dialog *')].flatMap((e) => ['title', 'aria-label'].map((a) => e.getAttribute(a) ?? '')).join(' ') + [...document.querySelectorAll('#conversa details, dialog *')].map((e) => e.textContent).join(' '));
+for (const [idioma, textos] of [['pt', ['Trabalhando', 'Trabalhando…']], ['en', ['Working', 'Working…']]]) test(`ferramenta desconhecida (${idioma}): sem o nome dela ao vivo, na lista, depois e no Trace`, sem, async (t) => {
+  const [feito, vivo] = textos, preso = turnoPreso([{ tipo: 'inicio' }, ...PASSO('a', 'Trabalhando', INVENTADAS[0]), ...PASSO('b', 'Trabalhando', INVENTADAS[1], null)], 'Pedido 12 pronto.');
+  const r = await subir(t, { turno: preso.turno, idioma });
+  await r.p.locator('#pedido').fill('empacota');
+  await r.p.locator('#enviar').click();
+  const bloco = r.p.locator('.cv-msg.digitando .cv-cartao.bt.ao-vivo');
+  await bloco.locator('.cv-passo').nth(1).waitFor({ timeout: 8000 });
+  assert.equal(await bloco.locator('.cv-cartao-frase').innerText(), vivo);
+  assert.equal(await bloco.locator('.bt-det').isVisible(), false);
+  assert.deepEqual(await bloco.locator('.cv-passo-nome').allInnerTexts(), [feito, vivo]);
+  assert.doesNotMatch(await tudoDaPagina(r.p), NOME_DELAS);
+  await foto(r.p, `desconhecida-viva-${idioma}.png`);
+  preso.soltar();
+  await r.p.waitForFunction(() => !document.querySelector('.cv-msg.digitando'), null, { timeout: 15_000 });
+  await r.p.locator('.cv-msg.assistant .cv-cartao-trace').last().click();
+  await r.p.locator('dialog.tr[open] .tr-linha').first().waitFor();
+  assert.deepEqual(await r.p.locator('dialog.tr[open] .tr-filhos .tr-rotulo').allInnerTexts(), [feito, feito]);
+  assert.doesNotMatch(await tudoDaPagina(r.p), NOME_DELAS);
+  await foto(r.p, `desconhecida-trace-${idioma}.png`);
+  assert.deepEqual(r.erros, []);
+});
+test('ferramenta desconhecida com os detalhes técnicos ligados: o nome aparece', sem, async (t) => {
+  const preso = turnoPreso([{ tipo: 'inicio' }, ...PASSO('a', 'Trabalhando', INVENTADAS[0], null)], 'Pedido 12 pronto.');
+  const r = await subir(t, { turno: preso.turno, tecnico: true });
+  await r.p.locator('#pedido').fill('empacota');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.digitando .bt-det', { hasText: INVENTADAS[0] }).waitFor({ timeout: 8000 });
+  preso.soltar();
+  await r.p.waitForFunction(() => !document.querySelector('.cv-msg.digitando'), null, { timeout: 15_000 });
+});
 
 for (const [largura, tamanho] of LARGURAS) for (const [tema, cor] of TEMAS) test(`bloco ${largura} ${tema}: a Revy com poucos passos e sem falas trabalha com o rosto vivo, a frase e a lista simples`, sem, async (t) => {
   const preso = turnoPreso([{ tipo: 'inicio' }, ...PASSO('a', 'Olhando a agenda', 'domingo, 20 dez'), ...PASSO('b', 'Lendo o e-mail', 'não lidos · 9', null)], 'Amanhã você tem um almoço às 12h30 no Vila Nova. O contador pediu o extrato de novembro até segunda.');

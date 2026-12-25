@@ -1,6 +1,7 @@
 // O inglês dos alertas que vão ao dono (Telegram, email e sino): a frase em português do código é a chave, e o valor de um
 // {0} também pode ser uma frase daqui. O que não está na lista (erro de programa, nome de arquivo) sai como veio.
 import { criarNoIdioma } from "../docker/idioma.mjs";
+import { diaEmIngles } from "../../site/publico/idioma.mjs";
 
 export const EN = {
   // vigia.mjs
@@ -106,4 +107,4 @@ export const EN = {
   "conflito: o ramo {0} divergiu do remoto e o rebase automático não resolveu": "conflict: the branch {0} diverged from the remote and the automatic rebase didn't solve it",
   "Um aviso por dia enquanto durar. Detalhe: node ops/comum/erros.mjs listar": "One notice a day while it lasts. Details: node ops/comum/erros.mjs listar",
 };
-export const alertaNoIdioma = criarNoIdioma(EN);
+export const alertaNoIdioma = criarNoIdioma(EN, diaEmIngles);

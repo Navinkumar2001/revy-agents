@@ -6,6 +6,7 @@ import { mostrarAviso } from './toast.mjs';
 import { anelHtml } from './espera.mjs';
 import { pastilhaDaConta } from './agente-form.mjs';
 import { dataDoTexto } from './fato-texto.mjs';
+import { tamanho } from './numeros.mjs';
 import { nomeDoLogin } from './claude-code.mjs';
 import { seletorData } from './seletor-data.mjs';
 import { agenteVe, janelasDeAcesso, personagem, ROTA as ROTA_ACESSO } from './acesso-projetos.mjs';
@@ -28,7 +29,6 @@ const escondidos = new Set();
 let gravando = 0;
 
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
-const tamanho = (n) => (n >= 1048576 ? `${(n / 1048576).toLocaleString(locale, { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const post = (rota, corpo, extra) => pedir(rota, { corpo, csrf, ...extra });
 const urlProjeto = (slug) => `/api/projetos/${encodeURIComponent(slug)}`;
 const ico = (a, i, nome, classe = '', extra = '') => `<button type="button" class="cf-ico ${classe}" data-a="${a}" aria-label="${esc(nome)}" title="${esc(nome)}"${extra}>${svg(I[i])}</button>`;

@@ -1,6 +1,7 @@
 // O modelo como a pessoa entende: a marca de quem fez e um nome legível ("opencode-go/deepseek-v4.1-flash" -> DeepSeek V4.1 Flash).
 import { tx } from './idioma.mjs';
 import { marcaFonte } from '/galaxia.mjs';
+import { dinheiro } from './numeros.mjs';
 const NOMES = { deepseek: 'DeepSeek', claude: tx('Claude'), gpt: 'GPT', gemini: tx('Gemini'), opus: tx('Opus'), sonnet: tx('Sonnet'), haiku: tx('Haiku'), flash: tx('Flash'), pro: tx('Pro') };
 export function nomeDoModelo(ref) {
   const modelo = String(ref ?? '').split('/').pop();
@@ -15,4 +16,4 @@ export function chipDoModelo(ref) {
   else chip.textContent = nomeDoModelo(ref)[0] ?? '?';
   return chip;
 }
-export const dolar = v => 'US$ ' + (v > 0 && v < 0.01 ? v.toFixed(3) : v.toFixed(2)).replace('.', ',');
+export const dolar = v => dinheiro(v, 3);

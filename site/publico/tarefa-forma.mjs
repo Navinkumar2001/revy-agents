@@ -1,7 +1,8 @@
 // A tarefa do Desenvolvedor em palavras e números de tela, para o quadro por agente (quadro-agentes.mjs) e o popup (tarefa-popup.mjs).
 // Funções puras: recebem o que /api/esteira/cards e /api/esteira/card mandam. Nada aqui monta HTML.
-import { locale, tx, txPergunta } from './idioma.mjs';
+import { tx, txPergunta } from './idioma.mjs';
 import { NIVEIS_TELA, esperaDoCard, opcoesDaPergunta } from './esteira-conversa.mjs';
+import { abreviado } from './numeros.mjs';
 import { COLUNAS_DO_TIME, TIME } from './time-do-dev.mjs';
 
 export const FECHADAS = Object.freeze(['feito', 'cancelado']);
@@ -112,11 +113,7 @@ export const nomeDoModo = (nivel) => NIVEIS_TELA.find((n) => n.valor === nivel)?
 export function tokensDaTarefa(g) {
   const campos = [g?.entrada, g?.cacheLido, g?.cacheEscrito, g?.saida];
   if (!campos.every((n) => Number.isFinite(n) && n >= 0)) return null;
-  return { novos: curtos(g.entrada + g.cacheEscrito + g.saida), relidos: g.cacheLido > 0 ? curtos(g.cacheLido) : null };
-}
-function curtos(n) {
-  if (n < 1000) return String(Math.round(n));
-  return n < 999_500 ? tx`${Math.round(n / 1000)} mil` : tx`${(Math.round(n / 100_000) / 10).toLocaleString(locale)} mi`;
+  return { novos: abreviado(g.entrada + g.cacheEscrito + g.saida), relidos: g.cacheLido > 0 ? abreviado(g.cacheLido) : null };
 }
 // O número e o endereço da PR, só do GitHub; outro endereço não vira link.
 export function prDaTarefa(pr) {

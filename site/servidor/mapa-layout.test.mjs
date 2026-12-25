@@ -8,6 +8,7 @@ import { chromium } from 'playwright';
 import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
 import { arquivoAgentes, arquivoComposioContas, arquivoCronsLog, relativo } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { versaoDaRotina } from '../../ops/aprovacao/rotinas.mjs';
 import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
@@ -21,6 +22,7 @@ async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas, 
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
   await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: {} }));
+  await writeFile(join(raiz, '.env'), 'x');
   const lista = {};
   for (let i = 0; i < agentes; i++) {
     const id = i === 0 ? 'financas' : 'agente' + i;
@@ -253,6 +255,19 @@ test('nome de agente nunca sai cortado: o inteiro cabe ao lado ou em cima do ros
     assert.ok(textos.includes('Finanças'), `a ${largura}, o nome da Finanças acha lugar antes do nome do centro`);
     await rotulosLimpos(p, largura, 'repouso');
   }
+});
+
+test('ficha da rotina no mapa: a ação e o botão de liberar em palavras, sem o nome cru da ferramenta', { skip: !CHROME, timeout: 60000 }, async t => {
+  const base = { id: 'embalar', pessoa: 'ana', nome: 'Embalar', horario: '0 9 * * 1-5', pedido: 'embala os pedidos', enviaPara: ['rotinas'] }, EMAIL = 'composio__GMAIL_SEND_EMAIL';
+  const p = await subir(t, { agentes: 2, rotinas: [{ ...base, versao: versaoDaRotina(base), acoes: [EMAIL, 'lojinha__empacotar_pedido'], arriscadas: { [EMAIL]: 5 } }] });
+  await p.locator('#nos-do-mapa li[data-id="cron:embalar"] button').evaluate(b => b.click());
+  await p.locator('#detalhe .rotina-faz li').first().waitFor();
+  assert.deepEqual(await p.locator('#detalhe .rotina-faz li b').allTextContents(), ['Mandar um e-mail pelo Gmail', 'Empacotar pedido no lojinha']);
+  const liberar = p.locator('#detalhe .liberar button');
+  assert.equal(await liberar.textContent(), 'Liberar mandar um e-mail pelo Gmail');
+  await liberar.click();
+  assert.equal(await liberar.textContent(), 'Confirmar: mandar um e-mail pelo Gmail sem "sim"');
+  assert.doesNotMatch(await p.locator('#detalhe').textContent(), /__|GMAIL_/);
 });
 
 test('rotina com falha mostra o nome no repouso, sem cobrir rosto nem outro nome, a 1440 e a 390', { skip: !CHROME, timeout: 90000 }, async t => {
