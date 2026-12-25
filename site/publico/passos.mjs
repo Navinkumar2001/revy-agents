@@ -73,8 +73,9 @@ export function juntar(estado, eventos, titulos = {}) {
     // vivo). A tela corta o bloco ali (partes-do-turno.mjs).
     if (e.tipo === 'lida') {
       if (typeof e.id === 'string' && !(estado.cortes ??= []).some(c => c.id === e.id)) {
-        estado.cortes.push({ id: e.id, n: estado.passos.length, parcial: typeof e.texto === 'string' && e.texto ? e.texto : estado.parcial });
-        if (estado.parcial) { estado.parcialCortado = estado.parcial; estado.parcial = ''; }
+        const dito = typeof e.texto === 'string' && e.texto ? e.texto : estado.parcial;
+        estado.cortes.push({ id: e.id, n: estado.passos.length, parcial: dito });
+        if (dito) { estado.parcialCortado = dito; estado.parcial = ''; }
       }
       continue;
     }
