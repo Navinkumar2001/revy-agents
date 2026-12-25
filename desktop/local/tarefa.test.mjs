@@ -44,6 +44,15 @@ test("workspace: cria o workspace com dono, .env, primeiro commit e nenhuma senh
   assert.equal(readFileSync(join(ws, ".env"), "utf8"), env);
 });
 
+test("workspace: nasce no idioma do app (REVY_IDIOMA), que é o do painel até a pessoa trocar", { timeout: 120_000 }, async () => {
+  for (const idioma of ["en", "pt"]) {
+    const ws = join(mkdtempSync(join(tmpdir(), "revy-ws-")), "Revy");
+    const r = await rodarTarefa("workspace", PEDIDO(ws), { REVY_IDIOMA: idioma });
+    assert.equal(r.status, 0, r.erros + JSON.stringify(r.linhas));
+    assert.equal(JSON.parse(readFileSync(join(ws, "config", "cliente.json"), "utf8")).idioma, idioma);
+  }
+});
+
 test("workspace: pasta com outras coisas é recusada, sem mexer nela", { timeout: 60_000 }, async () => {
   const ws = mkdtempSync(join(tmpdir(), "revy-cheia-"));
   writeFileSync(join(ws, "meu-arquivo.txt"), "da pessoa");
