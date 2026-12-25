@@ -95,17 +95,17 @@ Abra o endereço da linha `para entrar, abra:` e conecte o modelo em **Configura
 ### Experimentar com dados inventados
 
 ```sh
-REVY_DEMO=1 REVY_IDIOMA=pt REVY_PORTA=8788 docker compose -p revy-demo up -d
+REVY_DEMO=1 REVY_IDIOMA=pt REVY_PORTA=8797 REVY_PORTA_APPS=8798 docker compose -p revy-demo up -d
 ```
 
 No PowerShell do Windows:
 
 ```powershell
-$env:REVY_DEMO="1"; $env:REVY_IDIOMA="pt"; $env:REVY_PORTA="8788"; docker compose -p revy-demo up -d
-Remove-Item Env:REVY_DEMO, Env:REVY_IDIOMA, Env:REVY_PORTA
+$env:REVY_DEMO="1"; $env:REVY_IDIOMA="pt"; $env:REVY_PORTA="8797"; $env:REVY_PORTA_APPS="8798"; docker compose -p revy-demo up -d
+Remove-Item Env:REVY_DEMO, Env:REVY_IDIOMA, Env:REVY_PORTA, Env:REVY_PORTA_APPS
 ```
 
-Ela roda ao lado da sua Revy. Para apagar: `docker compose -p revy-demo down -v`.
+`docker compose -p revy-demo logs -f revy` mostra o endereço para abrir. Ela roda ao lado da sua Revy. Para apagar: `docker compose -p revy-demo down -v`.
 
 ### App de computador
 
