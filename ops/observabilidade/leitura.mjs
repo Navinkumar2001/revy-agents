@@ -117,7 +117,7 @@ const PONTAS = `min(t.quando) as primeira, max(t.quando) as ultima, (array_agg(t
 async function grupos(banco, { de, ate }, agente, eu, { colunas, soma, origem, onde }) {
   const { rows } = await banco.consultar(`with g as (select ${colunas}, ${soma}::int as n, ${PONTAS}, (sum(${soma}) over ())::int as total
       from ${origem} where ${NO_PEDIDO} and ${onde} group by ${colunas.split(", ").map((_, i) => i + 1).join(", ")} order by ultima desc limit ${MAX_GRUPOS})
-    select g.*, c.id as conversa from g join turnos t on t.id = g.turnos[1] ${conversaDe("$4")} order by g.ultima desc, g.turnos[1] desc`, [iso(de), iso(ate), agente, eu]);
+    select g.*, c.id as conversa from g join turnos t on t.id = g.turnos[1] ${conversaDe("$4")} order by g.ultima desc, g.turnos[1] desc, g.n desc`, [iso(de), iso(ate), agente, eu]);
   return { total: rows[0]?.total ?? 0, grupos: rows.map(({ total, turnos, primeira, ultima, conversa: c, n, ...chave }) => ({ ...chave, n, primeira: primeira.toISOString(), ultima: ultima.toISOString(), turnos: turnos.map(Number), conversa: c })) };
 }
 
