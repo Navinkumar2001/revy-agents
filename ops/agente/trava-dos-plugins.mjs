@@ -1,7 +1,8 @@
 // O gateway morto no meio da subida (o app caiu, o PC desligou, um reinício) deixa no banco de estado do OpenClaw a trava
 // `core:plugin-lifecycle`. Ela não diz que processo a tomou (payload_json nulo), então o OpenClaw não sabe que o dono morreu:
 // o gateway seguinte espera calado os 5 minutos do prazo dela, sem escutar a porta (2026.9.6, medido em 24 dez 2026 num
-// Windows limpo: desktop/windows-gateway-interrompido.mjs). A das migrações, ao lado, traz o dono e o OpenClaw a solta sozinho.
+// Windows limpo: desktop/windows-gateway-interrompido.mjs). A `core:agent-database-maintenance` nasce igual, sem dono: com ela o
+// gateway desiste de subir até o minuto dela vencer. A das migrações, ao lado, traz o dono e o OpenClaw a solta sozinho.
 //
 // Morto enquanto o OpenClaw grava no banco (o caso visto foi na criação dele), deixa a gravação pela metade num diário,
 // openclaw.sqlite-journal. O OpenClaw abre o banco só para leitura ao subir; assim o SQLite não pode desfazê-la, e ele sai com
@@ -18,7 +19,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
-const TRAVA = "scope = 'core:plugin-lifecycle' and lease_key = 'global'";
+const TRAVAS = "scope in ('core:plugin-lifecycle', 'core:agent-database-maintenance') and lease_key = 'global' and payload_json is null";
 // O programa openclaw, por qualquer caminho, ou o título que ele dá ao próprio processo no Mac e no Linux (openclaw-gateway).
 const OPENCLAW = /(^|[\\/"\s])openclaw(-[a-z]+|\.mjs|\.cmd|\.exe)?"?(\s|$)/i;
 
@@ -70,20 +71,24 @@ export function desfazerGravacaoPelaMetade({ estado, perfil = "", plataforma = p
   return true;
 }
 
-// true se soltou. Lança se o banco não abre ou mudou de esquema: quem chama segue sem isso.
+// true se soltou alguma. Lança se o banco não abre ou mudou de esquema: quem chama segue sem isso.
 export function soltarTravaDosPlugins({ estado, perfil = "", plataforma = process.platform, agora = Date.now(), executar = executarDeVerdade }) {
   const arquivo = bancoDe(estado);
   if (!existsSync(arquivo)) return false;
-  const trava = noBanco(arquivo, true, (db) => db.prepare(`select owner, created_at as criada, payload_json as dono from state_leases where ${TRAVA} and expires_at > ?`).get(agora));
-  if (!trava || trava.dono || !donoMorreu(trava.criada, { perfil, plataforma, executar })) return false;
-  return noBanco(arquivo, false, (db) => db.prepare(`delete from state_leases where ${TRAVA} and owner = ?`).run(trava.owner).changes === 1);
+  const presas = noBanco(arquivo, true, (db) => db.prepare(`select owner, created_at as criada from state_leases where ${TRAVAS} and expires_at > ?`).all(agora));
+  // Pela mais nova: quem não é mais velho que ela não é dono de nenhuma.
+  if (!presas.length || !donoMorreu(Math.max(...presas.map((p) => p.criada)), { perfil, plataforma, executar })) return false;
+  return noBanco(arquivo, false, (db) => {
+    const soltar = db.prepare(`delete from state_leases where ${TRAVAS} and owner = ?`);
+    return presas.map((p) => soltar.run(p.owner).changes).some(Boolean);
+  });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const opcoes = { estado: process.argv[2], perfil: process.env.BRAIN_PERFIL };
   try {
     if (desfazerGravacaoPelaMetade(opcoes)) console.error("o SQLite desfez a gravação pela metade de um gateway que morreu no banco de estado");
-    if (soltarTravaDosPlugins(opcoes)) console.error("a trava de plugins de um gateway que morreu na subida foi solta");
+    if (soltarTravaDosPlugins(opcoes)) console.error("a trava de um gateway que morreu na subida foi solta");
   } catch (e) {
     console.error(`aviso: não conferi o banco de estado do OpenClaw: ${e.message}`);
   }

@@ -251,7 +251,7 @@ test("gateway.sh: a subida solta a trava de plugins de um gateway que morreu, an
   const r = rodarGateway(t, { cliente: { perfil: "teste-x" }, openclawFalso: true, naCasa });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /OPENCLAW-FALSO --profile teste-x gateway/);
-  assert.match(r.stderr, /trava de plugins .* foi solta/);
+  assert.match(r.stderr, /a trava de um gateway .* foi solta/);
   const db = new DatabaseSync(banco(r.casa), { readOnly: true });
   try { assert.equal(db.prepare("select count(*) as n from state_leases").get().n, 0); } finally { db.close(); }
 });

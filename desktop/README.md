@@ -198,7 +198,7 @@ and write" (Metadata read-only vem junto).
 ## Problemas que já aconteceram
 
 - **O gateway fica 5 minutos sem subir, calado, depois de uma queda no meio da primeira subida.** O OpenClaw 2026.9.6 não anota quem
-  tomou a trava de plugins e espera o prazo dela; o `gateway.sh` a solta antes de subir (`ops/agente/trava-dos-plugins.mjs`).
+  tomou travas sem dizer quem é e espera o prazo delas; o `gateway.sh` as solta antes de subir (`ops/agente/trava-dos-plugins.mjs`).
 - **O gateway não sobe nunca mais, com "attempt to write a readonly database".** A queda foi enquanto o OpenClaw criava o banco de
   estado, que ficou com uma gravação pela metade. O mesmo `trava-dos-plugins.mjs` faz o SQLite desfazê-la. Prova só disso:
   `gh workflow run windows-atualizacao-teste.yml --ref <ramo> -f so_o_banco=true`.

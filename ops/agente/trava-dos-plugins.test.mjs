@@ -10,7 +10,7 @@ const CRIADA = Date.parse("2026-12-24T22:27:19.696Z"), AGORA = CRIADA + 20_000, 
 const NODE = "C:\\Revy\\node.exe", CLI = "C:/Users/a/AppData/Roaming/Revy/openclaw/node_modules/.bin/../openclaw/openclaw.mjs";
 
 // O estado que o OpenClaw 2026.9.6 deixa: a trava sem o processo dono e, ao lado, a das migrações, que traz o dono.
-function estado(t, { dono = null, vence = CRIADA + 300_000, criada = CRIADA, tabela = true } = {}) {
+function estado(t, { dono = null, vence = CRIADA + 300_000, criada = CRIADA, tabela = true, manutencao = null } = {}) {
   const pasta = mkdtempSync(join(tmpdir(), "trava-"));
   t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   mkdirSync(join(pasta, "state"));
@@ -19,6 +19,7 @@ function estado(t, { dono = null, vence = CRIADA + 300_000, criada = CRIADA, tab
     db.exec("create table state_leases (scope text not null, lease_key text not null, owner text not null, expires_at integer, heartbeat_at integer, payload_json text, created_at integer not null, updated_at integer not null, primary key (scope, lease_key))");
     const por = db.prepare("insert into state_leases values (?, 'global', ?, ?, ?, ?, ?, ?)");
     por.run("core:plugin-lifecycle", "morto", vence, criada, dono, criada, criada);
+    if (manutencao) por.run("core:agent-database-maintenance", "morto-2", manutencao + 60_000, manutencao, null, manutencao, manutencao);
     por.run("startup-migrations", "outro", vence, CRIADA, '{"owner":{"pid":1}}', CRIADA, CRIADA);
   }
   db.close();
@@ -37,6 +38,17 @@ test("trava dos plugins: sem quem a criou de pé, sai só ela", (t) => {
   assert.equal(soltar(pasta, noWindows()), true);
   assert.deepEqual(travas(pasta), ["startup-migrations"]);
   assert.equal(soltar(pasta, () => assert.fail("sem trava não lista processos")), false);
+});
+
+test("trava da manutenção: nasce sem dono como a dos plugins e sai junto; quem é mais velho que a última segura as duas", (t) => {
+  const pasta = estado(t, { manutencao: CRIADA + 5000 });
+  assert.equal(soltar(pasta, noWindows([CRIADA + 2000, `${NODE} ${CLI} --profile revy gateway`])), false);
+  assert.deepEqual(travas(pasta), ["core:agent-database-maintenance", ...AS_DUAS]);
+  assert.equal(soltar(pasta, noWindows()), true);
+  assert.deepEqual(travas(pasta), ["startup-migrations"]);
+  const so = estado(t, { vence: AGORA - 1, manutencao: CRIADA });
+  assert.equal(soltar(so, noWindows()), true, "sozinha, com a dos plugins já vencida");
+  assert.deepEqual(travas(so), AS_DUAS);
 });
 
 test("trava dos plugins: um OpenClaw de pé desde antes dela pode ser o dono, e ela fica", (t) => {

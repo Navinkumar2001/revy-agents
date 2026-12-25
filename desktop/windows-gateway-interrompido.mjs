@@ -4,7 +4,8 @@
 // Quando demora, mostra por quê: processos, travas no banco de estado, o que o gateway estava fazendo.
 // Só para um Windows descartável (.github/workflows/windows-atualizacao-teste.yml): usa as pastas da conta que roda.
 //   node windows-gateway-interrompido.mjs <pasta com o instalador> <pasta com playwright-core> [atraso do 1º corte, em ms]
-//   … diario      em vez dos cortes, monta o banco de estado cortado na criação e confere que o gateway volta dele
+//   … diario      em vez dos cortes, monta o banco de estado cortado na criação, e depois a trava da manutenção sem dono, e
+//                 confere que o gateway volta dos dois
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -176,6 +177,30 @@ if (DIARIO) {
   dizer(`mais uma subida, já com o banco são: ${outra.de ? "de pé" : "fora do ar"} em ${outra.s} s`);
   if (!outra.de || /gravação pela metade/.test(outra.texto)) { console.error("FALHOU: a subida seguinte não foi normal"); await porQue(outra.log); process.exit(1); }
   await cortar();
+  // A trava que o corte aos 9125 ms da rodada 51688561317 deixou, 1 vez em 60: aqui ela é posta sempre, nas migrações da primeira subida.
+  const comTrava = async (segundos) => {
+    await ate("o estado zerado", () => { rmSync(ESTADO, { recursive: true, force: true }); return !existsSync(ESTADO); }, 30);
+    const antes = ler(REGISTRO).length;
+    abrir();
+    await subiu(antes);
+    await ate("as migrações começarem", () => /startup-migrations/.test(travas()), 60, 100);
+    await cortar();
+    const db = new DatabaseSync(join(ESTADO, "state", "openclaw.sqlite"), { timeout: 5000 }), agora = Date.now();
+    db.prepare("insert or replace into state_leases (scope, lease_key, owner, expires_at, heartbeat_at, payload_json, created_at, updated_at) values ('core:agent-database-maintenance', 'global', 'morto', ?, ?, null, ?, ?)").run(agora + 60_000, agora, agora, agora);
+    db.close();
+    return passo(segundos);
+  };
+  const PRESA = /agent-database-maintenance\/global is held by morto/, SOLTA = /a trava de um gateway .* foi solta/;
+  writeFileSync(auxiliar, "");
+  const presa = await comTrava(35);
+  await cortar();
+  writeFileSync(auxiliar, original);
+  dizer(`trava da manutenção, sem o conserto: ${presa.de ? "de pé" : "fora do ar"} depois de ${presa.s} s`);
+  if (presa.de || !PRESA.test(presa.texto)) { console.error(`FALHOU: a trava montada não segura o gateway\n${presa.texto.slice(-3000)}`); process.exit(1); }
+  const solta = await comTrava(RAPIDO_S);
+  dizer(`trava da manutenção, com o conserto: ${solta.de ? "de pé" : "fora do ar"} em ${solta.s} s`);
+  if (!solta.de || !SOLTA.test(solta.texto) || PRESA.test(solta.texto)) { console.error("FALHOU: o gateway não voltou da trava da manutenção"); await porQue(solta.log); process.exit(1); }
+  await cortar();
   dizer("PASSOU");
   process.exit();
 }
@@ -206,7 +231,7 @@ for (const corte of CORTES) {
     try { await ate("no limite", escuta, LIMITE_S - RAPIDO_S); de = true; } catch { /* nem assim */ }
     lentos.push(corte);
   }
-  dizer(`corte aos ${corte} ms${chegou ? " (já estava de pé)" : ""}: ${/trava de plugins .* foi solta/.test(doGateway().slice(log)) ? "trava solta, " : ""}${de ? `de pé em ${tempo()} s` : `não subiu em ${LIMITE_S} s`} | parou em: ${ultima} | travas: ${presas.length > 300 ? `${presas.slice(0, 300)}…` : presas}`);
+  dizer(`corte aos ${corte} ms${chegou ? " (já estava de pé)" : ""}: ${/a trava de um gateway .* foi solta/.test(doGateway().slice(log)) ? "trava solta, " : ""}${de ? `de pé em ${tempo()} s` : `não subiu em ${LIMITE_S} s`} | parou em: ${ultima} | travas: ${presas.length > 300 ? `${presas.slice(0, 300)}…` : presas}`);
 }
 await cortar();
 if (lentos.length) { console.error(`FALHOU: o gateway demorou depois dos cortes aos ${lentos.join(", ")} ms`); process.exit(1); }
