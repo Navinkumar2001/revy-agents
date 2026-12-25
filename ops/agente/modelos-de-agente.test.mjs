@@ -8,11 +8,11 @@ import { lerModelos, modeloPorId, cronDoModelo } from "./modelos-de-agente.mjs";
 import { validarAgente, CONTAS_ESPECIAIS } from "./agentes.mjs";
 import { ehEscritaComposio, ehLeituraComposio } from "../aprovacao/aprovacao.mjs";
 import { CATALOGO } from "../conexoes/composio.mjs";
-import { nomeDoTipo } from "../../site/publico/agente-form.mjs";
+import { nomeDoTipo, PRIMEIROS } from "../../site/publico/agente-form.mjs";
 
 test("lerModelos devolve os modelos do motor, e cada um passa em validarAgente", () => {
   const m = lerModelos();
-  assert.deepEqual(m.map((x) => x.id).sort(), ["anuncios", "apresentacoes", "instagram", "lembretes", "nutricionista", "pesquisador", "propostas", "reunioes", "secretaria", "tarefas"]);
+  assert.deepEqual(m.map((x) => x.id).sort(), ["anuncios", "apresentacoes", "atendimento", "cardapio", "contas-do-mes", "contratos", "instagram", "lembretes", "nutricionista", "pesquisador", "planilhas", "professor", "propostas", "reunioes", "secretaria", "tarefas", "vagas", "viagens"]);
   for (const x of m) assert.doesNotThrow(() => validarAgente({ nome: x.nome, personagem: x.personagem, faz: x.faz, instrucoes: x.instrucoes, contas: x.contas }));
   const s = modeloPorId("secretaria");
   assert.deepEqual(s.contas, ["gmail", "googlecalendar"]);
@@ -49,6 +49,20 @@ test("Planilha, quadro, agenda, arquivo e anúncio: ler é leitura; criar e muda
     trello: ["TRELLO_ADD_CARDS"], asana: ["ASANA_CREATE_A_TASK"], clickup: ["CLICKUP_CREATE_TASK", "CLICKUP_UPDATE_TASK"],
     googlecalendar: ["GOOGLECALENDAR_CREATE_EVENT", "GOOGLECALENDAR_DELETE_EVENT"], googledrive: ["GOOGLEDRIVE_EDIT_FILE"], googleads: ["GOOGLEADS_CREATE_CUSTOMER_LIST"],
   })) for (const s of slugs) assert.ok(ehEscritaComposio(s, toolkit), s);
+});
+
+test("todo modelo tem lugar na ordem da tela, e nenhum nome se repete na lista", () => {
+  assert.deepEqual(lerModelos().map((m) => m.id).filter((id) => !PRIMEIROS.includes(id)), []);
+  for (const idioma of ["pt", "en"]) { const nomes = lerModelos(undefined, idioma).map((m) => m.nome); assert.equal(new Set(nomes).size, nomes.length, idioma); }
+});
+
+test("os modelos não usam travessão", () => {
+  for (const idioma of ["pt", "en"]) for (const m of lerModelos(undefined, idioma)) assert.doesNotMatch(JSON.stringify(m), /[\u2013\u2014]/, `${idioma}: ${m.id}`);
+});
+
+test("dinheiro, contrato, comida, viagem e currículo dizem o que não fazem", () => {
+  for (const [id, limite] of Object.entries({ "contas-do-mes": /não paga nem transfere[^]*investimento/, contratos: /não é advogado/, cardapio: /não conta calorias[^]*doença/, viagens: /não reserva, não compra e não paga/, vagas: /Nunca invente/ }))
+    assert.match(modeloPorId(id).instrucoes, limite, id);
 });
 
 test("o texto dos modelos não cita o dono", () => {
