@@ -46,8 +46,8 @@
 - **Mais de uma pessoa.** Um dono e quantas pessoas você quiser, cada uma com uma área particular.
 - **Limite de gasto.** Chamadas por vez, e dinheiro por pessoa por dia.
 
-O painel e os agentes falam português e inglês. O app de computador e o Docker começam em inglês. No app,
-troque para português na primeira tela; cada pessoa também troca o dela em **Ajustes**.
+O painel e os agentes falam português e inglês. O app de computador abre no idioma do seu computador, o Docker começa em inglês, e
+cada pessoa troca o dela em **Ajustes**.
 
 ## A sua software factory
 

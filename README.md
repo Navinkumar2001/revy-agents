@@ -46,8 +46,8 @@
 - **More than one person.** One owner and as many people as you want, each with a private area.
 - **A spending limit.** Calls per turn, and money per person per day.
 
-The dashboard and the agents speak English and Portuguese. The desktop app and Docker start in English.
-You can switch to Portuguese on the app's first screen, and each person can change theirs in **Settings**.
+The dashboard and the agents speak English and Portuguese. The desktop app follows your computer's language, Docker
+starts in English, and each person can change theirs in **Settings**.
 
 ## Your software factory
 
