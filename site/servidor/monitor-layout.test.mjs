@@ -360,6 +360,94 @@ test('em inglês não sobra português na tela, nas abas nem na janela', sem, as
   assert.deepEqual(p.erros, []);
 });
 
+// O alinhamento medido com as caixas de verdade: cada grupo é uma lista de números que têm de ser o mesmo, com meio pixel
+// de folga. Roda dentro da página; linha de base é o pé de um nada posto no começo do texto.
+const medir = () => {
+  const caixa = (e) => e.getBoundingClientRect(), folha = [...document.querySelectorAll('.mo-folha')].find((f) => !f.hidden && f.getClientRects().length);
+  const ver = (s, r = folha) => [...r.querySelectorAll(s)].filter((e) => e.getClientRects().length);
+  const texto = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
+  const base = (e) => { const x = document.createElement('i'); x.style.cssText = 'all:unset;display:inline-block;width:0;height:0'; e.prepend(x); const y = caixa(x).bottom; x.remove(); return y; };
+  const linha1 = (e) => { const s = getComputedStyle(e); return caixa(e).top + parseFloat(s.paddingTop) + parseFloat(s.lineHeight) / 2; }, meio = (e) => caixa(e).top + caixa(e).height / 2;
+  const miolo = document.querySelector('.mo .aj-miolo'), m = caixa(miolo), s = getComputedStyle(miolo), L = m.left + parseFloat(s.paddingLeft), R = m.right - parseFloat(s.paddingRight);
+  const abas = document.querySelector('.mo-abas'), agente = document.querySelector('#mo-agente'), g = {}, por = (nome, ...v) => (g[nome] ??= []).push(...v);
+  // As duas bordas: título, abas, filtros e todo bloco da folha.
+  por('borda esquerda', L, texto(document.querySelector('.mo h1')).left, caixa(abas.firstElementChild).left + abas.scrollLeft);
+  por('borda direita', R);
+  if (agente.getClientRects().length) por('borda direita', caixa(agente).right);
+  for (const e of folha.children) {
+    if (e.matches('.mo-fontes')) { por('borda esquerda', caixa(e.firstElementChild).left); continue; }
+    por('borda esquerda', caixa(e.matches('.mo-frase') ? e.firstElementChild : e).left); por('borda direita', caixa(e).right);
+  }
+  // Dentro de cada cartão: a mesma margem dos dois lados e o título na mesma linha de base.
+  const cartoes = ver('.mo-cx,.aj-cartao');
+  for (const c of cartoes) {
+    const q = caixa(c);
+    for (const e of ver('h2,.mo-tile>span,li,.aj-linha,.mo-rola', c)) por('margem', (e.matches('h2,span') ? texto(e) : caixa(e)).left - q.left);
+    for (const e of ver('.mo-ver,.mo-lado-texto,header .aj-valor', c)) if (!e.matches('.mo-lista+.mo-ver')) por('margem', q.right - texto(e).right);
+    for (const e of ver('li,.aj-linha,.mo-mini,.mo-grafico', c)) por('margem', q.right - caixa(e).right);
+    // A caixa do texto em SVG é arredondada para cima: meio pixel a mais aqui.
+    for (const v of ver('.mo-grafico', c)) for (const e of ver('text', v)) { por('gráfico: nada passa da margem', Math.min(0, caixa(e).left - caixa(v).left), Math.max(0, caixa(e).right - caixa(v).right - 0.5)); if (e.getAttribute('x') === '0') por('margem', caixa(e).left - q.left); }
+    for (const e of ver('h2,.mo-ver,.mo-lado-texto,header .aj-valor', c)) if (!e.matches('.mo-lista+.mo-ver')) por('linha do título', base(e) - q.top);
+  }
+  for (const t of ver('.mo-tile')) for (const x of ['span', 'strong', '.mo-mini', 'em']) for (const e of ver(x, t)) por(`número: ${x}`, caixa(e).top - caixa(t).top);
+  // A grade de três colunas do gráfico e da fileira, e as linhas dos três cartões na mesma altura.
+  const [dois, tres] = [ver('.mo-dois>.mo-cx').map(caixa), ver('.mo-fileira>.mo-cx')];
+  if (tres.length === 3 && caixa(tres[0]).top === caixa(tres[2]).top) {
+    por('coluna do meio', dois[0].right, caixa(tres[1]).right); por('coluna da direita', dois[1].left, caixa(tres[2]).left);
+    por('altura da fileira', ...tres.map((c) => caixa(c).height)); por('altura do gráfico', ...dois.map((c) => c.height));
+    for (const c of tres) ver('li', c).forEach((l, i) => por(`linha ${i + 1} da fileira`, meio(l.querySelector('.mo-nome')), meio(l.querySelector('.mo-dias,b'))));
+  }
+  for (const l of ver('.mo-barras li')) { const b = caixa(l.querySelector('.mo-trilho')); por('barra: começo', b.left - caixa(l).left, caixa(l.querySelector('.mo-nome')).left - caixa(l).left); por('barra: fim', b.right - caixa(l).right, texto(l.querySelector('b')).right - caixa(l).right); }
+  // Falhas: rosto, texto, conta e as duas colunas de botão.
+  for (const [onde, titulo] of [['.mo-falhas', 'b'], ['.mo-erros', '.mo-oque>b']]) for (const l of ver(`${onde}>li`)) {
+    const c = caixa(l), b = l.querySelector(titulo), rosto = l.firstElementChild, vezes = l.querySelector('.mo-vezes'), quando = l.querySelector('time'), nome = (x) => `${onde} ${x}`;
+    por(nome('rosto'), caixa(rosto).left - c.left); por(nome('texto'), texto(b).left - c.left); por(nome('vezes'), texto(vezes).right - c.left);
+    por(nome('linha de base'), base(vezes) - base(b)); if (quando && folha.clientWidth > 640) { por(nome('linha de base'), base(quando) - base(b)); por(nome('quando'), texto(quando).left - c.left); }
+    if (onde === '.mo-falhas') por(nome('rosto na primeira linha'), meio(rosto) - linha1(b), 0);
+    const p = l.querySelector('.mo-bt:not(.cheio)'), f = l.querySelector('.mo-bt.cheio');
+    if (p) { por(nome('passos'), caixa(p).left - c.left); por(nome('passos: largura'), caixa(p).width); }
+    if (f) { por(nome('resolve'), caixa(f).left - c.left); por(nome('resolve: largura'), caixa(f).width); por(nome('resolve até a margem'), c.right - caixa(f).right, 0); }
+    if (folha.clientWidth > 640 && onde === '.mo-erros' && (p ?? f)) por(nome('botão no meio do rosto'), meio(p ?? f) - meio(rosto), 0);
+  }
+  for (const e of ver('.aj-estado i')) por('estado: ponto', caixa(e).right - caixa(e.closest('.aj-linha')).right, 0);
+  const janela = document.querySelector('#dlg-passos[open]');
+  if (janela) {
+    const meioDela = caixa(janela.querySelector('.cf-d-meio')), cs = getComputedStyle(janela.querySelector('.cf-d-meio')), e0 = meioDela.left + parseFloat(cs.paddingLeft), d0 = meioDela.right - parseFloat(cs.paddingRight);
+    por('janela: esquerda', e0, texto(janela.querySelector('h2')).left, caixa(janela.querySelector('.cf-d-pe>*')).left); por('janela: direita', d0, caixa(janela.querySelector('.mo-seta:last-child')).right);
+    for (const l of ver('.mo-passos li', janela)) {
+      const b = l.querySelector('.mo-trilho'), pre = l.querySelector('pre');
+      por('janela: esquerda', texto(l.firstElementChild).left); por('janela: direita', texto(l.querySelector('b')).right); por('janela: barra', caixa(b).left); por('janela: fim da barra', caixa(b).right);
+      por('janela: barra e nome', caixa(b).top - caixa(l.firstElementChild).top);
+      if (pre) { por('janela: esquerda', caixa(pre).left); por('janela: direita', caixa(pre).right); }
+    }
+  }
+  return g;
+};
+test('tudo alinhado: as bordas, a margem dos cartões, as colunas de Erros e as linhas da fileira, medidos em cada aba', sem, async (t) => {
+  for (const [largura, idioma, tema] of [[1440, 'en', 'light'], [1440, 'pt', 'dark'], [1280, 'pt', 'light'], [1100, 'pt', 'dark'], [390, 'pt', 'light'], [390, 'en', 'dark']]) {
+    const p = await subir(t, { largura, idioma, tema }); await pronta(p);
+    const conferir = async (onde, precisa) => {
+      const g = await p.evaluate(medir), tortos = Object.entries(g).filter(([, v]) => Math.max(...v) - Math.min(...v) > 0.5).map(([k, v]) => `${k}: ${[...new Set(v.map((x) => x.toFixed(1)))].join(', ')}`);
+      assert.deepEqual(tortos, [], `${onde} em ${largura} ${idioma}`);
+      for (const k of precisa) assert.ok(g[k]?.length > 1, `${onde} em ${largura}: nada mediu "${k}"`);
+      return g.margem?.[0];
+    };
+    const margens = [await conferir('geral', ['margem', 'linha do título', 'número: em', 'barra: fim', '.mo-falhas resolve', ...(largura >= 1280 ? ['coluna do meio', 'linha 1 da fileira', 'linha 4 da fileira'] : [])])];
+    await p.click('[data-periodo="30"]'); await p.waitForFunction(() => document.querySelectorAll('.mo-col').length === 30); await conferir('geral, 30 dias', ['gráfico: nada passa da margem']);
+    // O cartão escolhido tem contorno grosso, e nada dentro dele anda; a frase de baixo cabe numa linha só.
+    const altos = await p.locator('.mo-tile em').evaluateAll((l) => l.map((e) => e.getBoundingClientRect().height)); assert.deepEqual(altos, [20, 20, 20, 20], `${largura} ${idioma}`);
+    for (const aba of ['erros', 'consumo', 'saude', 'atividade']) {
+      await p.evaluate((a) => document.getElementById(`aba-${a}`).click(), aba); await pronta(p, aba);
+      margens.push(await conferir(aba, { erros: ['margem', '.mo-erros passos', '.mo-erros resolve', '.mo-erros vezes'], consumo: ['linha do título'] }[aba] ?? ['estado: ponto']));
+    }
+    assert.ok(Math.max(...margens) - Math.min(...margens) <= 0.5, `a mesma margem nas cinco abas: ${margens}`);
+    await p.evaluate(() => document.getElementById('aba-erros').click()); await pronta(p, 'erros');
+    await p.locator('.mo-erros [data-foco="passos:0"]').click(); await p.locator('.mo-passos').waitFor();
+    await conferir('passos', ['janela: esquerda', 'janela: direita', 'janela: barra']);
+    assert.deepEqual(p.erros, []);
+  }
+});
+
 test('cabe na tela sem sobra para o lado, nos dois temas, do celular ao monitor grande; os cartões da fileira têm a mesma altura', sem, async (t) => {
   for (const [largura, altura] of [[390, 844], [820, 1100], [1100, 800], [1280, 800], [1440, 900], [1920, 1080]]) {
     const p = await subir(t, { largura, altura, tema: largura % 20 ? 'light' : 'dark' }); await pronta(p);

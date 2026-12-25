@@ -34,7 +34,7 @@ export function criarErros(lugar, { mudar, abrirPassos, agenteDe, tentar }) {
     const resolver = comoResolver(e.resolver, e.alvo), desde = diaDe(e.primeira) !== diaDe(e.ultima);
     // A rotina tem página: quando o botão resolve outra coisa (entrar, reconectar), o nome dela é o caminho.
     const nome = e.rotina && e.resolver !== 'rotina' ? h('a', { href: `/rotinas?id=${encodeURIComponent(e.rotina)}` }, titulo) : titulo;
-    return h('li', null, a ? rosto(a, 40) : seloDoSistema(),
+    return h('li', { class: lugarDele || detalhe ? null : 'curta' }, a ? rosto(a, 40) : seloDoSistema(),
       h('div', { class: 'mo-oque' }, h('b', null, nome), lugarDele && h('span', null, lugarDele), detalhe && h('q', null, detalhe)),
       h('div', { class: 'mo-quando' }, h('time', { datetime: e.ultima }, quandoFoi(e.ultima)), desde && h('span', null, tx`desde ${diaCurto(diaDe(e.primeira))}`)),
       h('strong', { class: 'mo-vezes', 'aria-label': e.n === 1 ? tx('1 vez') : tx`${numero(e.n)} vezes` }, `${numero(e.n)}×`),

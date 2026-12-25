@@ -67,17 +67,19 @@ export function veredito({ total, serie }, { dia = null } = {}) {
   }
   return { tom, texto: falhas === 1 ? tx`${de[0]} de ${de[1]} respostas falhou.` : tx`${de[0]} de ${de[1]} respostas falharam.` };
 }
-// A linha de baixo de cada cartão: contra o período de antes, ou desde quando há registro.
-export function apoioDoCartao(medida, { total, anterior, inicio, periodo, serie }, { dia = null } = {}) {
-  if (medida === 'tempo') return Number.isFinite(total.p90) ? tx`9 em cada 10 em até ${tempo(total.p90)}` : '';
+// A linha de baixo de cada cartão: contra o período de antes, ou desde quando há registro. Cabe numa linha só, ao lado das
+// outras três; `inteira` é a frase completa, que o mouse mostra.
+export function apoioDoCartao(medida, { total, anterior, inicio, periodo, serie }, { dia = null } = {}, inteira = false) {
+  if (medida === 'tempo') return !Number.isFinite(total.p90) ? '' : inteira ? tx`9 em cada 10 em até ${tempo(total.p90)}` : tx`9 em 10 até ${tempo(total.p90)}`;
   if (medida === 'falhas') return total.n ? porcento(total.falhas, total.n) : '';
   if (medida === 'custo') return tx`${curto(total.tokens)} tokens`;
   if (medida !== 'n') return '';
   if (anterior?.n) {
     // Hoje ainda não acabou, e o servidor corta o trecho de antes nesta mesma hora: a frase não promete um período inteiro.
     const d = Math.round(100 * (total.n - anterior.n) / anterior.n), v = `${d > 0 ? '+' : ''}${numero(d)}%`;
-    if (dia && dia !== serie.at(-1)?.dia) return tx`${v} contra o dia anterior`;
-    return periodo === 1 || dia ? tx`${v} contra ontem até esta hora` : tx`${v} contra o mesmo trecho antes`;
+    if (dia && dia !== serie.at(-1)?.dia) return inteira ? tx`${v} contra o dia anterior` : tx`${v} contra a véspera`;
+    if (periodo === 1 || dia) return inteira ? tx`${v} contra ontem até esta hora` : tx`${v} contra ontem`;
+    return inteira ? tx`${v} contra o mesmo trecho antes` : tx`${v} contra antes`;
   }
   if (dia) return '';
   const primeiro = serie[0]?.dia;
