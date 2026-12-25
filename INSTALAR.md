@@ -175,7 +175,7 @@ node ops/operacao/instalar.mjs
 
 - `--workspace <pasta>`: onde ficam os dados. Padrão: a da última vez neste motor, senão `~/brain`.
 - `--dono <nome>`: o usuário do painel. Padrão: o da última vez, senão o nome do git.
-- Idioma: o workspace novo nasce em inglês. Para nascer em português, ponha `pt` na variável `REVY_IDIOMA` antes da primeira vez (`$env:REVY_IDIOMA="pt"` no PowerShell, `export REVY_IDIOMA=pt` no bash). Cada pessoa também escolhe o dela em Meu perfil.
+- Idioma: o workspace novo nasce em inglês. Para nascer em português, ponha `pt` na variável `REVY_IDIOMA` antes da primeira vez (`$env:REVY_IDIOMA="pt"` no PowerShell, `export REVY_IDIOMA=pt` no bash). Cada pessoa também escolhe o dela em Ajustes.
 - A pasta tem de estar vazia, não existir ainda, ou já ser o workspace desta instalação. Com outras coisas dentro (um repositório git, notas), o instalador sai com `2` e "Não mexi em nada"; o mesmo vale para o motor, a pasta pessoal ou uma pasta que contém um deles. Escolha outra pasta com `--workspace`; não ponha o brain dentro de uma pasta que já é de outra coisa.
 - No PowerShell o `~` não vale para o node: `--workspace "$HOME\meu-brain"`. No bash: `--workspace ~/meu-brain`.
 

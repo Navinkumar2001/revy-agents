@@ -23,7 +23,7 @@ node ops/operacao/demo.mjs --workspace "$HOME/revy-demo"                     # t
 node ops/operacao/instalar.mjs                                               # starts the services and prints the address
 ```
 
-Sign in to the dashboard as `marina`. For the chat to answer, connect a model in Settings.
+Sign in to the dashboard as `marina`. For the chat to answer, connect a model in Setup.
 
 ## What is real and what isn't
 

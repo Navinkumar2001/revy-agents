@@ -14,7 +14,7 @@ docker compose up -d           # a primeira vez monta a imagem: uns 5 minutos
 docker compose logs -f revy    # o endereço que abre o painel
 ```
 
-Abra o endereço da linha `para entrar, abra:` e conecte um modelo em **Configurações**. A sua conta do Claude basta para o chat e o
+Abra o endereço da linha `para entrar, abra:` e conecte um modelo em **Configuração**. A sua conta do Claude basta para o chat e o
 Desenvolvedor; o Telegram e as rotinas precisam de uma chave do OpenCode Go, que também serve para o chat. O programa do Claude é baixado na primeira subida, em segundo plano; o painel funciona enquanto isso.
 Se a internet cair no meio, ela tenta de novo sozinha.
 
@@ -57,7 +57,7 @@ Os agentes não abrem o painel no navegador, para nenhum aprovar a própria aç�
 
 ## O agente Desenvolvedor
 
-Em **Configurações › GitHub**, clique em **Entrar no GitHub** e cole o código na página que abre. Com o Claude também
+Em **Configuração › GitHub**, clique em **Entrar no GitHub** e cole o código na página que abre. Com o Claude também
 conectado, o Desenvolvedor baixa um repositório, trabalha numa cópia separada e abre o PR com a sua conta.
 
 O código dele roda dentro do container, com o alcance descrito logo abaixo. A imagem traz Node 24, Python 3 e git. Um projeto em outra linguagem ele lê e edita, mas só testa se você a
@@ -291,12 +291,14 @@ disso demora uns minutos a mais.
 
 ## A imagem pronta
 
-Ainda não está publicada: ela sai quando o repositório abrir, para PC comum e para ARM (Mac com chip da Apple, VPS ARM). A
-partir daí, esta linha no `.env` troca os minutos de montagem por um download de uns 900 MB, e o `atualizar.sh` passa a baixar em vez de
-montar:
+Não há uma imagem pronta para baixar: ela leva o Chrome, que [não pode ser redistribuído](../THIRD_PARTY_NOTICES.md#docker-image). Por
+isso o `docker compose up` monta a imagem no seu computador, em PC comum ou ARM (Mac com chip da Apple, VPS ARM).
+
+Se você tem várias máquinas, pode montar uma vez e guardar num registro só seu. Esta linha no `.env` faz o Compose e o `atualizar.sh`
+baixarem de lá em vez de montar:
 
 ```sh
-REVY_IMAGEM=ghcr.io/<dono do repositório>/revy:latest
+REVY_IMAGEM=<o seu registro>/revy:latest
 ```
 
 Com ela, no Windows, a atualização é `git pull`, `docker compose pull` e `docker compose up -d`.

@@ -148,7 +148,7 @@ O mesmo modo B, com estas diferenças (o resto do código é um só; a plataform
   `RELEASES_TOKEN` (fine-grained PAT com Contents read/write só no `revy-releases`).
 
   ```sh
-  git tag desktop-v0.3.6 && git push origin desktop-v0.3.6
+  git tag desktop-v<versão> && git push origin desktop-v<versão>
   ```
 
   À mão, só o Windows, de um PC: `export GH_TOKEN=$(gh auth token); npm run recursos && npx electron-builder --win --publish always`.
@@ -160,18 +160,19 @@ O mesmo modo B, com estas diferenças (o resto do código é um só; a plataform
 ## Lançar uma versão, passo a passo
 
 1. Tudo o que vai na versão já está na `main` (PRs mergeados).
-2. Num PR só para isso, subir `version` em `desktop/package.json` (`npm version 0.3.7 --no-git-tag-version` dentro de
+2. Num PR só para isso, subir `version` em `desktop/package.json` (`npm version <versão> --no-git-tag-version` dentro de
    `desktop/`) e fazer merge.
 3. Empurrar a tag da versão a partir da `main`:
 
    ```sh
-   git fetch origin && git tag desktop-v0.3.7 origin/main && git push origin desktop-v0.3.7
+   git fetch origin && git tag desktop-v<versão> origin/main && git push origin desktop-v<versão>
    ```
 
-4. Acompanhar em Actions › `desktop-release` (uns 15 min). Os jobs (`versao`, `windows`, `mac` arm64 e x64, `publicar`) têm de
+4. Acompanhar em Actions › `desktop-release` (de 15 a 30 min). O GitHub cancela o job do Mac com chip Apple quando falta máquina: refazer só
+   ele, com `gh run rerun <rodada> --failed`. Os jobs (`versao`, `windows`, `mac` arm64 e x64, `publicar`) têm de
    ficar verdes. Se algum falha, o release fica em rascunho em `revy-releases` e nenhum app recebe nada: corrigir, apagar
-   o rascunho e a tag (`git push origin :desktop-v0.3.7`) e repetir.
-5. Conferir o release `v0.3.7` em `revy-releases`: `Revy-<v>-instalador.exe`, `Revy-<v>-{arm64,x64}-mac.{dmg,zip}`,
+   o rascunho e a tag (`git push origin :desktop-v<versão>`) e repetir.
+5. Conferir o release `v<versão>` em `revy-releases`: `Revy-<v>-instalador.exe`, `Revy-<v>-{arm64,x64}-mac.{dmg,zip}`,
    `latest.yml`, `latest-mac.yml`, os `.blockmap` e os dois `codigo-fonte-de-terceiros` (Windows e Mac).
 6. Os apps instalados recebem sozinhos (até 4 h, ou "Procurar atualização" no menu do ícone).
 
