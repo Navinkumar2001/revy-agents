@@ -77,6 +77,14 @@ export function perfilDoCard(card, eventos) {
   return p;
 }
 
+// O trabalho de um card entre dois instantes, por etapa: os pedaços que acabaram neles, sem a espera do dono. Só o que tem `gasto`.
+export const TIPOS_DO_TRABALHO = Object.freeze(["etapa", "gasto", "checagem", "pergunta", "pergunta-expirou", "resposta"]);
+export function trabalhoPorEtapa(eventos, { de, ate }) {
+  const paradas = esperas(eventos, ate), porEtapa = {};
+  for (const x of pedacos(eventos)) if (x.ate >= de && x.ate < ate) porEtapa[x.etapa] = (porEtapa[x.etapa] ?? 0) + liquido([[x.de, x.ate]], paradas);
+  return porEtapa;
+}
+
 // O percentil pela posição (n + 1) * q: com poucos cards vai até o menor e o maior, em vez de prometer mais do que sabe.
 function percentil(valores, q) {
   const v = [...valores].sort((a, b) => a - b), pos = Math.min(v.length, Math.max(1, (v.length + 1) * q)) - 1, i = Math.floor(pos);

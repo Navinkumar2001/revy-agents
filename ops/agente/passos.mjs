@@ -447,7 +447,8 @@ export function lerTurnoAtual(estado, sessao) {
 
 // Os turnos acabados da conversa (inicio..fim), do mais velho ao mais novo, para o Trace de resposta gravada sem passos
 // (rotina, etapa da esteira). Lê o fim do arquivo (até MAX_ARQUIVO): turno mais velho que isso já saiu na limpeza do inicio.
-export function lerTurnos(estado, sessao, { limite = 40 } = {}) {
+// `abertos`: também o que nunca fechou (processo morto, tempo esgotado) e o que ainda roda, com `fim` null.
+export function lerTurnos(estado, sessao, { limite = 40, abertos = false } = {}) {
   const arquivo = arquivoDe(estado, sessao);
   let tamanho;
   try { tamanho = statSync(arquivo).size; } catch { return []; }
@@ -456,15 +457,17 @@ export function lerTurnos(estado, sessao, { limite = 40 } = {}) {
   try { readSync(fd, buf, 0, buf.length, inicio); } finally { closeSync(fd); }
   const turnos = [];
   let atual = null;
+  const semFim = () => { if (abertos && atual) turnos.push({ desde: atual.desde, fim: null, eventos: atual.eventos }); };
   for (const linha of buf.toString("utf8").split("\n")) {
     let e; try { e = JSON.parse(linha); } catch { continue; }
     if (!e || typeof e !== "object") continue;
     // O `inicio` logo depois de uma `retomada` é o mesmo turno, rodado de novo depois do reinício: segue nele, com a linha.
     if (e.tipo === "inicio" && atual?.eventos.at(-1)?.tipo === "retomada") atual.eventos.push(e);
-    else if (e.tipo === "inicio") atual = { desde: e.t, eventos: [e] };
+    else if (e.tipo === "inicio") { semFim(); atual = { desde: e.t, eventos: [e] }; }
     else if (e.tipo === "retomada" && !atual) atual = { desde: e.t, eventos: [e] };
     else if (atual) { atual.eventos.push(e); if (e.tipo === "fim") { turnos.push({ desde: atual.desde, fim: e.t, eventos: atual.eventos }); atual = null; } }
   }
+  semFim();
   return turnos.slice(-limite);
 }
 

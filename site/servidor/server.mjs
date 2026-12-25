@@ -25,6 +25,7 @@ import { gravarSilencio } from '../../ops/operacao/silencio.mjs';
 import { listarCards } from '../../ops/esteira/cards.mjs';
 import { snapshot } from './estado.mjs';
 import { acaoRotina, canalDaRotina, estadoEventos, estadoRotinas, rotinasLigado } from './rotinas-tela.mjs';
+import { monitor } from './monitor.mjs';
 import { ehDeEvento } from '../../ops/rotinas/evento.mjs';
 import { pastaMarcas, salvarContas, baixarMarcas } from '../../ops/conexoes/composio.mjs';
 import { lerApps, appDoCatalogo } from '../../ops/conexoes/composio-apps.mjs';
@@ -905,7 +906,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê a tela da VPS.');
         return await telaVps.http(pedido, resposta, caminho);
       }
-      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|sino|rotinas|agentes|esteira|prospeccao|pessoas|perfil|consumo|canal-whatsapp|whatsapp-pessoal|limites|configuracoes|ajustes|banco)(\/|$)/.test(caminho)) {
+      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|sino|rotinas|agentes|esteira|prospeccao|pessoas|perfil|consumo|canal-whatsapp|whatsapp-pessoal|limites|configuracoes|ajustes|banco|monitor)(\/|$)/.test(caminho)) {
         // O dono edita a pasta da Revy direto: não passa pela fila, mas o git acompanha como nas aprovações.
         // Quem está no painel: a pessoa da sessão; o login antigo (pessoa null) cai no único dono ou em PAINEL_DONO.
         const estadoDoAgente = () => agente.estado(sessaoAtual.pessoa ?? undefined);
@@ -1011,6 +1012,13 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
             resposta.setHeader('Content-Disposition',`${aberto ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.nome)}`);
             resposta.setHeader('Content-Security-Policy',aberto ? "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'self'" : "default-src 'none'; sandbox");
             return terminar(200,await readFile(a.caminho));
+          }
+          // A tela Monitor (monitor.mjs): o que os agentes fizeram, o que falhou e o passo a passo de uma resposta.
+          if (/^\/api\/monitor(\/|$)/.test(caminho)) {
+            if (!ehDono()) throw erro(403,'Só o dono.');
+            resposta.setHeader('Cache-Control','no-store');
+            const r = await monitor({ caminho, q: new URL(pedido.url,'http://localhost').searchParams, raiz, abrirBanco: servidor.abrirBanco, eu: eu(), agora: agora(), estado: estadoDosPassos });
+            return json(r.status,r.corpo);
           }
           if (caminho === '/api/rotinas' && rotinasLigado(raiz)) { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); const quando = agora(); const estado = estadoRotinas(raiz,{agora:quando,fila}); const eventos = await estadoEventos(raiz,{fila,agora:quando}); return json(200,{...estado,eventos,csrf}); }
           // A ficha da tarefa agendada: o pedido e os destinos não vão no /api/estado, só aqui, para o dono logado.
